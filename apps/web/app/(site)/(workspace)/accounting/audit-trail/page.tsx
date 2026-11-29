@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { Download01Icon, File01Icon, ViewIcon } from "@hugeicons/core-free-icons"
@@ -10,13 +10,6 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/core/components/ui/card"
-import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -24,16 +17,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
-import { Input } from "@/core/components/ui/input"
-import { Label } from "@/core/components/ui/label"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/core/components/ui/select"
 import {
 	Table,
 	TableBody,
@@ -42,7 +26,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/core/components/ui/table"
-import type { V1Inputs } from "@/services/orpc/contract-types"
 import {
 	useAccountingAuditExportMutation,
 	useAccountingAuditQuery,
@@ -52,22 +35,6 @@ import {
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
 
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === "audit-trail")!
-const ALL = "__all__"
-const actionOptions = [
-	"create",
-	"read",
-	"update",
-	"delete",
-	"post",
-	"void",
-	"refund",
-	"return",
-	"login",
-	"logout",
-	"backup",
-	"restore_test",
-	"export",
-]
 
 function formatDate(value: string) {
 	return new Intl.DateTimeFormat("en-PH", {
@@ -104,12 +71,8 @@ function escapeHtml(value: unknown) {
 		.replaceAll('"', "&quot;")
 }
 
-function createPrintDocument(events: AccountingAuditEvent[], filters: Record<string, unknown>) {
+function createPrintDocument(events: AccountingAuditEvent[]) {
 	const generatedAt = formatDate(new Date().toISOString())
-	const filterSummary = Object.entries(filters)
-		.filter(([, value]) => value !== undefined && value !== "")
-		.map(([key, value]) => `${key}: ${value}`)
-		.join(" · ")
 	const rows = events
 		.map(
 			event => `<tr>
@@ -125,35 +88,14 @@ function createPrintDocument(events: AccountingAuditEvent[], filters: Record<str
 	return `<!doctype html><html><head><title>Audit trail evidence</title><style>
 @page { size: A4 landscape; margin: 12mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9px; } }
 body { font-family: Arial, sans-serif; color: #172033; font-size: 10px; } h1 { font-size: 18px; margin: 0; } p { margin: 4px 0; color: #46536a; } table { border-collapse: collapse; width: 100%; margin-top: 14px; } th { background: #1e4c8f; color: white; text-align: left; } th, td { border: 1px solid #cdd6e5; padding: 6px; vertical-align: top; overflow-wrap: anywhere; white-space: normal; } tr { break-inside: avoid; } small { color: #59677e; } .footer { position: fixed; bottom: 0; font-size: 9px; color: #59677e; }
-</style></head><body><h1>System Audit Trail Evidence</h1><p>Timezone: Asia/Manila · Generated: ${escapeHtml(generatedAt)} · Record count: ${events.length}</p><p>Filters: ${escapeHtml(filterSummary || "All company-scoped events")}</p><table><thead><tr><th>Date / time</th><th>User</th><th>Module</th><th>Action</th><th>Activity / reference</th><th>Branch / terminal</th></tr></thead><tbody>${rows || "<tr><td colspan='6'>No matching audit events.</td></tr>"}</tbody></table><div class="footer">Quanby Computerized Accounting System — immutable audit evidence</div></body></html>`
+</style></head><body><h1>System Audit Trail Evidence</h1><p>Timezone: Asia/Manila · Generated: ${escapeHtml(generatedAt)} · Record count: ${events.length}</p><p>Scope: All company-scoped events</p><table><thead><tr><th>Date / time</th><th>User</th><th>Module</th><th>Action</th><th>Activity / reference</th><th>Branch / terminal</th></tr></thead><tbody>${rows || "<tr><td colspan='6'>No matching audit events.</td></tr>"}</tbody></table><div class="footer">Quanby Computerized Accounting System — immutable audit evidence</div></body></html>`
 }
 
 export default function AuditTrailPage() {
 	const searchParams = useSearchParams()
-	const [search, setSearch] = useState("")
-	const [module, setModule] = useState(ALL)
-	const [action, setAction] = useState(ALL)
-	const [role, setRole] = useState(ALL)
-	const [reference, setReference] = useState("")
-	const [branchId, setBranchId] = useState("")
-	const [terminalId, setTerminalId] = useState("")
-	const [dateFrom, setDateFrom] = useState("")
-	const [dateTo, setDateTo] = useState("")
 	const [selected, setSelected] = useState<AccountingAuditEvent | null>(null)
 	const [error, setError] = useState<string | null>(null)
-	const queryInput: NonNullable<V1Inputs["accountingAudit"]["list"]> = {
-		search: search || undefined,
-		module: module === ALL ? undefined : module,
-		action: action === ALL ? undefined : action,
-		role: role === ALL ? undefined : role,
-		reference: reference || undefined,
-		branchId: branchId ? Number(branchId) : undefined,
-		terminalId: terminalId ? Number(terminalId) : undefined,
-		dateFrom: dateFrom || undefined,
-		dateTo: dateTo || undefined,
-		limit: 500,
-	}
-	const query = useAccountingAuditQuery(queryInput)
+	const query = useAccountingAuditQuery({ limit: 500 })
 	const exportCsv = useAccountingAuditExportMutation()
 	const recordOutput = useRecordAccountingAuditOutputMutation()
 	const events = query.data ?? []
@@ -164,18 +106,11 @@ export default function AuditTrailPage() {
 		const notificationEvent = events.find(event => event.id === notificationEventId)
 		if (notificationEvent) setSelected(notificationEvent)
 	}, [events, notificationEventId])
-	const modules = useMemo(
-		() =>
-			[...new Set(events.map(event => event.module))].sort((left, right) =>
-				left.localeCompare(right)
-			),
-		[events]
-	)
 
 	async function downloadCsv() {
 		setError(null)
 		try {
-			const result = await exportCsv.mutateAsync({ ...queryInput, limit: 2_000 })
+			const result = await exportCsv.mutateAsync({ limit: 2_000 })
 			const url = URL.createObjectURL(new Blob([result.content], { type: result.mimeType }))
 			const anchor = document.createElement("a")
 			anchor.href = url
@@ -197,12 +132,12 @@ export default function AuditTrailPage() {
 		popup.opener = null
 		try {
 			await recordOutput.mutateAsync({
-				filters: { ...queryInput, limit: 2_000 },
+				filters: { limit: 2_000 },
 				format,
 				recordCount: events.length,
 			})
 			popup.document.open()
-			popup.document.write(createPrintDocument(events, queryInput))
+			popup.document.write(createPrintDocument(events))
 			popup.document.close()
 			popup.focus()
 			popup.print()
@@ -215,7 +150,7 @@ export default function AuditTrailPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description="Review accounting activity and source records. Protected values are masked; times use Asia/Manila."
+			description="Review accounting activity recorded by the system and read from source documents. Protected values are masked; times use Asia/Manila."
 			headerChildren={
 				<div className="flex flex-wrap gap-2">
 					<Button type="button" variant="outline" onClick={() => printEvidence("print")}>
@@ -234,123 +169,6 @@ export default function AuditTrailPage() {
 			}
 		>
 			<div className="space-y-4">
-				<Card>
-					<CardHeader>
-						<CardTitle>Filter audit activity</CardTitle>
-						<CardDescription>
-							Narrow the activity log by source, role, location, or date.
-						</CardDescription>
-					</CardHeader>
-					<CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-						<div className="sm:col-span-2">
-							<Label>Search all audit evidence</Label>
-							<Input
-								className="mt-1.5"
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder="Activity, user, source number, or value"
-							/>
-						</div>
-						<div>
-							<Label>Source / reference</Label>
-							<Input
-								className="mt-1.5"
-								value={reference}
-								onChange={event => setReference(event.target.value)}
-								placeholder="SI-2026-0001"
-							/>
-						</div>
-						<div>
-							<Label>Module</Label>
-							<Select value={module} onValueChange={value => setModule(value ?? ALL)}>
-								<SelectTrigger className="mt-1.5 w-full">
-									<SelectValue>
-										{module === ALL ? "All modules" : module.replaceAll("_", " ")}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value={ALL}>All modules</SelectItem>
-									{modules.map(item => (
-										<SelectItem key={item} value={item}>
-											{item}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-						<div>
-							<Label>Action</Label>
-							<Select value={action} onValueChange={value => setAction(value ?? ALL)}>
-								<SelectTrigger className="mt-1.5 w-full">
-									<SelectValue>
-										{action === ALL ? "All actions" : action.replaceAll("_", " ")}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value={ALL}>All actions</SelectItem>
-									{actionOptions.map(item => (
-										<SelectItem key={item} value={item}>
-											{item}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-						<div>
-							<Label>Role</Label>
-							<Select value={role} onValueChange={value => setRole(value ?? ALL)}>
-								<SelectTrigger className="mt-1.5 w-full">
-									<SelectValue>
-										{role === ALL ? "All roles" : role.replaceAll("_", " ")}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value={ALL}>All roles</SelectItem>
-									<SelectItem value="super_administrator">Super administrator</SelectItem>
-								</SelectContent>
-							</Select>
-						</div>
-						<div>
-							<Label>Branch ID</Label>
-							<Input
-								className="mt-1.5"
-								inputMode="numeric"
-								value={branchId}
-								onChange={event => setBranchId(event.target.value.replace(/\D/g, ""))}
-								placeholder="All branches"
-							/>
-						</div>
-						<div>
-							<Label>Terminal ID</Label>
-							<Input
-								className="mt-1.5"
-								inputMode="numeric"
-								value={terminalId}
-								onChange={event => setTerminalId(event.target.value.replace(/\D/g, ""))}
-								placeholder="All terminals"
-							/>
-						</div>
-						<div>
-							<Label>From (Asia/Manila)</Label>
-							<Input
-								className="mt-1.5"
-								type="date"
-								value={dateFrom}
-								onChange={event => setDateFrom(event.target.value)}
-							/>
-						</div>
-						<div>
-							<Label>To (Asia/Manila)</Label>
-							<Input
-								className="mt-1.5"
-								type="date"
-								value={dateTo}
-								onChange={event => setDateTo(event.target.value)}
-							/>
-						</div>
-					</CardContent>
-				</Card>
-
 				{error || query.isError ? (
 					<div className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
 						{error ??
@@ -402,6 +220,9 @@ export default function AuditTrailPage() {
 										Terminal {event.terminalId ?? "—"}
 									</TableCell>
 									<TableCell className="text-right">
+										{event.origin === "record" ? (
+											<div className="text-muted-foreground mb-1 text-xs">from record</div>
+										) : null}
 										<RowActionsMenu label={`Actions for ${event.reference ?? event.id}`}>
 											<div className="flex justify-end gap-2">
 												<Button
@@ -435,7 +256,7 @@ export default function AuditTrailPage() {
 											? "Loading audit evidence…"
 											: query.isError
 												? "Audit evidence could not be loaded."
-												: "No audit events match the selected evidence filters."}
+												: "No audit events are recorded for this workspace."}
 									</TableCell>
 								</TableRow>
 							) : null}

@@ -1,19 +1,39 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { and, desc, eq, gte, ilike, isNull, lte, or, sql } from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 
 import { createDBClient } from "@repo/db/client"
-import { auditLogs, users } from "@repo/db/schema"
+import {
+	auditLogs,
+	glJournalEntries,
+	refundTransactions,
+	salesInvoices,
+	salesPayments,
+	salesReturns,
+	users,
+	voidTransactions,
+} from "@repo/db/schema"
 
 import { getWorkspaceActor } from "@/common/security/workspace-context"
-import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import type { V1Inputs } from "@/config/contract-types"
 
 import { escapeCsvCell, findAuditReference, maskAuditValues } from "./accounting-audit-format"
+import {
+	journalRecordEvents,
+	mergeRecordedAndDerived,
+	paymentRecordEvents,
+	refundRecordEvents,
+	returnRecordEvents,
+	salesInvoiceRecordEvents,
+	voidRecordEvents,
+	type ListedAuditEvent,
+} from "./accounting-audit.records"
 import { accountingSourceHref } from "./accounting-audit.rules"
 import { resolveAuditBranchScope, seesEntireWorkspaceAudit } from "./accounting-audit.scope"
 
 type ListInput = NonNullable<V1Inputs["accountingAudit"]["list"]>
 type ExportInput = V1Inputs["accountingAudit"]["export"]
-type EventOutput = V1Outputs["accountingAudit"]["list"][number]
+type EventOutput = ListedAuditEvent
 
 const ACTIONS = new Set([
 	"create",
@@ -219,7 +239,7 @@ export class AccountingAuditService {
 			.where(and(...conditions))
 			.orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
 			.limit(input.limit ?? 100)
-		return rows.map(({ event, userRole }) => {
+		const recorded = rows.map(({ event, userRole }) => {
 			const oldValues = maskAuditValues(event.oldValues)
 			const newValues = maskAuditValues(event.newValues)
 			const reference = findAuditReference(event.newValues, event.oldValues)
@@ -243,8 +263,213 @@ export class AccountingAuditService {
 				reference,
 				createdAt: event.createdAt.toISOString(),
 				sourceHref: accountingSourceHref(event.module, event.entityId),
+				origin: "audit_log" as const,
 			}
 		})
+		if (extraCondition) return recorded
+		const derived = await this.derivedEvents(workspace, input)
+		return mergeRecordedAndDerived(recorded, derived, input.limit ?? 100)
+	}
+
+	private async derivedEvents(
+		workspace: { companyId: string; branchId: number | null; role: string; isAdmin: boolean },
+		input: ListInput | ExportInput
+	): Promise<EventOutput[]> {
+		const limit = input.limit ?? 100
+		const branch = resolveAuditBranchScope(workspace, input.branchId)
+		const invoiceBranch = branch.branchId
+			? branch.includeUnassignedBranch
+				? or(eq(salesInvoices.branchId, branch.branchId), isNull(salesInvoices.branchId))
+				: eq(salesInvoices.branchId, branch.branchId)
+			: undefined
+		const journalBranch = branch.branchId
+			? branch.includeUnassignedBranch
+				? or(eq(glJournalEntries.branchId, branch.branchId), isNull(glJournalEntries.branchId))
+				: eq(glJournalEntries.branchId, branch.branchId)
+			: undefined
+		const requester = alias(users, "record_actor")
+		const [invoices, payments, voids, refunds, returns, journals] = await Promise.all([
+			this.db
+				.select({
+					id: salesInvoices.id,
+					companyId: salesInvoices.companyId,
+					branchId: salesInvoices.branchId,
+					terminalId: salesInvoices.terminalId,
+					cashierId: salesInvoices.cashierId,
+					userName: users.name,
+					userRole: users.role,
+					invoiceNo: salesInvoices.invoiceNo,
+					receiptNo: salesInvoices.receiptNo,
+					status: salesInvoices.status,
+					netAmount: salesInvoices.netAmount,
+					balanceDue: salesInvoices.balanceDue,
+					outputVatAmount: salesInvoices.outputVatAmount,
+					createdAt: salesInvoices.createdAt,
+					postedAt: salesInvoices.postedAt,
+				})
+				.from(salesInvoices)
+				.leftJoin(users, eq(salesInvoices.cashierId, users.id))
+				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+				.orderBy(desc(salesInvoices.createdAt))
+				.limit(limit),
+			this.db
+				.select({
+					id: salesPayments.id,
+					companyId: salesInvoices.companyId,
+					branchId: salesInvoices.branchId,
+					terminalId: salesInvoices.terminalId,
+					receivedById: salesPayments.receivedById,
+					userName: users.name,
+					userRole: users.role,
+					amount: salesPayments.amount,
+					paymentMethod: salesPayments.paymentMethod,
+					referenceNo: salesPayments.referenceNo,
+					invoiceNo: salesInvoices.invoiceNo,
+					receiptNo: salesInvoices.receiptNo,
+					receivedAt: salesPayments.receivedAt,
+				})
+				.from(salesPayments)
+				.innerJoin(salesInvoices, eq(salesPayments.salesInvoiceId, salesInvoices.id))
+				.leftJoin(users, eq(salesPayments.receivedById, users.id))
+				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+				.orderBy(desc(salesPayments.receivedAt))
+				.limit(limit),
+			this.db
+				.select({
+					id: voidTransactions.id,
+					companyId: salesInvoices.companyId,
+					branchId: salesInvoices.branchId,
+					terminalId: salesInvoices.terminalId,
+					userId: voidTransactions.requestedById,
+					userName: requester.name,
+					userRole: requester.role,
+					invoiceNo: salesInvoices.invoiceNo,
+					receiptNo: salesInvoices.receiptNo,
+					documentNo: voidTransactions.voidNo,
+					amount: salesInvoices.netAmount,
+					createdAt: voidTransactions.createdAt,
+					postedAt: voidTransactions.voidedAt,
+				})
+				.from(voidTransactions)
+				.innerJoin(salesInvoices, eq(voidTransactions.salesInvoiceId, salesInvoices.id))
+				.leftJoin(requester, eq(voidTransactions.requestedById, requester.id))
+				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+				.orderBy(desc(voidTransactions.createdAt))
+				.limit(limit),
+			this.db
+				.select({
+					id: refundTransactions.id,
+					companyId: salesInvoices.companyId,
+					branchId: salesInvoices.branchId,
+					terminalId: salesInvoices.terminalId,
+					userId: refundTransactions.processedById,
+					userName: users.name,
+					userRole: users.role,
+					invoiceNo: salesInvoices.invoiceNo,
+					receiptNo: salesInvoices.receiptNo,
+					documentNo: refundTransactions.refundNo,
+					amount: refundTransactions.refundAmount,
+					createdAt: refundTransactions.createdAt,
+					postedAt: refundTransactions.refundedAt,
+				})
+				.from(refundTransactions)
+				.innerJoin(salesInvoices, eq(refundTransactions.salesInvoiceId, salesInvoices.id))
+				.leftJoin(users, eq(refundTransactions.processedById, users.id))
+				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+				.orderBy(desc(refundTransactions.createdAt))
+				.limit(limit),
+			this.db
+				.select({
+					id: salesReturns.id,
+					companyId: salesInvoices.companyId,
+					branchId: salesInvoices.branchId,
+					terminalId: salesInvoices.terminalId,
+					userId: salesReturns.processedById,
+					userName: users.name,
+					userRole: users.role,
+					invoiceNo: salesInvoices.invoiceNo,
+					receiptNo: salesInvoices.receiptNo,
+					documentNo: salesReturns.returnNo,
+					amount: salesReturns.returnAmount,
+					createdAt: salesReturns.createdAt,
+					postedAt: salesReturns.returnedAt,
+				})
+				.from(salesReturns)
+				.innerJoin(salesInvoices, eq(salesReturns.salesInvoiceId, salesInvoices.id))
+				.leftJoin(users, eq(salesReturns.processedById, users.id))
+				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+				.orderBy(desc(salesReturns.createdAt))
+				.limit(limit),
+			this.db
+				.select({
+					id: glJournalEntries.id,
+					companyId: glJournalEntries.companyId,
+					branchId: glJournalEntries.branchId,
+					terminalId: glJournalEntries.terminalId,
+					referenceNo: glJournalEntries.referenceNo,
+					description: glJournalEntries.description,
+					status: glJournalEntries.status,
+					createdAt: glJournalEntries.createdAt,
+					postedAt: glJournalEntries.postedAt,
+					createdById: glJournalEntries.createdById,
+					postedById: glJournalEntries.postedById,
+					createdByName: users.name,
+					postedByName: users.name,
+					createdByRole: users.role,
+					postedByRole: users.role,
+				})
+				.from(glJournalEntries)
+				.leftJoin(users, eq(glJournalEntries.postedById, users.id))
+				.where(and(eq(glJournalEntries.companyId, workspace.companyId), journalBranch))
+				.orderBy(desc(glJournalEntries.postedAt))
+				.limit(limit),
+		])
+		return [
+			...invoices.flatMap(salesInvoiceRecordEvents),
+			...payments.flatMap(paymentRecordEvents),
+			...voids.flatMap(voidRecordEvents),
+			...refunds.flatMap(refundRecordEvents),
+			...returns.flatMap(returnRecordEvents),
+			...journals.flatMap(journalRecordEvents),
+		].filter(event => this.matchesDerivedFilter(event, input))
+	}
+
+	private matchesDerivedFilter(event: EventOutput, input: ListInput | ExportInput) {
+		if (input.module && event.module !== input.module) return false
+		if (input.action && event.action !== input.action) return false
+		if (input.entityName && event.entityName !== input.entityName) return false
+		if (input.userId && event.userId !== input.userId) return false
+		if (input.role && event.userRole !== input.role) return false
+		if (input.branchId && event.branchId !== input.branchId) return false
+		if (input.terminalId && event.terminalId !== input.terminalId) return false
+		const search = input.search?.trim().toLowerCase()
+		if (
+			search &&
+			![
+				event.activity,
+				event.userName,
+				event.entityId,
+				event.reference,
+				JSON.stringify(event.newValues),
+			]
+				.join(" ")
+				.toLowerCase()
+				.includes(search)
+		)
+			return false
+		const reference = input.reference?.trim().toLowerCase()
+		if (
+			reference &&
+			![event.activity, event.reference, JSON.stringify(event.newValues)]
+				.join(" ")
+				.toLowerCase()
+				.includes(reference)
+		)
+			return false
+		if (input.dateFrom && new Date(event.createdAt) < startOfManilaDate(input.dateFrom))
+			return false
+		if (input.dateTo && new Date(event.createdAt) > endOfManilaDate(input.dateTo)) return false
+		return true
 	}
 
 	private async workspace(actorId: string): Promise<{

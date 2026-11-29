@@ -1441,14 +1441,9 @@ const staticGuides: Record<string, PageTourDefinition> = {
 				heading
 			),
 			step(
-				"Search a transaction or event",
-				"Search all audit evidence looks through activity, users, source numbers, or values. Source / reference targets a document reference. Combine the filters to investigate the intended transaction rather than scanning an unrelated period.",
-				filters
-			),
-			step(
-				"Narrow who, what, and where",
-				"Module, Action, Role, Branch ID, Terminal ID, and From/To filters constrain the company-scoped events. The date fields explicitly use Asia/Manila, so compare them with the same timezone in source evidence.",
-				filters
+				"Read activity from the books",
+				"The table lists stored audit events and activity read from source records such as sales invoices, payments, voids, refunds, returns, and journals. Rows taken from a source record are marked from record. Times use Asia/Manila.",
+				records
 			),
 			step(
 				"Open the event detail",

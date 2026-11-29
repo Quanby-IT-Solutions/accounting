@@ -1,7 +1,7 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { recordAuditEvent } from "@repo/db/audit-log"
-import { auditLogs } from "@repo/db/schema"
+import { auditLogs, salesInvoices } from "@repo/db/schema"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { salesInvoiceAuditEvent, salesInvoiceAuditValues } from "@/common/audit/sales-invoice-audit"
@@ -17,9 +17,30 @@ type StoredAudit = Record<string, any> & {
 	branchId: number | null
 }
 
-function auditDatabase(rows: StoredAudit[]) {
+function auditDatabase(
+	rows: StoredAudit[],
+	sources = new Map<unknown, Array<Record<string, unknown>>>()
+) {
 	let nextId = 1
 	let lastSql = ""
+	const sourceChain = (table: unknown) => {
+		let compiled = { sql: "", params: [] as unknown[] }
+		const chain = {
+			leftJoin: () => chain,
+			innerJoin: () => chain,
+			where: (clause: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+				compiled = new PgDialect().sqlToQuery(clause)
+				lastSql = compiled.sql
+				return chain
+			},
+			orderBy: () => chain,
+			limit: async () => {
+				const companyId = compiled.params.find(value => typeof value === "string")
+				return (sources.get(table) ?? []).filter(row => !companyId || row.companyId === companyId)
+			},
+		}
+		return chain
+	}
 	const db = {
 		insert: (table: unknown) => ({
 			values: (value: Record<string, unknown>) => {
@@ -37,31 +58,36 @@ function auditDatabase(rows: StoredAudit[]) {
 			},
 		}),
 		select: () => ({
-			from: () => ({
-				leftJoin: () => ({
-					where: (clause: Parameters<PgDialect["sqlToQuery"]>[0]) => ({
-						orderBy: () => ({
-							limit: async () => {
-								const compiled = new PgDialect().sqlToQuery(clause)
-								lastSql = compiled.sql
-								const companyId = compiled.params.find(value => typeof value === "string")
-								const restrictsBranch = compiled.sql.includes("branch_id")
-								const includeUnassigned = compiled.sql.includes("is null")
-								const branchId = restrictsBranch
-									? compiled.params.find(value => typeof value === "number")
-									: undefined
-								return rows
-									.filter(row => {
-										if (row.companyId !== companyId) return false
-										if (!restrictsBranch || typeof branchId !== "number") return true
-										return row.branchId === branchId || (includeUnassigned && row.branchId === null)
-									})
-									.map(event => ({ event, userRole: "super_administrator" }))
-							},
+			from: (table: unknown) => {
+				if (table !== auditLogs) return sourceChain(table)
+				return {
+					leftJoin: () => ({
+						where: (clause: Parameters<PgDialect["sqlToQuery"]>[0]) => ({
+							orderBy: () => ({
+								limit: async () => {
+									const compiled = new PgDialect().sqlToQuery(clause)
+									lastSql = compiled.sql
+									const companyId = compiled.params.find(value => typeof value === "string")
+									const restrictsBranch = compiled.sql.includes("branch_id")
+									const includeUnassigned = compiled.sql.includes("is null")
+									const branchId = restrictsBranch
+										? compiled.params.find(value => typeof value === "number")
+										: undefined
+									return rows
+										.filter(row => {
+											if (row.companyId !== companyId) return false
+											if (!restrictsBranch || typeof branchId !== "number") return true
+											return (
+												row.branchId === branchId || (includeUnassigned && row.branchId === null)
+											)
+										})
+										.map(event => ({ event, userRole: "super_administrator" }))
+								},
+							}),
 						}),
 					}),
-				}),
-			}),
+				}
+			},
 		}),
 	}
 	return { db, sql: () => lastSql }
@@ -177,5 +203,68 @@ describe("automatic audit trail", () => {
 		})
 		expect(store.sql()).toContain("branch_id")
 		expect(events).toEqual([])
+	})
+
+	it("reads a posted invoice that has no audit log and skips a duplicate post", async () => {
+		const rows: StoredAudit[] = []
+		const posted = {
+			id: 48,
+			companyId: "company-a",
+			branchId: 2,
+			terminalId: 4,
+			cashierId: "cashier-1",
+			userName: "Cashier",
+			userRole: "accountant",
+			invoiceNo: "000000000048",
+			receiptNo: "000000000048",
+			status: "posted",
+			netAmount: "100.00",
+			balanceDue: "0.00",
+			outputVatAmount: "10.71",
+			createdAt: new Date("2026-11-20T02:00:00.000Z"),
+			postedAt: new Date("2026-11-20T02:05:00.000Z"),
+		}
+		const sources = new Map<unknown, Array<Record<string, unknown>>>([
+			[
+				salesInvoices,
+				[
+					posted,
+					{
+						...posted,
+						id: 99,
+						companyId: "company-b",
+						invoiceNo: "000000000099",
+						receiptNo: "000000000099",
+					},
+				],
+			],
+		])
+		const store = auditDatabase(rows, sources)
+		const service = new AccountingAuditService()
+		Object.defineProperty(service, "db", { value: store.db })
+		await recordWorkspaceAudit(
+			store.db,
+			salesInvoiceAuditEvent({
+				action: "post",
+				invoice: { ...invoice, id: 48, invoiceNo: "000000000048", branchId: 2, terminalId: 4 },
+				userId: admin.id,
+			})
+		)
+		const events = await runWorkspaceContext(() => {
+			bindWorkspaceActor(admin, admin, "session-c")
+			return service.list({}, admin.id)
+		})
+		const invoiceEvents = events.filter(event => event.reference === "000000000048")
+		expect(invoiceEvents.map(event => event.action).sort()).toEqual(["create", "post"])
+		expect(invoiceEvents.filter(event => event.action === "post")).toHaveLength(1)
+		expect(invoiceEvents.find(event => event.action === "post")?.origin).toBe("audit_log")
+		expect(invoiceEvents.find(event => event.action === "create")).toMatchObject({
+			origin: "record",
+			userName: "Cashier",
+			branchId: 2,
+			terminalId: 4,
+			newValues: expect.objectContaining({ netAmount: "100.00", invoiceNo: "000000000048" }),
+		})
+		expect(events.some(event => event.reference === "000000000099")).toBe(false)
 	})
 })
