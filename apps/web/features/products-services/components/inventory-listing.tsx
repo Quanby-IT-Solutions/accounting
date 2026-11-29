@@ -20,6 +20,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { Skeleton } from "@/core/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
@@ -646,16 +647,18 @@ export function InventoryListing() {
 													</div>
 												</td>
 												<td className="max-w-64 px-4 py-3">
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														onClick={() => setCountItem(item)}
-														disabled={item.itemType !== "product"}
-														aria-label={`${item.countedOn === report.asOf ? "Update" : "Record"} count for ${item.name}`}
-													>
-														{item.countedOn === report.asOf ? "Update count" : "Record count"}
-													</Button>
+													<RowActionsMenu label={`Actions for ${item.name}`}>
+														<Button
+															type="button"
+															size="sm"
+															variant="outline"
+															onClick={() => setCountItem(item)}
+															disabled={item.itemType !== "product"}
+															aria-label={`${item.countedOn === report.asOf ? "Update" : "Record"} count for ${item.name}`}
+														>
+															{item.countedOn === report.asOf ? "Update count" : "Record count"}
+														</Button>
+													</RowActionsMenu>
 													{item.itemType !== "product" && (
 														<p className="text-muted-foreground mt-2 text-xs">
 															Historical count retained. Only Products can record counts.

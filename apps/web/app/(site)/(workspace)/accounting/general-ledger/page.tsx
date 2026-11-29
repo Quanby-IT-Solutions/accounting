@@ -21,6 +21,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -821,11 +822,13 @@ function GeneralLedgerContent() {
 															{formatCurrency(line.runningBalance)}
 														</TableCell>
 														<TableCell className="text-right align-top">
-															<OverrideDeleteButton
-																kind="journal-entry"
-																id={line.entryId}
-																reference={line.source.sourceReference || line.referenceNo}
-															/>
+															<RowActionsMenu label={`Actions for ${line.referenceNo}`}>
+																<OverrideDeleteButton
+																	kind="journal-entry"
+																	id={line.entryId}
+																	reference={line.source.sourceReference || line.referenceNo}
+																/>
+															</RowActionsMenu>
 														</TableCell>
 													</TableRow>
 												)

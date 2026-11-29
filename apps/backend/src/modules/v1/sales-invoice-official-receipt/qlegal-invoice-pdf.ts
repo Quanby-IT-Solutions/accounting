@@ -4,7 +4,11 @@ import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { chromium } from "playwright"
 
-import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
+import {
+	calculateRecordedInvoiceSummary,
+	invoiceMoney,
+	parseInvoiceMoneyCents,
+} from "@repo/contracts/invoice-calculation"
 import {
 	buildReceiptExportHtml,
 	type ReceiptPreviewData,
@@ -43,13 +47,23 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		withholdingTax: preview.summary.withholdingTax,
 		sellerIsNonVat: preview.sellerVatRegistrationType === "non_vat",
 		statutoryDiscountAmount: preview.summary.scPwdDiscount,
+		statutoryDiscountBreakdown: preview.statutoryDiscountBreakdown,
 		statutoryDiscountVerified: Boolean(preview.oscaPwdIdNo),
 	})
+	const invoiceTotal = parseInvoiceMoneyCents(preview.summary.grandTotal)
+	const withholding = parseInvoiceMoneyCents(preview.summary.withholdingTax)
+	const totalAmountDue =
+		invoiceTotal !== null && withholding !== null
+			? Number(invoiceMoney(invoiceTotal > withholding ? invoiceTotal - withholding : 0n))
+			: Math.max(Number(preview.summary.grandTotal) - Number(preview.summary.withholdingTax), 0)
 	return {
 		...summary,
 		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
+		offlineReference: invoice.offlineReference ?? null,
+		offlineCreatedAt: invoice.offlineCreatedAt ?? null,
 		documentLabel: invoice.documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice",
 		taxTreatment: preview.taxTreatment,
+		vatAndPercentageTaxExempt: preview.vatAndPercentageTaxExempt,
 		isDraft: invoice.status === "draft",
 		documentStatus: invoice.status,
 		companyId: invoice.companyId,
@@ -86,6 +100,9 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		businessStyle: preview.businessStyle ?? "",
 		terms: preview.terms ?? "",
 		oscaPwdIdNo: preview.oscaPwdIdNo ?? "",
+		beneficiaryIdType: preview.beneficiaryIdType,
+		beneficiaryIdNo: preview.beneficiaryIdNo,
+		statutoryDiscountBreakdown: preview.statutoryDiscountBreakdown,
 		cardholderSignature: preview.cardholderSignature ?? "",
 		transactionDate: preview.transactionDate ?? "",
 		salesType: invoice.salesType ?? (Number(preview.summary.balanceDue) > 0 ? "credit" : "cash"),
@@ -94,7 +111,8 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 			Number(preview.summary.grandTotal) - Number(preview.summary.balanceDue),
 			0
 		),
-		lineItems: preview.lineItems.map(line => ({
+		lineItems: preview.lineItems.map((line, index) => ({
+			taxType: invoice.lineItems[index]?.taxType ?? null,
 			unit: line.unit,
 			description: line.description,
 			quantity: Number(line.quantity),
@@ -129,10 +147,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		scPwdDiscount: Number(preview.summary.scPwdDiscount),
 		withholdingTax: Number(preview.summary.withholdingTax),
 		additionalVat: Number(preview.summary.outputVat),
-		totalAmountDue: Math.max(
-			Number(preview.summary.grandTotal) - Number(preview.summary.withholdingTax),
-			0
-		),
+		totalAmountDue,
 	}
 }
 

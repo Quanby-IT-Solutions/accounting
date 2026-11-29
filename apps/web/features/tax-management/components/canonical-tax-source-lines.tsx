@@ -15,6 +15,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	useAssignCanonicalTaxSourceMutation,
 	useCanonicalTaxSourcesQuery,
@@ -152,14 +153,16 @@ export function CanonicalTaxSourceLines() {
 											: "Needs classification"}
 									</td>
 									<td className="p-3">
-										<Button
-											variant="outline"
-											size="sm"
-											disabled={classificationUnavailable}
-											onClick={() => edit(line)}
-										>
-											Classify line
-										</Button>
+										<RowActionsMenu label={`Actions for ${line.invoiceNo} line ${line.lineNo}`}>
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={classificationUnavailable}
+												onClick={() => edit(line)}
+											>
+												Classify line
+											</Button>
+										</RowActionsMenu>
 									</td>
 								</tr>
 							))}

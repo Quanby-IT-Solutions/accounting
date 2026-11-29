@@ -196,6 +196,7 @@ function fixture({ records = [], identity, templateFailures = 0, buildFailure = 
 			},
 			"@/core/components/ui/badge": { Badge: Container },
 			"@/core/components/ui/button": { Button },
+			"@/core/components/ui/row-actions-menu": { RowActionsMenu: ({ children }) => children },
 			"@/core/components/ui/input": { Input: props => React.createElement("input", props) },
 			"@/core/components/ui/label": {
 				Label: ({ children, ...props }) => React.createElement("label", props, children),

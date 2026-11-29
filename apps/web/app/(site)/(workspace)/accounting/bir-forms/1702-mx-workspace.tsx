@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -272,9 +273,11 @@ export function Bir1702MxWorkspace() {
 												</Badge>
 											</td>
 											<td className="px-4 py-4">
-												<Button type="button" variant="outline" onClick={() => editForm(record)}>
-													Edit
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button type="button" variant="outline" onClick={() => editForm(record)}>
+														Edit
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}

@@ -32,6 +32,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { SETUP_FLOW_STEPS } from "@/core/lib/setup-progress"
@@ -1965,27 +1966,31 @@ export function SetupModulePage({
 														</span>
 													</td>
 													<td data-label="Actions" className="px-3 py-3 align-top">
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															className="mr-2 mb-1"
-															disabled={isRowActionSaving || isCompletingSetup}
-															aria-label={`Edit ${row.accountCode || row.code || row.referenceNo}`}
-															onClick={() => openEdit(row)}
+														<RowActionsMenu
+															label={`Actions for ${row.accountCode || row.code || row.referenceNo}`}
 														>
-															Edit
-														</Button>
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															disabled={isRowActionSaving || isCompletingSetup}
-															onClick={() => deleteOnboardingRecord(row)}
-															aria-label={`Delete ${row.accountCode || row.code || row.referenceNo}`}
-														>
-															Delete
-														</Button>
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																className="mr-2 mb-1"
+																disabled={isRowActionSaving || isCompletingSetup}
+																aria-label={`Edit ${row.accountCode || row.code || row.referenceNo}`}
+																onClick={() => openEdit(row)}
+															>
+																Edit
+															</Button>
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																disabled={isRowActionSaving || isCompletingSetup}
+																onClick={() => deleteOnboardingRecord(row)}
+																aria-label={`Delete ${row.accountCode || row.code || row.referenceNo}`}
+															>
+																Delete
+															</Button>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))}

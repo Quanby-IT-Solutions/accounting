@@ -2,6 +2,7 @@ import { ConflictException, InternalServerErrorException } from "@nestjs/common"
 import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
 import type { DBClient } from "@repo/db/client"
 import { gamPageCollections } from "@repo/db/schema"
 
@@ -18,13 +19,30 @@ export const OFFLINE_RECEIPT_MODULE = "offline-sync-receipts"
 const receiptSchema = z.object({
 	version: z.literal(1),
 	requestHash: z.string().regex(/^[a-f0-9]{64}$/),
-	result: z.object({
-		mutationId: z.uuid(),
-		kind: z.enum(offlineMutationKinds),
-		recordId: z.string().min(1),
-		referenceNo: z.string().min(1),
-		syncedAt: z.iso.datetime(),
-	}),
+	result: z
+		.object({
+			mutationId: z.uuid(),
+			kind: z.enum(offlineMutationKinds),
+			recordId: z.string().min(1),
+			referenceNo: z.string().min(1),
+			syncedAt: z.iso.datetime(),
+			offlineReference: z.string().max(55).optional(),
+			offlineCreatedAt: z.string().optional(),
+		})
+		.superRefine((result, ctx) => {
+			if (result.offlineReference === undefined && result.offlineCreatedAt === undefined) return
+			try {
+				if (
+					result.kind !== "sales-draft" ||
+					!result.offlineCreatedAt ||
+					formatOfflineInvoiceReference(result.offlineCreatedAt, result.mutationId) !==
+						result.offlineReference
+				)
+					throw new Error("Invalid offline invoice provenance.")
+			} catch {
+				ctx.addIssue({ code: "custom", message: "Invalid offline invoice provenance." })
+			}
+		}),
 })
 
 export async function findOfflineReceipt(

@@ -29,6 +29,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import {
 	useCreateSupplierMutation,
@@ -736,22 +737,26 @@ export default function Page() {
 													</span>
 												</td>
 												<td className="px-4 py-3">
-													<div className="flex items-center justify-center gap-1">
-														<button
-															onClick={() => openEdit(s)}
-															className="dark:hover:bg-muted/65 rounded p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:text-slate-300"
-															title="Edit"
-														>
-															<HugeiconsIcon icon={Edit02Icon} className="size-4" />
-														</button>
-														<button
-															onClick={() => openDelete(s.id)}
-															className="rounded p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-															title="Delete"
-														>
-															<HugeiconsIcon icon={Delete02Icon} className="size-4" />
-														</button>
-													</div>
+													<RowActionsMenu label={`Actions for ${s.name}`}>
+														<div className="flex items-center justify-center gap-1">
+															<button
+																onClick={() => openEdit(s)}
+																className="dark:hover:bg-muted/65 inline-flex items-center gap-2 rounded p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:text-slate-300"
+																title="Edit"
+															>
+																<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+																<span>Edit</span>
+															</button>
+															<button
+																onClick={() => openDelete(s.id)}
+																className="inline-flex items-center gap-2 rounded p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+																title="Delete"
+															>
+																<HugeiconsIcon icon={Delete02Icon} className="size-4" />
+																<span>Delete</span>
+															</button>
+														</div>
+													</RowActionsMenu>
 												</td>
 											</tr>
 										))}

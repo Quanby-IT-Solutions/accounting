@@ -359,6 +359,69 @@ function fixture() {
 }
 
 describe("Discounts tenant ownership", () => {
+	it.each(["senior_citizen", "pwd", "national_athlete_coach", "solo_parent"] as const)(
+		"routes new %s creation, edits and approval through verified invoice lines without side effects",
+		async discountType => {
+			for (const action of ["create", "update", "approve"] as const) {
+				const { service, tables, writes, canonical, archive } = fixture()
+				Object.assign(tables.salesInvoices![0], {
+					grossAmount: "1120.00",
+					netAmount: "1120.00",
+					outputVatAmount: "120.00",
+					sellerVatRegistrationType: "vat",
+				})
+				tables.salesDiscounts!.find(row => row.id === 1)!.discountType = discountType
+				const before = structuredClone(tables)
+				const operation =
+					action === "create"
+						? service.create({ ...newDiscount, discountType }, "admin")
+						: action === "update"
+							? service.update({ id: 1, amount: "112.00" }, "admin")
+							: service.approve({ id: 1 }, "admin")
+				await expect(operation).rejects.toThrow(
+					"Use Sales Invoice to apply a verified per-item statutory benefit"
+				)
+				expect(tables).toEqual(before)
+				expect(writes).toEqual([])
+				expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+				expect(archive.captureInvoice).not.toHaveBeenCalled()
+			}
+		}
+	)
+	it.each(["create", "update", "approve"] as const)(
+		"prevents invoice-wide %s from stacking onto a saved per-item benefit",
+		async action => {
+			const { service, tables, writes, canonical, archive } = fixture()
+			Object.assign(
+				tables.salesInvoices!.find(row => row.id === 10),
+				{
+					status: "draft",
+					statutoryDiscountBreakdown: [{ policyCode: "sc_pwd_20", policyVersion: "2026-11-28" }],
+				}
+			)
+			const before = structuredClone(tables)
+			const operation =
+				action === "create"
+					? service.create(
+							{
+								salesInvoiceId: 10,
+								discountType: "pwd",
+								beneficiaryIdNo: "SYNTHETIC-ID",
+								amount: "10.00",
+							},
+							"admin"
+						)
+					: action === "update"
+						? service.update({ id: 1, amount: "10.00" }, "admin")
+						: service.approve({ id: 1 }, "admin")
+			await expect(operation).rejects.toThrow("stacking an invoice-wide discount")
+			expect(tables).toEqual(before)
+			expect(writes).toEqual([])
+			expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+			expect(archive.captureInvoice).not.toHaveBeenCalled()
+		}
+	)
+
 	it("lists only invoice-owned company records, with branch filtering and scoped search filters", async () => {
 		const { service } = fixture()
 		expect((await service.list({}, "admin")).map(row => row.id)).toEqual([1, 3, 4])
@@ -506,26 +569,19 @@ describe("Discounts tenant ownership", () => {
 		expect(writes).toEqual([])
 	})
 
-	it("creates, reopens, edits, approves, rejects and reverses own records with actual actor authorship", async () => {
+	it("reads, rejects and reverses historical records with actual actor authorship", async () => {
 		const { service, tables, archive } = fixture()
-		const pending = await service.create({ ...newDiscount, amount: "1500" }, "accountant")
-		await service.update({ id: pending.id, notes: "Saved evidence" }, "accountant")
-		expect((await service.get(pending.id, "accountant")).notes).toBe("Saved evidence")
-		const applied = await service.approve(
-			{ id: pending.id, approvedById: "foreign-admin" },
-			"accountant"
-		)
-		expect(applied.approvedById).toBe("accountant")
-		const reversed = await service.reverse(
-			{ id: pending.id, reversedById: "foreign-admin" },
-			"accountant"
-		)
+		expect(await service.get(4, "accountant")).toMatchObject({
+			amount: "1500.00",
+			approvedById: "admin",
+		})
+		const reversed = await service.reverse({ id: 4, reversedById: "foreign-admin" }, "accountant")
 		expect(reversed).toMatchObject({
 			approvedById: "accountant",
 			amount: "-1500.00",
 			vatImpactAmount: "0.00",
 		})
-		expect((await service.reverse({ id: pending.id }, "accountant")).id).toBe(reversed.id)
+		expect((await service.reverse({ id: 4 }, "accountant")).id).toBe(reversed.id)
 		await service.reject({ id: 1, rejectedById: "foreign-admin" }, "accountant")
 		expect(tables.salesDiscounts!.some(row => row.id === 1)).toBe(false)
 		expect(
@@ -541,17 +597,32 @@ describe("Discounts tenant ownership", () => {
 		)
 	})
 
-	it("posts an own-company NON-VAT discount using only own accounts, books and authenticated author", async () => {
+	it("reverses a historical NON-VAT discount using only own accounts, books and authenticated author", async () => {
 		const { service, tables, canonical } = fixture()
 		tables.salesInvoices![0]!.status = "posted"
-		const saved = await service.create(newDiscount, "admin")
-		expect(saved).toMatchObject({ approvedById: "admin", vatImpactAmount: "0.00" })
+		tables.salesDiscounts!.find(row => row.id === 4)!.canonicalJournalEntryId = 80
+		tables.glJournalEntries!.push({
+			id: 80,
+			companyId: "own",
+			branchId: 1,
+			sourceModule: "discounts",
+			sourceDocumentId: "4",
+			sourceDocumentType: "sales_discount",
+			status: "Posted",
+		})
+		const saved = await service.reverse({ id: 4, reversedById: "foreign-admin" }, "admin")
+		expect(saved).toMatchObject({
+			approvedById: "admin",
+			amount: "-1500.00",
+			vatImpactAmount: "0.00",
+		})
 		expect(canonical.postWithinTransaction).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
 				companyId: "own",
 				branchId: 1,
 				postedById: "admin",
+				reversesJournalEntryId: 80,
 				sourceDocumentId: String(saved.id),
 				lines: expect.arrayContaining([
 					expect.objectContaining({ primaryAccountId: 1 }),
@@ -566,15 +637,6 @@ describe("Discounts tenant ownership", () => {
 			createdById: "admin",
 		})
 		expect(tables.salesInvoices![1]!.netAmount).toBe("10000.00")
-		await service.reverse({ id: saved.id, reversedById: "foreign-admin" }, "admin")
-		expect(canonical.postWithinTransaction).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				companyId: "own",
-				postedById: "admin",
-				reversesJournalEntryId: 100,
-			})
-		)
 	})
 
 	it.each([
@@ -604,7 +666,7 @@ describe("Discounts tenant ownership", () => {
 		tables.salesInvoices![0]!.status = "posted"
 		tables.chartOfAccounts = tables.chartOfAccounts!.filter(row => row.companyId === "foreign")
 		const before = structuredClone(tables)
-		await expect(service.create(newDiscount, "admin")).rejects.toThrow("active account")
+		await expect(service.reverse({ id: 4 }, "admin")).rejects.toThrow("active account")
 		expect(tables).toEqual(before)
 		expect(writes).toEqual([])
 		expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
@@ -627,12 +689,12 @@ describe("Discounts tenant ownership", () => {
 		}
 	)
 
-	it("rolls back approval when an invoice line points at a foreign-company tax configuration", async () => {
+	it("rolls back historical reversal when a line points at a foreign-company tax configuration", async () => {
 		const { service, tables, writes } = fixture()
 		tables.salesInvoiceLines![0]!.taxConfigId = 99
 		tables.taxConfigurations!.push({ id: 99, companyId: "foreign", taxType: "vatable" })
 		const before = structuredClone(tables)
-		await expect(service.approve({ id: 1 }, "admin")).rejects.toThrow("Invoice tax configuration")
+		await expect(service.reverse({ id: 4 }, "admin")).rejects.toThrow("Invoice tax configuration")
 		expect(tables).toEqual(before)
 		expect(writes).toEqual([])
 	})
@@ -651,7 +713,7 @@ describe("Discounts tenant ownership", () => {
 		tables.salesInvoices![0]!.status = "posted"
 		const before = structuredClone(tables)
 		archive.captureInvoice.mockRejectedValueOnce(new Error("Archive unavailable"))
-		await expect(service.create(newDiscount, "admin")).rejects.toThrow("Archive unavailable")
+		await expect(service.reverse({ id: 4 }, "admin")).rejects.toThrow("Archive unavailable")
 		expect(tables).toEqual(before)
 		expect(writes).toEqual([])
 	})

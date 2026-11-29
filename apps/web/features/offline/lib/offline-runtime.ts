@@ -1,3 +1,5 @@
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
+
 import type {
 	OfflineContext,
 	OfflineMutation,
@@ -8,7 +10,9 @@ import type {
 
 // Keep this factory self-contained: /offline embeds the compiled function so its
 // public shell can start without Next.js chunks, an API call, or a cached session.
-export function offlineRuntimeFactory(): OfflineRuntime {
+export function offlineRuntimeFactory(
+	formatReference: typeof formatOfflineInvoiceReference = formatOfflineInvoiceReference
+): OfflineRuntime {
 	const fetchOnline = window.fetch.bind(window)
 	const listeners = new Set<(state: OfflineState) => void>()
 	const channel =
@@ -338,8 +342,8 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		},
 		async listMutations() {
 			await initialized
-			return (await all<OfflineMutation>("mutations")).sort((a, b) =>
-				a.createdAt.localeCompare(b.createdAt)
+			return (await all<OfflineMutation>("mutations")).sort(
+				(a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
 			)
 		},
 		async enqueue(input) {
@@ -374,16 +378,21 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 			const rows = await all<OfflineMutation>("mutations")
 			if (rows.filter(row => row.status !== "synced").length >= 200)
 				throw new Error("Sync or export pending drafts before adding more on this device.")
+			const id = crypto.randomUUID()
+			const createdAt = new Date().toISOString()
 			const mutation: OfflineMutation = {
-				id: crypto.randomUUID(),
+				id,
 				scope: scope(),
 				kind: input.kind,
 				title: input.title.trim().slice(0, 160),
 				payload: structuredClone(input.payload),
-				createdAt: new Date().toISOString(),
+				createdAt,
+				...(input.kind === "sales-draft"
+					? { offlineReference: formatReference(createdAt, id) }
+					: {}),
 				status: "pending",
 			}
-			await store("mutations", "readwrite", store => store.put({ ...mutation, key: mutation.id }))
+			await store("mutations", "readwrite", store => store.add({ ...mutation, key: mutation.id }))
 			await notify()
 			if (navigator.onLine) void api.sync()
 			return mutation
@@ -416,6 +425,9 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 									mutationId: mutation.id,
 									kind: mutation.kind,
 									payload: mutation.payload,
+									...(mutation.kind === "sales-draft" && mutation.offlineReference
+										? { createdAt: mutation.createdAt, offlineReference: mutation.offlineReference }
+										: {}),
 								}),
 							})
 						} catch {
@@ -443,13 +455,22 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 						} else if (
 							body.mutationId === mutation.id &&
 							typeof body.recordId === "string" &&
-							typeof body.referenceNo === "string"
+							typeof body.referenceNo === "string" &&
+							(!mutation.offlineReference ||
+								(body.offlineReference === mutation.offlineReference &&
+									body.offlineCreatedAt === mutation.createdAt))
 						) {
 							mutation.status = "synced"
 							delete mutation.error
 							mutation.result = {
 								recordId: body.recordId,
 								referenceNo: body.referenceNo,
+								...(mutation.offlineReference
+									? {
+											offlineReference: mutation.offlineReference,
+											offlineCreatedAt: mutation.createdAt,
+										}
+									: {}),
 								syncedAt:
 									typeof body.syncedAt === "string" ? body.syncedAt : new Date().toISOString(),
 							}
@@ -601,5 +622,5 @@ export function startOfflineRuntime(context?: OfflineContext): OfflineRuntime {
 }
 
 export function offlineRuntimeSource() {
-	return `window.qacctgOffline = (${offlineRuntimeFactory.toString()})();`
+	return `window.qacctgOffline = (${offlineRuntimeFactory.toString()})(${formatOfflineInvoiceReference.toString()});`
 }

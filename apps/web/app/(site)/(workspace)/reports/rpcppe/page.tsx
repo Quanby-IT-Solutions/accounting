@@ -22,6 +22,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { getApiErrorMessage } from "@/core/lib/api-error"
@@ -1108,13 +1109,15 @@ export default function Page() {
 												{row.workflow?.stage ?? "for_inspection"}
 											</td>
 											<td className="px-3 py-2">
-												<Button
-													size="sm"
-													type="button"
-													onClick={() => openCreateFromIssuedRow(row)}
-												>
-													Create RPCPPE
-												</Button>
+												<RowActionsMenu label={`Actions for ${row.risNo ?? row.id}`}>
+													<Button
+														size="sm"
+														type="button"
+														onClick={() => openCreateFromIssuedRow(row)}
+													>
+														Create RPCPPE
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}

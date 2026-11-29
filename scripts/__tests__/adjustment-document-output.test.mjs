@@ -1,0 +1,129 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const jsx = (type, props) => ({ type, props })
+
+function load(path, imports = {}, globals = {}) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			...globals,
+			require(name) {
+				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
+				if (Object.hasOwn(imports, name)) return imports[name]
+				throw new Error(`Unexpected adjustment output import: ${name}`)
+			},
+		}
+	)
+	return module.exports
+}
+
+const template = load("packages/contracts/src/receipt-template.ts")
+const expectedNotice = "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX"
+
+function fixture(documentType, fail = false) {
+	const events = []
+	const html = []
+	const document = {
+		id: 41,
+		documentType,
+		documentNo: "ADJ-TEST-0041",
+		originalDocumentNo: "SI-TEST-0001",
+		issuedAt: "2026-11-28T01:00:00.000Z",
+		printCount: 1,
+		originalSnapshot: {
+			customer: { name: "Test buyer" },
+			itemLines: [{ description: "Test <item>", quantity: "1", netAmount: "100.00" }],
+			totals: { netAmount: "100.00" },
+		},
+		adjustmentSnapshot: { reason: "Test adjustment", adjustmentAmount: "25.00" },
+	}
+	const popup = {
+		document: {
+			open: () => events.push("open document"),
+			write: value => html.push(value),
+			close: () => events.push("close document"),
+		},
+		focus: () => events.push("focus"),
+		print: () => events.push("print"),
+		close: () => events.push("close popup"),
+	}
+	const { AdjustmentDocumentActions } = load(
+		"apps/web/features/adjustment-documents/components/adjustment-document-actions.tsx",
+		{
+			"@repo/contracts/receipt-template": template,
+			"@/core/components/ui/button": { Button: "Button" },
+			"@/features/adjustment-documents/api/use-adjustment-documents": {
+				useAdjustmentDocumentQuery: () => ({ data: document }),
+				useRecordAdjustmentDocumentOutputMutation: () => ({
+					isPending: false,
+					mutateAsync: async payload => {
+						events.push({ output: payload })
+						if (fail) throw new Error("Output could not be recorded")
+					},
+				}),
+			},
+		},
+		{ window: { open: () => popup } }
+	)
+	const tree = AdjustmentDocumentActions({ documentId: document.id })
+	return { buttons: tree.props.children, events, html }
+}
+
+for (const documentType of ["void", "refund", "sales_return", "cancelled_sale", "correction"]) {
+	test(`${documentType} print and PDF export share a mandatory conspicuous face notice`, async () => {
+		assert.equal(template.SUPPLEMENTARY_DOCUMENT_INPUT_TAX_NOTICE, expectedNotice)
+		const output = fixture(documentType)
+		for (const [index, action] of ["print", "export"].entries()) {
+			await output.buttons[index].props.onClick()
+			const recorded = output.events.filter(event => typeof event === "object").at(-1).output
+			assert.equal(recorded.id, 41)
+			assert.equal(recorded.action, action)
+			const html = output.html.at(-1)
+			assert.ok(
+				html.includes(`<div class="input-tax-notice"><strong>${expectedNotice}</strong></div>`)
+			)
+			assert.equal(html.split(expectedNotice).length - 1, 1)
+			assert.match(html, /\.input-tax-notice\{[^}]*font-size:14px[^}]*font-weight:800/)
+			assert.ok(
+				html.indexOf(`<strong>${expectedNotice}</strong>`) < html.indexOf('<div class="adjusts">')
+			)
+			assert.ok(
+				html.indexOf(`<strong>${expectedNotice}</strong>`) < html.indexOf('<div class="footer">')
+			)
+			assert.equal(output.events.at(-1), "print")
+		}
+		assert.equal(
+			output.html[0],
+			output.html[1],
+			"Print and Export PDF use the same complete document"
+		)
+	})
+}
+
+test("the supplementary notice preserves source escaping and does not permit an unrecorded output", async () => {
+	const output = fixture("sales_return")
+	await output.buttons[0].props.onClick()
+	assert.match(output.html[0], /Test &lt;item&gt;/)
+	assert.doesNotMatch(output.html[0], /Test <item>/)
+	const rejected = fixture("correction", true)
+	await rejected.buttons[1].props.onClick()
+	assert.deepEqual(rejected.html, [])
+	assert.equal(rejected.events.includes("print"), false)
+	assert.equal(rejected.events.at(-1), "close popup")
+})

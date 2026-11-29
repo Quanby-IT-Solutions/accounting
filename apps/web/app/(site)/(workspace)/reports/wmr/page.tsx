@@ -16,6 +16,7 @@ import { DataTableRowActions } from "@/core/components/data-table/data-table-row
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import {
 	extractAppRoleOrDefault,
@@ -861,13 +862,15 @@ export default function Page() {
 												{formatDateTime(row.endUserActionAt || row.issuedAt)}
 											</td>
 											<td className="px-3 py-2">
-												<Button
-													type="button"
-													size="sm"
-													onClick={() => openCreateModalFromIssuedRequest(row)}
-												>
-													Create WMR
-												</Button>
+												<RowActionsMenu label={`Actions for ${row.risNo ?? row.id}`}>
+													<Button
+														type="button"
+														size="sm"
+														onClick={() => openCreateModalFromIssuedRequest(row)}
+													>
+														Create WMR
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}

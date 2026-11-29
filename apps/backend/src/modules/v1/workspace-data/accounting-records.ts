@@ -18,6 +18,16 @@ import { findOfflineReceipt, writeOfflineReceipt } from "./offline-receipts"
 import { parseOfflinePlan, type OfflineMutationIdentity } from "./offline.model"
 import type { DataSession } from "./types"
 
+function backupAuditAction(
+	module: string,
+	existing: boolean,
+	saved: SavedAccountingRecord
+): "create" | "update" | "backup" | "restore_test" {
+	if (module !== "backup-disaster-recovery") return existing ? "update" : "create"
+	const text = `${saved.backupType ?? ""} ${saved.restoreResult ?? ""} ${saved.status ?? ""}`
+	return /restore/i.test(text) ? "restore_test" : "backup"
+}
+
 class RecordRequestError extends Error {
 	constructor(
 		message: string,
@@ -194,7 +204,7 @@ export async function SAVE(
 				companyId,
 				userId: actor.id,
 				userName: actor.name,
-				action: existing ? "update" : "create",
+				action: backupAuditAction(module, Boolean(existing), saved),
 				module,
 				entityName: "Accounting record",
 				entityId: saved.id,

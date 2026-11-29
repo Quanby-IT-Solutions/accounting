@@ -531,7 +531,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Validate discounts and withholding",
-				"The totals include Less: SC/PWD-Discount, Less: Withholding Tax, and Add: VAT when applicable. Enter only supported amounts and beneficiary information. These invoice adjustments do not automatically prepare all compensation or withholding returns.",
+				"The totals include Less: SC/PWD-Discount, Less: Creditable Withholding Tax (CWT), and Add: VAT when applicable. Enter only supported amounts and beneficiary information. These invoice adjustments do not automatically prepare all compensation or withholding returns.",
 				page
 			),
 			step(

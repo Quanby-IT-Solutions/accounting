@@ -15,9 +15,17 @@ export type OfflineMutation = {
 	payload: Record<string, unknown>
 	title: string
 	createdAt: string
+	/** Provisional local sales-draft reference; absent on legacy queue records. */
+	offlineReference?: string
 	status: "pending" | "failed" | "synced"
 	error?: string
-	result?: { recordId: string; referenceNo: string; syncedAt?: string }
+	result?: {
+		recordId: string
+		referenceNo: string
+		syncedAt?: string
+		offlineReference?: string
+		offlineCreatedAt?: string
+	}
 }
 
 export type OfflineSnapshot = {

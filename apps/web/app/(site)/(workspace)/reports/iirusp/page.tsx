@@ -14,6 +14,7 @@ import { DataTableRowActions } from "@/core/components/data-table/data-table-row
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { getApiErrorMessage } from "@/core/lib/api-error"
@@ -1191,13 +1192,15 @@ export default function Page() {
 												{row.workflow?.stage ?? "inspection_disposal_required"}
 											</td>
 											<td className="px-3 py-2">
-												<Button
-													size="sm"
-													type="button"
-													onClick={() => openCreateFromIssuedRow(row)}
-												>
-													Create IIRUSP
-												</Button>
+												<RowActionsMenu label={`Actions for ${row.risNo ?? row.id}`}>
+													<Button
+														size="sm"
+														type="button"
+														onClick={() => openCreateFromIssuedRow(row)}
+													>
+														Create IIRUSP
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}

@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common"
 
 import { QlegalAccessModule } from "@/common/qlegal/qlegal-access"
+import { BirEisModule } from "@/modules/bir-eis/bir-eis.module"
 import { DocumentArchiveModule } from "@/modules/document-archive/document-archive.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { AccountingEngineModule } from "@/modules/v1/accounting-engine/accounting-engine.module"
@@ -13,6 +14,7 @@ import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-rec
 
 @Module({
 	imports: [
+		BirEisModule,
 		DocumentArchiveModule,
 		QlegalAccessModule,
 		AccountingEngineModule,

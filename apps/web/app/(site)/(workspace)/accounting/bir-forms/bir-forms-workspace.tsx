@@ -14,6 +14,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "@/core/components/ui/dr
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -26,13 +27,14 @@ import {
 	getBirFormCatalogEntry,
 	type BirFormSlug,
 } from "@/features/accounting-fmis/bir-form-catalog"
+import { useApSupplierInvoicesQuery } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import {
 	use0619EPreviewQuery,
 	use1601EQPreviewQuery,
 	use1604EPreviewQuery,
+	useBirFormsQuery,
 	useDeleteBirFormMutation,
 	useSetBirFormStatusMutation,
-	useBirFormsQuery,
 } from "@/features/bir-compliance/api/use-bir-compliance"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 import {
@@ -41,15 +43,7 @@ import {
 } from "@/features/bir-compliance/lib/form-draft"
 
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
-import { useApSupplierInvoicesQuery } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import { Bir0605FormModal } from "./0605-form-modal"
-import { BirFormConfirmDialog, type BirFormConfirmRequest } from "./bir-form-confirm-dialog"
-import { downloadPdfBlob, printPdfBlob } from "./bir-form-pdf-output"
-import { BirFormRowActions } from "./bir-form-row-actions"
-import { BirFormRowMenu, type BirFormRowMenuState } from "./bir-form-row-menu"
-import { BirFilingReminderStrip } from "./bir-filing-reminder-strip"
-import { Bir0619EMonthlyTracker } from "./0619-e-monthly-tracker"
-import { Bir0619ENoticeCard } from "./0619-e-notice-card"
 import {
 	calculateTotalAmount,
 	createBlankBir0605Form,
@@ -75,6 +69,8 @@ import {
 	validateBir0619EForm,
 	type Bir0619EFormData,
 } from "./0619-e-model"
+import { Bir0619EMonthlyTracker } from "./0619-e-monthly-tracker"
+import { Bir0619ENoticeCard } from "./0619-e-notice-card"
 import {
 	BIR_0619_E_TEMPLATE_URL,
 	buildFilledBir0619E,
@@ -112,8 +108,6 @@ import {
 	pdfDataUrlFromBytes as pdf1601CDataUrlFromBytes,
 } from "./1601-c-pdf"
 import { Bir1601EQFormModal } from "./1601-eq-form-modal"
-import { Bir1601EQNoticeCard } from "./1601-eq-notice-card"
-import { Bir1601EQQuarterlyTracker } from "./1601-eq-quarterly-tracker"
 import {
 	applyPreviewAmounts1601EQ,
 	calculateTotalAmountDue as calculate1601EQTotalAmountDue,
@@ -124,11 +118,13 @@ import {
 	validateBir1601EQForm,
 	type Bir1601EQFormData,
 } from "./1601-eq-model"
+import { Bir1601EQNoticeCard } from "./1601-eq-notice-card"
 import {
 	BIR_1601_EQ_TEMPLATE_URL,
 	buildFilledBir1601EQ,
 	pdfBlobFromBytes as pdf1601EQBlobFromBytes,
 } from "./1601-eq-pdf"
+import { Bir1601EQQuarterlyTracker } from "./1601-eq-quarterly-tracker"
 import { Bir1601FQFormModal } from "./1601-fq-form-modal"
 import {
 	calculateTotalAmountDue,
@@ -161,7 +157,6 @@ import {
 } from "./1604-c-pdf"
 import { Bir1604EAnnualTracker } from "./1604-e-annual-tracker"
 import { Bir1604EFormModal } from "./1604-e-form-modal"
-import { Bir1604ENoticeCard } from "./1604-e-notice-card"
 import {
 	applyPreviewRemittances1604E,
 	calculateGrandRemittanceTotal as calculate1604EGrandRemittanceTotal,
@@ -171,6 +166,7 @@ import {
 	yearLabel as year1604ELabel,
 	type Bir1604EFormData,
 } from "./1604-e-model"
+import { Bir1604ENoticeCard } from "./1604-e-notice-card"
 import {
 	BIR_1604_E_TEMPLATE_URL,
 	buildFilledBir1604E,
@@ -278,6 +274,11 @@ import {
 	pdf1702QBlobFromBytes,
 	pdf1702QDataUrlFromBytes,
 } from "./1702q-pdf"
+import { BirFilingReminderStrip } from "./bir-filing-reminder-strip"
+import { BirFormConfirmDialog, type BirFormConfirmRequest } from "./bir-form-confirm-dialog"
+import { downloadPdfBlob, printPdfBlob } from "./bir-form-pdf-output"
+import { BirFormRowActions } from "./bir-form-row-actions"
+import { BirFormRowMenu, type BirFormRowMenuState } from "./bir-form-row-menu"
 
 type BirFormDisplayStatus =
 	"Draft" | "Generated" | "Reviewed" | "Ready for Filing" | "Filed" | "Voided"
@@ -541,11 +542,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			...period,
 			formData: structuredClone(data) as Record<string, unknown>,
 			templatePath,
-			status: submit
-				? "submitted"
-				: existing?.status === "generated"
-					? "generated"
-					: "draft",
+			status: submit ? "submitted" : existing?.status === "generated" ? "generated" : "draft",
 		})
 		if (!saved) return
 		toast.success(
@@ -653,13 +650,17 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	// has to be recalculated from that month's invoices and the form has to say so. The
 	// month is compared as a key, so a stored value carrying a day still matches.
 	const filed0619EForMonth = (() => {
-		const key = String(form0619E.monthOf ?? "").slice(0, 7).trim()
+		const key = String(form0619E.monthOf ?? "")
+			.slice(0, 7)
+			.trim()
 		if (!/^\d{4}-\d{2}$/.test(key)) return null
 		return (
 			records0619E.find(
 				record =>
 					record.status === "Filed" &&
-					String(record.data.monthOf ?? "").slice(0, 7).trim() === key &&
+					String(record.data.monthOf ?? "")
+						.slice(0, 7)
+						.trim() === key &&
 					String(record.id) !== (editing0619ERecordId ?? "")
 			) ?? null
 		)
@@ -2347,7 +2348,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-		async function save0619ERecord() {
+	async function save0619ERecord() {
 		await saveCurrentDraft(
 			form0619E,
 			editing0619ERecordId,
@@ -2357,7 +2358,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		)
 	}
 
-		function submit0619ERecord() {
+	function submit0619ERecord() {
 		// A new return must be saved as a draft first; only a saved draft may be submitted.
 		if (!editing0619ERecordId) {
 			toast.error("Save this 0619-E as a draft before submitting it.", {
@@ -3254,14 +3255,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEditForm(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEditForm(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -3312,14 +3315,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit0619FForm(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit0619FForm(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -3377,10 +3382,18 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 													onOpen={() => openEdit0619EForm(record)}
 													onSaveFinal={() => void submitSaved0619E(record)}
 													onPrint={() =>
-														void runPdfAction(() => prepare0619EPdf(record), `${record.formNo}.pdf`, "print")
+														void runPdfAction(
+															() => prepare0619EPdf(record),
+															`${record.formNo}.pdf`,
+															"print"
+														)
 													}
 													onDownload={() =>
-														void runPdfAction(() => prepare0619EPdf(record), `${record.formNo}.pdf`, "download")
+														void runPdfAction(
+															() => prepare0619EPdf(record),
+															`${record.formNo}.pdf`,
+															"download"
+														)
 													}
 													onDelete={() => void deleteSaved0619E(record)}
 												/>
@@ -3434,14 +3447,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1601FQForm(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit1601FQForm(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -3591,10 +3606,18 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 													onOpen={() => openEdit1601EQForm(record)}
 													onSaveFinal={() => confirmSaveAsFinalRecord(record, "1601-EQ")}
 													onPrint={() =>
-														void runPdfAction(() => prepare1601EQPdf(record), `${record.formNo}.pdf`, "print")
+														void runPdfAction(
+															() => prepare1601EQPdf(record),
+															`${record.formNo}.pdf`,
+															"print"
+														)
 													}
 													onDownload={() =>
-														void runPdfAction(() => prepare1601EQPdf(record), `${record.formNo}.pdf`, "download")
+														void runPdfAction(
+															() => prepare1601EQPdf(record),
+															`${record.formNo}.pdf`,
+															"download"
+														)
 													}
 													onDelete={() => confirmDeleteFiledRecord(record, "1601-EQ")}
 												/>
@@ -3648,14 +3671,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1604CForm(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit1604CForm(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -3713,10 +3738,18 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 													onOpen={() => openEdit1604EForm(record)}
 													onSaveFinal={() => confirmSaveAsFinalRecord(record, "1604-E")}
 													onPrint={() =>
-														void runPdfAction(() => prepare1604EPdf(record), `${record.formNo}.pdf`, "print")
+														void runPdfAction(
+															() => prepare1604EPdf(record),
+															`${record.formNo}.pdf`,
+															"print"
+														)
 													}
 													onDownload={() =>
-														void runPdfAction(() => prepare1604EPdf(record), `${record.formNo}.pdf`, "download")
+														void runPdfAction(
+															() => prepare1604EPdf(record),
+															`${record.formNo}.pdf`,
+															"download"
+														)
 													}
 													onDelete={() => confirmDeleteFiledRecord(record, "1604-E")}
 												/>
@@ -3770,14 +3803,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1604FForm(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit1604FForm(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -3826,14 +3861,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1700Form(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit1700Form(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -3884,14 +3921,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1701Form(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit1701Form(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -3940,14 +3979,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1701MsForm(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit1701MsForm(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -3996,14 +4037,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1701AForm(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit1701AForm(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -4059,14 +4102,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1701QForm(record)}
-												>
-													Open Form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNo}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => openEdit1701QForm(record)}
+													>
+														Open Form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}
@@ -4215,14 +4260,14 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 								["draft", "generated"].includes(record.status)
 						)
 					)}
-														previewSource={preview0619ESource}
+					previewSource={preview0619ESource}
 					previewError={preview0619EError}
 					amendmentNotice={
 						filed0619EForMonth
 							? `${filingMonthLabelMonthly(form0619E.monthOf)} already has a submitted 0619-E (${filed0619EForMonth.formNo}). This filing falls outside that filed remittance, so it must be filed as an amendment.`
 							: null
 					}
-			/>
+				/>
 				<Bir0619FFormModal
 					open={is0619FOpen}
 					editing={Boolean(editing0619FRecordId)}
@@ -4505,10 +4550,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					previewSource={preview1702QSource}
 					previewError={preview1702QError}
 				/>
-				<BirFormConfirmDialog
-					request={pendingConfirm}
-					onClose={() => setPendingConfirm(null)}
-				/>
+				<BirFormConfirmDialog request={pendingConfirm} onClose={() => setPendingConfirm(null)} />
 			</div>
 		</PsmsModulePage>
 	)

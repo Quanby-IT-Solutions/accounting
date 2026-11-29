@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -1267,71 +1268,73 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 													: formatMoney(Number(report.summary.percentageTaxDue))}
 											</td>
 											<td className="px-4 py-3">
-												<Button
-													type="button"
-													variant="outline"
-													onClick={() => openReportSelection(report)}
-													disabled={
-														report.status === "voided" ||
-														report.branchId !== null ||
-														recordsQuery.isPending ||
-														recordsQuery.isError ||
-														lifecyclePending ||
-														generateReportMutation.isPending ||
-														prefillMutation.isPending ||
-														isSaving
-													}
-												>
-													Open form
-												</Button>
-												{report.branchId === null && isEligible && (
-													<div className="mt-2 flex flex-wrap gap-2">
-														{["draft", "generated"].includes(report.status) && (
-															<Button
-																type="button"
-																variant="outline"
-																size="sm"
-																disabled={reportActionsDisabled}
-																onClick={() => void changeReportStatus(report, "review")}
-															>
-																Review
-															</Button>
-														)}
-														{report.status === "reviewed" && (
-															<Button
-																type="button"
-																variant="outline"
-																size="sm"
-																disabled={reportActionsDisabled}
-																onClick={() => void changeReportStatus(report, "finalize")}
-															>
-																Finalize
-															</Button>
-														)}
-														{report.status === "finalized" && (
-															<Button
-																type="button"
-																variant="outline"
-																size="sm"
-																disabled={reportActionsDisabled}
-																onClick={() => void changeReportStatus(report, "submitted")}
-															>
-																Mark Submitted
-															</Button>
-														)}
-														{["finalized", "submitted"].includes(report.status) && (
-															<Button
-																type="button"
-																variant="outline"
-																size="sm"
-																disabled={reportActionsDisabled}
-																onClick={() => createPaymentForm(report)}
-															>
-																Create payment form
-															</Button>
-														)}
-													</div>
-												)}
+												<RowActionsMenu label={`Actions for BIR 2551Q #${report.id}`}>
+													<Button
+														type="button"
+														variant="outline"
+														onClick={() => openReportSelection(report)}
+														disabled={
+															report.status === "voided" ||
+															report.branchId !== null ||
+															recordsQuery.isPending ||
+															recordsQuery.isError ||
+															lifecyclePending ||
+															generateReportMutation.isPending ||
+															prefillMutation.isPending ||
+															isSaving
+														}
+													>
+														Open form
+													</Button>
+													{report.branchId === null && isEligible && (
+														<div className="mt-2 flex flex-wrap gap-2">
+															{["draft", "generated"].includes(report.status) && (
+																<Button
+																	type="button"
+																	variant="outline"
+																	size="sm"
+																	disabled={reportActionsDisabled}
+																	onClick={() => void changeReportStatus(report, "review")}
+																>
+																	Review
+																</Button>
+															)}
+															{report.status === "reviewed" && (
+																<Button
+																	type="button"
+																	variant="outline"
+																	size="sm"
+																	disabled={reportActionsDisabled}
+																	onClick={() => void changeReportStatus(report, "finalize")}
+																>
+																	Finalize
+																</Button>
+															)}
+															{report.status === "finalized" && (
+																<Button
+																	type="button"
+																	variant="outline"
+																	size="sm"
+																	disabled={reportActionsDisabled}
+																	onClick={() => void changeReportStatus(report, "submitted")}
+																>
+																	Mark Submitted
+																</Button>
+															)}
+															{["finalized", "submitted"].includes(report.status) && (
+																<Button
+																	type="button"
+																	variant="outline"
+																	size="sm"
+																	disabled={reportActionsDisabled}
+																	onClick={() => createPaymentForm(report)}
+																>
+																	Create payment form
+																</Button>
+															)}
+														</div>
+													)}
+												</RowActionsMenu>
 												{report.branchId !== null && (
 													<p className="text-muted-foreground mt-1 text-xs">
 														A consolidated company report is required.

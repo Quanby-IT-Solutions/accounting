@@ -9,6 +9,7 @@ import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { useAuth } from "@/services/better-auth/context/auth-provider"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
 import type { BirFormRecord } from "@/features/bir-compliance/api/use-bir-compliance"
@@ -614,9 +615,11 @@ export function Bir1701QWorkspace() {
 												</Badge>
 											</td>
 											<td className="p-3">
-												<Button variant="outline" size="sm" onClick={() => edit(record)}>
-													Open form
-												</Button>
+												<RowActionsMenu label={`Actions for ${record.formNumber}`}>
+													<Button variant="outline" size="sm" onClick={() => edit(record)}>
+														Open form
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									)

@@ -254,20 +254,24 @@ integration("Discounts with real PostgreSQL ownership predicates and row locks",
 		)
 		expect(await snapshot()).toEqual(before)
 	})
-	it("saves pending evidence, approves and reverses under real joins and locks with authenticated authors", async () => {
-		const pending = await service.create({ ...request, amount: "1500" }, "actor")
-		await service.update({ id: pending.id, notes: "Persisted evidence" }, "actor")
-		expect((await service.get(pending.id, "actor")).notes).toBe("Persisted evidence")
-		expect(
-			(await service.approve({ id: pending.id, approvedById: "foreign" }, "actor")).approvedById
-		).toBe("actor")
-		const reversal = await service.reverse({ id: pending.id, reversedById: "foreign" }, "actor")
+	it("blocks new blanket operations and preserves historical reads and reversals under real locks", async () => {
+		const before = await snapshot()
+		for (const operation of [
+			() => service.create(request, "actor"),
+			() => service.update({ id: 1, notes: "New statutory evidence" }, "actor"),
+			() => service.approve({ id: 1 }, "actor"),
+		])
+			await expect(operation()).rejects.toThrow("verified per-item statutory benefit")
+		expect(await snapshot()).toEqual(before)
+		expect(await service.get(1, "actor")).toMatchObject({ amount: "1500.00", approvedById: null })
+		await db.update(salesDiscounts).set({ approvedById: "actor" }).where(eq(salesDiscounts.id, 1))
+		const reversal = await service.reverse({ id: 1, reversedById: "foreign" }, "actor")
 		expect(reversal).toMatchObject({
 			amount: "-1500.00",
 			approvedById: "actor",
 			vatImpactAmount: "0.00",
 		})
-		expect((await service.reverse({ id: pending.id }, "actor")).id).toBe(reversal.id)
+		expect((await service.reverse({ id: 1 }, "actor")).id).toBe(reversal.id)
 		expect(
 			(await db.select().from(auditLogs)).every(
 				row => row.userId === "actor" && row.companyId === "own"
@@ -291,9 +295,10 @@ integration("Discounts with real PostgreSQL ownership predicates and row locks",
 	})
 	it("rolls back SQL postings, invoice totals and source records if invoice archive fails", async () => {
 		await db.update(salesInvoices).set({ status: "posted" }).where(eq(salesInvoices.id, 1))
+		await db.update(salesDiscounts).set({ approvedById: "actor" }).where(eq(salesDiscounts.id, 1))
 		const before = await snapshot()
 		archive.captureInvoice.mockRejectedValueOnce(new Error("Archive unavailable"))
-		await expect(service.create(request, "actor")).rejects.toThrow("Archive unavailable")
+		await expect(service.reverse({ id: 1 }, "actor")).rejects.toThrow("Archive unavailable")
 		expect(await snapshot()).toEqual(before)
 	})
 })

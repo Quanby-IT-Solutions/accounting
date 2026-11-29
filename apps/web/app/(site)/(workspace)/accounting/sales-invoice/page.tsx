@@ -8,7 +8,6 @@ import {
 	Delete02Icon,
 	Edit,
 	Eye,
-	MoreHorizontal,
 	PlusSignIcon,
 	ReceiptDollarIcon,
 	ReturnRequestIcon,
@@ -16,7 +15,14 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
+import {
+	calculateRecordedInvoiceSummary,
+	type InvoiceCalculatedBenefit,
+} from "@repo/contracts/invoice-calculation"
+import type {
+	StatutoryBenefitVerification,
+	StatutoryDiscountClassification,
+} from "@repo/contracts/statutory-benefits"
 
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -37,16 +43,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/core/components/ui/dropdown-menu"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/popover"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -79,6 +79,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
+import { BirEisStatusPanel } from "@/features/bir-eis/components/bir-eis-status-panel"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
 import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
@@ -97,16 +98,24 @@ import {
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
 import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
+import { StatutoryBenefitVerificationFields } from "@/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields"
 import {
 	normalizeInvoiceNumbering,
 	type InvoiceNumbering,
 } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
 import {
+	BENEFICIARY_ID_TYPES,
 	DEFAULT_RECEIPT_TEMPLATE,
+	deriveRecordedNonVatSalesBreakdown,
+	formatInvoiceDiscountRate,
 	formatReceiptCurrency,
+	getBeneficiaryIdLabel,
+	isVatAndPercentageTaxExemptSale,
 	normalizeInvoiceNumberDigits,
+	type BeneficiaryIdType,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
+	type StatutoryDiscountBreakdownRow,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
 import {
 	calculateInvoiceEditorTotals,
@@ -121,6 +130,11 @@ import {
 	selectInvoiceCustomer,
 	type SalesInvoiceEditorLine,
 } from "@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model"
+import {
+	editableStatutoryBenefitVerification,
+	emptyStatutoryBenefitVerification,
+	statutoryBenefitVerificationPayload,
+} from "@/features/sales-invoice-official-receipt/lib/statutory-benefit-form"
 import {
 	SourceDocumentOcrDialog,
 	type SourceDocumentOcrResult,
@@ -161,6 +175,19 @@ const invoiceDocumentTypeOptions = [
 	},
 ] as const
 type InvoiceDocumentType = (typeof invoiceDocumentTypeOptions)[number]["value"]
+const creditableWithholdingTaxLabel = "Less: Creditable Withholding Tax (CWT)"
+const beneficiaryTypeLabels: Record<BeneficiaryIdType, string> = {
+	senior_citizen: "Senior Citizen (SC)",
+	pwd: "Person with Disability (PWD)",
+	national_athlete_coach: "National Athlete / Coach (NAAC / PNSTM)",
+	solo_parent: "Solo Parent",
+	medal_of_valor_awardee: "Medal of Valor (MOV) Awardee",
+	medal_of_valor_dependent: "Medal of Valor (MOV) Dependent",
+}
+
+function isScOrPwdId(type: string) {
+	return type === "senior_citizen" || type === "pwd"
+}
 
 function invoiceDocumentLabel(documentType: InvoiceDocumentType) {
 	return documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice"
@@ -168,13 +195,42 @@ function invoiceDocumentLabel(documentType: InvoiceDocumentType) {
 
 function taxTreatmentLabel(tax: TaxOption, sellerIsNonVat = false) {
 	if (tax.code === "historical_source") return tax.name
-	if (sellerIsNonVat && tax.taxType === "non_vat") return "Sales subject to percentage tax"
+	if (sellerIsNonVat && tax.taxType === "non_vat") return "Sales Subject to Percentage Tax (SSPT)"
 	if (sellerIsNonVat && tax.taxType === "vat_exempt") return "Exempt sales"
 	if (tax.taxType === "vatable") return `VATable (${Number(tax.rate) * 100}% VAT)`
-	if (tax.taxType === "vat_exempt") return "VAT-Exempt"
-	if (tax.taxType === "zero_rated") return "Zero-Rated"
+	if (tax.taxType === "vat_exempt") return "VAT Exempt Sales (exempt)"
+	if (tax.taxType === "zero_rated") return "Zero-Rated Sale (0% VAT)"
 	if (tax.taxType === "non_vat") return "Non-VAT"
 	return "Out of Scope"
+}
+
+type InvoiceLineTaxType = NonNullable<ReceiptPreviewData["lineItems"]>[number]["taxType"]
+
+function confirmedInvoiceLineTaxType(value: string | null | undefined): InvoiceLineTaxType {
+	return value === "vatable" ||
+		value === "vat_exempt" ||
+		value === "zero_rated" ||
+		value === "non_vat" ||
+		value === "out_of_scope"
+		? value
+		: null
+}
+
+function invoiceLineTaxTypeLabel(value: InvoiceLineTaxType) {
+	switch (value) {
+		case "vatable":
+			return "VATable"
+		case "vat_exempt":
+			return "VAT Exempt"
+		case "zero_rated":
+			return "Zero-Rated"
+		case "non_vat":
+			return "Non-VAT"
+		case "out_of_scope":
+			return "Out of Scope"
+		default:
+			return "Review tax treatment"
+	}
 }
 
 function taxConfigIdForItem(item: ProductServiceOption | null | undefined, taxes: TaxOption[]) {
@@ -200,16 +256,22 @@ type SalesInvoiceRow = SalesInvoice & {
 	primaryDocumentNo?: string
 	documentLabel?: string
 	receiptNo?: string | null
+	statutoryDiscountBreakdown?: StatutoryDiscountBreakdownRow[] | null
+	statutoryBenefitVerification?: StatutoryBenefitVerification | null
 }
 type InvoiceListInput = NonNullable<SalesInvoiceListInput>
 type BackendInvoiceStatus = Exclude<InvoiceListInput["status"], undefined>
 type StatusFilter = (typeof statusFilters)[number]
 type DisplayInvoiceStatus = BackendInvoiceStatus | "submitted"
 type InvoicePreviewFields = {
+	beneficiaryIdType?: BeneficiaryIdType | null
+	beneficiaryIdNo?: string | null
+	statutoryDiscountBreakdown?: StatutoryDiscountBreakdownRow[] | null
 	looseLeafPermitNo?: string | null
 	looseLeafPermitIssuedAt?: string | null
 	atpIssuedAt?: string | null
 	taxTreatment?: ReceiptPreviewData["taxTreatment"]
+	vatAndPercentageTaxExempt?: boolean
 	tradeName?: string
 	tin?: string
 	registeredAddress?: string
@@ -272,7 +334,13 @@ type InvoiceFormState = {
 	documentType: InvoiceDocumentType
 	priceBasis: "inclusive" | "exclusive"
 	taxConfigId: string
+	beneficiaryIdType: BeneficiaryIdType | ""
+	beneficiaryIdNo: string
 	discountEnabled: boolean
+	benefitMode: "none" | "recorded" | "apply"
+	statutoryBenefitVerification: StatutoryBenefitVerification
+	ordinaryBenefitInputsReviewed: boolean
+	recordedBenefitInvoice: SalesInvoiceRow | null
 	discountCardName: string
 	discountCardNumber: string
 	discountCardAddress: string
@@ -343,6 +411,7 @@ type ProductServiceOption = {
 	unitPrice: string
 	status: string
 	taxCode: string
+	statutoryDiscountClassification?: StatutoryDiscountClassification | null
 }
 
 function itemMatchesDocumentType(item: ProductServiceOption, documentType: InvoiceDocumentType) {
@@ -434,7 +503,13 @@ const EMPTY_FORM: InvoiceFormState = {
 	documentType: "sales_invoice",
 	priceBasis: "inclusive",
 	taxConfigId: "",
+	beneficiaryIdType: "",
+	beneficiaryIdNo: "",
 	discountEnabled: false,
+	benefitMode: "none",
+	statutoryBenefitVerification: emptyStatutoryBenefitVerification(),
+	ordinaryBenefitInputsReviewed: false,
+	recordedBenefitInvoice: null,
 	discountCardName: "",
 	discountCardNumber: "",
 	discountCardAddress: "",
@@ -618,6 +693,8 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 					unitPrice: String(row.unitPrice ?? "0.00"),
 					status: String(row.status ?? ""),
 					taxCode: String(row.taxCode ?? ""),
+					statutoryDiscountClassification: row.statutoryDiscountClassification as
+						StatutoryDiscountClassification | null | undefined,
 				}))
 				.filter(item => item.id && item.name),
 			taxes,
@@ -633,6 +710,162 @@ function formatCurrency(value: string | number) {
 		currency: "PHP",
 		maximumFractionDigits: 2,
 	}).format(Number.isFinite(amount) ? amount : 0)
+}
+
+function formatRecordedDiscountAmount(value: string | number | null | undefined) {
+	return value !== undefined &&
+		value !== null &&
+		String(value).trim() !== "" &&
+		Number.isFinite(Number(value))
+		? formatCurrency(value)
+		: "Unconfirmed"
+}
+
+function renderInvoiceDiscountBreakdown({
+	statutoryRows,
+	discountDetails,
+	legacyStatutoryDiscount,
+	pending = false,
+	testId,
+}: {
+	statutoryRows?: StatutoryDiscountBreakdownRow[] | null
+	discountDetails?: InvoicePreviewFields["discountDetails"]
+	legacyStatutoryDiscount?: string | number | null
+	pending?: boolean
+	testId: string
+}) {
+	const hasRecordedRows = Boolean(statutoryRows?.length)
+	const hasLegacyDiscount =
+		!hasRecordedRows &&
+		legacyStatutoryDiscount !== undefined &&
+		legacyStatutoryDiscount !== null &&
+		Number.isFinite(Number(legacyStatutoryDiscount)) &&
+		Number(legacyStatutoryDiscount) !== 0
+	if (!pending && !hasRecordedRows && !hasLegacyDiscount && !discountDetails?.length) return null
+	const amounts = (rows: Array<[string, string]>) => (
+		<dl className="divide-y text-sm">
+			{rows.map(([label, value]) => (
+				<div key={label} className="flex items-start justify-between gap-4 py-2">
+					<dt className="text-muted-foreground">{label}</dt>
+					<dd className="shrink-0 text-right tabular-nums">{value}</dd>
+				</div>
+			))}
+		</dl>
+	)
+	return (
+		<section className="space-y-3 rounded-lg border p-4" data-testid={testId}>
+			<div>
+				<h3 className="text-sm font-semibold">Discount and VAT exemption details</h3>
+				<p className="text-muted-foreground mt-1 text-xs">
+					Rates and amounts are shown separately. These amounts are already included in the invoice
+					totals.
+				</p>
+			</div>
+			{pending ? (
+				<p className="text-muted-foreground text-sm" role="status">
+					Complete the line items and verify the original VAT treatment to show the discount and VAT
+					exemption details.
+				</p>
+			) : null}
+			{statutoryRows?.map((row, index) => (
+				<div
+					key={`${row.lineNo}-${index}`}
+					className="rounded-md border p-3"
+					data-breakdown-kind="statutory"
+				>
+					<h4 className="text-sm font-medium">
+						Line {row.lineNo}: {row.description || "Invoice line"}
+					</h4>
+					{(row as StatutoryDiscountBreakdownRow & { discountSource?: string }).discountSource ===
+					"regular_promotion" ? (
+						<p className="text-sm font-medium">Regular promotional discount</p>
+					) : null}
+					{amounts([
+						[
+							(row as StatutoryDiscountBreakdownRow & Partial<InvoiceCalculatedBenefit>)
+								.discountBasis === "retail_price"
+								? "Eligible Retail Price (before discount)"
+								: "Eligible Amount Net of VAT (before discount)",
+							formatRecordedDiscountAmount(row.discountBase),
+						],
+						["Discount Rate", formatInvoiceDiscountRate(row.discountRate)],
+						["Discount Amount", formatRecordedDiscountAmount(row.discountAmount)],
+						[
+							"VAT Exemption Rate",
+							typeof row.vatExemptionAmount === "string" &&
+							row.vatExemptionAmount.trim() !== "" &&
+							Number(row.vatExemptionAmount) === 0
+								? "Not applicable"
+								: formatInvoiceDiscountRate(row.vatExemptionRate),
+						],
+						["VAT Exemption Amount", formatRecordedDiscountAmount(row.vatExemptionAmount)],
+					])}
+				</div>
+			))}
+			{hasLegacyDiscount ? (
+				<div className="rounded-md border p-3" data-breakdown-kind="legacy">
+					<h4 className="text-sm font-medium">Recorded statutory discount</h4>
+					{amounts([
+						["Discount Rate", formatInvoiceDiscountRate(null)],
+						["Discount Amount", formatRecordedDiscountAmount(legacyStatutoryDiscount)],
+						["VAT Exemption Rate", formatInvoiceDiscountRate(null)],
+						["VAT Exemption Amount", "Unconfirmed"],
+					])}
+				</div>
+			) : null}
+			{discountDetails?.map((discount, index) => (
+				<div key={index} className="rounded-md border p-3" data-breakdown-kind="module">
+					<h4 className="text-sm font-medium">
+						{discount.discountType.replaceAll("_", " ")}
+						{discount.beneficiaryName ? ` · ${discount.beneficiaryName}` : ""}
+					</h4>
+					{amounts([
+						["Discount Rate", formatInvoiceDiscountRate(discount.rate)],
+						["Discount Amount", formatRecordedDiscountAmount(discount.amount)],
+						["VAT Adjustment", formatRecordedDiscountAmount(discount.vatImpactAmount)],
+					])}
+				</div>
+			))}
+		</section>
+	)
+}
+
+function renderRecordedInvoiceTotals(invoice: SalesInvoiceRow) {
+	const nonVat = recordedNonVatSalesBreakdown(invoice)
+	const taxRows =
+		invoice.sellerVatRegistrationType === "vat"
+			? invoiceVatBreakdownRows({
+					vatableSales: invoice.vatableAmount,
+					vatAmount: invoice.outputVatAmount,
+					vatExemptSales: invoice.vatExemptAmount,
+					zeroRatedSales: invoice.zeroRatedAmount,
+				})
+			: nonVat
+				? invoiceNonVatBreakdownRows(nonVat)
+				: []
+	return (
+		<section className="overflow-hidden rounded-lg border" data-testid="recorded-invoice-totals">
+			<div className="bg-muted/30 border-b px-4 py-3">
+				<h3 className="text-sm font-semibold">Recorded invoice totals</h3>
+				<p className="text-muted-foreground mt-1 text-xs">
+					Saved amounts remain unchanged until an explicit review and recalculation.
+				</p>
+			</div>
+			<dl className="divide-y">
+				{[
+					...taxRows,
+					["Net Invoice Amount (before CWT)", invoice.netAmount],
+					[creditableWithholdingTaxLabel, invoice.withholdingTax],
+					["Total Amount Due", invoice.totalAmountDue],
+				].map(([label, value]) => (
+					<div key={label} className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
+						<dt>{label}</dt>
+						<dd className="shrink-0 tabular-nums">{formatRecordedDiscountAmount(value)}</dd>
+					</div>
+				))}
+			</dl>
+		</section>
+	)
 }
 
 function parseMoney(value: string | number | null | undefined) {
@@ -743,7 +976,7 @@ function recordedInvoiceSummary(invoice: SalesInvoiceRow | null | undefined) {
 			quantity: line.quantity,
 			unitPrice: line.unitPrice,
 			discountAmount: line.discountAmount,
-			taxType: line.taxType ?? (Number(line.vatAmount) > 0 ? "vatable" : "vat_exempt"),
+			taxType: line.taxType ?? null,
 			vatInclusive: line.vatInclusive,
 			recordedVatAmount: line.vatAmount,
 		})),
@@ -751,11 +984,51 @@ function recordedInvoiceSummary(invoice: SalesInvoiceRow | null | undefined) {
 		withholdingTax: invoice.withholdingTax,
 		statutoryDiscountAmount: invoice.scPwdDiscount,
 		statutoryDiscountVerified: Boolean(invoice.oscaPwdIdNo),
+		statutoryDiscountBreakdown: invoice.statutoryDiscountBreakdown,
+	})
+}
+
+function invoiceVatBreakdownRows(totals: {
+	vatableSales: string | number
+	vatAmount: string | number
+	vatExemptSales: string | number
+	zeroRatedSales: string | number
+}) {
+	return [
+		["VATable Sales", totals.vatableSales],
+		["VAT Amount", totals.vatAmount],
+		["VAT Exempt Sales", totals.vatExemptSales],
+		["Zero-Rated Sales", totals.zeroRatedSales],
+	] as const
+}
+
+function invoiceNonVatBreakdownRows(totals: {
+	nonVatSales: string | number
+	exemptSales: string | number
+}) {
+	return [
+		["Sales Subject to Percentage Tax (SSPT)", totals.nonVatSales],
+		["Exempt Sales", totals.exemptSales],
+	] as const
+}
+
+function recordedNonVatSalesBreakdown(invoice: SalesInvoiceRow | null | undefined) {
+	if (!invoice) return undefined
+	return deriveRecordedNonVatSalesBreakdown({
+		sellerVatRegistrationType: invoice.sellerVatRegistrationType,
+		lines: invoice.lineItems,
+		netAmount: invoice.netAmount,
+		vatableSales: invoice.vatableAmount,
+		vatAmount: invoice.outputVatAmount,
+		zeroRatedSales: invoice.zeroRatedAmount,
 	})
 }
 
 function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 	const firstLine = invoice.lineItems[0]
+	const recordedBenefits = Boolean(
+		invoice.statutoryDiscountBreakdown?.length || Number(invoice.scPwdDiscount) > 0
+	)
 	return {
 		recordOrigin: invoice.recordOrigin ?? "system_issued",
 		sourceReference: invoice.sourceReference ?? "",
@@ -797,7 +1070,15 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 							: (firstLine?.taxConfigId ?? "")
 					)
 				: "",
+		beneficiaryIdType: invoice.beneficiaryIdType ?? "",
+		beneficiaryIdNo: invoice.beneficiaryIdNo ?? "",
 		discountEnabled: Boolean(invoice.oscaPwdIdNo),
+		benefitMode: recordedBenefits ? "recorded" : "none",
+		statutoryBenefitVerification: editableStatutoryBenefitVerification(
+			invoice.statutoryBenefitVerification
+		),
+		ordinaryBenefitInputsReviewed: false,
+		recordedBenefitInvoice: recordedBenefits ? invoice : null,
 		discountCardName: invoice.discountBeneficiaryName ?? "",
 		discountCardNumber: invoice.oscaPwdIdNo ?? "",
 		discountCardAddress: invoice.discountBeneficiaryAddress ?? "",
@@ -808,7 +1089,7 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		scPwdDiscount: invoice.scPwdDiscount ?? "0.00",
 		withholdingTax: invoice.withholdingTax ?? "0.00",
 		additionalVat: invoice.additionalVat ?? "0.00",
-		lineItems: invoice.lineItems.map(line =>
+		lineItems: invoice.lineItems.map((line, index) =>
 			createSalesInvoiceEditorLine({
 				id: `invoice-line-${line.id}`,
 				taxConfigId: String(line.taxConfigId ?? ""),
@@ -819,6 +1100,10 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 				quantity: line.quantity,
 				unitPrice: line.unitPrice,
 				discountAmount: line.discountAmount,
+				excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit,
+				vatExemptionRate:
+					invoice.statutoryDiscountBreakdown?.find(row => row.lineNo === index + 1)
+						?.vatExemptionRate ?? undefined,
 			})
 		),
 		productServiceId: String(firstLine?.productServiceId ?? ""),
@@ -947,6 +1232,10 @@ export default function SalesInvoicePage() {
 	}, [router, searchParams])
 
 	function openInvoiceOcr() {
+		if (formState.benefitMode === "recorded") {
+			setFormError("Reverify the recorded benefits before replacing monetary invoice values.")
+			return
+		}
 		const hasEnteredValues = Boolean(
 			formState.customerName.trim() ||
 			formState.customerTin.trim() ||
@@ -974,6 +1263,7 @@ export default function SalesInvoicePage() {
 	}
 
 	function commitOcrResult(result: SourceDocumentOcrResult) {
+		if (formState.benefitMode === "recorded") return
 		ocrImported.current = true
 		const extracted = normalizeSalesInvoiceOcr(result)
 		const keepCurrent = ocrSession.current.returnToForm
@@ -1181,7 +1471,9 @@ export default function SalesInvoicePage() {
 	const isLedgerExtract = isHistoricalRecord && formState.evidenceType === "client_ledger_extract"
 	const sellerIsNonVat = isHistoricalRecord
 		? formState.historicalSellerVatRegistrationType === "non_vat"
-		: matchingTemplate?.sellerVatRegistrationType === "non_vat"
+		: formState.benefitMode === "recorded"
+			? formState.recordedBenefitInvoice?.sellerVatRegistrationType === "non_vat"
+			: matchingTemplate?.sellerVatRegistrationType === "non_vat"
 	const invoiceTaxOptions = (
 		isHistoricalRecord ? HISTORICAL_TAX_OPTIONS : setupOptions.taxes
 	).filter(
@@ -1192,6 +1484,7 @@ export default function SalesInvoicePage() {
 	useEffect(() => {
 		if (!sellerIsNonVat) return
 		setFormState(current => {
+			if (current.benefitMode === "recorded") return current
 			const allowedTaxes = (
 				current.recordOrigin === "historical" ? HISTORICAL_TAX_OPTIONS : setupOptions.taxes
 			).filter(
@@ -1221,7 +1514,7 @@ export default function SalesInvoicePage() {
 				})),
 			}
 		})
-	}, [sellerIsNonVat, setupOptions.taxes, isHistoricalRecord])
+	}, [sellerIsNonVat, setupOptions.taxes, isHistoricalRecord, formState.benefitMode])
 	const templateSettingsError =
 		templateQuery.isError || (templateQuery.data && !matchingTemplate)
 			? "Unable to load invoice template settings for this company. Please retry."
@@ -1608,6 +1901,7 @@ export default function SalesInvoicePage() {
 		(detailQuery.data as SalesInvoiceRow | undefined) ??
 		rawInvoices.find(invoice => invoice.id === detailId) ??
 		null
+	const savedNonVatBreakdown = recordedNonVatSalesBreakdown(detailInvoice)
 	const previewData = previewQuery.data as
 		(typeof previewQuery.data & InvoicePreviewFields) | undefined
 	const selectedPreview =
@@ -1615,6 +1909,8 @@ export default function SalesInvoicePage() {
 			? ({
 					...recordedInvoiceSummary(detailInvoice),
 					documentNo: previewData.receiptNo || previewData.invoiceNo || "—",
+					offlineReference: previewData.offlineReference,
+					offlineCreatedAt: previewData.offlineCreatedAt,
 					documentLabel: previewData.documentLabel || documentTitle.toUpperCase(),
 					companyId: previewData.taxpayerName,
 					sellerRegisteredName: previewData.taxpayerName,
@@ -1622,6 +1918,7 @@ export default function SalesInvoicePage() {
 					sellerTin: previewData.tin,
 					sellerVatRegistrationType: previewData.sellerVatRegistrationType,
 					taxTreatment: previewData.taxTreatment,
+					vatAndPercentageTaxExempt: previewData.vatAndPercentageTaxExempt,
 					sellerAddress: previewData.registeredAddress,
 					sellerBranchCode: previewData.branchCode,
 					sellerSoftwareVersion: previewData.softwareVersion,
@@ -1651,6 +1948,9 @@ export default function SalesInvoicePage() {
 					businessStyle: previewData.businessStyle ?? "",
 					terms: previewData.terms ?? "",
 					oscaPwdIdNo: previewData.oscaPwdIdNo ?? "",
+					beneficiaryIdType: previewData.beneficiaryIdType,
+					beneficiaryIdNo: previewData.beneficiaryIdNo,
+					statutoryDiscountBreakdown: previewData.statutoryDiscountBreakdown,
 					cardholderSignature: previewData.cardholderSignature ?? "",
 					transactionDate: previewData.transactionDate ?? "",
 					salesType: parseMoney(previewData.summary.balanceDue) > 0 ? "credit" : "cash",
@@ -1660,6 +1960,7 @@ export default function SalesInvoicePage() {
 						0
 					),
 					lineItems: previewData.lineItems.map(line => ({
+						taxType: confirmedInvoiceLineTaxType(line.taxType),
 						unit: line.unit,
 						description: line.description,
 						quantity: parseMoney(line.quantity),
@@ -1707,6 +2008,11 @@ export default function SalesInvoicePage() {
 			: null
 	const modalInvoicePreview =
 		selectedPreview ?? (detailInvoice ? buildInvoicePreviewFromInvoice(detailInvoice) : null)
+	const savedPreviewLines = modalInvoicePreview?.lineItems ?? []
+	const showSavedLineTaxTypes =
+		savedPreviewLines.length > 0 &&
+		(savedPreviewLines.some(line => !line.taxType) ||
+			new Set(savedPreviewLines.map(line => line.taxType)).size > 1)
 	const isInvoiceDataLoading = invoicesQuery.isLoading
 	const invoiceListUnavailable = invoicesQuery.isError && invoicesQuery.data === undefined
 	const financialInvoices = rawInvoices.filter(invoice => !isUnconfirmedHistoricalInvoice(invoice))
@@ -1759,6 +2065,22 @@ export default function SalesInvoicePage() {
 	const branchTerminals = setupOptions.terminals.filter(
 		terminal => !formState.branchId || terminal.branchId === formState.branchId
 	)
+	const isRecordedBenefitMode = formState.benefitMode === "recorded"
+	const benefitCategoryCodes = [
+		...new Set(
+			formState.lineItems.flatMap(line =>
+				line.excludeFromStatutoryBenefit
+					? []
+					: (setupOptions.items.find(item => item.id === line.productServiceId)
+							?.statutoryDiscountClassification?.categoryCodes ?? [])
+			)
+		),
+	]
+	const benefitVerification = statutoryBenefitVerificationPayload(
+		formState.statutoryBenefitVerification,
+		formState.beneficiaryIdType,
+		benefitCategoryCodes
+	)
 	const editorTotals = calculateInvoiceEditorTotals(
 		// An untouched line has no quantity or price yet. Totals stay at zero so the
 		// draft preview can show the invoice number without inventing a product row.
@@ -1779,12 +2101,65 @@ export default function SalesInvoicePage() {
 			priceBasis: formState.priceBasis,
 			sellerIsNonVat,
 			historicalRecord: isHistoricalRecord,
-			statutoryDiscountEligible: formState.discountEnabled,
+			statutoryDiscountEligible: false,
+			statutoryBenefits:
+				formState.benefitMode === "apply"
+					? {
+							stateInput: {
+								beneficiaryType: formState.beneficiaryIdType || null,
+								beneficiaryIdNo: formState.beneficiaryIdNo.trim() || null,
+								transactionDate: formState.transactionDate,
+								verification: benefitVerification,
+							},
+							items: setupOptions.items,
+						}
+					: undefined,
 			recordedVatAmounts: Object.fromEntries(
 				formState.lineItems.map(line => [line.id, line.recordedVatAmount ?? ""])
 			),
 		}
 	)
+	const effectiveLineTaxTypes = formState.lineItems.map((line, index): InvoiceLineTaxType => {
+		if (isRecordedBenefitMode)
+			return confirmedInvoiceLineTaxType(
+				formState.recordedBenefitInvoice?.lineItems[index]?.taxType
+			)
+		const calculated = editorTotals.lines[index]
+		const selected = invoiceTaxOptions.find(
+			tax => tax.id === (formState.taxConfigId || line.taxConfigId)
+		)
+		return selected || calculated?.benefit ? confirmedInvoiceLineTaxType(calculated?.taxType) : null
+	})
+	const draftStatutoryDiscountBreakdown: StatutoryDiscountBreakdownRow[] | undefined =
+		isRecordedBenefitMode
+			? (formState.recordedBenefitInvoice?.statutoryDiscountBreakdown ?? undefined)
+			: formState.benefitMode === "apply" && !isHistoricalRecord && editorTotals.isComplete
+				? editorTotals.lines.flatMap((line, index) =>
+						line.benefit
+							? [
+									{
+										lineNo: index + 1,
+										description: formState.lineItems[index]?.description.trim() || "Invoice line",
+										...line.benefit,
+										policyCode: editorTotals.benefitDecisions[index]?.policyCode,
+										policyVersion: editorTotals.benefitDecisions[index]?.policyVersion,
+										categoryCodes: editorTotals.benefitDecisions[index]?.categoryCodes,
+										beneficiaryType: editorTotals.benefitDecisions[index]?.beneficiaryType,
+										capEligibleAmount: editorTotals.benefitDecisions[index]?.capEligibleAmount,
+										lpgKilograms: editorTotals.benefitDecisions[index]?.lpgKilograms,
+										keroseneLitres: editorTotals.benefitDecisions[index]?.keroseneLitres,
+									},
+								]
+							: []
+					)
+				: undefined
+	const requestedBenefitPolicies = [
+		...new Set(
+			editorTotals.benefitDecisions.flatMap(decision =>
+				decision.policyCode ? [decision.policyCode] : []
+			)
+		),
+	]
 	const ocrSummaryDifferences = ocrSourceAmounts
 		? invoiceOcrSummaryDifferences(editorTotals, ocrSourceAmounts)
 		: []
@@ -1860,87 +2235,127 @@ export default function SalesInvoicePage() {
 				? "Waiting for invoice template"
 				: `${formatInvoiceSeriesPreview(previewSeriesStartNo, invoiceNumberDigits)} to ${formatInvoiceSeriesPreview(previewSeriesEndNo, invoiceNumberDigits)}`
 			: "-"
-	const draftReceiptPreview: ReceiptPreviewData = {
-		documentNo: (formMode === "edit" && formState.invoiceNo) || invoiceSeriesPreview,
-		documentLabel: invoiceDocumentLabel(formState.documentType),
-		companyId: formState.companyId,
-		sellerRegisteredName: receiptTemplate.sellerRegisteredName,
-		sellerTradeName: receiptTemplate.brandName,
-		sellerTin: receiptTemplate.sellerTin,
-		sellerVatRegistrationType: receiptTemplate.sellerVatRegistrationType,
-		taxTreatment: formState.discountEnabled ? "vat_exempt" : draftTaxTreatment,
-		sellerAddress: receiptTemplate.sellerAddress || selectedBranch?.address || "",
-		sellerBranchCode: selectedBranch?.code || "",
-		sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
-		branchId: formState.branchId,
-		branchName: selectedBranch?.name || "",
-		branchAddress: selectedBranch?.address || "",
-		terminalId: formState.terminalId,
-		terminalCode: selectedTerminal?.terminalCode || "",
-		min: selectedTerminal?.machineIdentificationNo || "",
-		serialNo: selectedTerminal?.serialNo || "",
-		atpNo: previewAtpNo,
-		atpIssuedAt: matchingInvoiceSeries?.atpNo ? matchingInvoiceSeries.atpIssuedAt || "" : "",
-		looseLeafPermitNo: matchingInvoiceSeries?.looseLeafPermitNo || "",
-		looseLeafPermitIssuedAt: matchingInvoiceSeries?.looseLeafPermitNo
-			? matchingInvoiceSeries.looseLeafPermitIssuedAt || ""
-			: "",
-		ptuNo: previewPtuNo,
-		dateIssued: previewPtuDate,
-		approvedInclusiveSeries: approvedSeriesPreview,
-		customerName: effectiveCustomerName,
-		customerTin: effectiveCustomerTin,
-		customerAddress: effectiveCustomerAddress,
-		businessStyle: formState.businessStyle,
-		terms: formState.terms,
-		oscaPwdIdNo: formState.oscaPwdIdNo,
-		cardholderSignature: formState.cardholderSignature,
-		transactionDate: formState.transactionDate,
-		dueDate: formState.dueDate,
-		salesType: formState.salesType,
-		paymentRecorded: false,
-		amountPaid: 0,
-		lineItems: formState.lineItems.flatMap((line, index) =>
-			isVisibleSalesInvoiceLine(line)
-				? [
-						{
-							unit: line.unit.trim(),
-							description: line.description.trim() || line.productServiceName.trim(),
-							quantity: Math.max(parseMoney(line.quantity), 0),
-							unitPrice: Math.max(parseMoney(line.unitPrice), 0),
-							amount: parseMoney(editorTotals.lines[index]?.netAmount),
-							discountAmount: parseMoney(editorTotals.lines[index]?.discountAmount),
-							vatAmount: parseMoney(editorTotals.lines[index]?.vatAmount),
-							vatInclusive: formState.priceBasis === "inclusive",
-							calculationComplete: editorTotals.lines[index]?.isComplete === true,
-						},
-					]
-				: []
+	const calculatedTreatments = [
+		...new Set(
+			editorTotals.lines
+				.filter(line => line.isComplete)
+				.map(line => line.taxType)
+				.filter(Boolean)
 		),
-		description: effectiveItemDescription,
-		quantity: quantityValue,
-		unitPrice: unitPriceValue,
-		grossAmount: grossPreviewAmount,
-		discountAmount: discountPreviewAmount,
-		vatableSales: vatablePreviewAmount,
-		vatExemptSales: parseMoney(editorTotals.vatExemptSales),
-		nonVatSales: parseMoney(editorTotals.nonVatSales),
-		exemptSales: parseMoney(editorTotals.exemptSales),
-		vatZeroRatedSales: parseMoney(editorTotals.vatZeroRatedSales),
-		outputVat: outputVatPreviewAmount,
-		netAmount: netPreviewAmount,
-		scPwdDiscount: parseMoney(editorTotals.scPwdDiscount),
-		withholdingTax: parseMoney(editorTotals.withholdingTax),
-		additionalVat: parseMoney(editorTotals.additionalVat),
-		totalAmountDue: parseMoney(editorTotals.totalAmountDue),
-		calculationComplete: editorTotals.isComplete,
-		calculationErrors: editorTotals.errors,
-		totalSalesVatInclusive: parseMoney(editorTotals.totalSalesVatInclusive),
-		lessVat: parseMoney(editorTotals.lessVat),
-		amountNetOfVat: parseMoney(editorTotals.amountNetOfVat),
-		discountBase: parseMoney(editorTotals.discountBase),
-		statutoryDiscountAmount: parseMoney(editorTotals.scPwdDiscount),
-	}
+	]
+	const draftReceiptPreview: ReceiptPreviewData =
+		isRecordedBenefitMode && formState.recordedBenefitInvoice
+			? buildInvoicePreviewFromInvoice(formState.recordedBenefitInvoice)
+			: {
+					documentNo: (formMode === "edit" && formState.invoiceNo) || invoiceSeriesPreview,
+					offlineReference:
+						formMode === "edit"
+							? rawInvoices.find(invoice => invoice.id === editingId)?.offlineReference
+							: undefined,
+					offlineCreatedAt:
+						formMode === "edit"
+							? rawInvoices.find(invoice => invoice.id === editingId)?.offlineCreatedAt
+							: undefined,
+					documentLabel: invoiceDocumentLabel(formState.documentType),
+					companyId: formState.companyId,
+					sellerRegisteredName: receiptTemplate.sellerRegisteredName,
+					sellerTradeName: receiptTemplate.brandName,
+					sellerTin: receiptTemplate.sellerTin,
+					sellerVatRegistrationType: receiptTemplate.sellerVatRegistrationType,
+					taxTreatment:
+						formState.benefitMode === "apply" && editorTotals.lines.some(line => line.benefit)
+							? calculatedTreatments.length > 1
+								? "mixed"
+								: (calculatedTreatments[0] ?? draftTaxTreatment)
+							: draftTaxTreatment,
+					vatAndPercentageTaxExempt: isVatAndPercentageTaxExemptSale({
+						sellerVatRegistrationType: receiptTemplate.sellerVatRegistrationType,
+						lines: formState.lineItems.map((line, index) => ({
+							taxType: invoiceTaxOptions.find(
+								tax => tax.id === (formState.taxConfigId || line.taxConfigId)
+							)?.taxType,
+							vatAmount: editorTotals.lines[index]?.vatAmount,
+						})),
+						vatableSales: editorTotals.vatableSales,
+						vatAmount: editorTotals.vatAmount,
+						zeroRatedSales: editorTotals.vatZeroRatedSales,
+					}),
+					sellerAddress: receiptTemplate.sellerAddress || selectedBranch?.address || "",
+					sellerBranchCode: selectedBranch?.code || "",
+					sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
+					branchId: formState.branchId,
+					branchName: selectedBranch?.name || "",
+					branchAddress: selectedBranch?.address || "",
+					terminalId: formState.terminalId,
+					terminalCode: selectedTerminal?.terminalCode || "",
+					min: selectedTerminal?.machineIdentificationNo || "",
+					serialNo: selectedTerminal?.serialNo || "",
+					atpNo: previewAtpNo,
+					atpIssuedAt: matchingInvoiceSeries?.atpNo ? matchingInvoiceSeries.atpIssuedAt || "" : "",
+					looseLeafPermitNo: matchingInvoiceSeries?.looseLeafPermitNo || "",
+					looseLeafPermitIssuedAt: matchingInvoiceSeries?.looseLeafPermitNo
+						? matchingInvoiceSeries.looseLeafPermitIssuedAt || ""
+						: "",
+					ptuNo: previewPtuNo,
+					dateIssued: previewPtuDate,
+					approvedInclusiveSeries: approvedSeriesPreview,
+					customerName: effectiveCustomerName,
+					customerTin: effectiveCustomerTin,
+					customerAddress: effectiveCustomerAddress,
+					businessStyle: formState.businessStyle,
+					terms: formState.terms,
+					oscaPwdIdNo: formState.oscaPwdIdNo,
+					beneficiaryIdType: formState.beneficiaryIdType || null,
+					beneficiaryIdNo: formState.beneficiaryIdNo.trim() || null,
+					statutoryDiscountBreakdown: draftStatutoryDiscountBreakdown,
+					cardholderSignature: formState.cardholderSignature,
+					transactionDate: formState.transactionDate,
+					dueDate: formState.dueDate,
+					salesType: formState.salesType,
+					paymentRecorded: false,
+					amountPaid: 0,
+					lineItems: formState.lineItems.flatMap((line, index) =>
+						isVisibleSalesInvoiceLine(line)
+							? [
+									{
+										taxType: effectiveLineTaxTypes[index] ?? null,
+										unit: line.unit.trim(),
+										description: line.description.trim() || line.productServiceName.trim(),
+										quantity: Math.max(parseMoney(line.quantity), 0),
+										unitPrice: Math.max(parseMoney(line.unitPrice), 0),
+										amount: parseMoney(editorTotals.lines[index]?.netAmount),
+										discountAmount: parseMoney(editorTotals.lines[index]?.discountAmount),
+										vatAmount: parseMoney(editorTotals.lines[index]?.vatAmount),
+										vatInclusive: formState.priceBasis === "inclusive",
+										calculationComplete: editorTotals.lines[index]?.isComplete === true,
+									},
+								]
+							: []
+					),
+					description: effectiveItemDescription,
+					quantity: quantityValue,
+					unitPrice: unitPriceValue,
+					grossAmount: grossPreviewAmount,
+					discountAmount: discountPreviewAmount,
+					vatableSales: vatablePreviewAmount,
+					vatExemptSales: parseMoney(editorTotals.vatExemptSales),
+					nonVatSales: parseMoney(editorTotals.nonVatSales),
+					exemptSales: parseMoney(editorTotals.exemptSales),
+					vatZeroRatedSales: parseMoney(editorTotals.vatZeroRatedSales),
+					outputVat: outputVatPreviewAmount,
+					netAmount: netPreviewAmount,
+					scPwdDiscount: parseMoney(editorTotals.scPwdDiscount),
+					withholdingTax: parseMoney(editorTotals.withholdingTax),
+					additionalVat: parseMoney(editorTotals.additionalVat),
+					totalAmountDue: parseMoney(editorTotals.totalAmountDue),
+					calculationComplete: editorTotals.isComplete,
+					calculationErrors: editorTotals.errors,
+					totalSalesVatInclusive: parseMoney(editorTotals.totalSalesVatInclusive),
+					lessVat: parseMoney(editorTotals.lessVat),
+					amountNetOfVat: parseMoney(editorTotals.amountNetOfVat),
+					discountBase: parseMoney(editorTotals.discountBase),
+					statutoryDiscountAmount: parseMoney(editorTotals.scPwdDiscount),
+				}
 	const invoiceSettingsError =
 		issuingScopeError ||
 		setupOptionsError ||
@@ -2001,6 +2416,16 @@ export default function SalesInvoicePage() {
 			transactionDate: new Date().toISOString().slice(0, 10),
 			dueDate: "",
 			terms: "Cash",
+			beneficiaryIdType: "",
+			beneficiaryIdNo: "",
+			discountEnabled: false,
+			benefitMode: "none",
+			statutoryBenefitVerification: emptyStatutoryBenefitVerification(),
+			ordinaryBenefitInputsReviewed: false,
+			recordedBenefitInvoice: null,
+			discountCardName: "",
+			discountCardNumber: "",
+			discountCardAddress: "",
 			oscaPwdIdNo: "",
 			cardholderSignature: "",
 			scPwdDiscount: "0.00",
@@ -2040,7 +2465,7 @@ export default function SalesInvoicePage() {
 		setFormState({
 			...buildFormFromInvoice(invoice),
 			...(ledgerExtract ? { priceBasis: "inclusive" } : {}),
-			lineItems: invoice.lineItems.map(line => {
+			lineItems: invoice.lineItems.map((line, index) => {
 				const lineItem = lookupById(setupOptions.items, line.productServiceId)
 				const editorLine = {
 					...createSalesInvoiceEditorLine({
@@ -2058,6 +2483,10 @@ export default function SalesInvoicePage() {
 								: (line.taxConfigId ?? "")
 						),
 						vatInclusive: line.vatInclusive ?? true,
+						excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit,
+						vatExemptionRate:
+							invoice.statutoryDiscountBreakdown?.find(row => row.lineNo === index + 1)
+								?.vatExemptionRate ?? undefined,
 					}),
 					recordedVatAmount: invoice.recordOrigin === "historical" ? line.vatAmount : undefined,
 				}
@@ -2080,8 +2509,63 @@ export default function SalesInvoicePage() {
 		setIsFormOpen(true)
 	}
 
+	function beginStatutoryBenefitReview(apply: boolean) {
+		setFormError(null)
+		setFormState(current => {
+			if (current.benefitMode !== "recorded")
+				return { ...current, benefitMode: apply ? "apply" : "none", discountEnabled: false }
+			return {
+				...current,
+				benefitMode: apply ? "apply" : "none",
+				discountEnabled: false,
+				taxConfigId: "",
+				ordinaryBenefitInputsReviewed: false,
+				statutoryBenefitVerification: emptyStatutoryBenefitVerification(),
+				lineItems: current.lineItems.map((line, index) => {
+					const proof = current.recordedBenefitInvoice?.statutoryDiscountBreakdown?.find(
+						row => row.lineNo === index + 1
+					) as
+						| (StatutoryDiscountBreakdownRow &
+								Partial<InvoiceCalculatedBenefit> & { originalDiscountAmount?: string })
+						| undefined
+					if (!proof && !Number(current.recordedBenefitInvoice?.scPwdDiscount)) return line
+					if (!proof && current.recordedBenefitInvoice?.statutoryDiscountBreakdown?.length)
+						return line
+					const originalTax =
+						proof?.originalTaxType && proof.originalTaxRate !== undefined
+							? invoiceTaxOptions.find(
+									tax =>
+										tax.taxType === proof.originalTaxType &&
+										Number(tax.rate) === Number(proof.originalTaxRate)
+								)
+							: undefined
+					return {
+						...line,
+						taxConfigId: originalTax?.id ?? "",
+						discountAmount: proof?.originalDiscountAmount ?? "0.00",
+						vatExemptionRate: undefined,
+					}
+				}),
+			}
+		})
+	}
+
 	function updateForm(key: keyof InvoiceFormState, value: string) {
-		if (key === "taxConfigId" && value) setOcrNeedsTaxReview(false)
+		if (
+			isRecordedBenefitMode &&
+			[
+				"priceBasis",
+				"documentType",
+				"taxConfigId",
+				"salesType",
+				"transactionDate",
+				"withholdingTax",
+				"beneficiaryIdType",
+				"beneficiaryIdNo",
+			].includes(key)
+		)
+			return
+		if (key === "taxConfigId" && value && value !== "__per_line__") setOcrNeedsTaxReview(false)
 		if (key === "salesType" && value) setOcrNeedsSalesTypeReview(false)
 		if (key === "documentType" && value) setOcrNeedsDocumentTypeReview(false)
 		setFormState(prev => {
@@ -2147,13 +2631,44 @@ export default function SalesInvoicePage() {
 				}
 			}
 			if (key === "taxConfigId") {
-				if (value === "__per_line__") return { ...prev, taxConfigId: "" }
+				if (value === "__per_line__")
+					return {
+						...prev,
+						taxConfigId: "",
+						lineItems: prev.lineItems.map(line => ({
+							...line,
+							taxConfigId: line.taxConfigId || prev.taxConfigId,
+						})),
+					}
 				return {
 					...prev,
 					taxConfigId: value,
 					lineItems: prev.lineItems.map(line => ({ ...line, taxConfigId: value })),
 				}
 			}
+			if (key === "beneficiaryIdType")
+				return {
+					...prev,
+					beneficiaryIdType: BENEFICIARY_ID_TYPES.find(type => type === value) ?? "",
+					beneficiaryIdNo: value === "__none__" ? "" : prev.beneficiaryIdNo,
+				}
+			if (key === "beneficiaryIdNo")
+				return {
+					...prev,
+					beneficiaryIdNo: value,
+					...(prev.discountEnabled && isScOrPwdId(prev.beneficiaryIdType)
+						? { discountCardNumber: value, oscaPwdIdNo: value }
+						: {}),
+				}
+			if (key === "discountCardNumber")
+				return {
+					...prev,
+					discountCardNumber: value,
+					oscaPwdIdNo: value,
+					...(prev.discountEnabled && isScOrPwdId(prev.beneficiaryIdType)
+						? { beneficiaryIdNo: value }
+						: {}),
+				}
 			if (key === "oscaPwdIdNo") return { ...prev, oscaPwdIdNo: value }
 			if (key === "productServiceId") {
 				const item = setupOptions.items.find(option => option.id === value)
@@ -2181,9 +2696,34 @@ export default function SalesInvoicePage() {
 		value: string | boolean,
 		options = setupOptions
 	) {
+		if (isRecordedBenefitMode) return
+		if (key === "excludeFromStatutoryBenefit") {
+			setFormState(current => ({
+				...current,
+				lineItems: current.lineItems.map(line =>
+					line.id === lineId
+						? { ...line, excludeFromStatutoryBenefit: value === true || value === "true" }
+						: line
+				),
+			}))
+			return
+		}
+		if (
+			key === "taxConfigId" &&
+			value &&
+			formState.lineItems.every(line =>
+				invoiceTaxOptions.some(
+					tax => tax.id === (line.id === lineId ? String(value) : line.taxConfigId)
+				)
+			)
+		)
+			setOcrNeedsTaxReview(false)
 		setFormState(current => {
 			const lineItems = current.lineItems.map(line => {
-				if (line.id !== lineId) return line
+				if (line.id !== lineId)
+					return key === "taxConfigId" && !line.taxConfigId && current.taxConfigId
+						? { ...line, taxConfigId: current.taxConfigId }
+						: line
 				if (key === "vatInclusive") {
 					return { ...line, vatInclusive: value === true || value === "true" }
 				}
@@ -2215,27 +2755,19 @@ export default function SalesInvoicePage() {
 					}
 				}
 
-				if (
-					current.discountEnabled &&
-					(key === "quantity" || key === "unitPrice" || key === "productServiceId")
-				) {
-					const gross = Math.max(parseMoney(nextLine.quantity) * parseMoney(nextLine.unitPrice), 0)
-					nextLine.discountAmount = (gross * 0.2).toFixed(2)
-				}
 				return nextLine
 			})
 
 			return {
 				...current,
+				taxConfigId: key === "taxConfigId" ? "" : current.taxConfigId,
 				lineItems,
-				scPwdDiscount: current.discountEnabled
-					? lineItems.reduce((sum, line) => sum + parseMoney(line.discountAmount), 0).toFixed(2)
-					: current.scPwdDiscount,
 			}
 		})
 	}
 
 	function addLine() {
+		if (isRecordedBenefitMode) return
 		setFormState(current => ({
 			...current,
 			lineItems: [
@@ -2248,6 +2780,7 @@ export default function SalesInvoicePage() {
 	}
 
 	function removeLine(lineId: string) {
+		if (isRecordedBenefitMode) return
 		setFormState(current => ({
 			...current,
 			lineItems:
@@ -2316,7 +2849,7 @@ export default function SalesInvoicePage() {
 			throw new Error("Match the invoice total and VAT to the source document before saving.")
 		if (!formState.lineItems.some(isEnteredSalesInvoiceLine))
 			throw new Error("At least one line item is required.")
-		if (!editorTotals.isComplete)
+		if (!isRecordedBenefitMode && !editorTotals.isComplete)
 			throw new Error(
 				editorTotals.errors[0] || "Complete the line items before saving the invoice."
 			)
@@ -2331,12 +2864,30 @@ export default function SalesInvoicePage() {
 				isHistoricalRecord ? "Source customer name is required." : "Registered name is required."
 			)
 		if (!formState.lineItems.length) throw new Error("At least one line item is required.")
-		if (formState.discountEnabled) {
-			if (!formState.discountCardName.trim()) throw new Error("PWD cardholder name is required.")
-			if (!formState.discountCardNumber.trim()) throw new Error("PWD card number is required.")
-			if (!formState.discountCardAddress.trim())
-				throw new Error("PWD cardholder address is required.")
-		}
+		if (Boolean(formState.beneficiaryIdType) !== Boolean(formState.beneficiaryIdNo.trim()))
+			throw new Error(
+				"Select the beneficiary identification type and enter its ID number, or clear both."
+			)
+		if (
+			formState.benefitMode !== "apply" &&
+			formState.discountEnabled &&
+			isScOrPwdId(formState.beneficiaryIdType) &&
+			formState.oscaPwdIdNo.trim() &&
+			formState.beneficiaryIdNo.trim() !== formState.oscaPwdIdNo.trim()
+		)
+			throw new Error(
+				"The beneficiary ID number must match the SC/PWD discount ID number. Reverify the source identification before saving."
+			)
+		if (formState.benefitMode === "apply" && editorTotals.benefitErrors.length)
+			throw new Error(editorTotals.benefitErrors[0])
+		if (
+			formState.recordedBenefitInvoice &&
+			!isRecordedBenefitMode &&
+			!formState.ordinaryBenefitInputsReviewed
+		)
+			throw new Error(
+				"Review and confirm the original prices, ordinary discounts and tax treatments before recalculating this saved invoice."
+			)
 		const lineItems = formState.lineItems.map((line, index) => {
 			if (
 				isHistoricalRecord &&
@@ -2385,10 +2936,8 @@ export default function SalesInvoicePage() {
 				unitPrice: isLedgerExtract
 					? (Number(line.quantity) * Number(line.unitPrice)).toFixed(2)
 					: line.unitPrice,
-				discountAmount: formState.discountEnabled
-					? (editorTotals.lines[index]?.discountAmount ?? "")
-					: line.discountAmount || "0.00",
-				vatExemptionRate: formState.discountEnabled ? line.vatExemptionRate : undefined,
+				discountAmount: line.discountAmount || "0.00",
+				excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit,
 				historicalTaxType: isHistoricalRecord
 					? HISTORICAL_TAX_OPTIONS.find(tax => tax.id === effectiveTaxId)?.taxType
 					: undefined,
@@ -2447,17 +2996,35 @@ export default function SalesInvoicePage() {
 			salesType: formState.salesType,
 			businessStyle: formState.businessStyle.trim() || undefined,
 			terms: formState.terms.trim() || undefined,
-			oscaPwdIdNo: formState.discountEnabled
-				? formState.discountCardNumber.trim() || undefined
-				: undefined,
-			discountBeneficiaryName: formState.discountEnabled
-				? formState.discountCardName.trim() || undefined
-				: undefined,
-			discountBeneficiaryAddress: formState.discountEnabled
-				? formState.discountCardAddress.trim() || undefined
-				: undefined,
+			beneficiaryIdType: formState.beneficiaryIdType || null,
+			beneficiaryIdNo: formState.beneficiaryIdNo.trim() || null,
+			...(isRecordedBenefitMode || isHistoricalRecord
+				? {}
+				: {
+						statutoryBenefitVerification:
+							formState.benefitMode === "apply"
+								? statutoryBenefitVerificationPayload(
+										formState.statutoryBenefitVerification,
+										formState.beneficiaryIdType,
+										requestedBenefitPolicies
+									)
+								: null,
+						...(formState.recordedBenefitInvoice &&
+						formState.benefitMode === "none" &&
+						formState.ordinaryBenefitInputsReviewed
+							? { statutoryBenefitClearConfirmed: true }
+							: {}),
+					}),
+			oscaPwdIdNo:
+				isRecordedBenefitMode || (!formState.recordedBenefitInvoice && !formState.oscaPwdIdNo)
+					? undefined
+					: "",
+			discountBeneficiaryName: formState.discountCardName.trim() || undefined,
+			discountBeneficiaryAddress: formState.discountCardAddress.trim() || undefined,
 			cardholderSignature: formState.cardholderSignature.trim() || undefined,
-			scPwdDiscount: formState.discountEnabled ? editorTotals.scPwdDiscount : "0.00",
+			scPwdDiscount: isRecordedBenefitMode
+				? (formState.recordedBenefitInvoice?.scPwdDiscount ?? "0.00")
+				: editorTotals.scPwdDiscount,
 			withholdingTax: formState.withholdingTax || "0.00",
 			additionalVat: "0.00",
 			notes: manualNotes || undefined,
@@ -2469,6 +3036,16 @@ export default function SalesInvoicePage() {
 		setFormError(null)
 		setActionError(null)
 		try {
+			if (formState.benefitMode === "apply" && editorTotals.benefitErrors.length)
+				throw new Error(editorTotals.benefitErrors[0])
+			if (
+				formState.recordedBenefitInvoice &&
+				!isRecordedBenefitMode &&
+				!formState.ordinaryBenefitInputsReviewed
+			)
+				throw new Error(
+					"Review and confirm the original prices, ordinary discounts and tax treatments before recalculating this saved invoice."
+				)
 			if (invoiceSettingsBlocked)
 				throw new Error(
 					invoiceNumberLengthError ||
@@ -2589,6 +3166,7 @@ export default function SalesInvoicePage() {
 
 	function buildInvoicePreviewFromInvoice(invoice: SalesInvoiceRow): ReceiptPreviewData {
 		const firstLine = invoice.lineItems[0]
+		const nonVatBreakdown = recordedNonVatSalesBreakdown(invoice)
 		const quantity = parseMoney(firstLine?.quantity ?? "0")
 		const unitPrice = parseMoney(firstLine?.unitPrice ?? "0")
 		const treatments = [...new Set(invoice.lineItems.map(line => line.taxType).filter(Boolean))]
@@ -2596,6 +3174,8 @@ export default function SalesInvoicePage() {
 		return {
 			...recordedInvoiceSummary(invoice),
 			documentNo: invoiceNumber(invoice),
+			offlineReference: invoice.offlineReference,
+			offlineCreatedAt: invoice.offlineCreatedAt,
 			documentLabel: invoice.documentLabel ?? documentTitle.toUpperCase(),
 			companyId: invoice.companyId,
 			sellerVatRegistrationType:
@@ -2606,6 +3186,13 @@ export default function SalesInvoicePage() {
 					? "vat"
 					: undefined),
 			taxTreatment: treatments.length > 1 ? "mixed" : (treatments[0] ?? undefined),
+			vatAndPercentageTaxExempt: isVatAndPercentageTaxExemptSale({
+				sellerVatRegistrationType: invoice.sellerVatRegistrationType,
+				lines: invoice.lineItems,
+				vatableSales: invoice.vatableAmount,
+				vatAmount: invoice.outputVatAmount,
+				zeroRatedSales: invoice.zeroRatedAmount,
+			}),
 			branchId: String(invoice.branchId ?? ""),
 			terminalId: String(invoice.terminalId ?? ""),
 			customerName:
@@ -2623,6 +3210,9 @@ export default function SalesInvoicePage() {
 			businessStyle: invoice.businessStyle ?? "",
 			terms: invoice.terms ?? "",
 			oscaPwdIdNo: invoice.oscaPwdIdNo ?? "",
+			beneficiaryIdType: invoice.beneficiaryIdType,
+			beneficiaryIdNo: invoice.beneficiaryIdNo,
+			statutoryDiscountBreakdown: invoice.statutoryDiscountBreakdown,
 			cardholderSignature: invoice.cardholderSignature ?? "",
 			transactionDate: invoice.transactionDate ?? "",
 			salesType: invoice.salesType,
@@ -2630,15 +3220,16 @@ export default function SalesInvoicePage() {
 			amountPaid: parseMoney(invoice.amountPaid),
 			lineItems: invoice.lineItems.flatMap(line => {
 				const description = line.description.trim()
-				const unitPrice = parseMoney(line.unitPrice)
+				const lineUnitPrice = parseMoney(line.unitPrice)
 				const amount = parseMoney(line.netAmount)
-				if (!description && unitPrice === 0 && amount === 0) return []
+				if (!description && lineUnitPrice === 0 && amount === 0) return []
 				return [
 					{
+						taxType: confirmedInvoiceLineTaxType(line.taxType),
 						unit: line.unit,
 						description,
 						quantity: parseMoney(line.quantity),
-						unitPrice,
+						unitPrice: lineUnitPrice,
 						amount,
 					},
 				]
@@ -2650,6 +3241,8 @@ export default function SalesInvoicePage() {
 			discountAmount: parseMoney(invoice.discountAmount),
 			vatableSales: parseMoney(invoice.vatableAmount),
 			vatExemptSales: parseMoney(invoice.vatExemptAmount),
+			nonVatSales: nonVatBreakdown ? parseMoney(nonVatBreakdown.nonVatSales) : undefined,
+			exemptSales: nonVatBreakdown ? parseMoney(nonVatBreakdown.exemptSales) : undefined,
 			vatZeroRatedSales: parseMoney(invoice.zeroRatedAmount),
 			outputVat: parseMoney(invoice.outputVatAmount),
 			netAmount: parseMoney(invoice.netAmount),
@@ -2990,79 +3583,78 @@ export default function SalesInvoicePage() {
 												</TableCell>
 												<TableCell className="text-right" data-label="Actions">
 													<div>
-														<DropdownMenu>
-															<DropdownMenuTrigger
-																render={
-																	<Button
-																		type="button"
-																		variant="outline"
-																		size="icon"
-																		className="size-8"
-																		aria-label={`Actions for ${invoiceNumber(invoice)}`}
-																	/>
-																}
+														<RowActionsMenu label={`Actions for ${invoiceNumber(invoice)}`}>
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																onClick={() => setDetailId(invoice.id)}
 															>
-																<HugeiconsIcon icon={MoreHorizontal} className="h-4 w-4" />
-																<span className="sr-only">Open invoice actions</span>
-															</DropdownMenuTrigger>
-															<DropdownMenuContent align="end" className="w-40">
-																<DropdownMenuItem onClick={() => setDetailId(invoice.id)}>
-																	<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
-																	View
-																</DropdownMenuItem>
-																<DropdownMenuItem
-																	disabled={!canEdit}
-																	onClick={() => openEditDialog(invoice)}
+																<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
+																View
+															</Button>
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																disabled={!canEdit}
+																onClick={() => openEditDialog(invoice)}
+															>
+																<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
+																Edit
+															</Button>
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																disabled={!canPost || postMutation.isPending}
+																onClick={() => void postInvoice(invoice)}
+															>
+																<HugeiconsIcon icon={TaskDone01Icon} className="mr-2 h-4 w-4" />
+																Post
+															</Button>
+
+															{canVoid ? (
+																<Button
+																	type="button"
+																	size="sm"
+																	variant="ghost"
+																	disabled={requestVoidMutation.isPending}
+																	className="text-destructive hover:bg-destructive/10"
+																	onClick={() => void requestVoid(invoice)}
 																>
-																	<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
-																	Edit
-																</DropdownMenuItem>
-																<DropdownMenuItem
-																	disabled={!canPost || postMutation.isPending}
-																	onClick={() => void postInvoice(invoice)}
-																>
-																	<HugeiconsIcon icon={TaskDone01Icon} className="mr-2 h-4 w-4" />
-																	Post
-																</DropdownMenuItem>
-																<DropdownMenuSeparator />
-																{canVoid ? (
-																	<DropdownMenuItem
-																		disabled={requestVoidMutation.isPending}
-																		variant="destructive"
-																		onClick={() => void requestVoid(invoice)}
-																	>
-																		<HugeiconsIcon icon={Cancel01Icon} className="mr-2 h-4 w-4" />
-																		Void
-																	</DropdownMenuItem>
-																) : null}
-																<DropdownMenuItem
-																	disabled={!canRefund || requestRefundMutation.isPending}
-																	onClick={() => void requestRefund(invoice)}
-																>
-																	<HugeiconsIcon
-																		icon={ReceiptDollarIcon}
-																		className="mr-2 h-4 w-4"
-																	/>
-																	Refund
-																</DropdownMenuItem>
-																<DropdownMenuItem
-																	disabled={!canReturn}
-																	onClick={() => openSalesReturn(invoice)}
-																>
-																	<HugeiconsIcon
-																		icon={ReturnRequestIcon}
-																		className="mr-2 h-4 w-4"
-																	/>
-																	Return
-																</DropdownMenuItem>
-															</DropdownMenuContent>
-														</DropdownMenu>
-														<OverrideDeleteButton
-															kind="sales-invoice"
-															id={invoice.id}
-															reference={invoiceNumber(invoice)}
-															onDeleted={() => setDetailId(null)}
-														/>
+																	<HugeiconsIcon icon={Cancel01Icon} className="mr-2 h-4 w-4" />
+																	Void
+																</Button>
+															) : null}
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																disabled={!canRefund || requestRefundMutation.isPending}
+																onClick={() => void requestRefund(invoice)}
+															>
+																<HugeiconsIcon icon={ReceiptDollarIcon} className="mr-2 h-4 w-4" />
+																Refund
+															</Button>
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																disabled={!canReturn}
+																onClick={() => openSalesReturn(invoice)}
+															>
+																<HugeiconsIcon icon={ReturnRequestIcon} className="mr-2 h-4 w-4" />
+																Return
+															</Button>
+
+															<OverrideDeleteButton
+																kind="sales-invoice"
+																id={invoice.id}
+																reference={invoiceNumber(invoice)}
+																onDeleted={() => setDetailId(null)}
+															/>
+														</RowActionsMenu>
 													</div>
 												</TableCell>
 											</TableRow>
@@ -3174,7 +3766,7 @@ export default function SalesInvoicePage() {
 														],
 														["VAT amount", ocrSourceAmounts.vat, editorTotals.vatAmount],
 														[
-															"Withholding tax",
+															creditableWithholdingTaxLabel,
 															ocrSourceAmounts.withholding,
 															editorTotals.withholdingTax,
 														],
@@ -3359,7 +3951,7 @@ export default function SalesInvoicePage() {
 																? ""
 																: formState.documentType
 														}
-														disabled={allowedDocumentTypes.length < 2}
+														disabled={isRecordedBenefitMode || allowedDocumentTypes.length < 2}
 														onValueChange={value =>
 															updateForm("documentType", value ?? "sales_invoice")
 														}
@@ -3415,6 +4007,7 @@ export default function SalesInvoicePage() {
 												</Label>
 												<Input
 													id="invoice-date"
+													disabled={isRecordedBenefitMode}
 													type="date"
 													value={formState.transactionDate}
 													onChange={event => updateForm("transactionDate", event.target.value)}
@@ -3430,6 +4023,7 @@ export default function SalesInvoicePage() {
 												) : (
 													<Select
 														value={ocrNeedsSalesTypeReview ? "" : formState.salesType}
+														disabled={isRecordedBenefitMode}
 														onValueChange={value =>
 															updateForm("salesType", value === "credit" ? "credit" : "cash")
 														}
@@ -3471,6 +4065,7 @@ export default function SalesInvoicePage() {
 												) : (
 													<Select
 														value={formState.priceBasis}
+														disabled={isRecordedBenefitMode}
 														onValueChange={value => updateForm("priceBasis", value ?? "inclusive")}
 													>
 														<SelectTrigger id="invoice-price-basis" className="h-9 w-full">
@@ -3497,17 +4092,15 @@ export default function SalesInvoicePage() {
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-tax-treatment">Tax Treatment</Label>
 												<Select
-													value={
-														hasMixedLineTreatments
-															? "__per_line__"
-															: formState.taxConfigId || firstEditorLine.taxConfigId || ""
-													}
+													value={formState.taxConfigId || "__per_line__"}
+													disabled={isRecordedBenefitMode}
 													onValueChange={value => updateForm("taxConfigId", value ?? "")}
 												>
 													<SelectTrigger id="invoice-tax-treatment" className="h-9 w-full">
 														<SelectValue placeholder="Select tax treatment">
 															{value => {
-																if (value === "__per_line__") return "Use saved line treatments"
+																if (value === "__per_line__")
+																	return "Mixed / per-line tax treatments"
 																const tax = invoiceTaxOptions.find(item => item.id === value)
 																return tax
 																	? taxTreatmentLabel(tax, sellerIsNonVat)
@@ -3516,11 +4109,9 @@ export default function SalesInvoicePage() {
 														</SelectValue>
 													</SelectTrigger>
 													<SelectContent>
-														{hasMixedLineTreatments && (
-															<SelectItem value="__per_line__">
-																Use saved line treatments
-															</SelectItem>
-														)}
+														<SelectItem value="__per_line__">
+															Mixed / per-line tax treatments
+														</SelectItem>
 														{invoiceTaxOptions.map(tax => (
 															<SelectItem key={tax.id} value={tax.id}>
 																{taxTreatmentLabel(tax, sellerIsNonVat)}
@@ -3533,7 +4124,9 @@ export default function SalesInvoicePage() {
 														? "Record the tax classification shown by the source. Tax filing eligibility remains unconfirmed."
 														: sellerIsNonVat
 															? "Keep sales classified for percentage tax or exemption. Use Exempt sales when no percentage tax applies, including a valid 8% election."
-															: "Applies consistently to every line in this invoice."}
+															: formState.taxConfigId
+																? "Applies to every line. Choose Mixed / per-line tax treatments to use different treatments."
+																: "Choose each line’s tax treatment. VATable, VAT-exempt, and zero-rated sales can share one invoice."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
@@ -3647,119 +4240,193 @@ export default function SalesInvoicePage() {
 									</section>
 
 									{!isLedgerExtract ? (
-										<section className="space-y-3 rounded-md border p-4">
-											<div className="flex items-start gap-3">
-												<input
-													type="checkbox"
-													id="invoice-discount-enabled"
-													checked={formState.discountEnabled}
-													aria-describedby="invoice-discount-help"
-													onChange={event => {
-														const enabled = event.target.checked
-														setFormState(prev => {
-															const pwdTax = setupOptions.taxes.find(
-																tax => tax.taxType === "vat_exempt"
-															)
-															const lineItems = prev.lineItems.map(line => {
-																if (!enabled)
-																	return {
-																		...line,
-																		taxConfigId: line.preDiscountTaxConfigId ?? "",
-																		discountAmount: line.preDiscountAmount ?? "0.00",
-																		vatExemptionRate: undefined,
-																		preDiscountTaxConfigId: undefined,
-																		preDiscountAmount: undefined,
-																	}
-																const originalTaxId = prev.taxConfigId || line.taxConfigId
-																const originalTax = setupOptions.taxes.find(
-																	tax => tax.id === originalTaxId
-																)
-																return {
-																	...line,
-																	preDiscountTaxConfigId: originalTaxId,
-																	preDiscountAmount: line.discountAmount,
-																	vatExemptionRate:
-																		sellerIsNonVat || prev.priceBasis !== "inclusive"
-																			? "0"
-																			: originalTax?.taxType === "vatable"
-																				? originalTax.rate
-																				: originalTax
-																					? "0"
-																					: undefined,
-																	discountAmount: "0.00",
-																	taxConfigId: pwdTax?.id ?? line.taxConfigId,
-																}
-															})
-															return {
-																...prev,
-																discountEnabled: enabled,
-																taxConfigId: enabled ? (pwdTax?.id ?? prev.taxConfigId) : "",
-																lineItems,
-																oscaPwdIdNo: enabled ? prev.discountCardNumber : "",
-																scPwdDiscount: "0.00",
-																...(enabled
-																	? {}
-																	: {
-																			discountCardName: "",
-																			discountCardNumber: "",
-																			discountCardAddress: "",
-																		}),
-															}
-														})
-													}}
-													className="mt-1 size-4"
-												/>
-												<div>
-													<Label htmlFor="invoice-discount-enabled">Apply PWD Discount</Label>
-													<p id="invoice-discount-help" className="text-muted-foreground text-xs">
-														Requires verified PWD card details. Applies 20% discount and VAT
-														exemption.
-													</p>
+										<section
+											className="space-y-3 rounded-md border p-4"
+											data-testid="beneficiary-identification-editor"
+										>
+											<div>
+												<h3 className="text-sm font-semibold">Beneficiary identification</h3>
+												<p className="text-muted-foreground mt-1 text-xs">
+													Record the beneficiary’s ID category and number. Identification alone does
+													not apply a discount or change VAT.
+												</p>
+											</div>
+											<div className="grid items-end gap-4 md:grid-cols-2">
+												<div className="min-w-0 space-y-2">
+													<Label htmlFor="invoice-beneficiary-id-type">
+														Beneficiary Identification Type
+													</Label>
+													<Select
+														value={formState.beneficiaryIdType || "__none__"}
+														disabled={isRecordedBenefitMode}
+														onValueChange={value =>
+															updateForm("beneficiaryIdType", value ?? "__none__")
+														}
+													>
+														<SelectTrigger id="invoice-beneficiary-id-type" className="w-full">
+															<SelectValue />
+														</SelectTrigger>
+														<SelectContent>
+															<SelectItem value="__none__">None</SelectItem>
+															{BENEFICIARY_ID_TYPES.map(type => (
+																<SelectItem
+																	key={type}
+																	value={type}
+																	disabled={isRecordedBenefitMode}
+																>
+																	{beneficiaryTypeLabels[type]}
+																</SelectItem>
+															))}
+														</SelectContent>
+													</Select>
+												</div>
+												<div className="min-w-0 space-y-2">
+													<Label htmlFor="invoice-beneficiary-id-number">
+														{getBeneficiaryIdLabel(formState.beneficiaryIdType)}
+													</Label>
+													<Input
+														id="invoice-beneficiary-id-number"
+														type="text"
+														maxLength={120}
+														value={formState.beneficiaryIdNo}
+														disabled={isRecordedBenefitMode || !formState.beneficiaryIdType}
+														onChange={event => updateForm("beneficiaryIdNo", event.target.value)}
+														placeholder="Enter the ID number exactly as recorded"
+													/>
 												</div>
 											</div>
-											{formState.discountEnabled ? (
-												<div className="grid gap-4 border-t pt-3 md:grid-cols-2">
-													<div className="min-w-0 space-y-2">
-														<Label htmlFor="invoice-discount-card-name">PWD Cardholder Name</Label>
-														<Input
-															id="invoice-discount-card-name"
-															required
-															aria-required="true"
-															value={formState.discountCardName}
-															onChange={event => updateForm("discountCardName", event.target.value)}
-															placeholder="Full name on PWD card"
-														/>
-													</div>
-													<div className="min-w-0 space-y-2">
-														<Label htmlFor="invoice-discount-card-number">PWD Card Number</Label>
-														<Input
-															id="invoice-discount-card-number"
-															required
-															aria-required="true"
-															value={formState.discountCardNumber}
-															onChange={event => {
-																updateForm("discountCardNumber", event.target.value)
-																updateForm("oscaPwdIdNo", event.target.value)
-															}}
-															placeholder="PWD ID/card number"
-														/>
-													</div>
-													<div className="min-w-0 space-y-2 md:col-span-2">
-														<Label htmlFor="invoice-discount-card-address">
-															PWD Cardholder Address
-														</Label>
-														<Input
-															id="invoice-discount-card-address"
-															required
-															aria-required="true"
-															value={formState.discountCardAddress}
-															onChange={event =>
-																updateForm("discountCardAddress", event.target.value)
-															}
-															placeholder="Address on verification record"
-														/>
+											{formState.oscaPwdIdNo && !formState.beneficiaryIdType ? (
+												<p className="text-muted-foreground text-xs">
+													OSCA / SC / PWD ID No. (type not recorded): {formState.oscaPwdIdNo}
+												</p>
+											) : null}
+											{isRecordedBenefitMode ? (
+												<p className="text-muted-foreground text-xs">
+													Reverify the recorded benefits before changing beneficiary identification.
+												</p>
+											) : null}
+										</section>
+									) : null}
+
+									{!isHistoricalRecord ? (
+										<section
+											className="space-y-3 rounded-md border p-4"
+											data-testid="invoice-statutory-benefits"
+										>
+											{isRecordedBenefitMode ? (
+												<div className="space-y-3" data-testid="recorded-statutory-benefit-mode">
+													<h3 className="text-sm font-semibold">Recorded statutory benefits</h3>
+													<p className="text-muted-foreground text-sm">
+														The saved amounts and benefit evidence are preserved. Reverify before
+														changing prices, ordinary discounts, taxes, or beneficiary
+														identification. Current catalog settings do not reprice this invoice.
+													</p>
+													<div className="flex flex-wrap gap-2">
+														<Button
+															type="button"
+															variant="outline"
+															onClick={() => beginStatutoryBenefitReview(true)}
+														>
+															Reverify / Recalculate benefits
+														</Button>
+														<Button
+															type="button"
+															variant="outline"
+															onClick={() => beginStatutoryBenefitReview(false)}
+														>
+															Review without statutory benefits
+														</Button>
 													</div>
 												</div>
+											) : (
+												<>
+													<label className="flex items-start gap-3 text-sm font-medium">
+														<input
+															type="checkbox"
+															id="invoice-discount-enabled"
+															className="mt-1 size-4"
+															checked={formState.benefitMode === "apply"}
+															onChange={event => beginStatutoryBenefitReview(event.target.checked)}
+														/>
+														<span>Apply verified statutory benefits to eligible items</span>
+													</label>
+													<p className="text-muted-foreground text-xs">
+														Reviewed item classifications and verified beneficiary context determine
+														the benefit for each line. Identification alone does not apply a
+														discount. Ordinary promotions are compared rather than added to
+														statutory discounts.
+													</p>
+													{formState.benefitMode === "apply" ? (
+														<>
+															<StatutoryBenefitVerificationFields
+																value={formState.statutoryBenefitVerification}
+																beneficiaryType={formState.beneficiaryIdType}
+																categoryCodes={requestedBenefitPolicies}
+																onChange={value =>
+																	setFormState(current => ({
+																		...current,
+																		statutoryBenefitVerification: value,
+																	}))
+																}
+															/>
+															<div className="grid gap-4 md:grid-cols-2">
+																<div className="space-y-2">
+																	<Label htmlFor="invoice-discount-card-name">
+																		Beneficiary Name
+																	</Label>
+																	<Input
+																		id="invoice-discount-card-name"
+																		value={formState.discountCardName}
+																		onChange={event =>
+																			updateForm("discountCardName", event.target.value)
+																		}
+																	/>
+																</div>
+																<div className="space-y-2">
+																	<Label htmlFor="invoice-discount-card-address">
+																		Beneficiary Address
+																	</Label>
+																	<Input
+																		id="invoice-discount-card-address"
+																		value={formState.discountCardAddress}
+																		onChange={event =>
+																			updateForm("discountCardAddress", event.target.value)
+																		}
+																	/>
+																</div>
+															</div>
+															{editorTotals.benefitErrors.length ? (
+																<p
+																	className="text-sm text-amber-800 dark:text-amber-200"
+																	role="status"
+																>
+																	{editorTotals.benefitErrors[0]}
+																</p>
+															) : null}
+														</>
+													) : null}
+												</>
+											)}
+											{formState.recordedBenefitInvoice && !isRecordedBenefitMode ? (
+												<label className="flex items-start gap-2 border-t pt-3 text-sm">
+													<input
+														id="invoice-benefit-ordinary-inputs-reviewed"
+														type="checkbox"
+														className="mt-1 size-4"
+														checked={formState.ordinaryBenefitInputsReviewed}
+														onChange={event =>
+															setFormState(current => ({
+																...current,
+																ordinaryBenefitInputsReviewed: event.target.checked,
+															}))
+														}
+													/>
+													<span>
+														Original prices, ordinary promotional discounts, and tax treatments
+														reviewed. Missing legacy source facts must be entered before
+														recalculation.
+													</span>
+												</label>
 											) : null}
 										</section>
 									) : null}
@@ -3811,379 +4478,477 @@ export default function SalesInvoicePage() {
 											))}
 										</section>
 									) : (
-										<section className="space-y-4 rounded-xl border p-3 sm:p-4">
-											<div className="flex flex-wrap items-center justify-between gap-3">
-												<div className="text-sm font-semibold">
-													{formState.documentType === "service_invoice"
-														? "Nature of Service"
-														: "Item Description"}
+										<fieldset disabled={isRecordedBenefitMode} className="min-w-0">
+											<section className="space-y-4 rounded-xl border p-3 sm:p-4">
+												<div className="flex flex-wrap items-center justify-between gap-3">
+													<div className="text-sm font-semibold">
+														{formState.documentType === "service_invoice"
+															? "Nature of Service"
+															: "Item Description"}
+													</div>
+													<Button type="button" variant="outline" size="sm" onClick={addLine}>
+														<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
+														Add line item
+													</Button>
 												</div>
-												<Button type="button" variant="outline" size="sm" onClick={addLine}>
-													<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
-													Add line item
-												</Button>
-											</div>
-											<p className="text-muted-foreground text-xs">
-												Enter the quantity and unit price for each item. Amounts and invoice totals
-												update as you edit.
-												{!sellerIsNonVat
-													? formState.priceBasis === "inclusive"
-														? " Line amounts include VAT."
-														: " Line amounts exclude VAT; VAT is added in the summary."
-													: " No VAT is charged."}
-											</p>
-											<div
-												className="overflow-hidden rounded-xl border"
-												data-testid="sales-invoice-editor-table"
-											>
-												<Table sizing="natural" className="block w-full">
-													<TableHeader className="hidden">
-														<TableRow>
-															<TableHead className="w-24">Qty</TableHead>
-															<TableHead className="w-28">Unit</TableHead>
-															<TableHead>
-																{formState.documentType === "service_invoice"
-																	? "Nature of Service"
-																	: "Item Description"}
-															</TableHead>
-															<TableHead className="w-36 text-right">Unit Price</TableHead>
-															<TableHead className="w-36 text-right">Amount</TableHead>
-															<TableHead className="w-12">
-																<span className="sr-only">Actions</span>
-															</TableHead>
-														</TableRow>
-													</TableHeader>
-													<TableBody className="block">
-														{formState.lineItems.map((line, index) => {
-															const lineAmount = editorTotals.lines[index]?.netAmount
-															const hasReadableAmounts =
-																editorTotals.lines[index]?.isComplete === true
-															const documentItems = setupOptions.items.filter(item => {
-																if (!itemMatchesDocumentType(item, formState.documentType))
-																	return false
-																if (item.id === line.productServiceId) return true
-																return !formState.lineItems.some(
-																	otherLine =>
-																		otherLine.id !== line.id &&
-																		otherLine.productServiceId === item.id
+												<p className="text-muted-foreground text-xs">
+													Enter the quantity and unit price for each item. Amounts and invoice
+													totals update as you edit.
+													{!sellerIsNonVat
+														? formState.priceBasis === "inclusive"
+															? " Line amounts include VAT."
+															: " Line amounts exclude VAT; VAT is added in the summary."
+														: " No VAT is charged."}
+												</p>
+												<div
+													className="overflow-hidden rounded-xl border"
+													data-testid="sales-invoice-editor-table"
+												>
+													<Table sizing="natural" className="block w-full">
+														<TableHeader className="hidden">
+															<TableRow>
+																<TableHead className="w-24">Qty</TableHead>
+																<TableHead className="w-28">Unit</TableHead>
+																<TableHead>
+																	{formState.documentType === "service_invoice"
+																		? "Nature of Service"
+																		: "Item Description"}
+																</TableHead>
+																<TableHead className="w-36 text-right">Unit Price</TableHead>
+																<TableHead className="w-36 text-right">Amount</TableHead>
+																<TableHead className="w-12">
+																	<span className="sr-only">Actions</span>
+																</TableHead>
+															</TableRow>
+														</TableHeader>
+														<TableBody className="block">
+															{formState.lineItems.map((line, index) => {
+																const lineAmount = isRecordedBenefitMode
+																	? formState.recordedBenefitInvoice?.lineItems[index]?.netAmount
+																	: editorTotals.lines[index]?.netAmount
+																const hasReadableAmounts = isRecordedBenefitMode
+																	? lineAmount !== undefined && Number.isFinite(Number(lineAmount))
+																	: editorTotals.lines[index]?.isComplete === true
+																const documentItems = setupOptions.items.filter(item => {
+																	if (!itemMatchesDocumentType(item, formState.documentType))
+																		return false
+																	if (item.id === line.productServiceId) return true
+																	return !formState.lineItems.some(
+																		otherLine =>
+																			otherLine.id !== line.id &&
+																			otherLine.productServiceId === item.id
+																	)
+																})
+																const selectedItem = setupOptions.items.find(
+																	item => item.id === line.productServiceId
 																)
-															})
-															const selectedItem = setupOptions.items.find(
-																item => item.id === line.productServiceId
-															)
-															return (
-																<TableRow
-																	key={line.id}
-																	data-testid="sales-invoice-line"
-																	className="grid min-w-0 grid-cols-2 gap-3 border-b p-3 last:border-b-0 sm:p-4"
-																>
-																	<TableCell className="order-2 block p-0 align-top">
-																		<div className="text-muted-foreground mb-1 text-xs font-medium">
-																			Quantity
-																		</div>
-																		<Input
-																			id={`invoice-line-${index}-quantity`}
-																			aria-label={`Quantity line ${index + 1}`}
-																			type="number"
-																			min="0.0001"
-																			step="0.0001"
-																			value={line.quantity}
-																			placeholder="Enter quantity"
-																			aria-invalid={line.quantity.trim() === ""}
-																			className={`h-10 rounded-md text-base sm:h-9 sm:text-sm ${line.quantity.trim() === "" ? "border-amber-500/60 bg-amber-500/5" : ""}`}
-																			onChange={event =>
-																				updateLine(line.id, "quantity", event.target.value)
-																			}
-																		/>
-																	</TableCell>
-																	<TableCell className="order-3 block p-0 align-top">
-																		<div className="text-muted-foreground mb-1 text-xs font-medium">
-																			Unit
-																		</div>
-																		<Select
-																			value={line.unit}
-																			onValueChange={value =>
-																				updateLine(line.id, "unit", value ?? "")
-																			}
-																		>
-																			<SelectTrigger
-																				id={`invoice-line-${index}-unit`}
-																				aria-label={`Unit line ${index + 1}`}
-																				className="h-9 w-full"
-																			>
-																				<SelectValue placeholder="Select unit" />
-																			</SelectTrigger>
-																			<SelectContent>
-																				{[...new Set([...invoiceUnitOptions, line.unit])]
-																					.filter(Boolean)
-																					.map(unit => (
-																						<SelectItem key={unit} value={unit}>
-																							{unit}
-																						</SelectItem>
-																					))}
-																			</SelectContent>
-																		</Select>
-																	</TableCell>
-																	<TableCell className="order-first col-span-2 block p-0 align-top">
-																		<div className="text-muted-foreground mb-1 text-xs font-medium">
-																			{formState.documentType === "service_invoice"
-																				? "Service"
-																				: "Product"}{" "}
-																			catalog link (optional)
-																		</div>
-																		<Popover
-																			open={openProductServiceLineId === line.id}
-																			onOpenChange={open =>
-																				setOpenProductServiceLineId(open ? line.id : null)
-																			}
-																		>
-																			<PopoverTrigger
-																				render={
-																					<Button
-																						type="button"
-																						variant="outline"
-																						role="combobox"
-																						aria-expanded={openProductServiceLineId === line.id}
-																						disabled={isHistoricalRecord}
-																						aria-label={`${formState.documentType === "service_invoice" ? "Service" : "Product"} line ${index + 1}`}
-																						className="mb-2 h-9 w-full justify-start overflow-hidden px-3 text-left font-normal"
-																					>
-																						<span className="truncate">
-																							{productServiceDisplay(selectedItem) ||
-																								"Use invoice description only"}
-																						</span>
-																					</Button>
-																				}
-																			></PopoverTrigger>
-																			<PopoverContent
-																				align="start"
-																				className="w-[min(32rem,calc(100vw-4rem))] p-0"
-																			>
-																				<Command>
-																					<CommandInput
-																						placeholder={`Search ${formState.documentType === "service_invoice" ? "services" : "products"} by name...`}
-																					/>
-																					<CommandList>
-																						<CommandEmpty>
-																							No matching{" "}
-																							{formState.documentType === "service_invoice"
-																								? "services"
-																								: "products"}{" "}
-																							found.
-																						</CommandEmpty>
-																						{documentItems.map(item => (
-																							<CommandItem
-																								key={item.id}
-																								value={`${item.name} ${item.sku} ${item.description}`}
-																								onSelect={() => {
-																									updateLine(line.id, "productServiceId", item.id)
-																									setOpenProductServiceLineId(null)
-																								}}
-																							>
-																								<div className="min-w-0">
-																									<div className="truncate font-medium">
-																										{item.name}
-																									</div>
-																								</div>
-																							</CommandItem>
-																						))}
-																					</CommandList>
-																				</Command>
-																				<div className="border-t p-2">
-																					<Button
-																						type="button"
-																						variant="ghost"
-																						className="mb-2 w-full"
-																						onClick={() => {
-																							updateLine(line.id, "productServiceId", "")
-																							setOpenProductServiceLineId(null)
-																						}}
-																					>
-																						Use invoice description only
-																					</Button>
-																					<Button
-																						type="button"
-																						variant="outline"
-																						disabled={isHistoricalRecord}
-																						className="w-full"
-																						onClick={() => {
-																							setOpenProductServiceLineId(null)
-																							setCreateItemLineId(line.id)
-																						}}
-																					>
-																						+ Create{" "}
-																						{formState.documentType === "service_invoice"
-																							? "Service"
-																							: "Product"}
-																					</Button>
-																				</div>
-																			</PopoverContent>
-																		</Popover>
-																		<div className="text-muted-foreground mb-1 text-xs font-medium">
-																			{formState.documentType === "service_invoice"
-																				? "Nature of Service"
-																				: "Item Description"}
-																		</div>
-																		<Textarea
-																			id={`invoice-line-${index}-articles`}
-																			rows={2}
-																			className="min-h-16 resize-y"
-																			aria-label={`Articles line ${index + 1}`}
-																			value={line.description}
-																			onChange={event =>
-																				updateLine(line.id, "description", event.target.value)
-																			}
-																			placeholder={
-																				formState.documentType === "service_invoice"
-																					? "Describe the nature of service"
-																					: "Describe the item"
-																			}
-																		/>
-																		<div className="text-muted-foreground mt-1 text-xs">
-																			Enter the description printed on the invoice. A catalog link
-																			is optional.
-																		</div>
-																	</TableCell>
-																	<TableCell className="order-4 block p-0 align-top">
-																		<div className="text-muted-foreground mb-1 text-xs font-medium">
-																			Unit Price
-																		</div>
-																		<Input
-																			id={`invoice-line-${index}-unit-price`}
-																			aria-label={`Unit price line ${index + 1}`}
-																			type="number"
-																			min="0"
-																			step="0.01"
-																			value={line.unitPrice}
-																			placeholder="Enter price"
-																			aria-invalid={line.unitPrice.trim() === ""}
-																			onChange={event =>
-																				updateLine(line.id, "unitPrice", event.target.value)
-																			}
-																			className={`h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm ${line.unitPrice.trim() === "" ? "border-amber-500/60 bg-amber-500/5" : ""}`}
-																		/>
-																		<div className="mt-3 space-y-1.5">
-																			<Label
-																				htmlFor={`invoice-line-${index}-discount`}
-																				className="text-muted-foreground text-xs font-medium"
-																			>
-																				{formState.discountEnabled
-																					? "SC/PWD discount (automatic)"
-																					: "Line discount"}
-																			</Label>
+																return (
+																	<TableRow
+																		key={line.id}
+																		data-testid="sales-invoice-line"
+																		className="grid min-w-0 grid-cols-2 gap-3 border-b p-3 last:border-b-0 sm:p-4"
+																	>
+																		<TableCell className="order-2 block p-0 align-top">
+																			<div className="text-muted-foreground mb-1 text-xs font-medium">
+																				Quantity
+																			</div>
 																			<Input
-																				id={`invoice-line-${index}-discount`}
-																				aria-label={`Discount line ${index + 1}`}
+																				id={`invoice-line-${index}-quantity`}
+																				aria-label={`Quantity line ${index + 1}`}
+																				type="number"
+																				min="0.0001"
+																				step="0.0001"
+																				value={line.quantity}
+																				placeholder="Enter quantity"
+																				aria-invalid={line.quantity.trim() === ""}
+																				className={`h-10 rounded-md text-base sm:h-9 sm:text-sm ${line.quantity.trim() === "" ? "border-amber-500/60 bg-amber-500/5" : ""}`}
+																				onChange={event =>
+																					updateLine(line.id, "quantity", event.target.value)
+																				}
+																			/>
+																		</TableCell>
+																		<TableCell className="order-3 block p-0 align-top">
+																			<div className="text-muted-foreground mb-1 text-xs font-medium">
+																				Unit
+																			</div>
+																			<Select
+																				value={line.unit}
+																				onValueChange={value =>
+																					updateLine(line.id, "unit", value ?? "")
+																				}
+																			>
+																				<SelectTrigger
+																					id={`invoice-line-${index}-unit`}
+																					aria-label={`Unit line ${index + 1}`}
+																					className="h-9 w-full"
+																				>
+																					<SelectValue placeholder="Select unit" />
+																				</SelectTrigger>
+																				<SelectContent>
+																					{[...new Set([...invoiceUnitOptions, line.unit])]
+																						.filter(Boolean)
+																						.map(unit => (
+																							<SelectItem key={unit} value={unit}>
+																								{unit}
+																							</SelectItem>
+																						))}
+																				</SelectContent>
+																			</Select>
+																		</TableCell>
+																		<TableCell className="order-first col-span-2 block p-0 align-top">
+																			<div className="text-muted-foreground mb-1 text-xs font-medium">
+																				{formState.documentType === "service_invoice"
+																					? "Service"
+																					: "Product"}{" "}
+																				catalog link (optional)
+																			</div>
+																			<Popover
+																				open={openProductServiceLineId === line.id}
+																				onOpenChange={open =>
+																					setOpenProductServiceLineId(open ? line.id : null)
+																				}
+																			>
+																				<PopoverTrigger
+																					render={
+																						<Button
+																							type="button"
+																							variant="outline"
+																							role="combobox"
+																							aria-expanded={openProductServiceLineId === line.id}
+																							disabled={isHistoricalRecord}
+																							aria-label={`${formState.documentType === "service_invoice" ? "Service" : "Product"} line ${index + 1}`}
+																							className="mb-2 h-9 w-full justify-start overflow-hidden px-3 text-left font-normal"
+																						>
+																							<span className="truncate">
+																								{productServiceDisplay(selectedItem) ||
+																									"Use invoice description only"}
+																							</span>
+																						</Button>
+																					}
+																				></PopoverTrigger>
+																				<PopoverContent
+																					align="start"
+																					className="w-[min(32rem,calc(100vw-4rem))] p-0"
+																				>
+																					<Command>
+																						<CommandInput
+																							placeholder={`Search ${formState.documentType === "service_invoice" ? "services" : "products"} by name...`}
+																						/>
+																						<CommandList>
+																							<CommandEmpty>
+																								No matching{" "}
+																								{formState.documentType === "service_invoice"
+																									? "services"
+																									: "products"}{" "}
+																								found.
+																							</CommandEmpty>
+																							{documentItems.map(item => (
+																								<CommandItem
+																									key={item.id}
+																									value={`${item.name} ${item.sku} ${item.description}`}
+																									onSelect={() => {
+																										updateLine(line.id, "productServiceId", item.id)
+																										setOpenProductServiceLineId(null)
+																									}}
+																								>
+																									<div className="min-w-0">
+																										<div className="truncate font-medium">
+																											{item.name}
+																										</div>
+																									</div>
+																								</CommandItem>
+																							))}
+																						</CommandList>
+																					</Command>
+																					<div className="border-t p-2">
+																						<Button
+																							type="button"
+																							variant="ghost"
+																							className="mb-2 w-full"
+																							onClick={() => {
+																								updateLine(line.id, "productServiceId", "")
+																								setOpenProductServiceLineId(null)
+																							}}
+																						>
+																							Use invoice description only
+																						</Button>
+																						<Button
+																							type="button"
+																							variant="outline"
+																							disabled={isHistoricalRecord}
+																							className="w-full"
+																							onClick={() => {
+																								setOpenProductServiceLineId(null)
+																								setCreateItemLineId(line.id)
+																							}}
+																						>
+																							+ Create{" "}
+																							{formState.documentType === "service_invoice"
+																								? "Service"
+																								: "Product"}
+																						</Button>
+																					</div>
+																				</PopoverContent>
+																			</Popover>
+																			<div className="text-muted-foreground mb-1 text-xs font-medium">
+																				{formState.documentType === "service_invoice"
+																					? "Nature of Service"
+																					: "Item Description"}
+																			</div>
+																			<Textarea
+																				id={`invoice-line-${index}-articles`}
+																				rows={2}
+																				className="min-h-16 resize-y"
+																				aria-label={`Articles line ${index + 1}`}
+																				value={line.description}
+																				onChange={event =>
+																					updateLine(line.id, "description", event.target.value)
+																				}
+																				placeholder={
+																					formState.documentType === "service_invoice"
+																						? "Describe the nature of service"
+																						: "Describe the item"
+																				}
+																			/>
+																			<div className="text-muted-foreground mt-1 text-xs">
+																				Enter the description printed on the invoice. A catalog link
+																				is optional.
+																			</div>
+																			<div className="mt-3 space-y-1.5">
+																				<Label htmlFor={`invoice-line-${index}-tax-treatment`}>
+																					Tax Treatment
+																				</Label>
+																				<Select
+																					value={formState.taxConfigId || line.taxConfigId}
+																					disabled={isRecordedBenefitMode}
+																					onValueChange={value =>
+																						updateLine(line.id, "taxConfigId", value ?? "")
+																					}
+																				>
+																					<SelectTrigger
+																						id={`invoice-line-${index}-tax-treatment`}
+																						aria-label={`Tax treatment line ${index + 1}`}
+																						className="h-9 w-full"
+																					>
+																						<SelectValue placeholder="Select line tax treatment">
+																							{value => {
+																								const tax = invoiceTaxOptions.find(
+																									option => option.id === value
+																								)
+																								return tax
+																									? taxTreatmentLabel(tax, sellerIsNonVat)
+																									: "Select line tax treatment"
+																							}}
+																						</SelectValue>
+																					</SelectTrigger>
+																					<SelectContent>
+																						{invoiceTaxOptions.map(tax => (
+																							<SelectItem key={tax.id} value={tax.id}>
+																								{taxTreatmentLabel(tax, sellerIsNonVat)}
+																							</SelectItem>
+																						))}
+																					</SelectContent>
+																				</Select>
+																				<p
+																					className={`text-xs font-medium ${effectiveLineTaxTypes[index] ? "text-muted-foreground" : "text-amber-800 dark:text-amber-200"}`}
+																					data-testid={`invoice-line-${index}-effective-tax-treatment`}
+																				>
+																					Effective tax treatment:{" "}
+																					{invoiceLineTaxTypeLabel(effectiveLineTaxTypes[index])}
+																				</p>
+																			</div>
+																		</TableCell>
+																		<TableCell className="order-4 block p-0 align-top">
+																			<div className="text-muted-foreground mb-1 text-xs font-medium">
+																				Unit Price
+																			</div>
+																			<Input
+																				id={`invoice-line-${index}-unit-price`}
+																				aria-label={`Unit price line ${index + 1}`}
 																				type="number"
 																				min="0"
 																				step="0.01"
-																				value={
-																					formState.discountEnabled
-																						? (editorTotals.lines[index]?.statutoryDiscount ?? "")
-																						: line.discountAmount
-																				}
-																				disabled={formState.discountEnabled}
+																				value={line.unitPrice}
+																				placeholder="Enter price"
+																				aria-invalid={line.unitPrice.trim() === ""}
 																				onChange={event =>
-																					updateLine(line.id, "discountAmount", event.target.value)
+																					updateLine(line.id, "unitPrice", event.target.value)
 																				}
-																				className="h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm"
+																				className={`h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm ${line.unitPrice.trim() === "" ? "border-amber-500/60 bg-amber-500/5" : ""}`}
 																			/>
-																		</div>
-																	</TableCell>
-																	<TableCell className="order-5 block p-0 text-right align-middle font-medium tabular-nums">
-																		<div className="text-muted-foreground mb-1 text-xs font-medium">
-																			Calculated amount
-																		</div>
-																		<div
-																			className={
-																				hasReadableAmounts
-																					? "text-primary text-base font-semibold"
-																					: "text-amber-800 dark:text-amber-200"
-																			}
-																		>
-																			{hasReadableAmounts
-																				? formatReceiptCurrency(lineAmount!)
-																				: "Complete this line"}
-																		</div>
-																		{line.sourceAmount ? (
-																			<div
-																				className="text-muted-foreground mt-1 space-y-1 text-[11px] font-normal"
-																				data-testid={`invoice-line-${index}-source-amount`}
-																			>
-																				<p>
-																					Scanned amount: {formatReceiptCurrency(line.sourceAmount)}
-																				</p>
-																				{hasReadableAmounts &&
-																				Math.abs(
-																					Number(editorTotals.lines[index]?.netAmount) -
-																						Number(line.sourceAmount)
-																				) > 0.01 ? (
-																					<p className="text-amber-800 dark:text-amber-200">
-																						Difference:{" "}
-																						{formatReceiptCurrency(
-																							(
-																								Number(editorTotals.lines[index]?.netAmount) -
-																								Number(line.sourceAmount)
-																							).toFixed(2)
-																						)}
-																						. Check the printed tax basis.
-																					</p>
+																			<div className="mt-3 space-y-1.5">
+																				<Label
+																					htmlFor={`invoice-line-${index}-discount`}
+																					className="text-muted-foreground text-xs font-medium"
+																				>
+																					{isRecordedBenefitMode
+																						? "Recorded line reduction"
+																						: "Ordinary promotional discount"}
+																				</Label>
+																				<Input
+																					id={`invoice-line-${index}-discount`}
+																					aria-label={`Discount line ${index + 1}`}
+																					type="number"
+																					min="0"
+																					step="0.01"
+																					value={line.discountAmount}
+																					disabled={isRecordedBenefitMode}
+																					onChange={event =>
+																						updateLine(
+																							line.id,
+																							"discountAmount",
+																							event.target.value
+																						)
+																					}
+																					className="h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm"
+																				/>
+																				{formState.benefitMode === "apply" ? (
+																					<div className="mt-3 space-y-2">
+																						<label className="flex items-start gap-2 text-xs">
+																							<input
+																								id={`invoice-line-${index}-exclude-benefit`}
+																								type="checkbox"
+																								checked={line.excludeFromStatutoryBenefit === true}
+																								onChange={event =>
+																									updateLine(
+																										line.id,
+																										"excludeFromStatutoryBenefit",
+																										event.target.checked
+																									)
+																								}
+																							/>
+																							<span>
+																								Exclude whole line from statutory benefits
+																								(companion or other use)
+																							</span>
+																						</label>
+																						<p
+																							className="text-muted-foreground text-xs"
+																							data-testid={`invoice-line-${index}-benefit-decision`}
+																						>
+																							{editorTotals.benefitDecisions[index]?.reason ||
+																								"Complete this line to assess eligibility."}
+																						</p>
+																					</div>
 																				) : null}
 																			</div>
-																		) : null}
-																		{hasReadableAmounts && formState.discountEnabled ? (
-																			<div className="text-muted-foreground mt-1 space-y-1 text-[11px] font-normal">
-																				{parseMoney(editorTotals.lines[index]?.vatBeforeDiscount) >
-																				0 ? (
+																		</TableCell>
+																		<TableCell className="order-5 block p-0 text-right align-middle font-medium tabular-nums">
+																			<div className="text-muted-foreground mb-1 text-xs font-medium">
+																				Calculated amount
+																			</div>
+																			<div
+																				className={
+																					hasReadableAmounts
+																						? "text-primary text-base font-semibold"
+																						: "text-amber-800 dark:text-amber-200"
+																				}
+																			>
+																				{hasReadableAmounts
+																					? formatReceiptCurrency(lineAmount!)
+																					: "Complete this line"}
+																			</div>
+																			{line.sourceAmount ? (
+																				<div
+																					className="text-muted-foreground mt-1 space-y-1 text-[11px] font-normal"
+																					data-testid={`invoice-line-${index}-source-amount`}
+																				>
 																					<p>
-																						VAT exemption:{" "}
+																						Scanned amount:{" "}
+																						{formatReceiptCurrency(line.sourceAmount)}
+																					</p>
+																					{hasReadableAmounts &&
+																					Math.abs(
+																						Number(editorTotals.lines[index]?.netAmount) -
+																							Number(line.sourceAmount)
+																					) > 0.01 ? (
+																						<p className="text-amber-800 dark:text-amber-200">
+																							Difference:{" "}
+																							{formatReceiptCurrency(
+																								(
+																									Number(editorTotals.lines[index]?.netAmount) -
+																									Number(line.sourceAmount)
+																								).toFixed(2)
+																							)}
+																							. Check the printed tax basis.
+																						</p>
+																					) : null}
+																				</div>
+																			) : null}
+																			{hasReadableAmounts &&
+																			!isRecordedBenefitMode &&
+																			editorTotals.lines[index]?.benefit ? (
+																				<div
+																					className="text-muted-foreground mt-1 space-y-1 text-[11px] font-normal"
+																					data-testid={`invoice-line-${index}-benefit-amounts`}
+																				>
+																					{parseMoney(
+																						editorTotals.lines[index]?.benefit?.vatExemptionAmount
+																					) > 0 ? (
+																						<p>
+																							VAT exemption:{" "}
+																							{formatReceiptCurrency(
+																								editorTotals.lines[index]!.benefit!
+																									.vatExemptionAmount
+																							)}
+																						</p>
+																					) : null}
+																					<p>
+																						{(
+																							editorTotals.lines[index]!
+																								.benefit as InvoiceCalculatedBenefit & {
+																								discountSource?: string
+																							}
+																						).discountSource === "regular_promotion"
+																							? "Regular promotional discount: "
+																							: "Statutory discount: "}
 																						{formatReceiptCurrency(
-																							editorTotals.lines[index]!.vatBeforeDiscount
+																							editorTotals.lines[index]!.benefit!.discountAmount
 																						)}
 																					</p>
-																				) : null}
-																				<p>
-																					SC/PWD discount:{" "}
+																				</div>
+																			) : hasReadableAmounts &&
+																			  parseMoney(editorTotals.lines[index]?.discountAmount) >
+																					0 ? (
+																				<p
+																					className="text-muted-foreground mt-1 text-[11px] font-normal"
+																					data-testid={`invoice-line-${index}-ordinary-discount`}
+																				>
+																					Line discount:{" "}
 																					{formatReceiptCurrency(
-																						editorTotals.lines[index]!.statutoryDiscount
+																						editorTotals.lines[index]!.discountAmount
 																					)}
 																				</p>
-																			</div>
-																		) : hasReadableAmounts &&
-																		  parseMoney(editorTotals.lines[index]?.discountAmount) > 0 ? (
-																			<p className="text-muted-foreground mt-1 text-[11px] font-normal">
-																				Line discount:{" "}
-																				{formatReceiptCurrency(
-																					editorTotals.lines[index]!.discountAmount
-																				)}
-																			</p>
-																		) : null}
-																	</TableCell>
-																	<TableCell className="order-6 col-span-2 block p-0 text-right align-middle">
-																		<Button
-																			type="button"
-																			variant="ghost"
-																			size="icon"
-																			aria-label={`Remove line ${index + 1}`}
-																			disabled={formState.lineItems.length === 1}
-																			onClick={() => removeLine(line.id)}
-																		>
-																			<HugeiconsIcon
-																				icon={Delete02Icon}
-																				className="text-destructive size-4"
-																			/>
-																		</Button>
-																	</TableCell>
-																</TableRow>
-															)
-														})}
-													</TableBody>
-												</Table>
-											</div>
-										</section>
+																			) : null}
+																		</TableCell>
+																		<TableCell className="order-6 col-span-2 block p-0 text-right align-middle">
+																			<Button
+																				type="button"
+																				variant="ghost"
+																				size="icon"
+																				aria-label={`Remove line ${index + 1}`}
+																				disabled={formState.lineItems.length === 1}
+																				onClick={() => removeLine(line.id)}
+																			>
+																				<HugeiconsIcon
+																					icon={Delete02Icon}
+																					className="text-destructive size-4"
+																				/>
+																			</Button>
+																		</TableCell>
+																	</TableRow>
+																)
+															})}
+														</TableBody>
+													</Table>
+												</div>
+											</section>
+										</fieldset>
 									)}
 
-									{!isLedgerExtract ? (
+									{isRecordedBenefitMode && formState.recordedBenefitInvoice ? (
+										renderRecordedInvoiceTotals(formState.recordedBenefitInvoice)
+									) : !isLedgerExtract ? (
 										<section
 											className="overflow-hidden rounded-xl border"
 											data-testid="sales-invoice-totals"
@@ -4211,16 +4976,16 @@ export default function SalesInvoicePage() {
 											<div className="grid md:grid-cols-2 md:divide-x">
 												<div className="divide-y">
 													{(sellerIsNonVat
-														? [
-																["Sales Subject to Percentage Tax", editorTotals.nonVatSales],
-																["Exempt Sales", editorTotals.exemptSales],
-															]
-														: [
-																["VATable Sales", editorTotals.vatableSales],
-																["VAT-Exempt Sales", editorTotals.vatExemptSales],
-																["VAT Zero Rated Sales", editorTotals.vatZeroRatedSales],
-																["VAT Amount", editorTotals.vatAmount],
-															]
+														? invoiceNonVatBreakdownRows({
+																nonVatSales: editorTotals.nonVatSales,
+																exemptSales: editorTotals.exemptSales,
+															})
+														: invoiceVatBreakdownRows({
+																vatableSales: editorTotals.vatableSales,
+																vatAmount: editorTotals.vatAmount,
+																vatExemptSales: editorTotals.vatExemptSales,
+																zeroRatedSales: editorTotals.vatZeroRatedSales,
+															})
 													).map(([label, value]) => (
 														<div
 															key={label}
@@ -4259,12 +5024,19 @@ export default function SalesInvoicePage() {
 														<div>
 															<p className="text-sm font-medium">
 																Less:{" "}
-																{formState.discountEnabled ? "SC/PWD Discount" : "Line Discounts"}
+																{editorTotals.lines.some(
+																	line =>
+																		line.benefit &&
+																		line.benefit.discountSource !== "regular_promotion"
+																)
+																	? "Statutory / Line Discounts"
+																	: "Line Discounts"}
+																{sellerIsNonVat ? "" : " (net of VAT)"}
 															</p>
 															<p className="text-muted-foreground mt-1 text-xs">
-																{formState.discountEnabled
-																	? "20% of the eligible amount net of VAT."
-																	: "Discount on the amount net of VAT."}
+																{sellerIsNonVat
+																	? "Calculated from the line items and their discount basis."
+																	: "Net discounts used in the VAT calculation. Entered line discounts and statutory benefit amounts are shown separately."}
 															</p>
 														</div>
 														<span className="shrink-0 tabular-nums">
@@ -4275,7 +5047,9 @@ export default function SalesInvoicePage() {
 													</div>
 													<div className="space-y-2 px-4 py-3">
 														<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-4">
-															<Label htmlFor="invoice-withholding-tax">Less: Withholding Tax</Label>
+															<Label htmlFor="invoice-withholding-tax">
+																{creditableWithholdingTaxLabel}
+															</Label>
 															<Input
 																id="invoice-withholding-tax"
 																type="number"
@@ -4297,8 +5071,8 @@ export default function SalesInvoicePage() {
 																className="text-muted-foreground text-xs leading-relaxed"
 															>
 																{formState.salesType === "cash"
-																	? "Cash Sales withholding is applied when the invoice is posted. The cash receipt is the amount due after withholding."
-																	: "Charge Sales withholding is settled when payment is recorded."}
+																	? "Cash Sales CWT is applied when the invoice is posted. The cash receipt is the amount due after CWT."
+																	: "Charge Sales CWT is settled when payment is recorded."}
 															</p>
 														) : null}
 													</div>
@@ -4332,6 +5106,18 @@ export default function SalesInvoicePage() {
 											</div>
 										</section>
 									) : null}
+
+									{renderInvoiceDiscountBreakdown({
+										statutoryRows: draftStatutoryDiscountBreakdown,
+										legacyStatutoryDiscount: isRecordedBenefitMode
+											? formState.recordedBenefitInvoice?.scPwdDiscount
+											: undefined,
+										pending:
+											formState.benefitMode === "apply" &&
+											!isHistoricalRecord &&
+											(!editorTotals.isComplete || editorTotals.benefitErrors.length > 0),
+										testId: "draft-invoice-discount-breakdown",
+									})}
 
 									{isHistoricalRecord && !sellerIsNonVat ? (
 										<section className="space-y-3 rounded-md border p-4">
@@ -4666,6 +5452,239 @@ export default function SalesInvoicePage() {
 								<div className="text-destructive rounded-lg border p-6 text-sm">
 									Failed to load the invoice preview.
 								</div>
+							) : null}
+							{detailInvoice ? (
+								<BirEisStatusPanel
+									invoiceId={detailInvoice.id}
+									postingStatus={detailInvoice.postingStatus}
+									recordOrigin={detailInvoice.recordOrigin}
+								/>
+							) : null}
+							{detailInvoice &&
+							(detailInvoice.offlineReference || detailInvoice.offlineCreatedAt) ? (
+								<section
+									className="mb-4 rounded-lg border p-4"
+									data-testid="saved-invoice-offline-provenance"
+								>
+									<h3 className="text-sm font-semibold">Offline draft history</h3>
+									<p className="text-muted-foreground mt-1 text-xs">
+										The provisional local reference is retained separately from the server invoice
+										number. Device capture time does not establish official issuance order.
+									</p>
+									<dl className="mt-3 space-y-3 text-sm">
+										{[
+											[
+												"Local reference (provisional)",
+												detailInvoice.offlineReference || "Not recorded",
+											],
+											[
+												"Captured on this device (UTC)",
+												detailInvoice.offlineCreatedAt || "Not recorded",
+											],
+											["Server invoice number", invoiceNumber(detailInvoice)],
+										].map(([label, value]) => (
+											<div key={label}>
+												<dt className="text-muted-foreground text-xs">{label}</dt>
+												<dd className="font-medium break-words">{value}</dd>
+											</div>
+										))}
+									</dl>
+								</section>
+							) : null}
+							{showSavedLineTaxTypes ? (
+								<section
+									className="mb-4 overflow-hidden rounded-lg border"
+									data-testid="saved-invoice-line-tax-classifications"
+								>
+									<div className="bg-muted/30 border-b px-4 py-3">
+										<h3 className="text-sm font-semibold">Recorded item tax treatments</h3>
+										<p className="text-muted-foreground mt-1 text-xs">
+											Recorded classifications for the saved invoice.
+										</p>
+									</div>
+									<ul className="divide-y">
+										{savedPreviewLines.map((line, index) => (
+											<li
+												key={index}
+												className="flex items-start justify-between gap-4 px-4 py-3 text-sm"
+											>
+												<span>{line.description || `Line ${index + 1}`}</span>
+												<span
+													className="shrink-0 font-medium"
+													data-testid={`saved-invoice-line-${index}-tax-treatment`}
+												>
+													{invoiceLineTaxTypeLabel(line.taxType)}
+												</span>
+											</li>
+										))}
+									</ul>
+								</section>
+							) : null}
+							{detailInvoice &&
+							(detailInvoice.beneficiaryIdType ||
+								detailInvoice.beneficiaryIdNo ||
+								detailInvoice.oscaPwdIdNo ||
+								previewData?.discountDetails?.some(discount => discount.beneficiaryIdNo)) ? (
+								<section
+									className="mb-4 space-y-3 rounded-lg border p-4"
+									data-testid="saved-invoice-beneficiary-identification"
+								>
+									<h3 className="text-sm font-semibold">Beneficiary identification</h3>
+									<dl className="space-y-3 text-sm">
+										{detailInvoice.beneficiaryIdType || detailInvoice.beneficiaryIdNo ? (
+											<div>
+												<dt className="text-muted-foreground">
+													{getBeneficiaryIdLabel(detailInvoice.beneficiaryIdType)}
+													{!detailInvoice.beneficiaryIdType ? " (type not recorded)" : ""}
+												</dt>
+												<dd className="break-words">
+													{detailInvoice.beneficiaryIdNo || "Not recorded"}
+												</dd>
+											</div>
+										) : null}
+										{detailInvoice.oscaPwdIdNo &&
+										detailInvoice.oscaPwdIdNo.trim() !== detailInvoice.beneficiaryIdNo?.trim() ? (
+											<div>
+												<dt className="text-muted-foreground">
+													OSCA / SC / PWD ID No. (type not recorded)
+												</dt>
+												<dd className="break-words">{detailInvoice.oscaPwdIdNo}</dd>
+											</div>
+										) : null}
+									</dl>
+									{previewData?.discountDetails
+										?.filter(discount => discount.beneficiaryIdNo)
+										.map((discount, index) => (
+											<div
+												key={`${discount.discountType}-${index}`}
+												className="space-y-1 rounded-md border p-3 text-sm"
+												data-testid="saved-discount-beneficiary-identification"
+											>
+												<p className="font-medium">
+													{discount.beneficiaryName || "Name not recorded"}
+												</p>
+												<dl>
+													<dt className="text-muted-foreground">
+														{getBeneficiaryIdLabel(discount.discountType)}
+														{!BENEFICIARY_ID_TYPES.some(type => type === discount.discountType)
+															? " (type not recorded)"
+															: ""}
+													</dt>
+													<dd className="break-words">{discount.beneficiaryIdNo}</dd>
+												</dl>
+											</div>
+										))}
+								</section>
+							) : null}
+							{detailInvoice &&
+							detailInvoice.recordOrigin !== "historical" &&
+							modalInvoicePreview?.sellerVatRegistrationType === "non_vat" ? (
+								<section
+									className="mb-4 overflow-hidden rounded-lg border"
+									aria-label="Saved invoice Non-VAT sales breakdown"
+									data-testid="saved-invoice-non-vat-breakdown"
+								>
+									<div className="bg-muted/30 border-b px-4 py-3">
+										<h3 className="text-sm font-semibold">Non-VAT sales breakdown</h3>
+										<p className="text-muted-foreground mt-1 text-xs">
+											Recorded classifications and net line amounts for this invoice.
+										</p>
+									</div>
+									{savedNonVatBreakdown ? (
+										<dl className="divide-y">
+											{invoiceNonVatBreakdownRows(savedNonVatBreakdown).map(([label, value]) => (
+												<div
+													key={label}
+													className="flex items-center justify-between gap-4 px-4 py-3 text-sm"
+												>
+													<dt className="font-medium">{label}</dt>
+													<dd className="shrink-0 tabular-nums">{formatCurrency(value)}</dd>
+												</div>
+											))}
+										</dl>
+									) : (
+										<p className="text-muted-foreground px-4 py-3 text-sm">
+											Sales classification is unconfirmed. The saved source facts do not establish
+											the SSPT and Exempt Sales breakdown.
+										</p>
+									)}
+								</section>
+							) : null}
+							{detailInvoice &&
+							detailInvoice.recordOrigin !== "historical" &&
+							modalInvoicePreview?.sellerVatRegistrationType === "vat" ? (
+								<section
+									className="mb-4 overflow-hidden rounded-lg border"
+									aria-label="Saved invoice VAT breakdown"
+									data-testid="saved-invoice-vat-breakdown"
+								>
+									<div className="bg-muted/30 border-b px-4 py-3">
+										<h3 className="text-sm font-semibold">VAT breakdown</h3>
+										<p className="text-muted-foreground mt-1 text-xs">
+											Recorded amounts for this invoice.
+										</p>
+									</div>
+									<dl className="divide-y">
+										{invoiceVatBreakdownRows({
+											vatableSales: detailInvoice.vatableAmount,
+											vatAmount: detailInvoice.outputVatAmount,
+											vatExemptSales: detailInvoice.vatExemptAmount,
+											zeroRatedSales: detailInvoice.zeroRatedAmount,
+										}).map(([label, value]) => (
+											<div
+												key={label}
+												className="flex items-center justify-between gap-4 px-4 py-3 text-sm"
+											>
+												<dt className="font-medium">{label}</dt>
+												<dd className="shrink-0 tabular-nums">{formatCurrency(value)}</dd>
+											</div>
+										))}
+									</dl>
+								</section>
+							) : null}
+							{detailInvoice && detailInvoice.recordOrigin !== "historical"
+								? renderInvoiceDiscountBreakdown({
+										statutoryRows: modalInvoicePreview?.statutoryDiscountBreakdown,
+										discountDetails: previewData?.discountDetails,
+										legacyStatutoryDiscount: detailInvoice.scPwdDiscount,
+										testId: "saved-invoice-discount-breakdown",
+									})
+								: null}
+							{detailInvoice && detailInvoice.recordOrigin !== "historical" ? (
+								<section
+									className="mb-4 overflow-hidden rounded-lg border"
+									aria-label="Saved invoice amount summary"
+									data-testid="saved-invoice-amount-summary"
+								>
+									<div className="bg-muted/30 border-b px-4 py-3">
+										<h3 className="text-sm font-semibold">Invoice amount summary</h3>
+										<p className="text-muted-foreground mt-1 text-xs">
+											Creditable withholding tax is shown separately from the net invoice amount.
+										</p>
+									</div>
+									<dl className="divide-y">
+										{[
+											["Net Invoice Amount (before CWT)", detailInvoice.netAmount],
+											[creditableWithholdingTaxLabel, detailInvoice.withholdingTax],
+											["Total Amount Due", detailInvoice.totalAmountDue],
+										].map(([label, value]) => (
+											<div
+												key={label}
+												className="flex items-center justify-between gap-4 px-4 py-3 text-sm"
+											>
+												<dt className="font-medium">{label}</dt>
+												<dd className="shrink-0 tabular-nums">
+													{value !== undefined &&
+													value !== null &&
+													String(value).trim() !== "" &&
+													Number.isFinite(Number(value))
+														? formatCurrency(value)
+														: "Unconfirmed"}
+												</dd>
+											</div>
+										))}
+									</dl>
+								</section>
 							) : null}
 							{detailInvoice?.recordOrigin === "historical" ? (
 								<div className="space-y-3 rounded-md border p-4">

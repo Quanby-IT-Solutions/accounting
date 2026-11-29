@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto"
+
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
+
 import {
 	canonicalOfflineJson,
 	offlineLeaseExpiresAt,
@@ -9,6 +13,8 @@ import {
 
 describe("offline operation identity and safety", () => {
 	const mutationId = "b8d1b910-ccf7-41cd-926f-52a376388e11"
+	const createdAt = "2026-11-28T07:30:45.123Z"
+	const offlineReference = formatOfflineInvoiceReference(createdAt, mutationId)
 	const schedule = {
 		scheduleType: "Inventory Listing",
 		period: "October 2026",
@@ -47,6 +53,66 @@ describe("offline operation identity and safety", () => {
 		expect(key).toBe(offlineReceiptKey({ companyId: "c", mutationId, userId: "u" }))
 		expect(key).not.toBe(offlineReceiptKey({ userId: "other", companyId: "c", mutationId }))
 		expect(key).not.toBe(offlineReceiptKey({ userId: "u", companyId: "other", mutationId }))
+	})
+
+	it("keeps the legacy request hash byte-compatible and binds new capture metadata separately", () => {
+		const legacy = createHash("sha256")
+			.update(
+				canonicalOfflineJson({
+					version: 1,
+					userId: "u",
+					companyId: "c",
+					mutationId,
+					kind: "sales-draft",
+					payload: schedule,
+				})
+			)
+			.digest("hex")
+		expect(offlineRequestHash("u", "c", mutationId, "sales-draft", schedule)).toBe(legacy)
+		const metadata = { offlineReference, offlineCreatedAt: createdAt }
+		const stamped = offlineRequestHash("u", "c", mutationId, "sales-draft", schedule, metadata)
+		expect(stamped).not.toBe(legacy)
+		expect(
+			offlineRequestHash("u", "c", mutationId, "sales-draft", schedule, {
+				...metadata,
+				offlineCreatedAt: "2026-11-28T07:30:45.124Z",
+			})
+		).not.toBe(stamped)
+		expect(
+			offlineRequestHash("u", "c", mutationId, "sales-draft", schedule, {
+				...metadata,
+				offlineReference: `${offlineReference}0`,
+			})
+		).not.toBe(stamped)
+	})
+
+	it("accepts matching sales-only capture provenance without upgrading legacy envelopes", () => {
+		const envelope = { companyId: "c", mutationId, kind: "sales-draft", payload: {} }
+		expect(offlineSyncSchema.parse(envelope)).not.toHaveProperty("createdAt")
+		expect(offlineSyncSchema.parse({ ...envelope, createdAt, offlineReference })).toEqual({
+			...envelope,
+			createdAt,
+			offlineReference,
+		})
+	})
+
+	it.each([
+		{ createdAt },
+		{ offlineReference },
+		{ createdAt, offlineReference: "OFF-20261128-153045123-00000000000040008000000000000000" },
+		{ createdAt: "2026-11-28T07:30:45Z", offlineReference },
+		{ createdAt, offlineReference, kind: "schedule" },
+		{ createdAt, offlineReference, kind: "backup-plan" },
+	])("rejects incomplete, conflicting, or non-sales capture provenance %j", metadata => {
+		expect(
+			offlineSyncSchema.safeParse({
+				companyId: "c",
+				mutationId,
+				kind: "sales-draft",
+				payload: {},
+				...metadata,
+			}).success
+		).toBe(false)
 	})
 
 	it("limits offline session leases to the current session or 24 hours", () => {

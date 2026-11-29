@@ -70,3 +70,33 @@ test("VAT-registered previews retain VAT and NON-VAT layouts suppress it", () =>
 			0
 		)
 })
+
+test("template choices use the separate VAT invoice labels without relabeling NON-VAT layouts", () => {
+	const path = resolve(
+		root,
+		"apps/web/features/sales-invoice-official-receipt/components/receipt-template-editor.tsx"
+	)
+	const source = ts.createSourceFile(
+		path,
+		readFileSync(path, "utf8"),
+		ts.ScriptTarget.Latest,
+		true,
+		ts.ScriptKind.TSX
+	)
+	const options = source.statements.find(
+		node =>
+			ts.isVariableStatement(node) &&
+			node.declarationList.declarations.some(
+				item => item.name.getText(source) === "receiptTemplateTypeOptions"
+			)
+	)
+	assert.ok(options)
+	const { receiptTemplateTypeOptions } = evaluate(options.getText(source))
+	const labels = Object.fromEntries(
+		receiptTemplateTypeOptions.map(option => [option.value, option.label])
+	)
+	assert.equal(labels.vat_exempt_invoice, "VAT Invoice - VAT Exempt Sales (exempt)")
+	assert.equal(labels.vat_zero_rated_invoice, "VAT Invoice - Zero-Rated Sale (0% VAT)")
+	assert.equal(labels.non_vat_invoice, "Non-VAT Invoice")
+	assert.equal(labels.non_vat_mixed_invoice, "Non-VAT Invoice - Mixed Sales Transaction")
+})

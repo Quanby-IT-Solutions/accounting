@@ -14,7 +14,6 @@ import {
 	apSupplierInvoiceLines,
 	apSupplierInvoices,
 	apVouchers,
-	auditLogs,
 	chartOfAccounts,
 	companies,
 	financeChartAccounts,
@@ -26,6 +25,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { S3Service } from "@/modules/s3/s3.service"
@@ -2658,7 +2658,7 @@ export class AccountsPayableService {
 				.limit(1)
 			branchId = actor?.branchId ?? null
 		}
-		await executor.insert(auditLogs).values({
+		await recordWorkspaceAudit(executor, {
 			companyId: input.companyId,
 			branchId,
 			userId: input.userId,
@@ -2668,7 +2668,6 @@ export class AccountsPayableService {
 			entityId: input.entityId,
 			activity: input.activity,
 			newValues: input.note ? { note: input.note } : null,
-			createdAt: new Date(),
 		})
 	}
 }

@@ -23,6 +23,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -587,28 +588,30 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 												</TableCell>
 											))}
 											<TableCell className="px-3 py-3 align-top">
-												<div className="flex flex-nowrap justify-end gap-1">
+												<RowActionsMenu label={`Actions for ${record.referenceNo}`}>
 													<Button
 														variant="ghost"
-														size="icon"
+														size="sm"
 														aria-label={`View ${record.referenceNo}`}
 														onClick={() => setSelected(record)}
 													>
 														<HugeiconsIcon icon={ViewIcon} className="size-4" />
+														View
 													</Button>
 													{!isGeneratedBookRecord(record) ? (
 														<>
 															<Button
 																variant="ghost"
-																size="icon"
+																size="sm"
 																aria-label={`Edit ${record.referenceNo}`}
 																onClick={() => openEdit(record)}
 															>
 																<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+																Edit
 															</Button>
 															<Button
 																variant="ghost"
-																size="icon"
+																size="sm"
 																aria-label={`Delete ${record.referenceNo}`}
 																onClick={() => setDeleting(record)}
 															>
@@ -616,6 +619,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 																	icon={Delete02Icon}
 																	className="size-4 text-rose-600 dark:text-rose-400"
 																/>
+																Delete
 															</Button>
 														</>
 													) : null}
@@ -625,7 +629,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 														reference={record.referenceNo}
 														onDeleted={() => setSelected(null)}
 													/>
-												</div>
+												</RowActionsMenu>
 											</TableCell>
 										</TableRow>
 									))

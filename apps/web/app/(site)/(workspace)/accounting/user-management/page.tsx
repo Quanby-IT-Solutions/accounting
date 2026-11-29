@@ -47,6 +47,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -784,45 +785,45 @@ export default function UserManagementPage() {
 											<div>{formatDateTime(user.lastLoginAt)}</div>
 										</TableCell>
 										<TableCell data-label="Actions" className="px-4 py-3 align-top">
-											<div>
-												<div className="flex flex-wrap items-center gap-1">
-													<Button
-														variant="ghost"
-														size="icon"
-														className="size-8 text-slate-400"
-														aria-label={`Edit ${user.fullname || user.name}`}
-														title="Edit"
-														onClick={() => openEditDialog(user)}
-														disabled={
-															busy || !canManageUsers || (user.isPlatformAdmin && !platformAdmin)
+											<RowActionsMenu label={`Actions for ${user.fullname || user.name}`}>
+												<Button
+													variant="ghost"
+													size="sm"
+													className="text-slate-400"
+													aria-label={`Edit ${user.fullname || user.name}`}
+													title="Edit"
+													onClick={() => openEditDialog(user)}
+													disabled={
+														busy || !canManageUsers || (user.isPlatformAdmin && !platformAdmin)
+													}
+												>
+													<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+													Edit
+												</Button>
+												<Button
+													variant="ghost"
+													size="sm"
+													aria-label={`Deactivate ${user.fullname || user.name}`}
+													title="Deactivate"
+													onClick={() => {
+														if (!submitting.current) {
+															setErrors({})
+															setDeleteTarget(user)
 														}
-													>
-														<HugeiconsIcon icon={Edit02Icon} className="size-4" />
-													</Button>
-													<Button
-														variant="ghost"
-														size="icon"
-														aria-label={`Deactivate ${user.fullname || user.name}`}
-														title="Deactivate"
-														onClick={() => {
-															if (!submitting.current) {
-																setErrors({})
-																setDeleteTarget(user)
-															}
-														}}
-														className="text-muted-foreground hover:text-destructive size-8"
-														disabled={
-															busy ||
-															!canManageUsers ||
-															user.id === session?.user.id ||
-															user.isSuspended ||
-															(user.isPlatformAdmin && !platformAdmin)
-														}
-													>
-														<HugeiconsIcon icon={UserBlock01Icon} className="size-4" />
-													</Button>
-												</div>
-											</div>
+													}}
+													className="text-muted-foreground hover:text-destructive"
+													disabled={
+														busy ||
+														!canManageUsers ||
+														user.id === session?.user.id ||
+														user.isSuspended ||
+														(user.isPlatformAdmin && !platformAdmin)
+													}
+												>
+													<HugeiconsIcon icon={UserBlock01Icon} className="size-4" />
+													Deactivate
+												</Button>
+											</RowActionsMenu>
 										</TableCell>
 									</TableRow>
 								))
