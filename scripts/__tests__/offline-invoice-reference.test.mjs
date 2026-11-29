@@ -175,6 +175,21 @@ test("a new sales draft stores its original capture time and provisional referen
 	)
 })
 
+test("the same offline draft is not queued twice", async () => {
+	const f = fixture()
+	await f.runtime.activate(f.context)
+	const input = {
+		kind: "schedule",
+		title: "Monthly close",
+		payload: { status: "Draft", name: "Close" },
+	}
+	const first = await f.runtime.enqueue({ ...input, dedupe: true })
+	const second = await f.runtime.enqueue({ ...input, dedupe: true })
+	assert.equal(second.id, first.id)
+	assert.equal(f.database.stores.get("mutations").size, 1)
+	assert.equal((await f.runtime.getState()).pending, 1)
+})
+
 test("reload and interrupted retry retain the exact reference, capture time and request envelope", async () => {
 	const original = fixture()
 	const saved = await save(original)

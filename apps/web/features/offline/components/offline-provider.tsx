@@ -1,6 +1,9 @@
 "use client"
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
+import { dehydrate, hydrate } from "@tanstack/react-query"
+
+import { getQueryClient } from "@/services/tanstack-query/query-client"
 
 import { startOfflineRuntime } from "../lib/offline-runtime"
 import type { OfflineContext, OfflineRuntime } from "../lib/types"
@@ -82,6 +85,36 @@ export function OfflineProvider({
 	const [shellReady, setShellReady] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
+
+	useEffect(() => {
+		if (!companyId) return
+		const client = getQueryClient()
+		const key = `query:${userId}:${companyId}`
+		let cancelled = false
+		let timer = 0
+		const persist = () => {
+			window.clearTimeout(timer)
+			timer = window.setTimeout(() => {
+				const runtime = window.qacctgOffline
+				if (!runtime?.writeQueryCache) return
+				const state = dehydrate(client, {
+					shouldDehydrateQuery: query =>
+						query.state.status === "success" &&
+						!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
+				})
+				void runtime.writeQueryCache(key, state)
+			}, 500)
+		}
+		void window.qacctgOffline?.readQueryCache(key).then(saved => {
+			if (!cancelled && saved && typeof saved === "object") hydrate(client, saved)
+		})
+		const unsubscribeCache = client.getQueryCache().subscribe(persist)
+		return () => {
+			cancelled = true
+			window.clearTimeout(timer)
+			unsubscribeCache()
+		}
+	}, [companyId, userId])
 
 	useEffect(() => {
 		let cancelled = false

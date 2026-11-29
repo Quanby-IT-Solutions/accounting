@@ -58,7 +58,7 @@ export function ConnectionStatus() {
 			? "Checking network connection."
 			: online
 				? "Network connection available."
-				: "No network connection. Open the offline workspace to view saved data and prepare drafts."
+				: "No network connection. This workspace stays open. Drafts are saved on this device until you are online."
 	const pending = (offline?.state?.pending ?? 0) + (offline?.state?.failed ?? 0)
 	const working = offline?.busy || offline?.state?.syncing
 	const liveLabel =
@@ -120,16 +120,11 @@ export function ConnectionStatus() {
 					</p>
 				) : null}
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					View saved records and prepare drafts offline. Posting, payments, filing, and
-					reconciliation require a connection.
+					Saved records stay in this workspace. New invoices, schedules, and backup plans are kept
+					on this device and sync when the connection returns. Posting, payments, filing, and
+					reconciliation need a connection.
 				</p>
 				<div className="grid gap-2">
-					<a
-						href="/offline"
-						className="bg-primary text-primary-foreground focus-visible:ring-ring flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium outline-none hover:opacity-90 focus-visible:ring-2"
-					>
-						Open saved workspace
-					</a>
 					<div className="grid grid-cols-2 gap-2">
 						<Button
 							size="sm"

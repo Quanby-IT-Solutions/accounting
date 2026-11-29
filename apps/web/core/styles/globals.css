@@ -59,7 +59,7 @@
 	--marker-ring: inset 0 0 0 1px var(--brand-gold);
 	--dashboard-collections: var(--chart-2);
 	--status-online: var(--chart-2);
-	--status-offline: var(--destructive);
+	--status-offline: var(--brand-gold);
 	--status-checking: var(--muted-foreground);
 	--notification-dot: var(--brand-red);
 	--setup-marker: var(--brand-gold);

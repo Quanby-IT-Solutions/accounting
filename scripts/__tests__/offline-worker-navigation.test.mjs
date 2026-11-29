@@ -9,7 +9,7 @@ const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
 const origin = "https://accounting.example.test"
 const shellUrl = `${origin}/offline`
-const currentCache = "qacctg-public-offline-v2"
+const currentCache = "qacctg-public-offline-v3"
 const routeModule = { exports: {} }
 vm.runInNewContext(
 	ts.transpileModule(
@@ -184,22 +184,24 @@ test("received HTTP errors stay visible instead of being replaced by saved works
 	}
 })
 
-test("a failed accounting navigation redirects to an explicit saved workspace URL with its return path", async () => {
+test("a failed accounting navigation replays the last opened page instead of leaving the app", async () => {
+	let online = true
+	const page = new Response("<h1>Schedules</h1>", { headers: { "Content-Type": "text/html" } })
 	const worker = workspaceWorker({
 		fetch: async () => {
-			throw new TypeError("Failed to fetch")
+			if (!online) throw new TypeError("Failed to fetch")
+			return page
 		},
 	})
-	const response = await worker.navigate("/accounting/sales-invoice?status=draft&customer=42")
-	assert.equal(response.status, 302)
-	const location = new URL(response.headers.get("Location"), origin)
-	assert.equal(location.origin, origin)
-	assert.equal(location.pathname, "/offline")
-	assert.equal(
-		location.searchParams.get("returnTo"),
-		"/accounting/sales-invoice?status=draft&customer=42"
-	)
-	assert.equal(location.searchParams.get("reason"), "connection")
+	assert.equal(await worker.navigate("/accounting/schedules"), page)
+	online = false
+	const replay = await worker.navigate("/accounting/schedules")
+	assert.equal(replay.status, 200)
+	assert.match(await replay.text(), /Schedules/)
+	assert.equal(replay.headers.get("Location"), null)
+	const unseen = await worker.navigate("/accounting/sales-invoice?status=draft")
+	assert.equal(unseen.status, 503)
+	assert.equal(unseen.headers.get("Location"), null)
 	assert.equal(worker.storageAccesses, 0)
 })
 
@@ -229,7 +231,7 @@ test("a network failure without a prepared public shell returns an actionable un
 	assert.equal(response.headers.get("Location"), null)
 })
 
-test("API, POST, React server component, cross-origin and unrelated navigations are left untouched", () => {
+test("API, POST, cross-origin and unrelated navigations are left untouched", () => {
 	const worker = workspaceWorker({
 		fetch: () => {
 			throw new Error("Unexpected interception")
@@ -239,8 +241,6 @@ test("API, POST, React server component, cross-origin and unrelated navigations 
 		["/dashboard", { method: "POST" }],
 		["/api/v1/offline/context", {}],
 		["/dashboard", { mode: "cors" }],
-		["/dashboard", { headers: new Headers({ RSC: "1" }) }],
-		["/dashboard?_rsc=payload", {}],
 		["https://another.example.test/dashboard", {}],
 		["/login", {}],
 	])

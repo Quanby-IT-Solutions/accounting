@@ -16,7 +16,7 @@ function offlineWorkerBrowser() {
 	}
 	const worker = self as unknown as Worker
 	const prefix = "qacctg-public-offline-"
-	const cacheName = `${prefix}v2`
+	const cacheName = `${prefix}v3`
 	const shellUrl = new URL("/offline", worker.location.origin).href
 	const cacheShell = async () => {
 		const response = await fetch(shellUrl, { cache: "reload", credentials: "omit" })
@@ -55,44 +55,44 @@ function offlineWorkerBrowser() {
 			)
 		)
 	})
+	const workspacePath = (pathname: string) =>
+		pathname === "/offline" ||
+		pathname === "/dashboard" ||
+		pathname === "/accounting" ||
+		pathname.startsWith("/accounting/")
+	const remember = async (request: Request, response: Response) => {
+		if (!response.ok) return response
+		const type = response.headers.get("content-type") ?? ""
+		if (!type.includes("text/html") && !type.includes("javascript") && !type.includes("text/css"))
+			return response
+		await (await caches.open(cacheName)).put(request.url, response.clone())
+		return response
+	}
 	worker.addEventListener("fetch", event => {
 		const request = event.request
 		const url = new URL(request.url)
-		if (
-			request.method !== "GET" ||
-			request.mode !== "navigate" ||
-			url.origin !== worker.location.origin ||
-			request.headers.has("RSC") ||
-			url.searchParams.has("_rsc")
-		)
-			return
-		if (!(
-			url.pathname === "/offline" ||
-			url.pathname === "/dashboard" ||
-			url.pathname === "/accounting" ||
-			url.pathname.startsWith("/accounting/")
-		))
-			return
+		if (request.method !== "GET" || url.origin !== worker.location.origin) return
+		const asset = url.pathname.startsWith("/_next/static/")
+		const appData = request.headers.has("RSC") || url.searchParams.has("_rsc")
+		const page = request.mode === "navigate" && workspacePath(url.pathname)
+		if (!asset && !appData && !page) return
 		event.respondWith(
 			(async () => {
+				const cache = await caches.open(cacheName)
 				try {
 					// Slow page loads and HTTP errors are still live server responses.
-					// Only a rejected network request should open the saved workspace.
-					return await fetch(request)
+					// Only a rejected network request may use a previously opened page.
+					return await remember(request, await fetch(request))
 				} catch {
-					const shell = await (await caches.open(cacheName)).match(shellUrl)
-					if (shell && url.pathname !== "/offline") {
-						const fallback = new URL("/offline", worker.location.origin)
-						fallback.searchParams.set("returnTo", `${url.pathname}${url.search}`)
-						fallback.searchParams.set("reason", "connection")
-						return Response.redirect(fallback.href, 302)
+					const cached = await cache.match(request.url)
+					if (cached) return cached
+					if (url.pathname === "/offline") {
+						const shell = await cache.match(shellUrl)
+						if (shell) return shell
 					}
-					return (
-						shell ??
-						new Response(
-							"The offline workspace has not been prepared on this device. Reconnect and open the app first.",
-							{ status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }
-						)
+					return new Response(
+						"This page has not been opened on this device yet. Reconnect once, then it stays available here.",
+						{ status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }
 					)
 				}
 			})()

@@ -109,6 +109,13 @@ export function offlineRuntimeFactory(
 		generation++
 		context = null
 		await store("meta", "readwrite", store => store.delete("context"))
+		const meta = await store<{ key: string; scope?: string }[]>("meta", "readonly", store =>
+			store.getAll()
+		)
+		for (const row of meta.filter(
+			row => row.scope === currentScope && row.key.startsWith("query:")
+		))
+			await store("meta", "readwrite", store => store.delete(row.key))
 		for (const name of ["snapshots", "mutations"]) {
 			const rows = await store<{ key: string; scope: string }[]>(name, "readonly", store =>
 				store.getAll()
@@ -265,6 +272,7 @@ export function offlineRuntimeFactory(
 		return true
 	}
 
+	let queueWrite: ((url: URL, body: string | undefined) => Promise<Response | null>) | null = null
 	window.fetch = async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input), location.href)
 		const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
@@ -278,14 +286,42 @@ export function offlineRuntimeFactory(
 			requestHeaders.set("x-workspace-user-id", context.userId)
 			requestHeaders.set("x-workspace-company-id", context.companyId)
 		}
-		const response = await fetchOnline(input, watched ? { ...init, headers: requestHeaders } : init)
-		if (watched && valid(context))
-			void snapshot(url, response.clone(), currentScope, currentGeneration).catch(() => {
-				error =
-					"Some records could not be saved for offline viewing. Check device storage and refresh saved data."
-				emit()
-			})
-		return response
+		const rawBody = typeof init?.body === "string" ? init.body : undefined
+		if (!navigator.onLine && queueWrite && (method === "POST" || method === "PUT")) {
+			const queued = await queueWrite(url, rawBody).catch(() => null)
+			if (queued) return queued
+		}
+		try {
+			const response = await fetchOnline(
+				input,
+				watched ? { ...init, headers: requestHeaders } : init
+			)
+			if (watched && valid(context))
+				void snapshot(url, response.clone(), currentScope, currentGeneration).catch(() => {
+					error =
+						"Some records could not be saved for offline viewing. Check device storage and refresh saved data."
+					emit()
+				})
+			return response
+		} catch (cause) {
+			if (method === "GET" && watched && valid(context)) {
+				const localUrl = `${url.pathname}${url.search}`
+				const saved = (await all<OfflineSnapshot>("snapshots")).find(row => row.url === localUrl)
+				if (saved)
+					return new Response(JSON.stringify(saved.data), {
+						status: 200,
+						headers: {
+							"Content-Type": "application/json",
+							"X-QAcctg-Offline-Data": "1",
+						},
+					})
+			}
+			if (queueWrite && (method === "POST" || method === "PUT")) {
+				const queued = await queueWrite(url, rawBody).catch(() => null)
+				if (queued) return queued
+			}
+			throw cause
+		}
 	}
 
 	const initialized = (async () => {
@@ -378,6 +414,16 @@ export function offlineRuntimeFactory(
 			const rows = await all<OfflineMutation>("mutations")
 			if (rows.filter(row => row.status !== "synced").length >= 200)
 				throw new Error("Sync or export pending drafts before adding more on this device.")
+			if (input.dedupe) {
+				const signature = JSON.stringify(input.payload)
+				const existing = rows.find(
+					row =>
+						row.status !== "synced" &&
+						row.kind === input.kind &&
+						JSON.stringify(row.payload) === signature
+				)
+				if (existing) return existing
+			}
 			const id = crypto.randomUUID()
 			const createdAt = new Date().toISOString()
 			const mutation: OfflineMutation = {
@@ -573,6 +619,25 @@ export function offlineRuntimeFactory(
 			await initialized
 			await wipe()
 		},
+		async readQueryCache(key) {
+			await initialized
+			if (!valid(context) || key !== `query:${scope()}`) return null
+			const row = await store<{ key: string; value: unknown } | undefined>(
+				"meta",
+				"readonly",
+				store => store.get(key)
+			)
+			return row?.value ?? null
+		},
+		async writeQueryCache(key, value) {
+			await initialized
+			if (!valid(context) || key !== `query:${scope()}`) return
+			const text = JSON.stringify(value)
+			if (text.length > 4_000_000) return
+			await store("meta", "readwrite", store =>
+				store.put({ key, scope: scope(), value: JSON.parse(text) })
+			)
+		},
 		async discard(id) {
 			await initialized
 			if (syncing) throw new Error("Wait for the current sync to finish before removing a draft.")
@@ -591,6 +656,59 @@ export function offlineRuntimeFactory(
 		},
 	}
 
+	queueWrite = async (url, rawBody) => {
+		if (url.origin !== location.origin) return null
+		if (/\/post$|\/payments$/.test(url.pathname))
+			return Response.json(
+				{ message: "This action needs a connection. Saved drafts on this device are unchanged." },
+				{ status: 503 }
+			)
+		const kind =
+			url.pathname === "/api/v1/accounting-records/schedules"
+				? "schedule"
+				: url.pathname === "/api/v1/accounting-records/backup-disaster-recovery"
+					? "backup-plan"
+					: url.pathname === "/api/v1/sales-invoice-official-receipt/invoices"
+						? "sales-draft"
+						: null
+		if (!kind) return null
+		let payload: Record<string, unknown>
+		try {
+			const parsed = JSON.parse(rawBody || "{}") as unknown
+			const record =
+				parsed && typeof parsed === "object" && !Array.isArray(parsed)
+					? (parsed as Record<string, unknown>)
+					: null
+			const nested =
+				record && record.json && typeof record.json === "object" && !Array.isArray(record.json)
+					? (record.json as Record<string, unknown>)
+					: record
+			if (!nested) return null
+			payload = nested
+		} catch {
+			return null
+		}
+		if (payload.id)
+			return Response.json(
+				{ message: "Editing a record saved on the server needs a connection." },
+				{ status: 409 }
+			)
+		const mutation = await api.enqueue({
+			kind,
+			payload,
+			title: String(payload.title ?? payload.customerName ?? payload.invoiceNo ?? kind),
+			dedupe: true,
+		})
+		const record = {
+			...payload,
+			id: mutation.id,
+			status: kind === "sales-draft" ? "draft" : (payload.status ?? "Draft"),
+			pendingSync: true,
+			offlineReference: mutation.offlineReference ?? null,
+			updatedAt: mutation.createdAt,
+		}
+		return Response.json(kind === "sales-draft" ? record : { record })
+	}
 	window.addEventListener("offline", () => emit())
 	window.addEventListener("online", () => {
 		emit()

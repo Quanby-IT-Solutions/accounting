@@ -58,7 +58,10 @@ export type OfflineRuntime = {
 		kind: OfflineKind
 		payload: Record<string, unknown>
 		title: string
+		dedupe?: boolean
 	}): Promise<OfflineMutation>
+	readQueryCache(key: string): Promise<unknown>
+	writeQueryCache(key: string, value: unknown): Promise<void>
 	sync(retryFailed?: boolean): Promise<void>
 	discard(id: string): Promise<void>
 	refresh(): Promise<void>
