@@ -65,7 +65,15 @@ function options(
 			openAPI: () => ({}),
 		},
 		"@repo/db/client": { createDBClient: () => db },
-		"@repo/db/schema": { users: { id: "id", email: "email" } },
+		"@repo/db/schema": {
+			users: { id: "id", email: "email" },
+			auditLogs: { id: "id" },
+			securityEvents: {},
+			sessions: {},
+			accounts: {},
+			twoFactors: {},
+			verifications: {},
+		},
 		"nodemailer": {
 			createTransport: (value: any) => {
 				smtp = value
@@ -365,6 +373,12 @@ describe("shared authentication containment", () => {
 		expect(actor.lockedAt).toBeNull()
 		expect(events).toEqual([
 			expect.objectContaining({ userId: actor.id, eventType: "successful_login" }),
+			expect.objectContaining({
+				userId: actor.id,
+				action: "login",
+				module: "authentication",
+				newValues: { actorRole: "super_administrator" },
+			}),
 		])
 	})
 	it("does not increment failures for unknown users or unavailable accounts", async () => {

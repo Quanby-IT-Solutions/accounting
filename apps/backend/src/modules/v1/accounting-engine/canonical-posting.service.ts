@@ -8,7 +8,6 @@ import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
-	auditLogs,
 	chartOfAccounts,
 	financeChartAccounts,
 	glJournalEntries,
@@ -19,6 +18,7 @@ import {
 	journalBatchLines,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 
 import {
@@ -319,15 +319,17 @@ export class CanonicalPostingService {
 			detail: `Posted ${buildCanonicalSourceKey(identity)} as ${referenceNo}.`,
 			actorId: input.postedById ?? null,
 		})
-		await tx.insert(auditLogs).values({
+		await recordWorkspaceAudit(tx, {
 			companyId: identity.companyId,
 			branchId: input.branchId ?? null,
+			terminalId: input.terminalId ?? null,
 			userId: input.postedById ?? null,
 			action: "post",
 			module: identity.sourceModule,
 			entityName: identity.sourceDocumentType,
 			entityId: identity.sourceDocumentId,
 			activity: `${input.description.trim()} posted as ${referenceNo}`,
+			reference: input.sourceReference?.trim() || referenceNo,
 			newValues: {
 				batchNo,
 				journalEntryId: entry.id,

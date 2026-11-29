@@ -1,4 +1,4 @@
-import { documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
+import { auditLogs, documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -25,6 +25,7 @@ function fixture() {
 			canonicalJournalEntryId: null,
 		} as any,
 		books: [] as any[],
+		audits: [] as any[],
 		journals: [] as any[],
 		collections: [] as any[],
 		documents: [] as any[],
@@ -67,8 +68,12 @@ function fixture() {
 				},
 			}),
 		}),
-		insert: () => ({
+		insert: (table: unknown) => ({
 			values: async (value: any) => {
+				if (table === auditLogs) {
+					state.audits.push(value)
+					return
+				}
 				state.books.push(value)
 			},
 		}),
@@ -189,6 +194,7 @@ function creationFixture() {
 				return { returning: async () => [state.invoice] }
 			}
 			if (table === salesInvoiceLines) state.lines.push(...value)
+			else if (table === auditLogs) state.audits.push(value)
 			else state.books.push(value)
 			return Promise.resolve()
 		},
@@ -385,6 +391,13 @@ describe("invoice to journal posting transaction", () => {
 		const result = await service.post(5, "actor")
 		expect(result.status).toBe("paid")
 		expect(archive.captureInvoice).toHaveBeenCalledWith(tx, 5, "invoice_posted", "actor")
+		expect(state.audits).toEqual([
+			expect.objectContaining({
+				action: "post",
+				module: "sales-invoice",
+				entityName: "sales_invoice",
+			}),
+		])
 		expect(state.documents).toEqual([
 			expect.objectContaining({
 				event: "invoice_posted",

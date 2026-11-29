@@ -10,7 +10,6 @@ import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import {
 	adjustmentDocuments,
-	auditLogs,
 	branches,
 	chartOfAccounts,
 	customers,
@@ -24,6 +23,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
@@ -503,11 +503,13 @@ export class RefundTransactionsService {
 				{
 					companyId: workspace.companyId,
 					branchId: invoice.branchId,
+					terminalId: invoice.terminalId,
 					userId: actorId,
 					action: "refund",
 					entityId: String(input.id),
 					activity: `Posted refund ${existing.refundNo} and updated ${invoiceDocumentNo(invoice)}`,
 					note: input.notes,
+					reference: invoiceDocumentNo(invoice),
 				},
 				tx
 			)
@@ -1000,25 +1002,28 @@ export class RefundTransactionsService {
 		input: {
 			companyId: string | null
 			branchId: number | null
+			terminalId?: number | null
 			userId: string | null
 			action: "create" | "update" | "refund" | "export"
 			entityId: string
 			activity: string
 			note?: string
+			reference?: string | null
 		},
 		client: any = this.db
 	) {
-		await client.insert(auditLogs).values({
+		await recordWorkspaceAudit(client, {
 			companyId: input.companyId,
 			branchId: input.branchId,
+			terminalId: input.terminalId,
 			userId: input.userId,
 			action: input.action,
 			module: "refund-transactions",
 			entityName: "refund_transaction",
 			entityId: input.entityId,
 			activity: input.activity,
+			reference: input.reference,
 			newValues: input.note ? { note: input.note } : null,
-			createdAt: new Date(),
 		})
 	}
 

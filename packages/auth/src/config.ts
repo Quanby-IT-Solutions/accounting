@@ -14,6 +14,7 @@ import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@repo/contracts/passwo
 import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
+	auditLogs,
 	securityEvents,
 	sessions,
 	twoFactors,
@@ -109,6 +110,51 @@ export const AUTH_BASE_PATH = "/auth"
 export function createAuth(): ReturnType<typeof betterAuth> {
 	const deployment = getAuthDeploymentSettings(process.env)
 	const db = createDBClient()
+
+	const recordSessionAudit = async (
+		ctx: { headers?: HeaderLike },
+		action: "login" | "logout",
+		activity: string,
+		knownUser?: {
+			id: string
+			name: string
+			role: string
+			companyId?: string | null
+			branchId?: number | null
+		}
+	) => {
+		try {
+			const sessionUserId = (ctx as { context?: { session?: { user?: { id?: string } } } }).context
+				?.session?.user?.id
+			const user =
+				knownUser ??
+				(sessionUserId
+					? ((await db.select().from(users).where(eq(users.id, sessionUserId)).limit(1))[0] ?? null)
+					: null)
+			if (!user) return
+			const terminalHeader = ctx.headers?.get("x-terminal-id")?.trim()
+			const terminalId =
+				terminalHeader && /^\d+$/.test(terminalHeader) ? Number(terminalHeader) : null
+			await db.insert(auditLogs).values({
+				companyId: user.companyId ?? null,
+				branchId: user.branchId ?? null,
+				userId: user.id,
+				userName: user.name,
+				action,
+				module: "authentication",
+				entityName: "session",
+				entityId: user.id,
+				activity: `${activity} ${user.name}`,
+				newValues: { actorRole: user.role },
+				ipAddress: extractRequestIp(ctx.headers),
+				userAgent: ctx.headers?.get("user-agent") ?? null,
+				terminalId,
+				createdAt: new Date(),
+			})
+		} catch {
+			// A failed evidence write must not block sign-in or sign-out.
+		}
+	}
 
 	const logSecurityEvent = async (
 		eventType: string,
@@ -308,6 +354,10 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		},
 		hooks: {
 			before: createAuthMiddleware(async ctx => {
+				if (ctx.path === "/sign-out") {
+					await recordSessionAudit(ctx, "logout", "Signed out")
+					return
+				}
 				if (ctx.path !== "/sign-in/email") return
 
 				const email = extractEmailFromBody(ctx.body)
@@ -400,6 +450,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				await logSecurityEvent("successful_login", user.id, ipAddress, terminalId, {
 					...buildUserEventDetails(user),
 				})
+				await recordSessionAudit(ctx, "login", "Signed in", user)
 			}),
 		},
 		trustedOrigins:

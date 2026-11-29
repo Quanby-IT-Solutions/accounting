@@ -28,6 +28,10 @@
 		"./workspace-access": {
 			"types": "./dist/workspace-access.d.ts",
 			"default": "./dist/workspace-access.js"
+		},
+		"./audit-log": {
+			"types": "./dist/audit-log.d.ts",
+			"default": "./dist/audit-log.js"
 		}
 	},
 	"typesVersions": {
@@ -46,6 +50,9 @@
 			],
 			"workspace-access": [
 				"./dist/workspace-access.d.ts"
+			],
+			"audit-log": [
+				"./dist/audit-log.d.ts"
 			]
 		}
 	},

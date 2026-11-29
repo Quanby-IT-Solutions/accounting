@@ -12,6 +12,7 @@ import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { publicCompanyTin } from "@/common/company/company-identity"
 import {
 	loadSystemProviderProfile,
@@ -1451,6 +1452,7 @@ export class SetupService {
 		if (!actor.isAdmin)
 			throw new ForbiddenException("Company administrator access is required to create a company.")
 
+		let previousProfile: Record<string, unknown> | null = null
 		if (existingCompanyId) {
 			const current = rowsFromExecuteResult<{ profile: Record<string, unknown> }>(
 				await db.execute(
@@ -1458,6 +1460,7 @@ export class SetupService {
 				)
 			)[0]?.profile
 			if (!current) throw new NotFoundException("Company profile not found.")
+			previousProfile = current
 			const saved = Object.fromEntries(
 				COMPANY_DRAFT_KEYS.map(key => [
 					key,
@@ -1549,6 +1552,14 @@ export class SetupService {
 					"updated_at" = ${now}
 				WHERE "id" = ${existingCompanyId}
 			`)
+			await this.recordCompanySettings(
+				db,
+				userId,
+				existingCompanyId,
+				"update",
+				company,
+				previousProfile
+			)
 			return existingCompanyId
 		}
 
@@ -1676,7 +1687,57 @@ export class SetupService {
 			WHERE "id" = ${userId}
 		`)
 
+		await this.recordCompanySettings(db, userId, inserted.id, "create", company, null)
 		return inserted.id
+	}
+
+	private async recordCompanySettings(
+		db: DBClient,
+		userId: string,
+		companyId: string,
+		action: "create" | "update",
+		company: {
+			legalName: string
+			tradeName: string
+			status: string
+			issuingScope: string
+			tin: string
+			registeredEmail: string
+			registeredPhone: string
+			businessAddress: string
+		},
+		before: Record<string, unknown> | null
+	) {
+		await recordWorkspaceAudit(db, {
+			companyId,
+			userId,
+			action,
+			module: "company-profile",
+			entityName: "company",
+			entityId: companyId,
+			activity: `${action === "create" ? "Created" : "Updated"} company profile ${company.legalName}`,
+			oldValues: before
+				? {
+						legalName: before.legal_name ?? null,
+						tradeName: before.trade_name ?? null,
+						status: before.status ?? null,
+						tin: before.tin ?? null,
+						registeredEmail: before.registered_email ?? null,
+						registeredPhone: before.registered_phone ?? null,
+						businessAddress: before.business_address ?? null,
+					}
+				: null,
+			newValues: {
+				legalName: company.legalName,
+				tradeName: company.tradeName,
+				status: company.status,
+				issuingScope: company.issuingScope,
+				tin: company.tin,
+				registeredEmail: company.registeredEmail,
+				registeredPhone: company.registeredPhone,
+				businessAddress: company.businessAddress,
+			},
+		})
 	}
 
 	private async upsertAccount(

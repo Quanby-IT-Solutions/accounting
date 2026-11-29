@@ -59,6 +59,8 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { salesInvoiceAuditEvent, salesInvoiceAuditValues } from "@/common/audit/sales-invoice-audit"
 import { publicCompanyTin } from "@/common/company/company-identity"
 import {
 	parsePhilippineBusinessDate,
@@ -789,6 +791,11 @@ export class SalesInvoiceOfficialReceiptService {
 					}))
 				)
 
+				await recordWorkspaceAudit(
+					tx,
+					salesInvoiceAuditEvent({ action: "create", invoice, userId: actorId })
+				)
+
 				if (options.offlineReceipt) {
 					await writeOfflineReceipt(tx, options.offlineReceipt, {
 						mutationId: options.offlineReceipt.mutationId,
@@ -1077,6 +1084,15 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 				if (!historical)
 					await this.documentArchive.captureInvoice(tx, input.id, "draft_updated", actorId)
+				await recordWorkspaceAudit(
+					tx,
+					salesInvoiceAuditEvent({
+						action: "update",
+						invoice: updated,
+						userId: actorId,
+						before: salesInvoiceAuditValues(existing),
+					})
+				)
 			})
 			.catch(error => {
 				if (error?.code === "23505" || error?.cause?.code === "23505")
@@ -1397,6 +1413,23 @@ export class SalesInvoiceOfficialReceiptService {
 				{ idempotentReference: true }
 			)
 		}
+		await recordWorkspaceAudit(
+			tx,
+			salesInvoiceAuditEvent({
+				action: "post",
+				invoice: {
+					...invoice,
+					invoiceNo,
+					status: nextStatus,
+					netAmount: totals.netAmount,
+					balanceDue: computeBalanceDue(totals.netAmount, invoice.amountPaid),
+					outputVatAmount: totals.outputVatAmount,
+					discountAmount: totals.discountAmount,
+				},
+				userId: actorId ?? invoice.cashierId,
+				before: salesInvoiceAuditValues(invoice),
+			})
+		)
 	}
 
 	async recordPayment(_input: SalesPaymentInput): Promise<SalesInvoiceOutput> {
@@ -1899,26 +1932,36 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 				.limit(1)
 
-			if (existing) {
-				const [updated] = await tx
-					.update(receiptTemplates)
-					.set({ ...values, updatedAt: now })
-					.where(eq(receiptTemplates.id, existing.id))
-					.returning()
-				return this.mapReceiptTemplate(updated ?? null, savedCompany, templateType)
-			}
-
-			const [created] = await tx
-				.insert(receiptTemplates)
-				.values({
-					companyId: input.companyId,
-					...values,
-					createdAt: now,
-					updatedAt: now,
-				})
-				.returning()
-
-			return this.mapReceiptTemplate(created ?? null, savedCompany, templateType)
+			const saved = existing
+				? (
+						await tx
+							.update(receiptTemplates)
+							.set({ ...values, updatedAt: now })
+							.where(eq(receiptTemplates.id, existing.id))
+							.returning()
+					)[0]
+				: (
+						await tx
+							.insert(receiptTemplates)
+							.values({
+								companyId: input.companyId,
+								...values,
+								createdAt: now,
+								updatedAt: now,
+							})
+							.returning()
+					)[0]
+			await recordWorkspaceAudit(tx, {
+				companyId: input.companyId,
+				userId: actorId ?? null,
+				action: existing ? "update" : "create",
+				module: "receipt-template",
+				entityName: "receipt_template",
+				entityId: String(saved?.id ?? templateType),
+				activity: `${existing ? "Updated" : "Created"} ${templateType.replaceAll("_", " ")} settings`,
+				newValues: { templateType, documentTitle: saved?.documentTitle ?? null },
+			})
+			return this.mapReceiptTemplate(saved ?? null, savedCompany, templateType)
 		})
 	}
 

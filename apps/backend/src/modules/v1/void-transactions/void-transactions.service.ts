@@ -4,7 +4,6 @@ import { and, desc, eq, inArray } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import {
 	adjustmentDocuments,
-	auditLogs,
 	financeChartAccounts,
 	glJournalEntries,
 	glJournalEntryLines,
@@ -14,6 +13,8 @@ import {
 	voidTransactions,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { salesInvoiceAuditValues } from "@/common/audit/sales-invoice-audit"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
@@ -335,11 +336,15 @@ export class VoidTransactionsService {
 		await this.writeAudit({
 			companyId: invoice.companyId,
 			branchId: invoice.branchId,
-			userId: input.postedById?.trim() || null,
+			terminalId: invoice.terminalId,
+			userId: input.postedById?.trim() || actorId,
 			action: "void",
 			entityId: String(input.id),
 			activity: `Posted void ${existing.voidNo} and marked ${invoiceDocumentNo(invoice)} as voided`,
 			note: input.notes,
+			reference: invoiceDocumentNo(invoice),
+			oldValues: salesInvoiceAuditValues(invoice),
+			newValues: salesInvoiceAuditValues({ ...invoice, status: "voided" }),
 		})
 
 		await this.writeAudit({
@@ -561,23 +566,32 @@ export class VoidTransactionsService {
 	private async writeAudit(input: {
 		companyId: string | null
 		branchId: number | null
+		terminalId?: number | null
 		userId: string | null
 		action: "create" | "update" | "void" | "export"
 		entityId: string
 		activity: string
 		note?: string
+		reference?: string | null
+		oldValues?: Record<string, unknown> | null
+		newValues?: Record<string, unknown> | null
 	}) {
-		await this.db.insert(auditLogs).values({
+		await recordWorkspaceAudit(this.db, {
 			companyId: input.companyId,
 			branchId: input.branchId,
+			terminalId: input.terminalId,
 			userId: input.userId,
 			action: input.action,
 			module: "void-transactions",
 			entityName: "void_transaction",
 			entityId: input.entityId,
 			activity: input.activity,
-			newValues: input.note ? { note: input.note } : null,
-			createdAt: new Date(),
+			reference: input.reference,
+			oldValues: input.oldValues,
+			newValues: {
+				...(input.newValues ?? {}),
+				...(input.note ? { note: input.note } : {}),
+			},
 		})
 	}
 

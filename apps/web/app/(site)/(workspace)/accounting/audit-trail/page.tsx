@@ -53,7 +53,21 @@ import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-module
 
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === "audit-trail")!
 const ALL = "__all__"
-const actionOptions = ["create", "read", "update", "post", "void", "refund", "return", "export"]
+const actionOptions = [
+	"create",
+	"read",
+	"update",
+	"delete",
+	"post",
+	"void",
+	"refund",
+	"return",
+	"login",
+	"logout",
+	"backup",
+	"restore_test",
+	"export",
+]
 
 function formatDate(value: string) {
 	return new Intl.DateTimeFormat("en-PH", {
@@ -337,9 +351,12 @@ export default function AuditTrailPage() {
 					</CardContent>
 				</Card>
 
-				{error ? (
+				{error || query.isError ? (
 					<div className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
-						{error}
+						{error ??
+							(query.error instanceof Error
+								? query.error.message
+								: "Audit evidence could not be loaded.")}
 					</div>
 				) : null}
 				<div className="bg-card min-w-0 overflow-x-auto rounded-lg border">
@@ -358,10 +375,10 @@ export default function AuditTrailPage() {
 						<TableBody>
 							{events.map(event => (
 								<TableRow key={event.id}>
-									<TableCell className="text-xs whitespace-nowrap">
+									<TableCell className="whitespace-nowrap text-xs">
 										{formatDate(event.createdAt)}
 									</TableCell>
-									<TableCell className="[overflow-wrap:anywhere] whitespace-normal">
+									<TableCell className="whitespace-normal [overflow-wrap:anywhere]">
 										<div>{event.userName ?? "System"}</div>
 										<div className="text-muted-foreground text-xs">
 											{event.userRole ?? event.userId ?? "—"}
@@ -370,16 +387,16 @@ export default function AuditTrailPage() {
 									<TableCell>
 										<Badge variant="outline">{event.module}</Badge>
 									</TableCell>
-									<TableCell className="[overflow-wrap:anywhere] whitespace-normal">
+									<TableCell className="whitespace-normal [overflow-wrap:anywhere]">
 										<div className="max-w-md font-medium">{event.activity}</div>
 										<div className="text-muted-foreground mt-1 text-xs">
 											{event.entityName} · {event.action}
 										</div>
 									</TableCell>
-									<TableCell className="font-mono text-xs [overflow-wrap:anywhere] whitespace-normal">
+									<TableCell className="whitespace-normal font-mono text-xs [overflow-wrap:anywhere]">
 										{event.reference ?? "—"}
 									</TableCell>
-									<TableCell className="text-xs [overflow-wrap:anywhere] whitespace-normal">
+									<TableCell className="whitespace-normal text-xs [overflow-wrap:anywhere]">
 										Branch {event.branchId ?? "all"}
 										<br />
 										Terminal {event.terminalId ?? "—"}
@@ -416,7 +433,9 @@ export default function AuditTrailPage() {
 									<TableCell colSpan={7} className="text-muted-foreground h-32 text-center">
 										{query.isLoading
 											? "Loading audit evidence…"
-											: "No audit events match the selected evidence filters."}
+											: query.isError
+												? "Audit evidence could not be loaded."
+												: "No audit events match the selected evidence filters."}
 									</TableCell>
 								</TableRow>
 							) : null}
@@ -513,7 +532,7 @@ export default function AuditTrailPage() {
 								</Table>
 							</div>
 							{selected.userAgent ? (
-								<p className="text-muted-foreground text-xs break-all">
+								<p className="text-muted-foreground break-all text-xs">
 									User agent: {selected.userAgent}
 								</p>
 							) : null}

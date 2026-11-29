@@ -3,10 +3,12 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { AccountingAuditService } from "./accounting-audit.service"
 
+@RequireAnyPage("/accounting/audit-trail")
 @Controller()
 export class AccountingAuditController {
 	constructor(private readonly service: AccountingAuditService) {}
