@@ -313,6 +313,9 @@ export const GlLedgerBookSectionSchema = z.object({
 
 export const GetGlLedgerBookSchema = z.object({
 	year: z.number().int().min(1900).max(9999),
+	month: z.number().int().min(1).max(12).optional(),
+	accountCode: z.string().optional(),
+	search: z.string().optional(),
 	accountFrom: z.string().optional(),
 	accountTo: z.string().optional(),
 	hideInactive: z.boolean().optional(),

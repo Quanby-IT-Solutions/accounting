@@ -1195,6 +1195,9 @@ export class GeneralLedgerService {
 			)
 		return buildLedgerBook({
 			year: input.year,
+			month: input.month,
+			accountCode: input.accountCode,
+			search: input.search,
 			accountFrom: input.accountFrom,
 			accountTo: input.accountTo,
 			hideInactive: input.hideInactive,

@@ -241,7 +241,8 @@ function mount(
 			requests.push({ kind: "ledger-input", input: clone(input) })
 			return queries.ledger
 		},
-		useGlLedgerBookQuery() {
+		useGlLedgerBookQuery(input) {
+			requests.push({ kind: "book-input", input: clone(input) })
 			return { data: [], isLoading: false, isError: false, refetch: async () => ({ data: [] }) }
 		},
 		useCreateGlJournalEntryMutation: () => mutation("create"),
@@ -465,51 +466,47 @@ test("journal dependency errors are actionable while saved entries remain visibl
 	assert.equal(page.mutations.length, 0)
 })
 
-test("ledger source filters use canonical modules and unchanged Fetch explicitly rereads saved activity", async () => {
+test("ledger search, account and period filters each change the book that is on screen", async () => {
 	const page = mount("general-ledger")
-	const select = page
+	const book = () => page.requests.filter(request => request.kind === "book-input").at(-1).input
+	assert.equal(book().year, 2026)
+	assert.equal(book().accountCode, undefined)
+	assert.equal(book().month, undefined)
+	assert.equal(book().search, undefined)
+	assert.equal(book().hideInactive, true)
+	const accountSelect = page.nodes().find(node => node.type === "select")
+	assert.equal(accountSelect.props.value, "all")
+	accountSelect.props.onChange({ target: { value: "1010" } })
+	page.render()
+	assert.equal(book().accountCode, "1010")
+	assert.equal(book().hideInactive, false)
+	const period = page
 		.nodes()
 		.find(
 			node =>
 				node.type === "Select" &&
-				nodes(node).some(
-					option => option.type === "SelectItem" && option.props.value === "accounts-payable"
-				)
+				nodes(node).some(option => option.type === "SelectItem" && option.props.value === "2026-2")
 		)
-	const values = nodes(select)
-		.filter(node => node.type === "SelectItem")
-		.map(node => node.props.value)
-	for (const value of [
-		"sales-invoice",
-		"payments",
-		"sales-returns",
-		"accounts-payable",
-		"accounts-payable-reversal",
-		"discounts",
-		"general-journal",
-	])
-		assert.ok(values.includes(value))
-	assert.ok(!values.includes("sales") && !values.includes("sales-return"))
-	select.props.onValueChange("sales-invoice")
+	period.props.onValueChange("2026-2")
 	page.render()
+	assert.equal(book().year, 2026)
+	assert.equal(book().month, 2)
+	assert.equal(book().accountCode, "1010")
+	const searchInput = page
+		.nodes()
+		.find(node => node.type === "Input" && node.props.id === "general-ledger-entry-search")
+	searchInput.props.onChange({ target: { value: "cash" } })
+	page.render()
+	assert.equal(book().search, "cash")
+	assert.equal(book().month, 2)
+	assert.equal(book().accountCode, "1010")
+	await page.click("Clear search")
+	assert.equal(book().search, undefined)
+	assert.equal(book().accountCode, "1010")
 	await page.submit()
-	assert.equal(page.requests.at(-1).input.sourceModule, "sales-invoice")
 	assert.equal(page.requests.filter(request => request.kind === "refetch-ledger").length, 0)
 	await page.submit()
 	assert.equal(page.requests.filter(request => request.kind === "refetch-ledger").length, 1)
-	assert.equal(
-		text(
-			nodes(select).find(
-				node => node.type === "SelectItem" && node.props.value === "general-journal"
-			)
-		),
-		"General Journal"
-	)
-	select.props.onValueChange("general-journal")
-	page.render()
-	await page.submit()
-	assert.equal(page.requests.at(-1).input.sourceModule, "general-journal")
-	assert.equal(Object.hasOwn(page.requests.at(-1).input, "journalScope"), false)
 	assert.equal(page.mutations.length, 0)
 })
 

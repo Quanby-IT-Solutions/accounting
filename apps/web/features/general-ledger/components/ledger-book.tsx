@@ -1,5 +1,13 @@
 "use client"
 
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/core/components/ui/table"
 import type { GlLedgerBookSection } from "@/features/general-ledger/api/use-general-ledger"
 
 function money(value: string) {
@@ -9,36 +17,61 @@ function money(value: string) {
 }
 
 export function ledgerBookCsv(sections: GlLedgerBookSection[]) {
-	const rows = ["Account Code,Account Name,Side,Date,Particular,Ref,Amount"]
+	const rows = [
+		"Account Code,Account Name,Debit Date,Debit Particular,Debit Ref,Debit,Credit Date,Credit Particular,Credit Ref,Credit",
+	]
 	const cell = (value: string) =>
 		/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
 	for (const section of sections) {
-		for (const line of [
-			...section.debitLines.map(item => ["Debit", item] as const),
-			...section.creditLines.map(item => ["Credit", item] as const),
-		])
+		const count = Math.max(section.debitLines.length, section.creditLines.length, 1)
+		for (let index = 0; index < count; index += 1) {
+			const debit = section.debitLines[index]
+			const credit = section.creditLines[index]
 			rows.push(
 				[
 					section.accountCode,
 					section.accountName,
-					line[0],
-					line[1].dateLabel,
-					line[1].particular,
-					line[1].ref,
-					line[1].amount,
+					debit?.dateLabel ?? "",
+					debit?.particular ?? "",
+					debit?.ref ?? "",
+					debit?.amount ?? "",
+					credit?.dateLabel ?? "",
+					credit?.particular ?? "",
+					credit?.ref ?? "",
+					credit?.amount ?? "",
 				]
 					.map(cell)
 					.join(",")
 			)
+		}
 		rows.push(
 			[
 				section.accountCode,
 				section.accountName,
-				section.endingSide,
-				section.endingDateLabel,
-				"Ending Balance",
 				"",
-				section.endingBalance,
+				"Debit total",
+				"",
+				section.debitTotal,
+				"",
+				"Credit total",
+				"",
+				section.creditTotal,
+			]
+				.map(cell)
+				.join(",")
+		)
+		rows.push(
+			[
+				section.accountCode,
+				section.accountName,
+				section.endingSide === "debit" ? section.endingDateLabel : "",
+				section.endingSide === "debit" ? "Ending Balance" : "",
+				"",
+				section.endingSide === "debit" ? section.endingBalance : "",
+				section.endingSide === "credit" ? section.endingDateLabel : "",
+				section.endingSide === "credit" ? "Ending Balance" : "",
+				"",
+				section.endingSide === "credit" ? section.endingBalance : "",
 			]
 				.map(cell)
 				.join(",")
@@ -47,45 +80,9 @@ export function ledgerBookCsv(sections: GlLedgerBookSection[]) {
 	return rows.join("\n")
 }
 
-function Side({
-	label,
-	lines,
-	total,
-}: {
-	label: string
-	lines: GlLedgerBookSection["debitLines"]
-	total: string
-}) {
-	return (
-		<div className="min-w-0">
-			<div className="text-muted-foreground grid grid-cols-[4.5rem_minmax(0,1fr)_3rem_minmax(6.5rem,auto)] gap-2 whitespace-nowrap border-b px-2 py-2 text-xs font-semibold uppercase tracking-wide">
-				<span>Date</span>
-				<span>{label}</span>
-				<span>Ref</span>
-				<span className="text-right">Amount</span>
-			</div>
-			{lines.length === 0 ? (
-				<p className="text-muted-foreground px-2 py-3 text-sm">No {label.toLowerCase()} entries.</p>
-			) : (
-				lines.map(line => (
-					<div
-						key={`${line.date}-${line.ref}-${line.particular}-${line.amount}`}
-						className="grid grid-cols-[4.5rem_minmax(0,1fr)_3rem_minmax(6.5rem,auto)] gap-2 px-2 py-1.5 text-sm"
-					>
-						<span className="whitespace-nowrap tabular-nums">{line.dateLabel}</span>
-						<span className="wrap-anywhere">{line.particular}</span>
-						<span className="whitespace-nowrap">{line.ref}</span>
-						<span className="whitespace-nowrap text-right tabular-nums">{money(line.amount)}</span>
-					</div>
-				))
-			)}
-			<div className="grid grid-cols-[4.5rem_minmax(0,1fr)_3rem_minmax(6.5rem,auto)] gap-2 border-t px-2 py-2 text-sm font-semibold">
-				<span className="col-span-3">Total</span>
-				<span className="whitespace-nowrap text-right tabular-nums">{money(total)}</span>
-			</div>
-		</div>
-	)
-}
+const headClass =
+	"h-10 px-4 text-xs font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase dark:text-slate-400"
+const amountClass = "min-w-32 whitespace-nowrap px-4 text-right tabular-nums"
 
 export function LedgerBook({
 	year,
@@ -93,14 +90,12 @@ export function LedgerBook({
 	loading,
 	error,
 	onRetry,
-	onOpenDetail,
 }: {
 	year: number
 	sections: GlLedgerBookSection[]
 	loading: boolean
 	error: boolean
 	onRetry: () => void
-	onOpenDetail: (accountCode: string) => void
 }) {
 	if (loading)
 		return (
@@ -115,50 +110,111 @@ export function LedgerBook({
 					The general ledger could not be loaded.
 				</p>
 				<button type="button" className="mt-2 text-sm underline" onClick={onRetry}>
-					Retry
+					Retry ledger book
 				</button>
 			</div>
 		)
 	if (sections.length === 0)
 		return (
 			<p className="text-muted-foreground py-12 text-center text-sm">
-				No accounts have a balance or posted activity for {year}.
+				No accounts match this search, account, or period.
 			</p>
 		)
 	return (
-		<div className="space-y-8">
-			{sections.map(section => (
-				<section
-					key={section.accountCode}
-					className="bg-card break-after-page rounded-lg border p-4"
-				>
-					<header className="mb-3 flex items-baseline justify-between gap-4 border-b pb-2">
-						<h2 className="text-foreground wrap-anywhere text-base font-semibold">
-							{section.accountName}
-						</h2>
-						<p className="whitespace-nowrap font-semibold tabular-nums">{section.accountCode}</p>
-					</header>
-					<p className="text-muted-foreground mb-2 text-xs font-semibold">{year}</p>
-					<div className="grid gap-4 lg:grid-cols-2">
-						<Side label="Debit" lines={section.debitLines} total={section.debitTotal} />
-						<Side label="Credit" lines={section.creditLines} total={section.creditTotal} />
-					</div>
-					<p className="mt-3 text-sm font-semibold">
-						{section.endingDateLabel} Ending Balance{" "}
-						<span className="whitespace-nowrap tabular-nums">{money(section.endingBalance)}</span>
-						<span className="text-muted-foreground ml-2 text-xs font-medium uppercase">
-							{section.endingSide}
-						</span>
-					</p>
-					<button
-						type="button"
-						className="text-muted-foreground mt-2 text-xs underline"
-						onClick={() => onOpenDetail(section.accountCode)}
-					>
-						View transactions for {section.accountCode}
-					</button>
-				</section>
-			))}
+		<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
+			<div className="overflow-x-auto">
+				<Table className="min-w-[1120px] text-xs" containerClassName="border-0 shadow-none">
+					<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-slate-500 dark:[&_th]:text-slate-400">
+						<TableRow className="hover:bg-transparent">
+							<TableHead className={headClass}>Date</TableHead>
+							<TableHead className={`${headClass} min-w-40`}>Particular</TableHead>
+							<TableHead className={headClass}>Ref</TableHead>
+							<TableHead className={`${headClass} text-right`}>Debit</TableHead>
+							<TableHead className={headClass}>Date</TableHead>
+							<TableHead className={`${headClass} min-w-40`}>Particular</TableHead>
+							<TableHead className={headClass}>Ref</TableHead>
+							<TableHead className={`${headClass} text-right`}>Credit</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{sections.map(section => {
+							const count = Math.max(section.debitLines.length, section.creditLines.length, 1)
+							return [
+								<TableRow key={`${section.accountCode}-account`} className="bg-muted/50">
+									<TableCell colSpan={8} className="font-semibold">
+										<span className="flex items-baseline justify-between gap-4">
+											<span className="wrap-anywhere">{section.accountName}</span>
+											<span className="whitespace-nowrap tabular-nums">{section.accountCode}</span>
+										</span>
+									</TableCell>
+								</TableRow>,
+								<TableRow key={`${section.accountCode}-year`}>
+									<TableCell className="text-muted-foreground text-xs font-semibold">
+										{year}
+									</TableCell>
+									<TableCell colSpan={3} />
+									<TableCell className="text-muted-foreground text-xs font-semibold">
+										{year}
+									</TableCell>
+									<TableCell colSpan={3} />
+								</TableRow>,
+								...Array.from({ length: count }, (_, index) => {
+									const debit = section.debitLines[index]
+									const credit = section.creditLines[index]
+									return (
+										<TableRow key={`${section.accountCode}-line-${index}`}>
+											<TableCell className="whitespace-nowrap tabular-nums">
+												{debit?.dateLabel ?? ""}
+											</TableCell>
+											<TableCell className="wrap-anywhere whitespace-normal">
+												{debit?.particular ?? ""}
+											</TableCell>
+											<TableCell className="whitespace-nowrap">{debit?.ref ?? ""}</TableCell>
+											<TableCell className={amountClass}>
+												{debit ? money(debit.amount) : ""}
+											</TableCell>
+											<TableCell className="whitespace-nowrap tabular-nums">
+												{credit?.dateLabel ?? ""}
+											</TableCell>
+											<TableCell className="wrap-anywhere whitespace-normal">
+												{credit?.particular ?? ""}
+											</TableCell>
+											<TableCell className="whitespace-nowrap">{credit?.ref ?? ""}</TableCell>
+											<TableCell className={amountClass}>
+												{credit ? money(credit.amount) : ""}
+											</TableCell>
+										</TableRow>
+									)
+								}),
+								<TableRow key={`${section.accountCode}-total`} className="font-semibold">
+									<TableCell colSpan={3}>Total</TableCell>
+									<TableCell className={amountClass}>{money(section.debitTotal)}</TableCell>
+									<TableCell colSpan={3}>Total</TableCell>
+									<TableCell className={amountClass}>{money(section.creditTotal)}</TableCell>
+								</TableRow>,
+								<TableRow key={`${section.accountCode}-ending`} className="font-semibold">
+									<TableCell colSpan={3}>
+										{section.endingSide === "debit"
+											? `${section.endingDateLabel} Ending Balance`
+											: ""}
+									</TableCell>
+									<TableCell className={amountClass}>
+										{section.endingSide === "debit" ? money(section.endingBalance) : ""}
+									</TableCell>
+									<TableCell colSpan={3}>
+										{section.endingSide === "credit"
+											? `${section.endingDateLabel} Ending Balance`
+											: ""}
+									</TableCell>
+									<TableCell className={amountClass}>
+										{section.endingSide === "credit" ? money(section.endingBalance) : ""}
+									</TableCell>
+								</TableRow>,
+							]
+						})}
+					</TableBody>
+				</Table>
+			</div>
 		</div>
 	)
 }

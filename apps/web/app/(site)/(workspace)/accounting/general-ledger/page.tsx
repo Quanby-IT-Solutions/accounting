@@ -10,6 +10,7 @@ import {
 	CheckmarkCircle02Icon,
 	Download01Icon,
 	File01Icon,
+	SearchIcon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -20,7 +21,6 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
-import { Label } from "@/core/components/ui/label"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
@@ -37,7 +37,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/core/components/ui/table"
-import { getApiErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -51,7 +50,6 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useCreateGlJournalEntryMutation,
-	useExportGlLedgerMutation,
 	useGlAccountLedgerQuery,
 	useGlChartAccountsQuery,
 	useGlLedgerBookQuery,
@@ -64,24 +62,19 @@ const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 const ALL_ACCOUNTS_VALUE = "all"
 
-const SOURCE_MODULES = [
-	"sales-invoice",
-	"payments",
-	"accounts-payable",
-	"accounts-payable-reversal",
-	"discounts",
-	"void-transactions",
-	"refund-transactions",
-	"sales-returns",
-	"accounting-engine",
-	"general-ledger",
-	"general-journal",
-	"x-reading",
-	"z-reading",
-	"sales-book-journal",
-	"cash-receipts-journal",
-	"purchases-book-journal",
-	"cash-disbursements-journal",
+const PERIOD_MONTHS = [
+	"January",
+	"February",
+	"March",
+	"April",
+	"May",
+	"June",
+	"July",
+	"August",
+	"September",
+	"October",
+	"November",
+	"December",
 ]
 
 type LedgerFilters = {
@@ -135,16 +128,13 @@ function GeneralLedgerContent() {
 
 	const [accountCode, setAccountCode] = useState<string>(ALL_ACCOUNTS_VALUE)
 	const [periodId, setPeriodId] = useState<number | null>(null)
-	const [dateFrom, setDateFrom] = useState("")
-	const [dateTo, setDateTo] = useState("")
-	const [sourceModule, setSourceModule] = useState<string>("all")
+	const [dateFrom] = useState("")
+	const [dateTo] = useState("")
+	const [sourceModule] = useState<string>("all")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
-	const [ledgerView, setLedgerView] = useState<"book" | "detail">("book")
 	const [bookYear, setBookYear] = useState(() => Number(journalToday().slice(0, 4)))
-	const [accountFrom, setAccountFrom] = useState("")
-	const [accountTo, setAccountTo] = useState("")
-	const [hideInactive, setHideInactive] = useState(true)
+	const [bookMonth, setBookMonth] = useState<number | null>(null)
 	const [submittedFilters, setSubmittedFilters] = useState<LedgerFilters>({
 		accountCode: ALL_ACCOUNTS_VALUE,
 		periodId: null,
@@ -226,14 +216,14 @@ function GeneralLedgerContent() {
 	const bookQuery = useGlLedgerBookQuery(
 		{
 			year: bookYear,
-			accountFrom: accountFrom.trim() || undefined,
-			accountTo: accountTo.trim() || undefined,
-			hideInactive,
+			month: bookMonth ?? undefined,
+			accountCode: accountCode === ALL_ACCOUNTS_VALUE ? undefined : accountCode,
+			search: search.trim() || undefined,
+			hideInactive: accountCode === ALL_ACCOUNTS_VALUE,
 		},
-		hasAccess && ledgerView === "book" && bookYear >= 1900 && bookYear <= 9999
+		hasAccess && bookYear >= 1900 && bookYear <= 9999
 	)
 	const createEntryMutation = useCreateGlJournalEntryMutation()
-	const exportMutation = useExportGlLedgerMutation()
 
 	const ledger = ledgerQuery.data
 	const filteredLines = useMemo(() => {
@@ -295,37 +285,29 @@ function GeneralLedgerContent() {
 		[ledger]
 	)
 
-	async function handleExport() {
-		if (!submittedFilters) {
-			toast.error("Fetch a ledger before exporting.")
+	function applyLedgerPeriod(value: string | null) {
+		if (!value) return
+		const [yearText, monthText] = value.split("-")
+		const year = Number(yearText)
+		const month = monthText ? Number(monthText) : null
+		if (!Number.isInteger(year) || year < 1900 || year > 9999) return
+		setBookYear(year)
+		setBookMonth(month && month >= 1 && month <= 12 ? month : null)
+	}
+
+	function handleExport() {
+		const sections = bookQuery.data ?? []
+		if (sections.length === 0) {
+			toast.message("No posted ledger activity matched the current filters.")
 			return
 		}
-		try {
-			const result = await exportMutation.mutateAsync({
-				accountId:
-					submittedFilters.accountCode === ALL_ACCOUNTS_VALUE
-						? undefined
-						: submittedFilters.accountId,
-				accountCode:
-					submittedFilters.accountCode === ALL_ACCOUNTS_VALUE
-						? undefined
-						: submittedFilters.accountCode,
-				periodId: submittedFilters.periodId ?? undefined,
-				dateFrom: submittedFilters.dateFrom || undefined,
-				dateTo: submittedFilters.dateTo || undefined,
-				sourceModule:
-					submittedFilters.sourceModule === "all" ? undefined : submittedFilters.sourceModule,
-				exportedById: session?.user?.id,
-			})
-			if (result.rowCount === 0) {
-				toast.message("No posted ledger activity matched the current filters.")
-				return
-			}
-			triggerCsvDownload(result.fileName, result.content, result.mimeType)
-			toast.success(`Exported ${result.rowCount} ledger line(s).`)
-		} catch (error) {
-			toast.error(getApiErrorMessage(error, "Failed to export the ledger. Please try again."))
-		}
+		const month = bookMonth ? `-${String(bookMonth).padStart(2, "0")}` : ""
+		const account = accountCode === ALL_ACCOUNTS_VALUE ? "all-accounts" : accountCode
+		triggerCsvDownload(
+			`general-ledger-${account}-${bookYear}${month}.csv`,
+			ledgerBookCsv(sections),
+			"text/csv"
+		)
 	}
 
 	async function handleFetchLedger(event?: FormEvent<HTMLFormElement>) {
@@ -528,15 +510,12 @@ function GeneralLedgerContent() {
 							Manual journals require Admin or Accountant access.
 						</span>
 					)}
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						onClick={handleExport}
-						disabled={!submittedFilters || exportMutation.isPending}
-					>
+					<Button type="button" size="sm" variant="outline" onClick={handleExport}>
 						<HugeiconsIcon icon={Download01Icon} className="mr-1 size-4" />
-						{exportMutation.isPending ? "Exporting…" : "Export CSV"}
+						Export CSV
+					</Button>
+					<Button type="button" size="sm" variant="outline" onClick={() => window.print()}>
+						Print
 					</Button>
 				</div>
 			}
@@ -599,34 +578,56 @@ function GeneralLedgerContent() {
 					items={metrics.map(metric => ({ ...metric, value: ledger ? metric.value : "—" }))}
 				/>
 
-				<form
-					className="bg-background shadow-xs space-y-3 rounded-lg border p-4"
-					onSubmit={handleFetchLedger}
-				>
-					<div>
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<h2 className="text-sm font-medium">Filter ledger</h2>
-							<Button
-								type="submit"
-								className="h-9 rounded-md px-4"
-								disabled={
-									ledgerQuery.isFetching || accountsQuery.isLoading || accountsQuery.isRefetching
-								}
-							>
-								{ledgerQuery.isFetching ? "Fetching..." : "Fetch Ledger"}
+				<form onSubmit={handleFetchLedger} className="space-y-3">
+					{search ? (
+						<div className="flex justify-end">
+							<Button type="button" variant="ghost" size="sm" onClick={() => setSearch("")}>
+								Clear search
 							</Button>
 						</div>
-					</div>
-
-					<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(240px,2fr)_minmax(150px,1fr)_minmax(170px,1fr)_minmax(250px,1.2fr)]">
-						<div className="space-y-2">
-							<Label className="text-xs font-medium">Account</Label>
+					) : null}
+					<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(220px,1fr)_minmax(200px,0.9fr)]">
+						<div className="min-w-0 space-y-1.5">
+							<label
+								htmlFor="general-ledger-entry-search"
+								className="text-muted-foreground text-xs font-medium"
+							>
+								Search
+							</label>
+							<div className="relative">
+								<HugeiconsIcon
+									icon={SearchIcon}
+									className="text-muted-foreground pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2"
+								/>
+								<Input
+									id="general-ledger-entry-search"
+									type="search"
+									className="h-9 pl-8"
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									placeholder="Account, particular, or reference"
+								/>
+							</div>
+							{search.trim() ? (
+								<p className="text-muted-foreground text-xs">
+									Balances cover the full selected ledger.
+								</p>
+							) : null}
+						</div>
+						<div className="space-y-1.5">
+							<label
+								htmlFor="general-ledger-account"
+								className="text-muted-foreground text-xs font-medium"
+							>
+								Account
+							</label>
 							<select
+								id="general-ledger-account"
 								value={accountCode}
 								onChange={event => setAccountCode(event.target.value)}
-								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 shadow-xs h-10 w-full rounded-md border px-3 text-sm outline-none transition-[color,box-shadow] focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 shadow-xs h-9 w-full rounded-md border px-3 text-sm outline-none transition-[color,box-shadow] focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
 							>
-								<option value={ALL_ACCOUNTS_VALUE}>All Accounts</option>
+								<option value={ALL_ACCOUNTS_VALUE}>All accounts</option>
 								{accountCode !== ALL_ACCOUNTS_VALUE && !selectedDraftAccount ? (
 									<option value={accountCode}>{accountCode} — Previously selected account</option>
 								) : null}
@@ -655,97 +656,41 @@ function GeneralLedgerContent() {
 								</div>
 							) : null}
 						</div>
-						<div className="space-y-2">
-							<Label className="text-xs font-medium">Period</Label>
-							<Select
-								value={periodId ? String(periodId) : "all"}
-								onValueChange={value => setPeriodId(value === "all" ? null : Number(value))}
+						<div className="space-y-1.5">
+							<label
+								htmlFor="general-ledger-period"
+								className="text-muted-foreground text-xs font-medium"
 							>
-								<SelectTrigger className="shadow-xs h-10 w-full">
+								Period
+							</label>
+							<Select
+								value={bookMonth ? `${bookYear}-${bookMonth}` : String(bookYear)}
+								onValueChange={applyLedgerPeriod}
+							>
+								<SelectTrigger id="general-ledger-period" className="h-9 w-full">
 									<SelectValue>
-										{(() => {
-											const period = periods.find(p => p.id === periodId)
-											return period ? `${period.label} (${period.fiscalYear})` : "All periods"
-										})()}
+										{bookMonth ? `${PERIOD_MONTHS[bookMonth - 1]} ${bookYear}` : String(bookYear)}
 									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="all">All periods</SelectItem>
-									{periods.map(period => (
-										<SelectItem key={period.id} value={String(period.id)}>
-											{period.label} ({period.fiscalYear})
+									{[...new Set([bookYear, ...periods.map(period => Number(period.fiscalYear))])]
+										.filter(year => Number.isInteger(year) && year >= 1900 && year <= 9999)
+										.sort((left, right) => left - right)
+										.map(year => (
+											<SelectItem key={year} value={String(year)}>
+												{year}
+											</SelectItem>
+										))}
+									{PERIOD_MONTHS.map((name, index) => (
+										<SelectItem key={`${bookYear}-${index + 1}`} value={`${bookYear}-${index + 1}`}>
+											{name} {bookYear}
 										</SelectItem>
 									))}
 								</SelectContent>
 							</Select>
-						</div>
-						<div className="space-y-2">
-							<Label className="text-xs font-medium">Source module</Label>
-							<Select value={sourceModule} onValueChange={value => setSourceModule(value ?? "")}>
-								<SelectTrigger className="shadow-xs h-10 w-full">
-									<SelectValue>
-										{sourceModule === "all"
-											? "All sources"
-											: sourceModule === "general-journal"
-												? "General Journal"
-												: sourceModule}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">All sources</SelectItem>
-									{SOURCE_MODULES.map(source => (
-										<SelectItem key={source} value={source}>
-											{source === "general-journal" ? "General Journal" : source}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-						<div className="grid grid-cols-2 gap-3">
-							<div className="space-y-2">
-								<Label className="text-xs font-medium">From</Label>
-								<Input
-									type="date"
-									value={dateFrom}
-									onChange={event => setDateFrom(event.target.value)}
-									className="shadow-xs h-10"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label className="text-xs font-medium">To</Label>
-								<Input
-									type="date"
-									value={dateTo}
-									onChange={event => setDateTo(event.target.value)}
-									className="shadow-xs h-10"
-								/>
-							</div>
 						</div>
 					</div>
 				</form>
-
-				<div className="space-y-2">
-					<Label htmlFor="general-ledger-entry-search">Search ledger entries</Label>
-					<div className="flex gap-2">
-						<Input
-							id="general-ledger-entry-search"
-							type="search"
-							value={search}
-							onChange={event => setSearch(event.target.value)}
-							placeholder="Reference, description, account or source"
-						/>
-						{search ? (
-							<Button type="button" variant="outline" onClick={() => setSearch("")}>
-								Clear search
-							</Button>
-						) : null}
-					</div>
-					{search.trim() ? (
-						<p className="text-muted-foreground text-xs">
-							Balances cover the full selected ledger.
-						</p>
-					) : null}
-				</div>
 
 				{ledger?.hasImbalanceWarning ? (
 					<Alert variant="destructive">
@@ -758,92 +703,14 @@ function GeneralLedgerContent() {
 					</Alert>
 				) : null}
 
-				<div className="mb-4 flex flex-wrap items-end gap-3">
-					<div className="space-y-1">
-						<Label htmlFor="ledger-book-year">Year</Label>
-						<Input
-							id="ledger-book-year"
-							type="number"
-							min={1900}
-							max={9999}
-							value={bookYear}
-							onChange={event => setBookYear(Number(event.target.value))}
-							className="w-28"
-						/>
-					</div>
-					<div className="space-y-1">
-						<Label htmlFor="ledger-account-from">Account from</Label>
-						<Input
-							id="ledger-account-from"
-							value={accountFrom}
-							onChange={event => setAccountFrom(event.target.value)}
-							className="w-36"
-						/>
-					</div>
-					<div className="space-y-1">
-						<Label htmlFor="ledger-account-to">Account to</Label>
-						<Input
-							id="ledger-account-to"
-							value={accountTo}
-							onChange={event => setAccountTo(event.target.value)}
-							className="w-36"
-						/>
-					</div>
-					<label className="text-foreground flex items-center gap-2 pb-2 text-sm">
-						<input
-							type="checkbox"
-							checked={hideInactive}
-							onChange={event => setHideInactive(event.target.checked)}
-						/>
-						Hide accounts with no activity
-					</label>
-					<Button
-						type="button"
-						variant={ledgerView === "book" ? "default" : "outline"}
-						onClick={() => setLedgerView("book")}
-					>
-						Account ledger
-					</Button>
-					<Button
-						type="button"
-						variant={ledgerView === "detail" ? "default" : "outline"}
-						onClick={() => setLedgerView("detail")}
-					>
-						Transaction detail
-					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						onClick={() => {
-							const csv = ledgerBookCsv(bookQuery.data ?? [])
-							const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }))
-							const link = document.createElement("a")
-							link.href = url
-							link.download = `general-ledger-${bookYear}.csv`
-							link.click()
-							URL.revokeObjectURL(url)
-						}}
-					>
-						Download CSV
-					</Button>
-					<Button type="button" variant="outline" onClick={() => window.print()}>
-						Print
-					</Button>
-				</div>
-				{ledgerView === "book" ? (
-					<LedgerBook
-						year={bookYear}
-						sections={bookQuery.data ?? []}
-						loading={bookQuery.isLoading}
-						error={bookQuery.isError}
-						onRetry={() => void bookQuery.refetch()}
-						onOpenDetail={code => {
-							setSearch(code)
-							setLedgerView("detail")
-						}}
-					/>
-				) : null}
-				<div className={ledgerView === "book" ? "hidden" : undefined}>
+				<LedgerBook
+					year={bookYear}
+					sections={bookQuery.data ?? []}
+					loading={bookQuery.isLoading}
+					error={bookQuery.isError}
+					onRetry={() => void bookQuery.refetch()}
+				/>
+				<div className="hidden print:hidden">
 					{!submittedFilters ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
 							Select an account and fetch the ledger.

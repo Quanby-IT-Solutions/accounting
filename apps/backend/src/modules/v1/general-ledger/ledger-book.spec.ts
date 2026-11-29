@@ -150,7 +150,67 @@ describe("monthly general ledger book", () => {
 			}).ref
 		).toBe("PJ")
 		expect(journalForMovement({ sourceDocumentType: "ap_voucher_payment" }).ref).toBe("CDJ")
-		expect(ledgerBookCsv(book)).toContain("5000,Expense,Debit,31-Mar,TAX REMITTANCE,GJ,10.00")
+		expect(ledgerBookCsv(book)).toContain("5000,Expense,31-Mar,TAX REMITTANCE,GJ,10.00")
 		expect(ledgerBookCsv(book)).toContain("Ending Balance")
+	})
+
+	it("account, month and search filters each change the ledger", () => {
+		const movements = [
+			{
+				accountCode: "1200",
+				entryDate: "2024-01-15",
+				debit: 100,
+				credit: 0,
+				sourceModule: "sales-invoice",
+			},
+			{
+				accountCode: "1010",
+				entryDate: "2024-01-31",
+				debit: 40,
+				credit: 0,
+				sourceModule: "payments",
+			},
+			{
+				accountCode: "1200",
+				entryDate: "2024-02-10",
+				debit: 0,
+				credit: 25,
+				sourceModule: "payments",
+				referenceNo: "CR-55",
+			},
+		]
+		const base = { year: 2024, accounts, movements, hideInactive: true }
+		expect(
+			buildLedgerBook({ ...base, accountCode: "1010" }).map(section => section.accountCode)
+		).toEqual(["1010"])
+		const february = buildLedgerBook({ ...base, month: 2 })
+		const receivable = february.find(section => section.accountCode === "1200")!
+		expect(receivable.debitLines.map(line => line.particular)).toEqual(["Beginning Balance"])
+		expect(receivable.debitLines[0]).toMatchObject({ dateLabel: "1-Feb", amount: "100.00" })
+		expect(receivable.creditLines[0]).toMatchObject({
+			dateLabel: "29-Feb",
+			ref: "CRJ",
+			amount: "25.00",
+		})
+		const cash = february.find(section => section.accountCode === "1010")!
+		expect(cash.debitLines.map(line => line.particular)).toEqual(["Beginning Balance"])
+		expect(cash.creditLines).toEqual([])
+		const january = buildLedgerBook({ ...base, month: 1 }).find(
+			section => section.accountCode === "1200"
+		)!
+		expect(january.debitLines.map(line => line.particular)).toEqual(["SALES"])
+		expect(january.creditLines).toEqual([])
+		expect(
+			buildLedgerBook({ ...base, search: "sales" }).map(section => section.accountCode)
+		).toEqual(["1200"])
+		expect(buildLedgerBook({ ...base, search: "crj" }).map(section => section.accountCode)).toEqual(
+			["1010", "1200"]
+		)
+		expect(
+			buildLedgerBook({ ...base, search: "1010" }).map(section => section.accountCode)
+		).toEqual(["1010"])
+		expect(
+			buildLedgerBook({ ...base, search: "cr-55" }).map(section => section.accountCode)
+		).toEqual(["1200"])
 	})
 })

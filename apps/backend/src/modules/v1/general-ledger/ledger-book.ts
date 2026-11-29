@@ -99,13 +99,24 @@ export function buildLedgerBook(input: {
 	year: number
 	accounts: LedgerBookAccount[]
 	movements: LedgerBookMovement[]
+	accountCode?: string
+	month?: number
+	search?: string
 	accountFrom?: string
 	accountTo?: string
 	hideInactive?: boolean
 }): LedgerBookSection[] {
+	const selectedCode = input.accountCode?.trim()
 	const from = input.accountFrom?.trim()
 	const to = input.accountTo?.trim()
-	const inRange = (code: string) => (!from || code >= from) && (!to || code <= to)
+	const term = input.search?.trim().toLowerCase()
+	const searchHits = new Set<string>()
+	const matchesSearch = (...values: Array<string | null | undefined>) =>
+		Boolean(term) && values.some(value => (value ?? "").toLowerCase().includes(term!))
+	const inRange = (code: string) => {
+		if (selectedCode && code !== selectedCode) return false
+		return (!from || code >= from) && (!to || code <= to)
+	}
 	const accounts = new Map(
 		input.accounts
 			.filter(account => inRange(account.accountCode))
@@ -120,7 +131,17 @@ export function buildLedgerBook(input: {
 		const parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(movement.entryDate)
 		if (!parsed || !Number.isFinite(debit) || !Number.isFinite(credit)) continue
 		const year = Number(parsed[1])
-		const bucket = year < input.year ? prior : year === input.year ? current : null
+		const month = Number(parsed[2])
+		const beforeSelectedMonth =
+			input.month !== undefined && year === input.year && month < input.month
+		const inSelectedMonth =
+			input.month === undefined || (year === input.year && month === input.month)
+		const bucket =
+			year < input.year || beforeSelectedMonth
+				? prior
+				: year === input.year && inSelectedMonth
+					? current
+					: null
 		if (!bucket) continue
 		if (!accounts.has(movement.accountCode))
 			accounts.set(movement.accountCode, {
@@ -137,6 +158,15 @@ export function buildLedgerBook(input: {
 			const rows = current.get(movement.accountCode) ?? []
 			rows.push(movement)
 			current.set(movement.accountCode, rows)
+			if (
+				matchesSearch(
+					movement.referenceNo,
+					movement.description,
+					movement.sourceModule,
+					movement.sourceDocumentType
+				)
+			)
+				searchHits.add(movement.accountCode)
 		}
 	}
 	const sections: LedgerBookSection[] = []
@@ -148,15 +178,22 @@ export function buildLedgerBook(input: {
 	for (const account of ordered) {
 		const opening = prior.get(account.accountCode) ?? { debit: 0, credit: 0 }
 		const rows = current.get(account.accountCode) ?? []
-		if (input.hideInactive && rows.length === 0 && opening.debit === 0 && opening.credit === 0)
+		if (
+			input.hideInactive &&
+			!selectedCode &&
+			rows.length === 0 &&
+			opening.debit === 0 &&
+			opening.credit === 0
+		)
 			continue
 		const openingNet = opening.debit - opening.credit
 		const debitLines: LedgerBookLine[] = []
 		const creditLines: LedgerBookLine[] = []
+		const openingMonth = input.month ?? 1
 		if (Math.abs(openingNet) > 0.009) {
 			const line: LedgerBookLine = {
-				date: `${input.year}-01-01`,
-				dateLabel: "1-Jan",
+				date: `${input.year}-${String(openingMonth).padStart(2, "0")}-01`,
+				dateLabel: `1-${MONTHS[openingMonth - 1]}`,
 				particular: "Beginning Balance",
 				ref: "GJ",
 				amount: money(Math.abs(openingNet)),
@@ -221,56 +258,62 @@ export function buildLedgerBook(input: {
 			debitTotal: money(debitTotal),
 			creditTotal: money(creditTotal),
 			endingBalance: money(Math.abs(net)),
-			endingDateLabel: dateLabel(input.year, 12, 31),
+			endingDateLabel: dateLabel(
+				input.year,
+				input.month ?? 12,
+				input.month ? monthEnd(input.year, input.month) : 31
+			),
 			endingSide,
 		})
 	}
-	return sections
+	if (!term) return sections
+	return sections.filter(section => {
+		const accountHit = [section.accountCode, section.accountName].some(value =>
+			value.toLowerCase().includes(term)
+		)
+		const lineHit = [...section.debitLines, ...section.creditLines].some(
+			line => line.particular.toLowerCase().includes(term) || line.ref.toLowerCase().includes(term)
+		)
+		return accountHit || lineHit || searchHits.has(section.accountCode)
+	})
 }
 
 export function ledgerBookCsv(sections: LedgerBookSection[]) {
-	const rows = ["Account Code,Account Name,Side,Date,Particular,Ref,Amount"]
+	const rows = [
+		"Account Code,Account Name,Debit Date,Debit Particular,Debit Ref,Debit,Credit Date,Credit Particular,Credit Ref,Credit",
+	]
 	const cell = (value: string) =>
 		/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
 	for (const section of sections) {
-		for (const line of section.debitLines)
+		const count = Math.max(section.debitLines.length, section.creditLines.length, 1)
+		for (let index = 0; index < count; index += 1) {
+			const debit = section.debitLines[index]
+			const credit = section.creditLines[index]
 			rows.push(
 				[
 					section.accountCode,
 					section.accountName,
-					"Debit",
-					line.dateLabel,
-					line.particular,
-					line.ref,
-					line.amount,
+					debit?.dateLabel ?? "",
+					debit?.particular ?? "",
+					debit?.ref ?? "",
+					debit?.amount ?? "",
+					credit?.dateLabel ?? "",
+					credit?.particular ?? "",
+					credit?.ref ?? "",
+					credit?.amount ?? "",
 				]
 					.map(cell)
 					.join(",")
 			)
-		for (const line of section.creditLines)
-			rows.push(
-				[
-					section.accountCode,
-					section.accountName,
-					"Credit",
-					line.dateLabel,
-					line.particular,
-					line.ref,
-					line.amount,
-				]
-					.map(cell)
-					.join(",")
-			)
-		rows.push(
-			[section.accountCode, section.accountName, "Total", "", "Debit total", "", section.debitTotal]
-				.map(cell)
-				.join(",")
-		)
+		}
 		rows.push(
 			[
 				section.accountCode,
 				section.accountName,
-				"Total",
+				"",
+				"Debit total",
+				"",
+				section.debitTotal,
 				"",
 				"Credit total",
 				"",
@@ -283,11 +326,14 @@ export function ledgerBookCsv(sections: LedgerBookSection[]) {
 			[
 				section.accountCode,
 				section.accountName,
-				section.endingSide,
-				section.endingDateLabel,
-				"Ending Balance",
+				section.endingSide === "debit" ? section.endingDateLabel : "",
+				section.endingSide === "debit" ? "Ending Balance" : "",
 				"",
-				section.endingBalance,
+				section.endingSide === "debit" ? section.endingBalance : "",
+				section.endingSide === "credit" ? section.endingDateLabel : "",
+				section.endingSide === "credit" ? "Ending Balance" : "",
+				"",
+				section.endingSide === "credit" ? section.endingBalance : "",
 			]
 				.map(cell)
 				.join(",")
