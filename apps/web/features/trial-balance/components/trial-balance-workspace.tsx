@@ -9,7 +9,6 @@ import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
-import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -17,14 +16,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/core/components/ui/select"
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/core/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -56,6 +47,32 @@ import { TrialBalanceLedgerPanel } from "./trial-balance-ledger-panel"
 
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === "trial-balance")!
 const statusOptions = ["all", "generated", "variance", "reviewed", "final"] as const
+
+function savedRunTime(run: TrialBalanceRun) {
+	const time = new Date(run.generatedAt).getTime()
+	return Number.isFinite(time) ? time : 0
+}
+
+function newestSavedRuns(runs: TrialBalanceRun[]) {
+	return [...runs].sort(
+		(left, right) => savedRunTime(right) - savedRunTime(left) || right.id - left.id
+	)
+}
+
+function savedRunLabel(
+	run: Pick<
+		TrialBalanceRun,
+		"runNo" | "periodLabel" | "periodStart" | "periodEnd" | "generatedAt" | "status"
+	>
+) {
+	const period = run.periodLabel?.trim() || `${run.periodStart} – ${run.periodEnd}`
+	const savedOn = new Date(run.generatedAt).toLocaleString("en-PH", {
+		timeZone: "Asia/Manila",
+		dateStyle: "medium",
+		timeStyle: "short",
+	})
+	return `${run.runNo} · ${period} · ${savedOn} · ${run.status}`
+}
 
 function downloadExport(result: TrialBalanceExport) {
 	const bytes =
@@ -110,10 +127,16 @@ export function TrialBalanceWorkspace() {
 		},
 		canAccess
 	)
-	const runs = runsQuery.data ?? []
-	const selectedRunId = state.runId ?? runs[0]?.id ?? null
-	const detailQuery = useTrialBalanceRunQuery(selectedRunId, canAccess)
+	const runs = newestSavedRuns(runsQuery.data ?? [])
+	const selectedRunId = state.runId
+	const selectedRun = runs.find(run => run.id === selectedRunId) ?? null
+	const detailQuery = useTrialBalanceRunQuery(selectedRunId, canAccess && selectedRunId !== null)
 	const detail = detailQuery.data?.id === selectedRunId ? detailQuery.data : undefined
+	const selectedSummary = selectedRun ?? detail ?? null
+	const selectableRuns =
+		selectedSummary && !runs.some(run => run.id === selectedSummary.id)
+			? [selectedSummary, ...runs]
+			: runs
 	const lineId = detail?.lines.some(line => line.id === state.lineId)
 		? state.lineId
 		: (detail?.lines[0]?.id ?? null)
@@ -320,190 +343,6 @@ export function TrialBalanceWorkspace() {
 						{periodsQuery.error.message}
 					</p>
 				) : null}
-				{detailQuery.error ? (
-					<div
-						role="alert"
-						className="border-destructive text-destructive space-y-2 rounded-lg border p-4 text-sm"
-					>
-						<p>{detailQuery.error.message}</p>
-						<Button variant="outline" onClick={() => void detailQuery.refetch()}>
-							Retry report
-						</Button>
-					</div>
-				) : null}
-				{detailQuery.isLoading ? (
-					<p role="status" className="text-muted-foreground rounded-lg border p-6 text-sm">
-						Loading saved Trial Balance…
-					</p>
-				) : null}
-				{detail ? (
-					<section
-						className="overflow-hidden rounded-xl border"
-						aria-label="Trial Balance report workspace"
-					>
-						<div className="bg-muted/20 flex flex-wrap items-center justify-between gap-3 border-b p-4">
-							<div>
-								<div className="flex items-center gap-2">
-									<h2 className="font-semibold">{detail.runNo}</h2>
-									<Badge variant={detail.isBalanced ? "secondary" : "destructive"}>
-										{detail.status}
-									</Badge>
-								</div>
-								<p className="text-muted-foreground mt-1 text-xs">
-									{detail.sourceEntryCount} journal entries · Generated{" "}
-									{new Date(detail.generatedAt).toLocaleString("en-PH", {
-										timeZone: "Asia/Manila",
-									})}{" "}
-									(Asia/Manila)
-								</p>
-							</div>
-							{canWrite ? (
-								<div className="flex flex-wrap gap-2">
-									{detail.status === "generated" && detail.isBalanced ? (
-										<Button
-											variant="outline"
-											size="sm"
-											onClick={reviewRun}
-											disabled={actionPending}
-										>
-											Mark reviewed
-										</Button>
-									) : null}
-									<Button
-										size="sm"
-										variant="outline"
-										onClick={() => exportRun("csv")}
-										disabled={actionPending}
-									>
-										CSV
-									</Button>
-									<Button
-										size="sm"
-										variant="outline"
-										onClick={() => exportRun("pdf")}
-										disabled={actionPending}
-									>
-										PDF
-									</Button>
-									<Button size="sm" onClick={() => exportRun("xlsx")} disabled={actionPending}>
-										{exportMutation.isPending ? "Exporting…" : "Export Excel"}
-									</Button>
-									{detail.status === "reviewed" && detail.isBalanced ? (
-										<Button
-											size="sm"
-											variant="outline"
-											onClick={() => exportRun("xlsx", true)}
-											disabled={actionPending}
-										>
-											Finalize &amp; export Excel
-										</Button>
-									) : null}
-								</div>
-							) : null}
-						</div>
-						<Tabs
-							value={state.tab}
-							onValueChange={value => navigate({ tab: String(value), runId: detail.id })}
-							className="gap-0"
-						>
-							<div className="overflow-x-auto border-b px-4 py-3">
-								<TabsList className="min-w-max">
-									<TabsTrigger value="annual">Annual</TabsTrigger>
-									<TabsTrigger value="rounded">Annual Rounded</TabsTrigger>
-									<TabsTrigger value="ledger">Ledger</TabsTrigger>
-								</TabsList>
-							</div>
-							<div className="p-4 sm:p-6">
-								{!detail.isBalanced ? (
-									<p
-										role="alert"
-										className="text-destructive mb-5 rounded-lg border border-current p-3 text-sm"
-									>
-										Trial Balance is out of balance. Difference:{" "}
-										{reportMoney(detail.variance, detail.currencyCode)}.
-									</p>
-								) : null}
-								<TabsContent value="annual">
-									<AnnualTrialBalanceReport
-										run={detail}
-										onOpenLedger={selectedLine =>
-											navigate({
-												runId: detail.id,
-												tab: "ledger",
-												lineId: selectedLine,
-												month: null,
-											})
-										}
-									/>
-								</TabsContent>
-								<TabsContent value="rounded">
-									<AnnualTrialBalanceReport
-										run={detail}
-										rounded
-										onOpenLedger={selectedLine =>
-											navigate({
-												runId: detail.id,
-												tab: "ledger",
-												lineId: selectedLine,
-												month: null,
-											})
-										}
-									/>
-								</TabsContent>
-								<TabsContent value="ledger">
-									{state.tab === "ledger" ? (
-										<TrialBalanceLedgerPanel
-											key={`${detail.id}:${lineId}:${state.month ?? "all"}`}
-											run={detail}
-											lineId={lineId}
-											month={state.month}
-											onSelect={(selectedLine, month) =>
-												navigate({
-													runId: detail.id,
-													tab: "ledger",
-													lineId: selectedLine,
-													month: month ?? null,
-												})
-											}
-										/>
-									) : null}
-								</TabsContent>
-							</div>
-						</Tabs>
-						{detail.annotations.length ? (
-							<details className="border-t p-4 text-sm">
-								<summary className="cursor-pointer font-medium">
-									Review notes ({detail.annotations.length})
-								</summary>
-								<div className="mt-3 space-y-3">
-									{detail.annotations.map(note => (
-										<div key={note.id}>
-											<p>{note.comment}</p>
-											<p className="text-muted-foreground text-xs">
-												{note.authorName ?? "Reviewer"} ·{" "}
-												{new Date(note.createdAt).toLocaleString("en-PH", {
-													timeZone: "Asia/Manila",
-												})}
-											</p>
-										</div>
-									))}
-								</div>
-							</details>
-						) : null}
-					</section>
-				) : null}
-				{!detail &&
-				!detailQuery.isLoading &&
-				!detailQuery.error &&
-				!runsQuery.isLoading &&
-				!runsQuery.error ? (
-					<div className="text-muted-foreground rounded-lg border p-8 text-center text-sm">
-						No saved {state.reportScope} Trial Balance for {state.fiscalYear}.{" "}
-						{canWrite
-							? "Generate a report from posted journal entries to begin."
-							: "An accountant can generate a report for this year."}
-					</div>
-				) : null}
 				<section className="space-y-3" aria-label="Saved Trial Balance runs">
 					<div className="flex flex-wrap items-end justify-between gap-3">
 						<div>
@@ -554,64 +393,227 @@ export function TrialBalanceWorkspace() {
 					) : null}
 					{runsQuery.isLoading ? (
 						<p role="status" className="text-muted-foreground text-sm">
-							Loading saved reports…
+							Loading saved trial balances…
 						</p>
 					) : null}
-					<Table>
-						<TableHeader>
-							<TableRow>
-								<TableHead>Run</TableHead>
-								<TableHead>Period</TableHead>
-								<TableHead className="text-right">Dr</TableHead>
-								<TableHead className="text-right">Cr</TableHead>
-								<TableHead>Status</TableHead>
-								<TableHead className="text-right">Actions</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{runs.map(run => (
-								<TableRow
-									key={run.id}
-									data-state={run.id === selectedRunId ? "selected" : undefined}
+					{!runsQuery.isLoading && !runsQuery.error ? (
+						<div className="flex flex-wrap items-end gap-3">
+							<div className="min-w-72 flex-1 space-y-2">
+								<Label htmlFor="tb-saved-report">Saved trial balance</Label>
+								<Select
+									value={selectedRunId ? String(selectedRunId) : ""}
+									onValueChange={value => {
+										const run = selectableRuns.find(item => String(item.id) === value)
+										if (run) selectRun(run)
+									}}
+									disabled={selectableRuns.length === 0}
 								>
-									<TableCell className="font-medium">{run.runNo}</TableCell>
-									<TableCell>
-										{run.periodLabel ?? `${run.periodStart} – ${run.periodEnd}`}
-									</TableCell>
-									<TableCell className="text-right tabular-nums">
-										{reportMoney(run.totalDebit, run.currencyCode)}
-									</TableCell>
-									<TableCell className="text-right tabular-nums">
-										{reportMoney(run.totalCredit, run.currencyCode)}
-									</TableCell>
-									<TableCell>
-										<Badge variant={run.isBalanced ? "secondary" : "destructive"}>
-											{run.status}
-										</Badge>
-									</TableCell>
-									<TableCell className="text-right">
-										<RowActionsMenu label={`Actions for ${run.runNo}`}>
-											<Button
-												size="sm"
-												variant="outline"
-												onClick={() => selectRun(run)}
-												aria-label={`Open ${run.runNo}`}
-											>
-												{run.id === selectedRunId ? "Selected" : "View"}
-											</Button>
-										</RowActionsMenu>
-									</TableCell>
-								</TableRow>
-							))}
-							{!runs.length && !runsQuery.isLoading && !runsQuery.error ? (
-								<TableRow>
-									<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
-										No reports match these filters.
-									</TableCell>
-								</TableRow>
+									<SelectTrigger
+										id="tb-saved-report"
+										aria-label="Saved trial balance"
+										className="w-full"
+									>
+										<SelectValue>
+											{selectedSummary
+												? savedRunLabel(selectedSummary)
+												: "Choose a saved trial balance"}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{selectableRuns.map(run => (
+											<SelectItem key={run.id} value={String(run.id)}>
+												{savedRunLabel(run)}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							{canWrite ? (
+								<div className="flex flex-wrap gap-2">
+									<Button
+										size="sm"
+										variant="outline"
+										onClick={() => exportRun("csv")}
+										disabled={!detail || actionPending}
+									>
+										CSV
+									</Button>
+									<Button
+										size="sm"
+										variant="outline"
+										onClick={() => exportRun("pdf")}
+										disabled={!detail || actionPending}
+									>
+										PDF
+									</Button>
+									<Button
+										size="sm"
+										onClick={() => exportRun("xlsx")}
+										disabled={!detail || actionPending}
+									>
+										{exportMutation.isPending ? "Exporting…" : "Export Excel"}
+									</Button>
+									{detail?.status === "reviewed" && detail.isBalanced ? (
+										<Button
+											size="sm"
+											variant="outline"
+											onClick={() => exportRun("xlsx", true)}
+											disabled={!detail || actionPending}
+										>
+											Finalize &amp; export Excel
+										</Button>
+									) : null}
+								</div>
 							) : null}
-						</TableBody>
-					</Table>
+						</div>
+					) : null}
+					{!runsQuery.isLoading && !runsQuery.error && runs.length === 0 ? (
+						<div className="text-muted-foreground rounded-lg border p-8 text-center text-sm">
+							No saved {state.reportScope} trial balances for {state.fiscalYear}.{" "}
+							{canWrite
+								? "Generate a report from posted journal entries to begin."
+								: "An accountant can generate a report for this year."}
+						</div>
+					) : null}
+					{!runsQuery.isLoading && !runsQuery.error && runs.length > 0 && !selectedRunId ? (
+						<div className="text-muted-foreground rounded-lg border p-8 text-center text-sm">
+							Select a saved trial balance to display its figures.
+						</div>
+					) : null}
+					{selectedRunId && detailQuery.error ? (
+						<div
+							role="alert"
+							className="border-destructive text-destructive space-y-2 rounded-lg border p-4 text-sm"
+						>
+							<p>{detailQuery.error.message}</p>
+							<Button variant="outline" onClick={() => void detailQuery.refetch()}>
+								Retry report
+							</Button>
+						</div>
+					) : null}
+					{selectedRunId && detailQuery.isLoading ? (
+						<p role="status" className="text-muted-foreground rounded-lg border p-6 text-sm">
+							Loading saved Trial Balance…
+						</p>
+					) : null}
+					{detail ? (
+						<section
+							className="overflow-hidden rounded-xl border"
+							aria-label="Trial Balance report workspace"
+						>
+							<div className="bg-muted/20 flex flex-wrap items-center justify-between gap-3 border-b p-4">
+								<div>
+									<div className="flex items-center gap-2">
+										<h2 className="font-semibold">{detail.runNo}</h2>
+										<Badge variant={detail.isBalanced ? "secondary" : "destructive"}>
+											{detail.status}
+										</Badge>
+									</div>
+									<p className="text-muted-foreground mt-1 text-xs">
+										{detail.sourceEntryCount} journal entries · Generated{" "}
+										{new Date(detail.generatedAt).toLocaleString("en-PH", {
+											timeZone: "Asia/Manila",
+										})}{" "}
+										(Asia/Manila)
+									</p>
+								</div>
+								{canWrite && detail.status === "generated" && detail.isBalanced ? (
+									<Button variant="outline" size="sm" onClick={reviewRun} disabled={actionPending}>
+										Mark reviewed
+									</Button>
+								) : null}
+							</div>
+							<Tabs
+								value={state.tab}
+								onValueChange={value => navigate({ tab: String(value), runId: detail.id })}
+								className="gap-0"
+							>
+								<div className="overflow-x-auto border-b px-4 py-3">
+									<TabsList className="min-w-max">
+										<TabsTrigger value="annual">Annual</TabsTrigger>
+										<TabsTrigger value="rounded">Annual Rounded</TabsTrigger>
+										<TabsTrigger value="ledger">Ledger</TabsTrigger>
+									</TabsList>
+								</div>
+								<div className="p-4 sm:p-6">
+									{!detail.isBalanced ? (
+										<p
+											role="alert"
+											className="text-destructive mb-5 rounded-lg border border-current p-3 text-sm"
+										>
+											Trial Balance is out of balance. Difference:{" "}
+											{reportMoney(detail.variance, detail.currencyCode)}.
+										</p>
+									) : null}
+									<TabsContent value="annual">
+										<AnnualTrialBalanceReport
+											run={detail}
+											onOpenLedger={selectedLine =>
+												navigate({
+													runId: detail.id,
+													tab: "ledger",
+													lineId: selectedLine,
+													month: null,
+												})
+											}
+										/>
+									</TabsContent>
+									<TabsContent value="rounded">
+										<AnnualTrialBalanceReport
+											run={detail}
+											rounded
+											onOpenLedger={selectedLine =>
+												navigate({
+													runId: detail.id,
+													tab: "ledger",
+													lineId: selectedLine,
+													month: null,
+												})
+											}
+										/>
+									</TabsContent>
+									<TabsContent value="ledger">
+										{state.tab === "ledger" ? (
+											<TrialBalanceLedgerPanel
+												key={`${detail.id}:${lineId}:${state.month ?? "all"}`}
+												run={detail}
+												lineId={lineId}
+												month={state.month}
+												onSelect={(selectedLine, month) =>
+													navigate({
+														runId: detail.id,
+														tab: "ledger",
+														lineId: selectedLine,
+														month: month ?? null,
+													})
+												}
+											/>
+										) : null}
+									</TabsContent>
+								</div>
+							</Tabs>
+							{detail.annotations.length ? (
+								<details className="border-t p-4 text-sm">
+									<summary className="cursor-pointer font-medium">
+										Review notes ({detail.annotations.length})
+									</summary>
+									<div className="mt-3 space-y-3">
+										{detail.annotations.map(note => (
+											<div key={note.id}>
+												<p>{note.comment}</p>
+												<p className="text-muted-foreground text-xs">
+													{note.authorName ?? "Reviewer"} ·{" "}
+													{new Date(note.createdAt).toLocaleString("en-PH", {
+														timeZone: "Asia/Manila",
+													})}
+												</p>
+											</div>
+										))}
+									</div>
+								</details>
+							) : null}
+						</section>
+					) : null}
 				</section>
 			</div>
 		</PsmsModulePage>

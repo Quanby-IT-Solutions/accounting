@@ -1106,12 +1106,12 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Find a run for review",
-				"Status filter and Search runs narrow the list of saved generations. Compare period, creation details, debit/credit totals, variance, and status before opening or reviewing a run.",
+				"Status filter and Search runs narrow the saved reports. Choose one by its name, period, and date. Account figures stay hidden until that saved trial balance is selected.",
 				records
 			),
 			step(
 				"Inspect account-level amounts",
-				"View opens the Trial Balance detail with the saved account balances and totals. Check unexpected balances against General Ledger and the underlying posted journal, using the same accounting period.",
+				"Choosing a saved trial balance opens its account balances and totals. Check unexpected balances against General Ledger and the underlying posted journal, using the same accounting period.",
 				records
 			),
 			step(
@@ -1121,7 +1121,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Export the selected run",
-				"Use a row's CSV action or Export CSV/Export PDF in detail. The output belongs to that saved run, so confirm its run number and period before sharing it with a reviewer or using it as statement support.",
+				"CSV, PDF, and Excel export the selected saved run only, and stay disabled until one is chosen. Confirm its run number and period before sharing it with a reviewer or using it as statement support.",
 				records
 			),
 		]
