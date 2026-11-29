@@ -1,0 +1,141 @@
+import {
+	CallHandler,
+	ConflictException,
+	ExecutionContext,
+	Injectable,
+	NestInterceptor,
+} from "@nestjs/common"
+import { createHash } from "node:crypto"
+import { and, eq } from "drizzle-orm"
+import { from, Observable, of, throwError } from "rxjs"
+import { catchError, switchMap, tap } from "rxjs/operators"
+
+import { createDBClient } from "@repo/db/client"
+import { gamPageCollections } from "@repo/db/schema"
+
+const MODULE_KEY = "idempotency-receipts"
+
+type Actor = { id?: string; companyId?: string | null }
+
+function requestHash(method: string, url: string, body: unknown) {
+	return createHash("sha256")
+		.update(JSON.stringify({ method, url, body: body ?? null }))
+		.digest("hex")
+}
+
+function receiptKey(userId: string, companyId: string, key: string) {
+	return createHash("sha256").update(`${userId}:${companyId}:${key}`).digest("hex")
+}
+
+@Injectable()
+export class IdempotencyInterceptor implements NestInterceptor {
+	private readonly db = createDBClient()
+
+	intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+		if (context.getType() !== "http") return next.handle()
+		const request = context.switchToHttp().getRequest<{
+			method: string
+			originalUrl: string
+			body?: unknown
+			headers: Record<string, string | string[] | undefined>
+			user?: Actor
+		}>()
+		const header = request.headers["idempotency-key"]
+		const key = Array.isArray(header) ? header[0] : header
+		if (!key || !/^[0-9a-f-]{36}$/i.test(key)) return next.handle()
+		if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return next.handle()
+		const userId = request.user?.id
+		const companyId = request.user?.companyId
+		if (!userId || !companyId) return next.handle()
+		const hash = requestHash(request.method, request.originalUrl, request.body ?? null)
+		const collectionKey = receiptKey(userId, companyId, key)
+		return from(this.find(collectionKey)).pipe(
+			switchMap(existing => {
+				if (existing) {
+					if (existing.requestHash !== hash)
+						throw new ConflictException(
+							"This offline operation was already used with different details."
+						)
+					if (existing.body !== undefined) return of(existing.body)
+					throw new ConflictException("This change is already syncing. Retry it.")
+				}
+				return from(this.reserve(collectionKey, userId, hash)).pipe(
+					switchMap(reserved => {
+						if (!reserved) return from(this.replay(collectionKey, hash))
+						return next.handle().pipe(
+							tap(body => {
+								void this.complete(collectionKey, hash, body).catch(() => undefined)
+							}),
+							catchError(error => {
+								void this.release(collectionKey).catch(() => undefined)
+								return throwError(() => error)
+							})
+						)
+					})
+				)
+			})
+		)
+	}
+
+	private async find(collectionKey: string) {
+		const [row] = await this.db
+			.select({ payload: gamPageCollections.payload })
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, MODULE_KEY),
+					eq(gamPageCollections.collectionKey, collectionKey)
+				)
+			)
+			.limit(1)
+		if (!row || !row.payload || typeof row.payload !== "object") return null
+		return row.payload as { requestHash?: string; body?: unknown }
+	}
+
+	private async reserve(collectionKey: string, userId: string, hash: string) {
+		try {
+			await this.db.insert(gamPageCollections).values({
+				moduleKey: MODULE_KEY,
+				collectionKey,
+				payload: { requestHash: hash },
+				updatedBy: userId,
+			})
+			return true
+		} catch {
+			return false
+		}
+	}
+
+	private async replay(collectionKey: string, hash: string) {
+		const existing = await this.find(collectionKey)
+		if (!existing) throw new ConflictException("This change is already syncing. Retry it.")
+		if (existing.requestHash !== hash)
+			throw new ConflictException("This offline operation was already used with different details.")
+		if (existing.body === undefined)
+			throw new ConflictException("This change is already syncing. Retry it.")
+		return existing.body
+	}
+
+	private async complete(collectionKey: string, hash: string, body: unknown) {
+		await this.db
+			.update(gamPageCollections)
+			.set({ payload: { requestHash: hash, body }, updatedAt: new Date() })
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, MODULE_KEY),
+					eq(gamPageCollections.collectionKey, collectionKey)
+				)
+			)
+	}
+
+	private async release(collectionKey: string) {
+		await this.db
+			.delete(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, MODULE_KEY),
+					eq(gamPageCollections.collectionKey, collectionKey)
+				)
+			)
+	}
+}

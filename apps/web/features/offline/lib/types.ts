@@ -6,7 +6,7 @@ export type OfflineContext = {
 	expiresAt: string
 }
 
-export type OfflineKind = "sales-draft" | "schedule" | "backup-plan"
+export type OfflineKind = "sales-draft" | "schedule" | "backup-plan" | "request"
 
 export type OfflineMutation = {
 	id: string
@@ -62,6 +62,12 @@ export type OfflineRuntime = {
 	}): Promise<OfflineMutation>
 	readQueryCache(key: string): Promise<unknown>
 	writeQueryCache(key: string, value: unknown): Promise<void>
+	enqueueRequest(input: {
+		method: string
+		url: string
+		body: Record<string, unknown>
+		title: string
+	}): Promise<OfflineMutation>
 	sync(retryFailed?: boolean): Promise<void>
 	discard(id: string): Promise<void>
 	refresh(): Promise<void>

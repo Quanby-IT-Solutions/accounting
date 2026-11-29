@@ -120,9 +120,8 @@ export function ConnectionStatus() {
 					</p>
 				) : null}
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					Saved records stay in this workspace. New invoices, schedules, and backup plans are kept
-					on this device and sync when the connection returns. Posting, payments, filing, and
-					reconciliation need a connection.
+					Saved records stay in this workspace. Changes made while offline are kept on this device,
+					shown immediately, and sync in order when the connection returns.
 				</p>
 				<div className="grid gap-2">
 					<div className="grid grid-cols-2 gap-2">
