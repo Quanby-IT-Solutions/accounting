@@ -13,11 +13,20 @@ import {
 	GlPeriodSchema,
 } from "../../../packages/contracts/src/modules/v1/general-ledger/general-ledger.schema"
 import { LooseleafBookPayloadSchema } from "../../../packages/contracts/src/modules/v1/looseleaf-books/looseleaf-books.schema"
+import {
+	ReceiptTemplateSchema,
+	SalesInvoiceReceiptPreviewSchema,
+	SalesInvoiceSchema,
+} from "../../../packages/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 import { TrialBalanceRunSummarySchema } from "../../../packages/contracts/src/modules/v1/trial-balance/trial-balance.schema"
 
 // Read-only smoke checks for a local or deployed web origin. The only POST is
 // the public Complete demo sign-in; no financial records are created or changed.
-// Example: PLAYWRIGHT_BASE_URL=https://qaccounting.quanbyit.com pnpm test:e2e deployed-api-smoke
+// From apps/web: PLAYWRIGHT_BASE_URL=https://qaccounting.quanbyit.com pnpm exec playwright test e2e/deployed-api-smoke.spec.ts
+// This test-runner target is independent of the deployed application's environment.
+// eslint-disable-next-line no-restricted-properties
+const smokeBaseUrl = process.env.PLAYWRIGHT_BASE_URL
+if (smokeBaseUrl) test.use({ baseURL: smokeBaseUrl })
 const demoEmail = "admin@quanby.com"
 const record = z.object({ id: z.string().min(1), referenceNo: z.string(), status: z.string() })
 const setupState = z.object({
@@ -35,6 +44,28 @@ const issuingScope = z.object({
 	documentTitle: z.string().min(1),
 	templateTitle: z.string().min(1),
 })
+const invoiceCatalog = z.object({
+	records: z.array(
+		record.extend({
+			sku: z.string(),
+			name: z.string(),
+			type: z.string(),
+			unitPrice: z.string(),
+		})
+	),
+	taxOptions: z.array(
+		z.object({
+			id: z.string().min(1),
+			code: z.string(),
+			name: z.string(),
+			rate: z.string(),
+			taxType: z.enum(["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope"]),
+		})
+	),
+	accounts: z.array(z.string()),
+	allowedItemTypes: z.array(z.string()),
+})
+const invoicePath = "/api/v1/sales-invoice-official-receipt/invoices"
 
 let api: APIRequestContext
 let companyId: string
@@ -165,22 +196,7 @@ test("setup checklist returns typed steps and completion flags", async () => {
 })
 
 test("products and their tax/account options agree with saved company setup", async () => {
-	const products = await read(
-		"/api/v1/workspace-data/products-services",
-		z.object({
-			records: z.array(
-				record.extend({
-					sku: z.string(),
-					name: z.string(),
-					type: z.string(),
-					unitPrice: z.string(),
-				})
-			),
-			taxOptions: z.array(z.object({ code: z.string(), name: z.string(), rate: z.string() })),
-			accounts: z.array(z.string()),
-			allowedItemTypes: z.array(z.string()),
-		})
-	)
+	const products = await read("/api/v1/workspace-data/products-services", invoiceCatalog)
 	const chart = await read(
 		"/api/v1/setup/module-records?module=chart-of-accounts",
 		z.object({ records: z.array(chartRecord) })
@@ -193,8 +209,56 @@ test("products and their tax/account options agree with saved company setup", as
 		expect(chart.records.map(item => `${item.accountCode} - ${item.accountName}`)).toContain(
 			account
 		)
-	for (const tax of products.taxOptions)
-		expect(taxes.records).toEqual(expect.arrayContaining([expect.objectContaining(tax)]))
+	for (const { code, name, rate } of products.taxOptions)
+		expect(taxes.records).toEqual(
+			expect.arrayContaining([expect.objectContaining({ code, name, rate })])
+		)
+})
+
+test("the invoice form's browser catalog alias loads products and explicit tax treatments", async () => {
+	await read("/api/v1/products-services", invoiceCatalog)
+})
+
+test("the invoice form's browser issuing-scope alias uses the selected company", async () => {
+	const scope = await read("/api/setup/issuing-scope", issuingScope)
+	expect(scope.companyId).toBe(companyId)
+})
+
+test("the invoice page lists company-scoped saved invoices", async () => {
+	const invoices = await read(invoicePath, z.array(SalesInvoiceSchema))
+	for (const invoice of invoices) expect(invoice.companyId).toBe(companyId)
+})
+
+async function savedInvoiceForDetailCheck() {
+	const invoices = await read(invoicePath, z.array(SalesInvoiceSchema))
+	expect(
+		invoices.length,
+		"The Complete demo needs a saved invoice to exercise detail routes"
+	).toBeGreaterThan(0)
+	return invoices[0]!
+}
+
+test("the invoice page opens a saved invoice using the shared response contract", async () => {
+	const selected = await savedInvoiceForDetailCheck()
+	const invoice = await read(`${invoicePath}/${selected.id}`, SalesInvoiceSchema)
+	expect(invoice).toMatchObject({ id: selected.id, companyId })
+})
+
+test("the invoice page loads a saved invoice's actual preview payload", async () => {
+	const selected = await savedInvoiceForDetailCheck()
+	const preview = await read(
+		`${invoicePath}/${selected.id}/preview`,
+		SalesInvoiceReceiptPreviewSchema
+	)
+	expect(preview.invoiceId).toBe(selected.id)
+})
+
+test("the invoice editor loads template settings for the selected company", async () => {
+	const template = await read(
+		`/api/v1/sales-invoice-official-receipt/receipt-template/${encodeURIComponent(companyId)}?templateType=vat_invoice`,
+		ReceiptTemplateSchema
+	)
+	expect(template.companyId).toBe(companyId)
 })
 
 for (const [module, schema] of [
@@ -218,6 +282,9 @@ for (const [module, schema] of [
 ] as const) {
 	test(`${module} returns typed company records`, async () => {
 		await read(`/api/v1/workspace-data/${module}`, z.object({ records: z.array(schema) }))
+	})
+	test(`the invoice form's browser ${module} alias returns typed company records`, async () => {
+		await read(`/api/v1/${module}`, z.object({ records: z.array(schema) }))
 	})
 }
 

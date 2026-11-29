@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 
 import {
 	adjustmentDocuments,
@@ -10,7 +10,7 @@ import {
 	looseleafSourceDocuments,
 	posTerminals,
 	salesInvoiceLines,
-	salesInvoices,
+	type salesInvoices,
 } from "@repo/db/schema"
 
 type AdjustmentDocumentType = "cancelled_sale" | "void" | "sales_return" | "refund" | "correction"
@@ -199,15 +199,23 @@ export async function createPostedAdjustmentDocument(
 		notes: input.notes ?? null,
 	}
 
-	// The temporary value is transaction-local; the final document number derives
-	// from the database sequence, making it sequential and globally unique.
+	// Allocate the sequence before insertion so immutable evidence is born with
+	// its final number. Updating an ADJ-PENDING number would violate its trigger.
+	const allocation = await tx.execute(sql`
+		SELECT nextval(pg_get_serial_sequence('public.adjustment_documents', 'id'))::integer AS id
+	`)
+	const id = Number(allocation.rows?.[0]?.id ?? allocation[0]?.id)
+	if (!Number.isSafeInteger(id) || id <= 0)
+		throw new Error("Unable to allocate adjustment evidence document number.")
+	const documentNo = adjustmentDocumentNoFromId(id, issuedAt)
 	const [created] = await tx
 		.insert(adjustmentDocuments)
 		.values({
+			id,
 			companyId: input.companyId,
 			branchId: input.branchId,
 			terminalId: input.terminalId,
-			documentNo: `ADJ-PENDING-${input.sourceModule}-${input.sourceRecordId}`,
+			documentNo,
 			documentType: input.documentType,
 			sourceModule: input.sourceModule,
 			sourceRecordId: String(input.sourceRecordId),
@@ -223,16 +231,6 @@ export async function createPostedAdjustmentDocument(
 		.returning({ id: adjustmentDocuments.id })
 	if (!created) throw new Error("Unable to create adjustment evidence document.")
 
-	const documentNo = `ADJ-${issuedAt.getFullYear()}-${String(created.id).padStart(6, "0")}`
-	await tx
-		.update(adjustmentDocuments)
-		.set({ documentNo })
-		.where(
-			and(
-				eq(adjustmentDocuments.id, created.id),
-				eq(adjustmentDocuments.companyId, input.companyId)
-			)
-		)
 	if (input.journalEntryId) {
 		await tx
 			.update(glJournalEntries)

@@ -72,7 +72,11 @@ const setupRoutes = new Set([
 
 test("every workspace page has explicit catalog coverage and a destination-specific loading boundary", () => {
 	const routes = pages(workspace).map(
-		page => "/" + relative(workspace, page).replace(/\/page\.tsx$/, "")
+		page =>
+			"/" +
+			relative(workspace, page)
+				.replaceAll("\\", "/")
+				.replace(/\/page\.tsx$/, "")
 	)
 	assert.deepEqual(Object.keys(WORKSPACE_LOADING_ROUTES).sort(), routes.sort())
 	for (const route of routes) {

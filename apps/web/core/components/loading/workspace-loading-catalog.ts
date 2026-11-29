@@ -94,6 +94,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	}),
 	"/accounting/billing-collections": register("Billing & Collections", 5, 9, 1, 3, 2),
 	"/accounting/bir-forms": register("BIR Forms", 0, 5, 0, 0, 0),
+	"/accounting/bir-due-date-schedules": register("BIR Due-Date Schedules", 0, 5, 0),
 	"/accounting/bir-forms/2307-sales": register("2307 Withholding Tax — Sales", 0, 6, 2),
 	"/accounting/bir-forms/2307-purchases": register("2307 Withholding Tax — Purchases", 0, 6, 2),
 	"/accounting/bir-forms/[formSlug]": workspace("bir-returns", "BIR Tax Return", {

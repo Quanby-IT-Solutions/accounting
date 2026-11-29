@@ -76,6 +76,7 @@ await db.execute(
 )
 
 for (const migration of [
+	"20260828120000_add_adjustment_documents.sql",
 	"20261023130000_tax_configurations_status.sql",
 	"20261023133000_customer_status.sql",
 	"20261026100000_system_provider_profile.sql",
