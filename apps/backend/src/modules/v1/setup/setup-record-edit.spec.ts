@@ -96,6 +96,40 @@ const editedDraft = {
 }
 
 describe("persisted chart of accounts edits", () => {
+	it.each(["Contra Asset", "contra_asset", "contra-asset"])(
+		"creates and reloads %s as a distinct credit-normal account class",
+		async accountType => {
+			const { service, record } = fixture()
+			await (service as any).ensureRequiredAccounts("own-company", {
+				accountCode: "1590",
+				accountName: "Accumulated depreciation",
+				accountType,
+				status: "Active",
+			})
+			expect(record).toMatchObject({ accountType: "contra_asset", normalBalance: "credit" })
+			expect((await service.listModuleRecords("actor", "chart-of-accounts")).records[0]).toEqual(
+				expect.objectContaining({ accountType: "Contra Asset", normalBalance: "Credit" })
+			)
+		}
+	)
+
+	it("saves Contra Asset on edit and retains an explicitly selected normal balance", async () => {
+		const { service, record } = fixture()
+		const draft = {
+			accountCode: "1590",
+			accountName: "Accumulated depreciation",
+			accountType: "Contra Asset",
+			status: "Active",
+		}
+		await service.updateRecord("accounts", 4, draft, "actor")
+		expect(record).toMatchObject({ accountType: "contra_asset", normalBalance: "credit" })
+		await service.updateRecord("accounts", 4, { ...draft, normalBalance: "Debit" }, "actor")
+		expect(record).toMatchObject({ accountType: "contra_asset", normalBalance: "debit" })
+		expect((await service.listModuleRecords("actor", "chart-of-accounts")).records[0]).toEqual(
+			expect.objectContaining({ accountType: "Contra Asset", normalBalance: "Debit" })
+		)
+	})
+
 	it.each([
 		["Draft", "draft"],
 		["Active", "active"],

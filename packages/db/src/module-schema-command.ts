@@ -12,7 +12,7 @@ export async function mainModuleSchemaCommand(args: string[], environment = proc
 	const options = parseModuleSchemaArguments(args)
 	if (options.help) {
 		process.stdout.write(
-			"module-schema [--apply] [--expected-database NAME]\nDefaults to catalog-only inspection of all application tables. --apply installs only the six reviewed additive invoice/adjustment/EIS migrations. DATABASE_URL must be explicit; no .env files are discovered.\n"
+			"module-schema [--apply] [--expected-database NAME]\nDefaults to catalog-only inspection of all application tables. --apply installs only reviewed additive invoice/adjustment/EIS/account-class migrations. DATABASE_URL must be explicit; no .env files are discovered.\n"
 		)
 		return
 	}

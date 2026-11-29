@@ -8,6 +8,7 @@ const CurrencyCodeSchema = z.string().regex(/^[A-Za-z]{3}$/)
 
 export const GlChartAccountClassificationInputSchema = z.enum([
 	"Asset",
+	"Contra Asset",
 	"Liability",
 	"Equity",
 	"Revenue",

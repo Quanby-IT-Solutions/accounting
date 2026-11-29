@@ -157,7 +157,9 @@ test(
 			if (name === "adjustment_document_type") continue
 			await execute(
 				sql`CREATE TYPE ${sql.identifier(name)} AS ENUM (${sql.join(
-					value.enumValues.map(label => sql.raw(`'${label.replaceAll("'", "''")}'`)),
+					value.enumValues
+						.filter(label => name !== "account_type" || label !== "contra_asset")
+						.map(label => sql.raw(`'${label.replaceAll("'", "''")}'`)),
 					sql.raw(",")
 				)})`
 			)
@@ -260,6 +262,14 @@ test(
 			fiscal_year: "2026",
 			status: "Posted",
 		})
+		await insert("chart_of_accounts", {
+			id: 91,
+			company_id: "synthetic-company",
+			account_code: "SYNTHETIC-ASSET-91",
+			account_name: "Preserve existing asset",
+			account_type: "asset",
+			normal_balance: "debit",
+		})
 		const sentinels = [
 			"companies",
 			"users",
@@ -268,6 +278,7 @@ test(
 			"products_services",
 			"purchase_invoice",
 			"gl_journal_entries",
+			"chart_of_accounts",
 		]
 		const snapshot = async () => {
 			const result = {}
@@ -302,6 +313,7 @@ test(
 				assert.ok(result.missingColumns.includes("adjustment_documents.document_no"))
 				assert.ok(result.missingColumns.includes("eis_submissions.snapshot"))
 				assert.ok(result.missingEnumValues.includes("adjustment_document_type.refund"))
+				assert.ok(result.missingEnumValues.includes("account_type.contra_asset"))
 				assert.deepEqual(result.incompatibleColumns, [])
 				assert.equal(result.missingGuards.length, 3)
 				assert.deepEqual(result.missingSequences, ["adjustment_documents.id"])
@@ -351,7 +363,7 @@ test(
 			}
 		)
 		await t.test(
-			"only six reviewed DDL files repair the known lag and preserve every financial sentinel tuple",
+			"only reviewed DDL files repair the known lag and preserve every financial sentinel tuple",
 			async () => {
 				trace.length = 0
 				const result = await runModuleSchemaCommand(observed, options)
@@ -387,6 +399,46 @@ test(
 			}
 		)
 		await t.test(
+			"the additive enum upgrade permits Contra Asset saves after commit and preserves existing accounts",
+			async () => {
+				const labels = (
+					await client.query(
+						"SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid=e.enumtypid WHERE t.typname='account_type' ORDER BY e.enumsortorder"
+					)
+				).rows.map(row => row.enumlabel)
+				assert.deepEqual(labels, [...enums.get("account_type").enumValues])
+				await client.query("BEGIN")
+				try {
+					await insert("chart_of_accounts", {
+						id: 92,
+						company_id: "synthetic-company",
+						account_code: "SYNTHETIC-CONTRA-92",
+						account_name: "Synthetic accumulated depreciation",
+						account_type: "contra_asset",
+						normal_balance: "credit",
+					})
+					await client.query(
+						"UPDATE chart_of_accounts SET account_type='asset' WHERE id=92; UPDATE chart_of_accounts SET account_type='contra_asset',account_name='Edited synthetic accumulated depreciation' WHERE id=92"
+					)
+					assert.deepEqual(
+						(
+							await client.query(
+								"SELECT account_type::text,normal_balance::text,account_name FROM chart_of_accounts WHERE id=92"
+							)
+						).rows[0],
+						{
+							account_type: "contra_asset",
+							normal_balance: "credit",
+							account_name: "Edited synthetic accumulated depreciation",
+						}
+					)
+				} finally {
+					await client.query("ROLLBACK")
+				}
+				assert.deepEqual(await snapshot(), before)
+			}
+		)
+		await t.test(
 			"reapplying a ready schema runs no DDL and keeps existing rows unchanged",
 			async () => {
 				trace.length = 0
@@ -418,7 +470,12 @@ test(
 					assert.deepEqual(result.migrationFailures, [
 						{ migration: "20261128150000_bir_eis_submissions.sql", sqlState: "0A000" },
 					])
-					assert.deepEqual(result.applied, MODULE_SCHEMA_MIGRATIONS.slice(0, -1))
+					assert.deepEqual(
+						result.applied,
+						MODULE_SCHEMA_MIGRATIONS.filter(
+							name => name !== "20261128150000_bir_eis_submissions.sql"
+						)
+					)
 					assert.equal((await inspectModuleSchema(client)).status, "ready")
 					assert.deepEqual(await snapshot(), before)
 				} finally {

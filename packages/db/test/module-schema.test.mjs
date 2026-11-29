@@ -125,13 +125,22 @@ test("apply executes only reviewed migrations with bounded transactional locks a
 		"20261128130000_statutory_benefit_classifications.sql",
 		"20261128140000_invoice_offline_reference.sql",
 	])
-	assert.equal(client.calls.filter(({ text }) => text === "BEGIN").length, 6)
-	assert.equal(client.calls.filter(({ text }) => text === "COMMIT").length, 6)
-	assert.equal(client.calls.filter(({ text }) => text === "SET LOCAL lock_timeout='5s'").length, 6)
+	assert.equal(
+		client.calls.filter(({ text }) => text === "BEGIN").length,
+		MODULE_SCHEMA_MIGRATIONS.length
+	)
+	assert.equal(
+		client.calls.filter(({ text }) => text === "COMMIT").length,
+		MODULE_SCHEMA_MIGRATIONS.length
+	)
+	assert.equal(
+		client.calls.filter(({ text }) => text === "SET LOCAL lock_timeout='5s'").length,
+		MODULE_SCHEMA_MIGRATIONS.length
+	)
 	const migrations = client.calls.filter(
 		({ text }) => text.includes("CREATE") || text.includes("ALTER")
 	)
-	assert.equal(migrations.length, 6)
+	assert.equal(migrations.length, MODULE_SCHEMA_MIGRATIONS.length)
 	for (const { text } of migrations) {
 		assert.doesNotMatch(text, /\bsales_invoices\b/)
 		assert.doesNotMatch(text, /^BEGIN;|^COMMIT;/m)
@@ -157,7 +166,10 @@ test("a failed invoice migration rolls back only that file, continues later upgr
 	assert.deepEqual(result.applied, MODULE_SCHEMA_MIGRATIONS.slice(1))
 	assert.doesNotMatch(JSON.stringify(result), /synthetic-private-value|example\.invalid|postgres:/)
 	assert.equal(client.calls.filter(({ text }) => text === "ROLLBACK").length, 1)
-	assert.equal(client.calls.filter(({ text }) => text === "COMMIT").length, 5)
+	assert.equal(
+		client.calls.filter(({ text }) => text === "COMMIT").length,
+		MODULE_SCHEMA_MIGRATIONS.length - 1
+	)
 	assert.ok(
 		client.calls.some(({ text }) =>
 			text.includes("ADD COLUMN IF NOT EXISTS statutory_discount_breakdown")
@@ -178,13 +190,28 @@ test("adjustment and unsupported EIS failures are aggregated after all four inde
 		expectedDatabase: "accounting_test",
 	})
 	assert.equal(result.status, "migration_required")
-	assert.deepEqual(result.applied, MODULE_SCHEMA_MIGRATIONS.slice(0, 4))
+	assert.deepEqual(
+		result.applied,
+		MODULE_SCHEMA_MIGRATIONS.filter(
+			name =>
+				![
+					"20260828120000_add_adjustment_documents.sql",
+					"20261128150000_bir_eis_submissions.sql",
+				].includes(name)
+		)
+	)
 	assert.deepEqual(result.migrationFailures, [
 		{ migration: "20260828120000_add_adjustment_documents.sql", sqlState: "42703" },
 		{ migration: "20261128150000_bir_eis_submissions.sql", sqlState: "0A000" },
 	])
-	assert.equal(client.calls.filter(({ text }) => text === "BEGIN").length, 6)
-	assert.equal(client.calls.filter(({ text }) => text === "COMMIT").length, 4)
+	assert.equal(
+		client.calls.filter(({ text }) => text === "BEGIN").length,
+		MODULE_SCHEMA_MIGRATIONS.length
+	)
+	assert.equal(
+		client.calls.filter(({ text }) => text === "COMMIT").length,
+		MODULE_SCHEMA_MIGRATIONS.length - 2
+	)
 	assert.equal(client.calls.filter(({ text }) => text === "ROLLBACK").length, 2)
 	assert.doesNotMatch(JSON.stringify(result), /synthetic-private-value|example\.invalid|postgres:/)
 	assert.equal(client.calls.at(-1).text, "SELECT pg_advisory_unlock(719304689)")

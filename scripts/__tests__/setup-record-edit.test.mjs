@@ -1160,6 +1160,32 @@ test("chart edit saves every editable account field through an authoritative rel
 	for (const [key, value] of Object.entries(edits)) assert.equal(reloaded.row()[key], value, key)
 })
 
+test("Contra Asset is available when adding an account and retains its credit balance after save and reload", async () => {
+	const server = serverFixture()
+	const page = await mount(server)
+	page.create()
+	assert.ok(
+		nodes(page.field("accountType")).some(
+			node => node.type === "option" && node.props.value === "Contra Asset"
+		)
+	)
+	assert.equal(page.field("normalBalance").props.value, "Debit")
+	page.set("accountType", "Contra Asset")
+	assert.equal(page.field("normalBalance").props.value, "Credit")
+	assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+
+	page.edit()
+	page.set("normalBalance", "Debit")
+	page.set("accountType", "Contra Asset")
+	await page.save()
+	const reloaded = await mount(server)
+	assert.equal(reloaded.row().accountType, "Contra Asset")
+	assert.equal(reloaded.row().normalBalance, "Credit")
+	reloaded.edit()
+	reloaded.set("accountNotes", "Accumulated depreciation")
+	assert.equal(reloaded.field("normalBalance").props.value, "Credit")
+})
+
 test("editing an archived account can restore Active while changing account information", async () => {
 	const server = serverFixture("Archived")
 	const page = await mount(server)

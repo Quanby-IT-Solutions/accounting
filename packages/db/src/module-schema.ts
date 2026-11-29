@@ -17,6 +17,7 @@ export const MODULE_SCHEMA_MIGRATIONS = [
 	"20261128140000_invoice_offline_reference.sql",
 	"20260828120000_add_adjustment_documents.sql",
 	"20261128150000_bir_eis_submissions.sql",
+	"20261129100000_chart_of_accounts_contra_asset.sql",
 ] as const
 
 export type ModuleSchemaMigrationFailure = {

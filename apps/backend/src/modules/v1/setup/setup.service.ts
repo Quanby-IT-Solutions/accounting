@@ -219,14 +219,19 @@ function invoiceStrategyForScope() {
 function accountType(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
 	const type = normalized.replace(/\s+/g, "_").replace(/-/g, "_")
-	if (["asset", "liability", "equity", "income", "expense", "contra_income"].includes(type)) {
+	if (
+		["asset", "liability", "equity", "income", "expense", "contra_income", "contra_asset"].includes(
+			type
+		)
+	) {
 		return type
 	}
 	return "income"
 }
 
-function normalBalance(value: unknown) {
+function normalBalance(value: unknown, type?: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
+	if (!normalized && accountType(type) === "contra_asset") return "credit"
 	return normalized === "credit" ? "credit" : "debit"
 }
 
@@ -476,7 +481,7 @@ export class SetupService {
 				const status = accountStatus(draft.status)
 				result = await this.db.execute(sql`UPDATE chart_of_accounts SET
      account_code = ${code}, account_name = ${name}, account_type = ${accountType(draft.accountType)}::account_type,
-     normal_balance = ${normalBalance(draft.normalBalance)}::account_normal_balance,
+     normal_balance = ${normalBalance(draft.normalBalance, draft.accountType)}::account_normal_balance,
      is_posting_account = ${booleanFromYesNo(draft.isPostingAccount, true)}, is_system_required = ${booleanFromYesNo(draft.isSystemRequired, false)},
      is_active = ${status === "active"}, status = ${status}, account_notes = ${nullableStringValue(draft, "accountNotes")}, updated_at = now()
      WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
@@ -1814,7 +1819,7 @@ export class SetupService {
 				draftCode,
 				draftName,
 				accountType(draft.accountType),
-				normalBalance(draft.normalBalance),
+				normalBalance(draft.normalBalance, draft.accountType),
 				booleanFromYesNo(draft.isPostingAccount, true),
 				this.db,
 				draft,

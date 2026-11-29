@@ -131,7 +131,15 @@ export default function ChartOfAccountsPage() {
 					label: "Account Class",
 					type: "select",
 					required: true,
-					options: ["Asset", "Liability", "Equity", "Income", "Expense", "Contra Income"],
+					options: [
+						"Asset",
+						"Contra Asset",
+						"Liability",
+						"Equity",
+						"Income",
+						"Expense",
+						"Contra Income",
+					],
 				},
 				{
 					key: "normalBalance",
@@ -250,6 +258,11 @@ export default function ChartOfAccountsPage() {
 				isSystemRequired: "No",
 				taxMapping: "None",
 			}}
+			deriveDraft={(draft, changedKey) =>
+				changedKey === "accountType" && draft.accountType === "Contra Asset"
+					? { ...draft, normalBalance: "Credit" }
+					: draft
+			}
 
 			validateDraft={(draft, rows) => {
 				const code = String(draft.accountCode ?? "").trim()

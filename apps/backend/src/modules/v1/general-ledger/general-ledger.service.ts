@@ -1609,6 +1609,8 @@ export class GeneralLedgerService {
 		switch (accountType) {
 			case "asset":
 				return "Asset"
+			case "contra_asset":
+				return "Contra Asset"
 			case "liability":
 				return "Liability"
 			case "equity":
@@ -1630,6 +1632,8 @@ export class GeneralLedgerService {
 		classification: string | null
 	): "debit" | "credit" {
 		if (normalBalance) return normalBalance
+		if (["contra_asset", "contra asset"].includes((classification ?? "").trim().toLowerCase()))
+			return "credit"
 		const credit = ["Liability", "Equity", "Revenue", "Income"]
 		return credit.includes((classification ?? "").trim()) ? "credit" : "debit"
 	}
