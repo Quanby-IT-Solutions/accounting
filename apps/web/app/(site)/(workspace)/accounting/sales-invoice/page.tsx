@@ -97,7 +97,6 @@ import {
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
-import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
 import { StatutoryBenefitVerificationFields } from "@/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields"
 import {
 	normalizeInvoiceNumbering,
@@ -3476,28 +3475,28 @@ export default function SalesInvoicePage() {
 						</colgroup>
 						<TableHeader className="dark:bg-muted/35 bg-gray-50">
 							<TableRow className="hover:bg-transparent">
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									{documentTitle} No.
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									{documentTitle} Date
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Type
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Customer
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Net
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Balance
 								</TableHead>
-								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -3582,7 +3581,7 @@ export default function SalesInvoicePage() {
 													<div>
 														<Badge
 															variant="outline"
-															className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
+															className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
 														>
 															{invoice.recordOrigin === "historical" &&
 															invoice.evidenceType === "client_ledger_extract"
@@ -3623,7 +3622,7 @@ export default function SalesInvoicePage() {
 												<TableCell className="min-w-32" data-label="Status">
 													<div>
 														<span
-															className={`wrap-normal inline-flex max-w-full whitespace-normal rounded-full px-2 py-1 text-xs font-medium capitalize leading-snug ${statusClass(visibleStatus)}`}
+															className={`inline-flex max-w-full rounded-full px-2 py-1 text-xs leading-snug font-medium wrap-normal whitespace-normal capitalize ${statusClass(visibleStatus)}`}
 														>
 															{invoice.recordOrigin === "historical" &&
 															!invoice.historicalFactsConfirmed
@@ -5391,18 +5390,10 @@ export default function SalesInvoicePage() {
 										  !templateSettingsError ? (
 											editorTotals.isComplete ? (
 												<div className="min-w-0 space-y-3" data-testid="invoice-ready-preview">
-													<div
-														className="overflow-hidden rounded-lg border bg-white lg:hidden"
-														data-testid="invoice-mobile-fit-preview"
-													>
-														<ReceiptDocument
-															receipt={draftReceiptPreview}
-															template={receiptTemplate}
-														/>
-													</div>
-													<div className="[&_iframe]:hidden lg:[&_iframe]:block">
-														<InvoicePdfPreview receipt={draftReceiptPreview} />
-													</div>
+													<InvoicePdfPreview
+														receipt={draftReceiptPreview}
+														template={receiptTemplate}
+													/>
 												</div>
 											) : (
 												<div
@@ -5536,7 +5527,7 @@ export default function SalesInvoicePage() {
 										].map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="break-words font-medium">{value}</dd>
+												<dd className="font-medium break-words">{value}</dd>
 											</div>
 										))}
 									</dl>

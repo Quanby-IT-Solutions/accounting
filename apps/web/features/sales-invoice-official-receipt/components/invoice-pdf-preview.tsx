@@ -10,10 +10,16 @@ import {
 	type InvoiceBookKind,
 } from "@/features/transaction-documents/components/stored-document-viewer"
 
-import type { ReceiptPreviewData } from "../lib/receipt-template"
+import {
+	DEFAULT_RECEIPT_TEMPLATE,
+	type ReceiptPreviewData,
+	type ReceiptTemplateSettings,
+} from "../lib/receipt-template"
+import { ReceiptDocument } from "./receipt-document"
 
 interface InvoicePdfPreviewProps {
 	receipt?: ReceiptPreviewData
+	template?: ReceiptTemplateSettings
 	invoiceId?: number
 	bookSourceId?: number
 	bookKind?: InvoiceBookKind
@@ -39,20 +45,15 @@ export function InvoicePdfPreview(props: InvoicePdfPreviewProps) {
 /** The embedded preview and download use the exact same PDF bytes. */
 export function CurrentInvoicePdfPreview({
 	receipt,
+	template,
 	invoiceId,
 	bookSourceId,
 	bookKind = "sales-book-journal",
 	documentNumber,
 	onExport,
-}: {
-	receipt?: ReceiptPreviewData
-	invoiceId?: number
-	bookSourceId?: number
-	bookKind?: InvoiceBookKind
-	documentNumber?: string
-	onExport?: () => Promise<unknown>
-}) {
+}: InvoicePdfPreviewProps) {
 	const book = bookSourceId !== undefined
+	const liveDraft = !invoiceId && !book && Boolean(receipt)
 	const payload = JSON.stringify(
 		book ? { bookSourceId, bookKind } : invoiceId ? { id: invoiceId } : { receipt }
 	)
@@ -63,8 +64,13 @@ export function CurrentInvoicePdfPreview({
 	const [exportError, setExportError] = useState<string | null>(null)
 	const exportRequest = useRef<object | null>(null)
 	const generation = useRef<AbortController | null>(null)
+	const generatedUrls = useRef<string[]>([])
 	const ready = result?.payload === payload ? result : null
 	useEffect(() => {
+		if (liveDraft) {
+			generation.current = null
+			return
+		}
 		const controller = new AbortController()
 		generation.current = controller
 		exportRequest.current = null
@@ -112,9 +118,59 @@ export function CurrentInvoicePdfPreview({
 			controller.abort()
 			if (url) URL.revokeObjectURL(url)
 		}
-	}, [payload, book, bookSourceId, bookKind, attempt])
+	}, [payload, book, bookSourceId, bookKind, attempt, liveDraft])
+	useEffect(() => {
+		const urls = generatedUrls.current
+		return () => {
+			for (const item of urls) URL.revokeObjectURL(item)
+		}
+	}, [])
+	async function pdfUrl(signal?: AbortSignal) {
+		const response = await fetch("/api/accounting/invoice-pdf", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ receipt }),
+			signal,
+		})
+		if (!response.ok) {
+			const body = await response.json().catch(() => null)
+			const fallback = "Unable to generate the invoice PDF. Please retry."
+			const message = getApiErrorMessage(body, fallback)
+			throw new Error(message === "Internal server error" ? fallback : message)
+		}
+		if (!response.headers.get("content-type")?.includes("application/pdf"))
+			throw new Error("The server did not return a PDF.")
+		return URL.createObjectURL(await response.blob())
+	}
+	async function openFullSize() {
+		if (exportRequest.current) return
+		const request = {}
+		exportRequest.current = request
+		setExporting(true)
+		setExportError(null)
+		try {
+			const href = await pdfUrl()
+			if (exportRequest.current !== request) {
+				URL.revokeObjectURL(href)
+				return
+			}
+			generatedUrls.current.push(href)
+			window.open(href, "_blank", "noopener,noreferrer")
+		} catch (error) {
+			if (exportRequest.current === request) {
+				const fallback = "Unable to generate the invoice PDF. Please retry."
+				const message = getApiErrorMessage(error, fallback)
+				setExportError(message === "Internal server error" ? fallback : message)
+			}
+		} finally {
+			if (exportRequest.current === request) {
+				exportRequest.current = null
+				setExporting(false)
+			}
+		}
+	}
 	async function download() {
-		if (!ready || exportRequest.current) return
+		if (exportRequest.current || (!ready && !liveDraft)) return
 		const request = {}
 		const controller = generation.current
 		exportRequest.current = request
@@ -135,10 +191,16 @@ export function CurrentInvoicePdfPreview({
 				])
 			}
 			if (controller?.signal.aborted || exportRequest.current !== request) return
+			const href = ready?.url ?? (await pdfUrl(controller?.signal))
+			if (controller?.signal.aborted || exportRequest.current !== request) {
+				if (!ready) URL.revokeObjectURL(href)
+				return
+			}
 			const link = document.createElement("a")
-			link.href = ready.url
+			link.href = href
 			link.download = `invoice-${String(documentNumber || receipt?.documentNo || invoiceId || bookSourceId || "preview").replace(/[^a-zA-Z0-9_-]/g, "-")}.pdf`
 			link.click()
+			if (!ready) generatedUrls.current.push(href)
 		} catch (error) {
 			if (!controller?.signal.aborted && exportRequest.current === request) {
 				const fallback = "Unable to record this invoice export. Please try again."
@@ -168,8 +230,24 @@ export function CurrentInvoicePdfPreview({
 					>
 						Open full size
 					</a>
+				) : liveDraft ? (
+					<Button
+						type="button"
+						variant="link"
+						size="sm"
+						className="text-primary h-auto px-0 text-xs font-medium underline underline-offset-4 sm:ml-auto"
+						onClick={() => void openFullSize()}
+						disabled={exporting}
+					>
+						Open full size
+					</Button>
 				) : null}
-				<Button type="button" size="sm" onClick={download} disabled={!ready || exporting}>
+				<Button
+					type="button"
+					size="sm"
+					onClick={download}
+					disabled={(!ready && !liveDraft) || exporting}
+				>
 					{exporting ? "Exporting…" : "Download / Export PDF"}
 				</Button>
 			</div>
@@ -200,7 +278,14 @@ export function CurrentInvoicePdfPreview({
 					</Button>
 				</div>
 			) : null}
-			{ready ? (
+			{liveDraft && receipt ? (
+				<div
+					data-testid="live-invoice-preview"
+					className="h-[60dvh] min-h-64 w-full max-w-full overflow-auto rounded-lg border bg-white sm:h-[65dvh] sm:min-h-[420px]"
+				>
+					<ReceiptDocument receipt={receipt} template={template ?? DEFAULT_RECEIPT_TEMPLATE} />
+				</div>
+			) : ready ? (
 				<iframe
 					title="Invoice PDF preview"
 					src={`${ready.url}#view=FitH&zoom=page-width`}
