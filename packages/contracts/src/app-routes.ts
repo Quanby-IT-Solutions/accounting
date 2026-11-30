@@ -129,6 +129,46 @@ const CORE_VISITABLE_APP_ROUTES = [
 		label: "Backup and Disaster Recovery",
 		category: "Audit and Compliance",
 	},
+	{
+		path: "/accounting/release-log",
+		label: "Release Log",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/own-billing",
+		label: "Own Billing",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/debit-memo",
+		label: "Debit Memo",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/transition-export",
+		label: "Transition Export",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/incident-reports",
+		label: "Incident Reports",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/platform-notices",
+		label: "Platform Notices",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/support-settings",
+		label: "Support Settings",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/support-tickets",
+		label: "Support Tickets",
+		category: "Audit and Compliance",
+	},
 ] as const
 
 // Preserve the existing page grants for non-administrator accounts.

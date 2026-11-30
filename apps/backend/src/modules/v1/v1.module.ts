@@ -10,6 +10,7 @@ import { AdjustmentSummaryModule } from "./adjustment-summary/adjustment-summary
 import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
 import { BirComplianceModule } from "./bir-compliance/bir-compliance.module"
+import { BirTechnicalModule } from "./bir-technical/bir-technical.module"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { DiscountsModule } from "./discounts/discounts.module"
 import { EJournalModule } from "./e-journal/e-journal.module"
@@ -50,6 +51,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		AccountsReceivableModule,
 		BiAnalyticsModule,
 		BirComplianceModule,
+		BirTechnicalModule,
 		BillingCollectionsModule,
 		ClientWorkspacesModule,
 		GeneralLedgerModule,

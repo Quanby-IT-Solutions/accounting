@@ -25,6 +25,7 @@ import { getSession, SessionVerificationError } from "@/services/better-auth/aut
 import { RealtimeProvider } from "@/services/realtime/realtime-provider"
 import { SessionActivity } from "@/features/auth/components/session-activity"
 import { SessionRecovery } from "@/features/auth/components/session-recovery"
+import { AppVersionFooter, PlatformNoticeBanner } from "@/features/bir-technical/panels"
 import {
 	ClientWorkspacesProvider,
 	ClientWorkspaceSwitcher,
@@ -195,8 +196,12 @@ export default async function RootLayout({
 							</Link>
 							<ClientWorkspaceSwitcher compact />
 						</header>
+						<PlatformNoticeBanner />
 						<div className="flex min-w-0">
-							<div className="min-w-0 flex-1">{children}</div>
+							<div className="min-w-0 flex-1">
+								{children}
+								<AppVersionFooter />
+							</div>
 							<PageTourLauncher
 								userId={session.user.id}
 								companyId={setupState.companyId}
@@ -258,8 +263,10 @@ export default async function RootLayout({
 										</div>
 									</div>
 								</header>
+								<PlatformNoticeBanner />
 								<div id="workspace-content" tabIndex={-1} className={styles.content}>
 									{children}
+									<AppVersionFooter />
 								</div>
 							</SidebarInset>
 						</SidebarProvider>

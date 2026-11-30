@@ -1,11 +1,8 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common"
 import { and, eq, isNull } from "drizzle-orm"
 
+import { DEBIT_MEMO_INCREASE_MESSAGE } from "@repo/contracts/bir-functional"
 import type { AdjustmentDocumentKind } from "@repo/contracts/src/adjustment-series"
-
-import { allocateAdjustmentSerial } from "./adjustment-serial"
-import { resolveAdjustmentTerminal } from "./adjustment-terminal"
-
 import {
 	adjustmentDocuments,
 	auditLogs,
@@ -16,6 +13,9 @@ import {
 	salesInvoiceLines,
 	type salesInvoices,
 } from "@repo/db/schema"
+
+import { allocateAdjustmentSerial } from "./adjustment-serial"
+import { resolveAdjustmentTerminal } from "./adjustment-terminal"
 
 type AdjustmentDocumentType = AdjustmentDocumentKind
 
@@ -72,6 +72,8 @@ export async function createPostedAdjustmentDocument(
 	tx: any,
 	input: PostedAdjustmentDocumentInput
 ) {
+	if (input.documentType === "debit_memo")
+		throw new BadRequestException(DEBIT_MEMO_INCREASE_MESSAGE)
 	if (
 		!input.companyId ||
 		input.originalInvoice.companyId !== input.companyId ||
@@ -199,7 +201,9 @@ export async function createPostedAdjustmentDocument(
 		adjustedLines: (input.creditedLines ?? invoiceLines).map((line: any) => ({
 			lineNo: line.lineNo,
 			description: line.description,
-			quantityAdjusted: input.creditedLines ? line.quantity : (input.quantityAdjusted ?? asText(line.quantity)),
+			quantityAdjusted: input.creditedLines
+				? line.quantity
+				: (input.quantityAdjusted ?? asText(line.quantity)),
 		})),
 		creditedLines: input.creditedLines ?? null,
 		adjustmentAmount: asText(input.adjustmentAmount),
@@ -220,7 +224,11 @@ export async function createPostedAdjustmentDocument(
 		companyId: input.companyId,
 		branchId: input.branchId,
 		documentType: input.documentType,
-		invoiceNumbers: [originalNo, input.originalInvoice.invoiceNo ?? "", input.originalInvoice.receiptNo],
+		invoiceNumbers: [
+			originalNo,
+			input.originalInvoice.invoiceNo ?? "",
+			input.originalInvoice.receiptNo,
+		],
 	})
 	const documentNo = allocated.documentNo
 	const [created] = await tx

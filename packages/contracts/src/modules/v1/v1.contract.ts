@@ -20,6 +20,7 @@ import {
 	billingRecordsContract,
 } from "./billing-collections/billing-collections.contract.js"
 import { birFormsContract, birReportsContract } from "./bir-compliance/bir-compliance.contract.js"
+import { birTechnicalContract } from "./bir-technical/bir-technical.contract.js"
 import { birEisContract } from "./bir-eis/bir-eis.contract.js"
 import { budgetAllocationsContract } from "./budget-allocations/budget-allocations.contract.js"
 import { budgetProposalsContract } from "./budget-proposals/budget-proposals.contract.js"
@@ -152,6 +153,7 @@ type V1FeatureContracts = {
 	birReports: typeof birReportsContract
 	birEis: typeof birEisContract
 	birForms: typeof birFormsContract
+	birTechnical: typeof birTechnicalContract
 	reconciliationSessions: typeof reconciliationSessionsContract
 	reconciliationItems: typeof reconciliationItemsContract
 	treasuryBankAccounts: typeof treasuryBankAccountsContract
@@ -244,6 +246,7 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		birReports: birReportsContract,
 		birEis: birEisContract,
 		birForms: birFormsContract,
+		birTechnical: birTechnicalContract,
 		reconciliationSessions: reconciliationSessionsContract,
 		reconciliationItems: reconciliationItemsContract,
 		treasuryBankAccounts: treasuryBankAccountsContract,

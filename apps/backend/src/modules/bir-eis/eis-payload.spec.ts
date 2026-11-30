@@ -58,6 +58,28 @@ const expectCode = (snapshot: Record<string, unknown>, code: string) => {
 }
 
 describe("EIS CAS snapshot mapping", () => {
+	it("sends a credit memo with negative amounts and the correction flag", () => {
+		const source = invoiceSnapshot()
+		source.invoice.netAmount = "-1120.00"
+		source.invoice.outputVatAmount = "-120.00"
+		source.invoice.vatableAmount = "-1000.00"
+		source.lines[0]!.revenueAmount = "-1000.00"
+		source.lines[0]!.outputVatAmount = "-120.00"
+		source.lines[0]!.eisNetBase = "-1000.00"
+		Object.assign(source, { documentKind: "credit_memo" })
+		const [document] = build(source)
+		expect(document).toMatchObject({
+			CorrYN: "Y",
+			VATAmt: -120,
+			TotNetSalesAftDisct: -1000,
+			NetAmtPay: -1120,
+		})
+	})
+	it("still rejects a negative sales invoice", () => {
+		const source = invoiceSnapshot()
+		source.invoice.netAmount = "-1120.00"
+		expectCode(source, "EIS_AMOUNT_INVALID")
+	})
 	it("maps the posted invoice with exact totals and stable documented 24-character IDs", () => {
 		const source = invoiceSnapshot(),
 			before = JSON.stringify(source)

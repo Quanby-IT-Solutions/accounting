@@ -285,6 +285,11 @@ function getQuanbySections(
 		takeModule("sales-return", "Sales Return"),
 		takeModule("audit-trail", "Audit Trail"),
 		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),
+		routeItem("Release Log", "/accounting/release-log", "Record application releases."),
+		routeItem("Own Billing", "/accounting/own-billing", "Separate Quanby subscription invoices."),
+		routeItem("Incident Reports", "/accounting/incident-reports", "Record incidents and the BIR deadline."),
+		routeItem("Platform Notices", "/accounting/platform-notices", "Broadcast operational notices."),
+		routeItem("Support Tickets", "/accounting/support-tickets", "Workspace support requests."),
 	].filter(item => item !== null)
 
 	const group = (

@@ -407,6 +407,8 @@ type InvoiceFormState = {
 	unitPrice: string
 	discountAmount: string
 	notes: string
+	referenceInvoiceNo: string
+	ownBilling: boolean
 }
 
 type CustomerOption = {
@@ -599,6 +601,8 @@ const EMPTY_FORM: InvoiceFormState = {
 	unitPrice: "",
 	discountAmount: "",
 	notes: "",
+	referenceInvoiceNo: "",
+	ownBilling: false,
 }
 
 async function fetchRecords<T>(
@@ -1218,6 +1222,8 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		unitPrice: firstLine?.unitPrice ?? "",
 		discountAmount: firstLine?.discountAmount ?? "",
 		notes: invoice.notes ?? "",
+		referenceInvoiceNo: "",
+		ownBilling: false,
 	}
 }
 
@@ -2752,6 +2758,8 @@ export default function SalesInvoicePage() {
 			discountAmount: "",
 			description: "",
 			notes: "",
+			referenceInvoiceNo: "",
+			ownBilling: false,
 		}))
 		setIsFormOpen(true)
 	}
@@ -3383,6 +3391,8 @@ export default function SalesInvoicePage() {
 				: editorTotals.scPwdDiscount,
 			withholdingTax: formState.withholdingTax || "0.00",
 			additionalVat: "0.00",
+			ownBilling: formState.ownBilling,
+			referenceInvoiceNo: formState.referenceInvoiceNo.trim() || undefined,
 			notes: manualNotes || undefined,
 			lineItems,
 		}
@@ -5861,7 +5871,28 @@ export default function SalesInvoicePage() {
 											))}
 										</section>
 									) : null}
-									<section className="space-y-2 rounded-md border p-4">
+									<section className="space-y-3 rounded-md border p-4">
+										<Label htmlFor="invoice-reference">Reference invoice</Label>
+										<Input
+											id="invoice-reference"
+											value={formState.referenceInvoiceNo}
+											onChange={event => updateForm("referenceInvoiceNo", event.target.value)}
+											placeholder="Original invoice number, if this sale replaces one"
+										/>
+										<p className="text-muted-foreground text-xs">
+											Use this when a price or amount increase needs a new sales invoice instead of a
+											debit memo.
+										</p>
+										<label className="flex items-center gap-2 text-sm">
+											<input
+												type="checkbox"
+												checked={formState.ownBilling}
+												onChange={event =>
+													setFormState(current => ({ ...current, ownBilling: event.target.checked }))
+												}
+											/>
+											Quanby own billing (subscription or service invoice)
+										</label>
 										<Label htmlFor="invoice-notes">Notes</Label>
 										<Textarea
 											id="invoice-notes"

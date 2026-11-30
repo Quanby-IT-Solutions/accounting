@@ -935,6 +935,7 @@ export class SalesInvoiceOfficialReceiptService {
 					.returning()
 
 				if (!invoice) throw new BadRequestException("Failed to create sales invoice draft.")
+				await this.persistTechnicalInvoiceFields(tx, invoice.id, input.companyId, input)
 				if (ready.branchSeries && !historical) {
 					await tx.execute(sql`
 						UPDATE sales_invoice
@@ -1254,6 +1255,7 @@ export class SalesInvoiceOfficialReceiptService {
 					.returning()
 
 				if (!updated) throw new NotFoundException(`Sales invoice #${input.id} not found.`)
+				await this.persistTechnicalInvoiceFields(tx, input.id, input.companyId, input)
 				if ((await schemaCapability(tx)).birFunctional && !preserveRecorded) {
 					const manualInvoice = manualDowntimeInvoice(input)
 					if (manualInvoice && "error" in manualInvoice)
@@ -3720,6 +3722,33 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException("No active POS terminal is configured for Quanby sales.")
 		}
 		return terminal
+	}
+
+	private async persistTechnicalInvoiceFields(
+		tx: any,
+		invoiceId: number,
+		companyId: string,
+		input: { ownBilling?: boolean; referenceInvoiceNo?: string }
+	) {
+		if (input.ownBilling === undefined && input.referenceInvoiceNo === undefined) return
+		try {
+			if (input.ownBilling !== undefined) {
+				await tx.execute(sql`
+					UPDATE sales_invoice SET own_billing = ${input.ownBilling}
+					WHERE id = ${invoiceId} AND company_id = ${companyId}
+				`)
+			}
+			if (input.referenceInvoiceNo !== undefined) {
+				await tx.execute(sql`
+					UPDATE sales_invoice SET reference_invoice_no = ${input.referenceInvoiceNo.trim() || null}
+					WHERE id = ${invoiceId} AND company_id = ${companyId}
+				`)
+			}
+		} catch {
+			throw new BadRequestException(
+				"Own billing and reference invoices need the latest database update before they can be saved."
+			)
+		}
 	}
 
 	private async loadGroupAllocation(

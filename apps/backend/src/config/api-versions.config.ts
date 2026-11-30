@@ -28,6 +28,7 @@ const activeAccountingContract = {
 	billingCollections: v1Contract.billingCollections,
 	billingRecords: v1Contract.billingRecords,
 	birForms: v1Contract.birForms,
+	birTechnical: v1Contract.birTechnical,
 	birReports: v1Contract.birReports,
 	discounts: v1Contract.discounts,
 	eJournal: v1Contract.eJournal,

@@ -477,6 +477,8 @@ export const CreateSalesInvoiceSchema = z
 		scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
 		withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
 		additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
+		ownBilling: z.boolean().optional(),
+		referenceInvoiceNo: z.string().trim().max(40).optional(),
 		notes: z.string().optional(),
 		lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
 	})
@@ -538,6 +540,8 @@ export const UpdateSalesInvoiceSchema = z
 		scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
 		withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
 		additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
+		ownBilling: z.boolean().optional(),
+		referenceInvoiceNo: z.string().trim().max(40).optional(),
 		notes: z.string().optional(),
 		lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
 	})

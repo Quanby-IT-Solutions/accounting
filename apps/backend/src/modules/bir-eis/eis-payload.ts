@@ -20,18 +20,22 @@ function text(value: unknown, code: string, required = true, limit = 500) {
 		throw new EisPayloadError(code)
 	return value.trim()
 }
-function cents(value: unknown): bigint {
-	if (typeof value !== "string" || !/^\d+(?:\.\d{1,2})?$/.test(value))
+function cents(value: unknown, allowNegative = false): bigint {
+	const pattern = allowNegative ? /^-?\d+(?:\.\d{1,2})?$/ : /^\d+(?:\.\d{1,2})?$/
+	if (typeof value !== "string" || !pattern.test(value))
 		throw new EisPayloadError("EIS_AMOUNT_INVALID")
-	const [whole, part = ""] = value.split(".")
-	return BigInt(whole!) * 100n + BigInt(part.padEnd(2, "0"))
+	const negative = value.startsWith("-")
+	const unsigned = negative ? value.slice(1) : value
+	const [whole, part = ""] = unsigned.split(".")
+	const amount = BigInt(whole!) * 100n + BigInt(part.padEnd(2, "0"))
+	return negative ? -amount : amount
 }
-function numeric(value: bigint) {
-	if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER))
+function numeric(value: bigint, allowNegative = false) {
+	if ((!allowNegative && value < 0n) || value > BigInt(Number.MAX_SAFE_INTEGER))
 		throw new EisPayloadError("EIS_AMOUNT_RANGE")
+	if (value < -BigInt(Number.MAX_SAFE_INTEGER)) throw new EisPayloadError("EIS_AMOUNT_RANGE")
 	const result = Number(value) / 100
-	if (cents(result.toFixed(2)) !== value || cents(String(result)) !== value)
-		throw new EisPayloadError("EIS_AMOUNT_PRECISION")
+	if (cents(result.toFixed(2), true) !== value) throw new EisPayloadError("EIS_AMOUNT_PRECISION")
 	return result
 }
 function quantity(value: unknown) {
@@ -81,6 +85,11 @@ export function buildEisDocuments(
 		throw new EisPayloadError("EIS_SOURCE_INVALID")
 	if (!Array.isArray(raw.lines) || !raw.lines.length || raw.lines.length > 1000)
 		throw new EisPayloadError("EIS_LINES_INVALID")
+	const creditMemo =
+		raw.documentKind === "credit_memo" ||
+		invoice.documentType === "credit_memo" ||
+		invoice.documentKind === "credit_memo"
+	const money = (value: unknown) => cents(value, creditMemo)
 	const sellerTin = tin(seller.tin, true)
 	const sellerBranch = text(seller.branchCode, "EIS_SELLER_BRANCH_REQUIRED", true, 5)
 	if (!/^\d{5}$/.test(sellerBranch)) throw new EisPayloadError("EIS_SELLER_BRANCH_INVALID")
@@ -131,8 +140,8 @@ export function buildEisDocuments(
 			throw new EisPayloadError("EIS_TAX_CLASSIFICATION_REQUIRES_REVIEW")
 		if (invoice.sellerVatRegistrationType === "non_vat" && treatment !== "vat_exempt")
 			throw new EisPayloadError("EIS_SELLER_TAX_CONTRADICTION")
-		const net = cents(line.revenueAmount),
-			vat = cents(line.outputVatAmount)
+		const net = money(line.revenueAmount),
+			vat = money(line.outputVatAmount)
 		if (treatment !== "vatable" && vat !== 0n)
 			throw new EisPayloadError("EIS_TAX_AMOUNT_CONTRADICTION")
 		if (
@@ -142,23 +151,26 @@ export function buildEisDocuments(
 			line.eisNetDiscount === undefined
 		)
 			throw new EisPayloadError("EIS_LINE_BASIS_REQUIRES_REVIEW")
-		const base = cents(line.eisNetBase),
-			discount = cents(line.eisNetDiscount)
-		if (base < discount || base - discount !== net)
+		const base = money(line.eisNetBase),
+			discount = money(line.eisNetDiscount)
+		if ((!creditMemo && base < discount) || base - discount !== net)
 			throw new EisPayloadError("EIS_LINE_TOTAL_MISMATCH")
 		const qty = quantity(line.quantity)
-		const unitCost = numeric(base) / qty
+		const pricedBase = base < 0n ? -base : base
+		const unitCost = numeric(pricedBase, creditMemo) / qty
 		if (!Number.isFinite(unitCost) || unitCost > Number.MAX_SAFE_INTEGER)
 			throw new EisPayloadError("EIS_UNIT_COST_INVALID")
 		const [quantityWhole, quantityPart = ""] = String(line.quantity).split(".")
 		const quantityUnits = BigInt(quantityWhole!) * 10_000n + BigInt(quantityPart.padEnd(4, "0"))
-		const unitScaled = (base * 100_000_000n + quantityUnits / 2n) / quantityUnits
+		const unitScaled = (pricedBase * 100_000_000n + quantityUnits / 2n) / quantityUnits
 		// UnitCost has six decimals; its extended value must round back to the exact SalesAmt.
 		if (
-			(unitScaled * quantityUnits + 50_000_000n) / 100_000_000n !== base ||
+			(unitScaled * quantityUnits + 50_000_000n) / 100_000_000n !== pricedBase ||
 			unitScaled > BigInt(Number.MAX_SAFE_INTEGER)
 		)
 			throw new EisPayloadError("EIS_UNIT_COST_PRECISION")
+		const signedUnitCost =
+			base < 0n ? -Number(unitScaled) / 1_000_000 : Number(unitScaled) / 1_000_000
 		const category = line.eisDiscountCategory ?? "regular"
 		if (
 			![
@@ -188,11 +200,11 @@ export function buildEisDocuments(
 			Desc: text(line.description, "EIS_ITEM_DESCRIPTION_REQUIRED"),
 			Qty: qty,
 			Unit: text(line.unit, "EIS_ITEM_UNIT_REQUIRED", true, 30),
-			UnitCost: Number(unitScaled) / 1_000_000,
-			SalesAmt: numeric(base),
-			RegDscntAmt: numeric(discount - headerDiscount),
+			UnitCost: signedUnitCost,
+			SalesAmt: numeric(base, creditMemo),
+			RegDscntAmt: numeric(discount - headerDiscount, creditMemo),
 			SpeDscntAmt: 0,
-			NetSales: numeric(net + headerDiscount),
+			NetSales: numeric(net + headerDiscount, creditMemo),
 		})
 		if (category === "senior_citizen") group.sc += headerDiscount
 		else if (category === "pwd") group.pwd += headerDiscount
@@ -200,7 +212,7 @@ export function buildEisDocuments(
 		group.net += net
 		group.vat += vat
 		group.base += base
-		group.taxSales += line.eisTaxSales === undefined ? net : cents(line.eisTaxSales)
+		group.taxSales += line.eisTaxSales === undefined ? net : money(line.eisTaxSales)
 		groups.set(String(treatment), group)
 	}
 	let allNet = 0n,
@@ -209,17 +221,19 @@ export function buildEisDocuments(
 		allNet += group.net
 		allVat += group.vat
 	}
-	if (allNet + allVat !== cents(invoice.netAmount) || allVat !== cents(invoice.outputVatAmount))
+	if (allNet + allVat !== money(invoice.netAmount) || allVat !== money(invoice.outputVatAmount))
 		throw new EisPayloadError("EIS_INVOICE_TOTAL_MISMATCH")
 	for (const [type, field] of [
 		["vatable", "vatableAmount"],
 		["vat_exempt", "vatExemptAmount"],
 		["zero_rated", "zeroRatedAmount"],
 	] as const)
-		if ((groups.get(type)?.taxSales ?? 0n) !== cents(invoice[field]))
+		if ((groups.get(type)?.taxSales ?? 0n) !== money(invoice[field]))
 			throw new EisPayloadError("EIS_TAX_SUMMARY_MISMATCH")
-	const withholding = cents(invoice.withholdingTax)
-	if (withholding > allNet + allVat) throw new EisPayloadError("EIS_WITHHOLDING_INVALID")
+	const withholding = money(invoice.withholdingTax)
+	const payable = allNet + allVat
+	if (withholding !== 0n && withholding > (payable < 0n ? -payable : payable))
+		throw new EisPayloadError("EIS_WITHHOLDING_INVALID")
 	if (groups.size > 1 && withholding > 0n)
 		throw new EisPayloadError("EIS_MIXED_WITHHOLDING_REQUIRES_ALLOCATION")
 	return (["vatable", "zero_rated", "vat_exempt"] as const).flatMap((type, index) => {
@@ -237,30 +251,30 @@ export function buildEisDocuments(
 				EisUniqueId: `${day}${accreditationId}${suffix}`,
 				DocType: "01",
 				TransClass: String(index + 1).padStart(2, "0"),
-				CorrYN: "N",
+				CorrYN: creditMemo ? "Y" : "N",
 				CorrectionCd: "",
 				PrevUniqueId: "",
 				Rmk1: "",
 				SellerInfo: sellerInfo,
 				BuyerInfo: buyerInfo,
 				ItemList: group.items,
-				TotNetItemSales: numeric(group.net + group.sc + group.pwd + group.special),
+				TotNetItemSales: numeric(group.net + group.sc + group.pwd + group.special, creditMemo),
 				// Ordinary promotions are line discounts; statutory categories are deducted once here.
 				Discount: {
-					ScAmt: numeric(group.sc),
-					PwdAmt: numeric(group.pwd),
+					ScAmt: numeric(group.sc, creditMemo),
+					PwdAmt: numeric(group.pwd, creditMemo),
 					RegAmt: 0,
-					SpeAmt: numeric(group.special),
+					SpeAmt: numeric(group.special, creditMemo),
 					Rmk2: "",
 				},
 				OtherTaxRev: 0,
-				TotNetSalesAftDisct: numeric(group.net),
-				VATAmt: numeric(group.vat),
-				WithholdIncome: numeric(withholding),
+				TotNetSalesAftDisct: numeric(group.net, creditMemo),
+				VATAmt: numeric(group.vat, creditMemo),
+				WithholdIncome: numeric(withholding, creditMemo),
 				WithholdBusVAT: 0,
 				WithholdBusPT: 0,
 				OtherNonTaxCharge: 0,
-				NetAmtPay: numeric(group.net + group.vat - withholding),
+				NetAmtPay: numeric(group.net + group.vat - withholding, creditMemo),
 				PtuNum: ptuNum,
 			},
 		]

@@ -16,6 +16,9 @@ export const HEAD_OFFICE_SERIES_CODE = "000"
 export const LEGACY_OFFLINE_REFERENCE = /^OFF-[0-9]{8}-[0-9]{9}-[0-9A-F]{32}$/
 export const BUYER_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
+export const DEBIT_MEMO_INCREASE_MESSAGE =
+	"Debit memos cannot increase a price or amount. Issue a new Sales Invoice that references the original invoice."
+
 function benefitRule(classification: GroupBeneficiaryClassification) {
 	if (classification === "solo_parent")
 		return { rate: 0.1, vat: "exempt" as const, label: "Solo Parent" }
@@ -333,7 +336,10 @@ export function sharedBillFoodBase(
 	lines: Array<{ isFood: boolean; grossVatInclusive: number; ordinaryDiscount?: number }>
 ) {
 	const food = lines.filter(line => line.isFood)
-	const ordinaryDiscount = food.reduce((sum, line) => sum + Math.max(line.ordinaryDiscount ?? 0, 0), 0)
+	const ordinaryDiscount = food.reduce(
+		(sum, line) => sum + Math.max(line.ordinaryDiscount ?? 0, 0),
+		0
+	)
 	const foodGross = food.reduce((sum, line) => sum + Math.max(line.grossVatInclusive, 0), 0)
 	return {
 		hasFood: food.length > 0,
