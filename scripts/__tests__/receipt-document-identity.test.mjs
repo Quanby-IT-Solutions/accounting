@@ -772,6 +772,61 @@ test("a payment receipt uses the customer account and the loose-leaf footer unti
 	assert.match(cas, /MIN: MIN-1/)
 })
 
+for (const templateType of types) {
+	test(`${templateType} omits the logo mark until a company logo is uploaded`, () => {
+		const titles =
+			templateType === "payment_receipt"
+				? ["Official Receipt", "Acknowledgement Receipt", "Collection Receipt"]
+				: ["Sales Invoice"]
+		for (const documentLabel of titles) {
+			for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+				const html = render(
+					{ ...receipt, documentLabel },
+					{ ...DEFAULT_RECEIPT_TEMPLATE, templateType, logoUrl: "", documentTitle: documentLabel }
+				)
+				assert.doesNotMatch(html, /<div class="qb-receipt-logo"|<img\b|<svg\b/)
+			}
+		}
+		if (templateType === "payment_receipt") {
+			const refund = buildReceiptExportHtml(
+				{
+					...receipt,
+					documentLabel: "Refund Receipt",
+					paymentDetails: {
+						kind: "refund",
+						invoiceReference: "SI-123",
+						method: "cash",
+						reference: "",
+						amountApplied: 112,
+						amountTendered: 112,
+						change: 0,
+						balanceBefore: 112,
+						balanceAfter: 0,
+					},
+				},
+				{ ...DEFAULT_RECEIPT_TEMPLATE, templateType, logoUrl: "" }
+			)
+			assert.match(refund, /REFUND RECEIPT/)
+			assert.doesNotMatch(refund, /<div class="qb-receipt-logo"|<img\b|<svg\b/)
+		}
+		const uploaded = buildReceiptDocumentMarkup(
+			{ ...receipt, documentLabel: titles[0] },
+			{
+				...DEFAULT_RECEIPT_TEMPLATE,
+				templateType,
+				logoUrl: "/company-logo.png",
+				logoAlt: "Uploaded company logo",
+				documentTitle: titles[0],
+			}
+		)
+		assert.match(
+			uploaded,
+			/<img class="qb-receipt-logo-image" src="\/company-logo\.png" alt="Uploaded company logo" \/>/
+		)
+		assert.doesNotMatch(uploaded, /class="qb-receipt-logo"/)
+	})
+}
+
 test("a layout sample without an invoice line list still shows its single description", () => {
 	const html = buildReceiptDocumentMarkup(receipt, DEFAULT_RECEIPT_TEMPLATE)
 	const lines = html.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""

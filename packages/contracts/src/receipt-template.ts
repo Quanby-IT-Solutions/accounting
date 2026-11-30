@@ -924,9 +924,7 @@ export function buildReceiptDocumentMarkup(
 		: ""
 	const logoMarkup = settings.logoUrl
 		? `<img class="qb-receipt-logo-image" src="${escapeReceiptHtml(settings.logoUrl)}" alt="${escapeReceiptHtml(settings.logoAlt || "Receipt logo")}" />`
-		: `<div class="qb-receipt-logo" aria-hidden="true">
-							<span></span><span></span><span></span>
-						</div>`
+		: ""
 	const sellerRegisteredName =
 		receipt.sellerRegisteredName || settings.sellerRegisteredName || settings.brandName
 	const sellerTin = receipt.sellerTin || settings.sellerTin || "-"
@@ -1435,48 +1433,12 @@ export const RECEIPT_DOCUMENT_CSS = `
 		gap: 10px;
 		min-width: 0;
 	}
-	.qb-receipt-logo {
-		height: 42px;
-		flex: 0 0 auto;
-		position: relative;
-		width: 42px;
-	}
 	.qb-receipt-logo-image {
 		display: block;
 		flex: 0 0 auto;
 		height: 42px;
 		object-fit: contain;
 		width: 42px;
-	}
-	.qb-receipt-logo::before {
-		border: 4px solid var(--qb-receipt-accent, #000000);
-		border-radius: 999px;
-		content: "";
-		height: 24px;
-		left: 7px;
-		position: absolute;
-		top: 8px;
-		width: 24px;
-	}
-	.qb-receipt-logo span {
-		background: var(--qb-receipt-accent, #000000);
-		border: 2px solid #ffffff;
-		border-radius: 999px;
-		height: 14px;
-		position: absolute;
-		width: 14px;
-	}
-	.qb-receipt-logo span:nth-child(1) {
-		left: 14px;
-		top: 0;
-	}
-	.qb-receipt-logo span:nth-child(2) {
-		left: 0;
-		top: 25px;
-	}
-	.qb-receipt-logo span:nth-child(3) {
-		right: 0;
-		top: 25px;
 	}
 	.qb-receipt-brand {
 		font-size: 16px;
