@@ -190,6 +190,27 @@ function recordedDiscountProgramme(row: StatutoryDiscountBreakdownRow) {
 	return undefined
 }
 
+/** Official invoice layout. VAT sellers stay on the VAT invoice. */
+export function officialInvoiceTemplateType(input: {
+	sellerVatRegistrationType?: SellerVatRegistrationType | null
+	paymentReceipt?: boolean
+	lines?: readonly { taxType?: string | null }[]
+	nonVatSales?: string | number | null
+	exemptSales?: string | number | null
+}): "payment_receipt" | "vat_invoice" | "non_vat_invoice" | "non_vat_mixed_invoice" {
+	if (input.paymentReceipt) return "payment_receipt"
+	if (input.sellerVatRegistrationType !== "non_vat") return "vat_invoice"
+	const types = new Set((input.lines ?? []).map(line => line.taxType).filter(Boolean))
+	const sspt =
+		types.has("non_vat") ||
+		(input.nonVatSales !== undefined && input.nonVatSales !== null && Number(input.nonVatSales) > 0)
+	const exempt =
+		types.has("vat_exempt") ||
+		types.has("out_of_scope") ||
+		(input.exemptSales !== undefined && input.exemptSales !== null && Number(input.exemptSales) > 0)
+	return sspt && exempt ? "non_vat_mixed_invoice" : "non_vat_invoice"
+}
+
 /** Reconstruct the NON-VAT sales split from complete, reconciling saved facts. */
 export function deriveRecordedNonVatSalesBreakdown(input: {
 	sellerVatRegistrationType?: SellerVatRegistrationType | null

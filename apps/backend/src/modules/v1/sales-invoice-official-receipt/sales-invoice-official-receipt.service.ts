@@ -41,6 +41,7 @@ import {
 	isVatAndPercentageTaxExemptSale,
 	normalizeInvoiceNumberDigits,
 	normalizePaymentReceiptTitle,
+	officialInvoiceTemplateType,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	receiptTypeTitle,
 	resolveStoredReceiptType,
@@ -4138,7 +4139,10 @@ export class SalesInvoiceOfficialReceiptService {
 			const preview = await this.preview(invoiceId, actorId)
 			const { renderInvoicePdf, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
 			const receipt = qlegalReceiptPreview(invoice, preview)
-			const pdf = await renderInvoicePdf(receipt, await this.templateForInvoice(invoice.companyId))
+			const pdf = await renderInvoicePdf(
+				receipt,
+				await this.templateForInvoice(invoice.companyId, receipt)
+			)
 			const link = `${process.env.FRONTEND_URL || "http://localhost:3001"}/buyer-invoice/${token}`
 			const sent = await this.email?.sendBuyerDocument({
 				to: email,
@@ -4352,8 +4356,9 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new NotFoundException("This invoice link is invalid or has expired.")
 		const preview = await this.preview(link.salesInvoiceId)
 		const { buildInvoicePdfHtml, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
-		const template = await this.templateForInvoice(invoice.companyId)
-		const html = await buildInvoicePdfHtml(qlegalReceiptPreview(invoice, preview), template)
+		const receipt = qlegalReceiptPreview(invoice, preview)
+		const template = await this.templateForInvoice(invoice.companyId, receipt)
+		const html = await buildInvoicePdfHtml(receipt, template)
 		return {
 			invoiceNo: invoice.primaryDocumentNo,
 			expiresAt: link.expiresAt.toISOString(),
@@ -4368,9 +4373,10 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new NotFoundException("This invoice link is invalid or has expired.")
 		const preview = await this.preview(link.salesInvoiceId)
 		const { renderInvoicePdf, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
+		const receipt = qlegalReceiptPreview(invoice, preview)
 		const pdf = await renderInvoicePdf(
-			qlegalReceiptPreview(invoice, preview),
-			await this.templateForInvoice(invoice.companyId)
+			receipt,
+			await this.templateForInvoice(invoice.companyId, receipt)
 		)
 		return {
 			filename: `invoice-${invoice.primaryDocumentNo}.pdf`,
@@ -4391,19 +4397,34 @@ export class SalesInvoiceOfficialReceiptService {
 		return link
 	}
 
-	private async templateForInvoice(companyId: string) {
+	private async templateForInvoice(
+		companyId: string,
+		receipt?: Pick<
+			ReceiptPreviewData,
+			"sellerVatRegistrationType" | "lineItems" | "nonVatSales" | "exemptSales" | "paymentDetails"
+		>
+	) {
 		const company = await this.getCompany(companyId)
+		const templateType = receipt
+			? officialInvoiceTemplateType({
+					paymentReceipt: receipt.paymentDetails !== undefined,
+					sellerVatRegistrationType: receipt.sellerVatRegistrationType,
+					lines: receipt.lineItems,
+					nonVatSales: receipt.nonVatSales,
+					exemptSales: receipt.exemptSales,
+				})
+			: "vat_invoice"
 		const [row] = await this.db
 			.select()
 			.from(receiptTemplates)
 			.where(
 				and(
 					eq(receiptTemplates.companyId, companyId),
-					eq(receiptTemplates.templateType, "vat_invoice")
+					eq(receiptTemplates.templateType, templateType)
 				)
 			)
 			.limit(1)
-		return this.mapReceiptTemplate(row ?? null, company, "vat_invoice")
+		return this.mapReceiptTemplate(row ?? null, company, templateType)
 	}
 
 	private async getCompany(companyId: string, db: Pick<DBClient, "select"> = this.db) {

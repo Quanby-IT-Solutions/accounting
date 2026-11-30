@@ -20,6 +20,7 @@ const {
 	buildReceiptDocumentMarkup,
 	buildReceiptExportHtml,
 	DEFAULT_RECEIPT_TEMPLATE,
+	officialInvoiceTemplateType,
 } = module.exports
 const facts = {
 	sellerVatRegistrationType: "non_vat",
@@ -171,6 +172,63 @@ test("a pending calculation does not display either sales bucket as a confirmed 
 	)
 	assert.match(html, /Percentage Tax \(SSPT\)<\/th><td>Pending<\/td>/)
 	assert.match(html, /Exempt Sales<\/th><td>Pending<\/td>/)
+})
+
+test("a non-VAT seller with SSPT and exempt lines uses the mixed invoice and prints both amounts", () => {
+	const lines = [
+		{
+			description: "SSPT goods",
+			quantity: 1,
+			unitPrice: 1000,
+			amount: 1000,
+			taxType: "non_vat",
+			vatAmount: 0,
+		},
+		{
+			description: "Sec. 109 exempt goods",
+			quantity: 1,
+			unitPrice: 500,
+			amount: 500,
+			taxType: "vat_exempt",
+			vatAmount: 0,
+		},
+	]
+	assert.equal(
+		officialInvoiceTemplateType({ sellerVatRegistrationType: "non_vat", lines }),
+		"non_vat_mixed_invoice"
+	)
+	assert.equal(
+		officialInvoiceTemplateType({ sellerVatRegistrationType: "non_vat", lines: [lines[0]] }),
+		"non_vat_invoice"
+	)
+	assert.equal(
+		officialInvoiceTemplateType({ sellerVatRegistrationType: "vat", lines }),
+		"vat_invoice"
+	)
+	const html = buildReceiptDocumentMarkup(
+		{
+			...receipt,
+			grossAmount: 1500,
+			unitPrice: 1500,
+			netAmount: 1500,
+			totalAmountDue: 1500,
+			vatExemptSales: 500,
+			nonVatSales: 1000,
+			exemptSales: 500,
+			lineItems: lines,
+		},
+		{
+			...DEFAULT_RECEIPT_TEMPLATE,
+			templateType: "non_vat_mixed_invoice",
+			sellerVatRegistrationType: "non_vat",
+		}
+	)
+	assert.ok(html.includes("MIXED SALES TRANSACTION"))
+	assert.match(html, /Percentage Tax \(SSPT\)<\/th><td>1,000\.00<\/td>/)
+	assert.match(html, /Exempt Sales<\/th><td>500\.00<\/td>/)
+	assert.ok(!html.includes("VATable Sales"))
+	assert.ok(!html.includes(">Add: VAT<"))
+	assert.ok(!html.includes("VAT Amount"))
 })
 
 test("a legacy invoice without a verified split keeps its combined amount unclassified", () => {

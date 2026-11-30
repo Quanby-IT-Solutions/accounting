@@ -15,7 +15,10 @@ import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import type { Request, Response } from "express"
 import { z } from "zod"
 
-import type { ReceiptPreviewData } from "@repo/contracts/receipt-template"
+import {
+	officialInvoiceTemplateType,
+	type ReceiptPreviewData,
+} from "@repo/contracts/receipt-template"
 import { SalesInvoiceReceiptPreviewSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 
 import { InvoicePdfTimeoutError, runInvoicePdfJob } from "./invoice-pdf-job"
@@ -152,8 +155,7 @@ export class InvoicePdfController {
 							"Complete the invoice quantities, prices and tax treatments before downloading its calculated PDF."
 						)
 					// Authorization occurs before reading any company template or rendering.
-					const templateType = paymentReceipt ? "payment_receipt" : "vat_invoice"
-					await this.service.getTemplate(receipt.companyId, templateType, session.user.id)
+					await this.service.getTemplate(receipt.companyId, "vat_invoice", session.user.id)
 					signal.throwIfAborted()
 					if (!paymentReceipt)
 						await this.service.assertInvoiceScope(
@@ -166,13 +168,27 @@ export class InvoicePdfController {
 						)
 					signal.throwIfAborted()
 				}
-				const templateType =
-					!("id" in input) && input.receipt.paymentDetails ? "payment_receipt" : "vat_invoice"
-				const template = await this.service.getTemplate(
+				const sellerTemplate = await this.service.getTemplate(
 					receipt.companyId,
-					templateType,
+					"vat_invoice",
 					session.user.id
 				)
+				if (!("id" in input))
+					receipt = {
+						...receipt,
+						sellerVatRegistrationType: sellerTemplate.sellerVatRegistrationType,
+					}
+				const templateType = officialInvoiceTemplateType({
+					paymentReceipt: !("id" in input) && input.receipt.paymentDetails !== undefined,
+					sellerVatRegistrationType: receipt.sellerVatRegistrationType,
+					lines: receipt.lineItems,
+					nonVatSales: receipt.nonVatSales,
+					exemptSales: receipt.exemptSales,
+				})
+				const template =
+					templateType === "vat_invoice"
+						? sellerTemplate
+						: await this.service.getTemplate(receipt.companyId, templateType, session.user.id)
 				signal.throwIfAborted()
 				// Draft branding and seller identity always come from the authenticated company's template.
 				if (!("id" in input)) {

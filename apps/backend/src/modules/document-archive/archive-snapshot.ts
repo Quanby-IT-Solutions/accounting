@@ -6,6 +6,7 @@ import {
 	deriveRecordedNonVatSalesBreakdown,
 	fiveDigitTinBranch,
 	isVatAndPercentageTaxExemptSale,
+	officialInvoiceTemplateType,
 	receiptTypeTitle,
 	resolveStoredReceiptType,
 	sanitizeReceiptTemplate,
@@ -174,8 +175,10 @@ export function buildDocumentSnapshot(
 		...DEFAULT_RECEIPT_TEMPLATE,
 		templateType: isPayment
 			? "payment_receipt"
-			: saved.template_type ||
-				(c.business_tax_regime === "non_vat" ? "non_vat_invoice" : "vat_invoice"),
+			: officialInvoiceTemplateType({
+					sellerVatRegistrationType: registration,
+					lines: source.lines.map(line => ({ taxType: line.tax_type })),
+				}),
 		invoiceNumberDigits: c.invoice_number_digits || 8,
 		brandName: text(c.trade_name) || text(c.legal_name) || text(saved.brand_name),
 		brandSubtitle: text(saved.brand_subtitle),

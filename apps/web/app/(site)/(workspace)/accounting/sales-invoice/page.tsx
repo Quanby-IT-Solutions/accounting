@@ -119,6 +119,7 @@ import {
 	getBeneficiaryIdLabel,
 	isVatAndPercentageTaxExemptSale,
 	normalizeInvoiceNumberDigits,
+	officialInvoiceTemplateType,
 	type BeneficiaryIdType,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
@@ -1597,6 +1598,36 @@ export default function SalesInvoicePage() {
 		: formState.benefitMode === "recorded"
 			? formState.recordedBenefitInvoice?.sellerVatRegistrationType === "non_vat"
 			: matchingTemplate?.sellerVatRegistrationType === "non_vat"
+	const previewLayoutType = officialInvoiceTemplateType({
+		sellerVatRegistrationType: sellerIsNonVat
+			? "non_vat"
+			: matchingTemplate?.sellerVatRegistrationType,
+		lines:
+			formState.benefitMode === "recorded"
+				? formState.recordedBenefitInvoice?.lineItems
+				: formState.lineItems.map(line => ({
+						taxType: (isHistoricalRecord ? HISTORICAL_TAX_OPTIONS : setupOptions.taxes).find(
+							tax => tax.id === (formState.taxConfigId || line.taxConfigId)
+						)?.taxType,
+					})),
+	})
+	const layoutTemplateQuery = useReceiptTemplateQuery(
+		templateCompanyId,
+		!isPending && previewLayoutType !== "vat_invoice",
+		previewLayoutType
+	)
+	const previewTemplate = useMemo(
+		() =>
+			previewLayoutType === "vat_invoice"
+				? matchingTemplate
+				: layoutTemplateQuery.data?.companyId === templateCompanyId &&
+					  layoutTemplateQuery.data.templateType === previewLayoutType
+					? layoutTemplateQuery.data
+					: matchingTemplate
+						? { ...matchingTemplate, templateType: previewLayoutType, showVatBreakdown: false }
+						: undefined,
+		[previewLayoutType, matchingTemplate, layoutTemplateQuery.data, templateCompanyId]
+	)
 	const invoiceTaxOptions = (
 		isHistoricalRecord ? HISTORICAL_TAX_OPTIONS : setupOptions.taxes
 	).filter(
@@ -1754,26 +1785,26 @@ export default function SalesInvoicePage() {
 	}, [isPending, issuingScope, session?.user?.id, realtimeRevision, settingsAttempt])
 
 	useEffect(() => {
-		if (!matchingTemplate) return
-		setCompanyName(matchingTemplate.sellerRegisteredName)
+		if (!previewTemplate) return
+		setCompanyName(previewTemplate.sellerRegisteredName)
 		setReceiptTemplate({
-			templateType: matchingTemplate.templateType,
-			brandName: matchingTemplate.brandName,
-			brandSubtitle: matchingTemplate.brandSubtitle,
-			logoUrl: matchingTemplate.logoUrl,
-			logoAlt: matchingTemplate.logoAlt,
-			sellerRegisteredName: matchingTemplate.sellerRegisteredName,
-			sellerTin: matchingTemplate.sellerTin,
-			sellerVatRegistrationType: matchingTemplate.sellerVatRegistrationType,
-			sellerAddress: matchingTemplate.sellerAddress,
+			templateType: previewTemplate.templateType,
+			brandName: previewTemplate.brandName,
+			brandSubtitle: previewTemplate.brandSubtitle,
+			logoUrl: previewTemplate.logoUrl,
+			logoAlt: previewTemplate.logoAlt,
+			sellerRegisteredName: previewTemplate.sellerRegisteredName,
+			sellerTin: previewTemplate.sellerTin,
+			sellerVatRegistrationType: previewTemplate.sellerVatRegistrationType,
+			sellerAddress: previewTemplate.sellerAddress,
 			documentTitle,
-			accentColor: matchingTemplate.accentColor,
-			footerHtml: matchingTemplate.footerHtml,
-			showVatBreakdown: matchingTemplate.showVatBreakdown,
-			showDraftBadge: matchingTemplate.showDraftBadge,
-			invoiceNumberDigits: matchingTemplate.invoiceNumberDigits,
+			accentColor: previewTemplate.accentColor,
+			footerHtml: previewTemplate.footerHtml,
+			showVatBreakdown: previewTemplate.showVatBreakdown,
+			showDraftBadge: previewTemplate.showDraftBadge,
+			invoiceNumberDigits: previewTemplate.invoiceNumberDigits,
 		})
-	}, [documentTitle, matchingTemplate])
+	}, [documentTitle, previewTemplate])
 
 	useEffect(() => {
 		let cancelled = false
@@ -2625,7 +2656,8 @@ export default function SalesInvoicePage() {
 		setFormError(null)
 		const preferredBranchId = preferredInvoiceBranchId(setupOptions)
 		const firstBranch =
-			setupOptions.branches.find(branch => branch.id === preferredBranchId) ?? setupOptions.branches[0]
+			setupOptions.branches.find(branch => branch.id === preferredBranchId) ??
+			setupOptions.branches[0]
 		const firstTerminal =
 			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ?? null
 		const documentType = allowedDocumentTypes.some(
@@ -4221,7 +4253,9 @@ export default function SalesInvoicePage() {
 														<SelectTrigger id="invoice-branch" className="h-9 w-full">
 															<SelectValue placeholder="Select a branch">
 																{value => {
-																	const branch = setupOptions.branches.find(item => item.id === value)
+																	const branch = setupOptions.branches.find(
+																		item => item.id === value
+																	)
 																	return branch
 																		? `${branch.seriesCode || branch.code} · ${branch.name}`
 																		: "Select a branch"
@@ -4238,8 +4272,8 @@ export default function SalesInvoicePage() {
 													</Select>
 												)}
 												<p className="text-muted-foreground text-xs">
-													Defaults to your branch. The branch name, address, and TIN branch code print
-													on the invoice.
+													Defaults to your branch. The branch name, address, and TIN branch code
+													print on the invoice.
 												</p>
 												{branchSeriesQuery.isError ? (
 													<p role="alert" className="text-destructive text-xs">
@@ -4632,10 +4666,10 @@ export default function SalesInvoicePage() {
 											<div className="space-y-3">
 												{!deviceOnline && formMode !== "edit" ? (
 													<p role="status" className="bg-muted rounded-md border px-3 py-2 text-sm">
-														This device is offline. Saving keeps the invoice here and prints the next
-														number after the last invoice this device has synced. Reconnect to give it
-														the final number. Open Offline Invoice Reconciliation to see what is still
-														waiting.
+														This device is offline. Saving keeps the invoice here and prints the
+														next number after the last invoice this device has synced. Reconnect to
+														give it the final number. Open Offline Invoice Reconciliation to see
+														what is still waiting.
 													</p>
 												) : null}
 												<div className="grid gap-3 sm:grid-cols-2">

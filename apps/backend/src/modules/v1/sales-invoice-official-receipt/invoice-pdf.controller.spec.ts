@@ -53,17 +53,121 @@ it.each(["vat", "non_vat", "unconfigured"] as const)(
 		)
 		expect(service.getTemplate).toHaveBeenCalledWith(
 			"client-company",
-			"vat_invoice",
+			sellerVatRegistrationType === "non_vat" ? "non_vat_invoice" : "vat_invoice",
 			"client-admin"
 		)
 		expect(service.assertInvoiceScope).toHaveBeenCalledWith("client-company", "sales_invoice")
 		expect(renderInvoicePdf).toHaveBeenLastCalledWith(
 			expect.objectContaining({ sellerVatRegistrationType, isDraft: true }),
-			expect.objectContaining({ sellerVatRegistrationType }),
+			expect.objectContaining({
+				sellerVatRegistrationType,
+				templateType: sellerVatRegistrationType === "non_vat" ? "non_vat_invoice" : "vat_invoice",
+			}),
 			expect.any(AbortSignal)
 		)
 	}
 )
+
+it("uses the mixed non-VAT layout when a non-VAT seller has SSPT and exempt lines", async () => {
+	const service = {
+		getTemplate: jest.fn().mockImplementation(async (_companyId: string, templateType: string) => ({
+			...DEFAULT_RECEIPT_TEMPLATE,
+			templateType,
+			sellerVatRegistrationType: "non_vat",
+		})),
+		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
+	}
+	jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
+	await new InvoicePdfController(service as never).pdf(
+		{
+			receipt: {
+				...draftReceipt,
+				vatableSales: 0,
+				outputVat: 0,
+				netAmount: 1500,
+				grossAmount: 1500,
+				nonVatSales: 1000,
+				exemptSales: 500,
+				lineItems: [
+					{
+						description: "SSPT goods",
+						quantity: 1,
+						unitPrice: 1000,
+						amount: 1000,
+						taxType: "non_vat",
+					},
+					{
+						description: "Exempt goods",
+						quantity: 1,
+						unitPrice: 500,
+						amount: 500,
+						taxType: "vat_exempt",
+					},
+				],
+			},
+		},
+		{ user: { id: "client-admin" } } as never
+	)
+	expect(service.getTemplate).toHaveBeenCalledWith(
+		"client-company",
+		"non_vat_mixed_invoice",
+		"client-admin"
+	)
+	expect(renderInvoicePdf).toHaveBeenLastCalledWith(
+		expect.anything(),
+		expect.objectContaining({
+			templateType: "non_vat_mixed_invoice",
+			sellerVatRegistrationType: "non_vat",
+		}),
+		expect.any(AbortSignal)
+	)
+})
+
+it("keeps a VAT seller on the VAT invoice layout", async () => {
+	const service = {
+		getTemplate: jest.fn().mockResolvedValue({
+			...DEFAULT_RECEIPT_TEMPLATE,
+			sellerVatRegistrationType: "vat",
+		}),
+		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
+	}
+	jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
+	await new InvoicePdfController(service as never).pdf(
+		{
+			receipt: {
+				...draftReceipt,
+				lineItems: [
+					{
+						description: "SSPT goods",
+						quantity: 1,
+						unitPrice: 1000,
+						amount: 1000,
+						taxType: "non_vat",
+					},
+					{
+						description: "Exempt goods",
+						quantity: 1,
+						unitPrice: 500,
+						amount: 500,
+						taxType: "vat_exempt",
+					},
+				],
+			},
+		},
+		{ user: { id: "client-admin" } } as never
+	)
+	expect(service.getTemplate).toHaveBeenCalledWith("client-company", "vat_invoice", "client-admin")
+	expect(service.getTemplate).not.toHaveBeenCalledWith(
+		"client-company",
+		"non_vat_mixed_invoice",
+		"client-admin"
+	)
+	expect(renderInvoicePdf).toHaveBeenLastCalledWith(
+		expect.anything(),
+		expect.objectContaining({ templateType: "vat_invoice", sellerVatRegistrationType: "vat" }),
+		expect.any(AbortSignal)
+	)
+})
 
 it.each(["vatable", "non_vat", "vat_exempt", "zero_rated", "out_of_scope", "mixed"])(
 	"keeps draft treatment %s through PDF validation and saved seller identity replacement",
