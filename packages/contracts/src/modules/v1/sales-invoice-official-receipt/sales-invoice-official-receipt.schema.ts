@@ -613,6 +613,7 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	customerName: z.string().nullable(),
 	customerTin: z.string().nullable(),
 	customerAddress: z.string().nullable(),
+	customerAccountNo: z.string().nullable().optional(),
 	businessStyle: z.string().nullable(),
 	terms: z.string().nullable(),
 	oscaPwdIdNo: z.string().nullable(),

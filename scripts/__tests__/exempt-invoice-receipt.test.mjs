@@ -111,7 +111,7 @@ for (const documentLabel of ["Sales Invoice", "Service Invoice"]) {
 					showVatBreakdown: false,
 				})
 				assert.ok(html.includes(marker))
-				assert.match(html, /NON-VAT REGISTERED TIN/)
+				assert.match(html, /NON-VAT REG TIN/)
 				assert.match(html, /TOTAL AMOUNT DUE<\/th><td>100\.00<\/td>/)
 			}
 		}
@@ -144,7 +144,7 @@ for (const kind of ["payment", "refund"]) {
 			)
 			assert.ok(html.includes(marker))
 			assert.ok(html.includes(kind === "refund" ? "REFUND RECEIPT" : "PAYMENT RECEIPT"))
-			assert.match(html, /NON-VAT REGISTERED TIN/)
+			assert.match(html, /NON-VAT REG TIN/)
 		}
 	})
 }

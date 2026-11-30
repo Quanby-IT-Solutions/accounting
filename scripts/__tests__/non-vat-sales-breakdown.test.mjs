@@ -154,7 +154,7 @@ for (const templateType of [
 				sellerVatRegistrationType: "vat",
 				showVatBreakdown: false,
 			})
-			assert.match(html, /NON-VAT REGISTERED TIN/)
+			assert.match(html, /NON-VAT REG TIN/)
 			assert.match(html, /Sales Subject to<br \/>Percentage Tax \(SSPT\)<\/th><td>1,000\.00<\/td>/)
 			assert.match(html, /Exempt Sales<\/th><td>120\.00<\/td>/)
 			assert.ok(html.indexOf("Percentage Tax (SSPT)") < html.indexOf("Exempt Sales</th>"))

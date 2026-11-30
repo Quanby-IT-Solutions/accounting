@@ -140,6 +140,6 @@ test("a NON-VAT primary invoice retains its existing input-tax restriction", () 
 		{ ...receipt, sellerVatRegistrationType: "non_vat", taxTreatment: "non_vat" },
 		{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "non_vat_invoice" }
 	)
-	assert.ok(html.includes(`${phrase}.`))
-	assert.ok(!html.includes(notice))
+	assert.ok(html.includes(notice))
+	assert.ok(html.indexOf('<section class="qb-receipt-form">') < html.indexOf(notice))
 })

@@ -68,11 +68,12 @@ describe("invoice printed arithmetic", () => {
 		expect(html).toMatch(row("Total Sales<br /><small>\\(VAT Inclusive\\)</small>", "224.00"))
 		expect(html).toMatch(row("Less: VAT", "24.00"))
 		expect(html).toMatch(row("Amount : Net of VAT", "200.00"))
-		expect(html).toMatch(row("Less: Discount", "20.00"))
+		expect(html).toContain(
+			"Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>20.00</td>"
+		)
 		expect(html).toMatch(row("Add: VAT", "21.60"))
 		expect(html).toMatch(row("Less: Creditable Withholding Tax [(]CWT[)]", "2.00"))
 		expect(html).toMatch(row("TOTAL AMOUNT DUE", "199.60"))
-		expect(html).not.toContain("[SC/PWD]")
 	})
 	it("prints NON-VAT trade discount once", () => {
 		const html = buildReceiptDocumentMarkup(
@@ -85,7 +86,9 @@ describe("invoice printed arithmetic", () => {
 			DEFAULT_RECEIPT_TEMPLATE
 		)
 		expect(html).toMatch(row("Total Sales", "200.00"))
-		expect(html).toMatch(row("Less: Discount", "20.00"))
+		expect(html).toContain(
+			"Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>20.00</td>"
+		)
 		expect(html).toMatch(row("TOTAL AMOUNT DUE", "180.00"))
 		expect(html).not.toContain("<th>Add: VAT</th>")
 	})

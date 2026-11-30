@@ -226,6 +226,7 @@ type CustomerOption = {
 	name: string
 	tin: string
 	address: string
+	customerNo?: string
 }
 
 type InvoicePreviewFields = {
@@ -239,6 +240,7 @@ type InvoicePreviewFields = {
 	approvedInclusiveSeries?: string
 	customerTin?: string | null
 	customerAddress?: string | null
+	customerAccountNo?: string | null
 }
 
 type FormState = {
@@ -409,6 +411,7 @@ function buildInvoicePreviewFromInvoice(
 		customerName: customer?.name || "Walk-in Customer",
 		customerTin: customer?.tin || "",
 		customerAddress: customer?.address || "",
+		customerAccountNo: customer?.customerNo || "",
 		transactionDate: invoice.transactionDate ?? "",
 		salesType: invoice.salesType,
 		paymentRecorded: parseNumeric(invoice.amountPaid) > 0 || invoice.payments.length > 0,
@@ -454,6 +457,7 @@ function buildInvoicePreviewFromApi(
 		customerName: previewData.customerName || "Walk-in Customer",
 		customerTin: previewData.customerTin ?? "",
 		customerAddress: previewData.customerAddress ?? "",
+		customerAccountNo: previewData.customerAccountNo ?? "",
 		transactionDate: previewData.transactionDate ?? "",
 		salesType: parseNumeric(previewData.summary.balanceDue) > 0 ? "credit" : "cash",
 		paymentRecorded: previewData.payments?.length > 0,
@@ -877,7 +881,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 				</div>
 			}
 		>
-			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+			<div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4">
 				<FinanceSummaryStrip
 					variant="cards"
 					items={[
@@ -890,7 +894,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						{ label: "Unpaid Purchases", value: payable.length },
 					]}
 				/>
-				<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
+				<div className="w-full min-w-0 max-w-full space-y-4 overflow-hidden">
 					<SourceDocumentToolbar
 						filterGridClassName="sm:grid-cols-[minmax(0,1fr)_180px] xl:grid-cols-[minmax(0,1fr)_180px]"
 						id="purchase-payments-search"
@@ -930,33 +934,33 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 							</Select>
 						</div>
 					</SourceDocumentToolbar>
-					<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
-						<RecordTableViewport className="w-full max-w-full min-w-0">
+					<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
+						<RecordTableViewport className="w-full min-w-0 max-w-full">
 							<table className="w-full min-w-[960px] text-sm">
 								<thead>
 									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Payment
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Purchase Document
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Supplier
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Mode
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Amount
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Payment Reference
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Status
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Actions
 										</th>
 									</tr>
@@ -1177,7 +1181,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 											) : null}
 										</div>
 									) : null}
-									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+									<div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
 										Payment entry
 									</div>
 									<div className="space-y-2">
@@ -1266,7 +1270,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 											</div>
 										</div>
 									</div>
-									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
 										Reference details
 									</div>
 									<div className="space-y-2">
@@ -1381,7 +1385,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 								<div className="bg-background h-full max-h-[620px] overflow-auto rounded-md p-5">
 									<div className="mx-auto max-w-xl space-y-6 text-sm">
 										<div className="border-b pb-4">
-											<div className="text-muted-foreground text-xs tracking-wide uppercase">
+											<div className="text-muted-foreground text-xs uppercase tracking-wide">
 												{selectedLabel}
 											</div>
 											<div className="mt-1 text-xl font-semibold">
@@ -1483,7 +1487,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										].map(([label, value]) => (
 											<div key={label} className="bg-muted/20 rounded-lg border p-3">
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="mt-1 font-medium break-words">{value}</dd>
+												<dd className="mt-1 break-words font-medium">{value}</dd>
 											</div>
 										))}
 									</dl>
@@ -1579,7 +1583,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										].map(([label, value]) => (
 											<div key={label} className="bg-muted/20 rounded-lg border p-3">
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="mt-1 font-medium break-words">{value}</dd>
+												<dd className="mt-1 break-words font-medium">{value}</dd>
 											</div>
 										))}
 									</dl>
@@ -2136,7 +2140,7 @@ export function ReceiptsPage() {
 				</div>
 			}
 		>
-			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+			<div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4">
 				<FinanceSummaryStrip
 					variant="cards"
 					items={[
@@ -2147,7 +2151,7 @@ export function ReceiptsPage() {
 					]}
 				/>
 
-				<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
+				<div className="w-full min-w-0 max-w-full space-y-4 overflow-hidden">
 					<div>
 						{actionError ? (
 							<div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
@@ -2195,39 +2199,39 @@ export function ReceiptsPage() {
 							</div>
 						</SourceDocumentToolbar>
 					</div>
-					<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
-						<RecordTableViewport className="w-full max-w-full min-w-0">
+					<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
+						<RecordTableViewport className="w-full min-w-0 max-w-full">
 							<table className="w-full min-w-[960px] text-sm">
 								<thead>
 									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Payment
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Invoice
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Customer
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Mode
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Tendered
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Applied
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Change
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Payment Reference
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Status
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Actions
 										</th>
 									</tr>
@@ -2439,7 +2443,7 @@ export function ReceiptsPage() {
 											</div>
 										</div>
 									) : null}
-									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+									<div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
 										Payment entry
 									</div>
 									<div className="space-y-2 md:col-span-2">
@@ -2589,7 +2593,7 @@ export function ReceiptsPage() {
 											</div>
 										</div>
 									</div>
-									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
 										Reference details
 									</div>
 									<div className="space-y-2">

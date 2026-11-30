@@ -342,6 +342,8 @@ export type ReceiptPreviewData = {
 	customerName: string
 	customerTin?: string
 	customerAddress?: string
+	/** Customer number printed as the payment receipt account number. */
+	customerAccountNo?: string | null
 	businessStyle?: string
 	terms?: string
 	/** Recorded identification metadata; capturing an ID does not apply a discount. */
@@ -698,6 +700,34 @@ function receiptLineIsEntered(line: ReceiptLine) {
 	return false
 }
 
+function tinWithBranch(tin: string, branchCode?: string) {
+	const cleanTin = tin.trim()
+	const branch = branchCode?.trim() ?? ""
+	if (!branch) return cleanTin || "-"
+	const tinDigits = cleanTin.replace(/\D/g, "")
+	const branchDigits = branch.replace(/\D/g, "")
+	if (branchDigits && tinDigits.endsWith(branchDigits)) return cleanTin || "-"
+	return `${cleanTin}-${branch}`
+}
+
+function sellerRegistrationLine(mode: "vat" | "non_vat" | "plain" | "unspecified", tin: string) {
+	if (mode === "vat") return `VAT REG TIN ${tin}`
+	if (mode === "non_vat") return `NON-VAT REG TIN ${tin}`
+	if (mode === "unspecified") return `REG TIN ${tin}`
+	return `TIN ${tin}`
+}
+
+/** Keep the word INVOICE larger than any other words in the document title. */
+function invoiceTitleMarkup(title: string) {
+	const cleaned = title.trim()
+	const match = cleaned.match(/^(.*?)\binvoice\b(.*)$/i)
+	const kind = (match ? `${match[1]} ${match[2]}` : cleaned).replace(/\s+/g, " ").trim()
+	const kindMarkup = kind
+		? `<span class="qb-receipt-title-kind">${escapeReceiptHtml(kind.toUpperCase())}</span>`
+		: ""
+	return `${kindMarkup}<span class="qb-receipt-title-main">INVOICE</span>`
+}
+
 function visibleReceiptLines(receipt: ReceiptPreviewData): ReceiptLine[] {
 	// An explicit line list, including an empty one, is the invoice. Do not
 	// invent a product from the legacy single-line description.
@@ -758,17 +788,7 @@ export function buildReceiptDocumentMarkup(
 		!recordedVat &&
 		(sellerIsNonVat || isNonVat || isVatExempt || isZeroRated || isMixedNonVat)
 	const documentTitle = receipt.documentLabel || settings.documentTitle
-	const safeDocumentTitle = escapeReceiptHtml(documentTitle)
-	const normalizedDocumentTitle = documentTitle.trim().toLowerCase()
-	const invoiceHeadingKind =
-		normalizedDocumentTitle === "service invoice"
-			? "SERVICE"
-			: normalizedDocumentTitle === "sales invoice"
-				? "SALES"
-				: null
-	const invoiceHeadingMarkup = invoiceHeadingKind
-		? `<span class="qb-receipt-title-kind">${invoiceHeadingKind}</span><span class="qb-receipt-title-main">INVOICE</span>`
-		: safeDocumentTitle
+	const invoiceHeadingMarkup = invoiceTitleMarkup(documentTitle)
 	const previewLines = visibleReceiptLines(receipt)
 	const lineNetAmount = Math.max(receipt.netAmount, 0)
 	const paymentRecorded = receipt.paymentRecorded ?? (receipt.amountPaid ?? 0) > 0
@@ -790,43 +810,7 @@ export function buildReceiptDocumentMarkup(
 		? receipt.statutoryDiscountBreakdown
 		: []
 	const regularDiscounts = recordedRegularDiscounts(receipt)
-	const discountRates = [
-		...new Set(statutoryBreakdown.map(row => formatInvoiceDiscountRate(row.discountRate))),
-	]
-	const recordedDiscountTotal = statutoryBreakdown.reduce(
-		(total, row) => total + (recordedMoneyCents(row.discountAmount) ?? 0n),
-		0n
-	)
-	const confirmedDiscountRate =
-		discountRates.length === 1 &&
-		discountRates[0] !== "Rate not recorded" &&
-		recordedDiscountTotal > 0n &&
-		recordedDiscountTotal === recordedMoneyCents(discountBase) &&
-		recordedDiscountTotal ===
-			recordedMoneyCents(receipt.statutoryDiscountAmount ?? receipt.scPwdDiscount)
-			? discountRates[0]
-			: undefined
-	const policyBeneficiary = statutoryBreakdown.find(row => row.policyCode)?.beneficiaryType
-	const beneficiaryDiscountLabels: Partial<Record<BeneficiaryIdType, string>> = {
-		senior_citizen: "SC",
-		pwd: "PWD",
-		national_athlete_coach: "NAAC",
-		solo_parent: "Solo Parent",
-		medal_of_valor_awardee: "MOV",
-		medal_of_valor_dependent: "MOV Dependent",
-	}
-	const discountBeneficiary = policyBeneficiary
-		? (beneficiaryDiscountLabels[policyBeneficiary] ?? "Statutory")
-		: "SC/PWD"
-	const discountLabel =
-		scPwdDiscount > 0
-			? recordedMoneyCents(discountBase) === recordedMoneyCents(scPwdDiscount) &&
-				(receipt.calculationComplete === true || confirmedDiscountRate)
-				? `Less: Discount<br /><small>[${escapeReceiptHtml(discountBeneficiary)}${confirmedDiscountRate ? ` · ${confirmedDiscountRate}` : ""}]</small>`
-				: receipt.calculationComplete === true
-					? "Less: Discounts<br /><small>(net of VAT)</small>"
-					: "Less: Recorded Discounts / Adjustments"
-			: "Less: Discount"
+	const discountLabel = "Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small>"
 	const taxTreatmentLabels: Record<ReceiptTaxTreatment, string> = {
 		vatable: "VAT",
 		vat_exempt: "VAT Exempt Sales",
@@ -925,16 +909,18 @@ export function buildReceiptDocumentMarkup(
 	const sellerTin = receipt.sellerTin || settings.sellerTin || "-"
 	const sellerAddress =
 		receipt.sellerAddress || settings.sellerAddress || receipt.branchAddress || "-"
-	const sellerRegistration = sellerRegistrationUnknown
-		? `TIN ${sellerTin}`
-		: `${sellerIsNonVat ? "NON-VAT" : "VAT"} REGISTERED TIN ${sellerTin}`
+	const printedTin = tinWithBranch(sellerTin, receipt.sellerBranchCode)
+	const sellerRegistration = sellerRegistrationLine(
+		sellerRegistrationUnknown ? "plain" : sellerIsNonVat ? "non_vat" : "vat",
+		printedTin
+	)
 	// Invoice presentation follows the selected VAT/Non-VAT treatment without
 	// changing the saved company profile or the payment receipt's registration.
 	const invoiceRegistration =
 		receipt.taxTreatment === "non_vat"
-			? `NON-VAT REGISTERED TIN ${sellerTin}`
+			? sellerRegistrationLine("non_vat", printedTin)
 			: receipt.taxTreatment === "vatable"
-				? `VAT REGISTERED TIN ${sellerTin}`
+				? sellerRegistrationLine("vat", printedTin)
 				: sellerRegistration
 	const registrationDescribesTreatment =
 		displayedTaxTreatment === "non_vat" || displayedTaxTreatment === "vatable"
@@ -983,12 +969,30 @@ export function buildReceiptDocumentMarkup(
 			<div>BIR FINAL PERMIT TO USE NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
 			<div>ACCREDITED POS SUPPLIER: ${escapeReceiptHtml(receipt.posSupplierName || "CONFIGURATION REQUIRED")}<br />${escapeReceiptHtml(receipt.posSupplierAddress || "Supplier address required")}<br />TIN: ${escapeReceiptHtml(receipt.posSupplierTin || "-")} · ACCREDITATION NO.: ${escapeReceiptHtml(receipt.posSupplierAccreditationNo || "-")}<br />ACCREDITATION ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationIssuedAt || ""))} · VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationValidUntil || ""))}</div>
 		</section>`
-	const invoiceComplianceMarkup = `
-		${sellerIsNonVat ? `<div class="qb-receipt-footer-note">${SUPPLEMENTARY_DOCUMENT_INPUT_TAX_NOTICE}.</div>` : ""}
+	const looseLeafComplianceMarkup = `
 		<section class="qb-receipt-compliance qb-receipt-invoice-compliance qb-receipt-loose-leaf-compliance">
 			<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.looseLeafPermitNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.looseLeafPermitIssuedAt || ""))}</div>
 			<div>BIR AUTHORITY TO PRINT: ${escapeReceiptHtml(receipt.atpNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.atpIssuedAt || ""))}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>
 		</section>`
+	const showInputTaxLegend =
+		!isPaymentReceipt &&
+		(sellerIsNonVat || isNonVat || isMixedNonVat || (isVatExempt && !sellerIsNonVat))
+	const inputTaxFaceNotice = `<div class="qb-receipt-input-tax-notice"><strong>${SUPPLEMENTARY_DOCUMENT_INPUT_TAX_NOTICE}</strong></div>`
+	const annexSubtitle = sellerRegistrationUnknown
+		? ""
+		: isVatExempt && !sellerIsNonVat
+			? "VAT-EXEMPT SALE"
+			: isZeroRated && !sellerIsNonVat
+				? "ZERO-RATED SALE"
+				: isMixedNonVat
+					? "MIXED SALES TRANSACTION"
+					: ""
+	const usesCasPos = [
+		receipt.min,
+		receipt.serialNo,
+		receipt.ptuNo,
+		receipt.posSupplierAccreditationNo,
+	].some(value => Boolean(value?.trim()))
 
 	if (isPaymentReceipt) {
 		const paymentDocumentTitle =
@@ -1005,7 +1009,7 @@ export function buildReceiptDocumentMarkup(
 						<div>
 							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
-							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerVatRegistrationType === undefined ? `REG TIN ${sellerTin}` : sellerRegistration)}</div>
+							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerVatRegistrationType === undefined ? sellerRegistrationLine("unspecified", printedTin) : sellerRegistration)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
 						</div>
 					</div>
@@ -1030,7 +1034,7 @@ export function buildReceiptDocumentMarkup(
 					</div>
 					<div class="qb-payment-meta-box">
 						<span>${receipt.paymentDetails?.kind === "refund" ? "Refund Date:" : "Payment Date:"}</span><strong>${transactionDate}</strong>
-						<span>Account No.:</span><strong>${escapeReceiptHtml(receipt.terminalCode || receipt.min || "-")}</strong>
+						<span>Account No.:</span><strong>${escapeReceiptHtml(receipt.customerAccountNo?.trim() || "")}</strong>
 					</div>
 				</section>
 
@@ -1084,7 +1088,7 @@ export function buildReceiptDocumentMarkup(
 					</table>
 				</section>
 
-				${receiptComplianceMarkup}
+				${usesCasPos ? receiptComplianceMarkup : looseLeafComplianceMarkup}
 			</section>
 
 			<section class="qb-receipt-reminder">
@@ -1169,29 +1173,50 @@ export function buildReceiptDocumentMarkup(
 							${paymentRecorded ? `<div class="qb-receipt-paid-amount">${formatReceiptCurrency(amountPaid || lineNetAmount)}</div>` : '<div class="qb-receipt-sign-line"></div>'}
 						</div>
 					`
-	const vatSummaryMarkup = requiresMixedVatBreakdown
-		? vatSalesSummaryMarkup
-		: !recordedVat && (sellerIsNonVat || isMixedNonVat)
+	const percentageAndExemptRows = (pending: boolean) =>
+		`<tr><th>Sales Subject to<br />Percentage Tax (SSPT)</th><td>${pending ? "Pending" : calculatedCurrency(nonVatSales ?? 0)}</td></tr><tr><th>Exempt Sales</th><td>${pending ? "Pending" : calculatedCurrency(exemptSales ?? 0)}</td></tr>`
+	const vatSummaryMarkup =
+		isMixedNonVat && !requiresMixedVatBreakdown
 			? `
 						<table class="qb-receipt-small-table qb-receipt-mixed-sales-table">
 							<tbody>
-								${hasNonVatBreakdown ? `<tr><th>Sales Subject to<br />Percentage Tax (SSPT)</th><td>${calculatedCurrency(nonVatSales)}</td></tr><tr><th>Exempt Sales</th><td>${calculatedCurrency(exemptSales)}</td></tr>` : `<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`}
+								${percentageAndExemptRows(receipt.calculationComplete === false)}
 							</tbody>
 						</table>
 					`
-			: sellerIsNonVat || isNonVat
-				? `
+			: requiresMixedVatBreakdown
+				? vatSalesSummaryMarkup
+				: !recordedVat && sellerIsNonVat
+					? `
+						<table class="qb-receipt-small-table qb-receipt-mixed-sales-table">
+							<tbody>
+								${
+									isMixedNonVat
+										? percentageAndExemptRows(receipt.calculationComplete === false)
+										: hasNonVatBreakdown
+											? percentageAndExemptRows(
+													receipt.calculationComplete === false &&
+														nonVatSales === 0 &&
+														exemptSales === 0
+												)
+											: `<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`
+								}
+							</tbody>
+						</table>
+					`
+					: sellerIsNonVat || isNonVat
+						? `
 						<div class="qb-receipt-received qb-receipt-non-vat-received">
 							<label><span class="qb-receipt-checkbox"></span> Received the amount of</label>
 							<div class="qb-receipt-sign-line"></div>
 						</div>
 						
 					`
-				: isVatExempt || isZeroRated
-					? `
+						: isVatExempt || isZeroRated
+							? `
 					
 					`
-					: vatSalesSummaryMarkup
+							: vatSalesSummaryMarkup
 	const discountRowsMarkup = regularDiscounts?.hasRegularDiscount
 		? `<tr><th>Less: Regular discount<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.regularNet) / 100)}</td></tr>${regularDiscounts.statutoryNet > 0n ? `<tr><th>Less: Statutory discount<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.statutoryNet) / 100)}</td></tr>` : ""}`
 		: `<tr><th>${discountLabel}</th><td>${calculatedCurrency(discountBase)}</td></tr>`
@@ -1199,7 +1224,7 @@ export function buildReceiptDocumentMarkup(
 		? `
 								<tr><th>${simplifiedSalesLabel}</th><td>${calculatedCurrency(totalSales)}</td></tr>
 								${discountRowsMarkup}
-								${(sellerIsNonVat || isNonVat || isMixedNonVat) && additionalVat === 0 ? "" : `<tr><th>Add: VAT</th><td>${calculatedCurrency(additionalVat)}</td></tr>`}
+								${(sellerIsNonVat || isNonVat || isMixedNonVat || isVatExempt || isZeroRated) && additionalVat === 0 ? "" : `<tr><th>Add: VAT</th><td>${calculatedCurrency(additionalVat)}</td></tr>`}
 								<tr><th>Less: Creditable Withholding Tax (CWT)</th><td>${calculatedCurrency(withholdingTax)}</td></tr>
 								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${calculatedCurrency(totalAmountDue)}</td></tr>
 					`
@@ -1208,7 +1233,7 @@ export function buildReceiptDocumentMarkup(
 								<tr><th>Less: VAT</th><td>${calculatedCurrency(lessVat)}</td></tr>
 								<tr><th>Amount : Net of VAT</th><td>${calculatedCurrency(amountNetOfVat)}</td></tr>
 								${discountRowsMarkup}
-								<tr><th>Add: VAT</th><td>${calculatedCurrency(additionalVat)}</td></tr>
+								${(isVatExempt || isZeroRated) && additionalVat === 0 ? "" : `<tr><th>Add: VAT</th><td>${calculatedCurrency(additionalVat)}</td></tr>`}
 								<tr><th>Less: Creditable Withholding Tax (CWT)</th><td>${calculatedCurrency(withholdingTax)}</td></tr>
 								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${calculatedCurrency(totalAmountDue)}</td></tr>
 					`
@@ -1242,6 +1267,7 @@ export function buildReceiptDocumentMarkup(
 					</div>
 					<div class="qb-receipt-title-block">
 						<div class="qb-receipt-title">${invoiceHeadingMarkup}</div>
+						${annexSubtitle ? `<div class="qb-receipt-title-subtitle">${annexSubtitle}</div>` : ""}
 						${exemptLegendMarkup}
 						${offlineProvenanceMarkup}
 						<div class="qb-receipt-number"><span>Invoice No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
@@ -1284,6 +1310,7 @@ export function buildReceiptDocumentMarkup(
 
 				<section class="qb-receipt-lower-grid${compactBenefitDetails ? " qb-receipt-compact-benefits" : ""}">
 					<div class="qb-receipt-left-summary">
+						${showInputTaxLegend ? inputTaxFaceNotice : ""}
 						${statutoryBreakdownMarkup}
 						${regularDiscountMarkup}
 						${vatSummaryMarkup}
@@ -1296,7 +1323,9 @@ export function buildReceiptDocumentMarkup(
 							</tbody>
 						</table>
 						<div class="qb-receipt-signature-grid">
-							<div>Cardholder&apos;s Signature:</div>
+							<div>SC/PWD/NAAC/MOV/<br />Solo Parent ID No.:</div>
+							<div class="qb-receipt-signature-boxes"><span>${escapeReceiptHtml(beneficiaryIdNo || "")}</span></div>
+							<div>SC/PWD/NAAC/MOV/<br />Solo Parent Signature:</div>
 							<div class="qb-receipt-signature-boxes"><span>${escapeReceiptHtml(receipt.cardholderSignature || "")}</span></div>
 						</div>
 					</div>
@@ -1304,7 +1333,7 @@ export function buildReceiptDocumentMarkup(
 				${statutoryDiscountMarkup}
 				${chargeMarkup}
 
-				${invoiceComplianceMarkup}
+				${looseLeafComplianceMarkup}
 			</section>
 
 			${footerHtml}
@@ -1465,6 +1494,14 @@ export const RECEIPT_DOCUMENT_CSS = `
 		font-size: 28px;
 		font-weight: 800;
 		line-height: 0.95;
+	}
+	.qb-receipt-title-subtitle {
+		color: #000000;
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		line-height: 1.15;
+		margin-top: 4px;
 	}
 	.qb-receipt-number {
 		color: var(--qb-receipt-accent, #000000);

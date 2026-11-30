@@ -91,7 +91,7 @@ for (const policyCode of ["bnpc_general_5", "bnpc_lpg_5", "bnpc_kerosene_5"]) {
 				assert.match(html, /VAT exemption \(not applicable\)<\/th><td>0\.00<\/td>/)
 				assert.match(
 					html,
-					/Less: Discounts<br \/><small>\(net of VAT\)<\/small><\/th><td>50\.00<\/td>/
+					/Less: Discount<br \/><small>\[SC\/PWD\/NAAC\/MOV\/SP\]<\/small><\/th><td>50\.00<\/td>/
 				)
 				assert.match(html, /TOTAL AMOUNT DUE<\/th><td>1,064\.00<\/td>/)
 			}

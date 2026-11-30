@@ -174,8 +174,8 @@ for (const templateType of types) {
 		}
 		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
 			const html = render({ ...receipt, outputVat: 0 }, settings)
-			assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
-			assert.doesNotMatch(html, /(?:^|[>\s])VAT REGISTERED TIN/)
+			assert.match(html, /NON-VAT REG TIN 123-456-789-00000/)
+			assert.doesNotMatch(html, /(?:^|[>\s])VAT REG TIN/)
 			if (templateType === "payment_receipt") assert.match(html, /PAYMENT RECEIPT/)
 			else {
 				assert.doesNotMatch(html, /class="qb-receipt-vat-title"/)
@@ -212,7 +212,7 @@ for (const templateType of types.filter(type => type !== "payment_receipt")) {
 					/<article class="qb-receipt-document"[^>]*>\s*<section class="qb-receipt-form">/
 				)
 				assert.doesNotMatch(html, /class="qb-receipt-vat-title"|NON-VAT INVOICE/)
-				assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
+				assert.match(html, /NON-VAT REG TIN 123-456-789-00000/)
 				assert.match(
 					html,
 					new RegExp(
@@ -231,16 +231,16 @@ for (const templateType of ["vat_invoice", "vat_exempt_invoice", "vat_zero_rated
 				{ ...receipt, outputVat: 0, sellerVatRegistrationType: "vat" },
 				{ ...DEFAULT_RECEIPT_TEMPLATE, templateType, sellerVatRegistrationType: "non_vat" }
 			)
-			assert.match(html, /VAT REGISTERED TIN 123-456-789-00000/)
-			assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
+			assert.match(html, /VAT REG TIN 123-456-789-00000/)
+			assert.doesNotMatch(html, /NON-VAT REG TIN/)
 		}
 	})
 }
 
 test("the issued receipt's registration overrides a stale saved template in both directions", () => {
 	for (const [issued, configured, expected] of [
-		["non_vat", "vat", "NON-VAT REGISTERED TIN"],
-		["vat", "non_vat", "VAT REGISTERED TIN"],
+		["non_vat", "vat", "NON-VAT REG TIN"],
+		["vat", "non_vat", "VAT REG TIN"],
 	]) {
 		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
 			const html = render(
@@ -248,7 +248,7 @@ test("the issued receipt's registration overrides a stale saved template in both
 				{ ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType: configured }
 			)
 			assert.ok(html.includes(`${expected} 123-456-789-00000`))
-			if (issued === "vat") assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
+			if (issued === "vat") assert.doesNotMatch(html, /NON-VAT REG TIN/)
 		}
 	}
 })
@@ -271,7 +271,7 @@ test("changing the seller's registration presentation never recalculates or muta
 	const beforeSettings = JSON.stringify(settings)
 	for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
 		const html = render(posted, settings)
-		assert.match(html, /NON-VAT REGISTERED TIN/)
+		assert.match(html, /NON-VAT REG TIN/)
 		assert.match(html, /TOTAL AMOUNT DUE<\/th><td>162\.11<\/td>/)
 		assert.match(html, /Add: VAT<\/th><td>9\.99<\/td>/)
 		assert.equal(JSON.stringify(posted), beforeReceipt)
@@ -286,10 +286,10 @@ test("legacy templates without registration metadata preserve their previous sel
 		const html = buildReceiptDocumentMarkup(receipt, legacySettings)
 		if (templateType === "payment_receipt") assert.match(html, /REG TIN 123-456-789-00000/)
 		else if (["non_vat_invoice", "non_vat_mixed_invoice"].includes(templateType))
-			assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
+			assert.match(html, /NON-VAT REG TIN 123-456-789-00000/)
 		else {
-			assert.match(html, /VAT REGISTERED TIN 123-456-789-00000/)
-			assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
+			assert.match(html, /VAT REG TIN 123-456-789-00000/)
+			assert.doesNotMatch(html, /NON-VAT REG TIN/)
 		}
 	}
 })
@@ -343,14 +343,14 @@ for (const [taxTreatment, expected] of [
 			assert.ok(header)
 			const [seller, title] = header.split('<div class="qb-receipt-title-block">')
 			if (taxTreatment === "non_vat")
-				assert.match(seller, />NON-VAT REGISTERED TIN 123-456-789-00000<\/div>/)
-			else assert.match(seller, /VAT REGISTERED TIN 123-456-789-00000/)
+				assert.match(seller, />NON-VAT REG TIN 123-456-789-00000<\/div>/)
+			else assert.match(seller, /VAT REG TIN 123-456-789-00000/)
 			if (taxTreatment === "vatable" || taxTreatment === "non_vat")
 				assert.doesNotMatch(seller, /Tax treatment:/)
 			else assert.ok(seller.includes(`Tax treatment: ${expected}`))
 			assert.doesNotMatch(html, /class="qb-receipt-title-subtitle"/)
 			assert.doesNotMatch(title, /Tax treatment:|VAT Exempt Sales|Zero-Rated Sale|NON-VAT/)
-			if (taxTreatment !== "non_vat") assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
+			if (taxTreatment !== "non_vat") assert.doesNotMatch(html, /NON-VAT REG TIN/)
 			assert.match(html, /<span class="qb-receipt-title-kind">SALES<\/span>/)
 			assert.doesNotMatch(html, /class="qb-receipt-vat-title"/)
 		}
@@ -379,11 +379,11 @@ for (const [totals, expected] of [
 				.match(/<header class="qb-receipt-header">([\s\S]*?)<\/header>/)?.[1]
 				.split('<div class="qb-receipt-title-block">')[0]
 			assert.ok(sellerHeader)
-			assert.match(sellerHeader, /VAT REGISTERED TIN 123-456-789-00000/)
+			assert.match(sellerHeader, /VAT REG TIN 123-456-789-00000/)
 			if (expected === "VAT") assert.doesNotMatch(sellerHeader, /Tax treatment:/)
 			else assert.ok(sellerHeader.includes(`Tax treatment: ${expected}`))
 			assert.doesNotMatch(html, /class="qb-receipt-title-subtitle"/)
-			assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
+			assert.doesNotMatch(html, /NON-VAT REG TIN/)
 		}
 	})
 }
@@ -420,8 +420,8 @@ for (const documentLabel of ["Sales Invoice", "Service Invoice"]) {
 					const header = html.match(/<header class="qb-receipt-header">([\s\S]*?)<\/header>/)?.[1]
 					assert.ok(header?.includes(`Tax treatment: ${label}`))
 					assert.ok(!header.includes(`Tax treatment: ${oppositeLabel}`))
-					assert.match(header, /VAT REGISTERED TIN/)
-					assert.doesNotMatch(header, /NON-VAT REGISTERED TIN/)
+					assert.match(header, /VAT REG TIN/)
+					assert.doesNotMatch(header, /NON-VAT REG TIN/)
 					assert.doesNotMatch(html, /<th>(?:Total Zero-rated Sales|Total VAT-Exempt Sales)<\/th>/)
 					assert.match(html, /TOTAL AMOUNT DUE<\/th><td>100\.00<\/td>/)
 					if (taxTreatment === "vat_exempt" && templateType !== "vat_invoice")
@@ -476,7 +476,7 @@ test("NON-VAT sellers cannot acquire a separate VAT component label from a stale
 				},
 				{ ...DEFAULT_RECEIPT_TEMPLATE, templateType }
 			)
-			assert.match(html, /NON-VAT REGISTERED TIN/)
+			assert.match(html, /NON-VAT REG TIN/)
 			assert.match(html, /<th>Total Sales<\/th><td>100\.00<\/td>/)
 			assert.doesNotMatch(
 				html,
@@ -491,7 +491,7 @@ test("a Non-VAT seller's existing invoice remains visibly Non-VAT without changi
 	const before = JSON.stringify(posted)
 	for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
 		const html = render(posted, DEFAULT_RECEIPT_TEMPLATE)
-		assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
+		assert.match(html, /NON-VAT REG TIN 123-456-789-00000/)
 		assert.doesNotMatch(html, /class="qb-receipt-title-subtitle"|Tax treatment:/)
 		assert.equal(JSON.stringify(posted), before)
 	}
@@ -510,9 +510,7 @@ for (const documentLabel of ["Sales Invoice", "Service Invoice"]) {
 			for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
 				const html = render(selected, settings)
 				assert.ok(
-					html.includes(
-						`<div class="qb-receipt-muted">${expected} REGISTERED TIN 123-456-789-00000</div>`
-					)
+					html.includes(`<div class="qb-receipt-muted">${expected} REG TIN 123-456-789-00000</div>`)
 				)
 				assert.doesNotMatch(html, /Tax treatment:|class="qb-receipt-title-subtitle"/)
 				assert.match(
@@ -539,9 +537,7 @@ for (const [taxTreatment, sellerVatRegistrationType, expected] of [
 				{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "payment_receipt" }
 			)
 			assert.ok(
-				html.includes(
-					`<div class="qb-receipt-muted">${expected} REGISTERED TIN 123-456-789-00000</div>`
-				)
+				html.includes(`<div class="qb-receipt-muted">${expected} REG TIN 123-456-789-00000</div>`)
 			)
 			assert.doesNotMatch(html, /Tax treatment:/)
 		}
@@ -661,6 +657,106 @@ test("an invoice with no entered lines states that instead of inventing a produc
 	const lines = html.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
 	assert.match(lines, /No items entered/)
 	assert.doesNotMatch(lines, /Product \/ Service|Sample sale|<td>&nbsp;<\/td>/)
+})
+
+test("annex invoice faces print the branch code, enlarged INVOICE, and standing discount and beneficiary lines", () => {
+	const face = {
+		...receipt,
+		sellerTin: "123-456-789",
+		sellerBranchCode: "00012",
+		sellerVatRegistrationType: "vat",
+		documentLabel: "Invoice",
+		outputVat: 0,
+		vatableSales: 0,
+		vatExemptSales: 112,
+		netAmount: 112,
+	}
+	const html = buildReceiptDocumentMarkup(face, {
+		...DEFAULT_RECEIPT_TEMPLATE,
+		templateType: "vat_invoice",
+	})
+	assert.match(html, /VAT REG TIN 123-456-789-00012/)
+	assert.match(html, /<span class="qb-receipt-title-main">INVOICE<\/span>/)
+	assert.match(html, /Less: Discount<br \/><small>\[SC\/PWD\/NAAC\/MOV\/SP\]<\/small>/)
+	assert.match(html, /SC\/PWD\/NAAC\/MOV\/<br \/>Solo Parent ID No\.:/)
+	assert.match(html, /SC\/PWD\/NAAC\/MOV\/<br \/>Solo Parent Signature:/)
+	assert.doesNotMatch(html, /THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX/)
+})
+
+test("vat exempt and zero-rated invoices use their annex subtitles and omit a zero VAT line", () => {
+	const face = {
+		...receipt,
+		sellerVatRegistrationType: "vat",
+		outputVat: 0,
+		vatableSales: 0,
+		vatExemptSales: 112,
+		netAmount: 112,
+	}
+	const exempt = buildReceiptDocumentMarkup(face, {
+		...DEFAULT_RECEIPT_TEMPLATE,
+		templateType: "vat_exempt_invoice",
+	})
+	assert.match(exempt, /qb-receipt-title-subtitle">VAT-EXEMPT SALE/)
+	assert.match(exempt, /THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX/)
+	assert.doesNotMatch(exempt, /<th>Add: VAT<\/th>/)
+	const zeroRated = buildReceiptDocumentMarkup(
+		{ ...face, vatExemptSales: 0, vatZeroRatedSales: 112 },
+		{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "vat_zero_rated_invoice" }
+	)
+	assert.match(zeroRated, /qb-receipt-title-subtitle">ZERO-RATED SALE/)
+	assert.doesNotMatch(zeroRated, /THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX/)
+	assert.doesNotMatch(zeroRated, /<th>Add: VAT<\/th>/)
+})
+
+test("a non-VAT invoice prints the input-tax legend in bold on the face", () => {
+	const html = buildReceiptDocumentMarkup(
+		{ ...receipt, sellerVatRegistrationType: "non_vat", outputVat: 0 },
+		{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "non_vat_invoice" }
+	)
+	assert.match(html, /NON-VAT REG TIN/)
+	assert.match(
+		html,
+		/<div class="qb-receipt-input-tax-notice"><strong>THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX<\/strong><\/div>/
+	)
+	assert.ok(html.indexOf("qb-receipt-form") < html.indexOf("qb-receipt-input-tax-notice"))
+})
+
+test("a mixed non-VAT invoice always shows percentage-tax and exempt rows", () => {
+	const html = buildReceiptDocumentMarkup(
+		{ ...receipt, sellerVatRegistrationType: "non_vat", outputVat: 0, vatableSales: 0 },
+		{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "non_vat_mixed_invoice" }
+	)
+	assert.match(html, /qb-receipt-title-subtitle">MIXED SALES TRANSACTION/)
+	assert.match(html, /Sales Subject to<br \/>Percentage Tax \(SSPT\)<\/th><td>0\.00<\/td>/)
+	assert.match(html, /Exempt Sales<\/th><td>0\.00<\/td>/)
+})
+
+test("a payment receipt uses the customer account and the loose-leaf footer until CAS or POS is configured", () => {
+	const looseLeaf = buildReceiptDocumentMarkup(
+		{
+			...receipt,
+			customerAccountNo: "CUST-42",
+			terminalCode: "POS-1",
+			min: "",
+			looseLeafPermitNo: "LL-77",
+			atpNo: "ATP-77",
+			approvedInclusiveSeries: "6000001-6000500",
+		},
+		{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "payment_receipt" }
+	)
+	assert.match(looseLeaf, /Account No\.:<\/span><strong>CUST-42<\/strong>/)
+	assert.doesNotMatch(looseLeaf, /POS-1/)
+	assert.match(looseLeaf, /PERMIT TO USE LOOSE LEAF NO\.: LL-77/)
+	assert.match(looseLeaf, /BIR AUTHORITY TO PRINT: ATP-77/)
+	assert.match(looseLeaf, /APPROVED SERIES: 6000001-6000500/)
+	assert.doesNotMatch(looseLeaf, /BIR FINAL PERMIT TO USE/)
+	const cas = buildReceiptDocumentMarkup(
+		{ ...receipt, customerAccountNo: "CUST-42", min: "MIN-1", ptuNo: "PTU-1" },
+		{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "payment_receipt" }
+	)
+	assert.match(cas, /Account No\.:<\/span><strong>CUST-42<\/strong>/)
+	assert.match(cas, /BIR FINAL PERMIT TO USE NO\.: PTU-1/)
+	assert.match(cas, /MIN: MIN-1/)
 })
 
 test("a layout sample without an invoice line list still shows its single description", () => {

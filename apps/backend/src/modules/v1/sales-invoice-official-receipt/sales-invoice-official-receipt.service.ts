@@ -1766,6 +1766,7 @@ export class SalesInvoiceOfficialReceiptService {
 			customerName: customer?.name ?? null,
 			customerTin: customer?.tin ?? null,
 			customerAddress: customer?.address ?? null,
+			customerAccountNo: customer?.customerNo ?? null,
 			businessStyle: invoice.businessStyle,
 			terms: invoice.terms,
 			oscaPwdIdNo: invoice.oscaPwdIdNo,

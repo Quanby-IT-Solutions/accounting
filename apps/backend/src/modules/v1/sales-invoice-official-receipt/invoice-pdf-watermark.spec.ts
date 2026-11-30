@@ -144,7 +144,9 @@ it.each([
 			expect(html).toContain("<strong>BNPC 5% SPECIAL DISCOUNT</strong>")
 			expect(html).toContain("Eligible purchases: PHP2,500.00; discount: PHP125.00 maximum.")
 			expect(html).toContain("Sunday–Saturday; no carryover.")
-			expect(html).toContain("Less: Discounts<br /><small>(net of VAT)</small></th><td>50.00</td>")
+			expect(html).toContain(
+				"Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>50.00</td>"
+			)
 		}
 		if (code === "naac_20") expect(html).toContain("<strong>NAAC 20% SPECIAL DISCOUNT</strong>")
 		if (code === "solo_parent_child_goods_10")
@@ -617,8 +619,8 @@ it.each([
 				sellerVatRegistrationType: "non_vat",
 			})
 			expect(html).toContain(`Tax treatment: ${label}`)
-			expect(html).toContain("VAT REGISTERED TIN 123-456-789-00000")
-			expect(html).not.toContain("NON-VAT REGISTERED TIN")
+			expect(html).toContain("VAT REG TIN 123-456-789-00000")
+			expect(html).not.toContain("NON-VAT REG TIN")
 			expect(html).toContain(`TOTAL AMOUNT DUE</th><td>${saleAmount}</td>`)
 			for (const match of html.matchAll(/<th>Add: VAT<\/th><td>([^<]+)<\/td>/g))
 				expect(match[1]).toBe("0.00")
@@ -681,7 +683,7 @@ it.each(["invoice", "payment-receipt", "refund-receipt"] as const)(
 			expect(html).toContain(
 				`<div class="qb-receipt-input-tax-notice"><strong>${inputTaxNotice}</strong></div>`
 			)
-		expect(html).toContain("NON-VAT REGISTERED TIN 123-456-789-00000")
+		expect(html).toContain("NON-VAT REG TIN 123-456-789-00000")
 		expect(html).not.toContain("Tax treatment: VAT Exempt Sales")
 		expect(html).not.toContain("<th>Add: VAT</th>")
 		expect(snapshot.receipt.netAmount).toBe(kind === "invoice" ? 1000 : 300)
@@ -856,7 +858,7 @@ describe("draft invoice PDF watermark", () => {
 			)
 			expect(html).not.toContain('class="qb-receipt-vat-title"')
 			expect(html).not.toContain("NON-VAT INVOICE")
-			expect(html).toContain("NON-VAT REGISTERED TIN 123-456-789-00000")
+			expect(html).toContain("NON-VAT REG TIN 123-456-789-00000")
 			expect(html).toContain(
 				`<span class="qb-receipt-title-kind">${documentLabel === "Sales Invoice" ? "SALES" : "SERVICE"}</span><span class="qb-receipt-title-main">INVOICE</span>`
 			)
@@ -919,12 +921,12 @@ describe("draft invoice PDF watermark", () => {
 		const [seller, title] = header!.split('<div class="qb-receipt-title-block">')
 		if (taxTreatment === "non_vat") {
 			expect(seller).toContain(
-				'<div class="qb-receipt-muted">NON-VAT REGISTERED TIN 123-456-789-00000</div>'
+				'<div class="qb-receipt-muted">NON-VAT REG TIN 123-456-789-00000</div>'
 			)
 			expect(seller).not.toContain("Tax treatment:")
 		} else {
 			expect(seller).toContain(`Tax treatment: ${label}`)
-			expect(seller).toContain("VAT REGISTERED TIN 123-456-789-00000")
+			expect(seller).toContain("VAT REG TIN 123-456-789-00000")
 		}
 		expect(title).not.toContain(label)
 		expect(html).not.toContain('class="qb-receipt-title-subtitle"')
@@ -1222,7 +1224,7 @@ it("prints explicit NON-VAT sales breakdown without a buyer VAT charge", async (
 	expect(html).toContain("Sales Subject to<br />Percentage Tax (SSPT)</th><td>1,000.00")
 	expect(html).toContain("Exempt Sales</th><td>120.00")
 	expect(html).not.toContain("<th>Add: VAT</th>")
-	expect(html).toContain("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.")
+	expect(html).toContain("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX")
 	expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,100.00")
 })
 
