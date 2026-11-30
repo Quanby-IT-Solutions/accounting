@@ -56,7 +56,8 @@ export function journalForMovement(movement: {
 	const text = `${moduleName} ${documentType}`
 	if (
 		/sales-invoice|sales_book|sales journal|^sales$/.test(text) ||
-		documentType === "sales_invoice"
+		documentType === "sales_invoice" ||
+		documentType === "commercial_invoice"
 	)
 		return { ref: "SDJ", particular: "SALES" }
 	if (/cash_receipt|cash receipt|receipts/.test(text) || moduleName === "payments")

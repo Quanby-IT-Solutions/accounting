@@ -150,6 +150,10 @@ describe("monthly general ledger book", () => {
 			}).ref
 		).toBe("PJ")
 		expect(journalForMovement({ sourceDocumentType: "ap_voucher_payment" }).ref).toBe("CDJ")
+		expect(journalForMovement({ sourceDocumentType: "commercial_invoice" })).toMatchObject({
+			ref: "SDJ",
+			particular: "SALES",
+		})
 		expect(ledgerBookCsv(book)).toContain("5000,Expense,31-Mar,TAX REMITTANCE,GJ,10.00")
 		expect(ledgerBookCsv(book)).toContain("Ending Balance")
 	})

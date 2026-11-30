@@ -1426,6 +1426,25 @@ test("reopening a mixed-scope create draft preserves its selected invoice type a
 	assert.equal(page.writes.length, 0)
 })
 
+test("a commercial invoice keeps its own numbering request and commercial label", async () => {
+	const page = await mount({
+		seriesByType: {
+			...separateSeries,
+			commercial_invoice: {
+				series: { prefix: "", nextNo: 7, startNo: 1, endNo: 20 },
+				status: 200,
+			},
+		},
+	})
+	await page.create()
+	await page.select("invoice-document-type", "commercial_invoice")
+	assert.equal(page.preview().props.receipt.documentLabel, "Commercial Invoice")
+	assert.equal(page.preview().props.receipt.documentNo, "000007")
+	assert.match(page.text(), /Commercial Invoice numbering/)
+	assert.ok(page.calls.some(url => url.includes("documentType=commercial_invoice")))
+	assert.equal(page.writes.length, 0)
+})
+
 test("a services-only company starts new drafts with service numbering", async () => {
 	const page = await mount({ issuingScope: "services_only", seriesByType: separateSeries })
 	await page.create()

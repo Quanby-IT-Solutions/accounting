@@ -4,7 +4,7 @@ export { MAX_INVOICE_SERIAL }
 
 export type InvoiceNumbering = {
 	companyId: string
-	documentType: "sales_invoice" | "service_invoice"
+	documentType: "sales_invoice" | "service_invoice" | "commercial_invoice"
 	prefix: string
 	startNo: number
 	nextNo: number
@@ -28,7 +28,7 @@ export function normalizeInvoiceNumbering(
 		typeof value !== "object" ||
 		Array.isArray(value) ||
 		!companyId.trim() ||
-		!["sales_invoice", "service_invoice"].includes(documentType)
+		!["sales_invoice", "service_invoice", "commercial_invoice"].includes(documentType)
 	)
 		return null
 	const raw = value as Record<string, unknown>

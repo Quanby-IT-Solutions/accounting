@@ -131,7 +131,11 @@ export class InvoicePdfController {
 					signal.throwIfAborted()
 					await this.service.assertInvoiceScope(
 						receipt.companyId,
-						receipt.documentLabel === "Service Invoice" ? "service_invoice" : "sales_invoice"
+						receipt.documentLabel === "Service Invoice"
+							? "service_invoice"
+							: receipt.documentLabel === "Commercial Invoice"
+								? "commercial_invoice"
+								: "sales_invoice"
 					)
 					signal.throwIfAborted()
 				}

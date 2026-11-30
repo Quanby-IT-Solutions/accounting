@@ -231,6 +231,7 @@ export const seriesDocTypeEnum = pgEnum("series_doc_type", [
 	"service_invoice",
 	"billing_invoice",
 	"payment_receipt",
+	"commercial_invoice",
 ])
 export const documentSeriesStatusEnum = pgEnum("document_series_status", [
 	"active",

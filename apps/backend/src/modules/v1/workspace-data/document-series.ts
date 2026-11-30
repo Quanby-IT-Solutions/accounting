@@ -6,6 +6,7 @@ import { documentSeries } from "@repo/db/schema"
 
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
+import { SERIES_DOC_TYPES, type SeriesDocType } from "./series-doc-types"
 import type { DataSession } from "./types"
 
 type RawRow = Record<string, unknown>
@@ -56,17 +57,6 @@ export async function GET(session: DataSession): Promise<Response> {
 		return Response.json({ message: "Failed to load document series." }, { status: 500 })
 	}
 }
-
-type SeriesDocType =
-	"invoice" | "sales_invoice" | "service_invoice" | "billing_invoice" | "payment_receipt"
-
-const VALID_DOC_TYPES: SeriesDocType[] = [
-	"invoice",
-	"sales_invoice",
-	"service_invoice",
-	"billing_invoice",
-	"payment_receipt",
-]
 
 const FOOTER_FIELDS = [
 	"atpNo",
@@ -134,9 +124,9 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		if (!documentType) {
 			return Response.json({ message: "document_type is required." }, { status: 400 })
 		}
-		if (!VALID_DOC_TYPES.includes(documentType as SeriesDocType)) {
+		if (!SERIES_DOC_TYPES.includes(documentType as SeriesDocType)) {
 			return Response.json(
-				{ message: `document_type must be one of: ${VALID_DOC_TYPES.join(", ")}.` },
+				{ message: `document_type must be one of: ${SERIES_DOC_TYPES.join(", ")}.` },
 				{ status: 400 }
 			)
 		}

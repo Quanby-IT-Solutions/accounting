@@ -191,7 +191,11 @@ export const PostingStatusSchema = z.enum(postingStatuses)
 export const salesTypes = ["cash", "credit"] as const
 export const SalesTypeSchema = z.enum(salesTypes)
 
-export const invoiceDocumentTypes = ["sales_invoice", "service_invoice"] as const
+export const invoiceDocumentTypes = [
+	"sales_invoice",
+	"service_invoice",
+	"commercial_invoice",
+] as const
 export const InvoiceDocumentTypeSchema = z.enum(invoiceDocumentTypes)
 
 export const salesPaymentMethods = [

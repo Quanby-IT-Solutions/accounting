@@ -449,12 +449,21 @@ export function invoiceOcrDocumentType(input: SalesInvoiceOcrInput) {
 		),
 		...(input.extractedText ?? "").split(/\r?\n/),
 	]
-	const recognized = new Set<"sales_invoice" | "service_invoice">()
+	const recognized = new Set<"sales_invoice" | "service_invoice" | "commercial_invoice">()
 	for (const candidate of candidates) {
 		const text = candidate.trim().toLowerCase().replace(/[_-]+/g, " ")
 		const match =
-			/^(?:(?:non )?vat\s+)?(sales|service)\s+invoice(?:\s+(?:no\.?|number)\b.*)?$/.exec(text)
-		if (match) recognized.add(match[1] === "service" ? "service_invoice" : "sales_invoice")
+			/^(?:(?:non )?vat\s+)?(sales|service|commercial)\s+invoice(?:\s+(?:no\.?|number)\b.*)?$/.exec(
+				text
+			)
+		if (match)
+			recognized.add(
+				match[1] === "service"
+					? "service_invoice"
+					: match[1] === "commercial"
+						? "commercial_invoice"
+						: "sales_invoice"
+			)
 	}
 	return recognized.size === 1 ? [...recognized][0]! : null
 }

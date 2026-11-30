@@ -175,7 +175,9 @@ export function buildDocumentSnapshot(
 				: "Payment Receipt"
 			: i.document_type === "service_invoice"
 				? "Service Invoice"
-				: "Sales Invoice",
+				: i.document_type === "commercial_invoice"
+					? "Commercial Invoice"
+					: "Sales Invoice",
 		accentColor: text(saved.accent_color) || DEFAULT_RECEIPT_TEMPLATE.accentColor,
 		footerHtml: text(saved.footer_html),
 		showVatBreakdown: !isPayment && saved.show_vat_breakdown !== false,

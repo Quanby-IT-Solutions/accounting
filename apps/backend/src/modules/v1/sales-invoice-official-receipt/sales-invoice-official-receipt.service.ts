@@ -263,11 +263,14 @@ function primaryDocumentNo(receiptNo: string, invoiceNo: string | null) {
 function documentLabelForType(documentType: string) {
 	if (documentType === "invoice") return "Invoice"
 	if (documentType === "service_invoice") return "Service Invoice"
+	if (documentType === "commercial_invoice") return "Commercial Invoice"
 	return "Sales Invoice"
 }
 
 function normalizedInvoiceDocumentType(documentType: string | null | undefined) {
-	return documentType === "service_invoice" ? "service_invoice" : "sales_invoice"
+	if (documentType === "service_invoice" || documentType === "commercial_invoice")
+		return documentType
+	return "sales_invoice"
 }
 
 function formatNewInvoiceNumber(serial: number, digits: number) {
@@ -2225,7 +2228,9 @@ export class SalesInvoiceOfficialReceiptService {
 		const company = await this.getCompany(companyId, db)
 		const type = normalizedInvoiceDocumentType(documentType)
 		if (
-			(company.issuingScope === "goods_only" && type !== "sales_invoice") ||
+			(company.issuingScope === "goods_only" &&
+				type !== "sales_invoice" &&
+				type !== "commercial_invoice") ||
 			(company.issuingScope === "services_only" && type !== "service_invoice")
 		) {
 			throw new BadRequestException(
@@ -2973,7 +2978,7 @@ export class SalesInvoiceOfficialReceiptService {
 	private async buildPostingAggregates(
 		companyId: string,
 		totals: ComputedTotals,
-		documentType: "sales_invoice" | "service_invoice",
+		documentType: "sales_invoice" | "service_invoice" | "commercial_invoice",
 		db: any = this.db
 	) {
 		const receivableAccountId = await this.getPostingAccountId(

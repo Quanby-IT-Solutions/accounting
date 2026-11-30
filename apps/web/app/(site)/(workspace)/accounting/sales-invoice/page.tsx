@@ -173,6 +173,11 @@ const invoiceDocumentTypeOptions = [
 		label: "Service Invoice",
 		description: "For rendered services and professional fees.",
 	},
+	{
+		value: "commercial_invoice",
+		label: "Commercial Invoice",
+		description: "For commercial sales. Prints COMMERCIAL above INVOICE.",
+	},
 ] as const
 type InvoiceDocumentType = (typeof invoiceDocumentTypeOptions)[number]["value"]
 const creditableWithholdingTaxLabel = "Less: Creditable Withholding Tax (CWT)"
@@ -190,7 +195,9 @@ function isScOrPwdId(type: string) {
 }
 
 function invoiceDocumentLabel(documentType: InvoiceDocumentType) {
-	return documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice"
+	if (documentType === "service_invoice") return "Service Invoice"
+	if (documentType === "commercial_invoice") return "Commercial Invoice"
+	return "Sales Invoice"
 }
 
 function invoiceReadApiMessage(error: unknown) {
@@ -1075,7 +1082,10 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 				: usableInvoiceNumber(invoice.invoiceNo) ||
 					usableInvoiceNumber(invoice.primaryDocumentNo) ||
 					usableInvoiceNumber(invoice.receiptNo),
-		documentType: invoice.documentType === "service_invoice" ? "service_invoice" : "sales_invoice",
+		documentType:
+			invoice.documentType === "service_invoice" || invoice.documentType === "commercial_invoice"
+				? invoice.documentType
+				: "sales_invoice",
 		priceBasis: invoice.lineItems[0]?.vatInclusive === false ? "exclusive" : "inclusive",
 		taxConfigId:
 			new Set(
@@ -1214,7 +1224,8 @@ export default function SalesInvoicePage() {
 		option =>
 			formState.recordOrigin === "historical" ||
 			issuingScope === "goods_and_services" ||
-			(issuingScope === "goods_only" && option.value === "sales_invoice") ||
+			(issuingScope === "goods_only" &&
+				(option.value === "sales_invoice" || option.value === "commercial_invoice")) ||
 			(issuingScope === "services_only" && option.value === "service_invoice")
 	)
 	const [companyName, setCompanyName] = useState("")
@@ -2628,7 +2639,10 @@ export default function SalesInvoicePage() {
 				}
 			}
 			if (key === "documentType") {
-				const nextDocumentType = value === "service_invoice" ? "service_invoice" : "sales_invoice"
+				const nextDocumentType =
+					value === "service_invoice" || value === "commercial_invoice" || value === "sales_invoice"
+						? value
+						: "sales_invoice"
 				return {
 					...prev,
 					documentType: nextDocumentType,

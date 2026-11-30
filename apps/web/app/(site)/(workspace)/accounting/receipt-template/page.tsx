@@ -95,7 +95,12 @@ function sampleReceiptForTitle(
 ): ReceiptPreviewData {
 	const suppressVat =
 		template.sellerVatRegistrationType === "non_vat" || templateType !== "vat_invoice"
-	const documentType = documentTitle === "Service Invoice" ? "service_invoice" : "sales_invoice"
+	const documentType =
+		documentTitle === "Service Invoice"
+			? "service_invoice"
+			: documentTitle === "Commercial Invoice"
+				? "commercial_invoice"
+				: "sales_invoice"
 	const matchingSeries =
 		series?.companyId === companyId && series.documentType === documentType ? series : null
 	return {
@@ -573,7 +578,11 @@ export default function ReceiptTemplatePage() {
 					key={`${companyId}:${activeDocumentTitle}`}
 					companyId={companyId}
 					documentType={
-						activeDocumentTitle === "Service Invoice" ? "service_invoice" : "sales_invoice"
+						activeDocumentTitle === "Service Invoice"
+							? "service_invoice"
+							: activeDocumentTitle === "Commercial Invoice"
+								? "commercial_invoice"
+								: "sales_invoice"
 					}
 					canConfigure={canAccessPage}
 					onSeriesChange={setFooterSeries}

@@ -294,7 +294,10 @@ export class AccountsReceivableService {
 							primaryDocumentNo: invoice.invoiceNo?.trim() || invoice.receiptNo,
 							transactionNo: invoice.transactionNo,
 							documentType:
-								invoice.documentType === "service_invoice" ? "service_invoice" : "sales_invoice",
+								invoice.documentType === "service_invoice" ||
+								invoice.documentType === "commercial_invoice"
+									? invoice.documentType
+									: "sales_invoice",
 							salesType: invoice.salesType,
 							recordOrigin: historical ? "historical" : "system_issued",
 							sourceReference: invoice.sourceReference,

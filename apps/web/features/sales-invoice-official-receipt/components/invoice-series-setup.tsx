@@ -374,7 +374,13 @@ export function InvoiceSeriesSetup(props: InvoiceSeriesSetupProps) {
 		<section className="bg-background space-y-4 rounded-md border p-4">
 			<div className="space-y-1">
 				<h3 className="text-sm font-semibold">
-					Set up {props.documentType === "service_invoice" ? "service" : "sales"} invoice numbering
+					Set up{" "}
+					{props.documentType === "service_invoice"
+						? "service"
+						: props.documentType === "commercial_invoice"
+							? "commercial"
+							: "sales"}{" "}
+					invoice numbering
 				</h3>
 				<p className="text-muted-foreground text-xs leading-relaxed">
 					No active numbering series is configured for this invoice type.
@@ -398,7 +404,12 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 	const [error, setError] = useState<{ field?: Field["key"]; message: string } | null>(null)
 	const request = useRef<AbortController | null>(null)
 	const mounted = useRef(false)
-	const documentTitle = documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice"
+	const documentTitle =
+		documentType === "service_invoice"
+			? "Service Invoice"
+			: documentType === "commercial_invoice"
+				? "Commercial Invoice"
+				: "Sales Invoice"
 
 	useEffect(() => {
 		mounted.current = true

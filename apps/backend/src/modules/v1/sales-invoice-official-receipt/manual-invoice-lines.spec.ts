@@ -650,6 +650,7 @@ describe("manual and scanned invoice lines", () => {
 	it.each([
 		["sales_invoice", 4000],
 		["service_invoice", 4010],
+		["commercial_invoice", 4000],
 		["invoice", 4000],
 	])("posts a manual %s to revenue account %s", async (documentType, accountId) => {
 		const { service, tx } = postingFixture(documentType)

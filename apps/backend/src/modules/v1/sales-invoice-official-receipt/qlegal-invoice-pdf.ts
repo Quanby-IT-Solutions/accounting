@@ -61,7 +61,12 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
 		offlineReference: invoice.offlineReference ?? null,
 		offlineCreatedAt: invoice.offlineCreatedAt ?? null,
-		documentLabel: invoice.documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice",
+		documentLabel:
+			invoice.documentType === "service_invoice"
+				? "Service Invoice"
+				: invoice.documentType === "commercial_invoice"
+					? "Commercial Invoice"
+					: "Sales Invoice",
 		taxTreatment: preview.taxTreatment,
 		vatAndPercentageTaxExempt: preview.vatAndPercentageTaxExempt,
 		isDraft: invoice.status === "draft",
