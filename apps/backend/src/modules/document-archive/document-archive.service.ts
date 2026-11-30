@@ -512,7 +512,8 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 				WHERE id=${id}::uuid AND company_id=${companyId} AND status='ready'
 			`)
 		)[0]?.snapshot
-		if (snapshot?.receipt?.isDraft !== true) return undefined
+		const groupCopy = snapshot?.receipt?.groupDiscountAllocation?.allocations?.length
+		if (snapshot?.receipt?.isDraft !== true && !groupCopy) return undefined
 		const receipt = {
 			...snapshot.receipt,
 			isDraft: false,

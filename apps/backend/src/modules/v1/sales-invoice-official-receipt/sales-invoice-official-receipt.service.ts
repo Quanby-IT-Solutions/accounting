@@ -852,9 +852,7 @@ export class SalesInvoiceOfficialReceiptService {
 					}
 				}
 				if (ready.branchSeries && !historical) {
-					await tx.execute(
-						sql`SELECT set_config('app.series_branch_code', ${seriesCode}, true)`
-					)
+					await tx.execute(sql`SELECT set_config('app.series_branch_code', ${seriesCode}, true)`)
 				}
 
 				const [invoice] = await tx
@@ -1360,7 +1358,8 @@ export class SalesInvoiceOfficialReceiptService {
 			Boolean(
 				invoice.statutoryBenefitVerification ||
 				invoice.oscaPwdIdNo?.trim() ||
-				invoice.statutoryDiscountBreakdown?.length
+				invoice.statutoryDiscountBreakdown?.length ||
+				Number(invoice.scPwdDiscount) > 0
 			)
 		const postingLines =
 			historical || recordedBenefit
@@ -1920,7 +1919,11 @@ export class SalesInvoiceOfficialReceiptService {
 			zeroRatedSales: invoice.zeroRatedAmount,
 		})
 
-		const printingBranch = await this.printingBranch(invoice.companyId, invoice.branchId, invoice.id)
+		const printingBranch = await this.printingBranch(
+			invoice.companyId,
+			invoice.branchId,
+			invoice.id
+		)
 		return {
 			invoiceId: invoice.id,
 			offlineReference: invoice.offlineReference ?? null,
@@ -3047,6 +3050,8 @@ export class SalesInvoiceOfficialReceiptService {
 				: undefined
 			if (decision?.status === "verification_required")
 				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
+			if (decision?.status === "not_eligible" && decision.policyCode && !decision.benefit)
+				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
 			const calculated = calculateInvoiceAmounts({
 				lines: [
 					{
@@ -3604,13 +3609,17 @@ export class SalesInvoiceOfficialReceiptService {
 		companyId: string,
 		totals: ComputedTotals
 	): Promise<ComputedTotals> {
-		if (!(await schemaCapability(tx)).birFunctional) return totals
-		const allocation = rowsFromExecuteResult<{ allocation: StoredGroupDiscountAllocation | null }>(
-			await tx.execute(sql`
-				SELECT group_discount_allocation AS allocation
-				FROM sales_invoice WHERE id=${invoiceId} AND company_id=${companyId}
-			`)
-		)[0]?.allocation
+		let allocation: StoredGroupDiscountAllocation | null | undefined
+		try {
+			allocation = rowsFromExecuteResult<{ allocation: StoredGroupDiscountAllocation | null }>(
+				await tx.execute(sql`
+					SELECT group_discount_allocation AS allocation
+					FROM sales_invoice WHERE id=${invoiceId} AND company_id=${companyId}
+				`)
+			)[0]?.allocation
+		} catch {
+			return totals
+		}
 		if (!allocation?.allocations?.length) return totals
 		const applied = applyGroupDiscountToTotals({
 			grossAmount: totals.grossAmount,
@@ -3751,8 +3760,7 @@ export class SalesInvoiceOfficialReceiptService {
 		let branchCode = input.issuingBranchCode ?? ""
 		if (!branchCode && selectedBranchId) {
 			if (ready.branchSeries) {
-				branchCode =
-					(await this.seriesCodeForBranch(tx, input.companyId, selectedBranchId)) ?? ""
+				branchCode = (await this.seriesCodeForBranch(tx, input.companyId, selectedBranchId)) ?? ""
 			} else {
 				const [branch] = await tx
 					.select({ code: branches.code })
@@ -3769,9 +3777,7 @@ export class SalesInvoiceOfficialReceiptService {
 			: !normalized || normalized === "00000"
 		if (headOffice) return null
 		if (!normalized) throw new BadRequestException("Branch code must be 000, 001, 002, and so on.")
-		const codes = ready.branchSeries
-			? [normalized, fiveDigitBranchCode(normalized)]
-			: [normalized]
+		const codes = ready.branchSeries ? [normalized, fiveDigitBranchCode(normalized)] : [normalized]
 		const [series] = await tx
 			.select()
 			.from(branchDocumentSeries)
@@ -3803,10 +3809,7 @@ export class SalesInvoiceOfficialReceiptService {
 			.from(companies)
 			.where(eq(companies.id, input.companyId))
 			.limit(1)
-		const body = formatNewInvoiceNumber(
-			taken.number,
-			normalizeInvoiceNumberDigits(company?.digits)
-		)
+		const body = formatNewInvoiceNumber(taken.number, normalizeInvoiceNumberDigits(company?.digits))
 		const prefix = series.prefix.trim()
 		const invoiceNo = prefix ? `${prefix}${body}` : body
 		await tx

@@ -4,6 +4,7 @@ import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calcula
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	deriveRecordedNonVatSalesBreakdown,
+	fiveDigitTinBranch,
 	isVatAndPercentageTaxExemptSale,
 	receiptTypeTitle,
 	resolveStoredReceiptType,
@@ -245,7 +246,7 @@ export function buildDocumentSnapshot(
 		branchId: String(i.branch_id || ""),
 		branchName: text(branch.name),
 		branchAddress: address(branch.address),
-		sellerBranchCode: text(branch.code),
+		sellerBranchCode: fiveDigitTinBranch(branch.tin_branch_suffix || branch.code || c.branch_code),
 		terminalId: String(i.terminal_id || ""),
 		terminalCode: text(terminal.terminal_code),
 		min: text(terminal.machine_identification_no),

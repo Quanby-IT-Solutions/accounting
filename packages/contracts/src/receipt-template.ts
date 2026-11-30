@@ -379,6 +379,8 @@ export type ReceiptPreviewData = {
 		qualifiedCount?: number
 		ordinaryDiscount?: string
 		remarks?: string
+		vatRate?: string
+		totalVatExemption?: string
 		allocations: Array<{
 			name: string
 			idNo: string
@@ -701,12 +703,30 @@ export function escapeReceiptHtml(value: string) {
 }
 
 export function cleanReceiptHtml(value: string) {
-	// Footers are plain text. Encoding happens at the final HTML sink, including
-	// for historical templates, so malformed markup can never become executable.
+	// Notes and footers are plain text. Tags are removed before the final escape,
+	// so a saved "<p>…</p>" cannot print as markup or as the raw tag text.
 	return value
 		.replace(/\r\n?/g, "\n")
+		.replace(/<br\s*\/?>/gi, "\n")
+		.replace(/<\/p>/gi, "\n")
+		.replace(/<[^>]*>/g, "")
+		.replace(/&nbsp;/gi, " ")
+		.replace(/&amp;/gi, "&")
+		.replace(/&lt;/gi, "<")
+		.replace(/&gt;/gi, ">")
+		.replace(/&#0?39;|&apos;/gi, "'")
+		.replace(/&quot;/gi, '"')
 		.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+		.replace(/\n{3,}/g, "\n\n")
 		.trim()
+}
+
+/** BIR TIN branch suffix. Names such as HO or QA-HO are not a suffix. */
+export function fiveDigitTinBranch(value?: string | null): string {
+	const raw = value?.trim() ?? ""
+	if (/^\d{5}$/.test(raw)) return raw
+	if (/^\d{3}$/.test(raw)) return raw.padStart(5, "0")
+	return "00000"
 }
 
 export const paymentReceiptTitles = [
@@ -1063,10 +1083,11 @@ export function buildReceiptDocumentMarkup(
 	const sellerTin = receipt.sellerTin || settings.sellerTin || "-"
 	const sellerAddress =
 		receipt.sellerAddress || settings.sellerAddress || receipt.branchAddress || "-"
-	const printedTin = tinWithBranch(sellerTin, receipt.sellerBranchCode)
-	const branchCodeLabel = printedSeriesBranchCode(receipt.sellerBranchCode)
+	const tinBranch = fiveDigitTinBranch(receipt.sellerBranchCode)
+	const printedTin = tinWithBranch(sellerTin, tinBranch)
+	const branchCodeLabel = printedSeriesBranchCode(tinBranch)
 	const branchIdentityMarkup = receipt.branchName?.trim()
-		? `<div class="qb-receipt-muted">Branch ${escapeReceiptHtml(branchCodeLabel || "000")} · ${escapeReceiptHtml(receipt.branchName.trim())}${receipt.branchAddress?.trim() ? ` · ${escapeReceiptHtml(receipt.branchAddress.trim())}` : ""}</div><div class="qb-receipt-muted">TIN branch code: ${escapeReceiptHtml(receipt.sellerBranchCode?.trim() || branchCodeLabel || "000")}</div>`
+		? `<div class="qb-receipt-muted">Branch ${escapeReceiptHtml(branchCodeLabel || "000")} · ${escapeReceiptHtml(receipt.branchName.trim())}${receipt.branchAddress?.trim() ? ` · ${escapeReceiptHtml(receipt.branchAddress.trim())}` : ""}</div><div class="qb-receipt-muted">TIN branch code: ${escapeReceiptHtml(tinBranch)}</div>`
 		: ""
 	const sellerRegistration = sellerRegistrationLine(
 		sellerRegistrationUnknown ? "plain" : sellerIsNonVat ? "non_vat" : "vat",
@@ -1134,19 +1155,26 @@ export function buildReceiptDocumentMarkup(
 			<div>ACCREDITED POS SUPPLIER: ${escapeReceiptHtml(receipt.posSupplierName || "CONFIGURATION REQUIRED")}<br />${escapeReceiptHtml(receipt.posSupplierAddress || "Supplier address required")}<br />TIN: ${escapeReceiptHtml(receipt.posSupplierTin || "-")} · ACCREDITATION NO.: ${escapeReceiptHtml(receipt.posSupplierAccreditationNo || "-")}<br />ACCREDITATION ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationIssuedAt || ""))} · VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationValidUntil || ""))}</div>
 		</section>`
 	const groupAllocation = receipt.groupDiscountAllocation?.allocations ?? []
+	const groupRates = [
+		...new Set(
+			groupAllocation.map(row => row.rate).filter((rate): rate is string => Boolean(rate))
+		),
+	]
+	const groupRate =
+		groupRates.length === 1 ? formatInvoiceDiscountRate(groupRates[0]) : "Rate not recorded"
 	const groupAllocationMarkup = groupAllocation.length
 		? `<section class="qb-receipt-statutory-discounts"><strong>STATUTORY DISCOUNT ALLOCATION</strong>${
 				receipt.groupDiscountAllocation?.remarks
 					? `<div>${escapeReceiptHtml(receipt.groupDiscountAllocation.remarks)}</div>`
 					: ""
 			}${groupAllocation
-				.map(
-					row =>
-						`<div>${escapeReceiptHtml(row.classification.replaceAll("_", " ").toUpperCase())} · ${escapeReceiptHtml(row.name)} · ID: ${escapeReceiptHtml(row.idNo)} · TIN: ${escapeReceiptHtml(row.tin || "-")} · Share: ${escapeReceiptHtml(row.shareInclusive)} · VAT-exempt: ${escapeReceiptHtml(row.vatExemptAmount)} · VAT exemption: ${escapeReceiptHtml(row.vatExemption || "0.00")} · Discount${row.rate ? ` (${escapeReceiptHtml(formatInvoiceDiscountRate(row.rate))})` : ""}: ${escapeReceiptHtml(row.discount)} · Due: ${escapeReceiptHtml(row.amountDue || row.net)} · Signature: ${escapeReceiptHtml(row.signature || "-")}</div>`
-				)
+				.map(row => {
+					const rate = formatInvoiceDiscountRate(row.rate)
+					return `<div>${escapeReceiptHtml(row.classification.replaceAll("_", " ").toUpperCase())} · ${escapeReceiptHtml(row.name)} · ID: ${escapeReceiptHtml(row.idNo)} · TIN: ${escapeReceiptHtml(row.tin || "-")} · Share: ${escapeReceiptHtml(row.shareInclusive)} · VAT-exempt: ${escapeReceiptHtml(row.vatExemptAmount)} · VAT exemption (${escapeReceiptHtml(rate)}): ${escapeReceiptHtml(row.vatExemption || "0.00")} · Discount (${escapeReceiptHtml(rate)}): ${escapeReceiptHtml(row.discount)} · Due: ${escapeReceiptHtml(row.amountDue || row.net)} · Signature: ${escapeReceiptHtml(row.signature || "-")}</div>`
+				})
 				.join(
 					""
-				)}<div>Head count: ${receipt.groupDiscountAllocation?.headCount ?? groupAllocation.length} · Total statutory discount: ${escapeReceiptHtml(receipt.groupDiscountAllocation?.totalDiscount || "")}</div></section>`
+				)}<div>Head count: ${receipt.groupDiscountAllocation?.headCount ?? groupAllocation.length} · Statutory discount (${escapeReceiptHtml(groupRate)}): ${escapeReceiptHtml(receipt.groupDiscountAllocation?.totalDiscount || "")} · VAT exemption: ${escapeReceiptHtml(receipt.groupDiscountAllocation?.totalVatExemption || "0.00")}</div></section>`
 		: ""
 	const looseLeafComplianceMarkup = `
 		<section class="qb-receipt-compliance qb-receipt-invoice-compliance qb-receipt-loose-leaf-compliance">
@@ -1322,7 +1350,7 @@ export function buildReceiptDocumentMarkup(
 				.join(
 					""
 				)}${hasRecordedBnpcDiscount ? '<p class="qb-receipt-bnpc-limits"><strong>Statutory weekly limits</strong><br />Eligible purchases: PHP2,500.00; discount: PHP125.00 maximum.<br />Sunday–Saturday; no carryover.</p>' : ""}</section>`
-		: scPwdDiscount > 0
+		: scPwdDiscount > 0 && !groupAllocation.length
 			? `<section class="qb-receipt-discount-breakdown"><strong>RECORDED STATUTORY DISCOUNT</strong><table class="qb-receipt-small-table"><tbody><tr><th>Discount (rate not recorded)</th><td>${calculatedCurrency(scPwdDiscount)}</td></tr><tr><th>VAT exemption (rate not recorded)</th><td>${receipt.calculationComplete === true && receipt.statutoryDiscountAmount !== undefined && receipt.lessVat !== undefined ? calculatedCurrency(receipt.lessVat) : "Not recorded"}</td></tr></tbody></table></section>`
 			: ""
 	const regularDiscountMarkup = regularDiscounts?.regularLines.length
@@ -1406,13 +1434,6 @@ export function buildReceiptDocumentMarkup(
 							: vatSalesSummaryMarkup
 	const groupOrdinary = Number(receipt.groupDiscountAllocation?.ordinaryDiscount || 0)
 	const groupStatutory = Number(receipt.groupDiscountAllocation?.totalDiscount || 0)
-	const groupRates = [
-		...new Set(
-			groupAllocation.map(row => row.rate).filter((rate): rate is string => Boolean(rate))
-		),
-	]
-	const groupRate =
-		groupRates.length === 1 ? formatInvoiceDiscountRate(groupRates[0]) : "Rate not recorded"
 	const groupDiscountLabel =
 		groupRate === "Rate not recorded"
 			? discountLabel
@@ -1428,6 +1449,15 @@ export function buildReceiptDocumentMarkup(
 		: regularDiscounts?.hasRegularDiscount
 			? `<tr><th>Less: Regular discount${regularDiscounts.uniformRate ? ` (${regularDiscounts.uniformRate})` : ""}<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.regularNet) / 100)}</td></tr>${regularDiscounts.statutoryNet > 0n ? `<tr><th>Less: Statutory discount<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.statutoryNet) / 100)}</td></tr>` : ""}`
 			: `<tr><th>${discountLabel}</th><td>${calculatedCurrency(netOfVatStatutory)}</td></tr>`
+	const groupVatRate = Number(receipt.groupDiscountAllocation?.vatRate ?? "0")
+	const groupLessVatCents =
+		groupAllocation.length && groupVatRate > 0
+			? Math.round((Math.round(totalSales * 100) * groupVatRate) / (1 + groupVatRate))
+			: Math.round(lessVat * 100)
+	const faceLessVat = groupAllocation.length ? groupLessVatCents / 100 : lessVat
+	const faceAmountNetOfVat = groupAllocation.length
+		? (Math.round(totalSales * 100) - groupLessVatCents) / 100
+		: amountNetOfVat
 	const totalsMarkup = usesSimplifiedVatTotals
 		? `
 								<tr><th>${simplifiedSalesLabel}</th><td>${calculatedCurrency(totalSales)}</td></tr>
@@ -1438,8 +1468,8 @@ export function buildReceiptDocumentMarkup(
 					`
 		: `
 								<tr><th>Total Sales<br /><small>(VAT Inclusive)</small></th><td>${calculatedCurrency(totalSales)}</td></tr>
-								<tr><th>Less: VAT</th><td>${calculatedCurrency(lessVat)}</td></tr>
-								<tr><th>Amount : Net of VAT</th><td>${calculatedCurrency(amountNetOfVat)}</td></tr>
+								<tr><th>Less: VAT</th><td>${calculatedCurrency(faceLessVat)}</td></tr>
+								<tr><th>Amount : Net of VAT</th><td>${calculatedCurrency(faceAmountNetOfVat)}</td></tr>
 								${discountRowsMarkup}
 								${(isVatExempt || isZeroRated) && additionalVat === 0 ? "" : `<tr><th>Add: VAT</th><td>${calculatedCurrency(additionalVat)}</td></tr>`}
 								<tr><th>Less: Creditable Withholding Tax (CWT)</th><td>${calculatedCurrency(withholdingTax)}</td></tr>

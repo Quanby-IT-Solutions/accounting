@@ -177,6 +177,81 @@ test("a stored Payment Receipt title prints as Official Receipt without dropping
 	assert.ok(html.includes(notice))
 })
 
+test("notes render as text and a named branch prints the five-digit TIN suffix", () => {
+	const html = buildReceiptDocumentMarkup(
+		{
+			...receipt,
+			documentLabel: "Sales Invoice",
+			branchName: "Head Office",
+			sellerBranchCode: "QA-HO",
+			sellerTin: "123-456-789",
+		},
+		{
+			...DEFAULT_RECEIPT_TEMPLATE,
+			templateType: "vat_invoice",
+			footerHtml: "<p>INTERNAL QA TEST — synthetic transactions only.</p>",
+		}
+	)
+	assert.ok(html.includes("INTERNAL QA TEST — synthetic transactions only."))
+	assert.ok(!html.includes("<p>INTERNAL QA TEST"))
+	assert.ok(!html.includes("&lt;p&gt;"))
+	assert.ok(html.includes("TIN branch code: 00000"))
+	assert.ok(!html.includes("TIN branch code: QA-HO"))
+	assert.ok(!html.includes("TIN branch code: HO"))
+})
+
+test("a group bill prints the form VAT lines and the statutory rate", () => {
+	const html = buildReceiptDocumentMarkup(
+		{
+			...receipt,
+			documentLabel: "Sales Invoice",
+			sellerVatRegistrationType: "vat",
+			taxTreatment: "mixed",
+			grossAmount: 3400,
+			totalSalesVatInclusive: 3400,
+			netAmount: 3157.14,
+			totalAmountDue: 3157.14,
+			outputVat: 273.21,
+			vatableSales: 2276.79,
+			vatExemptSales: 758.93,
+			scPwdDiscount: 151.79,
+			statutoryDiscountAmount: 151.79,
+			groupDiscountAllocation: {
+				headCount: 4,
+				vatRate: "0.12",
+				remarks:
+					"Group bill: 4 persons, 1 SC; discount allocated by number of persons (RMC 38-2012)",
+				totalDiscount: "151.79",
+				totalVatExemption: "91.07",
+				totalDue: "607.14",
+				allocations: [
+					{
+						name: "Test Senior",
+						idNo: "TEST-SC-005",
+						classification: "senior_citizen",
+						shareInclusive: "850.00",
+						vatExemptAmount: "758.93",
+						vatExemption: "91.07",
+						discount: "151.79",
+						amountDue: "607.14",
+						net: "607.14",
+						rate: "0.20",
+						signature: "Test Senior",
+					},
+				],
+			},
+		},
+		DEFAULT_RECEIPT_TEMPLATE
+	)
+	assert.match(html, /Less: VAT<\/th><td>364\.29<\/td>/)
+	assert.match(html, /Amount : Net of VAT<\/th><td>3,035\.71<\/td>/)
+	assert.match(html, /Less: Discount \(20%\)/)
+	assert.ok(html.includes("VAT exemption: 91.07"))
+	assert.ok(html.includes("TEST-SC-005"))
+	assert.ok(!html.includes("Discount (rate not recorded)"))
+	assert.ok(!html.includes("516.07"))
+})
+
 test("a NON-VAT primary invoice retains its existing input-tax restriction", () => {
 	const html = buildReceiptDocumentMarkup(
 		{ ...receipt, sellerVatRegistrationType: "non_vat", taxTreatment: "non_vat" },

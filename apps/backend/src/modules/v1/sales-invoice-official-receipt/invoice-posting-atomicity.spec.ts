@@ -295,6 +295,59 @@ describe("creating and posting an invoice atomically", () => {
 	)
 })
 
+describe("posting a saved BNPC discount", () => {
+	it("keeps the capped 5% discount instead of recomputing the bill at full price", async () => {
+		const { service, state } = fixture()
+		Object.assign(state.invoice, {
+			sellerVatRegistrationType: "vat",
+			grossAmount: "3000.00",
+			discountAmount: "125.00",
+			vatableAmount: "2566.96",
+			vatExemptAmount: "0.00",
+			zeroRatedAmount: "0.00",
+			outputVatAmount: "308.04",
+			netAmount: "2875.00",
+			scPwdDiscount: "125.00",
+			statutoryBenefitVerification: { identityVerified: true },
+			statutoryDiscountBreakdown: [
+				{ policyCode: "bnpc_general_5", lineNo: 1, discountAmount: "125.00" },
+			],
+		})
+		const computeTotals = jest.spyOn(service as any, "computeTotals")
+		jest.spyOn(service as any, "computeRecordedInvoiceTotals").mockResolvedValue({
+			sellerVatRegistrationType: "vat",
+			grossAmount: "3000.00",
+			discountAmount: "125.00",
+			vatableAmount: "2566.96",
+			vatExemptAmount: "0.00",
+			zeroRatedAmount: "0.00",
+			outputVatAmount: "308.04",
+			netAmount: "2875.00",
+			statutoryDiscountAmount: "125.00",
+			statutoryDiscountBreakdown: state.invoice.statutoryDiscountBreakdown,
+			lines: [
+				{
+					lineNo: 1,
+					taxConfigId: 2,
+					taxType: "vatable",
+					vatInclusive: true,
+					grossAmount: "3000.00",
+					discountAmount: "125.00",
+					outputVatAmount: "308.04",
+					netAmount: "2875.00",
+				},
+			],
+		})
+		await service.post(5, "actor")
+		expect(computeTotals).not.toHaveBeenCalled()
+		expect(state.invoice).toMatchObject({ netAmount: "2875.00", discountAmount: "125.00" })
+		expect(state.documents.at(-1)).toMatchObject({
+			event: "invoice_posted",
+			invoice: { netAmount: "2875.00", discountAmount: "125.00" },
+		})
+	})
+})
+
 describe("invoice posting with durable EIS capture", () => {
 	it("captures a manually posted invoice inside the financial transaction before cash collection", async () => {
 		const { service, eis, state, tx, payments } = fixture()
@@ -356,14 +409,14 @@ describe("invoice to journal posting transaction", () => {
 			rows: [{ id: 1, nextNo: "123456789012", endNo: "123456789099", invoiceNumberDigits: 12 }],
 		})
 		expect(await service.post(5)).toMatchObject({ invoiceNo: "123456789012" })
-		expect(tx.execute).toHaveBeenCalledTimes(1)
+		expect(tx.execute).toHaveBeenCalledTimes(2)
 	})
 
 	it("preserves a draft's assigned number without allocating or reformatting it", async () => {
 		const { service, state, tx } = fixture()
 		state.invoice.invoiceNo = "000005"
 		expect(await service.post(5)).toMatchObject({ invoiceNo: "000005" })
-		expect(tx.execute).not.toHaveBeenCalled()
+		expect(tx.execute).toHaveBeenCalledTimes(1)
 	})
 
 	it("locks a blank-number draft's series before resolving posting accounts", async () => {
