@@ -102,6 +102,35 @@ function formatCurrency(value: string | number | undefined) {
 	const amount = typeof value === "number" ? value : parseNumeric(value)
 	return `PHP ${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
+
+type PostingAccountOption = {
+	id: number
+	accountCode: string
+	accountName: string
+	accountType: string
+}
+
+function postingAccountLabel(account: Pick<PostingAccountOption, "accountCode" | "accountName">) {
+	return `${account.accountCode} - ${account.accountName}`
+}
+
+function findPostingAccount(
+	accounts: PostingAccountOption[] | undefined,
+	id: number | string | null | undefined
+) {
+	if (id === null || id === undefined || id === "") return undefined
+	return accounts?.find(account => String(account.id) === String(id))
+}
+
+function orderedPostingAccounts(accounts: PostingAccountOption[] | undefined, firstType: string) {
+	const preferred = firstType.trim().toLowerCase()
+	return [...(accounts ?? [])].sort(
+		(left, right) =>
+			Number(right.accountType.trim().toLowerCase() === preferred) -
+				Number(left.accountType.trim().toLowerCase() === preferred) ||
+			left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
+	)
+}
 function filingMonthLabel(key: string) {
 	const [year, month] = key.split("-").map(Number)
 	if (!year || !month) return key
@@ -517,9 +546,10 @@ export default function PurchaseDocumentsWorkspace({
 		if (patch.vatTreatment && patch.vatTreatment !== "vatable")
 			next = { ...next, taxAmount: "0.00", vatOverridden: false }
 		else if (!next.vatOverridden && next.vatTreatment === "vatable") {
-			next = next.unitCost.trim()
-				? { ...next, taxAmount: suggestedVat(quantity, unitCost, next.vatTreatment).toFixed(2) }
-				: { ...next, taxAmount: "" }
+			next =
+				next.unitCost.trim() && !isHistoricalInvoice
+					? { ...next, taxAmount: suggestedVat(quantity, unitCost, next.vatTreatment).toFixed(2) }
+					: { ...next, taxAmount: isHistoricalInvoice ? next.taxAmount : "" }
 		}
 		if (!next.withholdingOverridden) {
 			const amounts = purchaseLineAmounts(
@@ -786,7 +816,10 @@ export default function PurchaseDocumentsWorkspace({
 			}
 			setIsFormOpen(false)
 			setInvForm(EMPTY_INV)
+			resetPostingAccountChoice()
 			setEwtLateDataAcknowledged(false)
+			if (postingChoice.saveInputVatAccount || postingChoice.saveWithholdingAccount)
+				void postingAccountsQuery.refetch()
 			setSupplierInvoiceFile(null)
 			setPaymentProofFile(null)
 			setPaymentReference("")
@@ -806,6 +839,13 @@ export default function PurchaseDocumentsWorkspace({
 			setIsUploadingInvoice(false)
 			invoiceSubmission.current = false
 		}
+	}
+
+	function resetPostingAccountChoice() {
+		setInputVatAccountId("")
+		setSaveInputVatAccount(true)
+		setWithholdingAccountId("")
+		setSaveWithholdingAccount(true)
 	}
 
 	function openInvoiceOcr() {
@@ -1144,7 +1184,7 @@ export default function PurchaseDocumentsWorkspace({
 						{activeTab === "purchase-orders" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="min-w-5xl w-full text-sm">
+									<table className="w-full min-w-5xl text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">PO No.</th>
@@ -1262,7 +1302,7 @@ export default function PurchaseDocumentsWorkspace({
 										</div>
 									</Alert>
 								) : null}
-								<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
+								<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
 									<RecordTableViewport
 										label="Purchase invoices"
 										sizing="natural"
@@ -1276,22 +1316,22 @@ export default function PurchaseDocumentsWorkspace({
 											</colgroup>
 											<thead>
 												<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 														Invoice No.
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 														Supplier
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 														Matched PO
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 														Total / Balance
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 														Payment Status
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 														Actions
 													</th>
 												</tr>
@@ -1391,7 +1431,7 @@ export default function PurchaseDocumentsWorkspace({
 						{activeTab === "vouchers" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="min-w-5xl w-full text-sm">
+									<table className="w-full min-w-5xl text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">Voucher No.</th>
@@ -1498,7 +1538,9 @@ export default function PurchaseDocumentsWorkspace({
 			<Dialog
 				open={isFormOpen && canWrite}
 				onOpenChange={open => {
-					if (!invoiceSubmission.current) setIsFormOpen(open)
+					if (invoiceSubmission.current) return
+					setIsFormOpen(open)
+					if (!open && !ocrSession.current.returnToForm) resetPostingAccountChoice()
 				}}
 			>
 				<DialogContent className="dark:border-border dark:bg-muted/35 flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden border-slate-200 bg-slate-50 p-0 shadow-2xl sm:max-w-[min(72rem,calc(100vw-1rem))]">
@@ -1914,19 +1956,21 @@ export default function PurchaseDocumentsWorkspace({
 									<p className="text-foreground text-sm">
 										Company default{" "}
 										{
-											postingAccountsQuery.data.accounts.find(
-												account => account.id === postingAccountsQuery.data?.inputVatAccountId
+											findPostingAccount(
+												postingAccountsQuery.data.accounts,
+												postingAccountsQuery.data?.inputVatAccountId
 											)?.accountCode
 										}{" "}
-										<button
+										<Button
 											type="button"
-											className="text-foreground underline"
+											variant="link"
+											className="h-auto p-0 underline"
 											onClick={() =>
 												setInputVatAccountId(String(postingAccountsQuery.data?.inputVatAccountId))
 											}
 										>
 											Change
-										</button>
+										</Button>
 									</p>
 								) : (
 									<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -1940,28 +1984,24 @@ export default function PurchaseDocumentsWorkspace({
 											>
 												<SelectTrigger id="purchase-input-vat-account" className="w-full">
 													<SelectValue>
-														{postingAccountsQuery.data?.accounts.find(
-															account => String(account.id) === inputVatAccountId
-														)
-															? `${
-																	postingAccountsQuery.data.accounts.find(
-																		account => String(account.id) === inputVatAccountId
-																	)?.accountCode
-																} ${
-																	postingAccountsQuery.data.accounts.find(
-																		account => String(account.id) === inputVatAccountId
-																	)?.accountName
-																}`
-															: "Choose an account"}
+														{(() => {
+															const selected = findPostingAccount(
+																postingAccountsQuery.data?.accounts,
+																inputVatAccountId
+															)
+															return selected ? postingAccountLabel(selected) : "Choose an account"
+														})()}
 													</SelectValue>
 												</SelectTrigger>
 												<SelectContent>
 													<SelectItem value="unset">Choose an account</SelectItem>
-													{postingAccountsQuery.data?.accounts.map(account => (
-														<SelectItem key={account.id} value={String(account.id)}>
-															{account.accountCode} {account.accountName}
-														</SelectItem>
-													))}
+													{orderedPostingAccounts(postingAccountsQuery.data?.accounts, "asset").map(
+														account => (
+															<SelectItem key={account.id} value={String(account.id)}>
+																{postingAccountLabel(account)}
+															</SelectItem>
+														)
+													)}
 												</SelectContent>
 											</Select>
 										</div>
@@ -1980,8 +2020,8 @@ export default function PurchaseDocumentsWorkspace({
 								<div className="space-y-1">
 									<h3 className="text-foreground text-sm font-semibold">Withholding tax payable</h3>
 									<p className="text-muted-foreground text-xs">
-										Recorded when the purchase invoice is paid. The standard withholding payable
-										account is used when this company already has one.
+										Recorded when the purchase invoice is paid. Liability accounts are listed first.
+										The choice is checked against this company&apos;s active posting accounts.
 									</p>
 								</div>
 								{postingAccountsQuery.isLoading ? (
@@ -2013,14 +2053,15 @@ export default function PurchaseDocumentsWorkspace({
 									<p className="text-foreground text-sm">
 										Company default{" "}
 										{
-											postingAccountsQuery.data.accounts.find(
-												account =>
-													account.id === postingAccountsQuery.data?.withholdingPayableAccountId
+											findPostingAccount(
+												postingAccountsQuery.data.accounts,
+												postingAccountsQuery.data?.withholdingPayableAccountId
 											)?.accountCode
 										}{" "}
-										<button
+										<Button
 											type="button"
-											className="underline"
+											variant="link"
+											className="h-auto p-0 underline"
 											onClick={() =>
 												setWithholdingAccountId(
 													String(postingAccountsQuery.data?.withholdingPayableAccountId)
@@ -2028,7 +2069,7 @@ export default function PurchaseDocumentsWorkspace({
 											}
 										>
 											Change
-										</button>
+										</Button>
 									</p>
 								) : (
 									<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -2044,14 +2085,23 @@ export default function PurchaseDocumentsWorkspace({
 											>
 												<SelectTrigger id="purchase-withholding-account" className="w-full">
 													<SelectValue>
-														{withholdingAccountId ? "Selected account" : "Choose an account"}
+														{(() => {
+															const selected = findPostingAccount(
+																postingAccountsQuery.data?.accounts,
+																withholdingAccountId
+															)
+															return selected ? postingAccountLabel(selected) : "Choose an account"
+														})()}
 													</SelectValue>
 												</SelectTrigger>
 												<SelectContent>
 													<SelectItem value="unset">Choose an account</SelectItem>
-													{postingAccountsQuery.data?.accounts.map(account => (
+													{orderedPostingAccounts(
+														postingAccountsQuery.data?.accounts,
+														"liability"
+													).map(account => (
 														<SelectItem key={account.id} value={String(account.id)}>
-															{account.accountCode} {account.accountName}
+															{postingAccountLabel(account)}
 														</SelectItem>
 													))}
 												</SelectContent>
@@ -2091,7 +2141,7 @@ export default function PurchaseDocumentsWorkspace({
 								</div>
 								<div className="overflow-x-auto">
 									<div className="min-w-0 px-3 py-4 sm:px-5 xl:min-w-[960px]">
-										<div className="hidden grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:grid dark:text-slate-400">
+										<div className="hidden grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase xl:grid dark:text-slate-400">
 											<span>Description</span>
 											<span>ATC</span>
 											<span>Qty</span>
@@ -2114,7 +2164,7 @@ export default function PurchaseDocumentsWorkspace({
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] xl:items-center xl:border-0 xl:p-2 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1 [&>div]:min-w-0"
+														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] xl:items-center xl:border-0 xl:p-2 [&>div]:min-w-0 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1"
 													>
 														<div>
 															<Label
@@ -2301,7 +2351,7 @@ export default function PurchaseDocumentsWorkspace({
 																}
 															/>
 														</div>
-														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold tabular-nums text-slate-800">
+														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
 															{formatCurrency(lineTotal)}
 														</div>
 														<Button
@@ -2330,10 +2380,10 @@ export default function PurchaseDocumentsWorkspace({
 												+ Add line item
 											</Button>
 											<div className="flex items-baseline gap-4">
-												<span className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+												<span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
 													Net
 												</span>
-												<span className="dark:text-foreground text-lg font-bold tabular-nums text-slate-950">
+												<span className="dark:text-foreground text-lg font-bold text-slate-950 tabular-nums">
 													{formatCurrency(invoiceSubtotal)}
 												</span>
 											</div>
@@ -2497,7 +2547,9 @@ export default function PurchaseDocumentsWorkspace({
 							variant="outline"
 							disabled={isUploadingInvoice || createInvoice.isPending || createPo.isPending}
 							onClick={() => {
-								if (!invoiceSubmission.current) setIsFormOpen(false)
+								if (invoiceSubmission.current) return
+								setIsFormOpen(false)
+								resetPostingAccountChoice()
 							}}
 						>
 							Cancel
@@ -2631,7 +2683,7 @@ export default function PurchaseDocumentsWorkspace({
 								</table>
 							</RecordTableViewport>
 							{viewPurchaseOrder.notes ? (
-								<p className="whitespace-pre-wrap rounded-lg border p-3">
+								<p className="rounded-lg border p-3 whitespace-pre-wrap">
 									{viewPurchaseOrder.notes}
 								</p>
 							) : null}
@@ -2680,7 +2732,7 @@ export default function PurchaseDocumentsWorkspace({
 								<div className="dark:bg-card rounded-2xl border bg-white p-5 text-sm shadow-sm">
 									<div className="mb-4 flex items-center justify-between border-b pb-3">
 										<div>
-											<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
+											<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
 												Invoice summary
 											</div>
 											<div className="dark:text-foreground mt-1 text-sm font-semibold text-slate-900">
@@ -2693,7 +2745,7 @@ export default function PurchaseDocumentsWorkspace({
 											{paymentStatus(viewInvoice)}
 										</span>
 									</div>
-									<div className="wrap-anywhere grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2">
+									<div className="grid min-w-0 gap-x-5 gap-y-4 wrap-anywhere sm:grid-cols-2">
 										{[
 											[
 												"Supplier",
@@ -2739,7 +2791,7 @@ export default function PurchaseDocumentsWorkspace({
 									{viewInvoice.lines.map(line => (
 										<div
 											key={line.id}
-											className="wrap-anywhere grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm last:border-0"
+											className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm wrap-anywhere last:border-0"
 										>
 											<div>
 												<div className="font-medium">{line.description}</div>
@@ -2851,14 +2903,25 @@ export default function PurchaseDocumentsWorkspace({
 														>
 															<SelectTrigger id="history-input-vat-account" className="w-full">
 																<SelectValue>
-																	{inputVatAccountId ? "Selected account" : "Choose an account"}
+																	{(() => {
+																		const selected = findPostingAccount(
+																			postingAccountsQuery.data?.accounts,
+																			inputVatAccountId
+																		)
+																		return selected
+																			? postingAccountLabel(selected)
+																			: "Choose an account"
+																	})()}
 																</SelectValue>
 															</SelectTrigger>
 															<SelectContent>
 																<SelectItem value="unset">Choose an account</SelectItem>
-																{postingAccountsQuery.data?.accounts.map(account => (
+																{orderedPostingAccounts(
+																	postingAccountsQuery.data?.accounts,
+																	"asset"
+																).map(account => (
 																	<SelectItem key={account.id} value={String(account.id)}>
-																		{account.accountCode} {account.accountName}
+																		{postingAccountLabel(account)}
 																	</SelectItem>
 																))}
 															</SelectContent>
@@ -2890,7 +2953,7 @@ export default function PurchaseDocumentsWorkspace({
 							<div className="dark:bg-card flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-sm lg:min-h-[620px]">
 								<div className="dark:bg-card flex items-center justify-between border-b bg-white px-5 py-4">
 									<div className="min-w-0">
-										<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
+										<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
 											Attached document
 										</div>
 										<div
