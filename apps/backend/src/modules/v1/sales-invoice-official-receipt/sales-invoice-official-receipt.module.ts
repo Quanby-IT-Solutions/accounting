@@ -6,6 +6,7 @@ import { DocumentArchiveModule } from "@/modules/document-archive/document-archi
 import { S3Module } from "@/modules/s3/s3.module"
 import { AccountingEngineModule } from "@/modules/v1/accounting-engine/accounting-engine.module"
 import { PaymentsModule } from "@/modules/v1/payments/payments.module"
+import { UsersModule } from "@/modules/v1/users/users.module"
 
 import { InvoicePdfController } from "./invoice-pdf.controller"
 import { QlegalServiceInvoicesService } from "./qlegal-service-invoices.service"
@@ -20,6 +21,7 @@ import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-rec
 		AccountingEngineModule,
 		PaymentsModule,
 		S3Module,
+		UsersModule,
 	],
 	controllers: [SalesInvoiceOfficialReceiptController, InvoicePdfController],
 	providers: [SalesInvoiceOfficialReceiptService, QlegalServiceInvoicesService],

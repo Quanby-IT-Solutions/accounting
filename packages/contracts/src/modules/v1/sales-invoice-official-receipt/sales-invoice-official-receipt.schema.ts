@@ -326,6 +326,37 @@ export const SalesInvoiceSchema = z.object({
 	discountBeneficiaryName: z.string().nullable(),
 	discountBeneficiaryAddress: z.string().nullable(),
 	cardholderSignature: z.string().nullable(),
+	buyerEmail: z.string().nullable().optional(),
+	buyerDeliveryStatus: z.enum(["sent", "failed"]).nullable().optional(),
+	buyerDeliveryAt: DateTimeStringSchema.nullable().optional(),
+	sendToBuyerOnPost: z.boolean().nullable().optional(),
+	manualSerial: z.string().nullable().optional(),
+	downtimeReason: z.string().nullable().optional(),
+	downtimeFrom: z.string().nullable().optional(),
+	downtimeTo: z.string().nullable().optional(),
+	groupDiscountAllocation: z
+		.object({
+			headCount: z.number().int(),
+			vatRate: z.string(),
+			totalDiscount: z.string(),
+			totalVatExempt: z.string(),
+			totalNet: z.string(),
+			allocations: z.array(
+				z.object({
+					name: z.string(),
+					idNo: z.string(),
+					tin: z.string().nullable(),
+					signature: z.string().nullable(),
+					classification: z.string(),
+					shareInclusive: z.string(),
+					vatExemptAmount: z.string(),
+					discount: z.string(),
+					net: z.string(),
+				})
+			),
+		})
+		.nullable()
+		.optional(),
 	status: SalesInvoiceStatusSchema,
 	paymentStatus: PaymentStatusSchema,
 	postingStatus: PostingStatusSchema,
@@ -390,6 +421,42 @@ export const CreateSalesInvoiceSchema = z
 		discountBeneficiaryName: z.string().trim().max(160).optional(),
 		discountBeneficiaryAddress: z.string().trim().max(300).optional(),
 		cardholderSignature: z.string().trim().max(200).optional(),
+		buyerEmail: z.string().trim().max(160).optional(),
+		sendToBuyerOnPost: z.boolean().optional(),
+		manualSerial: z.string().trim().max(40).optional(),
+		downtimeReason: z.string().trim().max(300).optional(),
+		downtimeFrom: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.optional(),
+		downtimeTo: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.optional(),
+		issuingBranchCode: z
+			.string()
+			.regex(/^\d{5}$/)
+			.optional(),
+		reservedOfficialNumber: z.number().int().positive().optional(),
+		deviceId: z
+			.string()
+			.trim()
+			.regex(/^[A-Za-z0-9_-]{4,64}$/)
+			.optional(),
+		groupHeadCount: z.number().int().positive().max(100).optional(),
+		groupBeneficiaries: z
+			.array(
+				z.object({
+					name: z.string().trim().min(1).max(160),
+					idNo: z.string().trim().min(1).max(120),
+					tin: z.string().trim().max(20).optional(),
+					signature: z.string().trim().max(200).optional(),
+					classification: z.enum(BENEFICIARY_ID_TYPES),
+					exclusiveShare: z.number().positive().optional(),
+				})
+			)
+			.max(20)
+			.optional(),
 		scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
 		withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
 		additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
@@ -420,6 +487,36 @@ export const UpdateSalesInvoiceSchema = z
 		discountBeneficiaryName: z.string().trim().max(160).optional(),
 		discountBeneficiaryAddress: z.string().trim().max(300).optional(),
 		cardholderSignature: z.string().trim().max(200).optional(),
+		buyerEmail: z.string().trim().max(160).optional(),
+		sendToBuyerOnPost: z.boolean().optional(),
+		manualSerial: z.string().trim().max(40).optional(),
+		downtimeReason: z.string().trim().max(300).optional(),
+		downtimeFrom: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.optional(),
+		downtimeTo: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.optional(),
+		issuingBranchCode: z
+			.string()
+			.regex(/^\d{5}$/)
+			.optional(),
+		groupHeadCount: z.number().int().positive().max(100).optional(),
+		groupBeneficiaries: z
+			.array(
+				z.object({
+					name: z.string().trim().min(1).max(160),
+					idNo: z.string().trim().min(1).max(120),
+					tin: z.string().trim().max(20).optional(),
+					signature: z.string().trim().max(200).optional(),
+					classification: z.enum(BENEFICIARY_ID_TYPES),
+					exclusiveShare: z.number().positive().optional(),
+				})
+			)
+			.max(20)
+			.optional(),
 		scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
 		withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
 		additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
@@ -605,8 +702,36 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	serialNo: z.string(),
 	atpNo: z.string(),
 	atpIssuedAt: DateStringSchema.nullable().optional(),
+	atpValidUntil: DateStringSchema.nullable().optional(),
 	looseLeafPermitNo: z.string().optional(),
 	looseLeafPermitIssuedAt: DateStringSchema.nullable().optional(),
+	looseLeafPermitValidUntil: DateStringSchema.nullable().optional(),
+	eInvoicePermitNo: z.string().nullable().optional(),
+	eInvoicePermitIssuedAt: DateStringSchema.nullable().optional(),
+	eInvoicePermitValidUntil: DateStringSchema.nullable().optional(),
+	groupDiscountAllocation: z
+		.object({
+			headCount: z.number().int(),
+			vatRate: z.string(),
+			totalDiscount: z.string(),
+			totalVatExempt: z.string(),
+			totalNet: z.string(),
+			allocations: z.array(
+				z.object({
+					name: z.string(),
+					idNo: z.string(),
+					tin: z.string().nullable(),
+					signature: z.string().nullable(),
+					classification: z.string(),
+					shareInclusive: z.string(),
+					vatExemptAmount: z.string(),
+					discount: z.string(),
+					net: z.string(),
+				})
+			),
+		})
+		.nullable()
+		.optional(),
 	dateIssued: DateStringSchema.nullable(),
 	approvedInclusiveSeries: z.string(),
 	permitToUseNo: z.string(),

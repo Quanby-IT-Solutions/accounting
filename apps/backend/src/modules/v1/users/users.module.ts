@@ -10,6 +10,6 @@ import { UsersService } from "./users.service"
 	imports: [SecurityEventsModule],
 	controllers: [UsersController, RegistrationController],
 	providers: [UsersService, EmailService],
-	exports: [UsersService],
+	exports: [UsersService, EmailService],
 })
 export class UsersModule {}

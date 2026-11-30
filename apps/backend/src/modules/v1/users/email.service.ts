@@ -114,6 +114,32 @@ export class EmailService {
 		})
 	}
 
+	async sendBuyerDocument(params: {
+		to: string
+		subject: string
+		html: string
+		attachments: { filename: string; content: Buffer }[]
+	}) {
+		if (!this.mail || !this.transporter) return { success: false }
+		try {
+			await this.transporter.sendMail({
+				from: `"BCS" <${this.mail.sender}>`,
+				to: params.to,
+				subject: params.subject,
+				html: params.html,
+				attachments: params.attachments.map(file => ({
+					filename: file.filename,
+					content: file.content,
+					contentType: "application/pdf",
+				})),
+			})
+			return { success: true }
+		} catch {
+			console.error("Buyer invoice mail delivery failed")
+			return { success: false }
+		}
+	}
+
 	async sendTwoFactorCodeEmail(
 		to: string,
 		name: string,
