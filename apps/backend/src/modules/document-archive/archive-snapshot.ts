@@ -5,6 +5,7 @@ import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	deriveRecordedNonVatSalesBreakdown,
 	isVatAndPercentageTaxExemptSale,
+	normalizePaymentReceiptTitle,
 	sanitizeReceiptTemplate,
 	type ReceiptPreviewData,
 	type ReceiptTaxTreatment,
@@ -172,7 +173,7 @@ export function buildDocumentSnapshot(
 		documentTitle: isPayment
 			? kind === "refund-receipt"
 				? "Refund Receipt"
-				: "Payment Receipt"
+				: normalizePaymentReceiptTitle(saved.document_title)
 			: i.document_type === "service_invoice"
 				? "Service Invoice"
 				: i.document_type === "commercial_invoice"

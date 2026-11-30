@@ -176,7 +176,7 @@ for (const templateType of types) {
 			const html = render({ ...receipt, outputVat: 0 }, settings)
 			assert.match(html, /NON-VAT REG TIN 123-456-789-00000/)
 			assert.doesNotMatch(html, /(?:^|[>\s])VAT REG TIN/)
-			if (templateType === "payment_receipt") assert.match(html, /PAYMENT RECEIPT/)
+			if (templateType === "payment_receipt") assert.match(html, /OFFICIAL RECEIPT/)
 			else {
 				assert.doesNotMatch(html, /class="qb-receipt-vat-title"/)
 				assert.doesNotMatch(html, /VAT INVOICE - (?:ZERO-RATED|VAT EXEMPT) SALE/)

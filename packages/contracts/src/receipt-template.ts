@@ -622,6 +622,29 @@ export function cleanReceiptHtml(value: string) {
 		.trim()
 }
 
+export const paymentReceiptTitles = [
+	"Official Receipt",
+	"Acknowledgement Receipt",
+	"Collection Receipt",
+] as const
+
+export type PaymentReceiptTitle = (typeof paymentReceiptTitles)[number]
+
+/** Keep a saved Official, Acknowledgement, or Collection title. Older defaults become Official Receipt. */
+export function normalizePaymentReceiptTitle(
+	title: string | null | undefined
+): PaymentReceiptTitle {
+	const cleaned = String(title ?? "")
+		.trim()
+		.toLowerCase()
+	return paymentReceiptTitles.find(option => option.toLowerCase() === cleaned) ?? "Official Receipt"
+}
+
+export function paymentReceiptHeading(title: string | null | undefined, kind?: string | null) {
+	if (kind === "refund") return "REFUND RECEIPT"
+	return normalizePaymentReceiptTitle(title).toUpperCase()
+}
+
 export function sanitizeReceiptLogoUrl(value: string) {
 	const url = value.trim()
 	if (/^\/(?!\/)[^\s\\]*$/.test(url)) return url
@@ -672,10 +695,10 @@ export function sanitizeReceiptTemplate(
 			0,
 			300
 		),
-		documentTitle: String(input.documentTitle || DEFAULT_RECEIPT_TEMPLATE.documentTitle).slice(
-			0,
-			60
-		),
+		documentTitle:
+			templateType === "payment_receipt"
+				? normalizePaymentReceiptTitle(input.documentTitle)
+				: String(input.documentTitle || DEFAULT_RECEIPT_TEMPLATE.documentTitle).slice(0, 60),
 		accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 		footerHtml: cleanReceiptHtml(
 			String(input.footerHtml || DEFAULT_RECEIPT_TEMPLATE.footerHtml)
@@ -995,8 +1018,10 @@ export function buildReceiptDocumentMarkup(
 	].some(value => Boolean(value?.trim()))
 
 	if (isPaymentReceipt) {
-		const paymentDocumentTitle =
-			receipt.paymentDetails?.kind === "refund" ? "REFUND RECEIPT" : "PAYMENT RECEIPT"
+		const paymentDocumentTitle = paymentReceiptHeading(
+			receipt.documentLabel || settings.documentTitle,
+			receipt.paymentDetails?.kind
+		)
 		return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
 			<div class="qb-receipt-input-tax-notice"><strong>${SUPPLEMENTARY_DOCUMENT_INPUT_TAX_NOTICE}</strong></div>

@@ -73,7 +73,7 @@ for (const kind of ["payment", "refund"]) {
 					assert.ok(html.indexOf(notice) < html.indexOf('<section class="qb-receipt-form'))
 					assert.ok(
 						html.includes(
-							`<div class="qb-payment-heading-title">${kind === "refund" ? "REFUND RECEIPT" : "PAYMENT RECEIPT"}</div>`
+							`<div class="qb-payment-heading-title">${kind === "refund" ? "REFUND RECEIPT" : "OFFICIAL RECEIPT"}</div>`
 						)
 					)
 					assert.doesNotMatch(html, /<div class="qb-payment-heading-title">.*INVOICE/)
@@ -134,6 +134,48 @@ for (const documentLabel of ["Sales Invoice", "Service Invoice"]) {
 		}
 	})
 }
+
+for (const title of ["Official Receipt", "Acknowledgement Receipt", "Collection Receipt"]) {
+	test(`${title} replaces PAYMENT RECEIPT in the same heading and keeps the input-tax notice`, () => {
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const html = render(
+				{ ...receipt, documentLabel: title },
+				{
+					...DEFAULT_RECEIPT_TEMPLATE,
+					templateType: "payment_receipt",
+					documentTitle: title,
+					footerHtml: "Saved receipt footer",
+				}
+			)
+			assert.ok(html.includes(`<div class="qb-payment-heading-title">${title.toUpperCase()}</div>`))
+			assert.ok(!html.includes("PAYMENT RECEIPT"))
+			assert.ok(html.includes(notice))
+			assert.match(html, /Saved receipt footer/)
+		}
+		const exported = buildReceiptExportHtml(
+			{ ...receipt, documentLabel: title },
+			{
+				...DEFAULT_RECEIPT_TEMPLATE,
+				templateType: "payment_receipt",
+				documentTitle: title,
+			}
+		)
+		assert.match(exported, /\.qb-payment-heading-title \{[^}]*font-size: 17px/)
+	})
+}
+
+test("a stored Payment Receipt title prints as Official Receipt without dropping the notice", () => {
+	const html = buildReceiptDocumentMarkup(
+		{ ...receipt, documentLabel: "Payment Receipt" },
+		{
+			...DEFAULT_RECEIPT_TEMPLATE,
+			templateType: "payment_receipt",
+			documentTitle: "Payment Receipt",
+		}
+	)
+	assert.ok(html.includes('<div class="qb-payment-heading-title">OFFICIAL RECEIPT</div>'))
+	assert.ok(html.includes(notice))
+})
 
 test("a NON-VAT primary invoice retains its existing input-tax restriction", () => {
 	const html = buildReceiptDocumentMarkup(

@@ -143,7 +143,7 @@ for (const kind of ["payment", "refund"]) {
 				{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "payment_receipt" }
 			)
 			assert.ok(html.includes(marker))
-			assert.ok(html.includes(kind === "refund" ? "REFUND RECEIPT" : "PAYMENT RECEIPT"))
+			assert.ok(html.includes(kind === "refund" ? "REFUND RECEIPT" : "OFFICIAL RECEIPT"))
 			assert.match(html, /NON-VAT REG TIN/)
 		}
 	})

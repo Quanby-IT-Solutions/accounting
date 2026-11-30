@@ -1932,7 +1932,7 @@ async function bootstrap() {
 			sellerRegisteredName: "Quanby Solutions Inc.",
 			sellerTin: "000-000-000-000",
 			sellerAddress: "",
-			documentTitle: "Payment Receipt",
+			documentTitle: "Official Receipt",
 			accentColor: "#cc0880",
 			footerHtml: "",
 			showVatBreakdown: false,

@@ -29,6 +29,7 @@ import { cn } from "@/core/lib/utils"
 import {
 	MAX_INVOICE_NUMBER_DIGITS,
 	MIN_INVOICE_NUMBER_DIGITS,
+	paymentReceiptTitles,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "../lib/receipt-template"
@@ -42,13 +43,14 @@ export const invoiceDocumentTitleOptions = [
 	"Commercial Invoice",
 ] as const
 
+export const paymentReceiptTitleOptions = paymentReceiptTitles
+
 export const receiptTemplateTypeOptions: { label: string; value: ReceiptTemplateType }[] = [
 	{ label: "VAT Invoice", value: "vat_invoice" },
 	{ label: "Non-VAT Invoice", value: "non_vat_invoice" },
 	{ label: "VAT Invoice - VAT Exempt Sales (exempt)", value: "vat_exempt_invoice" },
 	{ label: "VAT Invoice - Zero-Rated Sale (0% VAT)", value: "vat_zero_rated_invoice" },
 	{ label: "Non-VAT Invoice - Mixed Sales Transaction", value: "non_vat_mixed_invoice" },
-	{ label: "Payment Receipt", value: "payment_receipt" },
 ]
 
 const fieldControlClass =
@@ -86,6 +88,7 @@ export type ReceiptTemplateEditorProps = {
 	documentTitle: string
 	activeDocumentTitle: string
 	templateType: ReceiptTemplateType
+	mode?: "invoice" | "payment"
 	hasSavedTemplate: boolean
 	hasUnsavedChanges: boolean
 	isFetching?: boolean
@@ -113,6 +116,7 @@ export function ReceiptTemplateEditor({
 	documentTitle,
 	activeDocumentTitle,
 	templateType,
+	mode = "invoice",
 	hasSavedTemplate,
 	hasUnsavedChanges,
 	isFetching = false,
@@ -130,6 +134,10 @@ export function ReceiptTemplateEditor({
 	onReset,
 	onSave,
 }: ReceiptTemplateEditorProps) {
+	const templateChoices =
+		mode === "payment"
+			? paymentReceiptTitleOptions.map(title => ({ label: title, value: title }))
+			: receiptTemplateTypeOptions
 	return (
 		<div className="grid gap-5 xl:grid-cols-[minmax(0,4fr)_minmax(0,3fr)]">
 			<Card className="border-border bg-card text-card-foreground min-w-0 shadow-sm">
@@ -174,18 +182,11 @@ export function ReceiptTemplateEditor({
 									Your company name from the saved profile or current setup draft.
 								</p>
 							</div>
-							<div className="space-y-2">
-								<Label className={fieldLabelClass} htmlFor="receipt-title">
-									Document Title
-								</Label>
-								{templateType === "payment_receipt" ? (
-									<Input
-										id="receipt-title"
-										className={fieldControlClass}
-										value={activeDocumentTitle}
-										readOnly
-									/>
-								) : (
+							{mode === "invoice" ? (
+								<div className="space-y-2">
+									<Label className={fieldLabelClass} htmlFor="receipt-title">
+										Document Title
+									</Label>
 									<select
 										id="receipt-title"
 										className={cn(fieldControlClass, "h-10 w-full")}
@@ -202,17 +203,15 @@ export function ReceiptTemplateEditor({
 											</option>
 										))}
 									</select>
-								)}
-								<p className="text-muted-foreground text-xs">
-									{templateType === "payment_receipt"
-										? "Payment Receipt is the supplementary collection form. Choose an invoice template to preview Sales, Service, or Commercial Invoice."
-										: issuingScope === "services_only"
+									<p className="text-muted-foreground text-xs">
+										{issuingScope === "services_only"
 											? "This company issues services. Service Invoice matches that scope. Sales Invoice and Commercial Invoice stay available to preview."
 											: issuingScope === "goods_only"
 												? "This company issues goods. Sales Invoice matches that scope. Service Invoice and Commercial Invoice stay available to preview."
 												: "Sales Invoice matches goods, Service Invoice matches services, and Commercial Invoice is an allowed invoice description. All three can be previewed."}
-								</p>
-							</div>
+									</p>
+								</div>
+							) : null}
 						</div>
 						<div className="space-y-2">
 							<Label className={fieldLabelClass} htmlFor="receipt-invoice-number-digits">
@@ -404,10 +403,23 @@ export function ReceiptTemplateEditor({
 						Template
 					</Label>
 					<Select
-						items={receiptTemplateTypeOptions}
-						value={templateType}
+						items={templateChoices}
+						value={mode === "payment" ? activeDocumentTitle : templateType}
 						disabled={readOnly}
-						onValueChange={onTemplateTypeChange}
+						onValueChange={value => {
+							if (mode === "payment") {
+								if (
+									value !== "Official Receipt" &&
+									value !== "Acknowledgement Receipt" &&
+									value !== "Collection Receipt"
+								)
+									return
+								onDocumentTitleChange?.(value)
+								onTemplateChange?.({ documentTitle: value, templateType: "payment_receipt" })
+								return
+							}
+							onTemplateTypeChange?.(value as ReceiptTemplateType | null)
+						}}
 					>
 						<SelectTrigger
 							id="receipt-template-type"
@@ -416,7 +428,7 @@ export function ReceiptTemplateEditor({
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							{receiptTemplateTypeOptions.map(option => (
+							{templateChoices.map(option => (
 								<SelectItem key={option.value} value={option.value}>
 									{option.label}
 								</SelectItem>
@@ -424,11 +436,13 @@ export function ReceiptTemplateEditor({
 						</SelectContent>
 					</Select>
 					<p className="text-muted-foreground text-xs">
-						{template.sellerVatRegistrationType === "non_vat"
-							? "This company is Non-VAT. Non-VAT Invoice, Mixed Sales, and Payment Receipt match that registration. VAT, VAT-exempt, and Zero-rated stay available to preview."
-							: template.sellerVatRegistrationType === "vat"
-								? "This company is VAT registered. VAT Invoice, VAT-exempt, Zero-rated, and Payment Receipt match that registration. Non-VAT formats stay available to preview."
-								: "VAT registration is not confirmed. All six formats stay available to preview."}
+						{mode === "payment"
+							? "Official Receipt, Acknowledgement Receipt, and Collection Receipt use this supplementary form. The chosen title replaces PAYMENT RECEIPT. The input-tax notice and footer stay in place."
+							: template.sellerVatRegistrationType === "non_vat"
+								? "This company is Non-VAT. Non-VAT Invoice and Mixed Sales match that registration. VAT, VAT-exempt, and Zero-rated stay available to preview."
+								: template.sellerVatRegistrationType === "vat"
+									? "This company is VAT registered. VAT Invoice, VAT-exempt, and Zero-rated match that registration. Non-VAT formats stay available to preview."
+									: "VAT registration is not confirmed. All five invoice formats stay available to preview."}
 					</p>
 				</div>
 				<ReceiptDocument

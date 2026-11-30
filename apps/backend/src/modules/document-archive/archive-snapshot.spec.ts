@@ -1079,6 +1079,21 @@ describe("immutable transaction document snapshots", () => {
 		expect(snapshot.receipt.amountPaid).toBe(300)
 		expect(snapshot.template.sellerRegisteredName).toBe("Actual Trading Inc")
 	})
+	it("keeps a saved acknowledgement receipt title on the payment snapshot", () => {
+		const row = source()
+		row.template = { ...row.template, document_title: "Acknowledgement Receipt" }
+		const snapshot = buildDocumentSnapshot(row, "payment-receipt")
+		expect(snapshot.template.documentTitle).toBe("Acknowledgement Receipt")
+		expect(snapshot.receipt.documentLabel).toBe("Acknowledgement Receipt")
+		expect(snapshot.template.templateType).toBe("payment_receipt")
+	})
+	it("uses Official Receipt when a saved payment template still has the old Payment Receipt title", () => {
+		const row = source()
+		row.template = { ...row.template, document_title: "Payment Receipt" }
+		const snapshot = buildDocumentSnapshot(row, "payment-receipt")
+		expect(snapshot.template.documentTitle).toBe("Official Receipt")
+		expect(snapshot.receipt.documentLabel).toBe("Official Receipt")
+	})
 	it("captures only this partial payment with its own number and historical balance", () => {
 		const snapshot = buildDocumentSnapshot(source(), "payment-receipt")
 		expect(snapshot.template.templateType).toBe("payment_receipt")

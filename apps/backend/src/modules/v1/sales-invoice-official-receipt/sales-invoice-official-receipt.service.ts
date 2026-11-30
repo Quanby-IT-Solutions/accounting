@@ -24,6 +24,7 @@ import {
 	isValidInvoiceNumberDigits,
 	isVatAndPercentageTaxExemptSale,
 	normalizeInvoiceNumberDigits,
+	normalizePaymentReceiptTitle,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	sanitizeReceiptLogoUrl,
 	type BeneficiaryIdType,
@@ -521,7 +522,10 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 		sellerRegisteredName: input.sellerRegisteredName.trim().slice(0, 120),
 		sellerTin: publicCompanyTin(input.sellerTin).slice(0, 60),
 		sellerAddress: input.sellerAddress.trim().slice(0, 300),
-		documentTitle: input.documentTitle.trim().slice(0, 60) || defaultReceiptTemplate.documentTitle,
+		documentTitle:
+			templateType === "payment_receipt"
+				? normalizePaymentReceiptTitle(input.documentTitle)
+				: input.documentTitle.trim().slice(0, 60) || defaultReceiptTemplate.documentTitle,
 		accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 		footerHtml:
 			cleanReceiptHtml(input.footerHtml).slice(0, 4000) || defaultReceiptTemplate.footerHtml,
@@ -3388,7 +3392,7 @@ export class SalesInvoiceOfficialReceiptService {
 			sellerAddress: replaceLegacyQuanbyTemplateValue(company.businessAddress, ""),
 			documentTitle:
 				templateType === "payment_receipt"
-					? "Payment Receipt"
+					? "Official Receipt"
 					: defaultReceiptTemplate.documentTitle,
 		}
 		const template = row ?? {
@@ -3428,7 +3432,10 @@ export class SalesInvoiceOfficialReceiptService {
 				template.sellerAddress,
 				companyDefaults.sellerAddress
 			),
-			documentTitle: template.documentTitle,
+			documentTitle:
+				template.templateType === "payment_receipt"
+					? normalizePaymentReceiptTitle(template.documentTitle)
+					: template.documentTitle,
 			accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 			footerHtml: template.footerHtml,
 			showVatBreakdown: template.templateType === "vat_invoice" ? template.showVatBreakdown : false,
