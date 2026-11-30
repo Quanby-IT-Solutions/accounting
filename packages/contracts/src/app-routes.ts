@@ -60,6 +60,16 @@ const CORE_VISITABLE_APP_ROUTES = [
 		category: "Books of Accounts",
 	},
 	{
+		path: "/accounting/offline-reconciliation",
+		label: "Offline Invoice Reconciliation",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/reports/invoices-issued-during-downtime",
+		label: "Invoices Issued During Downtime (Offline)",
+		category: "Reports",
+	},
+	{
 		path: "/accounting/cash-receipts-journal",
 		label: "Cash Receipts Journal",
 		category: "Books of Accounts",
@@ -464,12 +474,24 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 	}
 	if (
 		pathname === "/accounting/manual-invoices" ||
-		pathname === "/accounting/offline-official-numbers"
+		pathname === "/accounting/offline-official-numbers" ||
+		pathname === "/accounting/offline-reconciliation"
 	) {
 		return (
 			allowedRoutes.includes(pathname) ||
 			allowedRoutes.includes("/accounting/sales-invoice") ||
 			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
+		)
+	}
+	if (pathname === "/accounting/reports/invoices-issued-during-downtime") {
+		return (
+			allowedRoutes.includes(pathname) ||
+			allowedRoutes.includes("/accounting/sales-invoice") ||
+			allowedRoutes.includes("/accounting/sales-invoice-official-receipt") ||
+			allowedRoutes.includes("/accounting/trial-balance") ||
+			allowedRoutes.includes("/accounting/financial-statements") ||
+			allowedRoutes.includes("/accounting/bir-forms") ||
+			allowedRoutes.includes("/accounting/manual-invoices")
 		)
 	}
 	if (pathname === "/accounting/inventory-listing") {

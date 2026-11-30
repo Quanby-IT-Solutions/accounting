@@ -140,9 +140,15 @@ export default function OfflineOfficialNumbersPage() {
 					Offline official numbers
 				</h1>
 				<p className="text-muted-foreground text-sm">
-					Reserve a block while connected. A sales invoice saved on this device while disconnected
-					uses the next official number in the block. Provisional OFF- references stay available for
-					older drafts that were not reserved.
+					This reservation page is superseded. New offline invoices take the next number after the
+					last invoice this device has synced. When you reconnect, the server orders those invoices
+					with any online invoices by the time they were created and assigns the final serial. The
+					number printed offline is kept. Existing reserved blocks below are not deleted.
+				</p>
+				<p className="text-sm">
+					<a className="underline" href="/accounting/offline-reconciliation">
+						Open offline invoice reconciliation
+					</a>
 				</p>
 			</div>
 			{schema.isPending ? (

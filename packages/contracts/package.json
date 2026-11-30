@@ -13,6 +13,14 @@
 			"types": "./dist/offline-invoice.d.ts",
 			"default": "./dist/offline-invoice.js"
 		},
+		"./offline-serial-reconcile": {
+			"types": "./dist/offline-serial-reconcile.d.ts",
+			"default": "./dist/offline-serial-reconcile.js"
+		},
+		"./downtime-invoice-report": {
+			"types": "./dist/downtime-invoice-report.d.ts",
+			"default": "./dist/downtime-invoice-report.js"
+		},
 		"./statutory-benefits": {
 			"types": "./dist/statutory-benefits.d.ts",
 			"default": "./dist/statutory-benefits.js"

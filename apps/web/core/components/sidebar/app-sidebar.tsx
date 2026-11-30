@@ -186,7 +186,12 @@ function getQuanbySections(
 		routeItem(
 			"Offline Official Numbers",
 			"/accounting/offline-official-numbers",
-			"Reserve official invoice numbers and issue them while this device is disconnected."
+			"Historical reserved number blocks. New offline invoices are numbered on sync."
+		),
+		routeItem(
+			"Offline Invoice Reconciliation",
+			"/accounting/offline-reconciliation",
+			"Provisional offline numbers, final serials, and sync status."
 		),
 		routeItem(
 			"Cash Receipts Journal",
@@ -209,6 +214,11 @@ function getQuanbySections(
 
 	const financialReports = [
 		takeModule("trial-balance", "Trial Balance"),
+		routeItem(
+			"Invoices Issued During Downtime (Offline)",
+			"/accounting/reports/invoices-issued-during-downtime",
+			"Offline and paper invoices issued while the system was down, with final serials and adjustment notices."
+		),
 		takeModule("financial-statements", "Financial Statements"),
 		routeItem(
 			"2307 Withholding Tax - Sales",

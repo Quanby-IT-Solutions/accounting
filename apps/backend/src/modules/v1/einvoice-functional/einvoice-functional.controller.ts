@@ -7,10 +7,23 @@ import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { EinvoiceFunctionalService } from "./einvoice-functional.service"
+import { OfflineSerialService } from "./offline-serial.service"
+
+const REPORT_PAGES = [
+	"/accounting/reports/invoices-issued-during-downtime",
+	"/accounting/sales-invoice",
+	"/accounting/trial-balance",
+	"/accounting/financial-statements",
+	"/accounting/bir-forms",
+	"/accounting/manual-invoices",
+] as const
 
 @Controller()
 export class EinvoiceFunctionalController {
-	constructor(private readonly service: EinvoiceFunctionalService) {}
+	constructor(
+		private readonly service: EinvoiceFunctionalService,
+		private readonly offlineSerial: OfflineSerialService
+	) {}
 
 	@Implement(v1.einvoiceFunctional.schemaStatus)
 	@RequireAnyPage(
@@ -101,6 +114,54 @@ export class EinvoiceFunctionalController {
 	async publicInvoicePdf() {
 		return implement(v1.einvoiceFunctional.publicInvoicePdf).handler(async ({ input }) =>
 			this.service.publicInvoicePdf(input.token)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.syncOfflineSerial)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/offline-reconciliation")
+	async syncOfflineSerial(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.syncOfflineSerial).handler(async ({ input }) =>
+			this.offlineSerial.sync(input, session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.offlineReconciliation)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/offline-reconciliation")
+	async offlineReconciliation(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.offlineReconciliation).handler(async () =>
+			this.offlineSerial.reconciliation(session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.offlineSyncNoticePdf)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/offline-reconciliation", ...REPORT_PAGES)
+	async offlineSyncNoticePdf(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.offlineSyncNoticePdf).handler(async ({ input }) =>
+			this.offlineSerial.noticePdf(input.id, session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.downtimeInvoices)
+	@RequireAnyPage(...REPORT_PAGES)
+	async downtimeInvoices(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.downtimeInvoices).handler(async ({ input }) =>
+			this.offlineSerial.downtimeReport(input, session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.downtimeInvoiceExport)
+	@RequireAnyPage(...REPORT_PAGES)
+	async downtimeInvoiceExport(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.downtimeInvoiceExport).handler(async ({ input }) =>
+			this.offlineSerial.downtimeExport(input, session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.recordDowntimePaperInvoice)
+	@RequireAnyPage(...REPORT_PAGES)
+	async recordDowntimePaperInvoice(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.recordDowntimePaperInvoice).handler(async ({ input }) =>
+			this.offlineSerial.recordPaper(input, session.user.id)
 		)
 	}
 }

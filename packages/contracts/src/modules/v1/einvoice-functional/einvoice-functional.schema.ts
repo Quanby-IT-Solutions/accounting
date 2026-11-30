@@ -141,3 +141,153 @@ export const PublicBuyerPdfSchema = z.object({
 	filename: z.string(),
 	pdfBase64: z.string(),
 })
+
+export const SyncOfflineSerialSchema = z.object({
+	idempotencyKey: z.uuid(),
+	provisionalNumber: z.number().int().positive(),
+	deviceId: z
+		.string()
+		.trim()
+		.regex(/^[A-Za-z0-9_-]{4,64}$/),
+	createdAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/),
+	lastCommonNumber: z.number().int().nonnegative(),
+	offlineReference: z.string().trim().max(55).optional(),
+	payload: z.record(z.string(), z.unknown()),
+})
+
+export const SyncOfflineSerialResultSchema = z.object({
+	id: z.number().int().positive(),
+	mutationId: z.string(),
+	recordId: z.string(),
+	referenceNo: z.string(),
+	invoiceNo: z.string(),
+	provisionalNumber: z.string(),
+	finalNumber: z.string(),
+	renumbered: z.boolean(),
+	adjustmentDocumentNo: z.string().nullable(),
+	adjustmentDocumentName: z.string().nullable(),
+	syncedAt: z.string(),
+	offlineReference: z.string().nullable(),
+	offlineCreatedAt: z.string().nullable(),
+})
+
+export const OfflineReconciliationSchema = z.object({
+	invoices: z.array(
+		z.object({
+			id: z.number().int(),
+			invoiceNo: z.string().nullable(),
+			provisionalNumber: z.string().nullable(),
+			finalNumber: z.string().nullable(),
+			offlineCreatedAt: z.string().nullable(),
+			syncedAt: z.string().nullable(),
+			deviceId: z.string().nullable(),
+			status: z.string(),
+			renumberedAt: z.string().nullable(),
+			reason: z.string().nullable(),
+		})
+	),
+	notices: z.array(
+		z.object({
+			id: z.number().int(),
+			documentNo: z.string(),
+			documentName: z.string(),
+			salesInvoiceId: z.number().int().nullable(),
+			provisionalNumber: z.string(),
+			finalNumber: z.string().nullable(),
+			offlineCreatedAt: z.string(),
+			syncedAt: z.string(),
+			reason: z.string(),
+			deviceId: z.string(),
+			userName: z.string().nullable(),
+			outcome: z.string(),
+		})
+	),
+})
+
+export const NoticePdfSchema = z.object({
+	id: z.number().int().positive(),
+})
+
+export const DowntimeReportQuerySchema = z.object({
+	from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+	to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+	deviceOrUser: z.string().trim().max(120).optional(),
+})
+
+export const DowntimeInvoiceRowSchema = z.object({
+	id: z.string(),
+	source: z.enum(["offline", "paper"]),
+	provisionalNumber: z.string(),
+	finalNumber: z.string().nullable(),
+	offlineCreatedAt: z.string(),
+	syncedAt: z.string().nullable(),
+	deviceId: z.string().nullable(),
+	issuedBy: z.string().nullable(),
+	userId: z.string().nullable(),
+	customerName: z.string().nullable(),
+	customerTin: z.string().nullable(),
+	vatable: z.string(),
+	vat: z.string(),
+	exempt: z.string(),
+	zeroRated: z.string(),
+	total: z.string(),
+	status: z.string(),
+	noticeNumber: z.string().nullable(),
+})
+
+export const DowntimeReportSchema = z.object({
+	reportName: z.string(),
+	header: z.object({
+		companyName: z.string(),
+		tin: z.string(),
+		address: z.string(),
+		from: z.string(),
+		to: z.string(),
+		deviceOrUser: z.string().nullable().optional(),
+		generatedAt: z.string(),
+	}),
+	rows: z.array(DowntimeInvoiceRowSchema),
+	totals: z.object({
+		count: z.number().int(),
+		vatable: z.string(),
+		vat: z.string(),
+		exempt: z.string(),
+		zeroRated: z.string(),
+		total: z.string(),
+	}),
+})
+
+export const DowntimeExportSchema = DowntimeReportQuerySchema.extend({
+	format: z.enum(["csv", "pdf"]),
+})
+
+export const DowntimeExportResultSchema = z.object({
+	filename: z.string(),
+	contentType: z.string(),
+	bodyBase64: z.string(),
+})
+
+export const RecordDowntimePaperSchema = z.object({
+	bookletSerial: z
+		.string()
+		.trim()
+		.min(1)
+		.max(40)
+		.regex(/^[A-Za-z0-9][A-Za-z0-9./-]*$/),
+	issuedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/),
+	deviceId: z.string().trim().max(64).optional(),
+	customerName: z.string().trim().max(160).optional(),
+	customerTin: z.string().trim().max(40).optional(),
+	details: z.string().trim().max(500).optional(),
+	vatable: z.string().optional(),
+	vat: z.string().optional(),
+	exempt: z.string().optional(),
+	zeroRated: z.string().optional(),
+	total: z.string().optional(),
+})
+
+export const RecordDowntimePaperResultSchema = z.object({
+	id: z.number().int(),
+	bookletSerial: z.string(),
+	total: z.string(),
+})

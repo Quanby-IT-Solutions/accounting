@@ -223,6 +223,16 @@ export function OfflineProvider({
 	}, [])
 	const activeState =
 		state?.context?.userId === userId && state.context.companyId === companyId ? state : null
+	const unsyncedCount = (activeState?.pending ?? 0) + (activeState?.failed ?? 0)
+	useEffect(() => {
+		if (!unsyncedCount) return
+		const warn = (event: BeforeUnloadEvent) => {
+			event.preventDefault()
+			event.returnValue = ""
+		}
+		window.addEventListener("beforeunload", warn)
+		return () => window.removeEventListener("beforeunload", warn)
+	}, [unsyncedCount])
 
 	return (
 		<OfflineWorkspaceContext.Provider
@@ -255,7 +265,7 @@ export async function confirmOfflineSignOut() {
 	return (
 		unsynced === 0 ||
 		window.confirm(
-			`You have ${unsynced} unsynced offline draft${unsynced === 1 ? "" : "s"}. Signing out removes saved data and drafts from this device. Export or sync them first to keep a copy. Continue signing out?`
+			`You have ${unsynced} unsynced offline invoice${unsynced === 1 ? "" : "s"} still only on this device. Signing out deletes them before they reach the server. Sync first, then sign out. Continue signing out?`
 		)
 	)
 }

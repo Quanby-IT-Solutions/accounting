@@ -114,6 +114,8 @@
 		"testEnvironment": "node",
 		"moduleNameMapper": {
 			"^@repo/contracts/offline-invoice$": "<rootDir>/../../../packages/contracts/src/offline-invoice.ts",
+			"^@repo/contracts/offline-serial-reconcile$": "<rootDir>/../../../packages/contracts/src/offline-serial-reconcile.ts",
+			"^@repo/contracts/downtime-invoice-report$": "<rootDir>/../../../packages/contracts/src/downtime-invoice-report.ts",
 			"^@repo/contracts/bir-2307$": "<rootDir>/../../../packages/contracts/src/bir-2307.ts",
 			"^\\./bir-2307-book\\.js$": "<rootDir>/../../../packages/contracts/src/bir-2307-book.ts",
 			"^@repo/db/workspace-access$": "<rootDir>/../../../packages/db/src/workspace-access.ts",

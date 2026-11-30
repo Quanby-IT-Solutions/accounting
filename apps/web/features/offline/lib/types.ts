@@ -4,6 +4,7 @@ export type OfflineContext = {
 	name: string
 	allowedRoutes: string[]
 	expiresAt: string
+	lastInvoiceNumber?: number
 }
 
 export type OfflineKind = "sales-draft" | "schedule" | "backup-plan" | "request"
@@ -17,6 +18,10 @@ export type OfflineMutation = {
 	createdAt: string
 	/** Provisional local sales-draft reference; absent on legacy queue records. */
 	offlineReference?: string
+	/** Next number after the last invoice this device had synced, plus earlier offline invoices. */
+	provisionalNumber?: number
+	deviceId?: string
+	lastCommonNumber?: number
 	status: "pending" | "failed" | "synced"
 	error?: string
 	result?: {

@@ -8,9 +8,19 @@ import {
 	ManualInvoiceQuerySchema,
 	ManualInvoiceRowSchema,
 	OfflineBlockSchema,
+	DowntimeExportResultSchema,
+	DowntimeExportSchema,
+	DowntimeReportQuerySchema,
+	DowntimeReportSchema,
+	NoticePdfSchema,
+	OfflineReconciliationSchema,
 	PublicBuyerInvoiceSchema,
 	PublicBuyerPdfSchema,
+	RecordDowntimePaperResultSchema,
+	RecordDowntimePaperSchema,
 	ReserveOfflineBlockSchema,
+	SyncOfflineSerialResultSchema,
+	SyncOfflineSerialSchema,
 	SaveBranchSeriesSchema,
 	SchemaStatusSchema,
 	SendBuyerInvoiceSchema,
@@ -127,4 +137,63 @@ export const einvoiceFunctionalContract = {
 		})
 		.input(BuyerTokenSchema)
 		.output(PublicBuyerPdfSchema),
+
+	syncOfflineSerial: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/offline-serial-sync",
+			summary: "Accept one offline invoice and assign final serials by creation time",
+			tags: [TAG],
+		})
+		.input(SyncOfflineSerialSchema)
+		.output(SyncOfflineSerialResultSchema),
+
+	offlineReconciliation: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/offline-reconciliation",
+			summary: "List offline invoices and their final numbers",
+			tags: [TAG],
+		})
+		.output(OfflineReconciliationSchema),
+
+	offlineSyncNoticePdf: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/offline-sync-notices/{id}/pdf",
+			summary: "Download an Offline Sync Adjustment Notice",
+			tags: [TAG],
+		})
+		.input(NoticePdfSchema)
+		.output(PublicBuyerPdfSchema),
+
+	downtimeInvoices: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/downtime-invoices",
+			summary: "Invoices issued during downtime, offline or on paper",
+			tags: [TAG],
+		})
+		.input(DowntimeReportQuerySchema)
+		.output(DowntimeReportSchema),
+
+	downtimeInvoiceExport: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/downtime-invoices/export",
+			summary: "Download the downtime invoice report",
+			tags: [TAG],
+		})
+		.input(DowntimeExportSchema)
+		.output(DowntimeExportResultSchema),
+
+	recordDowntimePaperInvoice: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/downtime-paper-invoices",
+			summary: "Record a paper invoice issued during downtime",
+			tags: [TAG],
+		})
+		.input(RecordDowntimePaperSchema)
+		.output(RecordDowntimePaperResultSchema),
 }

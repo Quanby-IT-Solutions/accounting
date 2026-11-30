@@ -304,6 +304,9 @@ export type ReceiptPreviewData = {
 	/** Provisional device capture provenance; never the official invoice serial. */
 	offlineReference?: string | null
 	offlineCreatedAt?: string | null
+	/** Number printed while offline. Shown beside the final number when they differ. */
+	offlineProvisionalNumber?: string | null
+	offlineProvisionalIssuedAt?: string | null
 	documentLabel?: string
 	/** Transaction classification; this never changes the seller's VAT registration. */
 	taxTreatment?: ReceiptTaxTreatment
@@ -445,6 +448,33 @@ export type ReceiptPreviewData = {
 	amountNetOfVat?: number
 	discountBase?: number
 	statutoryDiscountAmount?: number
+}
+
+function offlineProvisionalCaptionMarkup(receipt: ReceiptPreviewData) {
+	const provisional = receipt.offlineProvisionalNumber?.trim()
+	const issuedAt = receipt.offlineProvisionalIssuedAt
+	if (!provisional || !issuedAt) return ""
+	const printed = provisional.replace(/\D/g, "").replace(/^0+/, "") || provisional
+	const finalNumber = receipt.documentNo.replace(/\D/g, "").replace(/^0+/, "") || "0"
+	if (/^\d+$/.test(provisional.replace(/\s/g, "")) && printed === finalNumber) return ""
+	const time = Date.parse(issuedAt)
+	if (!Number.isFinite(time)) return ""
+	const parts = Object.fromEntries(
+		new Intl.DateTimeFormat("en-GB", {
+			timeZone: "Asia/Manila",
+			year: "numeric",
+			month: "short",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+			hourCycle: "h23",
+		})
+			.formatToParts(new Date(time))
+			.map(part => [part.type, part.value])
+	)
+	const display = `${parts.day} ${parts.month} ${parts.year} ${parts.hour}:${parts.minute}:${parts.second}`
+	return `<p class="qb-receipt-offline-provisional">Issued offline as provisional No. ${escapeReceiptHtml(provisional)} on ${escapeReceiptHtml(display)}</p>`
 }
 
 /** Show only a complete saved draft reference and matching canonical device timestamp. */
@@ -1364,6 +1394,7 @@ export function buildReceiptDocumentMarkup(
 	const offlineProvenanceMarkup = offlineProvenance
 		? `<div class="qb-receipt-offline-provenance"><strong>Offline draft reference</strong><span class="qb-receipt-offline-reference">${escapeReceiptHtml(offlineProvenance.reference)}</span><strong>Captured on device</strong><span>${escapeReceiptHtml(offlineProvenance.displayTime)}</span></div>`
 		: ""
+	const offlineProvisionalMarkup = offlineProvisionalCaptionMarkup(receipt)
 
 	return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
@@ -1386,6 +1417,7 @@ export function buildReceiptDocumentMarkup(
 						${exemptLegendMarkup}
 						${offlineProvenanceMarkup}
 						<div class="qb-receipt-number"><span>Invoice No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
+						${offlineProvisionalMarkup}
 					</div>
 				</header>
 

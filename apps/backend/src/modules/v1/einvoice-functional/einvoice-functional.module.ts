@@ -4,10 +4,11 @@ import { SalesInvoiceOfficialReceiptModule } from "@/modules/v1/sales-invoice-of
 
 import { EinvoiceFunctionalController } from "./einvoice-functional.controller"
 import { EinvoiceFunctionalService } from "./einvoice-functional.service"
+import { OfflineSerialService } from "./offline-serial.service"
 
 @Module({
 	imports: [SalesInvoiceOfficialReceiptModule],
 	controllers: [EinvoiceFunctionalController],
-	providers: [EinvoiceFunctionalService],
+	providers: [EinvoiceFunctionalService, OfflineSerialService],
 })
 export class EinvoiceFunctionalModule {}

@@ -79,7 +79,11 @@ import {
 	taxConfigurations,
 	users,
 } from "@repo/db/schema"
-import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
+import {
+	DATABASE_UPDATE_MESSAGE,
+	isMissingSchemaError,
+	schemaCapability,
+} from "@repo/db/schema-capability"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { salesInvoiceAuditEvent, salesInvoiceAuditValues } from "@/common/audit/sales-invoice-audit"
@@ -1857,6 +1861,9 @@ export class SalesInvoiceOfficialReceiptService {
 			invoiceId: invoice.id,
 			offlineReference: invoice.offlineReference ?? null,
 			offlineCreatedAt: invoice.offlineCreatedAt ?? null,
+			offlineProvisionalNumber: invoice.offlineProvisionalNumber ?? null,
+			finalNumber: invoice.finalNumber ?? null,
+			renumberReason: invoice.renumberReason ?? null,
 			documentLabel: documentLabel.toUpperCase(),
 			taxTreatment: savedInvoiceTaxTreatment(invoice, sellerVatRegistrationType),
 			vatAndPercentageTaxExempt: isVatAndPercentageTaxExemptSale({
@@ -3283,6 +3290,7 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 
 		const extras = await this.invoiceExtras(rows.map(row => row.id))
+		const offlineSerials = await this.offlineSerialColumns(rows.map(row => row.id))
 
 		return rows.map(row => {
 			const payments = paymentMap.get(row.id) ?? []
@@ -3323,6 +3331,12 @@ export class SalesInvoiceOfficialReceiptService {
 				transactionNo: row.transactionNo,
 				offlineReference: row.offlineReference ?? null,
 				offlineCreatedAt: row.offlineCreatedAt ? toTimestamp(row.offlineCreatedAt) : null,
+				...(offlineSerials.get(row.id) ?? {
+					offlineProvisionalNumber: null,
+					finalNumber: null,
+					renumberedAt: null,
+					renumberReason: null,
+				}),
 				transactionDate: toDateOnly(row.transactionDate),
 				dueDate: toDateOnly(row.dueDate),
 				salesType: row.salesType,
@@ -3744,6 +3758,59 @@ export class SalesInvoiceOfficialReceiptService {
 		if (!manual) return {}
 		if ("error" in manual) throw new BadRequestException(manual.error)
 		return { invoiceNo: manual.serial, receiptNo: manual.serial }
+	}
+
+	private async offlineSerialColumns(ids: number[]) {
+		const extras = new Map<
+			number,
+			{
+				offlineProvisionalNumber: string | null
+				finalNumber: string | null
+				renumberedAt: string | null
+				renumberReason: string | null
+			}
+		>()
+		if (!ids.length) return extras
+		try {
+			const result = rowsFromExecuteResult<{
+				id: number
+				offlineProvisionalNumber: string | null
+				finalNumber: string | null
+				renumberedAt: Date | string | null
+				renumberReason: string | null
+			}>(
+				await this.db.execute(sql`
+					SELECT id,
+						offline_provisional_number AS "offlineProvisionalNumber",
+						final_number AS "finalNumber",
+						renumbered_at AS "renumberedAt",
+						renumber_reason AS "renumberReason"
+					FROM sales_invoice
+					WHERE id IN (${sql.join(
+						ids.map(id => sql`${id}`),
+						sql`, `
+					)})
+				`)
+			)
+			for (const row of result) {
+				const renumbered =
+					row.renumberedAt instanceof Date
+						? row.renumberedAt
+						: row.renumberedAt
+							? new Date(row.renumberedAt)
+							: null
+				extras.set(row.id, {
+					offlineProvisionalNumber: row.offlineProvisionalNumber,
+					finalNumber: row.finalNumber,
+					renumberedAt:
+						renumbered && Number.isFinite(renumbered.getTime()) ? renumbered.toISOString() : null,
+					renumberReason: row.renumberReason,
+				})
+			}
+		} catch (error) {
+			if (!isMissingSchemaError(error)) throw error
+		}
+		return extras
 	}
 
 	private async invoiceExtras(ids: number[]) {

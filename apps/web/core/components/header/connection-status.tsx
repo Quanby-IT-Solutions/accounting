@@ -1,6 +1,7 @@
 "use client"
 
 import { useSyncExternalStore } from "react"
+import Link from "next/link"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -88,7 +89,7 @@ export function ConnectionStatus() {
 					<span className={styles.label}>{label}</span>
 				</span>
 				{pending > 0 ? (
-					<span className={styles.pending} aria-label={`${pending} unsynced drafts`}>
+					<span className={styles.pending} aria-label={`${pending} unsynced offline invoices`}>
 						{pending}
 					</span>
 				) : null}
@@ -109,7 +110,7 @@ export function ConnectionStatus() {
 					<dd className="text-right" role="status">
 						{liveLabel}
 					</dd>
-					<dt className="text-muted-foreground">Pending drafts</dt>
+					<dt className="text-muted-foreground">Unsynced invoices</dt>
 					<dd className="text-right">{offline?.state?.pending ?? 0}</dd>
 					<dt className="text-muted-foreground">Need attention</dt>
 					<dd className="text-right">{offline?.state?.failed ?? 0}</dd>
@@ -120,9 +121,12 @@ export function ConnectionStatus() {
 					</p>
 				) : null}
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					Saved records stay in this workspace. Changes made while offline are kept on this device,
-					shown immediately, and sync in order when the connection returns.
+					Offline invoices stay on this device until sync finishes. The badge is the number still
+					waiting. Closing this tab warns you when any are unsynced.
 				</p>
+				<Link href="/accounting/offline-reconciliation" className="text-xs underline">
+					Open offline reconciliation
+				</Link>
 				{offline?.drafts?.length ? (
 					<ul className="grid max-h-48 gap-2 overflow-auto">
 						{offline.drafts.map(draft => (

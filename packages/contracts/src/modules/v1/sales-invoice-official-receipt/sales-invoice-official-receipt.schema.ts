@@ -290,6 +290,10 @@ export const SalesPaymentSchema = z.object({
 export const SalesInvoiceSchema = z.object({
 	offlineReference: z.string().nullable().optional(),
 	offlineCreatedAt: DateTimeStringSchema.nullable().optional(),
+	offlineProvisionalNumber: z.string().nullable().optional(),
+	finalNumber: z.string().nullable().optional(),
+	renumberedAt: DateTimeStringSchema.nullable().optional(),
+	renumberReason: z.string().nullable().optional(),
 	statutoryBenefitVerification: RecordedStatutoryBenefitVerificationSchema.nullable().optional(),
 	statutoryDiscountBreakdown: StatutoryDiscountBreakdownSchema.nullable().optional(),
 	sourceCustomerName: z.string().nullable().optional(),
@@ -690,6 +694,9 @@ export const UpdateReceiptTemplateSchema = z.object({
 export const SalesInvoiceReceiptPreviewSchema = z.object({
 	offlineReference: z.string().nullable().optional(),
 	offlineCreatedAt: DateTimeStringSchema.nullable().optional(),
+	offlineProvisionalNumber: z.string().nullable().optional(),
+	finalNumber: z.string().nullable().optional(),
+	renumberReason: z.string().nullable().optional(),
 	statutoryBenefitVerification: RecordedStatutoryBenefitVerificationSchema.nullable().optional(),
 	statutoryDiscountBreakdown: StatutoryDiscountBreakdownSchema.nullable().optional(),
 	invoiceId: z.number().int().positive(),

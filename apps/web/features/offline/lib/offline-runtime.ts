@@ -273,6 +273,9 @@ export function offlineRuntimeFactory(
 		}
 		context = verified
 		await store("meta", "readwrite", store => store.put({ key: "context", value: verified }))
+		const syncedNumber = verified.lastInvoiceNumber
+		if (typeof syncedNumber === "number" && Number.isSafeInteger(syncedNumber))
+			await rememberInvoiceNumber(syncedNumber)
 		return verified
 	}
 
@@ -345,6 +348,44 @@ export function offlineRuntimeFactory(
 					context.allowedRoutes.includes("/accounting/receipts")))
 		)
 	}
+	function deviceId() {
+		const key = "qacctg.official-device-id"
+		const existing = localStorage.getItem(key)
+		if (existing && /^[A-Za-z0-9_-]{4,64}$/.test(existing)) return existing
+		const created = crypto.randomUUID()
+		localStorage.setItem(key, created)
+		return created
+	}
+	async function readLastInvoiceNumber() {
+		if (!valid(context)) return 0
+		const row = await store<{ value?: number } | undefined>("meta", "readonly", store =>
+			store.get(`last-invoice-number:${scope()}`)
+		)
+		return Number.isSafeInteger(row?.value) && (row?.value ?? 0) >= 0 ? row!.value! : 0
+	}
+	async function rememberInvoiceNumber(value: number) {
+		if (!Number.isSafeInteger(value) || value < 0 || !valid(context)) return
+		const current = await readLastInvoiceNumber()
+		if (value <= current) return
+		await store("meta", "readwrite", store =>
+			store.put({ key: `last-invoice-number:${scope()}`, scope: scope(), value })
+		)
+	}
+	function highestInvoiceSerial(value: unknown, max = 0): number {
+		if (Array.isArray(value)) {
+			for (const item of value) max = Math.max(max, highestInvoiceSerial(item, 0))
+			return max
+		}
+		if (!value || typeof value !== "object") return max
+		const record = value as Record<string, unknown>
+		for (const key of ["invoiceNo", "primaryDocumentNo", "finalNumber"]) {
+			if (typeof record[key] === "string" && /^\d+$/.test(record[key]))
+				max = Math.max(max, Number(record[key]))
+		}
+		if (Array.isArray(record.invoices)) max = Math.max(max, highestInvoiceSerial(record.invoices, max))
+		if (Array.isArray(record.records)) max = Math.max(max, highestInvoiceSerial(record.records, max))
+		return max
+	}
 	async function snapshot(
 		url: URL,
 		response: Response,
@@ -363,6 +404,10 @@ export function offlineRuntimeFactory(
 		if (text.length > 3_000_000 || expectedScope !== scope() || expectedGeneration !== generation)
 			return
 		const data: unknown = JSON.parse(text)
+		if (url.pathname.includes("sales-invoice")) {
+			const highest = highestInvoiceSerial(data)
+			if (highest > 0) await rememberInvoiceNumber(highest)
+		}
 		const localUrl = `${url.pathname}${url.search}`
 		await store("snapshots", "readwrite", store =>
 			store.put({
@@ -522,6 +567,9 @@ export function offlineRuntimeFactory(
 			context = next
 			error = null
 			await store("meta", "readwrite", store => store.put({ key: "context", value: next }))
+			const syncedNumber = next.lastInvoiceNumber
+			if (typeof syncedNumber === "number" && Number.isSafeInteger(syncedNumber))
+				await rememberInvoiceNumber(syncedNumber)
 			await notify()
 		},
 		async getState() {
@@ -651,7 +699,29 @@ export function offlineRuntimeFactory(
 									await notify()
 									continue
 								}
-								response = await fetchOnline(requestUrl, {
+								response =
+									typeof mutation.provisionalNumber === "number"
+										? await fetchOnline("/api/v1/einvoice/offline-serial-sync", {
+												method: "POST",
+												headers: {
+													"Content-Type": "application/json",
+													"Idempotency-Key": mutation.id,
+												},
+												credentials: "include",
+												cache: "no-store",
+												body: JSON.stringify({
+													idempotencyKey: mutation.id,
+													provisionalNumber: mutation.provisionalNumber,
+													deviceId: mutation.deviceId,
+													createdAt: mutation.createdAt,
+													lastCommonNumber: mutation.lastCommonNumber ?? 0,
+													...(mutation.offlineReference
+														? { offlineReference: mutation.offlineReference }
+														: {}),
+													payload: body,
+												}),
+											})
+										: await fetchOnline(requestUrl, {
 									method: payload.method ?? "POST",
 									headers: {
 										"Content-Type": "application/json",
@@ -898,6 +968,11 @@ export function offlineRuntimeFactory(
 				createsCollection(input.method.toUpperCase(), input.url) &&
 				/invoice|receipt/i.test(input.url)
 			const offlineReference = invoiceCreate ? formatReference(createdAt, id) : undefined
+			const lastCommonNumber = invoiceCreate ? await readLastInvoiceNumber() : 0
+			const alreadyIssued = invoiceCreate
+				? rows.filter(row => row.status !== "synced" && typeof row.provisionalNumber === "number").length
+				: 0
+			const provisionalNumber = invoiceCreate ? lastCommonNumber + alreadyIssued + 1 : undefined
 			if (offlineReference) {
 				if (typeof body.invoiceNo !== "string") body.invoiceNo = offlineReference
 				if (typeof body.referenceNo !== "string") body.referenceNo = offlineReference
@@ -910,6 +985,9 @@ export function offlineRuntimeFactory(
 				payload: { method: input.method, url: input.url, body, tempId },
 				createdAt,
 				...(offlineReference ? { offlineReference } : {}),
+				...(provisionalNumber
+					? { provisionalNumber, deviceId: deviceId(), lastCommonNumber }
+					: {}),
 				status: "pending",
 			}
 			await store("mutations", "readwrite", store => store.add({ ...mutation, key: mutation.id }))
@@ -988,6 +1066,10 @@ export function offlineRuntimeFactory(
 		return Response.json({
 			...stored,
 			id: stored.id ?? tempId,
+			invoiceNo:
+				typeof mutation.provisionalNumber === "number"
+					? String(mutation.provisionalNumber).padStart(6, "0")
+					: stored.invoiceNo,
 			pendingSync: true,
 			offlineReference:
 				typeof mutation.offlineReference === "string" ? mutation.offlineReference : null,
@@ -1002,7 +1084,7 @@ export function offlineRuntimeFactory(
 	window.addEventListener("offline", () => emit())
 	window.addEventListener("online", () => {
 		emit()
-		void api.sync()
+		void api.sync(true)
 	})
 	window.addEventListener("focus", () => {
 		if (navigator.onLine) void api.sync()

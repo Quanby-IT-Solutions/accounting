@@ -89,11 +89,6 @@ import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finan
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { BirEisStatusPanel } from "@/features/bir-eis/components/bir-eis-status-panel"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import {
-	claimStoredOfficialNumber,
-	officialBlockStatus,
-	readOfficialBlock,
-} from "@/features/offline/lib/official-number-store"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
 import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
 import {
@@ -1215,7 +1210,6 @@ export default function SalesInvoicePage() {
 	const sourceSearch = searchParams.get("search") ?? ""
 	const [search, setSearch] = useState(sourceSearch)
 	const [deviceOnline, setDeviceOnline] = useState(true)
-	const [officialBlockRevision, setOfficialBlockRevision] = useState(0)
 	const [numberingOpen, setNumberingOpen] = useState(false)
 	useEffect(() => {
 		setNumberingOpen(window.sessionStorage.getItem("qacctg.invoice-numbering-open") === "1")
@@ -2012,6 +2006,8 @@ export default function SalesInvoicePage() {
 					documentNo: previewData.receiptNo || previewData.invoiceNo || "—",
 					offlineReference: previewData.offlineReference,
 					offlineCreatedAt: previewData.offlineCreatedAt,
+					offlineProvisionalNumber: detailInvoice?.offlineProvisionalNumber,
+					offlineProvisionalIssuedAt: detailInvoice?.offlineCreatedAt,
 					documentLabel: previewData.documentLabel || documentTitle.toUpperCase(),
 					companyId: previewData.taxpayerName,
 					sellerRegisteredName: previewData.taxpayerName,
@@ -3296,34 +3292,7 @@ export default function SalesInvoicePage() {
 			)
 				throw new Error("Enter the official number printed on the original invoice.")
 			const customerId = isHistoricalRecord ? undefined : await resolveCustomerForSubmit()
-			let reserved: { number: number; deviceId: string; branchCode: string } | null = null
-			if (
-				!deviceOnline &&
-				formMode !== "edit" &&
-				!isHistoricalRecord &&
-				formState.recordOrigin !== "historical"
-			) {
-				if (formState.reservedOfficialNumber) {
-					reserved = {
-						number: Number(formState.reservedOfficialNumber),
-						deviceId: formState.offlineDeviceId,
-						branchCode: formState.offlineBranchCode,
-					}
-				} else {
-					const issued = claimStoredOfficialNumber()
-					if (issued && "error" in issued) throw new Error(issued.error)
-					if (issued) {
-						reserved = issued
-						setFormState(current => ({
-							...current,
-							reservedOfficialNumber: String(issued.number),
-							offlineDeviceId: issued.deviceId,
-							offlineBranchCode: issued.branchCode,
-						}))
-						setOfficialBlockRevision(value => value + 1)
-					}
-				}
-			}
+			const reserved = null
 			const payload = buildPayload(customerId, reserved)
 			if (formMode === "edit") {
 				if (!editingId) throw new Error("Select an invoice to edit.")
@@ -3337,6 +3306,13 @@ export default function SalesInvoicePage() {
 				}
 			} else {
 				const saved = await createMutation.mutateAsync(payload)
+				if ((saved as { pendingSync?: boolean }).pendingSync) {
+					setIsFormOpen(false)
+					setFormError(
+						`Provisional No. ${invoiceNumber(saved)} is saved on this device. Reconnect to sync it. The final number follows the time it was created.`
+					)
+					return
+				}
 				if (!isHistoricalRecord && saved.postingStatus !== "posted") {
 					// Older servers can save a draft before a posting failure. Retry that
 					// same record instead of creating a second numbered invoice.
@@ -3442,6 +3418,8 @@ export default function SalesInvoicePage() {
 			documentNo: invoiceNumber(invoice),
 			offlineReference: invoice.offlineReference,
 			offlineCreatedAt: invoice.offlineCreatedAt,
+			offlineProvisionalNumber: invoice.offlineProvisionalNumber,
+			offlineProvisionalIssuedAt: invoice.offlineCreatedAt,
 			documentLabel: invoice.documentLabel ?? documentTitle.toUpperCase(),
 			companyId: invoice.companyId,
 			sellerVatRegistrationType:
@@ -4534,15 +4512,10 @@ export default function SalesInvoicePage() {
 											<div className="space-y-3">
 												{!deviceOnline && formMode !== "edit" ? (
 													<p role="status" className="bg-muted rounded-md border px-3 py-2 text-sm">
-														{(() => {
-															void officialBlockRevision
-															const stored = readOfficialBlock()
-															if (!stored)
-																return "This device is disconnected and has no reserved official numbers. Save still keeps a provisional OFF- reference. Reserve a block from Offline Official Numbers while connected."
-															const notice = officialBlockStatus(stored)
-															if (notice.exhausted) return notice.message
-															return `${notice.message} The next sales invoice saved here uses official number ${stored.nextNo}.`
-														})()}
+														This device is offline. Saving keeps the invoice here and prints the next
+														number after the last invoice this device has synced. Reconnect to give it
+														the final number. Open Offline Invoice Reconciliation to see what is still
+														waiting.
 													</p>
 												) : null}
 												<div className="grid gap-3 sm:grid-cols-2">
@@ -6006,7 +5979,9 @@ export default function SalesInvoicePage() {
 								/>
 							) : null}
 							{detailInvoice &&
-							(detailInvoice.offlineReference || detailInvoice.offlineCreatedAt) ? (
+							(detailInvoice.offlineReference ||
+								detailInvoice.offlineCreatedAt ||
+								detailInvoice.offlineProvisionalNumber) ? (
 								<section
 									className="mb-4 rounded-lg border p-4"
 									data-testid="saved-invoice-offline-provenance"
@@ -6027,6 +6002,17 @@ export default function SalesInvoicePage() {
 												detailInvoice.offlineCreatedAt || "Not recorded",
 											],
 											["Server invoice number", invoiceNumber(detailInvoice)],
+											...(detailInvoice.offlineProvisionalNumber &&
+											detailInvoice.finalNumber &&
+											detailInvoice.offlineProvisionalNumber.replace(/^0+/, "") !==
+												detailInvoice.finalNumber.replace(/^0+/, "")
+												? [
+														[
+															"Offline issuance",
+															`Issued offline as provisional No. ${detailInvoice.offlineProvisionalNumber} on ${detailInvoice.offlineCreatedAt || "the device time"}`,
+														],
+													]
+												: []),
 										].map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground text-xs">{label}</dt>

@@ -21,6 +21,7 @@ export const MODULE_SCHEMA_MIGRATIONS = [
 	"20261129110000_chart_of_accounts_contra_equity.sql",
 	"20261130180000_adjustment_series_types.sql",
 	"20261130181000_adjustment_serial_series.sql",
+	"20261130180000_offline_serial_reconcile.sql",
 ] as const
 
 export type ModuleSchemaMigrationFailure = {
