@@ -334,8 +334,13 @@ export type ReceiptPreviewData = {
 	serialNo?: string
 	atpNo?: string
 	atpIssuedAt?: string
+	atpValidUntil?: string
 	looseLeafPermitNo?: string
 	looseLeafPermitIssuedAt?: string
+	looseLeafPermitValidUntil?: string
+	eInvoicePermitNo?: string
+	eInvoicePermitIssuedAt?: string
+	eInvoicePermitValidUntil?: string
 	ptuNo?: string
 	dateIssued?: string
 	approvedInclusiveSeries?: string
@@ -352,6 +357,21 @@ export type ReceiptPreviewData = {
 	oscaPwdIdNo?: string
 	cardholderSignature?: string
 	statutoryDiscountBreakdown?: StatutoryDiscountBreakdownRow[] | null
+	groupDiscountAllocation?: {
+		headCount: number
+		allocations: Array<{
+			name: string
+			idNo: string
+			tin?: string | null
+			signature?: string | null
+			classification: string
+			shareInclusive: string
+			vatExemptAmount: string
+			discount: string
+			net: string
+		}>
+		totalDiscount: string
+	} | null
 	discountDetails?: Array<{
 		discountType: string
 		beneficiaryName?: string | null
@@ -764,12 +784,12 @@ function receiptLineIsEntered(line: ReceiptLine) {
 
 function tinWithBranch(tin: string, branchCode?: string) {
 	const cleanTin = tin.trim()
-	const branch = branchCode?.trim() ?? ""
+	const raw = branchCode?.trim() ?? ""
+	const branch = raw ? (/^\d{5}$/.test(raw) ? raw : "") : "00000"
 	if (!branch) return cleanTin || "-"
 	const tinDigits = cleanTin.replace(/\D/g, "")
-	const branchDigits = branch.replace(/\D/g, "")
-	if (branchDigits && tinDigits.endsWith(branchDigits)) return cleanTin || "-"
-	return `${cleanTin}-${branch}`
+	if (tinDigits.endsWith(branch)) return cleanTin || "-"
+	return cleanTin ? `${cleanTin}-${branch}` : branch
 }
 
 function sellerRegistrationLine(mode: "vat" | "non_vat" | "plain" | "unspecified", tin: string) {
@@ -1023,16 +1043,34 @@ export function buildReceiptDocumentMarkup(
 				)
 				.join("")}</section>`
 		: ""
+	const validUntilLine = (value?: string) =>
+		value ? `<br />VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(value))}` : ""
+	const eInvoicePermitMarkup = receipt.eInvoicePermitNo?.trim()
+		? `<div>PERMIT TO ISSUE E-INVOICE / E-RECEIPT NO.: ${escapeReceiptHtml(receipt.eInvoicePermitNo)}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.eInvoicePermitIssuedAt || ""))}${validUntilLine(receipt.eInvoicePermitValidUntil)}</div>`
+		: ""
 	const receiptComplianceMarkup = `
 		<section class="qb-receipt-compliance qb-receipt-invoice-compliance">
 			<div>MIN: ${escapeReceiptHtml(receipt.min || "-")}<br />POS SERIAL NO.: ${escapeReceiptHtml(receipt.serialNo || "-")}<br />TERMINAL: ${escapeReceiptHtml(receipt.terminalCode || "-")}</div>
 			<div>BIR FINAL PERMIT TO USE NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
+			${eInvoicePermitMarkup}
 			<div>ACCREDITED POS SUPPLIER: ${escapeReceiptHtml(receipt.posSupplierName || "CONFIGURATION REQUIRED")}<br />${escapeReceiptHtml(receipt.posSupplierAddress || "Supplier address required")}<br />TIN: ${escapeReceiptHtml(receipt.posSupplierTin || "-")} · ACCREDITATION NO.: ${escapeReceiptHtml(receipt.posSupplierAccreditationNo || "-")}<br />ACCREDITATION ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationIssuedAt || ""))} · VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationValidUntil || ""))}</div>
 		</section>`
+	const groupAllocation = receipt.groupDiscountAllocation?.allocations ?? []
+	const groupAllocationMarkup = groupAllocation.length
+		? `<section class="qb-receipt-statutory-discounts"><strong>STATUTORY DISCOUNT ALLOCATION</strong>${groupAllocation
+				.map(
+					row =>
+						`<div>${escapeReceiptHtml(row.classification.replaceAll("_", " ").toUpperCase())} · ${escapeReceiptHtml(row.name)} · ID: ${escapeReceiptHtml(row.idNo)} · TIN: ${escapeReceiptHtml(row.tin || "-")} · Share: ${escapeReceiptHtml(row.shareInclusive)} · VAT-exempt: ${escapeReceiptHtml(row.vatExemptAmount)} · Discount: ${escapeReceiptHtml(row.discount)} · Net: ${escapeReceiptHtml(row.net)} · Signature: ${escapeReceiptHtml(row.signature || "-")}</div>`
+				)
+				.join(
+					""
+				)}<div>Head count: ${receipt.groupDiscountAllocation?.headCount ?? groupAllocation.length} · Total statutory discount: ${escapeReceiptHtml(receipt.groupDiscountAllocation?.totalDiscount || "")}</div></section>`
+		: ""
 	const looseLeafComplianceMarkup = `
 		<section class="qb-receipt-compliance qb-receipt-invoice-compliance qb-receipt-loose-leaf-compliance">
-			<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.looseLeafPermitNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.looseLeafPermitIssuedAt || ""))}</div>
-			<div>BIR AUTHORITY TO PRINT: ${escapeReceiptHtml(receipt.atpNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.atpIssuedAt || ""))}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>
+			${eInvoicePermitMarkup}
+			<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.looseLeafPermitNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.looseLeafPermitIssuedAt || ""))}${validUntilLine(receipt.looseLeafPermitValidUntil)}</div>
+			<div>BIR AUTHORITY TO PRINT: ${escapeReceiptHtml(receipt.atpNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.atpIssuedAt || ""))}${validUntilLine(receipt.atpValidUntil)}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>
 		</section>`
 	const showInputTaxLegend =
 		!isPaymentReceipt &&
@@ -1393,6 +1431,7 @@ export function buildReceiptDocumentMarkup(
 					</div>
 				</section>
 				${statutoryDiscountMarkup}
+				${groupAllocationMarkup}
 				${chargeMarkup}
 
 				${looseLeafComplianceMarkup}

@@ -136,7 +136,13 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
 		const isHeadOffice = String(body.isHeadOffice ?? "No").toLowerCase() === "yes"
 
-		const branchCode = String(body.code ?? "")
+		const branchCode = String(body.code ?? "").trim()
+		if (!/^\d{5}$/.test(branchCode)) {
+			return Response.json(
+				{ message: "Branch Code must contain exactly five digits. Use 00000 for the head office." },
+				{ status: 400 }
+			)
+		}
 		const existingCode = rows<{ id: number }>(
 			await db.execute(sql`
 				SELECT id FROM branches

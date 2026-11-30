@@ -57,6 +57,10 @@
 			"types": "./dist/receipt-template.d.ts",
 			"default": "./dist/receipt-template.js"
 		},
+		"./bir-functional": {
+			"types": "./dist/bir-functional.d.ts",
+			"default": "./dist/bir-functional.js"
+		},
 		"./password-policy": {
 			"types": "./dist/password-policy.d.ts",
 			"default": "./dist/password-policy.js"

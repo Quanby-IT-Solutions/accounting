@@ -127,6 +127,9 @@ const COMPANY_DRAFT_KEYS = [
 	"rdoCode",
 	"birCertificateOfRegistrationNo",
 	"ptuAccreditationNo",
+	"eInvoicePermitNo",
+	"eInvoicePermitIssuedAt",
+	"eInvoicePermitValidUntil",
 	"businessStyle",
 	"businessAddress",
 	"zipCode",
@@ -160,6 +163,60 @@ function rowsFromExecuteResult<T extends QueryRow>(result: unknown): T[] {
 function stringValue(draft: SetupDraft, key: string, fallback: string) {
 	const value = draft[key]
 	return typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback
+}
+
+async function statutoryDiscountAccountId(
+	db: DBClient,
+	companyId: string | null,
+	draft: SetupDraft,
+	previousProfile: Record<string, unknown> | null
+) {
+	if (!Object.prototype.hasOwnProperty.call(draft, "statutoryDiscountAccountCode")) {
+		const saved = previousProfile?.statutory_discount_account_id
+		return typeof saved === "number" ? saved : null
+	}
+	const code =
+		typeof draft.statutoryDiscountAccountCode === "string"
+			? draft.statutoryDiscountAccountCode.trim()
+			: ""
+	if (!code) return null
+	if (!companyId)
+		throw new BadRequestException(
+			"Save the company profile before choosing the sales discount account."
+		)
+	const account = rowsFromExecuteResult<{
+		id: number
+		accountType: string
+		accountName: string
+		isPosting: boolean
+		isActive: boolean
+		status: string | null
+	}>(
+		await db.execute(sql`
+			SELECT id,
+				account_type AS "accountType",
+				account_name AS "accountName",
+				is_posting_account AS "isPosting",
+				is_active AS "isActive",
+				status
+			FROM chart_of_accounts
+			WHERE company_id = ${companyId} AND account_code = ${code}
+			LIMIT 1
+		`)
+	)[0]
+	if (
+		!account ||
+		!account.isActive ||
+		!account.isPosting ||
+		(account.status !== null && account.status !== "active") ||
+		!["contra_income", "expense"].includes(account.accountType) ||
+		!account.accountName.toLowerCase().includes("discount")
+	) {
+		throw new BadRequestException(
+			"Choose an active posting contra-income or expense account whose name identifies it as a sales discount. The books were not changed."
+		)
+	}
+	return account.id
 }
 
 function nullableStringValue(draft: SetupDraft, key: string) {
@@ -220,9 +277,16 @@ function accountType(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
 	const type = normalized.replace(/\s+/g, "_").replace(/-/g, "_")
 	if (
-		["asset", "liability", "equity", "income", "expense", "contra_income", "contra_asset", "contra_equity"].includes(
-			type
-		)
+		[
+			"asset",
+			"liability",
+			"equity",
+			"income",
+			"expense",
+			"contra_income",
+			"contra_asset",
+			"contra_equity",
+		].includes(type)
 	) {
 		return type
 	}
@@ -812,6 +876,10 @@ export class SetupService {
 				rdoCode: string
 				birCertificateOfRegistrationNo: string
 				ptuAccreditationNo: string
+				eInvoicePermitNo: string | null
+				eInvoicePermitIssuedAt: string | null
+				eInvoicePermitValidUntil: string | null
+				statutoryDiscountAccountCode: string | null
 				businessStyle: string | null
 				businessAddress: string
 				zipCode: string
@@ -848,6 +916,10 @@ export class SetupService {
 						"rdo_code" AS "rdoCode",
 						"bir_certificate_of_registration_no" AS "birCertificateOfRegistrationNo",
 						"ptu_accreditation_no" AS "ptuAccreditationNo",
+						"e_invoice_permit_no" AS "eInvoicePermitNo",
+						"e_invoice_permit_issued_at"::text AS "eInvoicePermitIssuedAt",
+						"e_invoice_permit_valid_until"::text AS "eInvoicePermitValidUntil",
+						(SELECT account_code FROM chart_of_accounts WHERE id = companies.statutory_discount_account_id) AS "statutoryDiscountAccountCode",
 						"business_style" AS "businessStyle",
 						"business_address" AS "businessAddress",
 						"zip_code" AS "zipCode",
@@ -877,6 +949,10 @@ export class SetupService {
 				id: row.id,
 				referenceNo: `CP-2026-${String(index + 1).padStart(4, "0")}`,
 				tin: publicCompanyTin(row.tin),
+				eInvoicePermitNo: row.eInvoicePermitNo ?? "",
+				eInvoicePermitIssuedAt: row.eInvoicePermitIssuedAt ?? "",
+				eInvoicePermitValidUntil: row.eInvoicePermitValidUntil ?? "",
+				statutoryDiscountAccountCode: row.statutoryDiscountAccountCode ?? "",
 				tinIssuanceDate: row.tinIssuanceDate ?? "",
 				taxpayerType: row.taxpayerType ?? "",
 				psicCode: row.psicCode ?? "",
@@ -1496,6 +1572,15 @@ export class SetupService {
 			rdoCode: stringValue(draft, "rdoCode", ""),
 			birCertificateOfRegistrationNo: stringValue(draft, "birCertificateOfRegistrationNo", ""),
 			ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", ""),
+			eInvoicePermitNo: nullableStringValue(draft, "eInvoicePermitNo"),
+			eInvoicePermitIssuedAt: nullableStringValue(draft, "eInvoicePermitIssuedAt"),
+			eInvoicePermitValidUntil: nullableStringValue(draft, "eInvoicePermitValidUntil"),
+			statutoryDiscountAccountId: await statutoryDiscountAccountId(
+				db,
+				existingCompanyId,
+				draft,
+				previousProfile
+			),
 			businessStyle: stringValue(draft, "businessStyle", ""),
 			businessAddress: stringValue(draft, "businessAddress", ""),
 			zipCode: stringValue(draft, "zipCode", ""),
@@ -1534,6 +1619,10 @@ export class SetupService {
 					"rdo_code" = ${company.rdoCode},
 					"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
 					"ptu_accreditation_no" = ${company.ptuAccreditationNo},
+					"e_invoice_permit_no" = ${company.eInvoicePermitNo},
+					"e_invoice_permit_issued_at" = ${company.eInvoicePermitIssuedAt}::date,
+					"e_invoice_permit_valid_until" = ${company.eInvoicePermitValidUntil}::date,
+					"statutory_discount_account_id" = ${company.statutoryDiscountAccountId},
 					"business_style" = ${company.businessStyle || null},
 					"business_address" = ${company.businessAddress},
 					"zip_code" = ${company.zipCode},
@@ -1598,6 +1687,10 @@ export class SetupService {
 					"rdo_code",
 					"bir_certificate_of_registration_no",
 					"ptu_accreditation_no",
+					"e_invoice_permit_no",
+					"e_invoice_permit_issued_at",
+					"e_invoice_permit_valid_until",
+					"statutory_discount_account_id",
 					"business_style",
 					"business_address",
 					"zip_code",
@@ -1645,6 +1738,10 @@ export class SetupService {
 					${company.rdoCode},
 					${company.birCertificateOfRegistrationNo},
 					${company.ptuAccreditationNo},
+					${company.eInvoicePermitNo},
+					${company.eInvoicePermitIssuedAt}::date,
+					${company.eInvoicePermitValidUntil}::date,
+					${company.statutoryDiscountAccountId},
 					${company.businessStyle || null},
 					${company.businessAddress},
 					${company.zipCode},

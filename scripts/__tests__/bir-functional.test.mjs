@@ -1,0 +1,175 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const require = createRequire(import.meta.url)
+const ts = require("typescript")
+
+function load(file) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, file), "utf8"), {
+			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+		}).outputText,
+		{ module, exports: module.exports, require, process, Buffer }
+	)
+	return module.exports
+}
+
+const receipt = load("packages/contracts/src/receipt-template.ts")
+const bir = load("packages/contracts/src/bir-functional.ts")
+
+test("a blank seller branch prints as TIN-00000 and is not written back", () => {
+	assert.equal(bir.normalizeSellerBranchCode(""), "00000")
+	assert.equal(bir.normalizeSellerBranchCode("   "), "00000")
+	assert.equal(bir.normalizeSellerBranchCode(null), "00000")
+	assert.equal(bir.sellerTinWithBranch("123-456-789", ""), "123-456-789-00000")
+	assert.equal(bir.sellerTinWithBranch("123-456-789-00000", ""), "123-456-789-00000")
+	assert.equal(bir.normalizeSellerBranchCode("00012"), "00012")
+	assert.equal(bir.normalizeSellerBranchCode("12"), null)
+	const html = receipt.buildReceiptDocumentMarkup(
+		{
+			...baseReceipt(),
+			sellerTin: "123-456-789",
+			sellerBranchCode: "",
+		},
+		receipt.DEFAULT_RECEIPT_TEMPLATE
+	)
+	assert.match(html, /123-456-789-00000/)
+})
+
+test("e-invoice permit and valid until print only when they apply", () => {
+	const plain = receipt.buildReceiptDocumentMarkup(baseReceipt(), receipt.DEFAULT_RECEIPT_TEMPLATE)
+	assert.doesNotMatch(plain, /PERMIT TO ISSUE E-INVOICE/)
+	assert.doesNotMatch(plain, /VALID UNTIL: 12\/31\/2027/)
+	const html = receipt.buildReceiptDocumentMarkup(
+		{
+			...baseReceipt(),
+			eInvoicePermitNo: "EI-100",
+			eInvoicePermitIssuedAt: "2026-01-02",
+			eInvoicePermitValidUntil: "2027-12-31",
+			atpValidUntil: "2027-06-30",
+			looseLeafPermitValidUntil: "2027-03-01",
+		},
+		receipt.DEFAULT_RECEIPT_TEMPLATE
+	)
+	assert.match(html, /PERMIT TO ISSUE E-INVOICE \/ E-RECEIPT NO\.: EI-100/)
+	assert.match(html, /VALID UNTIL: 12\/31\/2027/)
+	assert.match(html, /VALID UNTIL: 06\/30\/2027/)
+	assert.match(html, /VALID UNTIL: 03\/01\/2027/)
+})
+
+test("group statutory discount uses the beneficiary share, not the whole bill", () => {
+	const shared = bir.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 1120,
+		vatRate: 0.12,
+		headCount: 4,
+		beneficiaries: [
+			{ name: "Ana Cruz", idNo: "SC-1", classification: "senior_citizen", signature: "Ana" },
+			{ name: "Ben Cruz", idNo: "PWD-2", tin: "111-222-333-000", classification: "pwd" },
+		],
+	})
+	assert.equal("error" in shared, false)
+	assert.equal(shared.allocation.allocations.length, 2)
+	const [first, second] = shared.allocation.allocations
+	assert.equal(first.shareInclusive, "280.00")
+	assert.equal(first.vatExemptAmount, "250.00")
+	assert.equal(first.discount, "50.00")
+	assert.equal(second.classification, "pwd")
+	assert.notEqual(shared.allocation.totalDiscount, "200.00")
+	const exclusive = bir.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 1120,
+		vatRate: 0.12,
+		headCount: 4,
+		beneficiaries: [
+			{
+				name: "Ana Cruz",
+				idNo: "SC-1",
+				classification: "senior_citizen",
+				exclusiveShare: 224,
+			},
+		],
+	})
+	assert.equal(exclusive.allocation.allocations[0].shareInclusive, "224.00")
+	assert.equal(exclusive.allocation.allocations[0].discount, "40.00")
+	const mixed = bir.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 1120,
+		vatRate: 0.12,
+		headCount: 2,
+		beneficiaries: [
+			{ name: "Ana", idNo: "SC-1", classification: "senior_citizen", exclusiveShare: 100 },
+			{ name: "Ben", idNo: "PWD-2", classification: "pwd" },
+		],
+	})
+	assert.match(mixed.error, /exclusive shares/)
+})
+
+test("offline blocks refuse gaps and duplicates and still recognize legacy OFF- refs", () => {
+	const block = { startNo: 10, endNo: 12, nextNo: 10 }
+	assert.equal(bir.claimReservedOfficialNumber(block, 10).number, 10)
+	assert.match(bir.claimReservedOfficialNumber(block, 11).error, /next unused/)
+	assert.match(bir.claimReservedOfficialNumber(block, 9).error, /not in the device/)
+	assert.equal(
+		bir.isLegacyOfflineReference("OFF-20261128-153045123-B8D1B910CCF741CD926F52A376388E11"),
+		true
+	)
+	assert.equal(bir.isLegacyOfflineReference("000010"), false)
+})
+
+test("manual downtime invoices require a serial, reason, and period", () => {
+	assert.equal(bir.manualDowntimeInvoice({}), null)
+	const saved = bir.manualDowntimeInvoice({
+		manualSerial: "LL-100",
+		downtimeReason: "Power outage",
+		downtimeFrom: "2026-11-01",
+		downtimeTo: "2026-11-01",
+	})
+	assert.equal(saved.serial, "LL-100")
+	assert.match(
+		bir.manualDowntimeInvoice({
+			manualSerial: "LL-100",
+			downtimeReason: "x",
+			downtimeFrom: "2026-11-02",
+			downtimeTo: "2026-11-01",
+		}).error,
+		/downtime/
+	)
+})
+
+test("buyer links are hashed and expire", () => {
+	const token = bir.newBuyerAccessToken()
+	const hash = bir.hashBuyerAccessToken(token)
+	assert.notEqual(hash, token)
+	assert.match(hash, /^[a-f0-9]{64}$/)
+	assert.equal(bir.buyerAccessExpired(new Date(Date.now() - 1000)), true)
+	assert.equal(bir.buyerAccessExpired(new Date(Date.now() + 60_000)), false)
+	assert.match(bir.buyerEmailError("not-an-email"), /valid buyer email/)
+})
+
+function baseReceipt() {
+	return {
+		documentNo: "000001",
+		companyId: "company",
+		sellerRegisteredName: "Demo Taxpayer",
+		sellerTin: "123-456-789-00000",
+		sellerAddress: "Pasig",
+		branchId: "1",
+		terminalId: "1",
+		customerName: "Buyer",
+		transactionDate: "2026-11-30",
+		salesType: "cash",
+		lineItems: [{ description: "Meal", quantity: 1, unitPrice: 100, amount: 100 }],
+		grossAmount: 100,
+		netAmount: 100,
+		totalAmountDue: 100,
+		atpNo: "ATP-1",
+		atpIssuedAt: "2026-01-01",
+		looseLeafPermitNo: "LL-1",
+		looseLeafPermitIssuedAt: "2026-01-01",
+		approvedInclusiveSeries: "000001 to 000100",
+	}
+}

@@ -61,8 +61,10 @@ export async function GET(session: DataSession): Promise<Response> {
 const FOOTER_FIELDS = [
 	"atpNo",
 	"atpIssuedAt",
+	"atpValidUntil",
 	"looseLeafPermitNo",
 	"looseLeafPermitIssuedAt",
+	"looseLeafPermitValidUntil",
 ] as const
 type FooterUpdates = Partial<Record<(typeof FOOTER_FIELDS)[number], string | null>>
 
@@ -76,7 +78,13 @@ function parseFooterFields(
 			return { error: `${key} must be text.` }
 		const value = typeof body[key] === "string" ? body[key].trim() : ""
 		values[key] = value || null
-		if (value && (key === "atpIssuedAt" || key === "looseLeafPermitIssuedAt")) {
+		if (
+			value &&
+			(key === "atpIssuedAt" ||
+				key === "atpValidUntil" ||
+				key === "looseLeafPermitIssuedAt" ||
+				key === "looseLeafPermitValidUntil")
+		) {
 			const date = new Date(`${value}T00:00:00Z`)
 			if (
 				!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
@@ -91,10 +99,25 @@ function parseFooterFields(
 }
 
 function footerDateError(values: FooterUpdates): string | null {
-	if (values.looseLeafPermitIssuedAt && !values.looseLeafPermitNo?.trim())
-		return "The loose-leaf permit issue date requires its permit number."
-	if (values.atpIssuedAt && !values.atpNo?.trim())
-		return "The Authority to Print issue date requires its ATP number."
+	if (
+		(values.looseLeafPermitIssuedAt || values.looseLeafPermitValidUntil) &&
+		!values.looseLeafPermitNo?.trim()
+	)
+		return "The loose-leaf permit date requires its permit number."
+	if ((values.atpIssuedAt || values.atpValidUntil) && !values.atpNo?.trim())
+		return "The Authority to Print date requires its ATP number."
+	if (values.looseLeafPermitValidUntil && !values.looseLeafPermitIssuedAt)
+		return "Enter the loose-leaf permit date issued with its Valid Until date."
+	if (values.atpValidUntil && !values.atpIssuedAt)
+		return "Enter the Authority to Print date issued with its Valid Until date."
+	if (
+		values.looseLeafPermitIssuedAt &&
+		values.looseLeafPermitValidUntil &&
+		values.looseLeafPermitValidUntil < values.looseLeafPermitIssuedAt
+	)
+		return "Loose-leaf permit Valid Until cannot be earlier than the date issued."
+	if (values.atpIssuedAt && values.atpValidUntil && values.atpValidUntil < values.atpIssuedAt)
+		return "ATP Valid Until cannot be earlier than the date issued."
 	return null
 }
 

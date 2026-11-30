@@ -99,4 +99,50 @@ export function validateCompanyProfileDraft(value: unknown): void {
 			"Tax Relief Details / Legal Basis is required when availing of tax relief."
 		)
 	}
+	assertPermitDates(draft, "eInvoicePermitNo", "eInvoicePermitIssuedAt", "eInvoicePermitValidUntil")
+	const discountCode = textValue(draft, "statutoryDiscountAccountCode")
+	if (discountCode && !/^[0-9A-Za-z.-]{1,20}$/.test(discountCode)) {
+		throw new BadRequestException("Enter a valid sales discount account code.")
+	}
+}
+
+function isoDate(value: string) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+	const parsed = new Date(`${value}T00:00:00.000Z`)
+	return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+function assertPermitDates(
+	draft: Readonly<Record<string, unknown>>,
+	numberKey: string,
+	issuedKey: string,
+	validKey: string
+) {
+	const number = textValue(draft, numberKey)
+	const issued = textValue(draft, issuedKey)
+	const valid = textValue(draft, validKey)
+	if (number.length > 80) {
+		throw new BadRequestException("Permit to Issue E-Invoice / E-Receipt No. is too long.")
+	}
+	if ((issued || valid) && !number) {
+		throw new BadRequestException(
+			"Enter the Permit to Issue E-Invoice / E-Receipt No. for its dates, or leave the dates blank."
+		)
+	}
+	if (issued && !isoDate(issued)) {
+		throw new BadRequestException("Enter a valid e-invoice permit date issued.")
+	}
+	if (valid && !isoDate(valid)) {
+		throw new BadRequestException("Enter a valid e-invoice permit Valid Until date.")
+	}
+	if (valid && !issued) {
+		throw new BadRequestException(
+			"Enter the e-invoice permit date issued with its Valid Until date."
+		)
+	}
+	if (issued && valid && valid < issued) {
+		throw new BadRequestException(
+			"E-invoice permit Valid Until cannot be earlier than the date issued."
+		)
+	}
 }

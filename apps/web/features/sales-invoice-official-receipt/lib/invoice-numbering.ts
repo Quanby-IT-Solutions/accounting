@@ -11,8 +11,10 @@ export type InvoiceNumbering = {
 	endNo: number
 	atpNo?: string | null
 	atpIssuedAt?: string | null
+	atpValidUntil?: string | null
 	looseLeafPermitNo?: string | null
 	looseLeafPermitIssuedAt?: string | null
+	looseLeafPermitValidUntil?: string | null
 	ptuNo?: string | null
 	dateIssued?: string | null
 }
@@ -67,8 +69,10 @@ export function normalizeInvoiceNumbering(
 	for (const key of [
 		"atpNo",
 		"atpIssuedAt",
+		"atpValidUntil",
 		"looseLeafPermitNo",
 		"looseLeafPermitIssuedAt",
+		"looseLeafPermitValidUntil",
 		"ptuNo",
 		"dateIssued",
 	] as const) {
@@ -79,7 +83,9 @@ export function normalizeInvoiceNumbering(
 	}
 	for (const [dateKey, numberKey] of [
 		["atpIssuedAt", "atpNo"],
+		["atpValidUntil", "atpNo"],
 		["looseLeafPermitIssuedAt", "looseLeafPermitNo"],
+		["looseLeafPermitValidUntil", "looseLeafPermitNo"],
 	] as const) {
 		const date = series[dateKey]
 		if (

@@ -9,6 +9,7 @@ import {
 	type AnyPgColumn,
 } from "drizzle-orm/pg-core"
 
+import type { StoredGroupDiscountAllocation } from "@repo/contracts/bir-functional"
 import type { CompanyBiDefinition } from "@repo/contracts/company-bi"
 import type {
 	BeneficiaryIdType,
@@ -530,6 +531,10 @@ export const companies = createTable(
 		rdoCode: t.text("rdo_code").notNull(),
 		birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no").notNull(),
 		ptuAccreditationNo: t.text("ptu_accreditation_no").notNull().default(""),
+		eInvoicePermitNo: t.text("e_invoice_permit_no"),
+		eInvoicePermitIssuedAt: t.date("e_invoice_permit_issued_at"),
+		eInvoicePermitValidUntil: t.date("e_invoice_permit_valid_until"),
+		statutoryDiscountAccountId: t.integer("statutory_discount_account_id"),
 		businessStyle: t.text("business_style"),
 		businessAddress: t.text("business_address").notNull(),
 		zipCode: t.text("zip_code").notNull().default(""),
@@ -1031,8 +1036,10 @@ export const documentSeries = createTable(
 		endNo: t.bigint("end_no", { mode: "number" }).notNull(),
 		atpNo: t.text("atp_no"),
 		atpIssuedAt: t.date("atp_issued_at"),
+		atpValidUntil: t.date("atp_valid_until"),
 		looseLeafPermitNo: t.text("loose_leaf_permit_no"),
 		looseLeafPermitIssuedAt: t.date("loose_leaf_permit_issued_at"),
+		looseLeafPermitValidUntil: t.date("loose_leaf_permit_valid_until"),
 		ptuNo: t.text("ptu_no"),
 		dateIssued: t.date("date_issued"),
 		isVat: t.boolean("is_vat").notNull().default(true),
@@ -1060,6 +1067,74 @@ export const documentSeries = createTable(
 		),
 	]
 )
+
+export const branchDocumentSeries = createTable(
+	"branch_document_series",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").notNull(),
+		branchCode: t.text("branch_code").notNull(),
+		documentType: t.text("document_type").notNull(),
+		prefix: t.text("prefix").notNull().default(""),
+		startNo: t.bigint("start_no", { mode: "number" }).notNull(),
+		nextNo: t.bigint("next_no", { mode: "number" }).notNull(),
+		endNo: t.bigint("end_no", { mode: "number" }).notNull(),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("branch_document_series_active_uidx")
+			.on(t.companyId, t.branchCode, t.documentType)
+			.where(sql`is_active = true`),
+	]
+)
+
+export const offlineNumberBlocks = createTable("offline_number_blocks", t => ({
+	id: t.serial("id").primaryKey(),
+	companyId: t.text("company_id").notNull(),
+	branchCode: t.text("branch_code").notNull().default("00000"),
+	deviceId: t.text("device_id").notNull(),
+	documentType: t.text("document_type").notNull(),
+	prefix: t.text("prefix").notNull().default(""),
+	startNo: t.bigint("start_no", { mode: "number" }).notNull(),
+	endNo: t.bigint("end_no", { mode: "number" }).notNull(),
+	nextNo: t.bigint("next_no", { mode: "number" }).notNull(),
+	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+}))
+
+export const offlineNumberUsage = createTable(
+	"offline_number_usage",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		blockId: t.integer("block_id").notNull(),
+		numberValue: t.bigint("number_value", { mode: "number" }).notNull(),
+		status: t.text("status").notNull(),
+		salesInvoiceId: t.integer("sales_invoice_id"),
+	}),
+	t => [uniqueIndex("offline_number_usage_block_number_uidx").on(t.blockId, t.numberValue)]
+)
+
+export const buyerInvoiceLinks = createTable(
+	"buyer_invoice_links",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").notNull(),
+		salesInvoiceId: t.integer("sales_invoice_id").notNull(),
+		tokenHash: t.text("token_hash").notNull(),
+		expiresAt: t.timestamp("expires_at", { mode: "date" }).notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [uniqueIndex("buyer_invoice_links_token_hash_uidx").on(t.tokenHash)]
+)
+
+export const invoiceDeliveryEvents = createTable("invoice_delivery_events", t => ({
+	id: t.serial("id").primaryKey(),
+	companyId: t.text("company_id").notNull(),
+	salesInvoiceId: t.integer("sales_invoice_id").notNull(),
+	status: t.text("status").notNull(),
+	occurredAt: t.timestamp("occurred_at", { mode: "date" }).defaultNow().notNull(),
+}))
 
 export const receiptTemplates = createTable(
 	"receipt_templates",
@@ -1130,6 +1205,18 @@ export const salesInvoices = createTable(
 		/** Device draft provenance; never replaces the server-assigned invoice number. */
 		offlineReference: t.text("offline_reference"),
 		offlineCreatedAt: t.timestamp("offline_created_at", { mode: "date", withTimezone: true }),
+		buyerEmail: t.text("buyer_email"),
+		buyerDeliveryStatus: t.text("buyer_delivery_status"),
+		buyerDeliveryAt: t.timestamp("buyer_delivery_at", { mode: "date" }),
+		sendToBuyerOnPost: t.boolean("send_to_buyer_on_post"),
+		manualSerial: t.text("manual_serial"),
+		downtimeReason: t.text("downtime_reason"),
+		downtimeFrom: t.date("downtime_from"),
+		downtimeTo: t.date("downtime_to"),
+		groupDiscountAllocation: t
+			.jsonb("group_discount_allocation")
+			.$type<StoredGroupDiscountAllocation | null>(),
+		offlineBlockId: t.integer("offline_block_id"),
 		/** Registration captured with the invoice; null only for legacy rows. */
 		sellerVatRegistrationType: businessTaxRegimeEnum("seller_vat_registration_type"),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).defaultNow().notNull(),

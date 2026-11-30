@@ -94,6 +94,10 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 			"defaultGoodsInvoiceTitle",
 			"defaultServicesInvoiceTitle",
 			"ptuAccreditationNo",
+			"eInvoicePermitNo",
+			"eInvoicePermitIssuedAt",
+			"eInvoicePermitValidUntil",
+			"statutoryDiscountAccountCode",
 			"posSupplierAccreditationNo",
 		],
 	},
@@ -386,7 +390,14 @@ export default function CompanyProfilePage() {
 				},
 				{ key: "logoUrl", label: "Company Logo", type: "image" },
 				{ key: "tin", label: "TIN", required: true, placeholder: "000-000-000-00000" },
-				{ key: "branchCode", label: "Branch Code", required: true, placeholder: "00000" },
+				{
+					key: "branchCode",
+					label: "Branch Code",
+					required: true,
+					placeholder: "00000",
+					helpText:
+						"Exactly five digits. 00000 is the head office. A blank code is shown and printed as 00000; existing companies are not rewritten.",
+				},
 				{ key: "tinIssuanceDate", label: "TIN Issuance Date", type: "date", required: true },
 				{
 					key: "registeringOffice",
@@ -410,6 +421,31 @@ export default function CompanyProfilePage() {
 					visibleWhen: record => Boolean(record.birCertificateOfRegistrationNo?.trim()),
 					helpText:
 						"An existing reference saved with this profile. Clear any placeholder, or keep the actual reference if available. This is not required from your certificate.",
+				},
+				{
+					key: "eInvoicePermitNo",
+					label: "Permit to Issue E-Invoice / E-Receipt No. (optional)",
+					placeholder: "PTU / e-invoicing permit number",
+					helpText:
+						"Printed in the invoice and receipt footer only when this number is saved. Leave it blank if it does not apply.",
+				},
+				{
+					key: "eInvoicePermitIssuedAt",
+					label: "E-invoice permit date issued (optional)",
+					type: "date",
+				},
+				{
+					key: "eInvoicePermitValidUntil",
+					label: "E-invoice permit valid until (optional)",
+					type: "date",
+					helpText: "Printed with the date issued. It cannot be earlier than the date issued.",
+				},
+				{
+					key: "statutoryDiscountAccountCode",
+					label: "Statutory sales discount account code (optional)",
+					placeholder: "4030",
+					helpText:
+						"SC, PWD, NAAC, Solo Parent, and MOV discounts post here. Leave blank to use account 4030 only when that account is an active contra-income sales discount account. Any other account must be chosen here. Posting stops instead of burying the discount in sales.",
 				},
 				{
 					key: "ptuAccreditationNo",
@@ -623,6 +659,19 @@ export default function CompanyProfilePage() {
 				}
 				if (draft.branchCode && !/^\d{5}$/.test(draft.branchCode)) {
 					return "Branch Code must contain exactly five digits."
+				}
+				if (
+					(draft.eInvoicePermitIssuedAt || draft.eInvoicePermitValidUntil) &&
+					!draft.eInvoicePermitNo?.trim()
+				) {
+					return "Enter the Permit to Issue E-Invoice / E-Receipt No. for its dates, or leave the dates blank."
+				}
+				if (
+					draft.eInvoicePermitIssuedAt &&
+					draft.eInvoicePermitValidUntil &&
+					draft.eInvoicePermitValidUntil < draft.eInvoicePermitIssuedAt
+				) {
+					return "E-invoice permit Valid Until cannot be earlier than the date issued."
 				}
 				if (draft.tinIssuanceDate) {
 					const value = draft.tinIssuanceDate
