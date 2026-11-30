@@ -281,10 +281,20 @@ async function mount({
 	const searchParams = new URLSearchParams()
 	if (initialSearch) searchParams.set("search", initialSearch)
 	const router = { replace() {}, push() {}, refresh() {} }
+	const sessionValues = new Map()
 	const Page = load(
 		pagePath,
 		{
 			"react": hooks,
+			"@tanstack/react-query": {
+				useMutation: () => ({
+					isPending: false,
+					mutateAsync: async () => ({ status: "sent" }),
+				}),
+			},
+			"@repo/contracts/bir-functional": {
+				allocateGroupStatutoryDiscount: () => ({ error: "Not used in this fixture." }),
+			},
 			"@repo/contracts/invoice-calculation": calculation,
 			"next/navigation": { useRouter: () => router, useSearchParams: () => searchParams },
 			"@/core/lib/app-access": {
@@ -292,6 +302,18 @@ async function mount({
 				extractAppRoleOrDefault: () => "company_admin",
 			},
 			"@/core/lib/bir-document-labels": birLabels,
+			"@/services/orpc/client": {
+				orpc: {
+					einvoiceFunctional: {
+						sendToBuyer: { mutationOptions: () => ({}) },
+					},
+				},
+			},
+			"@/features/offline/lib/official-number-store": {
+				claimStoredOfficialNumber: () => null,
+				officialBlockStatus: () => ({ exhausted: false, message: "" }),
+				readOfficialBlock: () => null,
+			},
 			"@/services/better-auth/auth-client": {
 				authClient: {
 					useSession: () => ({ data: { user: { id: "test-user", isAdmin } }, isPending: false }),
@@ -332,7 +354,18 @@ async function mount({
 				useRecordPagination: records => ({ pageItems: records, pageSize: 10 }),
 			},
 		},
-		{ fetch }
+		{
+			fetch,
+			navigator: { onLine: true },
+			window: {
+				sessionStorage: {
+					getItem: key => sessionValues.get(key) ?? null,
+					setItem: (key, value) => sessionValues.set(key, String(value)),
+				},
+				addEventListener() {},
+				removeEventListener() {},
+			},
+		}
 	).default
 	function render() {
 		stateIndex = effectIndex = 0
@@ -1978,6 +2011,7 @@ test("historical ledger save carries exact source date, Non-VAT snapshot and pro
 		scPwdDiscount: "0.00",
 		withholdingTax: "0.00",
 		additionalVat: "0.00",
+		sendToBuyerOnPost: false,
 		notes:
 			"Historical evidence: client_ledger_extract; source: Source Ledger.xlsx / Fees 2025!C8:E8\nSold to: Verified source customer",
 		lineItems: [
@@ -2995,8 +3029,11 @@ test("changing an exempt draft to percentage-tax sales clears its dual-tax exemp
 	await page.select("invoice-tax-treatment", "2")
 	assert.equal(page.preview().props.receipt.vatAndPercentageTaxExempt, true)
 	page.input("invoice-line-0-quantity", "")
-	assert.equal(page.preview(), undefined)
-	assert.ok(page.nodes().some(node => node.props["data-testid"] === "invoice-pending-preview"))
+	assert.equal(page.preview().props.receipt.calculationComplete, false)
+	assert.equal(
+		page.nodes().some(node => node.props["data-testid"] === "invoice-pending-preview"),
+		false
+	)
 	assert.equal(page.writes.length, 0)
 })
 

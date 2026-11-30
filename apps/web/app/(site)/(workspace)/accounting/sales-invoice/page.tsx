@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
 	Add01Icon,
+	ArrowDown01Icon,
 	Cancel01Icon,
 	Delete02Icon,
 	Edit,
@@ -1208,6 +1209,10 @@ export default function SalesInvoicePage() {
 	const [search, setSearch] = useState(sourceSearch)
 	const [deviceOnline, setDeviceOnline] = useState(true)
 	const [officialBlockRevision, setOfficialBlockRevision] = useState(0)
+	const [numberingOpen, setNumberingOpen] = useState(false)
+	useEffect(() => {
+		setNumberingOpen(window.sessionStorage.getItem("qacctg.invoice-numbering-open") === "1")
+	}, [])
 	useEffect(() => {
 		const sync = () => setDeviceOnline(navigator.onLine)
 		sync()
@@ -3637,28 +3642,28 @@ export default function SalesInvoicePage() {
 						</colgroup>
 						<TableHeader className="dark:bg-muted/35 bg-gray-50">
 							<TableRow className="hover:bg-transparent">
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									{documentTitle} No.
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									{documentTitle} Date
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Type
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Customer
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Net
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Balance
 								</TableHead>
-								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -3743,7 +3748,7 @@ export default function SalesInvoicePage() {
 													<div>
 														<Badge
 															variant="outline"
-															className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
+															className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
 														>
 															{invoice.recordOrigin === "historical" &&
 															invoice.evidenceType === "client_ledger_extract"
@@ -3784,7 +3789,7 @@ export default function SalesInvoicePage() {
 												<TableCell className="min-w-32" data-label="Status">
 													<div>
 														<span
-															className={`wrap-normal inline-flex max-w-full whitespace-normal rounded-full px-2 py-1 text-xs font-medium capitalize leading-snug ${statusClass(visibleStatus)}`}
+															className={`inline-flex max-w-full rounded-full px-2 py-1 text-xs leading-snug font-medium wrap-normal whitespace-normal capitalize ${statusClass(visibleStatus)}`}
 														>
 															{invoice.recordOrigin === "historical" &&
 															!invoice.historicalFactsConfirmed
@@ -4464,7 +4469,7 @@ export default function SalesInvoicePage() {
 											className="space-y-3 rounded-md border p-4"
 											data-testid="beneficiary-identification-editor"
 										>
-											<div>
+											<div className="space-y-3">
 												{!deviceOnline && formMode !== "edit" ? (
 													<p role="status" className="bg-muted rounded-md border px-3 py-2 text-sm">
 														{(() => {
@@ -4478,164 +4483,6 @@ export default function SalesInvoicePage() {
 														})()}
 													</p>
 												) : null}
-												<section
-													className="space-y-3 rounded-md border p-3"
-													aria-labelledby="group-discount-title"
-												>
-													<div className="space-y-1">
-														<h3 id="group-discount-title" className="text-sm font-semibold">
-															Shared-bill statutory discount
-														</h3>
-														<p className="text-muted-foreground text-xs">
-															Discount only each beneficiary&apos;s exclusive share, or an equal
-															per-head share when the items are not individually identifiable. Leave
-															exclusive share blank to use the per-head share.
-														</p>
-													</div>
-													<div className="space-y-1.5">
-														<Label htmlFor="group-head-count">Head count</Label>
-														<Input
-															id="group-head-count"
-															inputMode="numeric"
-															value={formState.groupHeadCount}
-															onChange={event => updateForm("groupHeadCount", event.target.value)}
-														/>
-													</div>
-													{formState.groupBeneficiaries.map((beneficiary, index) => (
-														<div key={index} className="grid gap-2 sm:grid-cols-2">
-															<label className="space-y-1 text-sm">
-																Category
-																<select
-																	className="border-input bg-background h-9 w-full rounded-md border px-2"
-																	value={beneficiary.classification}
-																	onChange={event =>
-																		setFormState(current => ({
-																			...current,
-																			groupBeneficiaries: current.groupBeneficiaries.map(
-																				(row, rowIndex) =>
-																					rowIndex === index
-																						? {
-																								...row,
-																								classification: event.target
-																									.value as BeneficiaryIdType,
-																							}
-																						: row
-																			),
-																		}))
-																	}
-																>
-																	<option value="">Choose</option>
-																	<option value="senior_citizen">Senior Citizen</option>
-																	<option value="pwd">PWD</option>
-																	<option value="national_athlete_coach">NAAC</option>
-																	<option value="solo_parent">Solo Parent</option>
-																	<option value="medal_of_valor_awardee">MOV awardee</option>
-																	<option value="medal_of_valor_dependent">MOV dependent</option>
-																</select>
-															</label>
-															<label className="space-y-1 text-sm">
-																Name
-																<Input
-																	value={beneficiary.name}
-																	onChange={event =>
-																		setFormState(current => ({
-																			...current,
-																			groupBeneficiaries: current.groupBeneficiaries.map(
-																				(row, rowIndex) =>
-																					rowIndex === index
-																						? { ...row, name: event.target.value }
-																						: row
-																			),
-																		}))
-																	}
-																/>
-															</label>
-															<label className="space-y-1 text-sm">
-																ID no.
-																<Input
-																	value={beneficiary.idNo}
-																	onChange={event =>
-																		setFormState(current => ({
-																			...current,
-																			groupBeneficiaries: current.groupBeneficiaries.map(
-																				(row, rowIndex) =>
-																					rowIndex === index
-																						? { ...row, idNo: event.target.value }
-																						: row
-																			),
-																		}))
-																	}
-																/>
-															</label>
-															<label className="space-y-1 text-sm">
-																Signature
-																<Input
-																	value={beneficiary.signature}
-																	onChange={event =>
-																		setFormState(current => ({
-																			...current,
-																			groupBeneficiaries: current.groupBeneficiaries.map(
-																				(row, rowIndex) =>
-																					rowIndex === index
-																						? { ...row, signature: event.target.value }
-																						: row
-																			),
-																		}))
-																	}
-																/>
-															</label>
-															<label className="space-y-1 text-sm">
-																Exclusive share
-																<Input
-																	inputMode="decimal"
-																	value={beneficiary.exclusiveShare}
-																	onChange={event =>
-																		setFormState(current => ({
-																			...current,
-																			groupBeneficiaries: current.groupBeneficiaries.map(
-																				(row, rowIndex) =>
-																					rowIndex === index
-																						? { ...row, exclusiveShare: event.target.value }
-																						: row
-																			),
-																		}))
-																	}
-																/>
-															</label>
-														</div>
-													))}
-													<Button
-														type="button"
-														variant="outline"
-														onClick={() =>
-															setFormState(current => ({
-																...current,
-																groupBeneficiaries: [
-																	...current.groupBeneficiaries,
-																	{
-																		classification: "",
-																		name: "",
-																		idNo: "",
-																		signature: "",
-																		exclusiveShare: "",
-																	},
-																],
-															}))
-														}
-													>
-														Add beneficiary
-													</Button>
-													{groupAllocation ? (
-														<p role="status" className="text-sm">
-															Allocated statutory discount {groupAllocation.totalDiscount}. The
-															invoice preview shows each share.
-														</p>
-													) : groupPreview && "error" in groupPreview ? (
-														<p role="status" className="text-muted-foreground text-sm">
-															{groupPreview.error}
-														</p>
-													) : null}
-												</section>
 												<div className="grid gap-3 sm:grid-cols-2">
 													<div className="space-y-1.5">
 														<Label htmlFor="buyer-email">Buyer email</Label>
@@ -5371,6 +5218,166 @@ export default function SalesInvoicePage() {
 										</fieldset>
 									)}
 
+									{!isLedgerExtract ? (
+										<section
+											className="space-y-3 rounded-md border p-4"
+											aria-labelledby="group-discount-title"
+										>
+											<div className="space-y-1">
+												<h3 id="group-discount-title" className="text-sm font-semibold">
+													Shared-bill statutory discount
+												</h3>
+												<p className="text-muted-foreground text-xs">
+													Discount only each beneficiary&apos;s exclusive share, or an equal
+													per-head share when the items are not individually identifiable. Leave
+													exclusive share blank to use the per-head share.
+												</p>
+											</div>
+											<div className="space-y-1.5">
+												<Label htmlFor="group-head-count">Head count</Label>
+												<Input
+													id="group-head-count"
+													inputMode="numeric"
+													value={formState.groupHeadCount}
+													onChange={event => updateForm("groupHeadCount", event.target.value)}
+												/>
+											</div>
+											{formState.groupBeneficiaries.map((beneficiary, index) => (
+												<div key={index} className="grid gap-2 sm:grid-cols-2">
+													<label className="space-y-1 text-sm">
+														Category
+														<select
+															className="border-input bg-background h-9 w-full rounded-md border px-2"
+															value={beneficiary.classification}
+															onChange={event =>
+																setFormState(current => ({
+																	...current,
+																	groupBeneficiaries: current.groupBeneficiaries.map(
+																		(row, rowIndex) =>
+																			rowIndex === index
+																				? {
+																						...row,
+																						classification: event.target.value as BeneficiaryIdType,
+																					}
+																				: row
+																	),
+																}))
+															}
+														>
+															<option value="">Choose</option>
+															<option value="senior_citizen">Senior Citizen</option>
+															<option value="pwd">PWD</option>
+															<option value="national_athlete_coach">NAAC</option>
+															<option value="solo_parent">Solo Parent</option>
+															<option value="medal_of_valor_awardee">MOV awardee</option>
+															<option value="medal_of_valor_dependent">MOV dependent</option>
+														</select>
+													</label>
+													<label className="space-y-1 text-sm">
+														Name
+														<Input
+															value={beneficiary.name}
+															onChange={event =>
+																setFormState(current => ({
+																	...current,
+																	groupBeneficiaries: current.groupBeneficiaries.map(
+																		(row, rowIndex) =>
+																			rowIndex === index
+																				? { ...row, name: event.target.value }
+																				: row
+																	),
+																}))
+															}
+														/>
+													</label>
+													<label className="space-y-1 text-sm">
+														ID no.
+														<Input
+															value={beneficiary.idNo}
+															onChange={event =>
+																setFormState(current => ({
+																	...current,
+																	groupBeneficiaries: current.groupBeneficiaries.map(
+																		(row, rowIndex) =>
+																			rowIndex === index
+																				? { ...row, idNo: event.target.value }
+																				: row
+																	),
+																}))
+															}
+														/>
+													</label>
+													<label className="space-y-1 text-sm">
+														Signature
+														<Input
+															value={beneficiary.signature}
+															onChange={event =>
+																setFormState(current => ({
+																	...current,
+																	groupBeneficiaries: current.groupBeneficiaries.map(
+																		(row, rowIndex) =>
+																			rowIndex === index
+																				? { ...row, signature: event.target.value }
+																				: row
+																	),
+																}))
+															}
+														/>
+													</label>
+													<label className="space-y-1 text-sm">
+														Exclusive share
+														<Input
+															inputMode="decimal"
+															value={beneficiary.exclusiveShare}
+															onChange={event =>
+																setFormState(current => ({
+																	...current,
+																	groupBeneficiaries: current.groupBeneficiaries.map(
+																		(row, rowIndex) =>
+																			rowIndex === index
+																				? { ...row, exclusiveShare: event.target.value }
+																				: row
+																	),
+																}))
+															}
+														/>
+													</label>
+												</div>
+											))}
+											<Button
+												type="button"
+												variant="outline"
+												onClick={() =>
+													setFormState(current => ({
+														...current,
+														groupBeneficiaries: [
+															...current.groupBeneficiaries,
+															{
+																classification: "",
+																name: "",
+																idNo: "",
+																signature: "",
+																exclusiveShare: "",
+															},
+														],
+													}))
+												}
+											>
+												Add beneficiary
+											</Button>
+											{groupAllocation ? (
+												<p role="status" className="text-sm">
+													Allocated statutory discount {groupAllocation.totalDiscount}. The invoice
+													preview shows each share.
+												</p>
+											) : groupPreview && "error" in groupPreview ? (
+												<p role="status" className="text-muted-foreground text-sm">
+													{groupPreview.error}
+												</p>
+											) : null}
+										</section>
+									) : null}
+
 									{isRecordedBenefitMode && formState.recordedBenefitInvoice ? (
 										renderRecordedInvoiceTotals(formState.recordedBenefitInvoice)
 									) : !isLedgerExtract ? (
@@ -5624,29 +5631,64 @@ export default function SalesInvoicePage() {
 									) : null}
 									{!isHistoricalRecord && formMode === "create" && matchingInvoiceSeries ? (
 										<section className="border-primary/20 bg-primary/5 space-y-3 rounded-md border p-4">
-											<div className="flex flex-wrap items-center justify-between gap-2">
-												<h3 className="text-sm font-semibold">
-													{invoiceDocumentLabel(formState.documentType)} numbering
-												</h3>
+											<div className="flex items-center justify-between gap-2">
+												<button
+													type="button"
+													className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+													aria-expanded={numberingOpen}
+													aria-controls="invoice-numbering-details"
+													onClick={() =>
+														setNumberingOpen(current => {
+															const next = !current
+															window.sessionStorage.setItem(
+																"qacctg.invoice-numbering-open",
+																next ? "1" : "0"
+															)
+															return next
+														})
+													}
+												>
+													<span className="text-sm font-semibold">
+														{invoiceDocumentLabel(formState.documentType)} numbering
+													</span>
+													<span className="flex items-center gap-2">
+														<span className="text-sm font-semibold tabular-nums">
+															{invoiceSeriesPreview}
+														</span>
+														<HugeiconsIcon
+															icon={ArrowDown01Icon}
+															aria-hidden="true"
+															className={`size-4 shrink-0 transition-transform ${numberingOpen ? "rotate-180" : ""}`}
+														/>
+													</span>
+												</button>
 												<span className="text-primary text-xs font-medium">Saved</span>
 											</div>
-											<dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-												<div>
-													<dt className="text-muted-foreground">Next unused number</dt>
-													<dd className="mt-1 font-semibold tabular-nums">
-														{invoiceSeriesPreview}
-													</dd>
-												</div>
-												<div>
-													<dt className="text-muted-foreground">Range</dt>
-													<dd className="mt-1 font-medium tabular-nums">{approvedSeriesPreview}</dd>
-												</div>
-											</dl>
-											<p className="text-muted-foreground text-xs">
-												{templateSettingsLoading || templateSettingsError
-													? "Loading invoice number digits from Invoice Template…"
-													: `${invoiceNumberDigits} digits from Invoice Template.`}
-											</p>
+											<div
+												id="invoice-numbering-details"
+												className="space-y-3"
+												hidden={!numberingOpen}
+											>
+												<dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+													<div>
+														<dt className="text-muted-foreground">Next unused number</dt>
+														<dd className="mt-1 font-semibold tabular-nums">
+															{invoiceSeriesPreview}
+														</dd>
+													</div>
+													<div>
+														<dt className="text-muted-foreground">Range</dt>
+														<dd className="mt-1 font-medium tabular-nums">
+															{approvedSeriesPreview}
+														</dd>
+													</div>
+												</dl>
+												<p className="text-muted-foreground text-xs">
+													{templateSettingsLoading || templateSettingsError
+														? "Loading invoice number digits from Invoice Template…"
+														: `${invoiceNumberDigits} digits from Invoice Template.`}
+												</p>
+											</div>
 										</section>
 									) : null}
 									{!isHistoricalRecord && formMode === "create" && invoiceSeriesLoading ? (
@@ -5763,28 +5805,12 @@ export default function SalesInvoicePage() {
 										  formState.companyId &&
 										  !templateSettingsLoading &&
 										  !templateSettingsError ? (
-											editorTotals.isComplete ? (
-												<div className="min-w-0 space-y-3" data-testid="invoice-ready-preview">
-													<InvoicePdfPreview
-														receipt={draftReceiptPreview}
-														template={receiptTemplate}
-													/>
-												</div>
-											) : (
-												<div
-													role="status"
-													className="bg-background rounded-lg border border-dashed p-5"
-													data-testid="invoice-pending-preview"
-												>
-													<h3 className="text-sm font-semibold">
-														Complete the line items to preview
-													</h3>
-													<p className="text-muted-foreground mt-2 text-sm">
-														Enter readable quantities and prices, then confirm the tax treatment.
-														The invoice preview will use the calculated totals.
-													</p>
-												</div>
-											)
+											<div className="min-w-0 space-y-3" data-testid="invoice-ready-preview">
+												<InvoicePdfPreview
+													receipt={draftReceiptPreview}
+													template={receiptTemplate}
+												/>
+											</div>
 										) : templateSettingsLoading ? (
 											<p role="status">Loading invoice template settings…</p>
 										) : templateSettingsError ? (
@@ -5902,7 +5928,7 @@ export default function SalesInvoicePage() {
 										].map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="break-words font-medium">{value}</dd>
+												<dd className="font-medium break-words">{value}</dd>
 											</div>
 										))}
 									</dl>
