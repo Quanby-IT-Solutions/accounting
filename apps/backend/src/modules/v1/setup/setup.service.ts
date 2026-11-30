@@ -210,11 +210,10 @@ async function statutoryDiscountAccountId(
 		!account.isActive ||
 		!account.isPosting ||
 		(account.status !== null && account.status !== "active") ||
-		!["contra_income", "expense"].includes(account.accountType) ||
-		!account.accountName.toLowerCase().includes("discount")
+		account.accountType !== "contra_income"
 	) {
 		throw new BadRequestException(
-			"Choose an active posting contra-income or expense account whose name identifies it as a sales discount. The books were not changed."
+			"Choose an active posting contra-income account for the statutory sales discount. The books were not changed."
 		)
 	}
 	return account.id

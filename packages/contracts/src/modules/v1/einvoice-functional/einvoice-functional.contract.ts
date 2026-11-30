@@ -88,6 +88,16 @@ export const einvoiceFunctionalContract = {
 		})
 		.output(z.array(BranchSeriesSchema)),
 
+	sendReceipt: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/send-receipt",
+			summary: "Email a payment receipt PDF to the buyer",
+			tags: [TAG],
+		})
+		.input(SendBuyerInvoiceSchema)
+		.output(BuyerDeliveryResultSchema),
+
 	sendToBuyer: oc
 		.route({
 			method: "POST",

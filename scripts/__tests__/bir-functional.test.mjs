@@ -118,6 +118,29 @@ test("offline blocks refuse gaps and duplicates and still recognize legacy OFF- 
 		true
 	)
 	assert.equal(bir.isLegacyOfflineReference("000010"), false)
+	const device = {
+		id: 1,
+		deviceId: "device-1",
+		branchCode: "00000",
+		documentType: "sales_invoice",
+		startNo: 10,
+		endNo: 12,
+		nextNo: 10,
+	}
+	assert.equal(bir.officialNumbersRemaining(device), 3)
+	assert.equal(bir.officialNumberNotice(6).low, false)
+	assert.equal(bir.officialNumberNotice(3).low, true)
+	assert.equal(bir.officialNumberNotice(5).low, true)
+	assert.equal(bir.officialNumberNotice(0).exhausted, true)
+	const first = bir.issueNextOfficialNumber(device)
+	assert.equal(first.number, 10)
+	assert.equal(first.block.nextNo, 11)
+	const second = bir.issueNextOfficialNumber(first.block)
+	const third = bir.issueNextOfficialNumber(second.block)
+	const blocked = bir.issueNextOfficialNumber(third.block)
+	assert.equal(third.number, 12)
+	assert.match(blocked.error, /fully used/)
+	assert.equal(bir.officialNumbersRemaining(third.block), 0)
 })
 
 test("manual downtime invoices require a serial, reason, and period", () => {

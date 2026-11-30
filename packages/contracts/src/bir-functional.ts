@@ -298,12 +298,59 @@ export function claimReservedOfficialNumber(
 ): { number: number } | { error: string } {
 	if (!Number.isSafeInteger(requested) || requested < 1)
 		return fail("The offline invoice number is not a valid official serial.")
+	if (block.nextNo > block.endNo) return fail("This device's reserved block is fully used.")
 	if (requested < block.startNo || requested > block.endNo)
 		return fail("This official number is not in the device's reserved block.")
-	if (block.nextNo > block.endNo) return fail("This device's reserved block is fully used.")
 	if (requested !== block.nextNo)
 		return fail("Offline invoices must use the next unused number in the reserved block.")
 	return { number: requested }
+}
+
+export const OFFICIAL_NUMBER_LOW_REMAINING = 5
+
+export type DeviceOfficialBlock = OfflineBlockState & {
+	id: number
+	deviceId: string
+	branchCode: string
+	documentType: string
+}
+
+export function officialNumbersRemaining(block: OfflineBlockState) {
+	if (block.nextNo > block.endNo) return 0
+	return block.endNo - block.nextNo + 1
+}
+
+export function officialNumberNotice(remaining: number) {
+	if (remaining <= 0)
+		return {
+			remaining: 0,
+			low: false,
+			exhausted: true,
+			message:
+				"This device's reserved official numbers are used up. Connect and reserve another block before issuing another invoice.",
+		}
+	if (remaining <= OFFICIAL_NUMBER_LOW_REMAINING)
+		return {
+			remaining,
+			low: true,
+			exhausted: false,
+			message: `${remaining} official numbers remain on this device. Reserve another block before they run out.`,
+		}
+	return {
+		remaining,
+		low: false,
+		exhausted: false,
+		message: `${remaining} official numbers remain on this device.`,
+	}
+}
+
+/** Take the next unused official number and return the block with that number consumed locally. */
+export function issueNextOfficialNumber(
+	block: DeviceOfficialBlock
+): { number: number; block: DeviceOfficialBlock } | { error: string } {
+	const claimed = claimReservedOfficialNumber(block, block.nextNo)
+	if ("error" in claimed) return claimed
+	return { number: claimed.number, block: { ...block, nextNo: claimed.number + 1 } }
 }
 
 export function newBuyerAccessToken() {

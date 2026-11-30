@@ -72,6 +72,14 @@ export class EinvoiceFunctionalController {
 		)
 	}
 
+	@Implement(v1.einvoiceFunctional.sendReceipt)
+	@RequireAnyPage("/accounting/receipts")
+	async sendReceipt(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.sendReceipt).handler(async ({ input }) =>
+			this.service.sendReceipt(input.id, session.user.id)
+		)
+	}
+
 	@Implement(v1.einvoiceFunctional.sendToBuyer)
 	@RequireAnyPage("/accounting/sales-invoice")
 	async sendToBuyer(@Session() session: UserSession) {

@@ -184,6 +184,11 @@ function getQuanbySections(
 			"Record and review pre-printed invoices issued while the system was down."
 		),
 		routeItem(
+			"Offline Official Numbers",
+			"/accounting/offline-official-numbers",
+			"Reserve official invoice numbers and issue them while this device is disconnected."
+		),
+		routeItem(
 			"Cash Receipts Journal",
 			"/accounting/cash-receipts-journal",
 			"Review VAT-exclusive receipts and output VAT."

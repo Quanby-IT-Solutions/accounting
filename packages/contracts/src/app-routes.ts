@@ -55,6 +55,11 @@ const CORE_VISITABLE_APP_ROUTES = [
 		category: "Books of Accounts",
 	},
 	{
+		path: "/accounting/offline-official-numbers",
+		label: "Offline Official Numbers",
+		category: "Books of Accounts",
+	},
+	{
 		path: "/accounting/cash-receipts-journal",
 		label: "Cash Receipts Journal",
 		category: "Books of Accounts",
@@ -447,7 +452,10 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/sales-book-journal")
 		)
 	}
-	if (pathname === "/accounting/manual-invoices") {
+	if (
+		pathname === "/accounting/manual-invoices" ||
+		pathname === "/accounting/offline-official-numbers"
+	) {
 		return (
 			allowedRoutes.includes(pathname) ||
 			allowedRoutes.includes("/accounting/sales-invoice") ||

@@ -16,6 +16,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation } from "@tanstack/react-query"
 
+import { allocateGroupStatutoryDiscount } from "@repo/contracts/bir-functional"
 import {
 	calculateRecordedInvoiceSummary,
 	type InvoiceCalculatedBenefit,
@@ -83,6 +84,11 @@ import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finan
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { BirEisStatusPanel } from "@/features/bir-eis/components/bir-eis-status-panel"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import {
+	claimStoredOfficialNumber,
+	officialBlockStatus,
+	readOfficialBlock,
+} from "@/features/offline/lib/official-number-store"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
 import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
 import {
@@ -356,6 +362,17 @@ type InvoiceFormState = {
 	customerAddress: string
 	buyerEmail: string
 	sendToBuyerOnPost: boolean
+	groupHeadCount: string
+	groupBeneficiaries: {
+		classification: BeneficiaryIdType | ""
+		name: string
+		idNo: string
+		signature: string
+		exclusiveShare: string
+	}[]
+	reservedOfficialNumber: string
+	offlineDeviceId: string
+	offlineBranchCode: string
 	businessStyle: string
 	transactionDate: string
 	dueDate: string
@@ -528,6 +545,11 @@ const EMPTY_FORM: InvoiceFormState = {
 	customerAddress: "",
 	buyerEmail: "",
 	sendToBuyerOnPost: false,
+	groupHeadCount: "",
+	groupBeneficiaries: [],
+	reservedOfficialNumber: "",
+	offlineDeviceId: "",
+	offlineBranchCode: "",
 	businessStyle: "",
 	transactionDate: new Date().toISOString().slice(0, 10),
 	dueDate: "",
@@ -1083,6 +1105,20 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		customerAddress: "",
 		buyerEmail: invoice.buyerEmail ?? "",
 		sendToBuyerOnPost: invoice.sendToBuyerOnPost === true,
+		groupHeadCount: invoice.groupDiscountAllocation
+			? String(invoice.groupDiscountAllocation.headCount)
+			: "",
+		groupBeneficiaries:
+			invoice.groupDiscountAllocation?.allocations.map(row => ({
+				classification: row.classification as BeneficiaryIdType,
+				name: row.name,
+				idNo: row.idNo,
+				signature: row.signature ?? "",
+				exclusiveShare: row.shareInclusive,
+			})) ?? [],
+		reservedOfficialNumber: "",
+		offlineDeviceId: "",
+		offlineBranchCode: "",
 		businessStyle: invoice.businessStyle ?? "",
 		transactionDate: invoice.transactionDate ?? new Date().toISOString().slice(0, 10),
 		dueDate: invoice.dueDate ?? "",
@@ -1170,6 +1206,18 @@ export default function SalesInvoicePage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const sourceSearch = searchParams.get("search") ?? ""
 	const [search, setSearch] = useState(sourceSearch)
+	const [deviceOnline, setDeviceOnline] = useState(true)
+	const [officialBlockRevision, setOfficialBlockRevision] = useState(0)
+	useEffect(() => {
+		const sync = () => setDeviceOnline(navigator.onLine)
+		sync()
+		window.addEventListener("online", sync)
+		window.addEventListener("offline", sync)
+		return () => {
+			window.removeEventListener("online", sync)
+			window.removeEventListener("offline", sync)
+		}
+	}, [])
 	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
 	const [dateFrom, setDateFrom] = useState("")
@@ -1904,6 +1952,7 @@ export default function SalesInvoicePage() {
 		invoices,
 		`${search}|${statusFilter}|${dateFrom}|${dateTo}`
 	)
+	const sendBuyer = useMutation(orpc.einvoiceFunctional.sendToBuyer.mutationOptions())
 
 	if (isPending) {
 		return (
@@ -2288,6 +2337,34 @@ export default function SalesInvoicePage() {
 				.filter(Boolean)
 		),
 	]
+	const groupPreview = (() => {
+		if (!formState.groupBeneficiaries.length) return null
+		const gross = formState.lineItems.reduce(
+			(sum, line) => sum + Number(line.quantity || 0) * Number(line.unitPrice || 0),
+			0
+		)
+		const allocated = allocateGroupStatutoryDiscount({
+			grossVatInclusive: gross,
+			vatRate: sellerIsNonVat ? 0 : 0.12,
+			headCount: Number(formState.groupHeadCount),
+			beneficiaries: formState.groupBeneficiaries.flatMap(row =>
+				row.classification
+					? [
+							{
+								classification: row.classification,
+								name: row.name,
+								idNo: row.idNo,
+								signature: row.signature,
+								exclusiveShare: row.exclusiveShare.trim() ? Number(row.exclusiveShare) : undefined,
+							},
+						]
+					: []
+			),
+		})
+		return allocated
+	})()
+	const groupAllocation =
+		groupPreview && "allocation" in groupPreview ? groupPreview.allocation : null
 	const draftReceiptPreview: ReceiptPreviewData =
 		isRecordedBenefitMode && formState.recordedBenefitInvoice
 			? buildInvoicePreviewFromInvoice(formState.recordedBenefitInvoice)
@@ -2329,6 +2406,7 @@ export default function SalesInvoicePage() {
 					sellerBranchCode: /^\d{5}$/.test(selectedBranch?.code ?? "")
 						? selectedBranch?.code || "00000"
 						: "00000",
+					groupDiscountAllocation: groupAllocation,
 					sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
 					branchId: formState.branchId,
 					branchName: selectedBranch?.name || "",
@@ -2459,6 +2537,11 @@ export default function SalesInvoicePage() {
 			customerAddress: "",
 			buyerEmail: "",
 			sendToBuyerOnPost: false,
+			groupHeadCount: "",
+			groupBeneficiaries: [],
+			reservedOfficialNumber: "",
+			offlineDeviceId: "",
+			offlineBranchCode: "",
 			businessStyle: "",
 			productServiceId: "",
 			productServiceName: "",
@@ -2868,7 +2951,10 @@ export default function SalesInvoicePage() {
 		return Number(created.id)
 	}
 
-	function buildPayload(customerIdOverride?: number) {
+	function buildPayload(
+		customerIdOverride?: number,
+		reserved?: { number: number; deviceId: string; branchCode: string } | null
+	) {
 		const companyId = formState.companyId.trim()
 		if (!companyId) throw new Error("Company ID is required.")
 		const branchId = formState.branchId
@@ -3073,6 +3159,25 @@ export default function SalesInvoicePage() {
 					: "",
 			buyerEmail: formState.buyerEmail.trim() || selectedCustomer?.email || undefined,
 			sendToBuyerOnPost: formState.sendToBuyerOnPost,
+			groupHeadCount: formState.groupBeneficiaries.length
+				? Number(formState.groupHeadCount)
+				: undefined,
+			groupBeneficiaries: formState.groupBeneficiaries.length
+				? formState.groupBeneficiaries.map(row => ({
+						classification: row.classification as BeneficiaryIdType,
+						name: row.name.trim(),
+						idNo: row.idNo.trim(),
+						signature: row.signature.trim() || undefined,
+						exclusiveShare: row.exclusiveShare.trim() ? Number(row.exclusiveShare) : undefined,
+					}))
+				: undefined,
+			...(reserved
+				? {
+						reservedOfficialNumber: reserved.number,
+						deviceId: reserved.deviceId,
+						issuingBranchCode: reserved.branchCode,
+					}
+				: {}),
 			discountBeneficiaryName: formState.discountCardName.trim() || undefined,
 			discountBeneficiaryAddress: formState.discountCardAddress.trim() || undefined,
 			cardholderSignature: formState.cardholderSignature.trim() || undefined,
@@ -3124,7 +3229,35 @@ export default function SalesInvoicePage() {
 			)
 				throw new Error("Enter the official number printed on the original invoice.")
 			const customerId = isHistoricalRecord ? undefined : await resolveCustomerForSubmit()
-			const payload = buildPayload(customerId)
+			let reserved: { number: number; deviceId: string; branchCode: string } | null = null
+			if (
+				!deviceOnline &&
+				formMode !== "edit" &&
+				!isHistoricalRecord &&
+				formState.recordOrigin !== "historical"
+			) {
+				if (formState.reservedOfficialNumber) {
+					reserved = {
+						number: Number(formState.reservedOfficialNumber),
+						deviceId: formState.offlineDeviceId,
+						branchCode: formState.offlineBranchCode,
+					}
+				} else {
+					const issued = claimStoredOfficialNumber()
+					if (issued && "error" in issued) throw new Error(issued.error)
+					if (issued) {
+						reserved = issued
+						setFormState(current => ({
+							...current,
+							reservedOfficialNumber: String(issued.number),
+							offlineDeviceId: issued.deviceId,
+							offlineBranchCode: issued.branchCode,
+						}))
+						setOfficialBlockRevision(value => value + 1)
+					}
+				}
+			}
+			const payload = buildPayload(customerId, reserved)
 			if (formMode === "edit") {
 				if (!editingId) throw new Error("Select an invoice to edit.")
 				const saved = await updateMutation.mutateAsync({ id: editingId, ...payload })
@@ -3154,8 +3287,6 @@ export default function SalesInvoicePage() {
 			setFormError(error instanceof Error ? error.message : "Failed to save the invoice.")
 		}
 	}
-
-	const sendBuyer = useMutation(orpc.einvoiceFunctional.sendToBuyer.mutationOptions())
 
 	async function sendInvoiceToBuyer(invoice: SalesInvoiceRow) {
 		setActionError(null)
@@ -4334,6 +4465,177 @@ export default function SalesInvoicePage() {
 											data-testid="beneficiary-identification-editor"
 										>
 											<div>
+												{!deviceOnline && formMode !== "edit" ? (
+													<p role="status" className="bg-muted rounded-md border px-3 py-2 text-sm">
+														{(() => {
+															void officialBlockRevision
+															const stored = readOfficialBlock()
+															if (!stored)
+																return "This device is disconnected and has no reserved official numbers. Save still keeps a provisional OFF- reference. Reserve a block from Offline Official Numbers while connected."
+															const notice = officialBlockStatus(stored)
+															if (notice.exhausted) return notice.message
+															return `${notice.message} The next sales invoice saved here uses official number ${stored.nextNo}.`
+														})()}
+													</p>
+												) : null}
+												<section
+													className="space-y-3 rounded-md border p-3"
+													aria-labelledby="group-discount-title"
+												>
+													<div className="space-y-1">
+														<h3 id="group-discount-title" className="text-sm font-semibold">
+															Shared-bill statutory discount
+														</h3>
+														<p className="text-muted-foreground text-xs">
+															Discount only each beneficiary&apos;s exclusive share, or an equal
+															per-head share when the items are not individually identifiable. Leave
+															exclusive share blank to use the per-head share.
+														</p>
+													</div>
+													<div className="space-y-1.5">
+														<Label htmlFor="group-head-count">Head count</Label>
+														<Input
+															id="group-head-count"
+															inputMode="numeric"
+															value={formState.groupHeadCount}
+															onChange={event => updateForm("groupHeadCount", event.target.value)}
+														/>
+													</div>
+													{formState.groupBeneficiaries.map((beneficiary, index) => (
+														<div key={index} className="grid gap-2 sm:grid-cols-2">
+															<label className="space-y-1 text-sm">
+																Category
+																<select
+																	className="border-input bg-background h-9 w-full rounded-md border px-2"
+																	value={beneficiary.classification}
+																	onChange={event =>
+																		setFormState(current => ({
+																			...current,
+																			groupBeneficiaries: current.groupBeneficiaries.map(
+																				(row, rowIndex) =>
+																					rowIndex === index
+																						? {
+																								...row,
+																								classification: event.target
+																									.value as BeneficiaryIdType,
+																							}
+																						: row
+																			),
+																		}))
+																	}
+																>
+																	<option value="">Choose</option>
+																	<option value="senior_citizen">Senior Citizen</option>
+																	<option value="pwd">PWD</option>
+																	<option value="national_athlete_coach">NAAC</option>
+																	<option value="solo_parent">Solo Parent</option>
+																	<option value="medal_of_valor_awardee">MOV awardee</option>
+																	<option value="medal_of_valor_dependent">MOV dependent</option>
+																</select>
+															</label>
+															<label className="space-y-1 text-sm">
+																Name
+																<Input
+																	value={beneficiary.name}
+																	onChange={event =>
+																		setFormState(current => ({
+																			...current,
+																			groupBeneficiaries: current.groupBeneficiaries.map(
+																				(row, rowIndex) =>
+																					rowIndex === index
+																						? { ...row, name: event.target.value }
+																						: row
+																			),
+																		}))
+																	}
+																/>
+															</label>
+															<label className="space-y-1 text-sm">
+																ID no.
+																<Input
+																	value={beneficiary.idNo}
+																	onChange={event =>
+																		setFormState(current => ({
+																			...current,
+																			groupBeneficiaries: current.groupBeneficiaries.map(
+																				(row, rowIndex) =>
+																					rowIndex === index
+																						? { ...row, idNo: event.target.value }
+																						: row
+																			),
+																		}))
+																	}
+																/>
+															</label>
+															<label className="space-y-1 text-sm">
+																Signature
+																<Input
+																	value={beneficiary.signature}
+																	onChange={event =>
+																		setFormState(current => ({
+																			...current,
+																			groupBeneficiaries: current.groupBeneficiaries.map(
+																				(row, rowIndex) =>
+																					rowIndex === index
+																						? { ...row, signature: event.target.value }
+																						: row
+																			),
+																		}))
+																	}
+																/>
+															</label>
+															<label className="space-y-1 text-sm">
+																Exclusive share
+																<Input
+																	inputMode="decimal"
+																	value={beneficiary.exclusiveShare}
+																	onChange={event =>
+																		setFormState(current => ({
+																			...current,
+																			groupBeneficiaries: current.groupBeneficiaries.map(
+																				(row, rowIndex) =>
+																					rowIndex === index
+																						? { ...row, exclusiveShare: event.target.value }
+																						: row
+																			),
+																		}))
+																	}
+																/>
+															</label>
+														</div>
+													))}
+													<Button
+														type="button"
+														variant="outline"
+														onClick={() =>
+															setFormState(current => ({
+																...current,
+																groupBeneficiaries: [
+																	...current.groupBeneficiaries,
+																	{
+																		classification: "",
+																		name: "",
+																		idNo: "",
+																		signature: "",
+																		exclusiveShare: "",
+																	},
+																],
+															}))
+														}
+													>
+														Add beneficiary
+													</Button>
+													{groupAllocation ? (
+														<p role="status" className="text-sm">
+															Allocated statutory discount {groupAllocation.totalDiscount}. The
+															invoice preview shows each share.
+														</p>
+													) : groupPreview && "error" in groupPreview ? (
+														<p role="status" className="text-muted-foreground text-sm">
+															{groupPreview.error}
+														</p>
+													) : null}
+												</section>
 												<div className="grid gap-3 sm:grid-cols-2">
 													<div className="space-y-1.5">
 														<Label htmlFor="buyer-email">Buyer email</Label>

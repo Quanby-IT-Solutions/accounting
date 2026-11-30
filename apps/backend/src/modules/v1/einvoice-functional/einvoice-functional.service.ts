@@ -379,6 +379,10 @@ export class EinvoiceFunctionalService {
 		return schemaCapability(this.db)
 	}
 
+	sendReceipt(paymentId: number, actorId: string) {
+		return this.invoices.deliverPaymentReceipt(paymentId, actorId)
+	}
+
 	sendToBuyer(id: number, actorId: string) {
 		return this.invoices.deliverBuyerCopy(id, actorId, false)
 	}

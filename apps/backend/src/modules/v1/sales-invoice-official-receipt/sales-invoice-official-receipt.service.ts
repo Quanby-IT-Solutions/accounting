@@ -39,8 +39,11 @@ import {
 	normalizeInvoiceNumberDigits,
 	normalizePaymentReceiptTitle,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
+	receiptTypeTitle,
+	resolveStoredReceiptType,
 	sanitizeReceiptLogoUrl,
 	type BeneficiaryIdType,
+	type ReceiptPreviewData,
 	type ReceiptTaxTreatment,
 	type SellerVatRegistrationType,
 	type StatutoryDiscountBreakdownRow,
@@ -93,6 +96,7 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { BIR_EIS_CAPTURE, type EisInvoiceCapture } from "@/modules/bir-eis/eis-capture-token"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { paymentCode } from "@/modules/v1/payments/payment-code"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import { EmailService } from "@/modules/v1/users/email.service"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
@@ -3614,7 +3618,7 @@ export class SalesInvoiceOfficialReceiptService {
 		if (!input.deviceId || !input.reservedOfficialNumber)
 			throw new BadRequestException("A device id and reserved official number are required.")
 		const branchCode = normalizeSellerBranchCode(input.issuingBranchCode) ?? "00000"
-		const [block] = await tx
+		const blocks = await tx
 			.select()
 			.from(offlineNumberBlocks)
 			.where(
@@ -3625,8 +3629,11 @@ export class SalesInvoiceOfficialReceiptService {
 					eq(offlineNumberBlocks.documentType, documentType)
 				)
 			)
-			.limit(1)
 			.for("update")
+		const requested = input.reservedOfficialNumber
+		const block = blocks.find(
+			row => requested >= Number(row.startNo) && requested <= Number(row.endNo)
+		)
 		if (!block) throw new BadRequestException("This device has no reserved official number block.")
 		const claimed = claimReservedOfficialNumber(
 			{ startNo: Number(block.startNo), endNo: Number(block.endNo), nextNo: Number(block.nextNo) },
@@ -3687,9 +3694,8 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 				.limit(1)
 			if (!account) return null
-			if (!["contra_income", "expense"].includes(account.accountType)) return null
+			if (account.accountType !== "contra_income") return null
 			if (account.status && account.status !== "active") return null
-			if (!account.accountName.toLowerCase().includes("discount")) return null
 			return account.id
 		}
 		if (configured?.accountId) return usable(configured.accountId)
@@ -3898,6 +3904,167 @@ export class SalesInvoiceOfficialReceiptService {
 			if (quiet) return { status: "failed" as const, expiresAt: null }
 			throw error
 		}
+	}
+
+	async deliverPaymentReceipt(paymentId: number, actorId: string) {
+		if (!(await schemaCapability(this.db)).birFunctional)
+			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+		const payment = rowsFromExecuteResult<{
+			id: number
+			salesInvoiceId: number | null
+			companyId: string | null
+			amount: string
+			paymentMethod: string
+			referenceNo: string | null
+			ewalletProvider: string | null
+			receivedAt: Date | string
+			status: string
+			invoiceNo: string | null
+			receiptNo: string | null
+			transactionNo: string | null
+			customerId: number | null
+			branchId: number | null
+		}>(
+			await this.db.execute(sql`
+				SELECT p.id,
+					p.sales_invoice_id AS "salesInvoiceId",
+					i.company_id AS "companyId",
+					p.amount::text AS amount,
+					p.payment_method::text AS "paymentMethod",
+					p.reference_no AS "referenceNo",
+					p.ewallet_provider AS "ewalletProvider",
+					p.received_at AS "receivedAt",
+					p.status::text AS status,
+					i.invoice_no AS "invoiceNo",
+					i.receipt_no AS "receiptNo",
+					i.transaction_no AS "transactionNo",
+					i.customer_id AS "customerId",
+					i.branch_id AS "branchId"
+				FROM sales_payments p
+				LEFT JOIN sales_invoice i ON i.id = p.sales_invoice_id
+				WHERE p.id = ${paymentId}
+				LIMIT 1
+			`)
+		)[0]
+		if (!payment) throw new NotFoundException("Receipt not found.")
+		let companyId = payment.companyId
+		if (!companyId && (await schemaCapability(this.db)).unappliedReceipts) {
+			const owned = rowsFromExecuteResult<{ companyId: string | null }>(
+				await this.db.execute(sql`
+					SELECT company_id AS "companyId" FROM sales_payments WHERE id = ${paymentId} LIMIT 1
+				`)
+			)[0]
+			companyId = owned?.companyId ?? null
+		}
+		if (!companyId)
+			throw new BadRequestException("Link this receipt to an invoice before emailing it.")
+		await this.assertCompany(companyId, actorId)
+		const customer = payment.customerId ? await this.getCustomer(payment.customerId) : null
+		const extras = payment.salesInvoiceId
+			? (await this.invoiceExtras([payment.salesInvoiceId])).get(payment.salesInvoiceId)
+			: undefined
+		const email = extras?.buyerEmail?.trim() || customer?.email?.trim() || ""
+		if (buyerEmailError(email))
+			throw new BadRequestException("Add a buyer email on the invoice before sending this receipt.")
+		let meta: { amountTendered?: string; balanceDueAfter?: string; receiptType?: unknown } = {}
+		try {
+			const parsed = JSON.parse(payment.ewalletProvider || "{}") as unknown
+			if (parsed && typeof parsed === "object")
+				meta = parsed as {
+					amountTendered?: string
+					balanceDueAfter?: string
+					receiptType?: unknown
+				}
+		} catch {
+			meta = {}
+		}
+		const template = await this.getTemplate(companyId, "payment_receipt", actorId)
+		const applied = Math.abs(Number(payment.amount) || 0)
+		const tendered = Math.abs(Number(meta.amountTendered ?? applied) || applied)
+		const balanceAfter = Number(meta.balanceDueAfter ?? 0) || 0
+		const receivedAt =
+			payment.receivedAt instanceof Date ? payment.receivedAt : new Date(payment.receivedAt)
+		const code = paymentCode(payment.id, receivedAt)
+		const invoiceReference = [payment.invoiceNo, payment.receiptNo, payment.transactionNo].find(
+			value => value?.trim()
+		)
+		const receipt: ReceiptPreviewData = {
+			documentNo: code,
+			documentLabel: receiptTypeTitle(
+				payment.salesInvoiceId
+					? resolveStoredReceiptType(meta.receiptType, template.documentTitle)
+					: "acknowledgement_receipt"
+			),
+			companyId,
+			isDraft: false,
+			sellerRegisteredName: template.sellerRegisteredName,
+			sellerTradeName: template.brandName,
+			sellerTin: template.sellerTin,
+			sellerVatRegistrationType: template.sellerVatRegistrationType,
+			sellerAddress: template.sellerAddress,
+			branchId: "",
+			terminalId: "",
+			customerName: customer?.name || "Walk-in Customer",
+			customerTin: customer?.tin || "",
+			customerAddress: customer?.address || "",
+			transactionDate: receivedAt.toISOString(),
+			salesType: "cash",
+			paymentRecorded: true,
+			description: `Payment for ${invoiceReference || code}`,
+			quantity: 1,
+			unitPrice: applied,
+			grossAmount: applied,
+			discountAmount: 0,
+			vatableSales: 0,
+			outputVat: 0,
+			netAmount: applied,
+			totalAmountDue: applied,
+			paymentDetails: {
+				kind: payment.status === "refund" ? "refund" : "payment",
+				invoiceReference: invoiceReference || "",
+				method: payment.paymentMethod,
+				reference: payment.referenceNo || "",
+				amountApplied: applied,
+				amountTendered: tendered,
+				change: Math.max(tendered - applied, 0),
+				balanceBefore: balanceAfter + applied,
+				balanceAfter,
+			},
+		}
+		const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
+		const pdf = await renderInvoicePdf(receipt, template)
+		const sent = await this.email?.sendBuyerDocument({
+			to: email,
+			subject: `Receipt ${code}`,
+			html: `<p>Your payment receipt ${code} is attached.</p>`,
+			attachments: [{ filename: `receipt-${code}.pdf`, content: pdf }],
+		})
+		const status: "sent" | "failed" = sent?.success ? "sent" : "failed"
+		const occurredAt = new Date()
+		if (payment.salesInvoiceId) {
+			await this.db.insert(invoiceDeliveryEvents).values({
+				companyId,
+				salesInvoiceId: payment.salesInvoiceId,
+				status,
+				occurredAt,
+			})
+		}
+		await recordWorkspaceAudit(this.db, {
+			companyId,
+			branchId: payment.branchId,
+			userId: actorId,
+			action: "export",
+			module: "receipts",
+			entityName: "sales_payments",
+			entityId: String(payment.id),
+			activity: `Buyer receipt delivery ${status} for ${code}`,
+			newValues: { status, occurredAt: occurredAt.toISOString(), paymentId: payment.id },
+		})
+		if (status === "failed")
+			throw new BadRequestException(
+				"The receipt was not emailed. Check mail delivery and try again."
+			)
+		return { status, expiresAt: null as string | null }
 	}
 
 	async publicBuyerInvoice(token: string) {

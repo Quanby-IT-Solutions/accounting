@@ -1,5 +1,7 @@
 "use client"
 
+import { useEffect, useState } from "react"
+
 import { getCompanyReadinessIssues } from "@repo/contracts/company-readiness"
 
 import { getApiErrorMessage } from "@/core/lib/api-error"
@@ -347,6 +349,44 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 }
 
 export default function CompanyProfilePage() {
+	const [discountAccounts, setDiscountAccounts] = useState<string[]>([])
+	const [discountAccountsLoaded, setDiscountAccountsLoaded] = useState(false)
+	const [discountAccountError, setDiscountAccountError] = useState<string | null>(null)
+	useEffect(() => {
+		const controller = new AbortController()
+		fetch("/api/setup/module-records?module=chart-of-accounts", {
+			cache: "no-store",
+			signal: controller.signal,
+		})
+			.then(async response => {
+				if (!response.ok) throw new Error("Unable to load the chart of accounts.")
+				return response.json()
+			})
+			.then((data: { records?: Record<string, unknown>[] }) => {
+				const options = (data.records ?? [])
+					.filter(row => {
+						const type = String(row.accountType ?? "")
+							.toLowerCase()
+							.replaceAll(" ", "_")
+						const posting = row.isPostingAccount === true || row.isPostingAccount === "Yes"
+						const status = String(row.status ?? "").toLowerCase()
+						const active = status === "active"
+						return active && posting && type === "contra_income"
+					})
+					.map(row => `${row.accountCode} ${row.accountName}`.trim())
+				setDiscountAccounts(options)
+			})
+			.catch(error => {
+				if (!controller.signal.aborted)
+					setDiscountAccountError(
+						error instanceof Error ? error.message : "Unable to load discount accounts."
+					)
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setDiscountAccountsLoaded(true)
+			})
+		return () => controller.abort()
+	}, [])
 	return (
 		<SetupModulePage
 			title="Company Profile"
@@ -450,10 +490,16 @@ export default function CompanyProfilePage() {
 				},
 				{
 					key: "statutoryDiscountAccountCode",
-					label: "Statutory sales discount account code (optional)",
-					placeholder: "4030",
-					helpText:
-						"SC, PWD, NAAC, Solo Parent, and MOV discounts post here. Leave blank to use account 4030 only when that account is an active contra-income sales discount account. Any other account must be chosen here. Posting stops instead of burying the discount in sales.",
+					label: "Statutory sales discount account",
+					type: "select",
+					options: discountAccounts.map(option => option.split(" ")[0]!).filter(Boolean),
+					helpText: discountAccountError
+						? discountAccountError
+						: !discountAccountsLoaded
+							? "Loading discount accounts…"
+							: discountAccounts.length
+								? `Choose an active posting contra-income account. ${discountAccounts.join("; ")}. Leave blank to use 4030 only when that account is already a sales discount account.`
+								: "No active posting contra-income account is on the chart. Leave blank to use 4030 only when that account is already a sales discount account.",
 				},
 				{
 					key: "ptuAccreditationNo",

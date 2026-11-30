@@ -9,6 +9,7 @@ import {
 	ReturnRequestIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { useMutation } from "@tanstack/react-query"
 
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -37,6 +38,7 @@ import { Skeleton } from "@/core/components/ui/skeleton"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
+import { orpc } from "@/services/orpc/client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	ACCOUNTING_MODULES,
@@ -1719,6 +1721,8 @@ export function ReceiptsPage() {
 		logoUrl: receiptTemplate.logoUrl || "",
 	}
 	const createMutation = useCreatePaymentMutation()
+	const sendReceipt = useMutation(orpc.einvoiceFunctional.sendReceipt.mutationOptions())
+	const [receiptSendMessage, setReceiptSendMessage] = useState<string | null>(null)
 	const acknowledgeMutation = useCreateAcknowledgementMutation()
 	const [unappliedForm, setUnappliedForm] = useState({
 		receivedDate: "",
@@ -3042,17 +3046,51 @@ export function ReceiptsPage() {
 												The saved payment receipt template for this collection.
 											</div>
 										</div>
-										{detail.salesInvoiceId ? (
+										<div className="flex flex-wrap justify-end gap-2">
 											<Button
 												type="button"
 												variant="outline"
 												size="sm"
-												onClick={() => setInvoiceFileId(detail.salesInvoiceId)}
+												disabled={sendReceipt.isPending}
+												onClick={() => {
+													setReceiptSendMessage(null)
+													void sendReceipt
+														.mutateAsync({ id: detail.id })
+														.then(result => {
+															setReceiptSendMessage(
+																result.status === "sent"
+																	? "The payment receipt PDF was emailed to the buyer."
+																	: "The receipt was not emailed. Check the buyer email and mail delivery."
+															)
+														})
+														.catch(error => {
+															setReceiptSendMessage(
+																error instanceof Error
+																	? error.message
+																	: "The receipt was not emailed."
+															)
+														})
+												}}
 											>
-												View sales invoice
+												{sendReceipt.isPending ? "Sending…" : "Send to buyer"}
 											</Button>
-										) : null}
+											{detail.salesInvoiceId ? (
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() => setInvoiceFileId(detail.salesInvoiceId)}
+												>
+													View sales invoice
+												</Button>
+											) : null}
+										</div>
 									</div>
+									{receiptSendMessage ? (
+										<p role="status" className="text-sm">
+											{receiptSendMessage}
+										</p>
+									) : null}
 									<InvoicePdfPreview
 										receipt={savedReceipt}
 										template={paymentTemplate}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import { Button } from "@/core/components/ui/button"
@@ -25,7 +25,28 @@ export default function ManualInvoicesPage() {
 	const [description, setDescription] = useState("")
 	const [amount, setAmount] = useState("")
 	const [companyId, setCompanyId] = useState("")
+	const [companyError, setCompanyError] = useState<string | null>(null)
 	const [formError, setFormError] = useState<string | null>(null)
+	useEffect(() => {
+		const controller = new AbortController()
+		fetch("/api/setup/issuing-scope", { cache: "no-store", signal: controller.signal })
+			.then(async response => {
+				if (!response.ok) throw new Error("Unable to load the signed-in company.")
+				return response.json()
+			})
+			.then((data: { companyId?: string }) => {
+				if (!data.companyId)
+					throw new Error("Complete Company Profile before recording a manual invoice.")
+				setCompanyId(data.companyId)
+			})
+			.catch(error => {
+				if (!controller.signal.aborted)
+					setCompanyError(
+						error instanceof Error ? error.message : "Unable to load the signed-in company."
+					)
+			})
+		return () => controller.abort()
+	}, [])
 	const createInvoice = useMutation(orpc.salesInvoices.create.mutationOptions())
 	const rows = report.data ?? []
 
@@ -34,7 +55,7 @@ export default function ManualInvoicesPage() {
 		setFormError(null)
 		const price = Number(amount)
 		if (!companyId.trim() || !serial.trim() || reason.trim().length < 3 || !description.trim()) {
-			setFormError("Enter the company, manual serial, downtime reason, and what was sold.")
+			setFormError(companyError || "Enter the manual serial, downtime reason, and what was sold.")
 			return
 		}
 		if (!Number.isFinite(price) || price <= 0) {
@@ -86,14 +107,15 @@ export default function ManualInvoicesPage() {
 				className="grid gap-3 rounded-md border p-4 sm:grid-cols-2"
 				onSubmit={event => void record(event)}
 			>
-				<div className="space-y-1.5 sm:col-span-2">
-					<Label htmlFor="manual-company">Company id</Label>
-					<Input
-						id="manual-company"
-						value={companyId}
-						onChange={event => setCompanyId(event.target.value)}
-					/>
-				</div>
+				{companyError ? (
+					<p role="alert" className="text-destructive text-sm sm:col-span-2">
+						{companyError}
+					</p>
+				) : !companyId ? (
+					<p role="status" className="text-muted-foreground text-sm sm:col-span-2">
+						Loading the signed-in company…
+					</p>
+				) : null}
 				<div className="space-y-1.5">
 					<Label htmlFor="manual-serial">Manual serial number</Label>
 					<Input
