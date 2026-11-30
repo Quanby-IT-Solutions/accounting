@@ -192,8 +192,9 @@ test("notes render as text and a named branch prints the five-digit TIN suffix",
 			footerHtml: "<p>INTERNAL QA TEST — synthetic transactions only.</p>",
 		}
 	)
-	assert.ok(html.includes("INTERNAL QA TEST — synthetic transactions only."))
+	assert.ok(!html.includes("INTERNAL QA TEST"))
 	assert.ok(!html.includes("<p>INTERNAL QA TEST"))
+	assert.ok(!html.includes("synthetic transactions only"))
 	assert.ok(!html.includes("&lt;p&gt;"))
 	assert.ok(html.includes("TIN branch code: 00000"))
 	assert.ok(!html.includes("TIN branch code: QA-HO"))

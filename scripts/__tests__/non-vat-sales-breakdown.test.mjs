@@ -229,6 +229,47 @@ test("a non-VAT seller with SSPT and exempt lines uses the mixed invoice and pri
 	assert.ok(!html.includes("VATable Sales"))
 	assert.ok(!html.includes(">Add: VAT<"))
 	assert.ok(!html.includes("VAT Amount"))
+	assert.ok(!html.includes("Operated by"))
+	assert.ok(!html.includes("Tax treatment: MIXED TAX TREATMENTS"))
+	assert.ok(!html.includes("Less: Discount"))
+	assert.ok(!html.includes("Less: VAT"))
+	assert.ok(!html.includes("Zero-Rated Sales"))
+	assert.match(html, /NON-VAT REG TIN/)
+	assert.match(html, /THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX/)
+	assert.match(html, /qb-receipt-header/)
+	assert.match(html, /qb-receipt-sold-to/)
+	assert.match(html, /qb-receipt-lines/)
+	assert.match(html, /qb-receipt-totals/)
+})
+
+test("a plain non-VAT invoice uses the VAT face without a mixed subtitle or a zero discount", () => {
+	const html = buildReceiptDocumentMarkup(
+		{
+			...receipt,
+			taxTreatment: "mixed",
+			nonVatSales: 1500,
+			exemptSales: 0,
+			discountAmount: 0,
+			statutoryDiscountAmount: 0,
+			scPwdDiscount: 0,
+		},
+		{
+			...DEFAULT_RECEIPT_TEMPLATE,
+			templateType: "non_vat_invoice",
+			sellerVatRegistrationType: "non_vat",
+			footerHtml: "<p>INTERNAL QA TEST — synthetic transactions only.</p>",
+		}
+	)
+	assert.ok(!html.includes("MIXED SALES TRANSACTION"))
+	assert.ok(!html.includes("Tax treatment: MIXED TAX TREATMENTS"))
+	assert.ok(!html.includes("Operated by"))
+	assert.ok(!html.includes("INTERNAL QA TEST"))
+	assert.ok(!html.includes("Less: Discount"))
+	assert.ok(!html.includes("VATable Sales"))
+	assert.ok(!html.includes("Less: VAT"))
+	assert.match(html, /Percentage Tax \(SSPT\)<\/th><td>1,500\.00<\/td>/)
+	assert.match(html, /Exempt Sales<\/th><td>0\.00<\/td>/)
+	assert.match(html, /Less: Creditable Withholding Tax \(CWT\)/)
 })
 
 test("a legacy invoice without a verified split keeps its combined amount unclassified", () => {

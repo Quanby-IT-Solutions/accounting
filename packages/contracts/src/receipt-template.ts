@@ -738,6 +738,7 @@ export function cleanReceiptHtml(value: string) {
 		.replace(/&#0?39;|&apos;/gi, "'")
 		.replace(/&quot;/gi, '"')
 		.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+		.replace(/internal qa test\s*[—–-]\s*synthetic transactions only\.?/gi, "")
 		.replace(/\n{3,}/g, "\n\n")
 		.trim()
 }
@@ -1059,6 +1060,7 @@ export function buildReceiptDocumentMarkup(
 	const dateIssued = escapeReceiptHtml(formatReceiptDate(receipt.dateIssued || ""))
 	const showLineTaxTreatment =
 		!isPaymentReceipt &&
+		!sellerIsNonVat &&
 		(displayedTaxTreatment === "mixed" || hasMixedRecordedLineTaxTypes || requiresMixedVatBreakdown)
 	const lineTaxTreatmentLabels: Record<Exclude<ReceiptTaxTreatment, "mixed">, string> = {
 		vatable: "VATable",
@@ -1126,7 +1128,7 @@ export function buildReceiptDocumentMarkup(
 		displayedTaxTreatment === "non_vat" || displayedTaxTreatment === "vatable"
 	// Special treatments remain with the seller header rather than the invoice title.
 	const taxTreatmentHeaderMarkup =
-		taxTreatmentLabel && !registrationDescribesTreatment
+		!sellerIsNonVat && taxTreatmentLabel && !registrationDescribesTreatment
 			? `<span class="qb-receipt-tax-treatment"> · Tax treatment: ${escapeReceiptHtml(taxTreatmentLabel)}</span>`
 			: ""
 	const showExemptLegend =
@@ -1213,9 +1215,7 @@ export function buildReceiptDocumentMarkup(
 			? "VAT-EXEMPT SALE"
 			: isZeroRated && !sellerIsNonVat
 				? "ZERO-RATED SALE"
-				: isMixedNonVat
-					? "MIXED SALES TRANSACTION"
-					: ""
+				: ""
 	const usesCasPos = [
 		receipt.min,
 		receipt.serialNo,
@@ -1411,48 +1411,44 @@ export function buildReceiptDocumentMarkup(
 					`
 	const percentageAndExemptRows = (pending: boolean) =>
 		`<tr><th>Sales Subject to<br />Percentage Tax (SSPT)</th><td>${pending ? "Pending" : calculatedCurrency(nonVatSales ?? 0)}</td></tr><tr><th>Exempt Sales</th><td>${pending ? "Pending" : calculatedCurrency(exemptSales ?? 0)}</td></tr>`
-	const vatSummaryMarkup =
-		isMixedNonVat && !requiresMixedVatBreakdown
-			? `
-						<table class="qb-receipt-small-table qb-receipt-mixed-sales-table">
-							<tbody>
-								${percentageAndExemptRows(receipt.calculationComplete === false)}
-							</tbody>
-						</table>
-					`
-			: requiresMixedVatBreakdown
-				? vatSalesSummaryMarkup
-				: !recordedVat && sellerIsNonVat
-					? `
-						<table class="qb-receipt-small-table qb-receipt-mixed-sales-table">
-							<tbody>
-								${
-									isMixedNonVat
-										? percentageAndExemptRows(receipt.calculationComplete === false)
-										: hasNonVatBreakdown
-											? percentageAndExemptRows(
-													receipt.calculationComplete === false &&
-														nonVatSales === 0 &&
-														exemptSales === 0
-												)
-											: `<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`
-								}
-							</tbody>
-						</table>
-					`
-					: sellerIsNonVat || isNonVat
-						? `
-						<div class="qb-receipt-received qb-receipt-non-vat-received">
-							<label><span class="qb-receipt-checkbox"></span> Received the amount of</label>
-							<div class="qb-receipt-sign-line"></div>
+	const nonVatHasBothCategories =
+		sellerIsNonVat &&
+		(((nonVatSales ?? 0) > 0 && (exemptSales ?? 0) > 0) ||
+			(recordedLineTaxTypes.has("non_vat") &&
+				(recordedLineTaxTypes.has("vat_exempt") || recordedLineTaxTypes.has("out_of_scope"))))
+	const nonVatSubtitle =
+		sellerIsNonVat && (isMixedNonVat || nonVatHasBothCategories) ? "MIXED SALES TRANSACTION" : ""
+	const receivedAmountMarkup = `
+						<div class="qb-receipt-received ${paymentRecorded ? "qb-receipt-payment-made" : ""}">
+							<label><span class="qb-receipt-checkbox ${paymentRecorded ? "is-checked" : ""}"></span> ${paymentRecorded ? "Payment already made" : "Received the amount of"}</label>
+							${paymentRecorded ? `<div class="qb-receipt-paid-amount">${formatReceiptCurrency(amountPaid || lineNetAmount)}</div>` : '<div class="qb-receipt-sign-line"></div>'}
 						</div>
-						
 					`
-						: isVatExempt || isZeroRated
-							? `
-					
+	const nonVatSalesSummaryMarkup = (rows: string) => `
+						<table class="qb-receipt-small-table qb-receipt-vat-breakdown">
+							<tbody>
+								${rows}
+							</tbody>
+						</table>
+						${receivedAmountMarkup}
 					`
-							: vatSalesSummaryMarkup
+	const vatSummaryMarkup = requiresMixedVatBreakdown
+		? vatSalesSummaryMarkup
+		: sellerIsNonVat && (isNonVat || isMixedNonVat || hasNonVatBreakdown)
+			? nonVatSalesSummaryMarkup(
+					percentageAndExemptRows(
+						isMixedNonVat
+							? receipt.calculationComplete === false
+							: receipt.calculationComplete === false && nonVatSales === 0 && exemptSales === 0
+					)
+				)
+			: !recordedVat && sellerIsNonVat
+				? nonVatSalesSummaryMarkup(
+						`<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`
+					)
+				: isVatExempt || isZeroRated
+					? ""
+					: vatSalesSummaryMarkup
 	const groupOrdinary = Number(receipt.groupDiscountAllocation?.ordinaryDiscount || 0)
 	const groupStatutory = Number(receipt.groupDiscountAllocation?.totalDiscount || 0)
 	const groupDiscountLabel =
@@ -1465,11 +1461,15 @@ export function buildReceiptDocumentMarkup(
 		receipt.discountBase !== null
 			? discountBase
 			: Math.max(discountBase, scPwdDiscount)
+	const standingDiscountRow =
+		!sellerIsNonVat || netOfVatStatutory > 0
+			? `<tr><th>${discountLabel}</th><td>${calculatedCurrency(netOfVatStatutory)}</td></tr>`
+			: ""
 	const discountRowsMarkup = groupAllocation.length
-		? `${groupOrdinary > 0 ? `<tr><th>Less: Regular discount<br /><small>(before statutory)</small></th><td>${calculatedCurrency(groupOrdinary)}</td></tr>` : ""}<tr><th>${groupDiscountLabel}</th><td>${calculatedCurrency(groupStatutory)}</td></tr>`
+		? `${groupOrdinary > 0 ? `<tr><th>Less: Regular discount<br /><small>(before statutory)</small></th><td>${calculatedCurrency(groupOrdinary)}</td></tr>` : ""}${!sellerIsNonVat || groupStatutory > 0 ? `<tr><th>${groupDiscountLabel}</th><td>${calculatedCurrency(groupStatutory)}</td></tr>` : ""}`
 		: regularDiscounts?.hasRegularDiscount
 			? `<tr><th>Less: Regular discount${regularDiscounts.uniformRate ? ` (${regularDiscounts.uniformRate})` : ""}<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.regularNet) / 100)}</td></tr>${regularDiscounts.statutoryNet > 0n ? `<tr><th>Less: Statutory discount<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.statutoryNet) / 100)}</td></tr>` : ""}`
-			: `<tr><th>${discountLabel}</th><td>${calculatedCurrency(netOfVatStatutory)}</td></tr>`
+			: standingDiscountRow
 	const groupVatRate = Number(receipt.groupDiscountAllocation?.vatRate ?? "0")
 	const groupLessVatCents =
 		groupAllocation.length && groupVatRate > 0
@@ -1523,7 +1523,6 @@ export function buildReceiptDocumentMarkup(
 						${logoMarkup}
 						<div>
 							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
-							${isNonVat || isMixedNonVat ? '<div class="qb-receipt-operated-by">Operated by</div>' : ""}
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(invoiceRegistration)}${taxTreatmentHeaderMarkup}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
@@ -1532,7 +1531,7 @@ export function buildReceiptDocumentMarkup(
 					</div>
 					<div class="qb-receipt-title-block">
 						<div class="qb-receipt-title">${invoiceHeadingMarkup}</div>
-						${annexSubtitle ? `<div class="qb-receipt-title-subtitle">${annexSubtitle}</div>` : ""}
+						${annexSubtitle || nonVatSubtitle ? `<div class="qb-receipt-title-subtitle">${annexSubtitle || nonVatSubtitle}</div>` : ""}
 						${exemptLegendMarkup}
 						${offlineProvenanceMarkup}
 						<div class="qb-receipt-number"><span>Invoice No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
