@@ -61,6 +61,10 @@
 			"types": "./dist/bir-functional.d.ts",
 			"default": "./dist/bir-functional.js"
 		},
+		"./buyer-access-token": {
+			"types": "./dist/buyer-access-token.d.ts",
+			"default": "./dist/buyer-access-token.js"
+		},
 		"./password-policy": {
 			"types": "./dist/password-policy.d.ts",
 			"default": "./dist/password-policy.js"

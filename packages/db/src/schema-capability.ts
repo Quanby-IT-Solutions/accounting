@@ -117,7 +117,12 @@ async function probe(db: Executable): Promise<SchemaCapability> {
 					to_regclass('offline_number_usage') AS offline_number_usage,
 					to_regclass('branch_document_series') AS branch_document_series
 			`)
-		).flatMap(row => BIR_TABLES.filter(table => row[table] != null))
+		).flatMap(row =>
+			BIR_TABLES.filter(table => {
+				const value = row[table]
+				return value !== null && value !== undefined
+			})
+		)
 	)
 	const nullable = rows(
 		await db.execute(sql`

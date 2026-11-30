@@ -1,5 +1,3 @@
-import { createHash, randomBytes } from "node:crypto"
-
 export const GROUP_BENEFICIARY_CLASSIFICATIONS = [
 	"senior_citizen",
 	"pwd",
@@ -351,14 +349,6 @@ export function issueNextOfficialNumber(
 	const claimed = claimReservedOfficialNumber(block, block.nextNo)
 	if ("error" in claimed) return claimed
 	return { number: claimed.number, block: { ...block, nextNo: claimed.number + 1 } }
-}
-
-export function newBuyerAccessToken() {
-	return randomBytes(32).toString("base64url")
-}
-
-export function hashBuyerAccessToken(token: string) {
-	return createHash("sha256").update(token).digest("hex")
 }
 
 export function buyerAccessExpired(expiresAt: Date, now = new Date()) {

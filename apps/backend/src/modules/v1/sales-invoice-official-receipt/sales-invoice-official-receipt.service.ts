@@ -17,12 +17,11 @@ import {
 	buyerAccessExpired,
 	buyerEmailError,
 	claimReservedOfficialNumber,
-	hashBuyerAccessToken,
 	manualDowntimeInvoice,
-	newBuyerAccessToken,
 	normalizeSellerBranchCode,
 	type StoredGroupDiscountAllocation,
 } from "@repo/contracts/bir-functional"
+import { hashBuyerAccessToken, newBuyerAccessToken } from "@repo/contracts/buyer-access-token"
 import {
 	calculateInvoiceAmounts,
 	invoiceMoney,

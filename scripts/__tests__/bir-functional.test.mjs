@@ -22,6 +22,7 @@ function load(file) {
 
 const receipt = load("packages/contracts/src/receipt-template.ts")
 const bir = load("packages/contracts/src/bir-functional.ts")
+const buyerToken = load("packages/contracts/src/buyer-access-token.ts")
 
 test("a blank seller branch prints as TIN-00000 and is not written back", () => {
 	assert.equal(bir.normalizeSellerBranchCode(""), "00000")
@@ -164,8 +165,8 @@ test("manual downtime invoices require a serial, reason, and period", () => {
 })
 
 test("buyer links are hashed and expire", () => {
-	const token = bir.newBuyerAccessToken()
-	const hash = bir.hashBuyerAccessToken(token)
+	const token = buyerToken.newBuyerAccessToken()
+	const hash = buyerToken.hashBuyerAccessToken(token)
 	assert.notEqual(hash, token)
 	assert.match(hash, /^[a-f0-9]{64}$/)
 	assert.equal(bir.buyerAccessExpired(new Date(Date.now() - 1000)), true)
