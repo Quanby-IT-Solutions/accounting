@@ -176,8 +176,6 @@ type InvoiceLineForm = {
 	withholdingOverridden: boolean
 }
 type InvForm = {
-	historicalRecord: boolean
-	historicalBuyerVatRegistrationType: "" | "vat" | "non_vat"
 	supplierId: string
 	invoiceNo: string
 	invoiceDate: string
@@ -189,8 +187,6 @@ type InvForm = {
 type VoucherForm = { supplierInvoiceId: string; amount: string; paymentReference: string }
 
 const EMPTY_INV: InvForm = {
-	historicalRecord: false,
-	historicalBuyerVatRegistrationType: "",
 	supplierId: "",
 	invoiceNo: "",
 	invoiceDate: new Date().toISOString().slice(0, 10),
@@ -263,7 +259,6 @@ export default function PurchaseDocumentsWorkspace({
 	const [saveWithholdingAccount, setSaveWithholdingAccount] = useState(true)
 	const postingAccountsQuery = useApPostingAccountsQuery()
 	const [ewtLateDataAcknowledged, setEwtLateDataAcknowledged] = useState(false)
-	const isHistoricalInvoice = !isPurchaseOrder && invForm.historicalRecord
 	const [paymentMethod, setPaymentMethod] = useState<
 		"cash" | "card" | "bank_transfer" | "check" | "ewallet"
 	>("cash")
@@ -312,7 +307,7 @@ export default function PurchaseDocumentsWorkspace({
 			null
 		)
 	}, [ewtFormsQuery.data, invoiceEwtPeriod?.key])
-	useEffect(() => setEwtLateDataAcknowledged(false), [invoiceEwtMonthKey, isHistoricalInvoice])
+	useEffect(() => setEwtLateDataAcknowledged(false), [invoiceEwtMonthKey])
 	const needsEwtLateDataAcknowledgement = Boolean(submittedEwtMonth) && !ewtLateDataAcknowledged
 
 	const posQuery = useApPurchaseOrdersQuery(
@@ -322,7 +317,7 @@ export default function PurchaseDocumentsWorkspace({
 					forInvoice: true,
 					supplierId: invForm.supplierId ? Number(invForm.supplierId) : undefined,
 				},
-		isPurchaseOrder || (isFormOpen && !isHistoricalInvoice && Boolean(invForm.supplierId))
+		isPurchaseOrder || (isFormOpen && Boolean(invForm.supplierId))
 	)
 	const invoicesQuery = useApSupplierInvoicesQuery(
 		{ search: search.trim() || undefined },
@@ -546,10 +541,9 @@ export default function PurchaseDocumentsWorkspace({
 		if (patch.vatTreatment && patch.vatTreatment !== "vatable")
 			next = { ...next, taxAmount: "0.00", vatOverridden: false }
 		else if (!next.vatOverridden && next.vatTreatment === "vatable") {
-			next =
-				next.unitCost.trim() && !isHistoricalInvoice
-					? { ...next, taxAmount: suggestedVat(quantity, unitCost, next.vatTreatment).toFixed(2) }
-					: { ...next, taxAmount: isHistoricalInvoice ? next.taxAmount : "" }
+			next = next.unitCost.trim()
+				? { ...next, taxAmount: suggestedVat(quantity, unitCost, next.vatTreatment).toFixed(2) }
+				: { ...next, taxAmount: "" }
 		}
 		if (!next.withholdingOverridden) {
 			const amounts = purchaseLineAmounts(
@@ -642,21 +636,11 @@ export default function PurchaseDocumentsWorkspace({
 		}
 		if (
 			!isPurchaseOrder &&
-			!isHistoricalInvoice &&
 			invForm.purchaseOrderId &&
 			(posQuery.isError || posQuery.isFetching || !selectedPurchaseOrder)
 		) {
 			setFormError(
 				"The selected purchase order is no longer available. Refresh its details or choose Direct purchase before saving."
-			)
-			return
-		}
-		if (
-			isHistoricalInvoice &&
-			(!invForm.invoiceDate || invForm.lines.some(line => !line.taxAmount.trim()))
-		) {
-			setFormError(
-				"Enter the original date and each line's source tax amount, including zero. Leave unverified registration and payment facts unconfirmed."
 			)
 			return
 		}
@@ -776,42 +760,28 @@ export default function PurchaseDocumentsWorkspace({
 					poDate: invForm.invoiceDate || undefined,
 				})
 			} else {
-				const proof =
-					!isHistoricalInvoice && paymentProofFile
-						? await uploadPaymentProof.current(paymentProofFile)
-						: null
+				const proof = paymentProofFile ? await uploadPaymentProof.current(paymentProofFile) : null
 				await createInvoice.mutateAsync({
 					...sourceInput,
 					...postingChoice,
-					historicalRecord: isHistoricalInvoice,
-					historicalBuyerVatRegistrationType: isHistoricalInvoice
-						? invForm.historicalBuyerVatRegistrationType || undefined
-						: undefined,
 					invoiceNo: invForm.invoiceNo.trim(),
 					invoiceDate: invForm.invoiceDate || undefined,
-					...(!isHistoricalInvoice && selectedPurchaseOrder
-						? { purchaseOrderId: selectedPurchaseOrder.id }
-						: {}),
-					...(isHistoricalInvoice ? { hasReceipt: Boolean(attachment) } : {}),
-					...(!isHistoricalInvoice
-						? {
-								cashDisbursement: {
-									paymentMethod,
-									paymentReference:
-										paymentReference.trim() ||
-										(paymentRequestReference.current ||= `PI-PAY-${crypto.randomUUID()}`),
-									paidAt: paymentDate || undefined,
-									...(proof
-										? {
-												proofAttachmentKey: proof.key,
-												proofAttachmentFileName: proof.fileName,
-												proofAttachmentMimeType: proof.mimeType,
-												proofAttachmentSize: proof.size,
-											}
-										: {}),
-								},
-							}
-						: {}),
+					...(selectedPurchaseOrder ? { purchaseOrderId: selectedPurchaseOrder.id } : {}),
+					cashDisbursement: {
+						paymentMethod,
+						paymentReference:
+							paymentReference.trim() ||
+							(paymentRequestReference.current ||= `PI-PAY-${crypto.randomUUID()}`),
+						paidAt: paymentDate || undefined,
+						...(proof
+							? {
+									proofAttachmentKey: proof.key,
+									proofAttachmentFileName: proof.fileName,
+									proofAttachmentMimeType: proof.mimeType,
+									proofAttachmentSize: proof.size,
+								}
+							: {}),
+					},
 				})
 			}
 			setIsFormOpen(false)
@@ -1551,18 +1521,12 @@ export default function PurchaseDocumentsWorkspace({
 							</div>
 							<div>
 								<DialogTitle className="dark:text-foreground text-lg tracking-tight text-slate-950">
-									{isPurchaseOrder
-										? "Create Purchase Order"
-										: isHistoricalInvoice
-											? "Capture Historical Purchase Invoice"
-											: "Create Purchase Invoice"}
+									{isPurchaseOrder ? "Create Purchase Order" : "Create Purchase Invoice"}
 								</DialogTitle>
 								<DialogDescription className="mt-1 leading-5">
 									{isPurchaseOrder
 										? "Record the supplier, source reference and items. This order remains For Payment until a payment is entered under Payments."
-										: isHistoricalInvoice
-											? "Preserve the original supplier number and date. Save a draft while registration, documents or settlement facts are being verified."
-											: "Record the supplier invoice, items and actual cash disbursement. Saving records its full payment under Payments."}
+										: "Record the supplier invoice, items and actual cash disbursement. Saving records its full payment under Payments."}
 								</DialogDescription>
 							</div>
 						</div>
@@ -1611,46 +1575,6 @@ export default function PurchaseDocumentsWorkspace({
 							aria-busy={isUploadingInvoice || createInvoice.isPending || createPo.isPending}
 							className="min-w-0 space-y-5"
 						>
-							{!isPurchaseOrder ? (
-								<div className="bg-background space-y-2 rounded-xl border p-4">
-									<Label htmlFor="purchase-capture-mode">Record type</Label>
-									<Select
-										value={isHistoricalInvoice ? "historical" : "current"}
-										onValueChange={value =>
-											setInvForm(current => ({
-												...current,
-												historicalRecord: value === "historical",
-												purchaseOrderId: "",
-												historicalBuyerVatRegistrationType: "",
-												invoiceDate:
-													value === "historical" ? "" : new Date().toISOString().slice(0, 10),
-												lines: current.lines.map(line => ({
-													...line,
-													taxAmount: value === "historical" ? "" : line.taxAmount,
-												})),
-											}))
-										}
-									>
-										<SelectTrigger id="purchase-capture-mode">
-											<SelectValue>
-												{isHistoricalInvoice
-													? "Historical record · save draft"
-													: "New purchase invoice"}
-											</SelectValue>
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="current">New purchase invoice</SelectItem>
-											<SelectItem value="historical">Historical record · save draft</SelectItem>
-										</SelectContent>
-									</Select>
-									{isHistoricalInvoice ? (
-										<p className="text-muted-foreground text-xs">
-											Enter source amounts, including zero tax where shown. A draft does not
-											establish an unpaid balance or record a payment.
-										</p>
-									) : null}
-								</div>
-							) : null}
 							<section className="dark:border-border dark:bg-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
 								<div className="mb-4 flex items-center gap-3">
 									<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
@@ -1789,7 +1713,7 @@ export default function PurchaseDocumentsWorkspace({
 											</label>
 										</div>
 									) : null}
-									{!isPurchaseOrder && !isHistoricalInvoice ? (
+									{!isPurchaseOrder ? (
 										<div className="space-y-2 md:col-span-2">
 											<Label htmlFor="purchase-order-reference">Purchase order (optional)</Label>
 											<Select
@@ -1878,42 +1802,6 @@ export default function PurchaseDocumentsWorkspace({
 													setInvForm(current => ({ ...current, dueDate: event.target.value }))
 												}
 											/>
-										</div>
-									) : null}
-									{isHistoricalInvoice ? (
-										<div className="space-y-2 md:col-span-2">
-											<Label htmlFor="purchase-historical-registration">
-												Buyer VAT registration on the original invoice date
-											</Label>
-											<Select
-												value={invForm.historicalBuyerVatRegistrationType || "unconfirmed"}
-												onValueChange={value =>
-													setInvForm(current => ({
-														...current,
-														historicalBuyerVatRegistrationType:
-															value === "vat" || value === "non_vat" ? value : "",
-													}))
-												}
-											>
-												<SelectTrigger id="purchase-historical-registration">
-													<SelectValue>
-														{invForm.historicalBuyerVatRegistrationType === "vat"
-															? "VAT registered"
-															: invForm.historicalBuyerVatRegistrationType === "non_vat"
-																? "NON-VAT registered"
-																: "Unconfirmed"}
-													</SelectValue>
-												</SelectTrigger>
-												<SelectContent>
-													<SelectItem value="unconfirmed">Unconfirmed</SelectItem>
-													<SelectItem value="vat">VAT registered</SelectItem>
-													<SelectItem value="non_vat">NON-VAT registered</SelectItem>
-												</SelectContent>
-											</Select>
-											<p className="text-muted-foreground text-xs">
-												Use the registration applicable to that date. Today&apos;s company profile
-												does not establish historical eligibility for input VAT.
-											</p>
 										</div>
 									) : null}
 								</div>
@@ -2398,7 +2286,7 @@ export default function PurchaseDocumentsWorkspace({
 								</div>
 							</section>
 
-							{!isPurchaseOrder && !isHistoricalInvoice ? (
+							{!isPurchaseOrder ? (
 								<section
 									aria-labelledby="purchase-cash-disbursement"
 									className="dark:border-border dark:bg-card space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
@@ -2571,9 +2459,7 @@ export default function PurchaseDocumentsWorkspace({
 									? "Creating..."
 									: isPurchaseOrder
 										? "Create Purchase Order"
-										: isHistoricalInvoice
-											? "Save Historical Draft"
-											: "Create Paid Purchase Invoice"}
+										: "Create Paid Purchase Invoice"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>

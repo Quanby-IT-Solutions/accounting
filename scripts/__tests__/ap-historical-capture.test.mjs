@@ -369,31 +369,29 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 	return page
 }
 
-test("historical AP capture clears inferred date/tax and saves an unposted source draft without an original upload", async () => {
+test("create purchase invoice has no record type and always saves a new paid invoice", async () => {
 	const page = await mount()
 	await page.click("Add Purchase Invoice")
-	await page.select("purchase-capture-mode", "historical")
-	assert.equal(page.node("purchase-invoice-date").props.value, "")
-	assert.equal(page.node("purchase-tax-line-1").props.value, "")
-	await page.select("purchase-supplier-id", "1")
-	await page.change("purchase-invoice-no", "000-ORIGINAL-42")
-	await page.change("purchase-invoice-date", "2024-04-28")
-	await page.change("purchase-description-line-1", "Source service")
-	await page.change("purchase-unit-cost-line-1", "1000")
-	await page.click("Save Historical Draft")
-	assert.equal(page.creates.length, 0)
-	await page.change("purchase-tax-line-1", "0")
-	await page.click("Save Historical Draft")
+	assert.equal(
+		page.all().some(node => node.props?.id === "purchase-capture-mode"),
+		false
+	)
+	assert.doesNotMatch(page.text(), /Record type|Historical record|Save Historical Draft/)
+	assert.match(page.text(), /Create Purchase Invoice/)
+	assert.equal(page.node("purchase-invoice-date").props.value.length > 0, true)
+	assert.ok(page.all().some(node => node.props?.id === "purchase-disbursement-method"))
+	await fillPurchase(page, "PI-NEW-42")
+	await page.click("Create Paid Purchase Invoice")
+	assert.equal(page.creates.length, 1)
 	assert.equal(page.uploads.length, 0)
 	assert.equal(page.posts.length, 0)
 	assert.equal(page.approvals.length, 0)
-	assert.equal(page.creates[0].historicalRecord, true)
-	assert.equal(page.creates[0].invoiceNo, "000-ORIGINAL-42")
-	assert.equal(page.creates[0].invoiceDate, "2024-04-28")
-	assert.equal(page.creates[0].hasReceipt, false)
-	assert.equal(page.creates[0].historicalBuyerVatRegistrationType, undefined)
-	assert.match(page.text(), /Balance unconfirmed/)
-	assert.match(page.text(), /Historical draft/)
+	assert.equal(page.creates[0].invoiceNo, "PI-NEW-42")
+	assert.equal(page.creates[0].invoiceDate, "2026-11-11")
+	assert.equal(page.creates[0].cashDisbursement.paymentMethod, "cash")
+	assert.equal("historicalRecord" in page.creates[0], false)
+	assert.equal("hasReceipt" in page.creates[0], false)
+	assert.match(page.text(), /Paid/)
 })
 
 test("historical review requires separate full-payable confirmation and a source before confirmation; posting remains separate", async () => {
@@ -626,18 +624,6 @@ test("purchase orders reuse source and item fields and never submit a cash disbu
 	assert.equal(page.poCreates[0].attachmentFileName, "order.pdf")
 	assert.equal("cashDisbursement" in page.poCreates[0], false)
 	assert.equal("historicalRecord" in page.poCreates[0], false)
-})
-
-test("historical drafts hide disbursement inputs and omit cashDisbursement", async () => {
-	const page = await mount()
-	await page.click("Add Purchase Invoice")
-	await page.select("purchase-capture-mode", "historical")
-	await fillPurchase(page, "OLD-42")
-	assert.ok(!page.all().some(node => node.props?.id === "purchase-disbursement-method"))
-	await page.click("Save Historical Draft")
-	assert.equal(page.creates.length, 1)
-	assert.equal("cashDisbursement" in page.creates[0], false)
-	assert.equal(page.proofUploads.length, 0)
 })
 
 test("saving locks all draft inputs, ignores duplicate submission and keeps the dialog open until completion", async () => {
