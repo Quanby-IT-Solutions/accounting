@@ -79,6 +79,8 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 		columns: 11,
 		actions: 0,
 	}),
+	"/accounting/adjustment-series": register("Adjustment Series", 0, 6, 0, 0, 1),
+	"/accounting/adjustment-summary": register("Summary of Adjustments", 1, 15, 3, 0, 2),
 	"/accounting/audit-trail": register("Audit Trail", 0, 7, 5, 0, 2),
 	"/accounting/client-workspaces": workspace("information", "Client Workspaces", {
 		cards: 3,

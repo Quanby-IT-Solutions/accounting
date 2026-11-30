@@ -649,6 +649,7 @@ export class RefundTransactionsService {
 					refundNo: row.refundNo,
 					salesInvoiceId: row.salesInvoiceId,
 					originalReceiptNo: invoiceDocumentNo(invoice),
+					originalInvoiceDate: toTimestamp(invoice.transactionDate),
 					originalSaleReference: invoice.transactionNo,
 					customerName: invoice.customerId ? (customerMap.get(invoice.customerId) ?? null) : null,
 					terminalId: invoice.terminalId,

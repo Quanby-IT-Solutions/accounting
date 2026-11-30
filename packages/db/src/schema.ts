@@ -124,6 +124,8 @@ export const adjustmentDocumentTypeEnum = pgEnum("adjustment_document_type", [
 	"sales_return",
 	"refund",
 	"correction",
+	"debit_memo",
+	"offline_sync",
 ])
 export const shiftStatusEnum = pgEnum("shift_status", ["open", "closed", "approved"])
 export const xReadingStatusEnum = pgEnum("x_reading_status", ["generated", "reviewed"])
@@ -232,6 +234,13 @@ export const seriesDocTypeEnum = pgEnum("series_doc_type", [
 	"billing_invoice",
 	"payment_receipt",
 	"commercial_invoice",
+	"void_adjustment",
+	"cancelled_sale",
+	"credit_memo",
+	"refund_adjustment",
+	"correction",
+	"debit_memo",
+	"offline_sync_adjustment",
 ])
 export const documentSeriesStatusEnum = pgEnum("document_series_status", [
 	"active",
@@ -1736,7 +1745,10 @@ export const adjustmentDocuments = createTable(
 		terminalId: t
 			.integer("terminal_id")
 			.references(() => posTerminals.id, { onDelete: "set null" }),
-		documentNo: t.text("document_no").notNull().unique(),
+		documentNo: t.text("document_no").notNull(),
+		seriesCode: t.text("series_code"),
+		seriesNo: t.bigint("series_no", { mode: "number" }),
+		seriesScope: t.text("series_scope"),
 		documentType: adjustmentDocumentTypeEnum("document_type").notNull(),
 		sourceModule: t.text("source_module").notNull(),
 		sourceRecordId: t.text("source_record_id").notNull(),
@@ -1760,6 +1772,12 @@ export const adjustmentDocuments = createTable(
 	}),
 	t => [
 		uniqueIndex("adjustment_documents_source_unique").on(t.sourceModule, t.sourceRecordId),
+		uniqueIndex("adjustment_documents_company_document_no_uidx").on(t.companyId, t.documentNo),
+		uniqueIndex("adjustment_documents_series_uidx")
+			.on(t.companyId, t.seriesScope, t.seriesCode, t.seriesNo)
+			.where(
+				sql`${t.seriesNo} IS NOT NULL AND ${t.seriesCode} IS NOT NULL AND ${t.seriesScope} IS NOT NULL`
+			),
 		index("adjustment_documents_company_issued_idx").on(t.companyId, t.issuedAt),
 		index("adjustment_documents_original_invoice_idx").on(t.originalSalesInvoiceId),
 	]

@@ -116,6 +116,9 @@ for (const migration of [
 	"20261130140000_unapplied_receipts.sql",
 	"20261130160000_bir_functional_requirements.sql",
 	"20261130180000_transaction_document_repairs.sql",
+	// Own statements, not inside db.transaction. ADD VALUE must commit before use.
+	"20261130180000_adjustment_series_types.sql",
+	"20261130181000_adjustment_serial_series.sql",
 ]) {
 	await db.execute(
 		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

@@ -1,5 +1,9 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common"
-import { and, eq, isNull, sql } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
+
+import type { AdjustmentDocumentKind } from "@repo/contracts/src/adjustment-series"
+
+import { allocateAdjustmentSerial } from "./adjustment-serial"
 
 import {
 	adjustmentDocuments,
@@ -13,7 +17,7 @@ import {
 	type salesInvoices,
 } from "@repo/db/schema"
 
-type AdjustmentDocumentType = "cancelled_sale" | "void" | "sales_return" | "refund" | "correction"
+type AdjustmentDocumentType = AdjustmentDocumentKind
 
 export type PostedAdjustmentDocumentInput = {
 	companyId: string
@@ -197,25 +201,29 @@ export async function createPostedAdjustmentDocument(
 		resultingBalance: asText(input.resultingBalance),
 		journalReference: journal?.referenceNo ?? null,
 		notes: input.notes ?? null,
+		taxBreakdown: taxBreakdown(input),
 	}
 
-	// Allocate the sequence before insertion so immutable evidence is born with
-	// its final number. Updating an ADJ-PENDING number would violate its trigger.
-	const allocation = await tx.execute(sql`
-		SELECT nextval(pg_get_serial_sequence('public.adjustment_documents', 'id'))::integer AS id
-	`)
-	const id = Number(allocation.rows?.[0]?.id ?? allocation[0]?.id)
-	if (!Number.isSafeInteger(id) || id <= 0)
-		throw new Error("Unable to allocate adjustment evidence document number.")
-	const documentNo = adjustmentDocumentNoFromId(id, issuedAt)
+	// The serial is allocated in this transaction, before insert, so the immutable
+	// row is born with its final number. The counter row lock rolls back with the
+	// insert, so a failed issue does not leave a gap.
+	const allocated = await allocateAdjustmentSerial(tx, {
+		companyId: input.companyId,
+		branchId: input.branchId,
+		documentType: input.documentType,
+		invoiceNumbers: [originalNo, input.originalInvoice.invoiceNo ?? "", input.originalInvoice.receiptNo],
+	})
+	const documentNo = allocated.documentNo
 	const [created] = await tx
 		.insert(adjustmentDocuments)
 		.values({
-			id,
 			companyId: input.companyId,
 			branchId: input.branchId,
 			terminalId: input.terminalId,
 			documentNo,
+			seriesCode: allocated.seriesCode,
+			seriesNo: allocated.seriesNo,
+			seriesScope: allocated.seriesScope,
 			documentType: input.documentType,
 			sourceModule: input.sourceModule,
 			sourceRecordId: String(input.sourceRecordId),
@@ -269,14 +277,47 @@ export async function createPostedAdjustmentDocument(
 		module: "sales_adjustments",
 		entityName: "adjustment_document",
 		entityId: String(created.id),
-		activity: `Generated adjustment document ${documentNo} adjusting ${originalNo}`,
-		newValues: { documentNo, documentType: input.documentType, originalDocumentNo: originalNo },
+		activity: `Issued ${allocated.label} ${documentNo} from the dedicated ${allocated.seriesCode} series, adjusting invoice ${originalNo}. Existing adjustment numbers were not renumbered.`,
+		newValues: {
+			documentNo,
+			seriesCode: allocated.seriesCode,
+			seriesNo: allocated.seriesNo,
+			seriesScope: allocated.seriesScope,
+			documentType: input.documentType,
+			originalDocumentNo: originalNo,
+			numbering: "dedicated-adjustment-series",
+		},
 		createdAt: issuedAt,
 	})
 
 	return { id: created.id, documentNo }
 }
 
-export function adjustmentDocumentNoFromId(id: number, date = new Date()) {
-	return `ADJ-${date.getFullYear()}-${String(id).padStart(6, "0")}`
+function money(value: string | number | null | undefined) {
+	const amount = Number(value ?? 0)
+	return (Number.isFinite(amount) ? amount : 0).toFixed(2)
+}
+
+function taxBreakdown(input: PostedAdjustmentDocumentInput) {
+	const invoice = input.originalInvoice as typeof input.originalInvoice & {
+		vatableAmount?: string | number | null
+		vatExemptAmount?: string | number | null
+		zeroRatedAmount?: string | number | null
+	}
+	const net = Number(invoice.netAmount ?? 0)
+	const adjustment = Number(input.adjustmentAmount ?? 0)
+	const full =
+		input.documentType === "void" ||
+		input.documentType === "cancelled_sale" ||
+		(net !== 0 && Math.abs(adjustment - net) < 0.005)
+	const share = !full && net !== 0 ? adjustment / net : 1
+	const portion = (value: string | number | null | undefined) =>
+		(Number(value ?? 0) * (full ? 1 : share)).toFixed(2)
+	return {
+		vatable: portion(invoice.vatableAmount),
+		vat: money(input.outputVatAmount),
+		exempt: portion(invoice.vatExemptAmount),
+		zeroRated: portion(invoice.zeroRatedAmount),
+		total: money(input.adjustmentAmount),
+	}
 }

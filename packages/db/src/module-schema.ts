@@ -19,6 +19,8 @@ export const MODULE_SCHEMA_MIGRATIONS = [
 	"20261128150000_bir_eis_submissions.sql",
 	"20261129100000_chart_of_accounts_contra_asset.sql",
 	"20261129110000_chart_of_accounts_contra_equity.sql",
+	"20261130180000_adjustment_series_types.sql",
+	"20261130181000_adjustment_serial_series.sql",
 ] as const
 
 export type ModuleSchemaMigrationFailure = {
@@ -74,6 +76,8 @@ const requiredConstraints = [
 
 const requiredIndexes = [
 	"adjustment_documents_source_unique",
+	"adjustment_documents_company_document_no_uidx",
+	"adjustment_documents_series_uidx",
 	"adjustment_documents_company_issued_idx",
 	"adjustment_documents_original_invoice_idx",
 	"sales_invoice_company_offline_reference_unique",
@@ -90,7 +94,7 @@ const guards = [
 		table: "adjustment_documents",
 		trigger: "adjustment_document_immutable",
 		function: "prevent_adjustment_document_financial_change",
-		migration: "20260828120000_add_adjustment_documents.sql",
+		migration: "20261130181000_adjustment_serial_series.sql",
 		delimiter: "$$",
 	},
 	{

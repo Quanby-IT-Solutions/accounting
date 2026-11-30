@@ -23,6 +23,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { AdjustmentDocumentActions } from "@/features/adjustment-documents/components/adjustment-document-actions"
+import { AdjustmentReference } from "@/features/adjustment-documents/components/adjustment-reference"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useApproveVoidTransactionMutation,
@@ -223,7 +224,7 @@ export default function VoidTransactionsPage() {
 									<th className="px-3 py-2 font-semibold">Void Timestamp</th>
 									<th className="px-3 py-2 font-semibold">Status</th>
 									<th className="px-3 py-2 font-semibold">Reversal Journal</th>
-									<th className="px-3 py-2 font-semibold">Adjustment Document</th>
+									<th className="px-3 py-2 font-semibold">Void Adjustment No.</th>
 									<th className="px-3 py-2 font-semibold">Notes</th>
 									<th className="px-3 py-2 font-semibold">Actions</th>
 								</tr>
@@ -264,8 +265,13 @@ export default function VoidTransactionsPage() {
 													</span>
 												</td>
 												<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
-												<td className="px-3 py-3 align-top font-medium">
-													{item.adjustmentDocumentNo ?? "After posting"}
+												<td className="px-3 py-3 align-top">
+													<AdjustmentReference
+														serialLabel="Void Adjustment No."
+														serial={item.adjustmentDocumentNo}
+														invoiceNo={item.originalReceiptNo}
+														invoiceDate={item.originalInvoiceDate}
+													/>
 												</td>
 												<td className="px-3 py-3 align-top">
 													<div>{item.notes ?? "-"}</div>
@@ -417,11 +423,13 @@ export default function VoidTransactionsPage() {
 									<div className="text-muted-foreground text-xs">Reversal Journal Ref</div>
 									<div className="font-medium">{detail.reversalJournalRef ?? "-"}</div>
 								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Adjustment Document</div>
-									<div className="font-medium">
-										{detail.adjustmentDocumentNo ?? "Created after posting"}
-									</div>
+								<div className="md:col-span-3">
+									<AdjustmentReference
+										serialLabel="Void Adjustment No."
+										serial={detail.adjustmentDocumentNo}
+										invoiceNo={detail.originalReceiptNo}
+										invoiceDate={detail.originalInvoiceDate}
+									/>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Status</div>

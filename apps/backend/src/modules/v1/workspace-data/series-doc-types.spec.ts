@@ -9,7 +9,20 @@ describe("commercial invoice series lookup", () => {
 			"billing_invoice",
 			"payment_receipt",
 			"commercial_invoice",
+			"void_adjustment",
+			"cancelled_sale",
+			"credit_memo",
+			"refund_adjustment",
+			"correction",
+			"debit_memo",
+			"offline_sync_adjustment",
 		])
+	})
+
+	it("does not let an adjustment series fall back to the invoice series", () => {
+		expect(seriesLookupOrder("credit_memo")).toEqual(["credit_memo"])
+		expect(seriesLookupOrder("void_adjustment")).toEqual(["void_adjustment"])
+		expect(seriesLookupOrder("debit_memo")).toEqual(["debit_memo"])
 	})
 
 	it("leaves sales and service series lookup unchanged", () => {

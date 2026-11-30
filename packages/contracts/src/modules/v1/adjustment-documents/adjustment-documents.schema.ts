@@ -6,6 +6,8 @@ export const AdjustmentDocumentTypeSchema = z.enum([
 	"sales_return",
 	"refund",
 	"correction",
+	"debit_memo",
+	"offline_sync",
 ])
 
 export const AdjustmentDocumentSchema = z.object({

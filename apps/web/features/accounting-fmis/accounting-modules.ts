@@ -394,6 +394,18 @@ export const ACCOUNTING_MODULES: AccountingModuleSummary[] = [
 		linkedPages: [],
 	},
 	{
+		slug: "adjustment-series",
+		title: "Adjustment Series",
+		shortTitle: "Adjustment Series",
+		prefix: "SN",
+		category: "Setup",
+		description:
+			"Set the BIR serial ranges for void adjustments, credit memos, debit memos, refunds, and offline sync adjustments. These series are separate from invoice numbers.",
+		accessCapability: "sales.invoice_receipt",
+		capabilities: ["Start and end range", "Separate from invoices", "Per adjustment type"],
+		linkedPages: [{ label: "Summary of Adjustments", href: "/accounting/adjustment-summary" }],
+	},
+	{
 		slug: "financial-statements",
 		title: "Financial Statements",
 		shortTitle: "Financial Statements",
@@ -404,6 +416,18 @@ export const ACCOUNTING_MODULES: AccountingModuleSummary[] = [
 		accessCapability: "accounting.financial_statements",
 		capabilities: ["Income Statement", "Balance Sheet", "Cash Flow", "Equity statement"],
 		linkedPages: [],
+	},
+	{
+		slug: "adjustment-summary",
+		title: "Summary of Adjustments",
+		shortTitle: "Summary of Adjustments",
+		prefix: "ADJ",
+		category: "Reports",
+		description:
+			"Summarize issued void, credit memo, debit memo, refund, and offline sync adjustments with the invoice each one adjusts.",
+		accessCapability: "reports.bir",
+		capabilities: ["Date and type filters", "Invoice reference", "PDF and CSV"],
+		linkedPages: [{ label: "Adjustment Series", href: "/accounting/adjustment-series" }],
 	},
 	{
 		slug: "task-manager",

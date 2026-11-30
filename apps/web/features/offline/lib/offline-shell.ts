@@ -417,14 +417,21 @@ export async function offlineShellBrowser() {
 					)
 				)
 			if (mutation.error) item.append(element("p", mutation.error, "error-text"))
-			if (mutation.result)
+			if (mutation.result) {
+				const invoiceNo = mutation.result.referenceNo || mutation.result.recordId
 				item.append(
 					element(
 						"p",
-						`${mutation.kind === "sales-draft" ? "Server invoice number" : "Server record"}: ${mutation.result.referenceNo || mutation.result.recordId}`,
+						`${mutation.kind === "sales-draft" ? "Server invoice number" : "Server record"}: ${invoiceNo}`,
 						"caption"
 					)
 				)
+				if (mutation.kind === "sales-draft") {
+					item.append(element("p", "Offline sync adjustment", "caption"))
+					item.append(element("p", `Reference Invoice No. ${invoiceNo}`, "notice"))
+					item.append(element("p", `Invoice Date ${dateText(mutation.createdAt)}`, "notice"))
+				}
+			}
 			const details = element("details")
 			details.append(
 				element("summary", "Draft details"),

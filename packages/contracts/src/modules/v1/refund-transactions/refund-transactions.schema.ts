@@ -14,6 +14,7 @@ export const RefundTransactionSchema = z.object({
 	refundNo: z.string(),
 	salesInvoiceId: z.number().int().positive(),
 	originalReceiptNo: z.string(),
+	originalInvoiceDate: DateTimeStringSchema,
 	originalSaleReference: z.string(),
 	customerName: z.string().nullable(),
 	terminalId: z.number().int().positive().nullable(),

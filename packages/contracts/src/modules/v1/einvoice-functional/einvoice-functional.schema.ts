@@ -62,7 +62,18 @@ export const ReserveOfflineBlockSchema = z.object({
 		.trim()
 		.regex(/^[A-Za-z0-9_-]{4,64}$/),
 	branchCode: z.string().regex(/^\d{5}$/),
-	documentType: z.enum(["sales_invoice", "service_invoice", "commercial_invoice"]),
+	documentType: z.enum([
+		"sales_invoice",
+		"service_invoice",
+		"commercial_invoice",
+		"void_adjustment",
+		"cancelled_sale",
+		"credit_memo",
+		"refund_adjustment",
+		"correction",
+		"debit_memo",
+		"offline_sync_adjustment",
+	]),
 	size: z.number().int().min(1).max(100),
 })
 
@@ -79,7 +90,18 @@ export const OfflineBlockSchema = z.object({
 
 export const SaveBranchSeriesSchema = z.object({
 	branchCode: z.string().regex(/^\d{5}$/),
-	documentType: z.enum(["sales_invoice", "service_invoice", "commercial_invoice"]),
+	documentType: z.enum([
+		"sales_invoice",
+		"service_invoice",
+		"commercial_invoice",
+		"void_adjustment",
+		"cancelled_sale",
+		"credit_memo",
+		"refund_adjustment",
+		"correction",
+		"debit_memo",
+		"offline_sync_adjustment",
+	]),
 	prefix: z.string().trim().max(12).optional(),
 	startNo: z.number().int().positive(),
 	nextNo: z.number().int().positive(),

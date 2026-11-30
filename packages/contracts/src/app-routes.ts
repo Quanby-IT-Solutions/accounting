@@ -83,6 +83,16 @@ const CORE_VISITABLE_APP_ROUTES = [
 	},
 	{ path: "/accounting/trial-balance", label: "Trial Balance", category: "Books of Accounts" },
 	{ path: "/accounting/financial-statements", label: "Financial Statements", category: "Reports" },
+	{
+		path: "/accounting/adjustment-summary",
+		label: "Summary of Adjustments",
+		category: "Reports",
+	},
+	{
+		path: "/accounting/adjustment-series",
+		label: "Adjustment Series",
+		category: "Setup",
+	},
 	{ path: "/accounting/bir-forms", label: "BIR Forms", category: "Reports" },
 	{
 		path: "/accounting/bir-due-date-schedules",

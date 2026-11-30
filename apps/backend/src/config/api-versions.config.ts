@@ -18,6 +18,7 @@ const activeAccountingContract = {
 	accountingEngine: v1Contract.accountingEngine,
 	accountsPayable: v1Contract.accountsPayable,
 	adjustmentDocuments: v1Contract.adjustmentDocuments,
+	adjustmentSummary: v1Contract.adjustmentSummary,
 	arInvoices: v1Contract.arInvoices,
 	biAnnotations: v1Contract.biAnnotations,
 	biDashboard: v1Contract.biDashboard,

@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm"
 
+import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
 import { MAX_INVOICE_SERIAL } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
@@ -193,6 +194,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				{ status: 400 }
 			)
 		}
+		const adjustmentSeries = adjustmentSeriesByType(documentType)
 		const text: Partial<
 			Record<"documentTitle" | "prefix" | "atpNo" | "ptuNo" | "dateIssued" | "notes", string>
 		> = {}
@@ -286,6 +288,27 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				}
 			}
 
+			if (adjustmentSeries) {
+				const issued = await tx.execute(sql`
+					SELECT COALESCE(MAX(series_no), 0) AS max_no
+					FROM adjustment_documents
+					WHERE company_id = ${companyId}
+						AND series_code = ${adjustmentSeries.code}
+						AND COALESCE(series_scope, '') = ''
+				`)
+				const issuedRows = Array.isArray(issued)
+					? (issued as Record<string, unknown>[])
+					: ((issued as { rows?: Record<string, unknown>[] }).rows ?? [])
+				const issuedMax = Number(issuedRows[0]?.max_no ?? 0)
+				if (nextNo <= issuedMax) {
+					return Response.json(
+						{
+							message: `Next unused number must continue after ${issuedMax}. Existing adjustment numbers stay in place.`,
+						},
+						{ status: 400 }
+					)
+				}
+			}
 			const ready = await schemaCapability(tx)
 			if (
 				(footer.values.atpValidUntil || footer.values.looseLeafPermitValidUntil) &&
@@ -301,8 +324,8 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					branchId: null,
 					terminalId: null,
 					documentType: documentType as SeriesDocType,
-					documentTitle: text.documentTitle,
-					prefix: text.prefix ?? "",
+					documentTitle: adjustmentSeries?.title ?? text.documentTitle,
+					prefix: adjustmentSeries?.prefix ?? text.prefix ?? "",
 					startNo,
 					nextNo,
 					endNo,
@@ -423,19 +446,45 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 				return Response.json({ message: DATABASE_UPDATE_MESSAGE }, { status: 409 })
 			}
 			const { atpValidUntil, looseLeafPermitValidUntil, ...storedFooter } = footer.values
+			let endNo: number | undefined
+			if (body.endNo !== undefined) {
+				if (
+					typeof body.endNo !== "number" ||
+					!Number.isSafeInteger(body.endNo) ||
+					body.endNo < 1 ||
+					body.endNo > MAX_INVOICE_SERIAL
+				) {
+					return Response.json(
+						{ message: "Last number must be a whole number from 1 to 999,999,999,999." },
+						{ status: 400 }
+					)
+				}
+				endNo = body.endNo
+			}
 			const updates: FooterUpdates & {
 				updatedAt: Date
 				nextNo?: number
+				endNo?: number
 				status?: "exhausted"
 				isActive?: boolean
 				notes?: string
 			} = { updatedAt: new Date(), ...storedFooter }
 			if (nextNo !== undefined) {
 				updates.nextNo = nextNo
-				if (nextNo > current.endNo) {
+				if (nextNo > (endNo ?? current.endNo)) {
 					updates.status = "exhausted"
 					updates.isActive = false
 				}
+			}
+			if (endNo !== undefined) {
+				const cursor = nextNo ?? current.nextNo
+				if (endNo < cursor) {
+					return Response.json(
+						{ message: "Last number cannot be lower than the next unused number." },
+						{ status: 400 }
+					)
+				}
+				updates.endNo = endNo
 			}
 			if (notes !== undefined) updates.notes = notes.trim()
 

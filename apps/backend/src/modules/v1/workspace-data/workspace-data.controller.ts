@@ -75,7 +75,8 @@ export class WorkspaceDataController {
 	@RequireAnyPage(
 		"/accounting/receipt-template",
 		"/accounting/sales-invoice",
-		"/accounting/sales-invoice-official-receipt"
+		"/accounting/sales-invoice-official-receipt",
+		"/accounting/adjustment-series"
 	)
 	async document_series_POST(
 		@Session() session: UserSession,
@@ -91,7 +92,8 @@ export class WorkspaceDataController {
 	@RequireAnyPage(
 		"/accounting/receipt-template",
 		"/accounting/sales-invoice",
-		"/accounting/sales-invoice-official-receipt"
+		"/accounting/sales-invoice-official-receipt",
+		"/accounting/adjustment-series"
 	)
 	async document_series_PATCH(
 		@Session() session: UserSession,

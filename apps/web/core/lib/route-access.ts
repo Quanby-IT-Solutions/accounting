@@ -63,6 +63,8 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/opening-trial-balance": { capabilities: ["accounting.trial_balance"] },
 	"/accounting/trial-balance": { capabilities: ["accounting.trial_balance"] },
 	"/accounting/financial-statements": { capabilities: ["accounting.financial_statements"] },
+	"/accounting/adjustment-summary": { capabilities: ["reports.bir", "accounting.financial_statements"] },
+	"/accounting/adjustment-series": { capabilities: ["sales.invoice_receipt", "reports.bir"] },
 	"/accounting/bir-forms": { capabilities: ["reports.bir"] },
 	"/accounting/bir-due-date-schedules": { capabilities: ["reports.bir"] },
 	"/accounting/bir-forms/2307-sales": { capabilities: ["reports.bir"] },

@@ -745,7 +745,7 @@ export default function XReadingPage() {
 													key={document.documentNo}
 													className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
 												>
-													{document.documentNo} adjusts {document.originalDocumentNo}
+													{document.documentNo} · Reference Invoice No. {document.originalDocumentNo}
 												</span>
 											))}
 										</div>

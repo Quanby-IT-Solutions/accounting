@@ -34,6 +34,7 @@ function load(path, imports = {}, globals = {}) {
 }
 
 const template = load("packages/contracts/src/receipt-template.ts")
+const series = load("packages/contracts/src/adjustment-series.ts")
 const expectedNotice = "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX"
 
 function fixture(documentType, fail = false) {
@@ -47,6 +48,7 @@ function fixture(documentType, fail = false) {
 		issuedAt: "2026-11-28T01:00:00.000Z",
 		printCount: 1,
 		originalSnapshot: {
+			transactionDate: "2026-11-01T00:00:00.000Z",
 			customer: { name: "Test buyer" },
 			itemLines: [{ description: "Test <item>", quantity: "1", netAmount: "100.00" }],
 			totals: { netAmount: "100.00" },
@@ -67,6 +69,7 @@ function fixture(documentType, fail = false) {
 		"apps/web/features/adjustment-documents/components/adjustment-document-actions.tsx",
 		{
 			"@repo/contracts/receipt-template": template,
+			"@repo/contracts/src/adjustment-series": series,
 			"@/core/components/ui/button": { Button: "Button" },
 			"@/features/adjustment-documents/api/use-adjustment-documents": {
 				useAdjustmentDocumentQuery: () => ({ data: document }),
@@ -85,7 +88,15 @@ function fixture(documentType, fail = false) {
 	return { buttons: tree.props.children, events, html }
 }
 
-for (const documentType of ["void", "refund", "sales_return", "cancelled_sale", "correction"]) {
+for (const documentType of [
+	"void",
+	"refund",
+	"sales_return",
+	"cancelled_sale",
+	"correction",
+	"debit_memo",
+	"offline_sync",
+]) {
 	test(`${documentType} print and PDF export share a mandatory conspicuous face notice`, async () => {
 		assert.equal(template.SUPPLEMENTARY_DOCUMENT_INPUT_TAX_NOTICE, expectedNotice)
 		const output = fixture(documentType)
@@ -103,6 +114,10 @@ for (const documentType of ["void", "refund", "sales_return", "cancelled_sale", 
 			assert.ok(
 				html.indexOf(`<strong>${expectedNotice}</strong>`) < html.indexOf('<div class="adjusts">')
 			)
+			assert.match(html, /Reference Invoice No\. SI-TEST-0001/)
+			assert.match(html, /Invoice Date/)
+			assert.match(html, /class="reference-invoice"/)
+			assert.ok(html.indexOf("Reference Invoice No.") < html.indexOf('<div class="footer">'))
 			assert.ok(
 				html.indexOf(`<strong>${expectedNotice}</strong>`) < html.indexOf('<div class="footer">')
 			)
@@ -115,6 +130,16 @@ for (const documentType of ["void", "refund", "sales_return", "cancelled_sale", 
 		)
 	})
 }
+
+test("the offline sync adjustment notice names the invoice and its date", () => {
+	const source = readFileSync(
+		resolve(root, "apps/web/features/offline/lib/offline-shell.ts"),
+		"utf8"
+	)
+	assert.match(source, /Offline sync adjustment/)
+	assert.match(source, /Reference Invoice No\. \$\{invoiceNo\}/)
+	assert.match(source, /Invoice Date \$\{dateText\(mutation\.createdAt\)\}/)
+})
 
 test("the supplementary notice preserves source escaping and does not permit an unrecorded output", async () => {
 	const output = fixture("sales_return")

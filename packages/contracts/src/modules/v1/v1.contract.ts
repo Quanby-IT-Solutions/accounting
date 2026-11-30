@@ -5,6 +5,7 @@ import { accountingEngineContract } from "./accounting-engine/accounting-engine.
 import { accountsPayableContract } from "./accounts-payable-ap/accounts-payable-ap.contract.js"
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { adjustmentDocumentsContract } from "./adjustment-documents/adjustment-documents.contract.js"
+import { adjustmentSummaryContract } from "./adjustment-summary/adjustment-summary.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
 import { auditReportsContract } from "./audit-reports/audit-reports.contract.js"
 import {
@@ -147,6 +148,7 @@ type V1FeatureContracts = {
 	accountingEngine: typeof accountingEngineContract
 	accountingAudit: typeof accountingAuditContract
 	adjustmentDocuments: typeof adjustmentDocumentsContract
+	adjustmentSummary: typeof adjustmentSummaryContract
 	birReports: typeof birReportsContract
 	birEis: typeof birEisContract
 	birForms: typeof birFormsContract
@@ -238,6 +240,7 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		accountingEngine: accountingEngineContract,
 		accountingAudit: accountingAuditContract,
 		adjustmentDocuments: adjustmentDocumentsContract,
+		adjustmentSummary: adjustmentSummaryContract,
 		birReports: birReportsContract,
 		birEis: birEisContract,
 		birForms: birFormsContract,

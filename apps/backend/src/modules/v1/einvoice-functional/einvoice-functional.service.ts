@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common"
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm"
 
+import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
 import {
 	normalizeSellerBranchCode,
 	statutoryBookForClassification,
@@ -258,8 +259,9 @@ export class EinvoiceFunctionalService {
 			.limit(1)
 		if (current && input.nextNo < Number(current.nextNo))
 			throw new BadRequestException("The next branch number cannot go backwards.")
+		const adjustmentSeries = adjustmentSeriesByType(input.documentType)
 		const values = {
-			prefix: input.prefix?.trim() ?? "",
+			prefix: adjustmentSeries?.prefix ?? input.prefix?.trim() ?? "",
 			startNo: current ? Number(current.startNo) : input.startNo,
 			nextNo: input.nextNo,
 			endNo: input.endNo,

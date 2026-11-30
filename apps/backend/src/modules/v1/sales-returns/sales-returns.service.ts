@@ -693,6 +693,7 @@ export class SalesReturnsService {
 					salesInvoiceId: row.salesInvoiceId,
 					salesInvoiceLineId: row.salesInvoiceLineId,
 					originalReceiptNo: invoiceDocumentNo(invoice),
+					originalInvoiceDate: toTimestamp(invoice.transactionDate),
 					originalSaleReference: invoice.transactionNo,
 					customerName: invoice.customerId ? (customerMap.get(invoice.customerId) ?? null) : null,
 					terminalId: invoice.terminalId,
