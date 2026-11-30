@@ -494,6 +494,14 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 			allowedRoutes.includes("/accounting/manual-invoices")
 		)
 	}
+	if (pathname === "/settings/branches") {
+		return (
+			allowedRoutes.includes("/settings") ||
+			allowedRoutes.includes("/accounting/company-profile") ||
+			allowedRoutes.includes("/accounting/sales-invoice") ||
+			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
+		)
+	}
 	if (pathname === "/accounting/inventory-listing") {
 		return (
 			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/products-services")

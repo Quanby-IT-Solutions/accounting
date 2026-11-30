@@ -17,8 +17,12 @@ import {
 	buyerAccessExpired,
 	buyerEmailError,
 	claimReservedOfficialNumber,
+	fiveDigitBranchCode,
+	HEAD_OFFICE_SERIES_CODE,
 	manualDowntimeInvoice,
 	normalizeSellerBranchCode,
+	seriesBranchCode,
+	takeNextSerial,
 	type StoredGroupDiscountAllocation,
 } from "@repo/contracts/bir-functional"
 import { hashBuyerAccessToken, newBuyerAccessToken } from "@repo/contracts/buyer-access-token"
@@ -753,16 +757,58 @@ export class SalesInvoiceOfficialReceiptService {
 					throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 				let invoiceNo: string | null = facts?.originalInvoiceNo ?? null
 				let offlineBlockId: number | null = null
+				let seriesCode = HEAD_OFFICE_SERIES_CODE
+				let seriesNumber: number | null = null
+				let issuingBranchId = input.branchId
+				if (!historical && !issuingBranchId && ready.branchSeries && actorId) {
+					const actorBranch = rowsFromExecuteResult<{ branchId: number | null }>(
+						await tx.execute(sql`
+							SELECT u.branch_id AS "branchId"
+							FROM users u
+							JOIN branches b ON b.id = u.branch_id AND b.company_id = ${input.companyId}
+							WHERE u.id = ${actorId}
+							LIMIT 1
+						`)
+					)[0]?.branchId
+					if (actorBranch) issuingBranchId = actorBranch
+					else {
+						const headOffice = rowsFromExecuteResult<{ id: number }>(
+							await tx.execute(sql`
+								SELECT id FROM branches
+								WHERE company_id = ${input.companyId}
+									AND (is_head_office = true OR series_code = '000' OR code IN ('000', '00000'))
+								ORDER BY is_head_office DESC, id
+								LIMIT 1
+							`)
+						)[0]
+						if (headOffice) issuingBranchId = headOffice.id
+					}
+				}
 				if (!historical && manualInvoice && !("error" in manualInvoice)) {
 					invoiceNo = manualInvoice.serial
+					if (ready.branchSeries)
+						seriesCode =
+							(await this.seriesCodeForBranch(tx, input.companyId, issuingBranchId)) ??
+							HEAD_OFFICE_SERIES_CODE
 				} else if (!historical && input.reservedOfficialNumber) {
 					const reserved = await this.claimReservedOfficialNumber(tx, input, documentType)
 					invoiceNo = reserved.invoiceNo
 					offlineBlockId = reserved.blockId
+					seriesCode = reserved.seriesCode
+					seriesNumber = reserved.seriesNumber
 				} else if (!historical) {
-					const branchNumber = await this.issueBranchSeriesNumber(tx, input, documentType, now)
-					if (branchNumber) invoiceNo = branchNumber
-					else {
+					const branchNumber = await this.issueBranchSeriesNumber(
+						tx,
+						input,
+						documentType,
+						now,
+						issuingBranchId
+					)
+					if (branchNumber) {
+						invoiceNo = branchNumber.invoiceNo
+						seriesCode = branchNumber.seriesCode
+						seriesNumber = branchNumber.seriesNumber
+					} else {
 						const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
 							await tx.execute(sql`
 					SELECT
@@ -793,6 +839,8 @@ export class SalesInvoiceOfficialReceiptService {
 						if (nextNo > Number(invoiceSequence.endNo)) {
 							throw new BadRequestException(`${documentLabel} series is exhausted.`)
 						}
+						seriesNumber = nextNo
+						seriesCode = HEAD_OFFICE_SERIES_CODE
 						invoiceNo = formatNewInvoiceNumber(
 							nextNo,
 							normalizeInvoiceNumberDigits(invoiceSequence.invoiceNumberDigits)
@@ -803,12 +851,17 @@ export class SalesInvoiceOfficialReceiptService {
 							.where(eq(documentSeries.id, invoiceSequence.id))
 					}
 				}
+				if (ready.branchSeries && !historical) {
+					await tx.execute(
+						sql`SELECT set_config('app.series_branch_code', ${seriesCode}, true)`
+					)
+				}
 
 				const [invoice] = await tx
 					.insert(salesInvoices)
 					.values({
 						companyId: input.companyId,
-						branchId: input.branchId,
+						branchId: issuingBranchId,
 						terminalId: input.terminalId,
 						customerId: input.customerId,
 						cashierId: input.cashierId?.trim() || null,
@@ -862,6 +915,14 @@ export class SalesInvoiceOfficialReceiptService {
 					.returning()
 
 				if (!invoice) throw new BadRequestException("Failed to create sales invoice draft.")
+				if (ready.branchSeries && !historical) {
+					await tx.execute(sql`
+						UPDATE sales_invoice
+						SET series_branch_code = ${seriesCode},
+							series_number = ${seriesNumber}
+						WHERE id = ${invoice.id} AND company_id = ${input.companyId}
+					`)
+				}
 				if (ready.birFunctional) {
 					await tx.execute(sql`
 						UPDATE sales_invoice
@@ -1857,6 +1918,7 @@ export class SalesInvoiceOfficialReceiptService {
 			zeroRatedSales: invoice.zeroRatedAmount,
 		})
 
+		const printingBranch = await this.printingBranch(invoice.companyId, invoice.branchId, invoice.id)
 		return {
 			invoiceId: invoice.id,
 			offlineReference: invoice.offlineReference ?? null,
@@ -1880,8 +1942,8 @@ export class SalesInvoiceOfficialReceiptService {
 			tradeName: company.tradeName,
 			tin: publicCompanyTin(company.tin),
 			sellerVatRegistrationType,
-			registeredAddress: company.businessAddress,
-			branchCode: company.branchCode,
+			registeredAddress: printingBranch?.address || company.businessAddress,
+			branchCode: printingBranch?.tinBranchSuffix || company.branchCode,
 			softwareVersion: provider.softwareVersion,
 			posSupplierName: provider.posSupplierName,
 			posSupplierTin: provider.posSupplierTin,
@@ -1889,8 +1951,8 @@ export class SalesInvoiceOfficialReceiptService {
 			posSupplierAccreditationNo: provider.posSupplierAccreditationNo,
 			posSupplierAccreditationIssuedAt: toDateOnly(provider.posSupplierAccreditationIssuedAt),
 			posSupplierAccreditationValidUntil: toDateOnly(provider.posSupplierAccreditationValidUntil),
-			branchName: branch?.name ?? company.tradeName,
-			branchAddress: branch?.address ?? company.businessAddress,
+			branchName: printingBranch?.name ?? branch?.name ?? company.tradeName,
+			branchAddress: printingBranch?.address ?? branch?.address ?? company.businessAddress,
 			terminalCode: terminal?.terminalCode ?? "",
 			min: terminal?.machineIdentificationNo ?? "",
 			serialNo: terminal?.serialNo ?? "",
@@ -3588,53 +3650,137 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
+	private async printingBranch(companyId: string, branchId: number | null, invoiceId: number) {
+		if (!(await schemaCapability(this.db)).branchSeries) return null
+		const series = rowsFromExecuteResult<{ seriesCode: string | null }>(
+			await this.db.execute(sql`
+				SELECT series_branch_code AS "seriesCode"
+				FROM sales_invoice
+				WHERE id = ${invoiceId} AND company_id = ${companyId}
+				LIMIT 1
+			`)
+		)[0]?.seriesCode
+		const code = seriesBranchCode(series)
+		const load = async (where: ReturnType<typeof sql>) =>
+			rowsFromExecuteResult<{
+				name: string
+				address: string
+				tinBranchSuffix: string | null
+			}>(
+				await this.db.execute(sql`
+					SELECT name, address, tin_branch_suffix AS "tinBranchSuffix"
+					FROM branches
+					WHERE company_id = ${companyId} AND ${where}
+					LIMIT 1
+				`)
+			)[0]
+		const row = code
+			? await load(sql`series_code = ${code}`)
+			: branchId
+				? await load(sql`id = ${branchId}`)
+				: undefined
+		if (!row) return null
+		return {
+			name: row.name,
+			address: row.address,
+			tinBranchSuffix: row.tinBranchSuffix || (code ? code.padStart(5, "0") : null),
+		}
+	}
+
+	private async seriesCodeForBranch(tx: DBClient, companyId: string, branchId?: number | null) {
+		if (!branchId || typeof tx.execute !== "function") return HEAD_OFFICE_SERIES_CODE
+		const row = rowsFromExecuteResult<{ code: string | null }>(
+			await tx.execute(sql`
+				SELECT COALESCE(series_code, code) AS code
+				FROM branches
+				WHERE id = ${branchId} AND company_id = ${companyId}
+				LIMIT 1
+			`)
+		)[0]
+		return seriesBranchCode(row?.code) ?? HEAD_OFFICE_SERIES_CODE
+	}
+
 	private async issueBranchSeriesNumber(
 		tx: DBClient,
 		input: SalesInvoiceCreateInput,
 		documentType: string,
-		now: Date
+		now: Date,
+		branchId?: number | null
 	) {
 		if (typeof tx.select !== "function") return null
-		if (!(await schemaCapability(tx)).birFunctional) return null
+		const ready = await schemaCapability(tx)
+		if (!ready.birFunctional) return null
+		const selectedBranchId = branchId ?? input.branchId
 		let branchCode = input.issuingBranchCode ?? ""
-		if (!branchCode && input.branchId) {
-			const [branch] = await tx
-				.select({ code: branches.code })
-				.from(branches)
-				.where(and(eq(branches.id, input.branchId), eq(branches.companyId, input.companyId)))
-				.limit(1)
-			branchCode = branch?.code ?? ""
+		if (!branchCode && selectedBranchId) {
+			if (ready.branchSeries) {
+				branchCode =
+					(await this.seriesCodeForBranch(tx, input.companyId, selectedBranchId)) ?? ""
+			} else {
+				const [branch] = await tx
+					.select({ code: branches.code })
+					.from(branches)
+					.where(and(eq(branches.id, selectedBranchId), eq(branches.companyId, input.companyId)))
+					.limit(1)
+				branchCode = branch?.code ?? ""
+			}
 		}
-		const normalized = normalizeSellerBranchCode(branchCode)
-		if (!normalized || normalized === "00000") return null
+		const seriesCode = ready.branchSeries ? seriesBranchCode(branchCode) : null
+		const normalized = seriesCode ?? normalizeSellerBranchCode(branchCode)
+		const headOffice = ready.branchSeries
+			? !seriesCode || seriesCode === HEAD_OFFICE_SERIES_CODE
+			: !normalized || normalized === "00000"
+		if (headOffice) return null
+		if (!normalized) throw new BadRequestException("Branch code must be 000, 001, 002, and so on.")
+		const codes = ready.branchSeries
+			? [normalized, fiveDigitBranchCode(normalized)]
+			: [normalized]
 		const [series] = await tx
 			.select()
 			.from(branchDocumentSeries)
 			.where(
 				and(
 					eq(branchDocumentSeries.companyId, input.companyId),
-					eq(branchDocumentSeries.branchCode, normalized),
+					inArray(branchDocumentSeries.branchCode, codes),
 					eq(branchDocumentSeries.documentType, documentType),
 					eq(branchDocumentSeries.isActive, true)
 				)
 			)
 			.limit(1)
 			.for("update")
-		if (!series) return null
-		const nextNo = Number(series.nextNo)
-		if (nextNo > Number(series.endNo))
-			throw new BadRequestException("The branch invoice series is exhausted.")
+		if (!series) {
+			if (ready.branchSeries)
+				throw new BadRequestException(
+					"This branch has no invoice series. Add one in Settings before issuing an invoice."
+				)
+			return null
+		}
+		const taken = takeNextSerial({
+			startNo: Number(series.startNo),
+			nextNo: Number(series.nextNo),
+			endNo: Number(series.endNo),
+		})
+		if ("error" in taken) throw new BadRequestException("The branch invoice series is exhausted.")
 		const [company] = await tx
 			.select({ digits: companies.invoiceNumberDigits })
 			.from(companies)
 			.where(eq(companies.id, input.companyId))
 			.limit(1)
-		const invoiceNo = formatNewInvoiceNumber(nextNo, normalizeInvoiceNumberDigits(company?.digits))
+		const body = formatNewInvoiceNumber(
+			taken.number,
+			normalizeInvoiceNumberDigits(company?.digits)
+		)
+		const prefix = series.prefix.trim()
+		const invoiceNo = prefix ? `${prefix}${body}` : body
 		await tx
 			.update(branchDocumentSeries)
-			.set({ nextNo: nextNo + 1, updatedAt: now })
+			.set({ nextNo: taken.nextNo, updatedAt: now })
 			.where(eq(branchDocumentSeries.id, series.id))
-		return invoiceNo
+		return {
+			invoiceNo,
+			seriesCode: seriesBranchCode(series.branchCode) ?? normalized,
+			seriesNumber: taken.number,
+		}
 	}
 
 	private async claimReservedOfficialNumber(
@@ -3691,12 +3837,24 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"This official number is not an unused number in the device block."
 			)
+		let seriesCode = HEAD_OFFICE_SERIES_CODE
+		if ((await schemaCapability(tx)).branchSeries) {
+			const scope = rowsFromExecuteResult<{ scope: string | null }>(
+				await tx.execute(sql`
+					SELECT counter_scope AS scope FROM offline_number_blocks WHERE id = ${block.id} LIMIT 1
+				`)
+			)[0]?.scope
+			if (scope === "branch")
+				seriesCode = seriesBranchCode(block.branchCode) ?? HEAD_OFFICE_SERIES_CODE
+		}
+		const digits = normalizeInvoiceNumberDigits(company?.digits)
+		const body = formatNewInvoiceNumber(claimed.number, digits)
+		const prefix = seriesCode === HEAD_OFFICE_SERIES_CODE ? "" : block.prefix.trim()
 		return {
 			blockId: block.id,
-			invoiceNo: formatNewInvoiceNumber(
-				claimed.number,
-				normalizeInvoiceNumberDigits(company?.digits)
-			),
+			seriesCode,
+			seriesNumber: claimed.number,
+			invoiceNo: prefix ? `${prefix}${body}` : body,
 		}
 	}
 

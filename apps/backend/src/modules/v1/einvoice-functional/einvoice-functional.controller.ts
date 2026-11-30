@@ -70,7 +70,7 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.saveBranchSeries)
-	@RequireAnyPage("/accounting/sales-invoice")
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile", "/settings")
 	async saveBranchSeries(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.saveBranchSeries).handler(async ({ input }) =>
 			this.service.saveBranchSeries(input, session.user.id)
@@ -78,10 +78,34 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.branchSeries)
-	@RequireAnyPage("/accounting/sales-invoice")
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/company-profile",
+		"/settings"
+	)
 	async branchSeries(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.branchSeries).handler(async () =>
 			this.service.branchSeries(session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.branchDirectory)
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/company-profile",
+		"/settings"
+	)
+	async branchDirectory(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.branchDirectory).handler(async () =>
+			this.service.branchDirectory(session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.saveBranch)
+	@RequireAnyPage("/accounting/company-profile", "/settings")
+	async saveBranch(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.saveBranch).handler(async ({ input }) =>
+			this.service.saveBranch(input, session.user.id)
 		)
 	}
 

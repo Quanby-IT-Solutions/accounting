@@ -120,6 +120,7 @@ for (const migration of [
 	"20261130180000_adjustment_series_types.sql",
 	"20261130181000_adjustment_serial_series.sql",
 	"20261130180000_offline_serial_reconcile.sql",
+	"20261130223000_per_branch_sales_invoice_series.sql",
 ]) {
 	await db.execute(
 		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

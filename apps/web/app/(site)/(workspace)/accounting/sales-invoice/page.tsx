@@ -15,7 +15,7 @@ import {
 	TaskDone01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 
 import {
 	allocateGroupStatutoryDiscount,
@@ -426,6 +426,8 @@ type BranchOption = {
 	address: string
 	status: string
 	permitToUseNo: string
+	seriesCode: string
+	tinBranchSuffix: string
 }
 
 type TerminalOption = {
@@ -489,9 +491,20 @@ type InvoiceSeriesPreview = InvoiceNumbering
 type InvoiceSetupOptions = {
 	customers: CustomerOption[]
 	branches: BranchOption[]
+	actorBranchId: string
 	terminals: TerminalOption[]
 	items: ProductServiceOption[]
 	taxes: TaxOption[]
+}
+
+function preferredInvoiceBranchId(options: InvoiceSetupOptions) {
+	const assigned = options.actorBranchId
+		? options.branches.find(branch => branch.id === options.actorBranchId)
+		: undefined
+	const headOffice = options.branches.find(
+		branch => branch.seriesCode === "000" || branch.code === "00000" || branch.code === "000"
+	)
+	return assigned?.id || headOffice?.id || options.branches[0]?.id || ""
 }
 
 const HISTORICAL_TAX_OPTIONS: TaxOption[] = [
@@ -656,7 +669,14 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSetupOptions> {
 	return Promise.all([
 		fetchRecords<Record<string, unknown>>("/api/v1/customers", "no-store", signal),
-		fetchRecords<Record<string, unknown>>("/api/v1/branches", "no-store", signal),
+		fetch("/api/v1/branches", { cache: "no-store", signal }).then(async response => {
+			if (!response.ok) throw new Error("Unable to load branches. Please retry.")
+			const data = (await response.json()) as {
+				records?: Record<string, unknown>[]
+				actorBranchId?: number | null
+			}
+			return { records: data.records ?? [], actorBranchId: data.actorBranchId ?? null }
+		}),
 		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals", "no-store", signal),
 		fetch("/api/v1/products-services", { cache: "no-store", signal }).then(async response => {
 			if (!response.ok) throw new Error("Unable to load products and tax settings. Please retry.")
@@ -666,7 +686,8 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 			} | null
 			return { itemRows: data?.records ?? [], taxes: data?.taxOptions ?? [] }
 		}),
-	]).then(([customerRows, branchRows, terminalRows, itemData]) => {
+	]).then(([customerRows, branchData, terminalRows, itemData]) => {
+		const branchRows = branchData.records
 		const { itemRows, taxes } = itemData
 		const options: InvoiceSetupOptions = {
 			customers: customerRows
@@ -690,8 +711,11 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 					address: String(row.address ?? ""),
 					status: String(row.status ?? ""),
 					permitToUseNo: String(row.permitToUseNo ?? ""),
+					seriesCode: String(row.seriesCode ?? ""),
+					tinBranchSuffix: String(row.tinBranchSuffix ?? ""),
 				}))
 				.filter(branch => branch.id && branch.name),
+			actorBranchId: branchData.actorBranchId ? String(branchData.actorBranchId) : "",
 			terminals: terminalRows
 				.filter(row => String(row.status ?? "") === "Active")
 				.map(row => ({
@@ -1264,6 +1288,7 @@ export default function SalesInvoicePage() {
 	const [setupOptions, setSetupOptions] = useState<InvoiceSetupOptions>({
 		customers: [],
 		branches: [],
+		actorBranchId: "",
 		terminals: [],
 		items: [],
 		taxes: [],
@@ -1555,6 +1580,10 @@ export default function SalesInvoicePage() {
 	)
 	const templateCompanyId = formState.companyId.trim()
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
+	const branchSeriesQuery = useQuery({
+		...orpc.einvoiceFunctional.branchSeries.queryOptions(),
+		enabled: !isPending,
+	})
 	const refetchTemplate = templateQuery.refetch
 	const matchingTemplate =
 		templateQuery.data?.companyId === templateCompanyId &&
@@ -1660,10 +1689,15 @@ export default function SalesInvoicePage() {
 						const terminal = options.terminals.find(
 							item => !prev.branchId || item.branchId === prev.branchId
 						)
+						const branchId = prev.branchId || preferredInvoiceBranchId(options)
 						return {
 							...prev,
-							branchId: prev.branchId || terminal?.branchId || options.branches[0]?.id || "",
-							terminalId: prev.terminalId || terminal?.id || "",
+							branchId,
+							terminalId:
+								prev.terminalId ||
+								options.terminals.find(item => item.branchId === branchId)?.id ||
+								terminal?.id ||
+								"",
 						}
 					})
 					return
@@ -1671,11 +1705,13 @@ export default function SalesInvoicePage() {
 				if (setupOptionsInitialized.current) return
 				setupOptionsInitialized.current = true
 				setFormState(prev => {
-					const firstBranch = options.branches[0]
+					const preferredBranchId = prev.branchId || preferredInvoiceBranchId(options)
+					const firstBranch =
+						options.branches.find(branch => branch.id === preferredBranchId) ?? options.branches[0]
 					const firstTerminal =
 						options.terminals.find(terminal => terminal.id === prev.terminalId) ??
-						options.terminals.find(terminal => terminal.branchId === prev.branchId) ??
-						options.terminals[0]
+						options.terminals.find(terminal => terminal.branchId === preferredBranchId) ??
+						options.terminals.find(terminal => terminal.branchId === firstBranch?.id)
 					const imported = ocrImported.current
 					const firstCustomer = imported
 						? matchInvoiceOcrParty(options.customers, prev.customerName, prev.customerTin)
@@ -1683,7 +1719,7 @@ export default function SalesInvoicePage() {
 
 					return {
 						...prev,
-						branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
+						branchId: preferredBranchId || firstBranch?.id || prev.branchId,
 						terminalId: firstTerminal?.id || prev.terminalId,
 						customerId: firstCustomer?.id || prev.customerId,
 						customerName: prev.customerName || firstCustomer?.name || "",
@@ -2297,10 +2333,24 @@ export default function SalesInvoicePage() {
 	const previewPtuNo =
 		matchingInvoiceSeries?.ptuNo !== undefined ? matchingInvoiceSeries.ptuNo || "" : terminalPtuNo
 	const previewPtuDate = matchingInvoiceSeries?.ptuNo ? matchingInvoiceSeries.dateIssued || "" : ""
-	const previewSeriesPrefix = matchingInvoiceSeries?.prefix ?? null
-	const previewSeriesNextNo = matchingInvoiceSeries?.nextNo ?? null
-	const previewSeriesStartNo = matchingInvoiceSeries?.startNo ?? null
-	const previewSeriesEndNo = matchingInvoiceSeries?.endNo ?? null
+	const selectedBranchSeries = (branchSeriesQuery.data ?? []).find(
+		row =>
+			row.source === "branch" &&
+			row.branchCode === selectedBranch?.seriesCode &&
+			(row.documentType === formState.documentType || row.documentType === "invoice")
+	)
+	const previewSeriesPrefix = selectedBranchSeries
+		? selectedBranchSeries.prefix
+		: (matchingInvoiceSeries?.prefix ?? null)
+	const previewSeriesNextNo = selectedBranchSeries
+		? selectedBranchSeries.nextNo
+		: (matchingInvoiceSeries?.nextNo ?? null)
+	const previewSeriesStartNo = selectedBranchSeries
+		? selectedBranchSeries.startNo
+		: (matchingInvoiceSeries?.startNo ?? null)
+	const previewSeriesEndNo = selectedBranchSeries
+		? selectedBranchSeries.endNo
+		: (matchingInvoiceSeries?.endNo ?? null)
 	const invoiceNumberDigits =
 		formMode === "edit" && formState.invoiceNo
 			? Math.max(6, formState.invoiceNo.length)
@@ -2324,7 +2374,7 @@ export default function SalesInvoicePage() {
 				? "Waiting for invoice template"
 				: invoiceNumberLengthError
 					? "Number exceeds configured digits"
-					: formatInvoiceSeriesPreview(previewSeriesNextNo, invoiceNumberDigits)
+					: `${selectedBranchSeries?.prefix ?? ""}${formatInvoiceSeriesPreview(previewSeriesNextNo, invoiceNumberDigits)}`
 			: "Not assigned"
 	const approvedSeriesPreview =
 		previewSeriesPrefix !== null &&
@@ -2442,9 +2492,10 @@ export default function SalesInvoicePage() {
 						zeroRatedSales: editorTotals.vatZeroRatedSales,
 					}),
 					sellerAddress: receiptTemplate.sellerAddress || selectedBranch?.address || "",
-					sellerBranchCode: /^\d{5}$/.test(selectedBranch?.code ?? "")
-						? selectedBranch?.code || "00000"
-						: "00000",
+					sellerBranchCode:
+						selectedBranch?.tinBranchSuffix ||
+						(/^\d{5}$/.test(selectedBranch?.code ?? "") ? selectedBranch?.code : "") ||
+						(selectedBranch?.seriesCode ? selectedBranch.seriesCode.padStart(5, "0") : "00000"),
 					groupDiscountAllocation: groupAllocation,
 					sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
 					branchId: formState.branchId,
@@ -2563,10 +2614,11 @@ export default function SalesInvoicePage() {
 		setFormMode("create")
 		setEditingId(null)
 		setFormError(null)
-		const firstBranch = setupOptions.branches[0]
+		const preferredBranchId = preferredInvoiceBranchId(setupOptions)
+		const firstBranch =
+			setupOptions.branches.find(branch => branch.id === preferredBranchId) ?? setupOptions.branches[0]
 		const firstTerminal =
-			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ??
-			setupOptions.terminals[0]
+			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ?? null
 		const documentType = allowedDocumentTypes.some(
 			option => option.value === formState.documentType
 		)
@@ -2582,8 +2634,8 @@ export default function SalesInvoicePage() {
 			historicalSellerVatRegistrationType: "",
 			documentType,
 			invoiceNo: "",
-			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
-			terminalId: firstTerminal?.id || prev.terminalId,
+			branchId: firstBranch?.id || prev.branchId,
+			terminalId: firstTerminal?.id || "",
 			customerId: "",
 			customerName: "",
 			customerTin: "",
@@ -2771,7 +2823,7 @@ export default function SalesInvoicePage() {
 				return {
 					...prev,
 					branchId: value,
-					terminalId: nextTerminal?.id ?? prev.terminalId,
+					terminalId: nextTerminal?.id ?? "",
 				}
 			}
 			if (key === "terminalId") {
@@ -4124,8 +4176,61 @@ export default function SalesInvoicePage() {
 														? "Copy the source document reference literally. Its original document type remains unconfirmed."
 														: isHistoricalRecord
 															? "Copy only the number printed on the original invoice. A ledger reference is not an official invoice number."
-															: "From your company’s invoice series. The number is confirmed when saved."}
+															: "From the selected branch series. Head office 000 continues the company series. The number is confirmed when saved."}
 												</p>
+											</div>
+											<div className="min-w-0 space-y-2 md:col-span-2">
+												<Label htmlFor="invoice-branch">Issuing branch</Label>
+												{setupOptionsLoading ? (
+													<p role="status" className="text-muted-foreground text-sm">
+														Loading branches…
+													</p>
+												) : setupOptionsError ? (
+													<p role="alert" className="text-destructive text-sm">
+														{setupOptionsError}
+													</p>
+												) : setupOptions.branches.length === 0 ? (
+													<p className="text-muted-foreground text-sm">
+														No branch is set up yet. Add one in{" "}
+														<a className="text-primary underline" href="/settings/branches">
+															Settings
+														</a>
+														.
+													</p>
+												) : (
+													<Select
+														value={formState.branchId}
+														disabled={isRecordedBenefitMode}
+														onValueChange={value => updateForm("branchId", value ?? "")}
+													>
+														<SelectTrigger id="invoice-branch" className="h-9 w-full">
+															<SelectValue placeholder="Select a branch">
+																{value => {
+																	const branch = setupOptions.branches.find(item => item.id === value)
+																	return branch
+																		? `${branch.seriesCode || branch.code} · ${branch.name}`
+																		: "Select a branch"
+																}}
+															</SelectValue>
+														</SelectTrigger>
+														<SelectContent>
+															{setupOptions.branches.map(branch => (
+																<SelectItem key={branch.id} value={branch.id}>
+																	{branch.seriesCode || branch.code} · {branch.name}
+																</SelectItem>
+															))}
+														</SelectContent>
+													</Select>
+												)}
+												<p className="text-muted-foreground text-xs">
+													Defaults to your branch. The branch name, address, and TIN branch code print
+													on the invoice.
+												</p>
+												{branchSeriesQuery.isError ? (
+													<p role="alert" className="text-destructive text-xs">
+														Unable to load this branch&apos;s invoice series.
+													</p>
+												) : null}
 											</div>
 											{isHistoricalRecord ? (
 												<div className="space-y-4 md:col-span-2">

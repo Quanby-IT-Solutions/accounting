@@ -71,6 +71,7 @@ async function main() {
 		birFunctional: false,
 		unappliedReceipts: false,
 		commercialInvoice: false,
+		branchSeries: false,
 	})
 
 	const { SetupService } = require("./setup/setup.service.ts") as {

@@ -717,9 +717,16 @@ export default function SettingsPage() {
 				title="Settings"
 				description="Manage system-level accounting configuration, reference tables, and integration connectors."
 			>
-				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
-					You need either the `module.accounting.system-configurability` or
-					`module.accounting.integration-capabilities` capability to access governance settings.
+				<div className="text-muted-foreground bg-background space-y-3 rounded-lg border p-8 text-sm">
+					<p>
+						You need either the `module.accounting.system-configurability` or
+						`module.accounting.integration-capabilities` capability to access governance settings.
+					</p>
+					<p>
+						<a className="text-primary underline" href="/settings/branches">
+							Branch invoice series
+						</a>
+					</p>
 				</div>
 			</PsmsModulePage>
 		)
@@ -744,6 +751,11 @@ export default function SettingsPage() {
 			description="Manage system-level accounting configuration, reference tables, and integration connectors."
 		>
 			<div className="max-w-full min-w-0 space-y-4">
+				<p className="text-sm">
+					<a className="text-primary underline" href="/settings/branches">
+						Branch invoice series
+					</a>
+				</p>
 				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 					{canManageSystemConfig ? (
 						<>

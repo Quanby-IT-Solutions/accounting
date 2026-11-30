@@ -2,6 +2,8 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
+	BranchDirectorySchema,
+	BranchRecordSchema,
 	BranchSeriesSchema,
 	BuyerDeliveryResultSchema,
 	BuyerTokenSchema,
@@ -19,9 +21,10 @@ import {
 	RecordDowntimePaperResultSchema,
 	RecordDowntimePaperSchema,
 	ReserveOfflineBlockSchema,
+	SaveBranchSchema,
+	SaveBranchSeriesSchema,
 	SyncOfflineSerialResultSchema,
 	SyncOfflineSerialSchema,
-	SaveBranchSeriesSchema,
 	SchemaStatusSchema,
 	SendBuyerInvoiceSchema,
 	StatutoryBookQuerySchema,
@@ -93,10 +96,29 @@ export const einvoiceFunctionalContract = {
 		.route({
 			method: "GET",
 			path: "/einvoice/branch-series",
-			summary: "List branch invoice series",
+			summary: "List each branch invoice series and its last issued number",
 			tags: [TAG],
 		})
 		.output(z.array(BranchSeriesSchema)),
+
+	branchDirectory: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/branches",
+			summary: "List taxpayer branches and their invoice series",
+			tags: [TAG],
+		})
+		.output(BranchDirectorySchema),
+
+	saveBranch: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/branches",
+			summary: "Create or update a taxpayer branch",
+			tags: [TAG],
+		})
+		.input(SaveBranchSchema)
+		.output(BranchRecordSchema),
 
 	sendReceipt: oc
 		.route({

@@ -1,3 +1,5 @@
+import { formatInvoiceNumber } from "./receipt-template.js"
+
 export const GROUP_BENEFICIARY_CLASSIFICATIONS = [
 	"senior_citizen",
 	"pwd",
@@ -9,6 +11,8 @@ export const GROUP_BENEFICIARY_CLASSIFICATIONS = [
 export type GroupBeneficiaryClassification = (typeof GROUP_BENEFICIARY_CLASSIFICATIONS)[number]
 
 export const HEAD_OFFICE_BRANCH_CODE = "00000"
+/** BIR series branch code. 000 is the head office; 001 is the first branch. */
+export const HEAD_OFFICE_SERIES_CODE = "000"
 export const LEGACY_OFFLINE_REFERENCE = /^OFF-[0-9]{8}-[0-9]{9}-[0-9A-F]{32}$/
 export const BUYER_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -52,6 +56,58 @@ export function normalizeSellerBranchCode(value: string | null | undefined): str
 	const digits = (value ?? "").trim()
 	if (!digits) return HEAD_OFFICE_BRANCH_CODE
 	return /^\d{5}$/.test(digits) ? digits : null
+}
+
+/**
+ * Series branch code is three digits. A stored five-digit TIN suffix maps to its last three
+ * (00000 → 000, 00001 → 001). Blank means the head office.
+ */
+export function seriesBranchCode(value: string | null | undefined): string | null {
+	const digits = (value ?? "").trim()
+	if (!digits) return HEAD_OFFICE_SERIES_CODE
+	if (/^\d{3}$/.test(digits)) return digits
+	if (/^\d{5}$/.test(digits)) return digits.slice(-3)
+	return null
+}
+
+export function fiveDigitBranchCode(seriesCode: string): string {
+	return seriesCode.padStart(5, "0")
+}
+
+export function isHeadOfficeSeriesCode(value: string | null | undefined): boolean {
+	const code = seriesBranchCode(value)
+	return code === HEAD_OFFICE_SERIES_CODE
+}
+
+/** The next serial in a locked series. Callers persist nextNo only after the insert commits. */
+export function takeNextSerial(series: {
+	startNo: number
+	nextNo: number
+	endNo: number
+}): { number: number; nextNo: number } | { error: string } {
+	if (
+		![series.startNo, series.nextNo, series.endNo].every(
+			value => Number.isSafeInteger(value) && value >= 1
+		)
+	)
+		return { error: "The invoice series range must be whole numbers." }
+	if (series.startNo > series.nextNo || series.nextNo > series.endNo)
+		return { error: "The invoice series is exhausted." }
+	return { number: series.nextNo, nextNo: series.nextNo + 1 }
+}
+
+/** Last number handed out by the counter. Null when the series has not issued anything. */
+export function lastIssuedSerial(nextNo: number, startNo: number): number | null {
+	if (!Number.isSafeInteger(nextNo) || !Number.isSafeInteger(startNo) || nextNo <= startNo)
+		return null
+	return nextNo - 1
+}
+
+/** Optional prefix plus the shared digit formatter. An empty prefix keeps the plain serial. */
+export function formatSeriesInvoiceNumber(serial: number, digits: number, prefix = ""): string {
+	const body = formatInvoiceNumber(serial, digits)
+	const trimmed = prefix.trim()
+	return trimmed ? `${trimmed}${body}` : body
 }
 
 export function sellerTinWithBranch(tin: string, branchCode?: string | null) {

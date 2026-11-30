@@ -4,6 +4,7 @@ export const SchemaStatusSchema = z.object({
 	birFunctional: z.boolean(),
 	unappliedReceipts: z.boolean(),
 	commercialInvoice: z.boolean(),
+	branchSeries: z.boolean(),
 })
 
 export const StatutoryBookSchema = z.enum([
@@ -95,7 +96,7 @@ export const OfflineBlockSchema = z.object({
 })
 
 export const SaveBranchSeriesSchema = z.object({
-	branchCode: z.string().regex(/^\d{5}$/),
+	branchCode: z.string().regex(/^(\d{3}|\d{5})$/),
 	documentType: z.enum([
 		"sales_invoice",
 		"service_invoice",
@@ -112,16 +113,52 @@ export const SaveBranchSeriesSchema = z.object({
 	startNo: z.number().int().positive(),
 	nextNo: z.number().int().positive(),
 	endNo: z.number().int().positive(),
+	atpNo: z.string().trim().max(60).optional(),
+	ptuNo: z.string().trim().max(60).optional(),
 })
 
 export const BranchSeriesSchema = z.object({
 	id: z.number().int(),
 	branchCode: z.string(),
+	branchName: z.string(),
 	documentType: z.string(),
 	prefix: z.string(),
 	startNo: z.number().int(),
 	nextNo: z.number().int(),
 	endNo: z.number().int(),
+	lastIssued: z.number().int().nullable(),
+	atpNo: z.string().nullable(),
+	ptuNo: z.string().nullable(),
+	source: z.enum(["company", "branch"]),
+})
+
+export const SaveBranchSchema = z.object({
+	id: z.number().int().positive().optional(),
+	code: z.string().regex(/^(\d{3}|\d{5})$/),
+	name: z.string().trim().min(1).max(160),
+	address: z.string().trim().min(1).max(300),
+	tinBranchSuffix: z
+		.string()
+		.trim()
+		.regex(/^\d{3,5}$/)
+		.optional(),
+})
+
+export const BranchRecordSchema = z.object({
+	id: z.number().int(),
+	code: z.string(),
+	name: z.string(),
+	address: z.string(),
+	tinBranchSuffix: z.string(),
+	isHeadOffice: z.boolean(),
+})
+
+export const BranchDirectorySchema = z.object({
+	ready: z.boolean(),
+	canWrite: z.boolean(),
+	actorBranchId: z.number().int().nullable(),
+	branches: z.array(BranchRecordSchema),
+	series: z.array(BranchSeriesSchema),
 })
 
 export const SendBuyerInvoiceSchema = z.object({

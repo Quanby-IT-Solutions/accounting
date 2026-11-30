@@ -59,8 +59,12 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 					Branch invoice series
 				</h3>
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					Head office and any branch without its own series keep using the company series. A branch
-					series is used only for that five-digit branch code.
+					Head office 000 keeps the company series. Other branches use their own series. Manage
+					branches and last-issued numbers in{" "}
+					<a className="text-primary underline" href="/settings/branches">
+						Settings
+					</a>
+					.
 				</p>
 			</div>
 			{schema.data && !schema.data.birFunctional ? (
@@ -81,7 +85,9 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 				<ul className="text-sm">
 					{rows.map(row => (
 						<li key={row.id}>
-							Branch {row.branchCode}: next {row.nextNo} through {row.endNo}
+							Branch {row.branchCode}
+							{row.branchName ? ` · ${row.branchName}` : ""}: last issued{" "}
+							{row.lastIssued ?? "none"}, next {row.nextNo} through {row.endNo}
 						</li>
 					))}
 				</ul>

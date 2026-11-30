@@ -7,6 +7,7 @@ export type SchemaCapability = {
 	birFunctional: boolean
 	unappliedReceipts: boolean
 	commercialInvoice: boolean
+	branchSeries: boolean
 }
 
 type Executable = {
@@ -76,6 +77,7 @@ export function schemaCapability(db: Executable): Promise<SchemaCapability> {
 			birFunctional: false,
 			unappliedReceipts: false,
 			commercialInvoice: false,
+			branchSeries: false,
 		})
 	}
 	const cached = cache.get(db)
@@ -102,8 +104,11 @@ async function probe(db: Executable): Promise<SchemaCapability> {
 					AND (
 						(table_name = 'companies' AND column_name IN ('e_invoice_permit_no', 'e_invoice_permit_issued_at', 'e_invoice_permit_valid_until', 'statutory_discount_account_id'))
 						OR (table_name = 'document_series' AND column_name IN ('atp_valid_until', 'loose_leaf_permit_valid_until'))
-						OR (table_name = 'sales_invoice' AND column_name IN ('buyer_email', 'buyer_delivery_status', 'buyer_delivery_at', 'send_to_buyer_on_post', 'manual_serial', 'downtime_reason', 'downtime_from', 'downtime_to', 'group_discount_allocation', 'offline_block_id'))
+						OR (table_name = 'sales_invoice' AND column_name IN ('buyer_email', 'buyer_delivery_status', 'buyer_delivery_at', 'send_to_buyer_on_post', 'manual_serial', 'downtime_reason', 'downtime_from', 'downtime_to', 'group_discount_allocation', 'offline_block_id', 'series_branch_code', 'series_number'))
 						OR (table_name = 'sales_payments' AND column_name IN ('company_id', 'sales_invoice_id'))
+						OR (table_name = 'branches' AND column_name IN ('series_code', 'tin_branch_suffix'))
+						OR (table_name = 'branch_document_series' AND column_name IN ('atp_no', 'ptu_no'))
+						OR (table_name = 'offline_number_blocks' AND column_name = 'counter_scope')
 					)
 			`)
 		).map(row => `${row.tableName}.${row.columnName}`)
@@ -148,9 +153,19 @@ async function probe(db: Executable): Promise<SchemaCapability> {
 		Object.entries(BIR_COLUMNS).every(([table, columns]) =>
 			columns.every(column => found.has(`${table}.${column}`))
 		) && BIR_TABLES.every(table => tables.has(table))
+	const branchSeries = [
+		"branches.series_code",
+		"branches.tin_branch_suffix",
+		"sales_invoice.series_branch_code",
+		"sales_invoice.series_number",
+		"branch_document_series.atp_no",
+		"branch_document_series.ptu_no",
+		"offline_number_blocks.counter_scope",
+	].every(column => found.has(column))
 	return {
 		birFunctional,
 		unappliedReceipts: found.has("sales_payments.company_id") && nullable?.nullable === "YES",
 		commercialInvoice: commercial?.ready === true,
+		branchSeries,
 	}
 }

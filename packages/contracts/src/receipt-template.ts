@@ -822,11 +822,18 @@ function receiptLineIsEntered(line: ReceiptLine) {
 function tinWithBranch(tin: string, branchCode?: string) {
 	const cleanTin = tin.trim()
 	const raw = branchCode?.trim() ?? ""
-	const branch = raw ? (/^\d{5}$/.test(raw) ? raw : "") : "00000"
+	const branch = raw ? (/^\d{3}$|^\d{5}$/.test(raw) ? raw : "") : "00000"
 	if (!branch) return cleanTin || "-"
 	const tinDigits = cleanTin.replace(/\D/g, "")
 	if (tinDigits.endsWith(branch)) return cleanTin || "-"
 	return cleanTin ? `${cleanTin}-${branch}` : branch
+}
+
+function printedSeriesBranchCode(branchCode?: string) {
+	const raw = branchCode?.trim() ?? ""
+	if (/^\d{5}$/.test(raw)) return raw.slice(-3)
+	if (/^\d{3}$/.test(raw)) return raw
+	return ""
 }
 
 function sellerRegistrationLine(mode: "vat" | "non_vat" | "plain" | "unspecified", tin: string) {
@@ -1027,6 +1034,10 @@ export function buildReceiptDocumentMarkup(
 	const sellerAddress =
 		receipt.sellerAddress || settings.sellerAddress || receipt.branchAddress || "-"
 	const printedTin = tinWithBranch(sellerTin, receipt.sellerBranchCode)
+	const branchCodeLabel = printedSeriesBranchCode(receipt.sellerBranchCode)
+	const branchIdentityMarkup = receipt.branchName?.trim()
+		? `<div class="qb-receipt-muted">Branch ${escapeReceiptHtml(branchCodeLabel || "000")} · ${escapeReceiptHtml(receipt.branchName.trim())}${receipt.branchAddress?.trim() ? ` · ${escapeReceiptHtml(receipt.branchAddress.trim())}` : ""}</div><div class="qb-receipt-muted">TIN branch code: ${escapeReceiptHtml(receipt.sellerBranchCode?.trim() || branchCodeLabel || "000")}</div>`
+		: ""
 	const sellerRegistration = sellerRegistrationLine(
 		sellerRegistrationUnknown ? "plain" : sellerIsNonVat ? "non_vat" : "vat",
 		printedTin
@@ -1152,6 +1163,7 @@ export function buildReceiptDocumentMarkup(
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerVatRegistrationType === undefined ? sellerRegistrationLine("unspecified", printedTin) : sellerRegistration)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
+							${branchIdentityMarkup}
 						</div>
 					</div>
 					${exemptLegendMarkup}
@@ -1409,6 +1421,7 @@ export function buildReceiptDocumentMarkup(
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(invoiceRegistration)}${taxTreatmentHeaderMarkup}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
+							${branchIdentityMarkup}
 						</div>
 					</div>
 					<div class="qb-receipt-title-block">

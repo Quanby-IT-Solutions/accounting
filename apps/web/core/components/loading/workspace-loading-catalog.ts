@@ -57,6 +57,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	"/dashboard": workspace("dashboard", "Dashboard", { metrics: 4, actions: 2 }),
 	"/account": workspace("account", "Account", { actions: 0 }),
 	"/settings": workspace("settings", "Settings", { metrics: 4, tabs: 2, filters: 2, columns: 6 }),
+	"/settings/branches": workspace("settings", "Branches", { columns: 6, actions: 1 }),
 	"/help": workspace("information", "Help", { cards: 1, actions: 0 }),
 	"/privacy": workspace("information", "Privacy", { cards: 4, actions: 0 }),
 	"/compliance": workspace("information", "Compliance", { cards: 4, actions: 0 }),

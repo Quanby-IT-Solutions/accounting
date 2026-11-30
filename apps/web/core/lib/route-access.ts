@@ -22,6 +22,9 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 		],
 	},
 	"/accounting/company-profile": { capabilities: ["setup.company_profile"] },
+	"/settings/branches": {
+		capabilities: ["setup.company_profile", "sales.invoice_receipt"],
+	},
 	"/accounting/client-workspaces": {},
 	"/accounting/chart-of-accounts": { capabilities: ["setup.chart_of_accounts"] },
 	"/accounting/tax-configuration": { capabilities: ["setup.tax_configuration"] },
