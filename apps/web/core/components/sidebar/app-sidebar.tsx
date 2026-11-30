@@ -48,8 +48,8 @@ import { pendingSetupRoutes } from "@/core/lib/setup-progress"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 import { birFormPath, getCompanyBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
 import { ClientWorkspaceSwitcher } from "@/features/client-workspaces/components/client-workspaces-provider"
-import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 import { useNotificationsQuery } from "@/features/notifications/api/use-notifications"
+import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -172,6 +172,16 @@ function getQuanbySections(
 			"Sales Book Journal",
 			"/accounting/sales-book-journal",
 			"Review vatable, tax-exempt, and zero-rated sales."
+		),
+		routeItem(
+			"Statutory Sales Books",
+			"/accounting/statutory-sales-books",
+			"Senior Citizen, PWD, NAAC, Solo Parent, and MOV sales books."
+		),
+		routeItem(
+			"Manual Invoices During Downtime",
+			"/accounting/manual-invoices",
+			"Record and review pre-printed invoices issued while the system was down."
 		),
 		routeItem(
 			"Cash Receipts Journal",
@@ -300,7 +310,7 @@ function getQuanbySections(
 								],
 								File01Icon
 							),
-					  ]
+						]
 					: []),
 			],
 		},

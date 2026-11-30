@@ -30,6 +30,7 @@ const activeAccountingContract = {
 	birReports: v1Contract.birReports,
 	discounts: v1Contract.discounts,
 	eJournal: v1Contract.eJournal,
+	einvoiceFunctional: v1Contract.einvoiceFunctional,
 	financialStatements: v1Contract.financialStatements,
 	glAccountBalances: v1Contract.glAccountBalances,
 	glChartAccounts: v1Contract.glChartAccounts,

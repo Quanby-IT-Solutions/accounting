@@ -12,6 +12,7 @@ import { BirComplianceModule } from "./bir-compliance/bir-compliance.module"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { DiscountsModule } from "./discounts/discounts.module"
 import { EJournalModule } from "./e-journal/e-journal.module"
+import { EinvoiceFunctionalModule } from "./einvoice-functional/einvoice-functional.module"
 import { FinancialStatementsModule } from "./financial-statements/financial-statements.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
 import { GeneralLedgerModule } from "./general-ledger/general-ledger.module"
@@ -66,6 +67,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		SuppliersModule,
 		DiscountsModule,
 		EJournalModule,
+		EinvoiceFunctionalModule,
 		TaxManagementModule,
 		TaskManagerModule,
 		ReconciliationModule,

@@ -14,6 +14,7 @@ import {
 	TaskDone01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { useMutation } from "@tanstack/react-query"
 
 import {
 	calculateRecordedInvoiceSummary,
@@ -72,6 +73,7 @@ import {
 	normalizeIssuingScope,
 } from "@/core/lib/bir-document-labels"
 import { authClient } from "@/services/better-auth/auth-client"
+import { orpc } from "@/services/orpc/client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	ACCOUNTING_MODULES,
@@ -352,6 +354,8 @@ type InvoiceFormState = {
 	customerName: string
 	customerTin: string
 	customerAddress: string
+	buyerEmail: string
+	sendToBuyerOnPost: boolean
 	businessStyle: string
 	transactionDate: string
 	dueDate: string
@@ -392,6 +396,7 @@ type CustomerOption = {
 	name: string
 	tin: string
 	address: string
+	email?: string
 	status: string
 	arStatus?: string
 }
@@ -521,6 +526,8 @@ const EMPTY_FORM: InvoiceFormState = {
 	customerName: "",
 	customerTin: "",
 	customerAddress: "",
+	buyerEmail: "",
+	sendToBuyerOnPost: false,
 	businessStyle: "",
 	transactionDate: new Date().toISOString().slice(0, 10),
 	dueDate: "",
@@ -612,6 +619,7 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 			name: String(row.name ?? ""),
 			tin: String(row.tin ?? ""),
 			address: String(row.address ?? ""),
+			email: String(row.email ?? ""),
 			status: String(row.status ?? ""),
 			arStatus: String(row.arStatus ?? ""),
 		}))
@@ -644,6 +652,7 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 					name: String(row.name ?? ""),
 					tin: String(row.tin ?? ""),
 					address: String(row.address ?? ""),
+					email: String(row.email ?? ""),
 					status: String(row.status ?? ""),
 					arStatus: String(row.arStatus ?? ""),
 				}))
@@ -1072,6 +1081,8 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		customerName: "",
 		customerTin: "",
 		customerAddress: "",
+		buyerEmail: invoice.buyerEmail ?? "",
+		sendToBuyerOnPost: invoice.sendToBuyerOnPost === true,
 		businessStyle: invoice.businessStyle ?? "",
 		transactionDate: invoice.transactionDate ?? new Date().toISOString().slice(0, 10),
 		dueDate: invoice.dueDate ?? "",
@@ -2315,7 +2326,9 @@ export default function SalesInvoicePage() {
 						zeroRatedSales: editorTotals.vatZeroRatedSales,
 					}),
 					sellerAddress: receiptTemplate.sellerAddress || selectedBranch?.address || "",
-					sellerBranchCode: selectedBranch?.code || "",
+					sellerBranchCode: /^\d{5}$/.test(selectedBranch?.code ?? "")
+						? selectedBranch?.code || "00000"
+						: "00000",
 					sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
 					branchId: formState.branchId,
 					branchName: selectedBranch?.name || "",
@@ -2444,6 +2457,8 @@ export default function SalesInvoicePage() {
 			customerName: "",
 			customerTin: "",
 			customerAddress: "",
+			buyerEmail: "",
+			sendToBuyerOnPost: false,
 			businessStyle: "",
 			productServiceId: "",
 			productServiceName: "",
@@ -3056,6 +3071,8 @@ export default function SalesInvoicePage() {
 				isRecordedBenefitMode || (!formState.recordedBenefitInvoice && !formState.oscaPwdIdNo)
 					? undefined
 					: "",
+			buyerEmail: formState.buyerEmail.trim() || selectedCustomer?.email || undefined,
+			sendToBuyerOnPost: formState.sendToBuyerOnPost,
 			discountBeneficiaryName: formState.discountCardName.trim() || undefined,
 			discountBeneficiaryAddress: formState.discountCardAddress.trim() || undefined,
 			cardholderSignature: formState.cardholderSignature.trim() || undefined,
@@ -3135,6 +3152,20 @@ export default function SalesInvoicePage() {
 			setIsFormOpen(false)
 		} catch (error) {
 			setFormError(error instanceof Error ? error.message : "Failed to save the invoice.")
+		}
+	}
+
+	const sendBuyer = useMutation(orpc.einvoiceFunctional.sendToBuyer.mutationOptions())
+
+	async function sendInvoiceToBuyer(invoice: SalesInvoiceRow) {
+		setActionError(null)
+		try {
+			const result = await sendBuyer.mutateAsync({ id: invoice.id })
+			if (result.status !== "sent")
+				throw new Error("The invoice was not emailed. Check the buyer email and mail delivery.")
+			setActionError(`Invoice ${invoiceNumber(invoice)} was emailed to the buyer.`)
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to email the invoice.")
 		}
 	}
 
@@ -3475,28 +3506,28 @@ export default function SalesInvoicePage() {
 						</colgroup>
 						<TableHeader className="dark:bg-muted/35 bg-gray-50">
 							<TableRow className="hover:bg-transparent">
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									{documentTitle} No.
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									{documentTitle} Date
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Type
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Customer
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Net
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Balance
 								</TableHead>
-								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -3581,7 +3612,7 @@ export default function SalesInvoicePage() {
 													<div>
 														<Badge
 															variant="outline"
-															className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
+															className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
 														>
 															{invoice.recordOrigin === "historical" &&
 															invoice.evidenceType === "client_ledger_extract"
@@ -3622,7 +3653,7 @@ export default function SalesInvoicePage() {
 												<TableCell className="min-w-32" data-label="Status">
 													<div>
 														<span
-															className={`inline-flex max-w-full rounded-full px-2 py-1 text-xs leading-snug font-medium wrap-normal whitespace-normal capitalize ${statusClass(visibleStatus)}`}
+															className={`wrap-normal inline-flex max-w-full whitespace-normal rounded-full px-2 py-1 text-xs font-medium capitalize leading-snug ${statusClass(visibleStatus)}`}
 														>
 															{invoice.recordOrigin === "historical" &&
 															!invoice.historicalFactsConfirmed
@@ -3662,6 +3693,14 @@ export default function SalesInvoicePage() {
 															>
 																<HugeiconsIcon icon={TaskDone01Icon} className="mr-2 h-4 w-4" />
 																Post
+															</Button>
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																onClick={() => void sendInvoiceToBuyer(invoice)}
+															>
+																Send to buyer
 															</Button>
 
 															{canVoid ? (
@@ -4295,6 +4334,40 @@ export default function SalesInvoicePage() {
 											data-testid="beneficiary-identification-editor"
 										>
 											<div>
+												<div className="grid gap-3 sm:grid-cols-2">
+													<div className="space-y-1.5">
+														<Label htmlFor="buyer-email">Buyer email</Label>
+														<Input
+															id="buyer-email"
+															type="email"
+															autoComplete="email"
+															value={formState.buyerEmail}
+															placeholder={selectedCustomer?.email || "buyer@example.com"}
+															onChange={event => updateForm("buyerEmail", event.target.value)}
+														/>
+														<p className="text-muted-foreground text-xs">
+															Used for e-invoice delivery. A saved customer email is used when this
+															is blank.
+														</p>
+													</div>
+													<label
+														className="flex items-center gap-2 text-sm"
+														htmlFor="send-buyer-on-post"
+													>
+														<input
+															id="send-buyer-on-post"
+															type="checkbox"
+															checked={formState.sendToBuyerOnPost}
+															onChange={event =>
+																setFormState(current => ({
+																	...current,
+																	sendToBuyerOnPost: event.target.checked,
+																}))
+															}
+														/>
+														Email the invoice when it is posted
+													</label>
+												</div>
 												<h3 className="text-sm font-semibold">Beneficiary identification</h3>
 												<p className="text-muted-foreground mt-1 text-xs">
 													Record the beneficiary’s ID category and number. Identification alone does
@@ -5527,7 +5600,7 @@ export default function SalesInvoicePage() {
 										].map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="font-medium break-words">{value}</dd>
+												<dd className="break-words font-medium">{value}</dd>
 											</div>
 										))}
 									</dl>

@@ -45,6 +45,16 @@ const CORE_VISITABLE_APP_ROUTES = [
 		category: "Books of Accounts",
 	},
 	{
+		path: "/accounting/statutory-sales-books",
+		label: "Statutory Sales Books",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/manual-invoices",
+		label: "Manual Invoices During Downtime",
+		category: "Books of Accounts",
+	},
+	{
 		path: "/accounting/cash-receipts-journal",
 		label: "Cash Receipts Journal",
 		category: "Books of Accounts",
@@ -432,6 +442,18 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 		)
 	}
 	// Moving the existing stock view out of the catalog must preserve its existing access grant.
+	if (pathname === "/accounting/statutory-sales-books") {
+		return (
+			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/sales-book-journal")
+		)
+	}
+	if (pathname === "/accounting/manual-invoices") {
+		return (
+			allowedRoutes.includes(pathname) ||
+			allowedRoutes.includes("/accounting/sales-invoice") ||
+			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
+		)
+	}
 	if (pathname === "/accounting/inventory-listing") {
 		return (
 			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/products-services")

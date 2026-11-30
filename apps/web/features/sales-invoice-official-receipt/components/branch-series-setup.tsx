@@ -1,0 +1,128 @@
+"use client"
+
+import { useState } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+
+import { Button } from "@/core/components/ui/button"
+import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
+import { orpc } from "@/services/orpc/client"
+
+type BranchSeriesSetupProps = {
+	documentType: "sales_invoice" | "service_invoice" | "commercial_invoice"
+	canConfigure: boolean
+}
+
+export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSetupProps) {
+	const series = useQuery(orpc.einvoiceFunctional.branchSeries.queryOptions())
+	const saveSeries = useMutation(orpc.einvoiceFunctional.saveBranchSeries.mutationOptions())
+	const [branchCode, setBranchCode] = useState("00000")
+	const [startNo, setStartNo] = useState("1")
+	const [endNo, setEndNo] = useState("100")
+	const [error, setError] = useState<string | null>(null)
+	const rows = (series.data ?? []).filter(row => row.documentType === documentType)
+
+	async function save() {
+		setError(null)
+		if (!/^\d{5}$/.test(branchCode) || branchCode === "00000") {
+			setError("Choose a five-digit branch code. 00000 keeps the existing head-office series.")
+			return
+		}
+		const start = Number(startNo)
+		const end = Number(endNo)
+		if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) {
+			setError("Enter a whole-number range that starts at 1 or higher.")
+			return
+		}
+		try {
+			await saveSeries.mutateAsync({
+				branchCode,
+				documentType,
+				startNo: start,
+				nextNo: start,
+				endNo: end,
+			})
+			await series.refetch()
+		} catch (failure) {
+			setError(failure instanceof Error ? failure.message : "Unable to save the branch series.")
+		}
+	}
+
+	return (
+		<section className="space-y-3 rounded-md border p-4" aria-labelledby="branch-series-title">
+			<div className="space-y-1">
+				<h3 id="branch-series-title" className="text-sm font-semibold">
+					Branch invoice series
+				</h3>
+				<p className="text-muted-foreground text-xs leading-relaxed">
+					Head office and any branch without its own series keep using the company series. A branch
+					series is used only for that five-digit branch code.
+				</p>
+			</div>
+			{series.isLoading ? (
+				<p role="status" className="text-muted-foreground text-sm">
+					Loading branch series…
+				</p>
+			) : series.isError ? (
+				<p role="alert" className="text-destructive text-sm">
+					Unable to load branch series.
+				</p>
+			) : rows.length === 0 ? (
+				<p className="text-muted-foreground text-sm">No branch series is saved yet.</p>
+			) : (
+				<ul className="text-sm">
+					{rows.map(row => (
+						<li key={row.id}>
+							Branch {row.branchCode}: next {row.nextNo} through {row.endNo}
+						</li>
+					))}
+				</ul>
+			)}
+			{error ? (
+				<p role="alert" className="text-destructive text-sm">
+					{error}
+				</p>
+			) : null}
+			{saveSeries.isSuccess ? (
+				<p role="status" className="text-sm">
+					Branch series saved. The company series was not changed.
+				</p>
+			) : null}
+			{canConfigure ? (
+				<div className="grid gap-3 sm:grid-cols-3">
+					<div className="space-y-1.5">
+						<Label htmlFor="branch-series-code">Branch code</Label>
+						<Input
+							id="branch-series-code"
+							inputMode="numeric"
+							maxLength={5}
+							value={branchCode}
+							onChange={event => setBranchCode(event.target.value)}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="branch-series-start">Starting number</Label>
+						<Input
+							id="branch-series-start"
+							inputMode="numeric"
+							value={startNo}
+							onChange={event => setStartNo(event.target.value)}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="branch-series-end">Last number</Label>
+						<Input
+							id="branch-series-end"
+							inputMode="numeric"
+							value={endNo}
+							onChange={event => setEndNo(event.target.value)}
+						/>
+					</div>
+					<Button type="button" disabled={saveSeries.isPending} onClick={() => void save()}>
+						{saveSeries.isPending ? "Saving branch series…" : "Save branch series"}
+					</Button>
+				</div>
+			) : null}
+		</section>
+	)
+}

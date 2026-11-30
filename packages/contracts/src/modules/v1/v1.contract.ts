@@ -26,6 +26,7 @@ import { dashboardContract } from "./dashboard/dashboard.contract.js"
 import { discountsContract } from "./discounts/discounts.contract.js"
 import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
 import { eJournalContract } from "./e-journal/e-journal.contract.js"
+import { einvoiceFunctionalContract } from "./einvoice-functional/einvoice-functional.contract.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
 import { financialStatementsContract } from "./financial-statements/financial-statements.contract.js"
 import { fundReleasesContract } from "./fund-releases/fund-releases.contract.js"
@@ -225,6 +226,7 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		glLedger: glLedgerContract,
 		looseleafBooks: looseleafBooksContract,
 		eJournal: eJournalContract,
+		einvoiceFunctional: einvoiceFunctionalContract,
 		trialBalance: trialBalanceContract,
 		financialStatements: financialStatementsContract,
 		taxManagement: taxManagementContract,
