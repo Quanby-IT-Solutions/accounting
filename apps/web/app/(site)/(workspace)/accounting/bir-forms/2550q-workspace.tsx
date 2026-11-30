@@ -18,6 +18,7 @@ import { Card, CardContent } from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -619,31 +620,33 @@ export function Bir2550QWorkspace() {
 													</Badge>
 												</td>
 												<td className="px-4 py-3">
-													<div className="flex flex-wrap gap-2">
-														<Button
-															type="button"
-															variant="outline"
-															onClick={() => editForm(record)}
-														>
-															Open
-														</Button>
-														{record.reportRunId !== null &&
-														record.reportRunId > 0 &&
-														record.branchId === null &&
-														["finalized", "submitted"].includes(record.status) ? (
+													<RowActionsMenu label={`Actions for ${record.formNo}`}>
+														<div className="flex flex-wrap gap-2">
 															<Button
+																type="button"
 																variant="outline"
-																nativeButton={false}
-																render={
-																	<Link
-																		href={`/accounting/bir-forms/0605?reportRunId=${record.reportRunId}`}
-																	/>
-																}
+																onClick={() => editForm(record)}
 															>
-																Create payment form
+																Open
 															</Button>
-														) : null}
-													</div>
+															{record.reportRunId !== null &&
+															record.reportRunId > 0 &&
+															record.branchId === null &&
+															["finalized", "submitted"].includes(record.status) ? (
+																<Button
+																	variant="outline"
+																	nativeButton={false}
+																	render={
+																		<Link
+																			href={`/accounting/bir-forms/0605?reportRunId=${record.reportRunId}`}
+																		/>
+																	}
+																>
+																	Create payment form
+																</Button>
+															) : null}
+														</div>
+													</RowActionsMenu>
 												</td>
 											</tr>
 										)

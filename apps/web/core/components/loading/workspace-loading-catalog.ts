@@ -57,6 +57,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	"/dashboard": workspace("dashboard", "Dashboard", { metrics: 4, actions: 2 }),
 	"/account": workspace("account", "Account", { actions: 0 }),
 	"/settings": workspace("settings", "Settings", { metrics: 4, tabs: 2, filters: 2, columns: 6 }),
+	"/settings/branches": workspace("settings", "Branches", { columns: 6, actions: 1 }),
 	"/help": workspace("information", "Help", { cards: 1, actions: 0 }),
 	"/privacy": workspace("information", "Privacy", { cards: 4, actions: 0 }),
 	"/compliance": workspace("information", "Compliance", { cards: 4, actions: 0 }),
@@ -79,6 +80,17 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 		columns: 11,
 		actions: 0,
 	}),
+	"/accounting/adjustment-series": register("Adjustment Series", 0, 6, 0, 0, 1),
+	"/accounting/adjustment-summary": register("Summary of Adjustments", 1, 15, 3, 0, 2),
+	"/accounting/offline-reconciliation": register("Offline Invoice Reconciliation", 3, 6, 0, 0, 1),
+	"/accounting/reports/invoices-issued-during-downtime": register(
+		"Invoices Issued During Downtime (Offline)",
+		4,
+		15,
+		2,
+		0,
+		2
+	),
 	"/accounting/audit-trail": register("Audit Trail", 0, 7, 5, 0, 2),
 	"/accounting/client-workspaces": workspace("information", "Client Workspaces", {
 		cards: 3,
@@ -94,6 +106,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	}),
 	"/accounting/billing-collections": register("Billing & Collections", 5, 9, 1, 3, 2),
 	"/accounting/bir-forms": register("BIR Forms", 0, 5, 0, 0, 0),
+	"/accounting/bir-due-date-schedules": register("BIR Due-Date Schedules", 0, 5, 0),
 	"/accounting/bir-forms/2307-sales": register("2307 Withholding Tax — Sales", 0, 6, 2),
 	"/accounting/bir-forms/2307-purchases": register("2307 Withholding Tax — Purchases", 0, 6, 2),
 	"/accounting/bir-forms/[formSlug]": workspace("bir-returns", "BIR Tax Return", {
@@ -275,6 +288,9 @@ export function getWorkspaceLoadingSpec(pathname: string): WorkspaceLoadingSpec 
 	const path = (pathname.split(/[?#]/)[0] || "/").replace(/\/+$/, "") || "/"
 	const exact = WORKSPACE_LOADING_ROUTES[path]
 	if (exact) return exact
+	if (path.startsWith("/accounting/statutory-sales-books")) {
+		return register("Statutory Sales Book", 4, 9, 3, 0, 2)
+	}
 	const birForm = /^\/accounting\/bir-forms\/([^/]+)$/.exec(path)
 	if (birForm) {
 		const slug = birForm[1]!.toLowerCase()

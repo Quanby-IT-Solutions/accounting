@@ -46,6 +46,7 @@ USER nodejs
 
 # Copy built application
 COPY --from=builder --chown=nodejs:nodejs /app/apps/backend/dist ./apps/backend/dist
+COPY --from=prepare --chown=nodejs:nodejs /app/out/full/apps/backend/start-production.mjs ./apps/backend/start-production.mjs
 # Copy package files needed for runtime
 COPY --from=prepare --chown=nodejs:nodejs /app/out/json/apps/backend/package.json ./apps/backend/package.json
 # Copy production dependencies (needed for runtime)
@@ -57,6 +58,6 @@ COPY --from=builder --chown=nodejs:nodejs /app/packages ./packages
 COPY --from=builder --chown=nodejs:nodejs /app/tooling ./tooling
 
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/v1/health || exit 1
-CMD node apps/backend/dist/main.js
+CMD ["node", "apps/backend/start-production.mjs"]

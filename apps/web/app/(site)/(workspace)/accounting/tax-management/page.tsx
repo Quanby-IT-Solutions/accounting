@@ -14,6 +14,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { Textarea } from "@/core/components/ui/textarea"
 import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -492,7 +493,10 @@ export default function TaxManagementPage() {
 													{record.paymentReference || record.filingReference || "—"}
 												</td>
 												<td className="px-3 py-2">
-													<div className="flex flex-wrap justify-end gap-1">
+													<RowActionsMenu
+														label={`Actions for ${record.referenceNo}`}
+														disabled={record.status === "Archived" || record.status === "Amended"}
+													>
 														{record.status === "Draft" && (
 															<Button
 																size="sm"
@@ -543,7 +547,7 @@ export default function TaxManagementPage() {
 																Archive
 															</Button>
 														)}
-													</div>
+													</RowActionsMenu>
 												</td>
 											</tr>
 										))

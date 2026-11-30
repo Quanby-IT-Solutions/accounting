@@ -1,3 +1,5 @@
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
+
 import type {
 	OfflineContext,
 	OfflineMutation,
@@ -8,7 +10,9 @@ import type {
 
 // Keep this factory self-contained: /offline embeds the compiled function so its
 // public shell can start without Next.js chunks, an API call, or a cached session.
-export function offlineRuntimeFactory(): OfflineRuntime {
+export function offlineRuntimeFactory(
+	formatReference: typeof formatOfflineInvoiceReference = formatOfflineInvoiceReference
+): OfflineRuntime {
 	const fetchOnline = window.fetch.bind(window)
 	const listeners = new Set<(state: OfflineState) => void>()
 	const channel =
@@ -64,6 +68,108 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 			Date.parse(value.expiresAt) > Date.now()
 		)
 	}
+	function rewriteStoredIds(value: unknown, ids: ReadonlyMap<string, string>): unknown {
+		if (typeof value === "string") {
+			let next = ids.get(value) ?? value
+			for (const [temp, server] of ids)
+				if (next.includes(temp)) next = next.split(temp).join(server)
+			return next
+		}
+		if (Array.isArray(value)) return value.map(item => rewriteStoredIds(item, ids))
+		if (!value || typeof value !== "object") return value
+		return Object.fromEntries(
+			Object.entries(value).map(([key, item]) => [key, rewriteStoredIds(item, ids)])
+		)
+	}
+	function readServerId(body: unknown): string | null {
+		if (!body || typeof body !== "object") return null
+		const record = body as Record<string, unknown>
+		if (typeof record.id === "string" || typeof record.id === "number") return String(record.id)
+		for (const key of ["record", "invoice", "data"]) {
+			const nested = record[key]
+			if (nested && typeof nested === "object" && "id" in nested) {
+				const id = (nested as { id?: unknown }).id
+				if (typeof id === "string" || typeof id === "number") return String(id)
+			}
+		}
+		return null
+	}
+	const tempIdPattern = /^tmp_[0-9a-f-]{36}$/i
+	function collectTemps(value: unknown, found = new Set<string>()) {
+		if (typeof value === "string" && tempIdPattern.test(value)) found.add(value)
+		else if (Array.isArray(value)) for (const item of value) collectTemps(item, found)
+		else if (value && typeof value === "object")
+			for (const item of Object.values(value)) collectTemps(item, found)
+		return found
+	}
+	const listKeys = [
+		"records",
+		"items",
+		"results",
+		"data",
+		"invoices",
+		"bills",
+		"payments",
+		"entries",
+		"rows",
+	]
+	function mapLists(data: unknown, mapper: (records: Record<string, unknown>[]) => unknown[]) {
+		if (Array.isArray(data)) return mapper(data as Record<string, unknown>[])
+		if (!data || typeof data !== "object") return data
+		const record = { ...(data as Record<string, unknown>) }
+		for (const key of listKeys) {
+			if (Array.isArray(record[key])) {
+				record[key] = mapper(record[key] as Record<string, unknown>[])
+				return record
+			}
+		}
+		return data
+	}
+	function createsCollection(method: string, url: string) {
+		if (method !== "POST") return false
+		const last = url.split("?")[0]?.split("/").filter(Boolean).at(-1) ?? ""
+		if (
+			/^(post|void|payment|payments|pay|refund|approve|reject|reconcile|file|submit|cancel)$/i.test(
+				last
+			)
+		)
+			return false
+		if (/^\d+$/.test(last) || tempIdPattern.test(last)) return false
+		return true
+	}
+	function recordIdFrom(url: string, body: Record<string, unknown>, tempId: string) {
+		if (typeof body.id === "string" || typeof body.id === "number") return String(body.id)
+		for (const part of (url.split("?")[0] ?? "").split("/"))
+			if (/^\d+$/.test(part) || tempIdPattern.test(part)) return part
+		return tempId
+	}
+	function overlayChange(
+		data: unknown,
+		method: string,
+		url: string,
+		body: Record<string, unknown>,
+		tempId: string
+	) {
+		const id = recordIdFrom(url, body, tempId)
+		const pending = { ...body, id, pendingSync: true }
+		if (createsCollection(method, url)) return mapLists(data, records => [pending, ...records])
+		if (method === "DELETE")
+			return mapLists(data, records => records.filter(row => !row || String(row.id) !== id))
+		return mapLists(data, records => {
+			let found = false
+			const next = records.map(row => {
+				if (!row || String(row.id) !== id) return row
+				found = true
+				return { ...row, ...pending }
+			})
+			return found ? next : [pending, ...next]
+		})
+	}
+	function sameCollection(mutationUrl: string, readUrl: string) {
+		const left = mutationUrl.split("?")[0] ?? mutationUrl
+		const right = readUrl.split("?")[0] ?? readUrl
+		return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`)
+	}
 	function scope() {
 		return context ? `${context.userId}:${context.companyId}` : ""
 	}
@@ -105,6 +211,11 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		generation++
 		context = null
 		await store("meta", "readwrite", store => store.delete("context"))
+		const meta = await store<{ key: string; scope?: string }[]>("meta", "readonly", store =>
+			store.getAll()
+		)
+		for (const row of meta.filter(row => row.scope === currentScope))
+			await store("meta", "readwrite", store => store.delete(row.key))
 		for (const name of ["snapshots", "mutations"]) {
 			const rows = await store<{ key: string; scope: string }[]>(name, "readonly", store =>
 				store.getAll()
@@ -162,6 +273,9 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		}
 		context = verified
 		await store("meta", "readwrite", store => store.put({ key: "context", value: verified }))
+		const syncedNumber = verified.lastInvoiceNumber
+		if (typeof syncedNumber === "number" && Number.isSafeInteger(syncedNumber))
+			await rememberInvoiceNumber(syncedNumber)
 		return verified
 	}
 
@@ -209,7 +323,16 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 			return { label: `BIR ${form}`, route: `/accounting/bir-forms/${form.toLowerCase()}` }
 		}
 		const item = sources.find(([endpoint]) => path === endpoint || path.startsWith(`${endpoint}/`))
-		return item ? { label: item[1], route: item[2] } : null
+		if (item) return { label: item[1], route: item[2] }
+		if (
+			path.startsWith("/api/v1/") &&
+			!/auth|session|password|token|permission|\/offline\//i.test(path)
+		)
+			return {
+				label: "Saved workspace data",
+				route: valid(context) ? (context.allowedRoutes[0] ?? "/accounting") : "/accounting",
+			}
+		return null
 	}
 	function allowed(route: string) {
 		return (
@@ -224,6 +347,44 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				(route === "/accounting/payments" &&
 					context.allowedRoutes.includes("/accounting/receipts")))
 		)
+	}
+	function deviceId() {
+		const key = "qacctg.official-device-id"
+		const existing = localStorage.getItem(key)
+		if (existing && /^[A-Za-z0-9_-]{4,64}$/.test(existing)) return existing
+		const created = crypto.randomUUID()
+		localStorage.setItem(key, created)
+		return created
+	}
+	async function readLastInvoiceNumber() {
+		if (!valid(context)) return 0
+		const row = await store<{ value?: number } | undefined>("meta", "readonly", store =>
+			store.get(`last-invoice-number:${scope()}`)
+		)
+		return Number.isSafeInteger(row?.value) && (row?.value ?? 0) >= 0 ? row!.value! : 0
+	}
+	async function rememberInvoiceNumber(value: number) {
+		if (!Number.isSafeInteger(value) || value < 0 || !valid(context)) return
+		const current = await readLastInvoiceNumber()
+		if (value <= current) return
+		await store("meta", "readwrite", store =>
+			store.put({ key: `last-invoice-number:${scope()}`, scope: scope(), value })
+		)
+	}
+	function highestInvoiceSerial(value: unknown, max = 0): number {
+		if (Array.isArray(value)) {
+			for (const item of value) max = Math.max(max, highestInvoiceSerial(item, 0))
+			return max
+		}
+		if (!value || typeof value !== "object") return max
+		const record = value as Record<string, unknown>
+		for (const key of ["invoiceNo", "primaryDocumentNo", "finalNumber"]) {
+			if (typeof record[key] === "string" && /^\d+$/.test(record[key]))
+				max = Math.max(max, Number(record[key]))
+		}
+		if (Array.isArray(record.invoices)) max = Math.max(max, highestInvoiceSerial(record.invoices, max))
+		if (Array.isArray(record.records)) max = Math.max(max, highestInvoiceSerial(record.records, max))
+		return max
 	}
 	async function snapshot(
 		url: URL,
@@ -243,6 +404,10 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		if (text.length > 3_000_000 || expectedScope !== scope() || expectedGeneration !== generation)
 			return
 		const data: unknown = JSON.parse(text)
+		if (url.pathname.includes("sales-invoice")) {
+			const highest = highestInvoiceSerial(data)
+			if (highest > 0) await rememberInvoiceNumber(highest)
+		}
 		const localUrl = `${url.pathname}${url.search}`
 		await store("snapshots", "readwrite", store =>
 			store.put({
@@ -261,6 +426,49 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		return true
 	}
 
+	const writeMethods = ["POST", "PUT", "PATCH", "DELETE"]
+	async function offlineDocument(url: URL) {
+		if (!valid(context) || source(url) === null) return null
+		const localUrl = `${url.pathname}${url.search}`
+		const saved = (await all<OfflineSnapshot>("snapshots")).find(row => row.url === localUrl)
+		const queued = (await all<OfflineMutation>("mutations"))
+			.filter(row => row.status !== "synced" && row.kind === "request")
+			.sort(
+				(left, right) =>
+					left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id)
+			)
+		const relevant = queued.filter(row => sameCollection(String(row.payload.url ?? ""), localUrl))
+		if (!saved && relevant.length === 0) return null
+		let data: unknown = saved ? structuredClone(saved.data) : []
+		for (const mutation of relevant) {
+			const payload = mutation.payload as {
+				method?: string
+				url?: string
+				body?: Record<string, unknown>
+				tempId?: string
+			}
+			data = overlayChange(
+				data,
+				String(payload.method ?? "POST").toUpperCase(),
+				String(payload.url ?? localUrl),
+				payload.body ?? {},
+				String(payload.tempId ?? mutation.id)
+			)
+		}
+		return new Response(JSON.stringify(data), {
+			status: 200,
+			headers: { "Content-Type": "application/json", "X-QAcctg-Offline-Data": "1" },
+		})
+	}
+	let lastQueuedAt = ""
+	function queuedAt() {
+		let created = new Date().toISOString()
+		if (created <= lastQueuedAt) created = new Date(Date.parse(lastQueuedAt) + 1).toISOString()
+		lastQueuedAt = created
+		return created
+	}
+	let queueWrite:
+		((url: URL, method: string, body: string | undefined) => Promise<Response | null>) | null = null
 	window.fetch = async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input), location.href)
 		const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
@@ -274,14 +482,58 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 			requestHeaders.set("x-workspace-user-id", context.userId)
 			requestHeaders.set("x-workspace-company-id", context.companyId)
 		}
-		const response = await fetchOnline(input, watched ? { ...init, headers: requestHeaders } : init)
-		if (watched && valid(context))
-			void snapshot(url, response.clone(), currentScope, currentGeneration).catch(() => {
-				error =
-					"Some records could not be saved for offline viewing. Check device storage and refresh saved data."
-				emit()
-			})
-		return response
+		const rawBody =
+			typeof init?.body === "string"
+				? init.body
+				: input instanceof Request && writeMethods.includes(method)
+					? await input
+							.clone()
+							.text()
+							.catch(() => undefined)
+					: undefined
+		if (!navigator.onLine && watched) {
+			const saved = await offlineDocument(url)
+			if (saved) return saved
+			const last = url.pathname.split("/").filter(Boolean).at(-1) ?? ""
+			if (!/^\d+$/.test(last) && !tempIdPattern.test(last))
+				return new Response("[]", {
+					status: 200,
+					headers: { "Content-Type": "application/json", "X-QAcctg-Offline-Data": "1" },
+				})
+		}
+		if (!navigator.onLine && queueWrite && writeMethods.includes(method)) {
+			const queued = await queueWrite(url, method, rawBody).catch(() => null)
+			if (queued) return queued
+		}
+		try {
+			const response = await fetchOnline(
+				input,
+				watched ? { ...init, headers: requestHeaders } : init
+			)
+			if (watched && valid(context))
+				void snapshot(url, response.clone(), currentScope, currentGeneration).catch(() => {
+					error =
+						"Some records could not be saved for offline viewing. Check device storage and refresh saved data."
+					emit()
+				})
+			return response
+		} catch (cause) {
+			// The summary screen and its PDF must not fall back to an older saved
+			// copy while this browser is online. A failed read stays an error.
+			const liveSummary =
+				navigator.onLine &&
+				(url.pathname === "/api/v1/adjustment-summary" ||
+					url.pathname === "/api/v1/adjustment-summary/export")
+			if (watched && valid(context) && !liveSummary) {
+				const saved = await offlineDocument(url)
+				if (saved) return saved
+			}
+			if (queueWrite && writeMethods.includes(method)) {
+				const queued = await queueWrite(url, method, rawBody).catch(() => null)
+				if (queued) return queued
+			}
+			throw cause
+		}
 	}
 
 	const initialized = (async () => {
@@ -321,6 +573,9 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 			context = next
 			error = null
 			await store("meta", "readwrite", store => store.put({ key: "context", value: next }))
+			const syncedNumber = next.lastInvoiceNumber
+			if (typeof syncedNumber === "number" && Number.isSafeInteger(syncedNumber))
+				await rememberInvoiceNumber(syncedNumber)
 			await notify()
 		},
 		async getState() {
@@ -338,8 +593,8 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		},
 		async listMutations() {
 			await initialized
-			return (await all<OfflineMutation>("mutations")).sort((a, b) =>
-				a.createdAt.localeCompare(b.createdAt)
+			return (await all<OfflineMutation>("mutations")).sort(
+				(a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
 			)
 		},
 		async enqueue(input) {
@@ -374,16 +629,31 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 			const rows = await all<OfflineMutation>("mutations")
 			if (rows.filter(row => row.status !== "synced").length >= 200)
 				throw new Error("Sync or export pending drafts before adding more on this device.")
+			if (input.dedupe) {
+				const signature = JSON.stringify(input.payload)
+				const existing = rows.find(
+					row =>
+						row.status !== "synced" &&
+						row.kind === input.kind &&
+						JSON.stringify(row.payload) === signature
+				)
+				if (existing) return existing
+			}
+			const id = crypto.randomUUID()
+			const createdAt = new Date().toISOString()
 			const mutation: OfflineMutation = {
-				id: crypto.randomUUID(),
+				id,
 				scope: scope(),
 				kind: input.kind,
 				title: input.title.trim().slice(0, 160),
 				payload: structuredClone(input.payload),
-				createdAt: new Date().toISOString(),
+				createdAt,
+				...(input.kind === "sales-draft"
+					? { offlineReference: formatReference(createdAt, id) }
+					: {}),
 				status: "pending",
 			}
-			await store("mutations", "readwrite", store => store.put({ ...mutation, key: mutation.id }))
+			await store("mutations", "readwrite", store => store.add({ ...mutation, key: mutation.id }))
 			await notify()
 			if (navigator.onLine) void api.sync()
 			return mutation
@@ -408,16 +678,99 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 							break
 						let response: Response
 						try {
-							response = await request("/api/v1/offline/sync", {
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({
-									companyId: context!.companyId,
-									mutationId: mutation.id,
-									kind: mutation.kind,
-									payload: mutation.payload,
-								}),
-							})
+							if (mutation.kind === "request") {
+								const payload = mutation.payload as {
+									method?: string
+									url?: string
+									body?: unknown
+									tempId?: string
+								}
+								const map = new Map<string, string>()
+								const savedIds = await store<
+									{ key: string; value: Record<string, string> } | undefined
+								>("meta", "readonly", store => store.get(`ids:${currentScope}`))
+								for (const [temp, server] of Object.entries(savedIds?.value ?? {}))
+									map.set(temp, server)
+								const requestUrl = String(rewriteStoredIds(payload.url ?? "/", map))
+								const body = rewriteStoredIds(payload.body, map)
+								const waiting = [...collectTemps(requestUrl), ...collectTemps(body)].filter(
+									id => !map.has(id)
+								)
+								if (waiting.length > 0) {
+									mutation.error =
+										"Waiting for an earlier change to sync before this one can be sent."
+									await store("mutations", "readwrite", store =>
+										store.put({ ...mutation, key: mutation.id })
+									)
+									await notify()
+									continue
+								}
+								response =
+									typeof mutation.provisionalNumber === "number"
+										? await fetchOnline("/api/v1/einvoice/offline-serial-sync", {
+												method: "POST",
+												headers: {
+													"Content-Type": "application/json",
+													"Idempotency-Key": mutation.id,
+												},
+												credentials: "include",
+												cache: "no-store",
+												body: JSON.stringify({
+													idempotencyKey: mutation.id,
+													provisionalNumber: mutation.provisionalNumber,
+													deviceId: mutation.deviceId,
+													createdAt: mutation.createdAt,
+													lastCommonNumber: mutation.lastCommonNumber ?? 0,
+													...(mutation.offlineReference
+														? { offlineReference: mutation.offlineReference }
+														: {}),
+													payload: body,
+												}),
+											})
+										: await fetchOnline(requestUrl, {
+									method: payload.method ?? "POST",
+									headers: {
+										"Content-Type": "application/json",
+										"Idempotency-Key": mutation.id,
+									},
+									credentials: "include",
+									cache: "no-store",
+									body: (payload.method ?? "POST") === "DELETE" ? undefined : JSON.stringify(body),
+								})
+								if (response.ok) {
+									const result = (await response
+										.clone()
+										.json()
+										.catch(() => ({}))) as Record<string, unknown>
+									const serverId = readServerId(result)
+									if (payload.tempId && serverId) {
+										map.set(payload.tempId, serverId)
+										await store("meta", "readwrite", store =>
+											store.put({
+												key: `ids:${currentScope}`,
+												scope: currentScope,
+												value: Object.fromEntries(map),
+											})
+										)
+									}
+								}
+							} else
+								response = await request("/api/v1/offline/sync", {
+									method: "POST",
+									headers: { "Content-Type": "application/json" },
+									body: JSON.stringify({
+										companyId: context!.companyId,
+										mutationId: mutation.id,
+										kind: mutation.kind,
+										payload: mutation.payload,
+										...(mutation.kind === "sales-draft" && mutation.offlineReference
+											? {
+													createdAt: mutation.createdAt,
+													offlineReference: mutation.offlineReference,
+												}
+											: {}),
+									}),
+								})
 						} catch {
 							error =
 								"Connection interrupted. Drafts remain on this device and will retry when connected."
@@ -440,16 +793,34 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 								typeof body.message === "string"
 									? body.message
 									: "This draft needs review before it can sync."
+						} else if (mutation.kind === "request" && response.ok) {
+							mutation.status = "synced"
+							delete mutation.error
+							const recordId = readServerId(body) ?? mutation.id
+							mutation.result = {
+								recordId,
+								referenceNo: typeof body.referenceNo === "string" ? body.referenceNo : recordId,
+								syncedAt: new Date().toISOString(),
+							}
 						} else if (
 							body.mutationId === mutation.id &&
 							typeof body.recordId === "string" &&
-							typeof body.referenceNo === "string"
+							typeof body.referenceNo === "string" &&
+							(!mutation.offlineReference ||
+								(body.offlineReference === mutation.offlineReference &&
+									body.offlineCreatedAt === mutation.createdAt))
 						) {
 							mutation.status = "synced"
 							delete mutation.error
 							mutation.result = {
 								recordId: body.recordId,
 								referenceNo: body.referenceNo,
+								...(mutation.offlineReference
+									? {
+											offlineReference: mutation.offlineReference,
+											offlineCreatedAt: mutation.createdAt,
+										}
+									: {}),
 								syncedAt:
 									typeof body.syncedAt === "string" ? body.syncedAt : new Date().toISOString(),
 							}
@@ -552,13 +923,111 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 			await initialized
 			await wipe()
 		},
+		async readQueryCache(key) {
+			await initialized
+			if (!valid(context) || key !== `query:${scope()}`) return null
+			const row = await store<{ key: string; value: unknown } | undefined>(
+				"meta",
+				"readonly",
+				store => store.get(key)
+			)
+			return row?.value ?? null
+		},
+		async writeQueryCache(key, value) {
+			await initialized
+			if (!valid(context) || key !== `query:${scope()}`) return
+			const text = JSON.stringify(value)
+			if (text.length > 4_000_000) return
+			await store("meta", "readwrite", store =>
+				store.put({ key, scope: scope(), value: JSON.parse(text) })
+			)
+		},
+		async enqueueRequest(input: {
+			method: string
+			url: string
+			body: Record<string, unknown>
+			title: string
+		}) {
+			await initialized
+			if (!valid(context))
+				throw new Error("Open the accounting app online first to enable offline changes.")
+			const rows = await all<OfflineMutation>("mutations")
+			const signature = JSON.stringify({ method: input.method, url: input.url, body: input.body })
+			const existing = rows.find(
+				row =>
+					row.status !== "synced" &&
+					row.kind === "request" &&
+					JSON.stringify({
+						method: row.payload.method,
+						url: row.payload.url,
+						body: row.payload.body,
+					}) === signature
+			)
+			if (existing) return existing
+			if (rows.filter(row => row.status !== "synced").length >= 200)
+				throw new Error("Sync or export pending drafts before adding more on this device.")
+			const id = crypto.randomUUID()
+			const tempId = `tmp_${id}`
+			const createdAt = queuedAt()
+			const body = { ...input.body }
+			const invoiceCreate =
+				createsCollection(input.method.toUpperCase(), input.url) &&
+				/invoice|receipt/i.test(input.url)
+			const offlineReference = invoiceCreate ? formatReference(createdAt, id) : undefined
+			const lastCommonNumber = invoiceCreate ? await readLastInvoiceNumber() : 0
+			const alreadyIssued = invoiceCreate
+				? rows.filter(row => row.status !== "synced" && typeof row.provisionalNumber === "number").length
+				: 0
+			const provisionalNumber = invoiceCreate ? lastCommonNumber + alreadyIssued + 1 : undefined
+			if (offlineReference) {
+				if (typeof body.invoiceNo !== "string") body.invoiceNo = offlineReference
+				if (typeof body.referenceNo !== "string") body.referenceNo = offlineReference
+			}
+			const mutation: OfflineMutation = {
+				id,
+				scope: scope(),
+				kind: "request",
+				title: input.title.slice(0, 160),
+				payload: { method: input.method, url: input.url, body, tempId },
+				createdAt,
+				...(offlineReference ? { offlineReference } : {}),
+				...(provisionalNumber
+					? { provisionalNumber, deviceId: deviceId(), lastCommonNumber }
+					: {}),
+				status: "pending",
+			}
+			await store("mutations", "readwrite", store => store.add({ ...mutation, key: mutation.id }))
+			await notify()
+			if (navigator.onLine) void api.sync()
+			return mutation
+		},
 		async discard(id) {
 			await initialized
 			if (syncing) throw new Error("Wait for the current sync to finish before removing a draft.")
-			const mutation = (await all<OfflineMutation>("mutations")).find(row => row.id === id)
-			if (!mutation)
+			const rows = await all<OfflineMutation>("mutations")
+			if (!rows.some(row => row.id === id))
 				throw new Error("This draft is not in the current account's offline workspace.")
-			await store("mutations", "readwrite", store => store.delete(id))
+			const dropped = new Set<string>([id])
+			let grew = true
+			while (grew) {
+				grew = false
+				const temps = new Set(
+					rows.flatMap(row =>
+						dropped.has(row.id) && typeof row.payload.tempId === "string"
+							? [row.payload.tempId]
+							: []
+					)
+				)
+				for (const row of rows) {
+					if (dropped.has(row.id) || row.status === "synced") continue
+					if ([...collectTemps(row.payload.body)].some(temp => temps.has(temp))) {
+						dropped.add(row.id)
+						grew = true
+					}
+				}
+			}
+			for (const dropId of dropped)
+				await store("mutations", "readwrite", store => store.delete(dropId))
 			await notify()
 		},
 		onChange(callback) {
@@ -570,10 +1039,58 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		},
 	}
 
+	queueWrite = async (url, method, rawBody) => {
+		if (url.origin !== location.origin || !url.pathname.startsWith("/api/v1/")) return null
+		if (url.pathname.startsWith("/api/v1/offline/")) return null
+		let payload: Record<string, unknown> = {}
+		if (rawBody) {
+			try {
+				const parsed = JSON.parse(rawBody) as unknown
+				const record =
+					parsed && typeof parsed === "object" && !Array.isArray(parsed)
+						? (parsed as Record<string, unknown>)
+						: null
+				payload =
+					record && record.json && typeof record.json === "object" && !Array.isArray(record.json)
+						? (record.json as Record<string, unknown>)
+						: (record ?? {})
+			} catch {
+				payload = {}
+			}
+		}
+		const mutation = await api.enqueueRequest({
+			method,
+			url: `${url.pathname}${url.search}`,
+			body: payload,
+			title: String(payload.title ?? payload.customerName ?? payload.invoiceNo ?? url.pathname),
+		})
+		const stored =
+			mutation.payload.body && typeof mutation.payload.body === "object"
+				? (mutation.payload.body as Record<string, unknown>)
+				: payload
+		const tempId = String(mutation.payload.tempId ?? mutation.id)
+		return Response.json({
+			...stored,
+			id: stored.id ?? tempId,
+			invoiceNo:
+				typeof mutation.provisionalNumber === "number"
+					? String(mutation.provisionalNumber).padStart(6, "0")
+					: stored.invoiceNo,
+			pendingSync: true,
+			offlineReference:
+				typeof mutation.offlineReference === "string" ? mutation.offlineReference : null,
+			record: {
+				...stored,
+				id: stored.id ?? tempId,
+				pendingSync: true,
+				updatedAt: mutation.createdAt,
+			},
+		})
+	}
 	window.addEventListener("offline", () => emit())
 	window.addEventListener("online", () => {
 		emit()
-		void api.sync()
+		void api.sync(true)
 	})
 	window.addEventListener("focus", () => {
 		if (navigator.onLine) void api.sync()
@@ -601,5 +1118,5 @@ export function startOfflineRuntime(context?: OfflineContext): OfflineRuntime {
 }
 
 export function offlineRuntimeSource() {
-	return `window.qacctgOffline = (${offlineRuntimeFactory.toString()})();`
+	return `window.qacctgOffline = (${offlineRuntimeFactory.toString()})(${formatOfflineInvoiceReference.toString()});`
 }

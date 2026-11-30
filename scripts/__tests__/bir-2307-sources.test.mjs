@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
+import { dirname, resolve } from "node:path"
 import test from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { runInNewContext } from "node:vm"
@@ -144,6 +145,52 @@ test(
 			const { sql, params } = new PgDialect().sqlToQuery(query)
 			return db.query(sql, params)
 		}
+		const loaded = new Map()
+		const requireFrom = from => name => {
+			if (name === "@repo/contracts/bir-2307") return contracts
+			if (name === "@repo/db/client") return { createDBClient: () => ({ execute }) }
+			if (name === "@repo/db/schema") return {}
+			if (name === "@/common/dates/philippine-business-date") return {}
+			if (name === "@/common/security/page-access")
+				return { assertActionPageAccess: async () => {} }
+			if (name === "@/common/security/actor-policy")
+				return {
+					requireCompanyActor: async () => ({
+						id: "actor",
+						companyId: "company-a",
+						name: "Accountant",
+						role: "accountant",
+						branchId: null,
+					}),
+					canWriteCompanyAccounting: () => true,
+				}
+			if (name.startsWith(".")) {
+				const filename = resolve(dirname(from), `${name}.ts`)
+				if (loaded.has(filename)) return loaded.get(filename)
+				const local = { exports: {} }
+				loaded.set(filename, local.exports)
+				const output = ts.transpileModule(readFileSync(filename, "utf8"), {
+					compilerOptions: {
+						module: ts.ModuleKind.CommonJS,
+						target: ts.ScriptTarget.ES2022,
+						experimentalDecorators: true,
+					},
+				}).outputText
+				runInNewContext(
+					output,
+					{
+						module: local,
+						exports: local.exports,
+						Buffer,
+						Date,
+						require: requireFrom(filename),
+					},
+					{ filename }
+				)
+				return local.exports
+			}
+			return backendRequire(name)
+		}
 		runInNewContext(
 			code,
 			{
@@ -151,26 +198,7 @@ test(
 				exports: module.exports,
 				Buffer,
 				Date,
-				require: name => {
-					if (name === "@repo/contracts/bir-2307") return contracts
-					if (name === "@repo/db/client") return { createDBClient: () => ({ execute }) }
-					if (name === "@repo/db/schema") return {}
-					if (name === "@/common/dates/philippine-business-date") return {}
-					if (name === "@/common/security/page-access")
-						return { assertActionPageAccess: async () => {} }
-					if (name === "@/common/security/actor-policy")
-						return {
-							requireCompanyActor: async () => ({
-								id: "actor",
-								companyId: "company-a",
-								name: "Accountant",
-								role: "accountant",
-								branchId: null,
-							}),
-							canWriteCompanyAccounting: () => true,
-						}
-					return backendRequire(name)
-				},
+				require: requireFrom(fileURLToPath(servicePath)),
 			},
 			{ filename: fileURLToPath(servicePath) }
 		)
@@ -180,6 +208,11 @@ test(
 			[2, "2026-07-01"],
 			[10, "2026-07-01"],
 			[13, "2026-07-01"],
+			[14, "2026-07-01"],
+			[15, "2026-07-01"],
+			[16, "2026-07-01"],
+			[17, "2026-07-01"],
+			[20, "2026-07-01"],
 			[23, "2026-07-01"],
 			[3, "2026-09-30"],
 		])
@@ -194,6 +227,11 @@ test(
 		)
 		assert.deepEqual(JSON.parse(JSON.stringify(purchases.sources.map(row => [row.id, row.date]))), [
 			[2, "2026-07-01"],
+			[10, "2026-07-01"],
+			[11, "2026-07-01"],
+			[12, "2026-07-01"],
+			[13, "2026-07-01"],
+			[16, "2026-07-01"],
 			[18, "2026-07-01"],
 			[3, "2026-09-30"],
 		])

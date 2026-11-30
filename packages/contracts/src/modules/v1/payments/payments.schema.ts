@@ -23,7 +23,8 @@ export const ReconciliationStatusSchema = z.enum(reconciliationStatuses)
 export const PaymentSchema = z.object({
 	id: z.number().int().positive(),
 	paymentCode: z.string(),
-	salesInvoiceId: z.number().int().positive(),
+	salesInvoiceId: z.number().int().positive().nullable(),
+	receiptType: z.enum(["official_receipt", "collection_receipt", "acknowledgement_receipt"]),
 	saleReference: z.string(),
 	receiptNo: z.string(),
 	invoiceNo: z.string().nullable(),
@@ -57,6 +58,9 @@ export const ListPaymentsSchema = z.object({
 	reconciliationStatus: ReconciliationStatusSchema.optional(),
 	salesInvoiceId: z.number().int().positive().optional(),
 	customerId: z.number().int().positive().optional(),
+	receiptType: z
+		.enum(["official_receipt", "collection_receipt", "acknowledgement_receipt"])
+		.optional(),
 })
 
 export const PaymentIdSchema = z.object({
@@ -75,6 +79,7 @@ export const CreatePaymentSchema = z.object({
 		.optional(),
 	salesInvoiceId: z.number().int().positive(),
 	tenderType: PaymentTenderTypeSchema,
+	receiptType: z.enum(["official_receipt", "collection_receipt"]).optional(),
 	amountTendered: MoneyStringSchema,
 	amountApplied: MoneyStringSchema.optional(),
 	withholdingApplied: z
@@ -103,12 +108,33 @@ export const RecordQlegalPaymentSchema = z.object({
 	receivedById: z.string().optional(),
 })
 
+export const CreateAcknowledgementReceiptSchema = z.object({
+	receivedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+	customerId: z.number().int().positive().optional(),
+	payerName: z.string().trim().min(1).max(180),
+	payerTin: z.string().trim().max(60).optional(),
+	payerAddress: z.string().trim().max(300).optional(),
+	description: z.string().trim().min(1).max(240),
+	tenderType: PaymentTenderTypeSchema,
+	amount: z
+		.string()
+		.regex(
+			/^\d+(?:\.\d{1,2})?$/,
+			"Amount must be a positive amount with at most two decimal places."
+		),
+	referenceNo: z.string().optional(),
+	bankName: z.string().optional(),
+	creditAccountId: z.number().int().positive(),
+	receivedById: z.string().optional(),
+})
+
 export const ReversePaymentSchema = z.object({
 	id: z.number().int().positive(),
 	reason: z.string().optional(),
 	reversedById: z.string().optional(),
 })
 
+export type CreateAcknowledgementReceiptInput = z.infer<typeof CreateAcknowledgementReceiptSchema>
 export type Payment = z.infer<typeof PaymentSchema>
 export type PaymentTenderType = z.infer<typeof PaymentTenderTypeSchema>
 export type RecordQlegalPaymentInput = z.infer<typeof RecordQlegalPaymentSchema>

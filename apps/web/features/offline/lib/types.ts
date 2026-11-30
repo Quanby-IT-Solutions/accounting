@@ -4,9 +4,10 @@ export type OfflineContext = {
 	name: string
 	allowedRoutes: string[]
 	expiresAt: string
+	lastInvoiceNumber?: number
 }
 
-export type OfflineKind = "sales-draft" | "schedule" | "backup-plan"
+export type OfflineKind = "sales-draft" | "schedule" | "backup-plan" | "request"
 
 export type OfflineMutation = {
 	id: string
@@ -15,9 +16,21 @@ export type OfflineMutation = {
 	payload: Record<string, unknown>
 	title: string
 	createdAt: string
+	/** Provisional local sales-draft reference; absent on legacy queue records. */
+	offlineReference?: string
+	/** Next number after the last invoice this device had synced, plus earlier offline invoices. */
+	provisionalNumber?: number
+	deviceId?: string
+	lastCommonNumber?: number
 	status: "pending" | "failed" | "synced"
 	error?: string
-	result?: { recordId: string; referenceNo: string; syncedAt?: string }
+	result?: {
+		recordId: string
+		referenceNo: string
+		syncedAt?: string
+		offlineReference?: string
+		offlineCreatedAt?: string
+	}
 }
 
 export type OfflineSnapshot = {
@@ -49,6 +62,15 @@ export type OfflineRuntime = {
 	enqueue(input: {
 		kind: OfflineKind
 		payload: Record<string, unknown>
+		title: string
+		dedupe?: boolean
+	}): Promise<OfflineMutation>
+	readQueryCache(key: string): Promise<unknown>
+	writeQueryCache(key: string, value: unknown): Promise<void>
+	enqueueRequest(input: {
+		method: string
+		url: string
+		body: Record<string, unknown>
 		title: string
 	}): Promise<OfflineMutation>
 	sync(retryFailed?: boolean): Promise<void>

@@ -109,11 +109,17 @@ export function buildSalesReturnPostingLines(input: {
 	amount: string | number
 	outputVat: string | number
 	restockCost: string | number
+	classification?: string
 }): SalesControlPostingLine[] {
 	const { total, vat, base } = splitSaleAmount(input.amount, input.outputVat)
 	const restockCost = Math.abs(money(input.restockCost))
 	return [
-		{ accountCode: "4020", debit: base, credit: 0, memo: "Sales return" },
+		{
+			accountCode: "4020",
+			debit: base,
+			credit: 0,
+			memo: input.classification ? `Sales return (${input.classification})` : "Sales return",
+		},
 		...(vat > 0
 			? [
 					{

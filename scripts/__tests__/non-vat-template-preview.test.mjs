@@ -70,3 +70,58 @@ test("VAT-registered previews retain VAT and NON-VAT layouts suppress it", () =>
 			0
 		)
 })
+
+test("template choices use the separate VAT invoice labels without relabeling NON-VAT layouts", () => {
+	const path = resolve(
+		root,
+		"apps/web/features/sales-invoice-official-receipt/components/receipt-template-editor.tsx"
+	)
+	const source = ts.createSourceFile(
+		path,
+		readFileSync(path, "utf8"),
+		ts.ScriptTarget.Latest,
+		true,
+		ts.ScriptKind.TSX
+	)
+	const options = source.statements.find(
+		node =>
+			ts.isVariableStatement(node) &&
+			node.declarationList.declarations.some(
+				item => item.name.getText(source) === "receiptTemplateTypeOptions"
+			)
+	)
+	assert.ok(options)
+	const { receiptTemplateTypeOptions } = evaluate(options.getText(source))
+	const labels = Object.fromEntries(
+		receiptTemplateTypeOptions.map(option => [option.value, option.label])
+	)
+	assert.equal(labels.vat_exempt_invoice, "VAT Invoice - VAT Exempt Sales (exempt)")
+	assert.equal(labels.vat_zero_rated_invoice, "VAT Invoice - Zero-Rated Sale (0% VAT)")
+	assert.equal(labels.non_vat_invoice, "Non-VAT Invoice")
+	assert.equal(labels.non_vat_mixed_invoice, "Non-VAT Invoice - Mixed Sales Transaction")
+	assert.equal(labels.vat_invoice, "VAT Invoice")
+	assert.equal(labels.payment_receipt, undefined)
+	assert.deepEqual(Object.keys(labels).sort(), [
+		"non_vat_invoice",
+		"non_vat_mixed_invoice",
+		"vat_exempt_invoice",
+		"vat_invoice",
+		"vat_zero_rated_invoice",
+	])
+})
+
+test("the template editor lists every invoice title and does not hide titles behind issuing scope", () => {
+	const path = resolve(
+		root,
+		"apps/web/features/sales-invoice-official-receipt/components/receipt-template-editor.tsx"
+	)
+	const source = readFileSync(path, "utf8")
+	assert.match(source, /Sales Invoice/)
+	assert.match(source, /Service Invoice/)
+	assert.match(source, /Commercial Invoice/)
+	assert.doesNotMatch(source, /issuingScope === "goods_and_services" && templateType/)
+	const titles = source.match(/export const invoiceDocumentTitleOptions = \[([\s\S]*?)\]/)?.[1]
+	assert.ok(titles)
+	for (const title of ["Sales Invoice", "Service Invoice", "Commercial Invoice"])
+		assert.match(titles, new RegExp(title))
+})

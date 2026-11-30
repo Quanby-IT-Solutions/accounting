@@ -17,6 +17,15 @@ async function invalidateAp(queryClient: ReturnType<typeof useQueryClient>) {
 	await invalidateAccountingPostingQueries(queryClient)
 }
 
+export function useApPostingAccountsQuery(enabled = true) {
+	return useQuery(
+		orpc.accountsPayable.postingAccounts.queryOptions({
+			enabled,
+			staleTime: 30_000,
+		})
+	)
+}
+
 export function useApPurchaseOrdersQuery(
 	input?: V1Inputs["accountsPayable"]["listPurchaseOrders"],
 	enabled = true

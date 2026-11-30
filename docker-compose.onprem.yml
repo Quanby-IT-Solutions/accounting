@@ -1,5 +1,6 @@
 # On-premise overlay: use together with docker-compose.yml and an explicit
-# local env file. No application schema changes or seed data run at startup.
+# local env file. Backend startup applies only reviewed additive module upgrades
+# to an initialized database; it does not initialize base tables or seed data.
 #
 #   cp .env.onprem.example .env.onprem
 #   docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml up -d postgres

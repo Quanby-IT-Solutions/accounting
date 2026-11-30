@@ -126,6 +126,18 @@ test("authorization failures show the actual policy reason instead of a generic 
 	})
 })
 
+test("the OpenAPI transport preserves the public database-setup reason for an invoice service failure", async () => {
+	const message =
+		"The database is missing required application setup. Contact an administrator to check its configuration."
+	const api = client({ success: false, error: { code: "SERVICE_UNAVAILABLE", message } }, 503)
+	await assert.rejects(api.update({ id: 42, name: "Updated" }), error => {
+		assert.equal(error.status, 503)
+		assert.equal(error.code, "SERVICE_UNAVAILABLE")
+		assert.equal(errors.getApiErrorMessage(error), message)
+		return true
+	})
+})
+
 test("Nest message arrays are readable and the decoder omits transport metadata and credentials", () => {
 	const error = decodeNestApiError(
 		{

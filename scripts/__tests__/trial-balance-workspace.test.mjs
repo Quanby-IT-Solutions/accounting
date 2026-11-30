@@ -365,6 +365,9 @@ function mountWorkspace({
 	query = "year=2023",
 	mutationError,
 	runOverrides = {},
+	runs,
+	listState = {},
+	detailState = {},
 } = {}) {
 	const state = [],
 		dependencies = [],
@@ -408,11 +411,24 @@ function mountWorkspace({
 	const hooks = {
 		useTrialBalanceRunsQuery(input, enabled) {
 			requests.push({ kind: "list", input: clone(input), enabled })
-			return { data: [run(runOverrides)], isLoading: false }
+			return {
+				data: runs ? runs.map(overrides => run(overrides)) : [run(runOverrides)],
+				isLoading: Boolean(listState.isLoading),
+				error: listState.error ?? null,
+				refetch() {},
+			}
 		},
 		useTrialBalanceRunQuery(id, enabled) {
 			requests.push({ kind: "detail", id, enabled })
-			return { data: run(runOverrides), isLoading: false }
+			if (!enabled) return { data: undefined, isLoading: false, error: null, refetch() {} }
+			if (detailState.error)
+				return { data: undefined, isLoading: false, error: detailState.error, refetch() {} }
+			return {
+				data: run({ ...runOverrides, id }),
+				isLoading: Boolean(detailState.isLoading),
+				error: null,
+				refetch() {},
+			}
 		},
 		useGenerateTrialBalanceMutation: () => mutation("generate"),
 		useReviewTrialBalanceMutation: () => mutation("review"),
@@ -565,6 +581,7 @@ test("final Excel export is explicit and offered only for reviewed balanced repo
 		)
 	}
 	const page = mountWorkspace({
+		query: "year=2023&runId=42",
 		runOverrides: { status: "reviewed" },
 		mutationError: new Error("The source changed; regenerate before finalizing."),
 	})
@@ -585,4 +602,135 @@ test("failed annual generation keeps historical selection and shows the actual f
 	assert.equal(page.route().get("year"), "2023")
 	assert.equal(page.route().get("runId"), "42")
 	assert.equal(page.route().get("tab"), "rounded")
+})
+
+function savedSelect(page) {
+	return page
+		.nodes()
+		.find(
+			node =>
+				node.type === "Select" &&
+				nodes(node).some(child => child.props?.["aria-label"] === "Saved trial balance")
+		)
+}
+
+test("the page shows saved runs and no figures until one is selected", async () => {
+	const page = mountWorkspace({
+		runs: [
+			{
+				id: 1,
+				runNo: "TB-OLD",
+				generatedAt: "2023-01-01T00:00:00.000Z",
+				periodLabel: "January 2023",
+				periodStart: "2023-01-01",
+				periodEnd: "2023-01-31",
+			},
+			{
+				id: 9,
+				runNo: "TB-NEW",
+				generatedAt: "2026-11-01T00:00:00.000Z",
+				periodLabel: "Annual 2026",
+				periodStart: "2026-01-01",
+				periodEnd: "2026-12-31",
+			},
+		],
+	})
+	const savedLabels = page
+		.nodes()
+		.filter(node => node.type === "SelectItem")
+		.map(text)
+		.filter(label => label.includes("TB-"))
+	assert.match(savedLabels[0], /TB-NEW · Annual 2026/)
+	assert.match(savedLabels[1], /TB-OLD · January 2023/)
+	assert.equal(
+		text(
+			page.nodes().find(node => node.type === "Label" && node.props.htmlFor === "tb-saved-report")
+		),
+		"Saved trial balance"
+	)
+	assert.match(page.text(), /Select a saved trial balance to display its figures/)
+	assert.equal(
+		page.nodes().some(node => node.type === "AnnualReport"),
+		false
+	)
+	assert.equal(page.text().includes("125.55"), false)
+	assert.equal(page.requests.find(request => request.kind === "detail").enabled, false)
+	for (const label of ["CSV", "PDF", "Export Excel"]) {
+		assert.equal(
+			page.nodes().find(node => node.type === "Button" && text(node) === label).props.disabled,
+			true
+		)
+	}
+	savedSelect(page).props.onValueChange("9")
+	page.render()
+	assert.equal(page.route().get("runId"), "9")
+	assert.equal(page.requests.filter(request => request.kind === "detail").at(-1).id, 9)
+	assert.equal(page.requests.filter(request => request.kind === "detail").at(-1).enabled, true)
+	assert.ok(page.nodes().some(node => node.type === "AnnualReport"))
+	assert.equal(
+		page.nodes().find(node => node.type === "Button" && text(node) === "CSV").props.disabled,
+		false
+	)
+	await page.click("CSV")
+	assert.deepEqual(page.mutations.at(-1), {
+		kind: "export",
+		input: { id: 9, format: "csv", final: false },
+	})
+	savedSelect(page).props.onValueChange("1")
+	page.render()
+	assert.equal(page.route().get("runId"), "1")
+	assert.equal(page.requests.filter(request => request.kind === "detail").at(-1).id, 1)
+	await page.click("PDF")
+	assert.deepEqual(page.mutations.at(-1), {
+		kind: "export",
+		input: { id: 1, format: "pdf", final: false },
+	})
+})
+
+test("saved trial balance loading, empty, and error states show no figures", () => {
+	const loading = mountWorkspace({ listState: { isLoading: true } })
+	assert.match(loading.text(), /Loading saved trial balances/)
+	assert.equal(
+		loading.nodes().some(node => node.type === "AnnualReport"),
+		false
+	)
+	assert.equal(loading.text().includes("125.55"), false)
+
+	const empty = mountWorkspace({ runs: [] })
+	assert.match(empty.text(), /No saved annual trial balances for 2023/)
+	assert.equal(savedSelect(empty).props.disabled, true)
+	assert.equal(
+		empty.nodes().find(node => node.type === "Button" && text(node) === "Export Excel").props
+			.disabled,
+		true
+	)
+	assert.equal(
+		empty.nodes().some(node => node.type === "AnnualReport"),
+		false
+	)
+
+	const failed = mountWorkspace({
+		listState: { error: new Error("Saved reports could not be loaded.") },
+	})
+	assert.match(failed.text(), /Saved reports could not be loaded/)
+	assert.equal(
+		failed.nodes().some(node => node.type === "AnnualReport"),
+		false
+	)
+	assert.equal(failed.text().includes("125.55"), false)
+
+	const detailFailed = mountWorkspace({
+		query: "year=2023&runId=42",
+		detailState: { error: new Error("This saved trial balance could not be loaded.") },
+	})
+	assert.match(detailFailed.text(), /This saved trial balance could not be loaded/)
+	assert.equal(
+		detailFailed.nodes().some(node => node.type === "AnnualReport"),
+		false
+	)
+	assert.equal(
+		detailFailed.nodes().find(node => node.type === "Button" && text(node) === "CSV").props
+			.disabled,
+		true
+	)
 })

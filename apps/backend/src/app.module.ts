@@ -9,6 +9,7 @@ import { getAuth } from "@repo/auth"
 
 import { HttpExceptionFilter } from "@/common/filters/http-exception.filter"
 import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
+import { IdempotencyInterceptor } from "@/common/interceptors/idempotency.interceptor"
 import { RealtimeModule } from "@/common/realtime/realtime.module"
 import { FreshActorGuard } from "@/common/security/fresh-actor.guard"
 import { WorkspaceContextMiddleware } from "@/common/security/workspace-context"
@@ -56,6 +57,10 @@ import { env } from "./config/env.config"
 		{
 			provide: APP_INTERCEPTOR,
 			useClass: CollectionRealtimeInterceptor,
+		},
+		{
+			provide: APP_INTERCEPTOR,
+			useClass: IdempotencyInterceptor,
 		},
 		{
 			provide: APP_FILTER,

@@ -18,6 +18,7 @@ export const SalesReturnSchema = z.object({
 	salesInvoiceId: z.number().int().positive(),
 	salesInvoiceLineId: z.number().int().positive().nullable(),
 	originalReceiptNo: z.string(),
+	originalInvoiceDate: DateTimeStringSchema,
 	originalSaleReference: z.string(),
 	customerName: z.string().nullable(),
 	terminalId: z.number().int().positive().nullable(),

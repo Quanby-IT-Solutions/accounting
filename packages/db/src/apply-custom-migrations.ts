@@ -76,6 +76,7 @@ await db.execute(
 )
 
 for (const migration of [
+	"20260828120000_add_adjustment_documents.sql",
 	"20261023130000_tax_configurations_status.sql",
 	"20261023133000_customer_status.sql",
 	"20261026100000_system_provider_profile.sql",
@@ -103,6 +104,25 @@ for (const migration of [
 	"20261110150000_trial_balance_annual_ledger.sql",
 	"20261111120000_ap_purchase_order_payments.sql",
 	"20261112120000_client_workspace_deletion.sql",
+	"20261128120000_invoice_beneficiary_identity.sql",
+	"20261128123000_invoice_statutory_discount_breakdown.sql",
+	"20261128130000_statutory_benefit_classifications.sql",
+	"20261128140000_invoice_offline_reference.sql",
+	"20261128150000_bir_eis_submissions.sql",
+	"20261129100000_chart_of_accounts_contra_asset.sql",
+	"20261129110000_chart_of_accounts_contra_equity.sql",
+	// Own statement, not inside db.transaction. ADD VALUE must commit before use.
+	"20261130120000_add_commercial_invoice_document_type.sql",
+	"20261130140000_unapplied_receipts.sql",
+	"20261130160000_bir_functional_requirements.sql",
+	"20261130180000_transaction_document_repairs.sql",
+	// Own statements, not inside db.transaction. ADD VALUE must commit before use.
+	"20261130180000_adjustment_series_types.sql",
+	"20261130181000_adjustment_serial_series.sql",
+	"20261130180000_offline_serial_reconcile.sql",
+	"20261130223000_per_branch_sales_invoice_series.sql",
+	"20261201100000_product_is_food.sql",
+	"20261201120000_bir_technical_checklist.sql",
 ]) {
 	await db.execute(
 		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -382,32 +383,37 @@ export default function Page() {
 												<p>User: {item.updatedBy}</p>
 											</td>
 											<td className="px-3 py-2">
-												<div className="flex flex-wrap gap-1">
-													{item.status === "Draft" && (
-														<button
-															onClick={() => updatePackageStatus(item.id, "For Review")}
-															className="rounded border px-2 py-1 text-xs"
-														>
-															Send Review
-														</button>
-													)}
-													{item.status === "For Review" && (
-														<button
-															onClick={() => updatePackageStatus(item.id, "Approved")}
-															className="rounded border px-2 py-1 text-xs"
-														>
-															Approve
-														</button>
-													)}
-													{item.status === "Approved" && (
-														<button
-															onClick={() => updatePackageStatus(item.id, "Submitted")}
-															className="rounded border px-2 py-1 text-xs"
-														>
-															Submit
-														</button>
-													)}
-												</div>
+												<RowActionsMenu
+													label={`Actions for ${item.id}`}
+													disabled={item.status === "Submitted"}
+												>
+													<div className="flex flex-wrap gap-1">
+														{item.status === "Draft" && (
+															<button
+																onClick={() => updatePackageStatus(item.id, "For Review")}
+																className="rounded border px-2 py-1 text-xs"
+															>
+																Send Review
+															</button>
+														)}
+														{item.status === "For Review" && (
+															<button
+																onClick={() => updatePackageStatus(item.id, "Approved")}
+																className="rounded border px-2 py-1 text-xs"
+															>
+																Approve
+															</button>
+														)}
+														{item.status === "Approved" && (
+															<button
+																onClick={() => updatePackageStatus(item.id, "Submitted")}
+																className="rounded border px-2 py-1 text-xs"
+															>
+																Submit
+															</button>
+														)}
+													</div>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}

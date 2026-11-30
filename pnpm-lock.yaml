@@ -115,6 +115,9 @@ importers:
 
   .:
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.3.14
+        version: 0.3.14
       '@repo/prettier-config':
         specifier: workspace:*
         version: link:tooling/prettier
@@ -201,13 +204,13 @@ importers:
         version: 0.13.11(typescript@5.9.3)(zod@4.6.7)
       '@thallesp/nestjs-better-auth':
         specifier: ^2.8.0
-        version: 2.8.0(@nestjs/common@11.2.7(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.7)(@nestjs/websockets@11.2.7)(better-auth@1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17))(express@5.3.0)(qs@6.16.1)(typescript@5.9.3)
+        version: 2.8.0(@nestjs/common@11.2.7(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.7)(@nestjs/websockets@11.2.7)(better-auth@1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17))(express@5.3.0)(qs@6.16.1)(typescript@5.9.3)
       bcryptjs:
         specifier: ^3.0.3
         version: 3.0.3
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
+        version: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
       class-transformer:
         specifier: ^0.5.1
         version: 0.5.1
@@ -219,7 +222,7 @@ importers:
         version: 16.6.1
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
+        version: 1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
       exceljs:
         specifier: ^4.4.0
         version: 4.4.0
@@ -406,7 +409,7 @@ importers:
         version: 5.16.0
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
+        version: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -421,7 +424,7 @@ importers:
         version: 4.4.0
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
+        version: 1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
       embla-carousel-react:
         specifier: ^8.6.0
         version: 8.6.0(react@19.2.3)
@@ -575,10 +578,10 @@ importers:
         version: 0.13.11(typescript@5.9.3)(zod@4.6.7)
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
+        version: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
+        version: 1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
       nodemailer:
         specifier: ^10.0.6
         version: 10.2.0
@@ -652,7 +655,7 @@ importers:
         version: link:../contracts
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
+        version: 1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
       pg:
         specifier: 'catalog:'
         version: 8.23.1
@@ -680,7 +683,7 @@ importers:
         version: 3.0.3
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
+        version: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
       dotenv:
         specifier: 'catalog:'
         version: 16.6.1
@@ -1185,6 +1188,9 @@ packages:
 
   '@drizzle-team/brocli@0.11.0':
     resolution: {integrity: sha512-hD3pekGiPg0WPCCGAZmusBBJsDqGUR66Y452YgQsZOnkdQ7ViEPKuyP4huUGEZQefp8g34RRodXYmJ2TbCH+tg==}
+
+  '@electric-sql/pglite@0.3.14':
+    resolution: {integrity: sha512-3DB258dhqdsArOI1fIt7cb9RpUOgcDg5hXWVgVHAeqVQ/qxtFy605QKs4gx6mFq3jWsSPqDN8TgSEsqC3OfV9Q==}
 
   '@emnapi/core@1.10.0':
     resolution: {integrity: sha512-yq6OkJ4p82CAfPl0u9mQebQHKPJkY7WrIuk205cTYnYe+k2Z8YBh11FrbRG/H6ihirqcacOgl2BIO8oyMQLeXw==}
@@ -6491,6 +6497,7 @@ packages:
 
   node-abort-controller@3.1.1:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
+    deprecated: This package is no longer needed on supported Node.js versions. Node.js 16+ includes AbortController and AbortSignal as built-in globals. All Node.js versions requiring this polyfill are end-of-life. Use the built-in globals instead.
 
   node-addon-api@7.1.1:
     resolution: {integrity: sha512-5m3bsyrjFWE1xf7nz7YXdN4udnVtXK6/Yfgn5qnahL6bCkf2yKt4k3nuTKAtT4r3IG8JNR2ncsIMdZuAzJjHQQ==}
@@ -8617,12 +8624,12 @@ snapshots:
       nanostores: 1.5.5
       zod: 4.6.7
 
-  '@better-auth/drizzle-adapter@1.7.12(@better-auth/core@1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))':
+  '@better-auth/drizzle-adapter@1.7.12(@better-auth/core@1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))':
     dependencies:
       '@better-auth/core': 1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.0
     optionalDependencies:
-      drizzle-orm: 1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
+      drizzle-orm: 1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
 
   '@better-auth/kysely-adapter@1.7.12(@better-auth/core@1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.0)(kysely@0.29.7)':
     dependencies:
@@ -8675,6 +8682,8 @@ snapshots:
   '@date-fns/tz@1.5.0': {}
 
   '@drizzle-team/brocli@0.11.0': {}
+
+  '@electric-sql/pglite@0.3.14': {}
 
   '@emnapi/core@1.10.0':
     dependencies:
@@ -10733,11 +10742,11 @@ snapshots:
 
   '@tanstack/table-core@8.21.3': {}
 
-  '@thallesp/nestjs-better-auth@2.8.0(@nestjs/common@11.2.7(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.7)(@nestjs/websockets@11.2.7)(better-auth@1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17))(express@5.3.0)(qs@6.16.1)(typescript@5.9.3)':
+  '@thallesp/nestjs-better-auth@2.8.0(@nestjs/common@11.2.7(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.7)(@nestjs/websockets@11.2.7)(better-auth@1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17))(express@5.3.0)(qs@6.16.1)(typescript@5.9.3)':
     dependencies:
       '@nestjs/common': 11.2.7(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core': 11.2.7(@nestjs/common@11.2.7(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/microservices@11.2.7)(@nestjs/platform-express@11.2.7)(@nestjs/websockets@11.2.7)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      better-auth: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
+      better-auth: 1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17)
       typescript: 5.9.3
     optionalDependencies:
       '@nestjs/websockets': 11.2.7(@nestjs/common@11.2.7(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.7)(@nestjs/platform-socket.io@11.2.7)(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -11846,10 +11855,10 @@ snapshots:
 
   bcryptjs@3.0.3: {}
 
-  better-auth@1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17):
+  better-auth@1.7.12(drizzle-kit@1.0.0-beta.9-e89174b)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))(next@16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.23.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(solid-js@1.9.17):
     dependencies:
       '@better-auth/core': 1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5)
-      '@better-auth/drizzle-adapter': 1.7.12(@better-auth/core@1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))
+      '@better-auth/drizzle-adapter': 1.7.12(@better-auth/core@1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1))
       '@better-auth/kysely-adapter': 1.7.12(@better-auth/core@1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.0)(kysely@0.29.7)
       '@better-auth/memory-adapter': 1.7.12(@better-auth/core@1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.0)
       '@better-auth/mongo-adapter': 1.7.12(@better-auth/core@1.7.12(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.0)
@@ -11867,7 +11876,7 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       drizzle-kit: 1.0.0-beta.9-e89174b
-      drizzle-orm: 1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
+      drizzle-orm: 1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)
       next: 16.4.1(@babel/core@7.29.7)(@playwright/test@1.60.0)(@types/node@22.20.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       pg: 8.23.1
       react: 19.2.3
@@ -12414,8 +12423,9 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.15
 
-  drizzle-orm@1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1):
+  drizzle-orm@1.0.0-beta.9-e89174b(@electric-sql/pglite@0.3.14)(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1):
     optionalDependencies:
+      '@electric-sql/pglite': 0.3.14
       '@types/pg': 8.23.1
       better-sqlite3: 12.5.0
       pg: 8.23.1

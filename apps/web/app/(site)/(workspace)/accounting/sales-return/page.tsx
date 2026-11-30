@@ -32,6 +32,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { AdjustmentDocumentActions } from "@/features/adjustment-documents/components/adjustment-document-actions"
+import { AdjustmentReference } from "@/features/adjustment-documents/components/adjustment-reference"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useSalesInvoicesQuery,
@@ -363,7 +364,7 @@ export default function SalesReturnPage() {
 				</div>
 			}
 		>
-			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+			<div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4">
 				{actionError ? (
 					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 						{actionError}
@@ -378,7 +379,7 @@ export default function SalesReturnPage() {
 					]}
 				/>
 
-				<div className="bg-card w-full max-w-full min-w-0 overflow-hidden rounded-lg border p-4">
+				<div className="bg-card w-full min-w-0 max-w-full rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex w-full gap-2 md:max-w-xl">
 							<Input
@@ -389,23 +390,32 @@ export default function SalesReturnPage() {
 						</div>
 					</div>
 
-					<RecordTableViewport className="mt-4 w-full max-w-full min-w-0">
-						<table className="w-full min-w-7xl text-sm">
+					<RecordTableViewport className="mt-4 w-full min-w-0 max-w-full">
+						<table className="w-max min-w-full border-separate text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
-									<th className="px-3 py-2 font-semibold">Return Ref</th>
-									<th className="px-3 py-2 font-semibold">Original Sale</th>
-									<th className="px-3 py-2 font-semibold">Item</th>
-									<th className="px-3 py-2 font-semibold">Qty Sold / Returned</th>
-									<th className="px-3 py-2 font-semibold">Condition</th>
-									<th className="px-3 py-2 font-semibold">Restock</th>
-									<th className="px-3 py-2 font-semibold">Reason</th>
-									<th className="px-3 py-2 font-semibold">Adjustment</th>
-									<th className="px-3 py-2 font-semibold">Refund / Credit</th>
-									<th className="px-3 py-2 font-semibold">Status</th>
-									<th className="px-3 py-2 font-semibold">Reversal Journal</th>
-									<th className="px-3 py-2 font-semibold">Adjustment Document</th>
-									<th className="px-3 py-2 font-semibold">Actions</th>
+									{[
+										"Return Ref",
+										"Original Sale",
+										"Item",
+										"Qty Sold / Returned",
+										"Condition",
+										"Restock",
+										"Reason",
+										"Adjustment",
+										"Refund / Credit",
+										"Status",
+										"Reversal Journal",
+										"Credit Memo No.",
+										"Actions",
+									].map(heading => (
+										<th
+											key={heading}
+											className="wrap-normal px-3 py-2 font-semibold whitespace-nowrap"
+										>
+											{heading}
+										</th>
+									))}
 								</tr>
 							</thead>
 							<tbody>
@@ -416,42 +426,59 @@ export default function SalesReturnPage() {
 										const isLive = item.id > 0
 										return (
 											<tr key={item.id} className="border-b last:border-0">
-												<td className="px-3 py-3 align-top">
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap">
 													<div className="font-medium">{item.returnNo}</div>
-													<div className="text-muted-foreground text-xs">
-														Invoice #{item.salesInvoiceId}
+													<div className="text-muted-foreground text-xs whitespace-nowrap">
+														Invoice {item.originalReceiptNo}
 													</div>
 												</td>
-												<td className="px-3 py-3 align-top">
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap">
 													<div>{item.originalReceiptNo}</div>
 													<div className="text-muted-foreground text-xs">
 														{item.originalSaleReference}
 													</div>
 												</td>
-												<td className="px-3 py-3 align-top">{item.itemName}</td>
-												<td className="px-3 py-3 align-top">
+												<td className="wrap-normal px-3 py-3 align-top whitespace-normal">
+													{item.itemName}
+												</td>
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap tabular-nums">
 													{Number(item.quantitySold).toString()} /{" "}
 													{Number(item.quantityReturned).toString()}
 												</td>
-												<td className="px-3 py-3 align-top capitalize">{item.itemCondition}</td>
-												<td className="px-3 py-3 align-top">{item.restock ? "Yes" : "No"}</td>
-												<td className="px-3 py-3 align-top">{item.returnReason}</td>
-												<td className="px-3 py-3 align-top">{formatCurrency(item.returnAmount)}</td>
-												<td className="px-3 py-3 align-top">
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap capitalize">
+													{item.itemCondition}
+												</td>
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap">
+													{item.restock ? "Yes" : "No"}
+												</td>
+												<td className="wrap-normal px-3 py-3 align-top whitespace-normal">
+													{item.returnReason}
+												</td>
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap tabular-nums">
+													{formatCurrency(item.returnAmount)}
+												</td>
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap">
 													{item.linkedRefundRef ?? item.creditMemoRef ?? "-"}
 												</td>
-												<td className="px-3 py-3 align-top">
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap">
 													<span
-														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap ${getStatusChipClass(item.approvalStatus)}`}
 													>
 														{item.approvalStatus}
 													</span>
 												</td>
-												<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
-												<td className="px-3 py-3 align-top font-medium">
-													{item.adjustmentDocumentNo ?? "After posting"}
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap">
+													{item.reversalJournalRef ?? "-"}
 												</td>
-												<td className="px-3 py-3 text-right align-top">
+												<td className="wrap-normal px-3 py-3 align-top whitespace-nowrap">
+													<AdjustmentReference
+														serialLabel="Credit Memo No."
+														serial={item.adjustmentDocumentNo}
+														invoiceNo={item.originalReceiptNo}
+														invoiceDate={item.originalInvoiceDate}
+													/>
+												</td>
+												<td className="wrap-normal px-3 py-3 text-right align-top whitespace-nowrap">
 													<DataTableRowActions
 														row={item}
 														onView={row => setSelectedId(row.id)}
@@ -680,7 +707,13 @@ export default function SalesReturnPage() {
 							<DialogTitle>Sales Return Detail</DialogTitle>
 							<DialogDescription>View the selected sales return record.</DialogDescription>
 						</DialogHeader>
-						{detailQuery.isLoading && !detail ? (
+						{detailQuery.isError ? (
+							<p className="text-destructive mt-2 text-sm">
+								{detailQuery.error instanceof Error
+									? detailQuery.error.message
+									: "This sales return could not be loaded."}
+							</p>
+						) : detailQuery.isLoading && !detail ? (
 							<p className="text-muted-foreground mt-2 text-sm">Loading detail...</p>
 						) : null}
 						{detail ? (
@@ -720,11 +753,13 @@ export default function SalesReturnPage() {
 									<div className="text-muted-foreground text-xs">Reversal Journal Ref</div>
 									<div className="font-medium">{detail.reversalJournalRef ?? "-"}</div>
 								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Adjustment Document</div>
-									<div className="font-medium">
-										{detail.adjustmentDocumentNo ?? "Created after posting"}
-									</div>
+								<div className="md:col-span-3">
+									<AdjustmentReference
+										serialLabel="Credit Memo No."
+										serial={detail.adjustmentDocumentNo}
+										invoiceNo={detail.originalReceiptNo}
+										invoiceDate={detail.originalInvoiceDate}
+									/>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Status</div>

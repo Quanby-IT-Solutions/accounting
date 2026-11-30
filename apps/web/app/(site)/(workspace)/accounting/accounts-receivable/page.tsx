@@ -18,6 +18,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
@@ -361,7 +362,7 @@ export default function AccountsReceivablePage() {
 													</Badge>
 												</td>
 												<td className="px-3 py-3 align-top">
-													<div className="flex flex-wrap gap-1">
+													<RowActionsMenu label={`Actions for ${invoice.transactionNo}`}>
 														<Button
 															size="sm"
 															variant="outline"
@@ -370,7 +371,7 @@ export default function AccountsReceivablePage() {
 															Details
 														</Button>
 														{invoiceActions(invoice)}
-													</div>
+													</RowActionsMenu>
 												</td>
 											</tr>
 										))}

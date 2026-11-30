@@ -1,4 +1,13 @@
 import { calculateInvoiceAmounts } from "@repo/contracts/invoice-calculation"
+import {
+	commitStatutoryBenefitUsage,
+	createStatutoryBenefitState,
+	resolveStatutoryLineBenefit,
+	STATUTORY_POLICY_VERSION,
+	type StatutoryBenefitDecision,
+	type StatutoryBenefitStateInput,
+	type StatutoryDiscountClassification,
+} from "@repo/contracts/statutory-benefits"
 
 import {
 	INVOICE_OCR_FIELD_ALIASES,
@@ -26,6 +35,7 @@ export type SalesInvoiceEditorLine = {
 	sourceAmount?: string
 	preDiscountTaxConfigId?: string
 	preDiscountAmount?: string
+	excludeFromStatutoryBenefit?: boolean
 }
 
 export type SalesInvoiceAdjustments = {
@@ -132,6 +142,37 @@ export type SalesInvoiceOcrInput = {
 	extractedText?: string
 }
 
+/** A line the user has started. Quantity alone still blocks an empty save. */
+export function isEnteredSalesInvoiceLine(
+	line: Pick<
+		SalesInvoiceEditorLine,
+		"productServiceId" | "productServiceName" | "description" | "quantity" | "unitPrice"
+	>
+) {
+	return [
+		line.productServiceId,
+		line.productServiceName,
+		line.description,
+		line.quantity,
+		line.unitPrice,
+	].some(value => value.trim() !== "")
+}
+
+/**
+ * A product row for print and preview. A typed quantity with no item and no
+ * price is not yet a product, and a blank starter line is not either.
+ */
+export function isVisibleSalesInvoiceLine(
+	line: Pick<
+		SalesInvoiceEditorLine,
+		"productServiceId" | "productServiceName" | "description" | "unitPrice"
+	>
+) {
+	return [line.productServiceId, line.productServiceName, line.description, line.unitPrice].some(
+		value => value.trim() !== ""
+	)
+}
+
 export function createSalesInvoiceEditorLine(
 	overrides: Partial<SalesInvoiceEditorLine> = {}
 ): SalesInvoiceEditorLine {
@@ -139,17 +180,20 @@ export function createSalesInvoiceEditorLine(
 		id: overrides.id ?? `line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 		productServiceId: overrides.productServiceId ?? "",
 		productServiceName: overrides.productServiceName ?? "",
-		unit: overrides.unit ?? "unit",
+		unit: overrides.unit ?? "",
 		description: overrides.description ?? "",
-		quantity: overrides.quantity ?? "1",
-		unitPrice: overrides.unitPrice ?? "0.00",
-		discountAmount: overrides.discountAmount ?? "0.00",
+		quantity: overrides.quantity ?? "",
+		unitPrice: overrides.unitPrice ?? "",
+		discountAmount: overrides.discountAmount ?? "",
 		taxConfigId: overrides.taxConfigId ?? "",
 		vatInclusive: overrides.vatInclusive ?? true,
 		...(overrides.vatExemptionRate !== undefined
 			? { vatExemptionRate: overrides.vatExemptionRate }
 			: {}),
 		...(overrides.sourceAmount !== undefined ? { sourceAmount: overrides.sourceAmount } : {}),
+		...(overrides.excludeFromStatutoryBenefit !== undefined
+			? { excludeFromStatutoryBenefit: overrides.excludeFromStatutoryBenefit }
+			: {}),
 	}
 }
 
@@ -165,49 +209,156 @@ export function calculateInvoiceEditorTotals(
 		historicalRecord?: boolean
 		recordedVatAmounts?: Record<string, string>
 		statutoryDiscountEligible?: boolean
+		statutoryBenefits?: {
+			stateInput: StatutoryBenefitStateInput
+			items: readonly {
+				id: string
+				type: string
+				statutoryDiscountClassification?: StatutoryDiscountClassification | null
+			}[]
+		}
 	}
 ) {
 	const sellerIsNonVat = invoiceSettings?.sellerIsNonVat === true
 	const eligible = invoiceSettings?.statutoryDiscountEligible === true
-	return calculateInvoiceAmounts({
-		sellerIsNonVat,
-		historicalRecord: invoiceSettings?.historicalRecord,
-		statutoryDiscountEligible: eligible,
-		withholdingTax: adjustments.withholdingTax,
-		lines: lines.map(line => {
-			const tax = taxOptions.find(
-				option => option.id === (invoiceSettings?.taxConfigId || line.taxConfigId)
-			)
-			const inclusive = invoiceSettings
-				? invoiceSettings.priceBasis === "inclusive"
-				: line.vatInclusive
-			const fallbackTaxType = sellerIsNonVat
-				? "non_vat"
-				: unconfiguredTaxRate > 0
-					? "vatable"
-					: invoiceSettings
-						? null
-						: "non_vat"
-			return {
-				quantity: line.quantity,
-				unitPrice: line.unitPrice,
-				discountAmount: line.discountAmount,
-				taxType: tax?.taxType ?? fallbackTaxType,
-				taxRate: tax?.rate ?? String(unconfiguredTaxRate),
-				vatInclusive: inclusive,
-				...(invoiceSettings?.historicalRecord
-					? {
-							recordedVatAmount: sellerIsNonVat
-								? "0"
-								: invoiceSettings.recordedVatAmounts?.[line.id],
-						}
-					: {}),
-				...(eligible
-					? { vatExemptionRate: sellerIsNonVat || !inclusive ? "0" : line.vatExemptionRate }
-					: {}),
-			}
-		}),
+	const prepared = lines.map(line => {
+		const tax = taxOptions.find(
+			option => option.id === (invoiceSettings?.taxConfigId || line.taxConfigId)
+		)
+		const inclusive = invoiceSettings
+			? invoiceSettings.priceBasis === "inclusive"
+			: line.vatInclusive
+		const fallbackTaxType = sellerIsNonVat
+			? "non_vat"
+			: unconfiguredTaxRate > 0
+				? "vatable"
+				: invoiceSettings
+					? null
+					: "non_vat"
+		return {
+			quantity: line.quantity,
+			unitPrice: line.unitPrice,
+			// A blank discount is zero. It is not a sample amount the user must clear.
+			discountAmount: line.discountAmount.trim() ? line.discountAmount : "0",
+			taxType: tax?.taxType ?? fallbackTaxType,
+			taxRate: tax?.rate ?? String(unconfiguredTaxRate),
+			vatInclusive: inclusive,
+			...(invoiceSettings?.historicalRecord
+				? {
+						recordedVatAmount: sellerIsNonVat ? "0" : invoiceSettings.recordedVatAmounts?.[line.id],
+					}
+				: {}),
+			...(eligible
+				? { vatExemptionRate: sellerIsNonVat || !inclusive ? "0" : line.vatExemptionRate }
+				: {}),
+		}
 	})
+	const benefitDecisions: StatutoryBenefitDecision[] = []
+	const benefitErrors: string[] = []
+	const request = !invoiceSettings?.historicalRecord
+		? invoiceSettings?.statutoryBenefits
+		: undefined
+	const state = request ? createStatutoryBenefitState(request.stateInput) : null
+	if (state) benefitErrors.push(...state.errors)
+	if (
+		request &&
+		(!request.stateInput.beneficiaryType || !request.stateInput.beneficiaryIdNo?.trim())
+	)
+		benefitErrors.push(
+			"Select the beneficiary identification type and enter its ID number before applying statutory benefits."
+		)
+	const selected =
+		state && request
+			? prepared.map((line, index) => {
+					const source = lines[index]!
+					const item = request.items.find(item => item.id === source.productServiceId)
+					const ordinary = calculateInvoiceAmounts({
+						sellerIsNonVat,
+						lines: [{ ...line, discountAmount: "0.00" }],
+					})
+					const decision: StatutoryBenefitDecision = ordinary.isComplete
+						? resolveStatutoryLineBenefit(
+								{
+									lineNo: index + 1,
+									productServiceId: item ? Number(item.id) : null,
+									productType:
+										item && ["product", "service", "fee"].includes(item.type.toLowerCase())
+											? (item.type.toLowerCase() as "product" | "service" | "fee")
+											: undefined,
+									classification: item?.statutoryDiscountClassification,
+									quantity: source.quantity,
+									grossSalesVatInclusive: ordinary.lines[0]!.grossSalesVatInclusive,
+									excludeFromStatutoryBenefit: source.excludeFromStatutoryBenefit,
+								},
+								state
+							)
+						: {
+								lineNo: index + 1,
+								status: "verification_required",
+								reason:
+									"Complete the line's ordinary price and tax treatment before checking benefits.",
+								policyVersion: STATUTORY_POLICY_VERSION,
+							}
+					if (decision.status === "verification_required")
+						benefitErrors.push(`Line ${index + 1}: ${decision.reason}`)
+					if (decision.benefit) {
+						const originalTax = taxOptions.find(
+							tax => tax.id === (invoiceSettings?.taxConfigId || source.taxConfigId)
+						)
+						if (!originalTax) {
+							const reason = "Select the original tax treatment before applying statutory benefits."
+							benefitDecisions.push({
+								...decision,
+								status: "verification_required",
+								benefit: undefined,
+								reason,
+							})
+							benefitErrors.push(`Line ${index + 1}: ${reason}`)
+							return line
+						}
+						const candidate = calculateInvoiceAmounts({
+							sellerIsNonVat,
+							lines: [{ ...line, statutoryBenefit: decision.benefit }],
+						})
+						if (candidate.lines[0]?.benefit) {
+							commitStatutoryBenefitUsage(state, decision)
+							const actual = candidate.lines[0].benefit
+							benefitDecisions.push(
+								actual?.discountSource === "regular_promotion"
+									? {
+											...decision,
+											reason:
+												Number(actual.vatExemptionAmount) > 0
+													? "The higher regular promotion is applied; the verified programme's VAT exemption is retained."
+													: "The higher regular promotion is applied with the verified programme's tax treatment.",
+										}
+									: decision
+							)
+							return { ...line, statutoryBenefit: decision.benefit }
+						}
+						benefitDecisions.push({
+							...decision,
+							status: "not_eligible",
+							benefit: undefined,
+							reason: "The ordinary promotion gives a better or equal total and was retained.",
+						})
+						return line
+					}
+					benefitDecisions.push(decision)
+					return line
+				})
+			: prepared
+	return {
+		...calculateInvoiceAmounts({
+			sellerIsNonVat,
+			historicalRecord: invoiceSettings?.historicalRecord,
+			statutoryDiscountEligible: request ? false : eligible,
+			withholdingTax: adjustments.withholdingTax,
+			lines: selected,
+		}),
+		benefitDecisions,
+		benefitErrors: [...new Set(benefitErrors)],
+	}
 }
 
 export function normalizeSalesInvoiceOcr(input: SalesInvoiceOcrInput) {
@@ -298,12 +449,21 @@ export function invoiceOcrDocumentType(input: SalesInvoiceOcrInput) {
 		),
 		...(input.extractedText ?? "").split(/\r?\n/),
 	]
-	const recognized = new Set<"sales_invoice" | "service_invoice">()
+	const recognized = new Set<"sales_invoice" | "service_invoice" | "commercial_invoice">()
 	for (const candidate of candidates) {
 		const text = candidate.trim().toLowerCase().replace(/[_-]+/g, " ")
 		const match =
-			/^(?:(?:non )?vat\s+)?(sales|service)\s+invoice(?:\s+(?:no\.?|number)\b.*)?$/.exec(text)
-		if (match) recognized.add(match[1] === "service" ? "service_invoice" : "sales_invoice")
+			/^(?:(?:non )?vat\s+)?(sales|service|commercial)\s+invoice(?:\s+(?:no\.?|number)\b.*)?$/.exec(
+				text
+			)
+		if (match)
+			recognized.add(
+				match[1] === "service"
+					? "service_invoice"
+					: match[1] === "commercial"
+						? "commercial_invoice"
+						: "sales_invoice"
+			)
 	}
 	return recognized.size === 1 ? [...recognized][0]! : null
 }

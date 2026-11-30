@@ -10,6 +10,14 @@ import {
 } from "drizzle-orm/pg-core"
 
 import type { CompanyBiDefinition } from "@repo/contracts/company-bi"
+import type {
+	BeneficiaryIdType,
+	StatutoryDiscountBreakdownRow,
+} from "@repo/contracts/receipt-template"
+import type {
+	RecordedStatutoryBenefitVerification,
+	StatutoryDiscountClassification,
+} from "@repo/contracts/statutory-benefits"
 
 import { createTable } from "./utils/table.js"
 
@@ -40,6 +48,8 @@ export const accountTypeEnum = pgEnum("account_type", [
 	"income",
 	"expense",
 	"contra_income",
+	"contra_asset",
+	"contra_equity",
 ])
 export const accountNormalBalanceEnum = pgEnum("account_normal_balance", ["debit", "credit"])
 export const productTypeEnum = pgEnum("product_type", ["product", "service", "fee"])
@@ -114,6 +124,8 @@ export const adjustmentDocumentTypeEnum = pgEnum("adjustment_document_type", [
 	"sales_return",
 	"refund",
 	"correction",
+	"debit_memo",
+	"offline_sync",
 ])
 export const shiftStatusEnum = pgEnum("shift_status", ["open", "closed", "approved"])
 export const xReadingStatusEnum = pgEnum("x_reading_status", ["generated", "reviewed"])
@@ -221,6 +233,14 @@ export const seriesDocTypeEnum = pgEnum("series_doc_type", [
 	"service_invoice",
 	"billing_invoice",
 	"payment_receipt",
+	"commercial_invoice",
+	"void_adjustment",
+	"cancelled_sale",
+	"credit_memo",
+	"refund_adjustment",
+	"correction",
+	"debit_memo",
+	"offline_sync_adjustment",
 ])
 export const documentSeriesStatusEnum = pgEnum("document_series_status", [
 	"active",
@@ -519,6 +539,9 @@ export const companies = createTable(
 		rdoCode: t.text("rdo_code").notNull(),
 		birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no").notNull(),
 		ptuAccreditationNo: t.text("ptu_accreditation_no").notNull().default(""),
+		// Permit and discount-account columns are read with raw SQL after
+		// schemaCapability confirms migration 20261130160000. Leaving them off
+		// this table keeps company reads working before that migration.
 		businessStyle: t.text("business_style"),
 		businessAddress: t.text("business_address").notNull(),
 		zipCode: t.text("zip_code").notNull().default(""),
@@ -878,6 +901,10 @@ export const productsServices = createTable(
 		inventoryAccountId: t.integer("inventory_account_id").references(() => chartOfAccounts.id),
 		cogsAccountId: t.integer("cogs_account_id").references(() => chartOfAccounts.id),
 		discountable: t.boolean("discountable").notNull().default(true),
+		/** Reviewed statutory item scope is independent of commercial discountability. */
+		statutoryDiscountClassification: t
+			.jsonb("statutory_discount_classification")
+			.$type<StatutoryDiscountClassification>(),
 		notes: t.text("notes"),
 		status: productStatusEnum("status").notNull().default("active"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
@@ -886,6 +913,10 @@ export const productsServices = createTable(
 	t => [
 		uniqueIndex("products_company_sku_idx").on(t.companyId, t.sku),
 		index("products_company_status_idx").on(t.companyId, t.status),
+		check(
+			"products_services_statutory_classification_object",
+			sql`${t.statutoryDiscountClassification} IS NULL OR jsonb_typeof(${t.statutoryDiscountClassification}) = 'object'`
+		),
 	]
 )
 
@@ -1042,6 +1073,74 @@ export const documentSeries = createTable(
 	]
 )
 
+export const branchDocumentSeries = createTable(
+	"branch_document_series",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").notNull(),
+		branchCode: t.text("branch_code").notNull(),
+		documentType: t.text("document_type").notNull(),
+		prefix: t.text("prefix").notNull().default(""),
+		startNo: t.bigint("start_no", { mode: "number" }).notNull(),
+		nextNo: t.bigint("next_no", { mode: "number" }).notNull(),
+		endNo: t.bigint("end_no", { mode: "number" }).notNull(),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("branch_document_series_active_uidx")
+			.on(t.companyId, t.branchCode, t.documentType)
+			.where(sql`is_active = true`),
+	]
+)
+
+export const offlineNumberBlocks = createTable("offline_number_blocks", t => ({
+	id: t.serial("id").primaryKey(),
+	companyId: t.text("company_id").notNull(),
+	branchCode: t.text("branch_code").notNull().default("00000"),
+	deviceId: t.text("device_id").notNull(),
+	documentType: t.text("document_type").notNull(),
+	prefix: t.text("prefix").notNull().default(""),
+	startNo: t.bigint("start_no", { mode: "number" }).notNull(),
+	endNo: t.bigint("end_no", { mode: "number" }).notNull(),
+	nextNo: t.bigint("next_no", { mode: "number" }).notNull(),
+	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+}))
+
+export const offlineNumberUsage = createTable(
+	"offline_number_usage",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		blockId: t.integer("block_id").notNull(),
+		numberValue: t.bigint("number_value", { mode: "number" }).notNull(),
+		status: t.text("status").notNull(),
+		salesInvoiceId: t.integer("sales_invoice_id"),
+	}),
+	t => [uniqueIndex("offline_number_usage_block_number_uidx").on(t.blockId, t.numberValue)]
+)
+
+export const buyerInvoiceLinks = createTable(
+	"buyer_invoice_links",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").notNull(),
+		salesInvoiceId: t.integer("sales_invoice_id").notNull(),
+		tokenHash: t.text("token_hash").notNull(),
+		expiresAt: t.timestamp("expires_at", { mode: "date" }).notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [uniqueIndex("buyer_invoice_links_token_hash_uidx").on(t.tokenHash)]
+)
+
+export const invoiceDeliveryEvents = createTable("invoice_delivery_events", t => ({
+	id: t.serial("id").primaryKey(),
+	companyId: t.text("company_id").notNull(),
+	salesInvoiceId: t.integer("sales_invoice_id").notNull(),
+	status: t.text("status").notNull(),
+	occurredAt: t.timestamp("occurred_at", { mode: "date" }).defaultNow().notNull(),
+}))
+
 export const receiptTemplates = createTable(
 	"receipt_templates",
 	t => ({
@@ -1108,6 +1207,9 @@ export const salesInvoices = createTable(
 		invoiceNo: t.text("invoice_no"),
 		documentType: seriesDocTypeEnum("document_type").notNull().default("sales_invoice"),
 		transactionNo: t.text("transaction_no").notNull().unique(),
+		/** Device draft provenance; never replaces the server-assigned invoice number. */
+		offlineReference: t.text("offline_reference"),
+		offlineCreatedAt: t.timestamp("offline_created_at", { mode: "date", withTimezone: true }),
 		/** Registration captured with the invoice; null only for legacy rows. */
 		sellerVatRegistrationType: businessTaxRegimeEnum("seller_vat_registration_type"),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).defaultNow().notNull(),
@@ -1116,6 +1218,16 @@ export const salesInvoices = createTable(
 		businessStyle: t.text("business_style"),
 		terms: t.text("terms"),
 		oscaPwdIdNo: t.text("osca_pwd_id_no"),
+		/** Identity metadata only; does not activate a discount or VAT exemption. */
+		beneficiaryIdType: t.text("beneficiary_id_type").$type<BeneficiaryIdType>(),
+		beneficiaryIdNo: t.text("beneficiary_id_no"),
+		/** Server-captured calculation evidence; null for legacy or non-statutory invoices. */
+		statutoryDiscountBreakdown: t
+			.jsonb("statutory_discount_breakdown")
+			.$type<StatutoryDiscountBreakdownRow[]>(),
+		statutoryBenefitVerification: t
+			.jsonb("statutory_benefit_verification")
+			.$type<RecordedStatutoryBenefitVerification>(),
 		discountBeneficiaryName: t.text("discount_beneficiary_name"),
 		discountBeneficiaryAddress: t.text("discount_beneficiary_address"),
 		cardholderSignature: t.text("cardholder_signature"),
@@ -1176,6 +1288,38 @@ export const salesInvoices = createTable(
 		index("sales_branch_date_idx").on(t.branchId, t.transactionDate),
 		index("sales_terminal_status_idx").on(t.terminalId, t.status),
 		index("sales_terminal_date_status_idx").on(t.terminalId, t.transactionDate, t.status),
+		uniqueIndex("sales_invoice_company_offline_reference_unique").on(
+			t.companyId,
+			t.offlineReference
+		),
+		check(
+			"sales_invoice_offline_reference_pair_valid",
+			sql`(${t.offlineReference} IS NULL AND ${t.offlineCreatedAt} IS NULL) OR (
+				${t.offlineReference} IS NOT NULL
+				AND ${t.offlineCreatedAt} IS NOT NULL
+				AND ${t.offlineReference} ~ '^OFF-[0-9]{8}-[0-9]{9}-[0-9A-F]{32}$'
+				AND isfinite(${t.offlineCreatedAt})
+			)`
+		),
+		check(
+			"sales_invoice_beneficiary_id_pair_valid",
+			sql`(${t.beneficiaryIdType} IS NULL AND ${t.beneficiaryIdNo} IS NULL) OR (
+				${t.beneficiaryIdType} IS NOT NULL
+				AND ${t.beneficiaryIdType} IN ('senior_citizen', 'pwd', 'national_athlete_coach', 'solo_parent', 'medal_of_valor_awardee', 'medal_of_valor_dependent')
+				AND ${t.beneficiaryIdNo} IS NOT NULL
+				AND length(btrim(${t.beneficiaryIdNo})) BETWEEN 1 AND 120
+				AND ${t.beneficiaryIdNo} = btrim(${t.beneficiaryIdNo})
+				AND ${t.beneficiaryIdNo} !~ '^[[:space:]]|[[:space:]]$'
+			)`
+		),
+		check(
+			"sales_invoice_statutory_discount_breakdown_array",
+			sql`${t.statutoryDiscountBreakdown} IS NULL OR jsonb_typeof(${t.statutoryDiscountBreakdown}) = 'array'`
+		),
+		check(
+			"sales_invoice_statutory_verification_object",
+			sql`${t.statutoryBenefitVerification} IS NULL OR jsonb_typeof(${t.statutoryBenefitVerification}) = 'object'`
+		),
 	]
 )
 
@@ -1188,6 +1332,10 @@ export const salesInvoiceLines = createTable(
 			.notNull()
 			.references(() => salesInvoices.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull(),
+		excludeFromStatutoryBenefit: t
+			.boolean("exclude_from_statutory_benefit")
+			.notNull()
+			.default(false),
 		// Filing classification is explicitly assigned; it is separate from the
 		// invoice's VAT treatment and never inferred from a similar tax rate.
 		filingTaxTypeId: t.integer("filing_tax_type_id").references(() => taxTypes.id, {
@@ -1221,6 +1369,146 @@ export const salesInvoiceLines = createTable(
 	t => [
 		uniqueIndex("sales_lines_invoice_line_idx").on(t.salesInvoiceId, t.lineNo),
 		index("sales_lines_product_idx").on(t.productServiceId),
+	]
+)
+
+export const eisSubmissions = createTable(
+	"eis_submissions",
+	t => ({
+		id: t.uuid("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "restrict" }),
+		/** Retained immutable source identity, including after an authorized operational deletion. */
+		invoiceId: t.integer("invoice_id").notNull(),
+		documentNo: t.text("document_no").notNull(),
+		eventType: t.text("event_type").notNull().default("invoice_posted"),
+		environment: t.text("environment").notNull().default("certification"),
+		snapshot: t.jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+		payloadHash: t.text("payload_hash").notNull(),
+		status: t.text("status").notNull().default("queued"),
+		attemptCount: t.integer("attempt_count").notNull().default(0),
+		retryCount: t.integer("retry_count").notNull().default(0),
+		submitId: t.text("submit_id"),
+		reconcileRequired: t.boolean("reconcile_required").notNull().default(false),
+		nextRetryAt: t.timestamp("next_retry_at", { withTimezone: true, mode: "date" }).defaultNow(),
+		leaseToken: t.uuid("lease_token"),
+		leaseUntil: t.timestamp("lease_until", { withTimezone: true, mode: "date" }),
+		submittedAt: t.timestamp("submitted_at", { withTimezone: true, mode: "date" }),
+		reconciliationStartedAt: t.timestamp("reconciliation_started_at", {
+			withTimezone: true,
+			mode: "date",
+		}),
+		acceptedAt: t.timestamp("accepted_at", { withTimezone: true, mode: "date" }),
+		remoteReference: t.text("remote_reference"),
+		lastError: t.text("last_error"),
+		createdAt: t
+			.timestamp("created_at", { withTimezone: true, mode: "date" })
+			.notNull()
+			.defaultNow(),
+		updatedAt: t
+			.timestamp("updated_at", { withTimezone: true, mode: "date" })
+			.notNull()
+			.defaultNow(),
+	}),
+	t => [
+		uniqueIndex("eis_submissions_event_unique").on(
+			t.companyId,
+			t.invoiceId,
+			t.eventType,
+			t.environment
+		),
+		uniqueIndex("eis_submissions_submit_id_unique").on(t.environment, t.submitId),
+		index("eis_submissions_company_invoice_idx").on(t.companyId, t.invoiceId, t.createdAt),
+		index("eis_submissions_pending_idx")
+			.on(t.nextRetryAt, t.createdAt)
+			.where(sql`${t.status} IN ('queued','retry','awaiting_result','sending')`),
+		check("eis_submissions_event_type_check", sql`${t.eventType} = 'invoice_posted'`),
+		check("eis_submissions_environment_check", sql`${t.environment} = 'certification'`),
+		check("eis_submissions_snapshot_check", sql`jsonb_typeof(${t.snapshot}) = 'object'`),
+		check("eis_submissions_payload_hash_check", sql`${t.payloadHash} ~ '^[a-f0-9]{64}$'`),
+		check(
+			"eis_submissions_status_check",
+			sql`${t.status} IN ('queued','configuration_required','sending','awaiting_result','retry','accepted','rejected','needs_review')`
+		),
+		check("eis_submissions_attempt_count_check", sql`${t.attemptCount} >= 0`),
+		check("eis_submissions_retry_count_check", sql`${t.retryCount} >= 0`),
+		check(
+			"eis_submissions_submit_id_check",
+			sql`${t.submitId} ~ '^[A-Za-z0-9]{8}-[0-9]{8}-[a-f0-9]{12}$'`
+		),
+		check(
+			"eis_submissions_last_error_check",
+			sql`${t.lastError} IS NULL OR ${t.lastError} ~ '^[A-Z][A-Z0-9_]{0,79}$'`
+		),
+		check(
+			"eis_submissions_lease_pair",
+			sql`(${t.status} = 'sending' AND ${t.leaseToken} IS NOT NULL AND ${t.leaseUntil} IS NOT NULL) OR (${t.status} <> 'sending' AND ${t.leaseToken} IS NULL AND ${t.leaseUntil} IS NULL)`
+		),
+		check(
+			"eis_submissions_reconcile_id",
+			sql`NOT ${t.reconcileRequired} OR ${t.submitId} IS NOT NULL`
+		),
+		check(
+			"eis_submissions_accepted_evidence",
+			sql`${t.status} <> 'accepted' OR (${t.submitId} IS NOT NULL AND ${t.acceptedAt} IS NOT NULL)`
+		),
+	]
+)
+
+export const eisSubmissionAttempts = createTable(
+	"eis_submission_attempts",
+	t => ({
+		id: t.uuid("id").primaryKey(),
+		submissionId: t
+			.uuid("submission_id")
+			.notNull()
+			.references(() => eisSubmissions.id, { onDelete: "restrict" }),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "restrict" }),
+		action: t.text("action").notNull(),
+		attemptNo: t.integer("attempt_no").notNull(),
+		status: t.text("status").notNull(),
+		httpStatus: t.integer("http_status"),
+		code: t.text("code"),
+		documentResults: t
+			.jsonb("document_results")
+			.$type<Array<{ invoiceUid: string; status: "accepted" | "rejected"; code: string }>>()
+			.notNull()
+			.default([]),
+		startedAt: t.timestamp("started_at", { withTimezone: true, mode: "date" }).notNull(),
+		completedAt: t.timestamp("completed_at", { withTimezone: true, mode: "date" }),
+	}),
+	t => [
+		uniqueIndex("eis_attempts_start_unique")
+			.on(t.submissionId, t.attemptNo)
+			.where(sql`${t.status} = 'started'`),
+		uniqueIndex("eis_attempts_completion_unique")
+			.on(t.submissionId, t.attemptNo)
+			.where(sql`${t.status} <> 'started'`),
+		index("eis_attempts_company_submission_idx").on(t.companyId, t.submissionId, t.attemptNo),
+		check("eis_submission_attempts_action_check", sql`${t.action} IN ('submit','inquiry')`),
+		check("eis_submission_attempts_attempt_no_check", sql`${t.attemptNo} > 0`),
+		check(
+			"eis_submission_attempts_status_check",
+			sql`${t.status} IN ('started','configuration_required','awaiting_result','retry','accepted','rejected','needs_review')`
+		),
+		check("eis_submission_attempts_http_status_check", sql`${t.httpStatus} BETWEEN 100 AND 599`),
+		check(
+			"eis_submission_attempts_code_check",
+			sql`${t.code} IS NULL OR ${t.code} ~ '^[A-Z][A-Z0-9_]{0,79}$'`
+		),
+		check(
+			"eis_submission_attempts_check",
+			sql`(${t.status} = 'started' AND ${t.completedAt} IS NULL) OR (${t.status} <> 'started' AND ${t.completedAt} IS NOT NULL)`
+		),
+		check(
+			"eis_attempts_document_results_array",
+			sql`jsonb_typeof(${t.documentResults})='array' AND jsonb_array_length(${t.documentResults})<=100`
+		),
 	]
 )
 
@@ -1262,7 +1550,6 @@ export const salesPayments = createTable(
 		id: t.serial("id").primaryKey(),
 		salesInvoiceId: t
 			.integer("sales_invoice_id")
-			.notNull()
 			.references(() => salesInvoices.id, { onDelete: "cascade" }),
 		paymentMethod: paymentMethodEnum("payment_method").notNull(),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull(),
@@ -1458,7 +1745,10 @@ export const adjustmentDocuments = createTable(
 		terminalId: t
 			.integer("terminal_id")
 			.references(() => posTerminals.id, { onDelete: "set null" }),
-		documentNo: t.text("document_no").notNull().unique(),
+		documentNo: t.text("document_no").notNull(),
+		seriesCode: t.text("series_code"),
+		seriesNo: t.bigint("series_no", { mode: "number" }),
+		seriesScope: t.text("series_scope"),
 		documentType: adjustmentDocumentTypeEnum("document_type").notNull(),
 		sourceModule: t.text("source_module").notNull(),
 		sourceRecordId: t.text("source_record_id").notNull(),
@@ -1482,6 +1772,12 @@ export const adjustmentDocuments = createTable(
 	}),
 	t => [
 		uniqueIndex("adjustment_documents_source_unique").on(t.sourceModule, t.sourceRecordId),
+		uniqueIndex("adjustment_documents_company_document_no_uidx").on(t.companyId, t.documentNo),
+		uniqueIndex("adjustment_documents_series_uidx")
+			.on(t.companyId, t.seriesScope, t.seriesCode, t.seriesNo)
+			.where(
+				sql`${t.seriesNo} IS NOT NULL AND ${t.seriesCode} IS NOT NULL AND ${t.seriesScope} IS NOT NULL`
+			),
 		index("adjustment_documents_company_issued_idx").on(t.companyId, t.issuedAt),
 		index("adjustment_documents_original_invoice_idx").on(t.originalSalesInvoiceId),
 	]
@@ -1894,28 +2190,28 @@ export const apSupplierInvoices = createTable(
 )
 
 export const apSupplierInvoiceLines = createTable(
-    "purchase_invoice_line",
-    t => ({
-        id: t.serial("id").primaryKey(),
-        supplierInvoiceId: t
-            .integer("supplier_invoice_id")
-            .notNull()
-            .references(() => apSupplierInvoices.id, { onDelete: "cascade" }),
-        lineNo: t.integer("line_no").notNull().default(1),
-        atc: t.text("atc"),
-        filingTaxTypeId: t.integer("filing_tax_type_id").references(() => taxTypes.id, {
-            onDelete: "restrict",
-        }),
-        filingAccountCode: t.text("filing_account_code"),
-        description: t.text("description").notNull(),
-        quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("0"),
-        unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
-        taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
-        lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
-        matchedPoLineId: t.integer("matched_po_line_id"),
-        createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-    }),
-    t => [uniqueIndex("ap_si_lines_invoice_line_idx").on(t.supplierInvoiceId, t.lineNo)]
+	"purchase_invoice_line",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		supplierInvoiceId: t
+			.integer("supplier_invoice_id")
+			.notNull()
+			.references(() => apSupplierInvoices.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		atc: t.text("atc"),
+		filingTaxTypeId: t.integer("filing_tax_type_id").references(() => taxTypes.id, {
+			onDelete: "restrict",
+		}),
+		filingAccountCode: t.text("filing_account_code"),
+		description: t.text("description").notNull(),
+		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("0"),
+		unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+		taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+		matchedPoLineId: t.integer("matched_po_line_id"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [uniqueIndex("ap_si_lines_invoice_line_idx").on(t.supplierInvoiceId, t.lineNo)]
 )
 
 export const apVouchers = createTable(
@@ -1928,8 +2224,12 @@ export const apVouchers = createTable(
 		supplierInvoiceId: t
 			.integer("supplier_invoice_id")
 			.references(() => apSupplierInvoices.id, { onDelete: "restrict" }),
-		purchaseOrderId: t.integer("purchase_order_id").references(() => apPurchaseOrders.id, { onDelete: "restrict" }),
-		supplierAdvanceAccountId: t.integer("supplier_advance_account_id").references(() => chartOfAccounts.id, { onDelete: "restrict" }),
+		purchaseOrderId: t
+			.integer("purchase_order_id")
+			.references(() => apPurchaseOrders.id, { onDelete: "restrict" }),
+		supplierAdvanceAccountId: t
+			.integer("supplier_advance_account_id")
+			.references(() => chartOfAccounts.id, { onDelete: "restrict" }),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		status: apVoucherStatusEnum("status").notNull().default("draft"),
 		paymentMethod: t.text("payment_method"),
@@ -1951,7 +2251,10 @@ export const apVouchers = createTable(
 		index("ap_vouchers_invoice_idx").on(t.supplierInvoiceId),
 		index("ap_vouchers_purchase_order_idx").on(t.purchaseOrderId),
 		index("ap_vouchers_supplier_advance_account_idx").on(t.supplierAdvanceAccountId),
-		check("ap_vouchers_exactly_one_source", sql`num_nonnulls(${t.supplierInvoiceId}, ${t.purchaseOrderId}) = 1`),
+		check(
+			"ap_vouchers_exactly_one_source",
+			sql`num_nonnulls(${t.supplierInvoiceId}, ${t.purchaseOrderId}) = 1`
+		),
 		index("ap_vouchers_status_idx").on(t.status),
 		index("ap_vouchers_company_branch_idx").on(t.companyId, t.branchId),
 		check(
@@ -2666,9 +2969,7 @@ export const birFormDueDateSchedules = createTable(
 		periodKey: t.text("period_key").notNull(),
 		periodStart: t.timestamp("period_start", { mode: "date" }).notNull(),
 		periodEnd: t.timestamp("period_end", { mode: "date" }).notNull(),
-		scheduledDueDate: t
-			.timestamp("scheduled_due_date", { mode: "date" })
-			.notNull(),
+		scheduledDueDate: t.timestamp("scheduled_due_date", { mode: "date" }).notNull(),
 		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
 		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
@@ -2679,7 +2980,7 @@ export const birFormDueDateSchedules = createTable(
 		uniqueIndex("bir_form_due_date_schedules_identity_idx").on(
 			t.companyId,
 			t.formType,
-			t.periodKey,
+			t.periodKey
 		),
 		index("bir_form_due_date_schedules_company_idx").on(t.companyId, t.formType),
 	]
@@ -3676,10 +3977,7 @@ export const nagerHolidaysCache = createTable(
 			.$type<string[]>()
 			.notNull()
 			.default(sql`'[]'::jsonb`),
-		fetchedAt: t
-			.timestamp("fetched_at", { mode: "date" })
-			.notNull()
-			.defaultNow(),
+		fetchedAt: t.timestamp("fetched_at", { mode: "date" }).notNull().defaultNow(),
 		createdAt: t.timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
 	}),
@@ -3724,6 +4022,8 @@ export const relations = defineRelations(
 		salesDiscounts,
 		salesPayments,
 		transactionDocuments,
+		eisSubmissions,
+		eisSubmissionAttempts,
 		billingRecords,
 		billingRecordLines,
 		billingCollections,
@@ -4039,7 +4339,8 @@ export const ewtReturns = createTable(
 	t => ({
 		id: t.serial("id").primaryKey(),
 
-		companyId: t.text("company_id")
+		companyId: t
+			.text("company_id")
 			.notNull()
 			.references(() => companies.id, { onDelete: "cascade" }),
 
@@ -4054,23 +4355,25 @@ export const ewtReturns = createTable(
 
 		status: t.text("status").notNull().default("Draft"),
 
-		totalIncome: t.numeric("total_income", {
-			precision: 16,
-			scale: 2,
-		}).notNull().default("0"),
+		totalIncome: t
+			.numeric("total_income", {
+				precision: 16,
+				scale: 2,
+			})
+			.notNull()
+			.default("0"),
 
-		totalTaxWithheld: t.numeric("total_tax_withheld", {
-			precision: 16,
-			scale: 2,
-		}).notNull().default("0"),
+		totalTaxWithheld: t
+			.numeric("total_tax_withheld", {
+				precision: 16,
+				scale: 2,
+			})
+			.notNull()
+			.default("0"),
 
-		createdAt: t.timestamp("created_at", { mode: "date" })
-			.defaultNow()
-			.notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 
-		updatedAt: t.timestamp("updated_at", { mode: "date" })
-			.defaultNow()
-			.notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
 		index("ewt_returns_company_idx").on(t.companyId),
@@ -4083,42 +4386,48 @@ export const ewtReturns = createTable(
 	]
 )
 
-
 export const ewtReturnDetails = createTable(
 	"ewt_return_details",
 	t => ({
 		id: t.serial("id").primaryKey(),
 
-		returnId: t.integer("return_id")
+		returnId: t
+			.integer("return_id")
 			.notNull()
 			.references(() => ewtReturns.id, { onDelete: "cascade" }),
 
-		invoiceId: t.integer("invoice_id")
+		invoiceId: t
+			.integer("invoice_id")
 			.references(() => apSupplierInvoices.id, { onDelete: "set null" }),
 
-		supplierId: t.integer("supplier_id")
-			.references(() => suppliers.id, { onDelete: "set null" }),
+		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
 
 		atc: t.text("atc").notNull(),
 
-		incomeAmount: t.numeric("income_amount", {
-			precision: 16,
-			scale: 2,
-		}).notNull().default("0"),
+		incomeAmount: t
+			.numeric("income_amount", {
+				precision: 16,
+				scale: 2,
+			})
+			.notNull()
+			.default("0"),
 
-		taxRate: t.numeric("tax_rate", {
-			precision: 7,
-			scale: 4,
-		}).notNull(),
-
-		taxWithheld: t.numeric("tax_withheld", {
-			precision: 16,
-			scale: 2,
-		}).notNull().default("0"),
-
-		createdAt: t.timestamp("created_at", { mode: "date" })
-			.defaultNow()
+		taxRate: t
+			.numeric("tax_rate", {
+				precision: 7,
+				scale: 4,
+			})
 			.notNull(),
+
+		taxWithheld: t
+			.numeric("tax_withheld", {
+				precision: 16,
+				scale: 2,
+			})
+			.notNull()
+			.default("0"),
+
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
 		index("ewt_return_details_return_idx").on(t.returnId),
@@ -4127,8 +4436,151 @@ export const ewtReturnDetails = createTable(
 	]
 )
 
+// Explicit references avoid TypeScript's declaration-serialization limit while
+// preserving each table/enum/relation type. Keep these keys in sync with schema.
+type DatabaseSchema = {
+	finalWithholdingQuarterReviews: typeof finalWithholdingQuarterReviews
+	finalWithholdingRules: typeof finalWithholdingRules
+	finalWithholdingEvents: typeof finalWithholdingEvents
+	finalWithholdingRemittances: typeof finalWithholdingRemittances
+	userRoleEnum: typeof userRoleEnum
+	companyStatusEnum: typeof companyStatusEnum
+	setupCompletionStatusEnum: typeof setupCompletionStatusEnum
+	taxTypeEnum: typeof taxTypeEnum
+	accountTypeEnum: typeof accountTypeEnum
+	accountNormalBalanceEnum: typeof accountNormalBalanceEnum
+	productTypeEnum: typeof productTypeEnum
+	productStatusEnum: typeof productStatusEnum
+	customerTypeEnum: typeof customerTypeEnum
+	discountTypeEnum: typeof discountTypeEnum
+	transactionStatusEnum: typeof transactionStatusEnum
+	salesTypeEnum: typeof salesTypeEnum
+	paymentMethodEnum: typeof paymentMethodEnum
+	journalStatusEnum: typeof journalStatusEnum
+	salesReturnConditionEnum: typeof salesReturnConditionEnum
+	adjustmentDocumentTypeEnum: typeof adjustmentDocumentTypeEnum
+	shiftStatusEnum: typeof shiftStatusEnum
+	xReadingStatusEnum: typeof xReadingStatusEnum
+	zReadingStatusEnum: typeof zReadingStatusEnum
+	readingAutomationJobEnum: typeof readingAutomationJobEnum
+	automationRunStatusEnum: typeof automationRunStatusEnum
+	apPurchaseOrderStatusEnum: typeof apPurchaseOrderStatusEnum
+	apInvoiceApprovalEnum: typeof apInvoiceApprovalEnum
+	apInvoiceDiscrepancyEnum: typeof apInvoiceDiscrepancyEnum
+	apPostingStatusEnum: typeof apPostingStatusEnum
+	apVoucherStatusEnum: typeof apVoucherStatusEnum
+	reportStatusEnum: typeof reportStatusEnum
+	backupStatusEnum: typeof backupStatusEnum
+	branchStatusEnum: typeof branchStatusEnum
+	posTerminalStatusEnum: typeof posTerminalStatusEnum
+	auditActionEnum: typeof auditActionEnum
+	users: typeof users
+	userPageAccess: typeof userPageAccess
+	twoFactors: typeof twoFactors
+	userEsigns: typeof userEsigns
+	sessions: typeof sessions
+	accounts: typeof accounts
+	verifications: typeof verifications
+	passwordHistory: typeof passwordHistory
+	securityEvents: typeof securityEvents
+	systemProviderProfile: typeof systemProviderProfile
+	companies: typeof companies
+	companyWorkspaceMemberships: typeof companyWorkspaceMemberships
+	companyOnboardingProgress: typeof companyOnboardingProgress
+	companyProfilePlaceholderBackups: typeof companyProfilePlaceholderBackups
+	setupChecklist: typeof setupChecklist
+	branches: typeof branches
+	posTerminals: typeof posTerminals
+	chartOfAccounts: typeof chartOfAccounts
+	taxConfigurations: typeof taxConfigurations
+	discountConfigurations: typeof discountConfigurations
+	productsServices: typeof productsServices
+	productInventoryCounts: typeof productInventoryCounts
+	customers: typeof customers
+	receiptSequences: typeof receiptSequences
+	receiptTemplates: typeof receiptTemplates
+	salesInvoices: typeof salesInvoices
+	salesInvoiceLines: typeof salesInvoiceLines
+	salesDiscounts: typeof salesDiscounts
+	salesPayments: typeof salesPayments
+	transactionDocuments: typeof transactionDocuments
+	eisSubmissions: typeof eisSubmissions
+	eisSubmissionAttempts: typeof eisSubmissionAttempts
+	voidTransactions: typeof voidTransactions
+	refundTransactions: typeof refundTransactions
+	salesReturns: typeof salesReturns
+	adjustmentDocuments: typeof adjustmentDocuments
+	billingRecords: typeof billingRecords
+	billingRecordLines: typeof billingRecordLines
+	billingCollections: typeof billingCollections
+	lguFmsStatusEnum: typeof lguFmsStatusEnum
+	lguFmsQuarterEnum: typeof lguFmsQuarterEnum
+	treasuryTransactionTypeEnum: typeof treasuryTransactionTypeEnum
+	treasuryTransactionStatusEnum: typeof treasuryTransactionStatusEnum
+	glCurrencies: typeof glCurrencies
+	glPeriods: typeof glPeriods
+	financeChartAccounts: typeof financeChartAccounts
+	suppliers: typeof suppliers
+	glJournalEntries: typeof glJournalEntries
+	glJournalEntryLines: typeof glJournalEntryLines
+	apPurchaseOrders: typeof apPurchaseOrders
+	apPurchaseOrderLines: typeof apPurchaseOrderLines
+	apSupplierInvoices: typeof apSupplierInvoices
+	apSupplierInvoiceLines: typeof apSupplierInvoiceLines
+	apVouchers: typeof apVouchers
+	taxTypes: typeof taxTypes
+	retiredAccountingRecords: typeof retiredAccountingRecords
+	taxScheduleTemplates: typeof taxScheduleTemplates
+	taxComputationRecords: typeof taxComputationRecords
+	journalBatches: typeof journalBatches
+	journalBatchLines: typeof journalBatchLines
+	journalBatchAuditEvents: typeof journalBatchAuditEvents
+	treasuryBankAccounts: typeof treasuryBankAccounts
+	treasuryBankTransactions: typeof treasuryBankTransactions
+	fundReleaseRecords: typeof fundReleaseRecords
+	fundReleaseLineItems: typeof fundReleaseLineItems
+	expenditureReportRecords: typeof expenditureReportRecords
+	expenditureReportLineItems: typeof expenditureReportLineItems
+	cashierShifts: typeof cashierShifts
+	xReadings: typeof xReadings
+	zReadings: typeof zReadings
+	readingAutomationRuns: typeof readingAutomationRuns
+	birReportRuns: typeof birReportRuns
+	eJournalExportManifests: typeof eJournalExportManifests
+	birFormRecords: typeof birFormRecords
+	birFilingReminders: typeof birFilingReminders
+	biDashboardWidgets: typeof biDashboardWidgets
+	biCompanyDashboards: typeof biCompanyDashboards
+	biKpiDefinitions: typeof biKpiDefinitions
+	biAnnotations: typeof biAnnotations
+	taskManagerTemplates: typeof taskManagerTemplates
+	taskManagerTasks: typeof taskManagerTasks
+	taskManagerComments: typeof taskManagerComments
+	taskManagerAuditEvents: typeof taskManagerAuditEvents
+	journalEntries: typeof journalEntries
+	journalEntryLines: typeof journalEntryLines
+	generalLedgerPostings: typeof generalLedgerPostings
+	trialBalanceRuns: typeof trialBalanceRuns
+	trialBalanceRunLines: typeof trialBalanceRunLines
+	trialBalanceAnnotations: typeof trialBalanceAnnotations
+	trialBalanceRunLedgerLines: typeof trialBalanceRunLedgerLines
+	financialStatementRuns: typeof financialStatementRuns
+	financialStatementLines: typeof financialStatementLines
+	financialStatementAnnotations: typeof financialStatementAnnotations
+	auditLogs: typeof auditLogs
+	backupJobs: typeof backupJobs
+	disasterRecoveryTests: typeof disasterRecoveryTests
+	reconciliationSessionStatusEnum: typeof reconciliationSessionStatusEnum
+	reconciliationItemSideEnum: typeof reconciliationItemSideEnum
+	reconciliationItemSourceEnum: typeof reconciliationItemSourceEnum
+	reconciliationItemMatchStatusEnum: typeof reconciliationItemMatchStatusEnum
+	reconciliationExceptionTypeEnum: typeof reconciliationExceptionTypeEnum
+	reconciliationSessions: typeof reconciliationSessions
+	reconciliationItems: typeof reconciliationItems
+	reconciliationAuditEvents: typeof reconciliationAuditEvents
+} & typeof relations
 
-export const schema = Object.assign(
+export const schema: DatabaseSchema = Object.assign(
 	{ finalWithholdingQuarterReviews },
 	{ finalWithholdingRules, finalWithholdingEvents, finalWithholdingRemittances },
 	{
@@ -4193,6 +4645,8 @@ export const schema = Object.assign(
 		salesDiscounts,
 		salesPayments,
 		transactionDocuments,
+		eisSubmissions,
+		eisSubmissionAttempts,
 		voidTransactions,
 		refundTransactions,
 		salesReturns,

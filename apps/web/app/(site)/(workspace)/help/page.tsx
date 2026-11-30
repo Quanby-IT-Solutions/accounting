@@ -1,7 +1,5 @@
-import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { HelpScreen } from "@/features/bir-technical/panels"
 
-export default function Page() {
-	return (
-		<PsmsModulePage title="Help" description="Access support resources and operational guidance." />
-	)
+export default function HelpPage() {
+	return <HelpScreen />
 }

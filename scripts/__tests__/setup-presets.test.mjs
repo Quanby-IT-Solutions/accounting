@@ -694,6 +694,7 @@ async function modulePage(initialLoad) {
 			"@/core/components/ui/input",
 			"@/core/components/ui/label",
 			"@/core/components/ui/record-table-viewport",
+			"@/core/components/ui/row-actions-menu",
 			"@/core/components/ui/textarea",
 			"@/features/gam/components/module-primitives",
 			"@hugeicons/core-free-icons",
@@ -911,11 +912,13 @@ function ledgerPage({ accounts = [], selected = "all", ledger } = {}) {
 	for (const path of [
 		"@hugeicons/core-free-icons",
 		"@hugeicons/react",
+		"@/core/components/accounting/override-delete-button",
 		"@/core/components/psms-module-page",
 		"@/core/components/ui/alert",
 		"@/core/components/ui/button",
 		"@/core/components/ui/input",
 		"@/core/components/ui/label",
+		"@/core/components/ui/row-actions-menu",
 		"@/core/components/ui/select",
 		"@/core/components/ui/table",
 		"@/features/accounting-fmis/components/finance-summary-strip",
@@ -925,6 +928,7 @@ function ledgerPage({ accounts = [], selected = "all", ledger } = {}) {
 		"@/features/gam/components/module-primitives",
 	])
 		pageImports[path] = componentImports
+	pageImports["@/core/lib/api-error"] = source("apps/web/core/lib/api-error.ts", {})
 	const render = node => {
 		if (typeof node?.type === "function") return render(node.type(node.props))
 		if (node?.type === "Suspense") return render(node.props.children)

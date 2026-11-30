@@ -27,6 +27,7 @@ export class HealthService {
 			uptime,
 			version,
 			environment,
+			moduleSchema: env.QCAS_MODULE_SCHEMA_STATUS,
 			checks: {
 				database,
 			},

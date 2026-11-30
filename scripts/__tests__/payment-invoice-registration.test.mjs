@@ -35,6 +35,7 @@ function load(path, imports, globals = {}) {
 					name.startsWith("@/core/components/") ||
 					name.startsWith("@hugeicons/") ||
 					name.endsWith("/receipt-document") ||
+					name.endsWith("/invoice-pdf-preview") ||
 					name.endsWith("/finance-summary-strip") ||
 					name.endsWith("/source-document-toolbar") ||
 					name.endsWith("/module-loading-skeleton") ||
@@ -245,6 +246,7 @@ async function mount({
 				},
 				usePaymentQuery: id => q(state.detailData ?? records.find(item => item.id === id)),
 				useCreatePaymentMutation: mutation,
+				useCreateAcknowledgementMutation: mutation,
 				useReversePaymentMutation: mutation,
 				useUpdateReconciliationMutation: mutation,
 			},
@@ -260,8 +262,8 @@ async function mount({
 					requests.push({ preview: id, enabled })
 					return q(state.previewData)
 				},
-				useReceiptTemplateQuery: (id, enabled) => {
-					requests.push({ template: id, enabled })
+				useReceiptTemplateQuery: (id, enabled, templateType) => {
+					requests.push({ template: id, enabled, templateType })
 					return q(state.templateData)
 				},
 			},
@@ -385,7 +387,13 @@ async function mount({
 			render()
 			await flush()
 		},
-		preview: () => nodes(tree).find(node => node.type === "ReceiptDocument"),
+		preview: () => nodes(tree).find(node => node.type === "InvoicePdfPreview"),
+		receiptType: () =>
+			nodes(tree).find(
+				node =>
+					node.type === "Select" &&
+					nodes(node).some(child => child.props?.id === "payment-receipt-type")
+			)?.props.value,
 		archives: () => nodes(tree).filter(node => node.type === "StoredDocumentViewer"),
 		html() {
 			const paper = this.preview()
@@ -401,7 +409,7 @@ async function mount({
 	}
 }
 
-// Receipt actions open the immutable linked sales invoice; collection IDs never identify that PDF.
+// The Sales invoice action opens the immutable linked invoice. The receipt itself is separate.
 function assertStoredInvoice(page, invoiceId) {
 	const stored = page.archives().at(-1)
 	assert.ok(stored)
@@ -409,48 +417,101 @@ function assertStoredInvoice(page, invoiceId) {
 	assert.equal(stored.props.paymentId, undefined)
 	assert.equal(stored.props.legacyInvoicePreview, undefined)
 }
+function assertPaymentReceipt(page, invoiceNumber) {
+	const paper = page.preview()
+	assert.ok(paper, "the receipt dialog shows a payment receipt")
+	assert.equal(paper.props.template.templateType, "payment_receipt")
+	assert.equal(paper.props.template.logoUrl, "")
+	const html = template.buildReceiptDocumentMarkup(paper.props.receipt, paper.props.template)
+	assert.match(html, /OFFICIAL RECEIPT/)
+	assert.match(html, new RegExp(invoiceNumber))
+	assert.match(html, /RECEIVED FROM:/)
+	assert.doesNotMatch(html, /<img\b|qb-receipt-logo"/)
+	assert.doesNotMatch(html, /class="qb-receipt-title-main">INVOICE/)
+	return html
+}
 for (const registration of ["non_vat", "vat", "unconfigured"]) {
-	test(`receipt details open the linked sales invoice for ${registration} companies`, async () => {
+	test(`receipt details show the payment receipt for ${registration} companies`, async () => {
 		const page = await mount({ registration })
 		await page.select(0)
-		assertStoredInvoice(page, 1)
-		assert.equal(page.preview(), undefined)
+		assertPaymentReceipt(page, "000001")
+		assert.equal(page.archives().length, 0)
 		assert.equal(page.downloads.length, 0)
 		assert.equal(page.mutations.length, 0)
+		assert.ok(page.requests.some(item => item.templateType === "payment_receipt"))
 	})
 }
 
-test("changing the current VAT template cannot rebuild the linked sales invoice", async () => {
+test("a charge sale defaults to a collection receipt and a cash sale to an official receipt", async () => {
+	const credit = await mount()
+	await credit.click("Record Payment")
+	assert.equal(credit.receiptType(), "collection_receipt")
+	const cash = await mount({
+		invoices: [{ ...invoice(1), salesType: "cash" }],
+		templateData: { ...settings(), documentTitle: "Invoice" },
+	})
+	await cash.click("Record Payment")
+	assert.equal(cash.receiptType(), "official_receipt")
+	const saved = await mount({
+		templateData: {
+			...settings(),
+			documentTitle: "Collection Receipt",
+			templateType: "payment_receipt",
+		},
+		invoices: [{ ...invoice(1), salesType: "cash" }],
+	})
+	await saved.click("Record Payment")
+	assert.equal(saved.receiptType(), "collection_receipt")
+})
+
+test("a refund receipt prints REFUND RECEIPT with the saved collection title suppressed", async () => {
 	const page = await mount({
-		templateData: settings("company-a", "vat"),
-		previewData: preview(1, "non_vat"),
+		paymentRows: [{ ...payment(101, 1), status: "refund", amountApplied: "-100.00" }],
+		templateData: {
+			...settings("company-a", "non_vat"),
+			templateType: "payment_receipt",
+			documentTitle: "Acknowledgement Receipt",
+		},
 	})
 	await page.select(0)
-	page.state.templateData = settings("company-a", "non_vat")
-	page.render()
-	await page.flush()
+	const html = page.html()
+	assert.match(html, /REFUND RECEIPT/)
+	assert.match(html, /REFUNDED TO:/)
+	assert.doesNotMatch(html, /ACKNOWLEDGEMENT RECEIPT/)
+	assert.equal(page.preview().props.template.documentTitle, "Acknowledgement Receipt")
+})
+
+test("changing the saved payment template updates the receipt and leaves the invoice archive alone", async () => {
+	const page = await mount({
+		templateData: {
+			...settings("company-a", "vat"),
+			templateType: "payment_receipt",
+			documentTitle: "Collection Receipt",
+		},
+	})
+	await page.select(0)
+	assert.match(page.html(), /COLLECTION RECEIPT/)
+	await page.file(0)
 	assertStoredInvoice(page, 1)
-	assert.equal(page.preview(), undefined)
 	assert.equal(page.mutations.length, 0)
 })
 
-test("the linked saved invoice remains available while the mutable invoice preview loads", async () => {
+test("a saved receipt still renders when the old invoice preview is unavailable", async () => {
 	const page = await mount({ previewData: null })
 	await page.select(0)
-	assertStoredInvoice(page, 1)
-	assert.equal(page.preview(), undefined)
+	assertPaymentReceipt(page, "000001")
+	assert.equal(page.archives().length, 0)
 })
 
 test("late payment and invoice details cannot replace the selected payment's linked invoice", async () => {
 	const page = await mount({ invoices: [invoice(11), invoice(22)] })
 	await page.select(0)
-	assertStoredInvoice(page, 11)
+	assertPaymentReceipt(page, "000011")
 	page.state.detailData = payment(101, 11)
 	page.state.invoiceData = invoice(11)
 	page.state.previewData = preview(11, "vat")
 	await page.select(1)
-	assertStoredInvoice(page, 22)
-	assert.equal(page.preview(), undefined)
+	assertPaymentReceipt(page, "000022")
 	assert.equal(page.mutations.length, 0)
 })
 
@@ -462,8 +523,11 @@ test("a stale company template cannot supply linked invoice branding or document
 		previewData: null,
 	})
 	await page.select(0)
-	assertStoredInvoice(page, 2)
-	assert.equal(page.preview(), undefined)
+	const paper = page.preview()
+	assert.ok(paper)
+	assert.equal(paper.props.template.brandName, "")
+	assert.equal(paper.props.template.sellerRegisteredName, "")
+	assert.equal(page.archives().length, 0)
 	assert.equal(page.downloads.length, 0)
 })
 
@@ -478,7 +542,7 @@ test("the Sales invoice action opens its row's linked invoice independently of s
 	page.render()
 	await page.flush()
 	assertStoredInvoice(page, 22)
-	assert.equal(page.preview(), undefined)
+	assert.match(page.html(), /000011/)
 	assert.equal(page.mutations.length, 0)
 })
 
@@ -490,8 +554,7 @@ test("foreign cached invoice data cannot replace the payment's canonical invoice
 		previewData: preview(1, "vat"),
 	})
 	await page.select(0)
-	assertStoredInvoice(page, 1)
-	assert.equal(page.preview(), undefined)
+	assert.equal(page.preview().props.template.brandName, "")
 	assert.ok(page.requests.every(item => item.template !== "company-a"))
 	assert.equal(page.downloads.length, 0)
 })
@@ -569,20 +632,20 @@ test("collections on confirmed historical invoices show their source instead of 
 		customers: [{ id: "9", name: "Edited directory customer", tin: "", address: "" }],
 	})
 	await page.click("Record Payment")
-	assert.match(page.text(), /Historical source record/)
+	assert.match(page.text(), /original tax document is not reissued/)
 	assert.match(page.text(), /Original invoice archive\/OLD-1.pdf/)
 	assert.match(page.text(), /Original customer/)
 	assert.doesNotMatch(page.text(), /Edited directory customer/)
 	assert.equal(page.control("payment-reference").props.value, "")
-	assert.equal(page.preview(), undefined)
+	assert.match(page.html(), /COLLECTION RECEIPT/)
+	assert.match(page.html(), /OLD-1/)
+	assert.doesNotMatch(page.html(), /class="qb-receipt-title-main">INVOICE/)
 	assert.ok(page.requests.filter(item => item.preview === 1).every(item => item.enabled === false))
 	await page.click("Cancel")
 	await page.select(0)
-	assertStoredInvoice(page, 1)
-	assert.equal(page.preview(), undefined)
+	assert.match(page.html(), /COLLECTION RECEIPT|OFFICIAL RECEIPT/)
 	await page.file(0)
 	assertStoredInvoice(page, 1)
-	assert.equal(page.preview(), undefined)
 	assert.ok(page.requests.filter(item => item.preview === 1).every(item => item.enabled === false))
 	assert.equal(page.mutations.length, 0)
 	assert.equal(page.downloads.length, 0)

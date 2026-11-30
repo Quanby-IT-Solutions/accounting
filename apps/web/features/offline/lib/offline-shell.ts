@@ -366,7 +366,9 @@ export async function offlineShellBrowser() {
 			)
 			return
 		}
-		for (const mutation of [...mutations].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+		for (const mutation of [...mutations].sort(
+			(a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
+		)) {
 			const item = element("article", undefined, "queue-item")
 			const header = element("div", undefined, "queue-heading")
 			header.append(element("strong", mutation.title))
@@ -398,16 +400,38 @@ export async function offlineShellBrowser() {
 				actions.append(remove)
 			}
 			header.append(actions)
-			item.append(header, element("p", dateText(mutation.createdAt), "caption"))
-			if (mutation.error) item.append(element("p", mutation.error, "error-text"))
-			if (mutation.result)
+			item.append(
+				header,
+				element(
+					"p",
+					`Captured on this device (PHT): ${dateText(mutation.createdAt)} · UTC: ${mutation.createdAt}`,
+					"caption"
+				)
+			)
+			if (mutation.kind === "sales-draft")
 				item.append(
 					element(
 						"p",
-						`Server record: ${mutation.result.referenceNo || mutation.result.recordId}`,
+						`Local reference (provisional): ${mutation.offlineReference || "Not recorded for this older draft"}`,
 						"caption"
 					)
 				)
+			if (mutation.error) item.append(element("p", mutation.error, "error-text"))
+			if (mutation.result) {
+				const invoiceNo = mutation.result.referenceNo || mutation.result.recordId
+				item.append(
+					element(
+						"p",
+						`${mutation.kind === "sales-draft" ? "Server invoice number" : "Server record"}: ${invoiceNo}`,
+						"caption"
+					)
+				)
+				if (mutation.kind === "sales-draft") {
+					item.append(element("p", "Offline sync adjustment", "caption"))
+					item.append(element("p", `Reference Invoice No. ${invoiceNo}`, "notice"))
+					item.append(element("p", `Invoice Date ${dateText(mutation.createdAt)}`, "notice"))
+				}
+			}
 			const details = element("details")
 			details.append(
 				element("summary", "Draft details"),
@@ -606,8 +630,12 @@ export async function offlineShellBrowser() {
 					}
 					title = `Backup plan · ${String(payload.jobNo)}`
 				} else throw new Error("Choose a supported draft type.")
-				await runtime.enqueue({ kind, payload, title })
-				notice("Saved on this device. Check the draft queue for synchronization status.")
+				const saved = await runtime.enqueue({ kind, payload, title })
+				notice(
+					saved.offlineReference
+						? `Saved on this device. Local reference (provisional): ${saved.offlineReference}. Check the draft queue for the server invoice number after synchronization.`
+						: "Saved on this device. Check the draft queue for synchronization status."
+				)
 				form.reset()
 				byId("sale-lines").replaceChildren()
 				addLine()
@@ -669,7 +697,7 @@ export function offlineShellHtml() {
 <section class="section" aria-labelledby="saved-heading"><div class="section-heading"><div><h2 id="saved-heading">Saved records</h2><p id="snapshot-count" class="caption"></p></div><button id="refresh-copies" class="button" type="button" disabled>Refresh saved copies</button></div><div class="toolbar"><div class="toolbar-left"><select id="dataset" aria-label="Saved records view"><option value="">Choose saved records</option></select><input id="record-search" type="search" placeholder="Search saved records" aria-label="Search saved records" disabled></div><button id="download-snapshot" class="button subtle" type="button" disabled>Download copy</button></div><p id="snapshot-time" class="caption" style="margin-bottom:12px"></p><div id="record-content"></div></section>
 <section class="section" aria-labelledby="queue-heading"><div class="section-heading"><div><h2 id="queue-heading">Draft queue</h2><p id="queue-summary" class="caption"></p></div><div class="actions"><button id="export-drafts" class="button subtle" type="button" disabled>Download unsynced drafts</button><button id="sync-now" class="button" type="button" disabled>Sync now</button></div></div><div id="queue-content"></div></section>
 <section id="new-draft-section" class="section" aria-labelledby="new-draft-heading" hidden><div class="section-heading"><div><h2 id="new-draft-heading">New draft</h2><p class="caption">Saved on this device first, then validated and saved to your company when online.</p></div></div><form id="draft-form"><label class="draft-type">Draft type<select id="draft-kind" required></select></label>
-<fieldset id="sales-draft-fields" disabled hidden><legend>Sales invoice draft</legend><p id="sales-cache-warning" class="notice">Open Customers and Products &amp; Services online first to save the choices needed for a sales draft.</p><div class="form-grid"><label class="wide">Customer<select id="sale-customer" name="customerId" required></select></label><label>Transaction date<input id="sale-date" name="transactionDate" type="date" required></label><label>Due date<input name="dueDate" type="date"></label><label>Document type<select name="documentType"><option value="sales_invoice">Sales invoice</option><option value="service_invoice">Service invoice</option></select></label><label>Sales type<select name="salesType"><option value="credit">Credit</option><option value="cash">Cash</option></select></label></div><div id="sale-lines" class="sale-lines" style="margin-top:18px"></div><button id="add-line" class="button subtle" type="button" style="margin-top:10px">+ Add item</button><label class="wide" style="max-width:800px;margin-top:16px">Notes<textarea name="saleNotes" maxlength="8000" rows="2"></textarea></label><p class="caption support-note">Prices are VAT-inclusive. The server checks the current item, tax setup, and totals during sync. A server invoice number is assigned after synchronization. This draft does not post a sale or record a payment.</p></fieldset>
+<fieldset id="sales-draft-fields" disabled hidden><legend>Sales invoice draft</legend><p id="sales-cache-warning" class="notice">Open Customers and Products &amp; Services online first to save the choices needed for a sales draft.</p><div class="form-grid"><label class="wide">Customer<select id="sale-customer" name="customerId" required></select></label><label>Transaction date<input id="sale-date" name="transactionDate" type="date" required></label><label>Due date<input name="dueDate" type="date"></label><label>Document type<select name="documentType"><option value="sales_invoice">Sales invoice</option><option value="service_invoice">Service invoice</option><option value="commercial_invoice">Commercial invoice</option></select></label><label>Sales type<select name="salesType"><option value="credit">Credit</option><option value="cash">Cash</option></select></label></div><div id="sale-lines" class="sale-lines" style="margin-top:18px"></div><button id="add-line" class="button subtle" type="button" style="margin-top:10px">+ Add item</button><label class="wide" style="max-width:800px;margin-top:16px">Notes<textarea name="saleNotes" maxlength="8000" rows="2"></textarea></label><p class="caption support-note">Prices are VAT-inclusive. The server checks the current item, tax setup, and totals during sync. A server invoice number is assigned after synchronization. This draft does not post a sale or record a payment.</p></fieldset>
 <fieldset id="schedule-fields" disabled hidden><legend>Accounting schedule</legend><div class="form-grid"><label>Schedule type<input name="scheduleType" maxlength="500" placeholder="e.g. Accounts receivable aging" required></label><label>Period<input name="period" maxlength="500" placeholder="e.g. October 2026" required></label><label>Owner<input name="owner" maxlength="500" required></label><label>Due date<input name="scheduleDueDate" type="date"></label><label class="wide">Notes<textarea name="scheduleNotes" maxlength="8000" rows="3"></textarea></label></div><p class="caption support-note">Creates a Draft schedule for review.</p></fieldset>
 <fieldset id="backup-plan-fields" disabled hidden><legend>Backup plan</legend><div class="form-grid"><label>Job number<input name="jobNo" maxlength="500" required></label><label>Backup type<input name="backupType" maxlength="500" placeholder="e.g. Full backup"></label><label>Storage target<input name="storageTarget" maxlength="500"></label><label>Recovery objectives<input name="rpoRto" maxlength="500" placeholder="RPO / RTO"></label><label class="wide">Notes<textarea name="backupNotes" maxlength="8000" rows="3"></textarea></label></div><p class="caption support-note">Creates a Scheduled plan. Execution and restore evidence must be recorded online after the work is performed.</p></fieldset>
 <div class="form-footer"><button id="save-draft" class="button primary" type="submit" disabled>Save on this device</button></div><p id="draft-notice" class="notice" role="status" aria-live="polite" hidden></p></form><p class="caption support-note">Payments, posting, BIR generation or filing, official document issuance, and inventory reconciliation require an online connection.</p></section>

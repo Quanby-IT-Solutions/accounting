@@ -242,8 +242,10 @@ export class AccountsReceivableService {
 					row => row.salesInvoiceId
 				)
 				const paymentsByInvoice = group(
-					paymentRows.map(row => row.payment),
-					row => row.salesInvoiceId
+					paymentRows
+						.map(row => row.payment)
+						.filter(payment => payment.salesInvoiceId !== null),
+					row => row.salesInvoiceId!
 				)
 				const returnsByInvoice = group(
 					returnRows.map(row => row.adjustment),
@@ -294,7 +296,10 @@ export class AccountsReceivableService {
 							primaryDocumentNo: invoice.invoiceNo?.trim() || invoice.receiptNo,
 							transactionNo: invoice.transactionNo,
 							documentType:
-								invoice.documentType === "service_invoice" ? "service_invoice" : "sales_invoice",
+								invoice.documentType === "service_invoice" ||
+								invoice.documentType === "commercial_invoice"
+									? invoice.documentType
+									: "sales_invoice",
 							salesType: invoice.salesType,
 							recordOrigin: historical ? "historical" : "system_issued",
 							sourceReference: invoice.sourceReference,

@@ -6,7 +6,7 @@ import {
 	Injectable,
 	UnauthorizedException,
 } from "@nestjs/common"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 
 import {
 	ACCOUNTANT_APP_ROUTE_PATHS,
@@ -99,9 +99,46 @@ export class OfflineService {
 		}
 	}
 
+	private async lastInvoiceNumber(companyId: string) {
+		try {
+			const high = (
+				await this.db.execute(sql`
+					SELECT COALESCE(MAX(CASE WHEN invoice_no ~ '^[0-9]+$' THEN invoice_no::bigint END), 0) AS high
+					FROM sales_invoice
+					WHERE company_id = ${companyId} AND record_origin IS DISTINCT FROM 'historical'
+				`)
+			) as { rows?: { high?: string | number }[] } | { high?: string | number }[]
+			const highRows = Array.isArray(high) ? high : (high.rows ?? [])
+			const series = (
+				await this.db.execute(sql`
+					SELECT start_no AS "startNo"
+					FROM document_series
+					WHERE company_id = ${companyId}
+						AND document_type IN ('sales_invoice', 'invoice')
+						AND is_primary = true AND is_active = true
+					ORDER BY CASE WHEN document_type = 'sales_invoice' THEN 0 ELSE 1 END
+					LIMIT 1
+				`)
+			) as { rows?: { startNo?: string | number }[] } | { startNo?: string | number }[]
+			const seriesRows = Array.isArray(series) ? series : (series.rows ?? [])
+			const issued = Number(highRows[0]?.high ?? 0)
+			const floor = Math.max(0, Number(seriesRows[0]?.startNo ?? 1) - 1)
+			return Math.max(Number.isFinite(issued) ? issued : 0, floor)
+		} catch {
+			return 0
+		}
+	}
+
 	async context(session: OfflineSession) {
 		const { actor, companyId, allowedRoutes, expiresAt } = await this.workspace(session)
-		return { userId: actor.id, companyId, name: actor.name, allowedRoutes, expiresAt }
+		return {
+			userId: actor.id,
+			companyId,
+			name: actor.name,
+			allowedRoutes,
+			expiresAt,
+			lastInvoiceNumber: await this.lastInvoiceNumber(companyId),
+		}
 	}
 
 	async sync(session: OfflineSession, body: unknown): Promise<OfflineSyncResult> {
@@ -147,8 +184,14 @@ export class OfflineService {
 				workspace.companyId,
 				input.mutationId,
 				input.kind,
-				payload
+				payload,
+				input.createdAt && input.offlineReference
+					? { offlineCreatedAt: input.createdAt, offlineReference: input.offlineReference }
+					: undefined
 			),
+			...(input.createdAt && input.offlineReference
+				? { offlineCreatedAt: input.createdAt, offlineReference: input.offlineReference }
+				: {}),
 		}
 		// Permissions are checked before looking up a receipt, including on retries.
 		const completed = await findOfflineReceipt(this.db, identity)
@@ -222,6 +265,8 @@ export class OfflineService {
 				invoiceNo: salesInvoices.invoiceNo,
 				receiptNo: salesInvoices.receiptNo,
 				createdAt: salesInvoices.createdAt,
+				offlineReference: salesInvoices.offlineReference,
+				offlineCreatedAt: salesInvoices.offlineCreatedAt,
 			})
 			.from(salesInvoices)
 			.where(eq(salesInvoices.transactionNo, transactionNo))
@@ -230,7 +275,9 @@ export class OfflineService {
 		if (
 			invoice.companyId !== identity.companyId ||
 			invoice.cashierId !== identity.userId ||
-			invoice.requestHash !== identity.requestHash
+			invoice.requestHash !== identity.requestHash ||
+			(invoice.offlineReference ?? undefined) !== identity.offlineReference ||
+			invoice.offlineCreatedAt?.toISOString() !== identity.offlineCreatedAt
 		)
 			throw new ConflictException(
 				"This offline draft ID was already used with different details. Keep the original operation or create a new draft."
@@ -241,6 +288,12 @@ export class OfflineService {
 			recordId: String(invoice.id),
 			referenceNo: invoice.invoiceNo ?? invoice.receiptNo,
 			syncedAt: invoice.createdAt.toISOString(),
+			...(invoice.offlineReference && invoice.offlineCreatedAt
+				? {
+						offlineReference: invoice.offlineReference,
+						offlineCreatedAt: invoice.offlineCreatedAt.toISOString(),
+					}
+				: {}),
 		}
 	}
 }

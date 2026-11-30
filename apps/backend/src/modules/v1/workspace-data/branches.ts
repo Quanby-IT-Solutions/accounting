@@ -1,7 +1,10 @@
 import { sql } from "drizzle-orm"
 
+import { fiveDigitBranchCode, seriesBranchCode } from "@repo/contracts/bir-functional"
 import { createDBClient } from "@repo/db/client"
+import { schemaCapability } from "@repo/db/schema-capability"
 
+import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import type { DataSession } from "./types"
@@ -45,7 +48,14 @@ export async function GET(session: DataSession): Promise<Response> {
 	try {
 		const db = createDBClient()
 		const companyId = await getCompanyId(db, session.user.id)
-		if (!companyId) return Response.json({ records: [] })
+		if (!companyId) return Response.json({ records: [], actorBranchId: null })
+		const ready = await schemaCapability(db)
+		const actorBranchId =
+			rows<{ branchId: number | null }>(
+				await db.execute(sql`
+					SELECT branch_id AS "branchId" FROM users WHERE id = ${session.user.id} LIMIT 1
+				`)
+			)[0]?.branchId ?? null
 
 		const dbRows = rows<{
 			id: number
@@ -61,8 +71,35 @@ export async function GET(session: DataSession): Promise<Response> {
 			notes: string | null
 			status: string
 			terminalCount: string
+			seriesCode?: string | null
+			tinBranchSuffix?: string | null
 		}>(
-			await db.execute(sql`
+			await db.execute(
+				ready.branchSeries
+					? sql`
+				SELECT
+					b.id,
+					b.code,
+					b.name,
+					b.branch_type        AS "branchType",
+					b.is_head_office     AS "isHeadOffice",
+					b.rdo_code           AS "rdoCode",
+					b.permit_to_use_no   AS "permitToUseNo",
+					b.address,
+					b.contact_email      AS "contactEmail",
+					b.contact_phone      AS "contactPhone",
+					b.notes,
+					b.status::text,
+					b.series_code        AS "seriesCode",
+					b.tin_branch_suffix  AS "tinBranchSuffix",
+					COUNT(t.id)::text    AS "terminalCount"
+				FROM branches b
+				LEFT JOIN pos_terminals t ON t.branch_id = b.id
+				WHERE b.company_id = ${companyId}
+				GROUP BY b.id
+				ORDER BY b.is_head_office DESC, b.series_code NULLS LAST, b.created_at ASC
+			`
+					: sql`
 				SELECT
 					b.id,
 					b.code,
@@ -82,7 +119,8 @@ export async function GET(session: DataSession): Promise<Response> {
 				WHERE b.company_id = ${companyId}
 				GROUP BY b.id
 				ORDER BY b.created_at ASC
-			`)
+			`
+			)
 		)
 
 		const records = dbRows.map((row, index) => ({
@@ -100,9 +138,11 @@ export async function GET(session: DataSession): Promise<Response> {
 			contactPhone: row.contactPhone ?? "",
 			notes: row.notes ?? "",
 			linkedTerminals: row.terminalCount,
+			seriesCode: row.seriesCode || seriesBranchCode(row.code) || "",
+			tinBranchSuffix: row.tinBranchSuffix ?? "",
 		}))
 
-		return Response.json({ records })
+		return Response.json({ records, actorBranchId })
 	} catch (error) {
 		console.error("[branches GET]", error)
 		return Response.json(
@@ -120,8 +160,15 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 
 	try {
 		const db = createDBClient()
-		const companyId = await getCompanyId(db, session.user.id)
-		if (!companyId) return Response.json({ message: "No company found for user." }, { status: 409 })
+		const actor = await requireCompanyActor(session.user.id)
+		if (!canWriteCompanyAccounting(actor)) {
+			return Response.json(
+				{ message: "You do not have permission to change branches." },
+				{ status: 403 }
+			)
+		}
+		const companyId = actor.companyId
+		const ready = await schemaCapability(db)
 
 		const body = (await request.json()) as Record<string, unknown>
 		const id = body.id as string | undefined
@@ -134,23 +181,55 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		}
 		const now = new Date()
 		const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
-		const isHeadOffice = String(body.isHeadOffice ?? "No").toLowerCase() === "yes"
 
-		const branchCode = String(body.code ?? "")
+		let branchCode = String(body.code ?? "").trim()
+		let seriesCodeValue: string | null = null
+		let tinSuffix = String(body.tinBranchSuffix ?? "").trim()
+		if (ready.branchSeries) {
+			seriesCodeValue = seriesBranchCode(branchCode)
+			if (!seriesCodeValue) {
+				return Response.json(
+					{ message: "Branch code must be 000 for the head office or 001, 002, and so on." },
+					{ status: 400 }
+				)
+			}
+			branchCode = fiveDigitBranchCode(seriesCodeValue)
+			if (!/^\d{3,5}$/.test(tinSuffix)) tinSuffix = branchCode
+			if (seriesCodeValue === "000") {
+				body.isHeadOffice = "Yes"
+			}
+		} else if (!/^\d{5}$/.test(branchCode)) {
+			return Response.json(
+				{ message: "Branch Code must contain exactly five digits. Use 00000 for the head office." },
+				{ status: 400 }
+			)
+		}
+		const headOfficeFlag =
+			seriesCodeValue === "000" || String(body.isHeadOffice ?? "No").toLowerCase() === "yes"
 		const existingCode = rows<{ id: number }>(
-			await db.execute(sql`
+			await db.execute(
+				ready.branchSeries
+					? sql`
+				SELECT id FROM branches
+				WHERE company_id = ${companyId}
+				  AND (code = ${branchCode} OR series_code = ${seriesCodeValue})
+				  AND id != ${mode === "edit" && id ? Number(id) : 0}
+				LIMIT 1
+			`
+					: sql`
 				SELECT id FROM branches
 				WHERE company_id = ${companyId}
 				  AND code = ${branchCode}
 				  AND id != ${mode === "edit" && id ? Number(id) : 0}
 				LIMIT 1
-			`)
+			`
+			)
 		)[0]
 		if (existingCode) {
 			return Response.json({ message: "Branch code must be unique." }, { status: 409 })
 		}
 
-		if (isHeadOffice && status === "active") {
+		if (headOfficeFlag && status === "active") {
 			const existingHO = rows<{ id: number }>(
 				await db.execute(sql`
 					SELECT id FROM branches
@@ -173,10 +252,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			const updated = await db.execute(sql`
 				UPDATE branches
 				SET
-					code             = ${String(body.code ?? "")},
+					code             = ${branchCode},
 					name             = ${String(body.name ?? "")},
 					branch_type      = ${body.branchType ? String(body.branchType) : null},
-					is_head_office   = ${isHeadOffice},
+					is_head_office   = ${headOfficeFlag},
 					rdo_code         = ${String(body.rdoCode ?? "")},
 					permit_to_use_no = ${String(body.permitToUseNo ?? "")},
 					address          = ${String(body.address ?? "")},
@@ -192,6 +271,13 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			if (rows(updated).length === 0) {
 				return Response.json({ message: "Record not found in your company." }, { status: 404 })
 			}
+			if (ready.branchSeries) {
+				await db.execute(sql`
+					UPDATE branches
+					SET series_code = ${seriesCodeValue}, tin_branch_suffix = ${tinSuffix}
+					WHERE id = ${Number(id)} AND company_id = ${companyId}
+				`)
+			}
 		} else {
 			await db.execute(sql`
 				INSERT INTO branches (
@@ -202,10 +288,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				)
 				VALUES (
 					${companyId},
-					${String(body.code ?? "")},
+					${branchCode},
 					${String(body.name ?? "")},
 					${body.branchType ? String(body.branchType) : null},
-					${isHeadOffice},
+					${headOfficeFlag},
 					${String(body.rdoCode ?? "")},
 					${String(body.permitToUseNo ?? "")},
 					${String(body.address ?? "")},
@@ -218,6 +304,13 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${now}
 				)
 			`)
+			if (ready.branchSeries) {
+				await db.execute(sql`
+					UPDATE branches
+					SET series_code = ${seriesCodeValue}, tin_branch_suffix = ${tinSuffix}
+					WHERE company_id = ${companyId} AND code = ${branchCode}
+				`)
+			}
 		}
 
 		return Response.json({ ok: true })

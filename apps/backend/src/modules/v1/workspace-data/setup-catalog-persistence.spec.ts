@@ -82,6 +82,106 @@ const terminal = {
 }
 
 describe("catalog fields and status persistence", () => {
+	it("records reviewed statutory classifications without enabling commercial discounts", async () => {
+		const { queries } = fixture({}, "products_services")
+		const response = await saveItem(
+			session,
+			request({
+				...item,
+				status: "Active",
+				discountable: "No",
+				statutoryDiscountClassification: {
+					categoryCodes: ["sc_pwd_20"],
+					evidence: "Reviewed covered service documentation",
+				},
+			})
+		)
+		expect(response.status).toBe(200)
+		const query = queries.find(query => query.sql.includes("UPDATE products_services"))!
+		const saved = query.params.find(
+			value => typeof value === "string" && value.includes('"categoryCodes"')
+		) as string
+		expect(JSON.parse(saved)).toMatchObject({
+			version: 1,
+			categoryCodes: ["sc_pwd_20"],
+			evidence: "Reviewed covered service documentation",
+			reviewedById: "actor-a",
+			reviewedAt: expect.any(String),
+		})
+		expect(query.sql).toContain("statutory_discount_classification = CASE WHEN")
+	})
+
+	it("preserves omitted classifications on edits and permits explicit clearing", async () => {
+		const classification = {
+			version: 1,
+			categoryCodes: [],
+			evidence: "Reviewed as not covered",
+			reviewedById: "actor-a",
+			reviewedAt: "2026-11-28T00:00:00Z",
+		}
+		const { queries } = fixture(
+			{ statutoryDiscountClassification: classification },
+			"products_services"
+		)
+		expect((await saveItem(session, request({ ...item, status: "Archived" }))).status).toBe(200)
+		expect(await (await getItems(session)).json()).toMatchObject({
+			records: [{ statutoryDiscountClassification: classification }],
+		})
+		expect(
+			(
+				await saveItem(
+					session,
+					request({ ...item, status: "Draft", statutoryDiscountClassification: null })
+				)
+			).status
+		).toBe(200)
+		const writes = queries.filter(query => query.sql.includes("UPDATE products_services"))
+		for (const [index, write] of writes.entries()) {
+			const match =
+				/statutory_discount_classification = CASE WHEN \$(\d+) THEN \$(\d+)::jsonb/.exec(write.sql)!
+			expect(write.params[Number(match[1]) - 1]).toBe(index === 1)
+			expect(write.params[Number(match[2]) - 1]).toBeNull()
+		}
+	})
+
+	it.each([
+		{ categoryCodes: ["unknown"], evidence: "Reviewed" },
+		{ categoryCodes: ["sc_pwd_20", "sc_pwd_20"], evidence: "Reviewed" },
+		{ categoryCodes: ["sc_pwd_20"], evidence: " " },
+		{ categoryCodes: ["bnpc_lpg_5"], evidence: "Reviewed" },
+		{ categoryCodes: ["bnpc_kerosene_5"], evidence: "Reviewed", keroseneUnitLitres: "0" },
+		{ categoryCodes: ["sc_pwd_20"], evidence: "Reviewed", reviewedById: "forged-actor" },
+		{ categoryCodes: ["sc_pwd_20"], evidence: "Reviewed", rate: "1" },
+	])("rejects invalid or caller-authored classification controls: %j", async classification => {
+		const { queries } = fixture({}, "products_services")
+		expect(
+			(
+				await saveItem(
+					session,
+					request({ ...item, status: "Draft", statutoryDiscountClassification: classification })
+				)
+			).status
+		).toBe(400)
+		expect(queries.some(query => query.sql.includes("UPDATE products_services"))).toBe(false)
+	})
+
+	it("does not approve statutory categories during invoice quick-create", async () => {
+		fixture({}, "products_services")
+		expect(
+			(
+				await saveItem(
+					session,
+					request({
+						mode: "create",
+						quickCreate: true,
+						name: "Quick item",
+						statutoryDiscountClassification: { categoryCodes: ["sc_pwd_20"], evidence: "Claimed" },
+					})
+				)
+			).status
+		).toBe(400)
+	})
+
 	it.each(["Draft", "Active", "For Review", "Archived"])(
 		"saves a Fee and all editable fields with %s lifecycle",
 		async status => {

@@ -67,9 +67,11 @@ describe("company invoice number length", () => {
 				receiptNo: expected,
 			})
 			expect(fixture.set).toHaveBeenCalledWith(expect.objectContaining({ nextNo: following }))
-			const query = new PgDialect().sqlToQuery(fixture.execute.mock.calls[0]![0])
-			expect(query.sql).toContain("invoice_number_digits")
-			expect(query.sql).toContain("FOR UPDATE")
+			const allocationQuery = fixture.execute.mock.calls
+				.map(call => new PgDialect().sqlToQuery(call[0]))
+				.find(query => query.sql.includes("FOR UPDATE"))
+			expect(allocationQuery?.sql).toContain("invoice_number_digits")
+			expect(allocationQuery?.sql).toContain("FOR UPDATE")
 		}
 	)
 

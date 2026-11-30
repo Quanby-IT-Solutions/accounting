@@ -201,6 +201,9 @@ function previewFixture(onExport = async () => {}, fetchImpl) {
 				return { StoredDocumentViewer: "StoredDocumentViewer" }
 			if (name === "@/core/lib/api-error") return apiErrors.exports
 			if (name === "@/core/lib/utils") return { getApiUrl: () => "/api/v1" }
+			if (name === "./receipt-document") return { ReceiptDocument: "ReceiptDocument" }
+			if (name === "../lib/receipt-template")
+				return { DEFAULT_RECEIPT_TEMPLATE: { logoUrl: "", templateType: "vat_invoice" } }
 			throw new Error(`Unexpected PDF import: ${name}`)
 		},
 	})
@@ -475,5 +478,52 @@ test("saved invoice preview uses stored history while unsaved drafts keep their 
 	const unsaved = f.wrapper({ invoiceId: undefined, receipt: { documentNo: "Draft" } })
 	assert.equal(typeof unsaved.type, "function")
 	assert.equal(unsaved.props.receipt.documentNo, "Draft")
+	f.unmount()
+})
+
+test("typing in a draft invoice updates the same preview without generating a PDF", async () => {
+	const f = previewFixture()
+	f.render({
+		invoiceId: undefined,
+		receipt: { documentNo: "0001", description: "First item", netAmount: 10 },
+		template: { logoUrl: "" },
+	})
+	assert.equal(f.requests.length, 0)
+	assert.equal(
+		nodes(f.tree).some(node => node.type === "iframe"),
+		false
+	)
+	assert.doesNotMatch(f.text(), /Generating PDF preview/)
+	const preview = nodes(f.tree).find(node => node.props?.["data-testid"] === "live-invoice-preview")
+	assert.ok(preview)
+	const document = nodes(preview).find(node => node.type === "ReceiptDocument")
+	assert.equal(document.props.receipt.description, "First item")
+	assert.equal(document.props.template.logoUrl, "")
+	f.render({
+		receipt: { documentNo: "0001", description: "Updated item", netAmount: 25 },
+	})
+	assert.equal(f.requests.length, 0)
+	assert.doesNotMatch(f.text(), /Generating PDF preview/)
+	assert.equal(
+		nodes(f.tree).some(node => node.type === "iframe"),
+		false
+	)
+	const updated = nodes(f.tree).find(node => node.type === "ReceiptDocument")
+	assert.equal(updated.props.receipt.description, "Updated item")
+	assert.equal(updated.props.receipt.netAmount, 25)
+	const download = nodes(f.tree).find(
+		node => node.type === "Button" && text(node).includes("Download")
+	)
+	assert.equal(download.props.disabled, false)
+	await download.props.onClick()
+	f.render()
+	assert.equal(f.requests.length, 1)
+	assert.equal(f.requests[0].method, "POST")
+	assert.match(f.requests[0].body, /Updated item/)
+	assert.equal(f.downloads.length, 1)
+	assert.equal(
+		nodes(f.tree).some(node => node.type === "iframe"),
+		false
+	)
 	f.unmount()
 })

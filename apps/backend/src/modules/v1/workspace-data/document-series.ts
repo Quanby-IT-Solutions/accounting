@@ -1,11 +1,14 @@
 import { and, eq, inArray, sql } from "drizzle-orm"
 
+import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
 import { MAX_INVOICE_SERIAL } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
+import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
+import { SERIES_DOC_TYPES, type SeriesDocType } from "./series-doc-types"
 import type { DataSession } from "./types"
 
 type RawRow = Record<string, unknown>
@@ -57,22 +60,13 @@ export async function GET(session: DataSession): Promise<Response> {
 	}
 }
 
-type SeriesDocType =
-	"invoice" | "sales_invoice" | "service_invoice" | "billing_invoice" | "payment_receipt"
-
-const VALID_DOC_TYPES: SeriesDocType[] = [
-	"invoice",
-	"sales_invoice",
-	"service_invoice",
-	"billing_invoice",
-	"payment_receipt",
-]
-
 const FOOTER_FIELDS = [
 	"atpNo",
 	"atpIssuedAt",
+	"atpValidUntil",
 	"looseLeafPermitNo",
 	"looseLeafPermitIssuedAt",
+	"looseLeafPermitValidUntil",
 ] as const
 type FooterUpdates = Partial<Record<(typeof FOOTER_FIELDS)[number], string | null>>
 
@@ -86,7 +80,13 @@ function parseFooterFields(
 			return { error: `${key} must be text.` }
 		const value = typeof body[key] === "string" ? body[key].trim() : ""
 		values[key] = value || null
-		if (value && (key === "atpIssuedAt" || key === "looseLeafPermitIssuedAt")) {
+		if (
+			value &&
+			(key === "atpIssuedAt" ||
+				key === "atpValidUntil" ||
+				key === "looseLeafPermitIssuedAt" ||
+				key === "looseLeafPermitValidUntil")
+		) {
 			const date = new Date(`${value}T00:00:00Z`)
 			if (
 				!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
@@ -101,10 +101,25 @@ function parseFooterFields(
 }
 
 function footerDateError(values: FooterUpdates): string | null {
-	if (values.looseLeafPermitIssuedAt && !values.looseLeafPermitNo?.trim())
-		return "The loose-leaf permit issue date requires its permit number."
-	if (values.atpIssuedAt && !values.atpNo?.trim())
-		return "The Authority to Print issue date requires its ATP number."
+	if (
+		(values.looseLeafPermitIssuedAt || values.looseLeafPermitValidUntil) &&
+		!values.looseLeafPermitNo?.trim()
+	)
+		return "The loose-leaf permit date requires its permit number."
+	if ((values.atpIssuedAt || values.atpValidUntil) && !values.atpNo?.trim())
+		return "The Authority to Print date requires its ATP number."
+	if (values.looseLeafPermitValidUntil && !values.looseLeafPermitIssuedAt)
+		return "Enter the loose-leaf permit date issued with its Valid Until date."
+	if (values.atpValidUntil && !values.atpIssuedAt)
+		return "Enter the Authority to Print date issued with its Valid Until date."
+	if (
+		values.looseLeafPermitIssuedAt &&
+		values.looseLeafPermitValidUntil &&
+		values.looseLeafPermitValidUntil < values.looseLeafPermitIssuedAt
+	)
+		return "Loose-leaf permit Valid Until cannot be earlier than the date issued."
+	if (values.atpIssuedAt && values.atpValidUntil && values.atpValidUntil < values.atpIssuedAt)
+		return "ATP Valid Until cannot be earlier than the date issued."
 	return null
 }
 
@@ -134,9 +149,9 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		if (!documentType) {
 			return Response.json({ message: "document_type is required." }, { status: 400 })
 		}
-		if (!VALID_DOC_TYPES.includes(documentType as SeriesDocType)) {
+		if (!SERIES_DOC_TYPES.includes(documentType as SeriesDocType)) {
 			return Response.json(
-				{ message: `document_type must be one of: ${VALID_DOC_TYPES.join(", ")}.` },
+				{ message: `document_type must be one of: ${SERIES_DOC_TYPES.join(", ")}.` },
 				{ status: 400 }
 			)
 		}
@@ -179,6 +194,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				{ status: 400 }
 			)
 		}
+		const adjustmentSeries = adjustmentSeriesByType(documentType)
 		const text: Partial<
 			Record<"documentTitle" | "prefix" | "atpNo" | "ptuNo" | "dateIssued" | "notes", string>
 		> = {}
@@ -272,6 +288,35 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				}
 			}
 
+			if (adjustmentSeries) {
+				const issued = await tx.execute(sql`
+					SELECT COALESCE(MAX(series_no), 0) AS max_no
+					FROM adjustment_documents
+					WHERE company_id = ${companyId}
+						AND series_code = ${adjustmentSeries.code}
+						AND COALESCE(series_scope, '') = ''
+				`)
+				const issuedRows = Array.isArray(issued)
+					? (issued as Record<string, unknown>[])
+					: ((issued as { rows?: Record<string, unknown>[] }).rows ?? [])
+				const issuedMax = Number(issuedRows[0]?.max_no ?? 0)
+				if (nextNo <= issuedMax) {
+					return Response.json(
+						{
+							message: `Next unused number must continue after ${issuedMax}. Existing adjustment numbers stay in place.`,
+						},
+						{ status: 400 }
+					)
+				}
+			}
+			const ready = await schemaCapability(tx)
+			if (
+				(footer.values.atpValidUntil || footer.values.looseLeafPermitValidUntil) &&
+				!ready.birFunctional
+			) {
+				return Response.json({ message: DATABASE_UPDATE_MESSAGE }, { status: 409 })
+			}
+			const { atpValidUntil, looseLeafPermitValidUntil, ...storedFooter } = footer.values
 			const [created] = await tx
 				.insert(documentSeries)
 				.values({
@@ -279,13 +324,13 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					branchId: null,
 					terminalId: null,
 					documentType: documentType as SeriesDocType,
-					documentTitle: text.documentTitle,
-					prefix: text.prefix ?? "",
+					documentTitle: adjustmentSeries?.title ?? text.documentTitle,
+					prefix: adjustmentSeries?.prefix ?? text.prefix ?? "",
 					startNo,
 					nextNo,
 					endNo,
 					atpNo: text.atpNo,
-					...footer.values,
+					...storedFooter,
 					ptuNo: text.ptuNo,
 					dateIssued: text.dateIssued,
 					isVat: (body.isVat as boolean | undefined) ?? true,
@@ -295,6 +340,18 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					notes: text.notes,
 				})
 				.returning()
+			if (
+				created &&
+				ready.birFunctional &&
+				(atpValidUntil !== undefined || looseLeafPermitValidUntil !== undefined)
+			) {
+				await tx.execute(sql`
+					UPDATE document_series
+					SET atp_valid_until = ${atpValidUntil ?? null}::date,
+						loose_leaf_permit_valid_until = ${looseLeafPermitValidUntil ?? null}::date
+					WHERE id = ${created.id}
+				`)
+			}
 
 			return Response.json({ series: created }, { status: 201 })
 		})
@@ -381,25 +438,70 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 					{ status: 400 }
 				)
 			}
+			const ready = await schemaCapability(tx)
+			const pendingValidity = Boolean(
+				footer.values.atpValidUntil || footer.values.looseLeafPermitValidUntil
+			)
+			if (pendingValidity && !ready.birFunctional) {
+				return Response.json({ message: DATABASE_UPDATE_MESSAGE }, { status: 409 })
+			}
+			const { atpValidUntil, looseLeafPermitValidUntil, ...storedFooter } = footer.values
+			let endNo: number | undefined
+			if (body.endNo !== undefined) {
+				if (
+					typeof body.endNo !== "number" ||
+					!Number.isSafeInteger(body.endNo) ||
+					body.endNo < 1 ||
+					body.endNo > MAX_INVOICE_SERIAL
+				) {
+					return Response.json(
+						{ message: "Last number must be a whole number from 1 to 999,999,999,999." },
+						{ status: 400 }
+					)
+				}
+				endNo = body.endNo
+			}
 			const updates: FooterUpdates & {
 				updatedAt: Date
 				nextNo?: number
+				endNo?: number
 				status?: "exhausted"
 				isActive?: boolean
 				notes?: string
-			} = { updatedAt: new Date(), ...footer.values }
+			} = { updatedAt: new Date(), ...storedFooter }
 			if (nextNo !== undefined) {
 				updates.nextNo = nextNo
-				if (nextNo > current.endNo) {
+				if (nextNo > (endNo ?? current.endNo)) {
 					updates.status = "exhausted"
 					updates.isActive = false
 				}
+			}
+			if (endNo !== undefined) {
+				const cursor = nextNo ?? current.nextNo
+				if (endNo < cursor) {
+					return Response.json(
+						{ message: "Last number cannot be lower than the next unused number." },
+						{ status: 400 }
+					)
+				}
+				updates.endNo = endNo
 			}
 			if (notes !== undefined) updates.notes = notes.trim()
 
 			const [updated] = await tx.update(documentSeries).set(updates).where(ownedSeries).returning()
 			if (!updated) {
 				return Response.json({ message: "Series not found in your company." }, { status: 404 })
+			}
+			if (
+				ready.birFunctional &&
+				(atpValidUntil !== undefined || looseLeafPermitValidUntil !== undefined)
+			) {
+				await tx.execute(sql`
+					UPDATE document_series
+					SET atp_valid_until = ${atpValidUntil ?? null}::date,
+						loose_leaf_permit_valid_until = ${looseLeafPermitValidUntil ?? null}::date
+					WHERE id = ${id} AND company_id = ${companyId}
+				`)
 			}
 
 			return Response.json({ series: updated })

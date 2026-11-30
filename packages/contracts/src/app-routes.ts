@@ -45,6 +45,31 @@ const CORE_VISITABLE_APP_ROUTES = [
 		category: "Books of Accounts",
 	},
 	{
+		path: "/accounting/statutory-sales-books",
+		label: "Statutory Sales Books",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/manual-invoices",
+		label: "Manual Invoices During Downtime",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/offline-official-numbers",
+		label: "Offline Official Numbers",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/offline-reconciliation",
+		label: "Offline Invoice Reconciliation",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/reports/invoices-issued-during-downtime",
+		label: "Invoices Issued During Downtime (Offline)",
+		category: "Reports",
+	},
+	{
 		path: "/accounting/cash-receipts-journal",
 		label: "Cash Receipts Journal",
 		category: "Books of Accounts",
@@ -68,6 +93,16 @@ const CORE_VISITABLE_APP_ROUTES = [
 	},
 	{ path: "/accounting/trial-balance", label: "Trial Balance", category: "Books of Accounts" },
 	{ path: "/accounting/financial-statements", label: "Financial Statements", category: "Reports" },
+	{
+		path: "/accounting/adjustment-summary",
+		label: "Summary of Adjustments",
+		category: "Reports",
+	},
+	{
+		path: "/accounting/adjustment-series",
+		label: "Adjustment Series",
+		category: "Setup",
+	},
 	{ path: "/accounting/bir-forms", label: "BIR Forms", category: "Reports" },
 	{
 		path: "/accounting/bir-due-date-schedules",
@@ -92,6 +127,46 @@ const CORE_VISITABLE_APP_ROUTES = [
 	{
 		path: "/accounting/backup-disaster-recovery",
 		label: "Backup and Disaster Recovery",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/release-log",
+		label: "Release Log",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/own-billing",
+		label: "Own Billing",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/debit-memo",
+		label: "Debit Memo",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/transition-export",
+		label: "Transition Export",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/incident-reports",
+		label: "Incident Reports",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/platform-notices",
+		label: "Platform Notices",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/support-settings",
+		label: "Support Settings",
+		category: "Audit and Compliance",
+	},
+	{
+		path: "/accounting/support-tickets",
+		label: "Support Tickets",
 		category: "Audit and Compliance",
 	},
 ] as const
@@ -432,6 +507,41 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 		)
 	}
 	// Moving the existing stock view out of the catalog must preserve its existing access grant.
+	if (pathname === "/accounting/statutory-sales-books") {
+		return (
+			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/sales-book-journal")
+		)
+	}
+	if (
+		pathname === "/accounting/manual-invoices" ||
+		pathname === "/accounting/offline-official-numbers" ||
+		pathname === "/accounting/offline-reconciliation"
+	) {
+		return (
+			allowedRoutes.includes(pathname) ||
+			allowedRoutes.includes("/accounting/sales-invoice") ||
+			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
+		)
+	}
+	if (pathname === "/accounting/reports/invoices-issued-during-downtime") {
+		return (
+			allowedRoutes.includes(pathname) ||
+			allowedRoutes.includes("/accounting/sales-invoice") ||
+			allowedRoutes.includes("/accounting/sales-invoice-official-receipt") ||
+			allowedRoutes.includes("/accounting/trial-balance") ||
+			allowedRoutes.includes("/accounting/financial-statements") ||
+			allowedRoutes.includes("/accounting/bir-forms") ||
+			allowedRoutes.includes("/accounting/manual-invoices")
+		)
+	}
+	if (pathname === "/settings/branches") {
+		return (
+			allowedRoutes.includes("/settings") ||
+			allowedRoutes.includes("/accounting/company-profile") ||
+			allowedRoutes.includes("/accounting/sales-invoice") ||
+			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
+		)
+	}
 	if (pathname === "/accounting/inventory-listing") {
 		return (
 			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/products-services")

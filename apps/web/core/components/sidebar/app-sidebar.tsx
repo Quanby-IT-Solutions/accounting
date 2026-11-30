@@ -48,8 +48,9 @@ import { pendingSetupRoutes } from "@/core/lib/setup-progress"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 import { birFormPath, getCompanyBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
 import { ClientWorkspaceSwitcher } from "@/features/client-workspaces/components/client-workspaces-provider"
-import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 import { useNotificationsQuery } from "@/features/notifications/api/use-notifications"
+import { STATUTORY_SALES_BOOKS } from "@/features/statutory-sales-books/statutory-books"
+import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -173,6 +174,33 @@ function getQuanbySections(
 			"/accounting/sales-book-journal",
 			"Review vatable, tax-exempt, and zero-rated sales."
 		),
+		...STATUTORY_SALES_BOOKS.flatMap(book => {
+			if (!canAccessRouteForUser(role, "/accounting/statutory-sales-books", allowedRoutes))
+				return []
+			return [
+				{
+					title: book.title,
+					url: `/accounting/statutory-sales-books/${book.slug}`,
+					icon: Award,
+					description: book.description,
+				} satisfies NavMainItem,
+			]
+		}),
+		routeItem(
+			"Manual Invoices During Downtime",
+			"/accounting/manual-invoices",
+			"Record and review pre-printed invoices issued while the system was down."
+		),
+		routeItem(
+			"Offline Official Numbers",
+			"/accounting/offline-official-numbers",
+			"Historical reserved number blocks. New offline invoices are numbered on sync."
+		),
+		routeItem(
+			"Offline Invoice Reconciliation",
+			"/accounting/offline-reconciliation",
+			"Provisional offline numbers, final serials, and sync status."
+		),
 		routeItem(
 			"Cash Receipts Journal",
 			"/accounting/cash-receipts-journal",
@@ -188,12 +216,19 @@ function getQuanbySections(
 			"/accounting/cash-disbursements-journal",
 			"Review VAT-exclusive disbursements and input VAT."
 		),
+		takeModule("x-reading", "X Reading"),
+		takeModule("z-reading", "Z Reading"),
 		takeModule("general-journal", "General Journal"),
 		takeModule("general-ledger", "General Ledger"),
 	].filter(item => item !== null)
 
 	const financialReports = [
 		takeModule("trial-balance", "Trial Balance"),
+		routeItem(
+			"Invoices Issued During Downtime (Offline)",
+			"/accounting/reports/invoices-issued-during-downtime",
+			"Offline and paper invoices issued while the system was down, with final serials and adjustment notices."
+		),
 		takeModule("financial-statements", "Financial Statements"),
 		routeItem(
 			"2307 Withholding Tax - Sales",
@@ -250,6 +285,11 @@ function getQuanbySections(
 		takeModule("sales-return", "Sales Return"),
 		takeModule("audit-trail", "Audit Trail"),
 		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),
+		routeItem("Release Log", "/accounting/release-log", "Record application releases."),
+		routeItem("Own Billing", "/accounting/own-billing", "Separate Quanby subscription invoices."),
+		routeItem("Incident Reports", "/accounting/incident-reports", "Record incidents and the BIR deadline."),
+		routeItem("Platform Notices", "/accounting/platform-notices", "Broadcast operational notices."),
+		routeItem("Support Tickets", "/accounting/support-tickets", "Workspace support requests."),
 	].filter(item => item !== null)
 
 	const group = (
@@ -300,7 +340,7 @@ function getQuanbySections(
 								],
 								File01Icon
 							),
-					  ]
+						]
 					: []),
 			],
 		},

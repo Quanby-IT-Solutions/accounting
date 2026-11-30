@@ -16,7 +16,6 @@ import {
 } from "@repo/contracts/src/modules/v1/discounts/discounts.schema"
 import { createDBClient } from "@repo/db/client"
 import {
-	auditLogs,
 	branches,
 	chartOfAccounts,
 	customers,
@@ -31,6 +30,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
@@ -157,6 +157,7 @@ export class DiscountsService {
 				input.discountConfigId,
 				tx
 			)
+			this.requireVerifiedInvoiceBenefit(input.discountType)
 			this.validateStatutory(input.discountType, input.beneficiaryIdNo)
 			const computed = this.computeRateAndAmount({
 				rate: input.rate,
@@ -211,6 +212,7 @@ export class DiscountsService {
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
+				terminalId: invoice.terminalId,
 				userId: workspace.actorId,
 				action: "create",
 				entityId: String(created.id),
@@ -218,6 +220,7 @@ export class DiscountsService {
 					? `Created and applied ${discountCode(created.id)}`
 					: `Created ${discountCode(created.id)} for approval`,
 				note: input.notes,
+				reference: invoice.invoiceNo ?? invoice.receiptNo,
 			})
 			if (approvedById)
 				await this.documentArchive.captureInvoice(
@@ -239,8 +242,10 @@ export class DiscountsService {
 			if (discount.approvedById)
 				throw new BadRequestException("Applied discounts are locked from direct edit.")
 			const invoice = await this.getInvoice(discount.salesInvoiceId, workspace, tx, true)
+			this.assertInvoiceMutable(invoice)
 			if (invoice.status !== "draft")
 				throw new BadRequestException("Posted discounts are locked from direct edit.")
+			this.requireVerifiedInvoiceBenefit(discount.discountType)
 			const beneficiaryIdNo =
 				input.beneficiaryIdNo === undefined
 					? discount.beneficiaryIdNo
@@ -313,6 +318,7 @@ export class DiscountsService {
 				throw new BadRequestException("Discount invoice changed. Reload before approval.")
 			invoice = await this.getInvoice(current.salesInvoiceId, workspace, tx, true)
 			this.assertInvoiceMutable(invoice)
+			this.requireVerifiedInvoiceBenefit(current.discountType)
 			discount = current
 			await tx
 				.update(salesDiscounts)
@@ -606,6 +612,13 @@ export class DiscountsService {
 		if (QUALIFIED_DISCOUNT_TYPES.has(discountType) && !beneficiaryIdNo?.trim()) {
 			throw new BadRequestException("Qualified discounts require beneficiary ID/reference number.")
 		}
+	}
+
+	private requireVerifiedInvoiceBenefit(discountType: string) {
+		if (QUALIFIED_DISCOUNT_TYPES.has(discountType))
+			throw new BadRequestException(
+				"Use Sales Invoice to apply a verified per-item statutory benefit after reviewing eligible items and beneficiary documents. Blanket statutory adjustments cannot be created, edited or approved here."
+			)
 	}
 
 	private validateDiscountType(discountType: string) {
@@ -915,24 +928,27 @@ export class DiscountsService {
 		input: {
 			companyId: string
 			branchId: number | null
+			terminalId?: number | null
 			userId: string | null
 			action: "create" | "update" | "post" | "void"
 			entityId: string
 			activity: string
 			note?: string
+			reference?: string | null
 		}
 	) {
-		await tx.insert(auditLogs).values({
+		await recordWorkspaceAudit(tx, {
 			companyId: input.companyId,
 			branchId: input.branchId,
+			terminalId: input.terminalId,
 			userId: input.userId,
 			action: input.action,
 			module: "discounts",
 			entityName: "sales_discount",
 			entityId: input.entityId,
 			activity: input.activity,
+			reference: input.reference,
 			newValues: input.note ? { note: input.note } : null,
-			createdAt: new Date(),
 		})
 	}
 
@@ -1050,7 +1066,18 @@ export class DiscountsService {
 		return match.discount
 	}
 
-	private assertInvoiceMutable(invoice: { status: string }) {
+	private assertInvoiceMutable(invoice: {
+		status: string
+		statutoryDiscountBreakdown?: Array<{ policyCode?: unknown }> | null
+	}) {
+		if (
+			invoice.statutoryDiscountBreakdown?.some(
+				row => typeof row.policyCode === "string" && row.policyCode.length > 0
+			)
+		)
+			throw new BadRequestException(
+				"This invoice already contains a verified per-item statutory benefit. Recalculate its draft benefit instead of stacking an invoice-wide discount."
+			)
 		if (!["draft", "posted", "paid", "partially_paid"].includes(invoice.status))
 			throw new BadRequestException("Cancelled or voided invoices cannot be adjusted.")
 	}

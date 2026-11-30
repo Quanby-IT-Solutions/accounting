@@ -15,7 +15,11 @@ import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import type { Request, Response } from "express"
 import { z } from "zod"
 
-import type { ReceiptPreviewData } from "@repo/contracts/receipt-template"
+import {
+	officialInvoiceTemplateType,
+	type ReceiptPreviewData,
+} from "@repo/contracts/receipt-template"
+import { SalesInvoiceReceiptPreviewSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 
 import { InvoicePdfTimeoutError, runInvoicePdfJob } from "./invoice-pdf-job"
 import { qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
@@ -32,7 +36,30 @@ const draftSchema = z
 		customerName: text,
 		transactionDate: text,
 		salesType: z.enum(["cash", "credit"]),
-		documentLabel: z.enum(["Sales Invoice", "Service Invoice"]),
+		documentLabel: z.enum([
+			"Sales Invoice",
+			"Service Invoice",
+			"Commercial Invoice",
+			"Official Receipt",
+			"Acknowledgement Receipt",
+			"Collection Receipt",
+			"Payment Receipt",
+			"Refund Receipt",
+		]),
+		isDraft: z.boolean().optional(),
+		paymentDetails: z
+			.object({
+				kind: z.enum(["payment", "refund"]),
+				invoiceReference: text,
+				method: text,
+				reference: text,
+				amountApplied: amount,
+				amountTendered: amount,
+				change: amount,
+				balanceBefore: amount,
+				balanceAfter: amount,
+			})
+			.optional(),
 		taxTreatment: z
 			.enum(["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope", "mixed"])
 			.optional(),
@@ -51,11 +78,17 @@ const draftSchema = z
 		amountNetOfVat: amount.optional(),
 		discountBase: amount.optional(),
 		statutoryDiscountAmount: amount.optional(),
+		statutoryDiscountBreakdown:
+			SalesInvoiceReceiptPreviewSchema.shape.statutoryDiscountBreakdown.refine(
+				rows => !rows || rows.length <= 100,
+				"An invoice PDF can contain at most 100 statutory discount rows."
+			),
 		lineItems: z
 			.array(
 				z.object({
 					unit: text.optional(),
 					description: text,
+					taxType: SalesInvoiceReceiptPreviewSchema.shape.lineItems.element.shape.taxType,
 					quantity: amount,
 					unitPrice: amount,
 					amount,
@@ -107,14 +140,16 @@ export class InvoicePdfController {
 					signal.throwIfAborted()
 					receipt = qlegalReceiptPreview(invoice, preview)
 				} else {
+					const paymentReceipt = input.receipt.paymentDetails !== undefined
 					receipt = {
 						...input.receipt,
-						isDraft: true,
-						paymentRecorded: false,
+						isDraft: paymentReceipt ? input.receipt.isDraft === true : true,
+						paymentRecorded: paymentReceipt,
 					} as ReceiptPreviewData
 					if (
-						receipt.calculationComplete === false ||
-						receipt.lineItems?.some(line => line.calculationComplete === false)
+						!paymentReceipt &&
+						(receipt.calculationComplete === false ||
+							receipt.lineItems?.some(line => line.calculationComplete === false))
 					)
 						throw new BadRequestException(
 							"Complete the invoice quantities, prices and tax treatments before downloading its calculated PDF."
@@ -122,17 +157,38 @@ export class InvoicePdfController {
 					// Authorization occurs before reading any company template or rendering.
 					await this.service.getTemplate(receipt.companyId, "vat_invoice", session.user.id)
 					signal.throwIfAborted()
-					await this.service.assertInvoiceScope(
-						receipt.companyId,
-						receipt.documentLabel === "Service Invoice" ? "service_invoice" : "sales_invoice"
-					)
+					if (!paymentReceipt)
+						await this.service.assertInvoiceScope(
+							receipt.companyId,
+							receipt.documentLabel === "Service Invoice"
+								? "service_invoice"
+								: receipt.documentLabel === "Commercial Invoice"
+									? "commercial_invoice"
+									: "sales_invoice"
+						)
 					signal.throwIfAborted()
 				}
-				const template = await this.service.getTemplate(
+				const sellerTemplate = await this.service.getTemplate(
 					receipt.companyId,
 					"vat_invoice",
 					session.user.id
 				)
+				if (!("id" in input))
+					receipt = {
+						...receipt,
+						sellerVatRegistrationType: sellerTemplate.sellerVatRegistrationType,
+					}
+				const templateType = officialInvoiceTemplateType({
+					paymentReceipt: !("id" in input) && input.receipt.paymentDetails !== undefined,
+					sellerVatRegistrationType: receipt.sellerVatRegistrationType,
+					lines: receipt.lineItems,
+					nonVatSales: receipt.nonVatSales,
+					exemptSales: receipt.exemptSales,
+				})
+				const template =
+					templateType === "vat_invoice"
+						? sellerTemplate
+						: await this.service.getTemplate(receipt.companyId, templateType, session.user.id)
 				signal.throwIfAborted()
 				// Draft branding and seller identity always come from the authenticated company's template.
 				if (!("id" in input)) {
@@ -153,7 +209,11 @@ export class InvoicePdfController {
 						sellerAddress: template.sellerAddress,
 					}
 				}
-				const pdf = await renderInvoicePdf(receipt, { ...template, showDraftBadge: false }, signal)
+				const pdf = await renderInvoicePdf(
+					receipt,
+					{ ...template, templateType, showDraftBadge: false },
+					signal
+				)
 				signal.throwIfAborted()
 				const name = receipt.documentNo.replace(/[^a-zA-Z0-9_-]/g, "-")
 				return new StreamableFile(pdf, {

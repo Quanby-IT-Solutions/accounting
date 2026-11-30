@@ -1,6 +1,11 @@
 import { z } from "zod"
 
-import { MAX_INVOICE_NUMBER_DIGITS, MIN_INVOICE_NUMBER_DIGITS } from "../../../receipt-template.js"
+import {
+	BENEFICIARY_ID_TYPES,
+	MAX_INVOICE_NUMBER_DIGITS,
+	MIN_INVOICE_NUMBER_DIGITS,
+} from "../../../receipt-template.js"
+import { STATUTORY_CATEGORY_CODES } from "../../../statutory-benefits.js"
 
 const InvoiceNumberDigitsSchema = z
 	.number()
@@ -15,6 +20,156 @@ const NonNegativeMoneyStringSchema = MoneyStringSchema.refine(
 	value => Number.isFinite(Number(value)) && Number(value) >= 0,
 	"Amount must be zero or greater."
 )
+
+const BeneficiaryIdTypeSchema = z.enum(BENEFICIARY_ID_TYPES)
+const VerifiedQuantitySchema = z
+	.string()
+	.trim()
+	.regex(/^\d+(?:\.\d{1,6})?$/)
+const VerificationMoneySchema = z
+	.string()
+	.trim()
+	.regex(/^\d+(?:\.\d{1,2})?$/)
+export const StatutoryBenefitVerificationSchema = z
+	.object({
+		identityVerified: z.boolean(),
+		personalUseVerified: z.boolean(),
+		evidenceReference: z.string().trim().min(1).max(2000),
+		scPwd20DocumentsVerified: z.boolean().optional(),
+		bnpc: z
+			.object({
+				bookletVerified: z.boolean(),
+				requirementsVerified: z.boolean(),
+				remainingWeeklyAmount: VerificationMoneySchema,
+				lpgLastPurchaseDate: DateStringSchema.nullable().optional(),
+				lpgNoPreviousPurchase: z.boolean().optional(),
+				keroseneRemainingLitres: VerifiedQuantitySchema.optional(),
+			})
+			.strict()
+			.optional(),
+		soloParent: z
+			.object({
+				annualIncome: VerificationMoneySchema,
+				childBirthDate: DateStringSchema,
+				bookletVerified: z.boolean(),
+			})
+			.strict()
+			.optional(),
+		naac: z
+			.object({
+				bookletVerified: z.boolean(),
+				equipmentEndorsementVerified: z.boolean().optional(),
+			})
+			.strict()
+			.optional(),
+		mov: z
+			.object({
+				entitlementVerified: z.boolean(),
+				dependentEligibilityVerified: z.boolean().optional(),
+			})
+			.strict()
+			.optional(),
+	})
+	.strict()
+const RecordedStatutoryBenefitVerificationSchema = StatutoryBenefitVerificationSchema.extend({
+	bnpc: StatutoryBenefitVerificationSchema.shape.bnpc
+		.unwrap()
+		.extend({ remainingWeeklyDiscountAmount: VerificationMoneySchema.optional() })
+		.optional(),
+	verifiedById: z.string().min(1),
+	verifiedAt: DateTimeStringSchema,
+	policyVersion: z.string().min(1),
+})
+const StatutoryDiscountBreakdownSchema = z.array(
+	z.object({
+		lineNo: z.number().int().positive(),
+		description: z.string(),
+		discountRate: MoneyStringSchema.nullable(),
+		discountSource: z.enum(["statutory", "regular_promotion"]).optional(),
+		statutoryDiscountRate: MoneyStringSchema.optional(),
+		discountBase: MoneyStringSchema,
+		discountAmount: MoneyStringSchema,
+		vatExemptionRate: MoneyStringSchema.nullable(),
+		vatExemptionAmount: MoneyStringSchema,
+		policyCode: z.enum(STATUTORY_CATEGORY_CODES).optional(),
+		policyVersion: z.string().optional(),
+		beneficiaryType: BeneficiaryIdTypeSchema.optional(),
+		categoryCodes: z.array(z.enum(STATUTORY_CATEGORY_CODES)).optional(),
+		capEligibleAmount: MoneyStringSchema.optional(),
+		lpgKilograms: VerifiedQuantitySchema.optional(),
+		keroseneLitres: VerifiedQuantitySchema.optional(),
+		discountBasis: z.enum(["net_of_vat", "retail_price"]).optional(),
+		vatTreatment: z.enum(["exempt", "discounted_vat", "preserve_original_vat"]).optional(),
+		eligibleGrossAmount: MoneyStringSchema.optional(),
+		originalTaxType: z
+			.enum(["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope"])
+			.optional(),
+		originalTaxRate: MoneyStringSchema.optional(),
+		originalVatInclusive: z.boolean().optional(),
+		totalSalesVatInclusive: MoneyStringSchema.optional(),
+		lessVat: MoneyStringSchema.optional(),
+		amountNetOfVat: MoneyStringSchema.optional(),
+		discountBaseNetOfVat: MoneyStringSchema.optional(),
+		outputVat: MoneyStringSchema.optional(),
+		netAmount: MoneyStringSchema.optional(),
+		revenueAmount: MoneyStringSchema.optional(),
+		vatableSales: MoneyStringSchema.optional(),
+		vatExemptSales: MoneyStringSchema.optional(),
+		vatZeroRatedSales: MoneyStringSchema.optional(),
+		sourceDiscountAmount: MoneyStringSchema.optional(),
+		originalDiscountAmount: MoneyStringSchema.optional(),
+		sourceNetAmount: MoneyStringSchema.optional(),
+	})
+)
+const BeneficiaryIdentityFields = {
+	beneficiaryIdType: BeneficiaryIdTypeSchema.nullable().optional(),
+	beneficiaryIdNo: z.string().trim().max(120).nullable().optional(),
+}
+
+function validateBeneficiaryIdPair(
+	input: {
+		beneficiaryIdType?: string | null
+		beneficiaryIdNo?: string | null
+		oscaPwdIdNo?: string
+	},
+	ctx: z.RefinementCtx
+) {
+	const hasType = input.beneficiaryIdType !== undefined
+	const hasNumber = input.beneficiaryIdNo !== undefined
+	if (
+		hasType !== hasNumber ||
+		Boolean(input.beneficiaryIdType) !== Boolean(input.beneficiaryIdNo?.trim())
+	) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["beneficiaryIdNo"],
+			message: "Provide both beneficiary ID type and number, or clear both with null.",
+		})
+	}
+	if (
+		input.beneficiaryIdType &&
+		!["senior_citizen", "pwd"].includes(input.beneficiaryIdType) &&
+		input.oscaPwdIdNo?.trim()
+	) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["oscaPwdIdNo"],
+			message: "Automatic SC/PWD discount cannot use a different beneficiary ID category.",
+		})
+	}
+	if (
+		input.beneficiaryIdType &&
+		["senior_citizen", "pwd"].includes(input.beneficiaryIdType) &&
+		input.oscaPwdIdNo?.trim() &&
+		input.beneficiaryIdNo?.trim() !== input.oscaPwdIdNo.trim()
+	) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["beneficiaryIdNo"],
+			message: "Beneficiary ID number must match the ID used for the automatic SC/PWD discount.",
+		})
+	}
+}
 
 export const salesInvoiceStatuses = [
 	"draft",
@@ -36,7 +191,11 @@ export const PostingStatusSchema = z.enum(postingStatuses)
 export const salesTypes = ["cash", "credit"] as const
 export const SalesTypeSchema = z.enum(salesTypes)
 
-export const invoiceDocumentTypes = ["sales_invoice", "service_invoice"] as const
+export const invoiceDocumentTypes = [
+	"sales_invoice",
+	"service_invoice",
+	"commercial_invoice",
+] as const
 export const InvoiceDocumentTypeSchema = z.enum(invoiceDocumentTypes)
 
 export const salesPaymentMethods = [
@@ -84,6 +243,7 @@ const HistoricalCaptureFields = {
 }
 
 export const SalesInvoiceLineSchema = z.object({
+	excludeFromStatutoryBenefit: z.boolean().optional(),
 	id: z.number().int().positive(),
 	lineNo: z.number().int().positive(),
 	productServiceId: z.number().int().positive().nullable(),
@@ -101,6 +261,7 @@ export const SalesInvoiceLineSchema = z.object({
 })
 
 export const CreateSalesInvoiceLineSchema = z.object({
+	excludeFromStatutoryBenefit: z.boolean().optional(),
 	historicalTaxType: ReceiptTaxTreatmentSchema.exclude(["mixed"]).optional(),
 	recordedVatAmount: NonNegativeMoneyStringSchema.optional(),
 	productServiceId: z.number().int().positive().optional(),
@@ -127,6 +288,14 @@ export const SalesPaymentSchema = z.object({
 })
 
 export const SalesInvoiceSchema = z.object({
+	offlineReference: z.string().nullable().optional(),
+	offlineCreatedAt: DateTimeStringSchema.nullable().optional(),
+	offlineProvisionalNumber: z.string().nullable().optional(),
+	finalNumber: z.string().nullable().optional(),
+	renumberedAt: DateTimeStringSchema.nullable().optional(),
+	renumberReason: z.string().nullable().optional(),
+	statutoryBenefitVerification: RecordedStatutoryBenefitVerificationSchema.nullable().optional(),
+	statutoryDiscountBreakdown: StatutoryDiscountBreakdownSchema.nullable().optional(),
 	sourceCustomerName: z.string().nullable().optional(),
 	sourceCustomerTin: z.string().nullable().optional(),
 	sourceCustomerAddress: z.string().nullable().optional(),
@@ -157,9 +326,53 @@ export const SalesInvoiceSchema = z.object({
 	businessStyle: z.string().nullable(),
 	terms: z.string().nullable(),
 	oscaPwdIdNo: z.string().nullable(),
+	...BeneficiaryIdentityFields,
 	discountBeneficiaryName: z.string().nullable(),
 	discountBeneficiaryAddress: z.string().nullable(),
 	cardholderSignature: z.string().nullable(),
+	buyerEmail: z.string().nullable().optional(),
+	buyerDeliveryStatus: z.enum(["sent", "failed"]).nullable().optional(),
+	buyerDeliveryAt: DateTimeStringSchema.nullable().optional(),
+	sendToBuyerOnPost: z.boolean().nullable().optional(),
+	manualSerial: z.string().nullable().optional(),
+	downtimeReason: z.string().nullable().optional(),
+	downtimeFrom: z.string().nullable().optional(),
+	downtimeTo: z.string().nullable().optional(),
+	groupDiscountAllocation: z
+		.object({
+			mode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
+			headCount: z.number().int(),
+			qualifiedCount: z.number().int().optional(),
+			vatRate: z.string(),
+			ordinaryDiscount: z.string().optional(),
+			remarks: z.string().optional(),
+			totalDiscount: z.string(),
+			totalVatExempt: z.string(),
+			totalVatExemption: z.string().optional(),
+			totalNet: z.string(),
+			totalDue: z.string().optional(),
+			allocations: z.array(
+				z.object({
+					name: z.string(),
+					idNo: z.string(),
+					tin: z.string().nullable(),
+					signature: z.string().nullable(),
+					classification: z.string(),
+					shareInclusive: z.string(),
+					vatExclusive: z.string().optional(),
+					vatExemptAmount: z.string(),
+					vatExemption: z.string().optional(),
+					vatAmount: z.string().optional(),
+					vatTreatment: z.enum(["exempt", "preserve_vat"]).optional(),
+					rate: z.string().optional(),
+					discount: z.string(),
+					amountDue: z.string().optional(),
+					net: z.string(),
+				})
+			),
+		})
+		.nullable()
+		.optional(),
 	status: SalesInvoiceStatusSchema,
 	paymentStatus: PaymentStatusSchema,
 	postingStatus: PostingStatusSchema,
@@ -204,54 +417,135 @@ export const RecordSalesInvoicePrintSchema = SalesInvoiceIdSchema.extend({
 	mode: z.enum(["download", "pdf"]),
 })
 
-export const CreateSalesInvoiceSchema = z.object({
-	...HistoricalCaptureFields,
-	companyId: z.string().min(1),
-	branchId: z.number().int().positive().optional(),
-	terminalId: z.number().int().positive().optional(),
-	customerId: z.number().int().positive().optional(),
-	cashierId: z.string().optional(),
-	transactionDate: DateStringSchema,
-	dueDate: DateStringSchema.optional(),
-	documentType: InvoiceDocumentTypeSchema.default("sales_invoice"),
-	salesType: SalesTypeSchema.default("cash"),
-	businessStyle: z.string().trim().max(160).optional(),
-	terms: z.string().trim().max(120).optional(),
-	oscaPwdIdNo: z.string().trim().max(120).optional(),
-	discountBeneficiaryName: z.string().trim().max(160).optional(),
-	discountBeneficiaryAddress: z.string().trim().max(300).optional(),
-	cardholderSignature: z.string().trim().max(200).optional(),
-	scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
-	withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
-	additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
-	notes: z.string().optional(),
-	lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
-})
+export const CreateSalesInvoiceSchema = z
+	.object({
+		statutoryBenefitVerification: StatutoryBenefitVerificationSchema.nullable().optional(),
+		...HistoricalCaptureFields,
+		companyId: z.string().min(1),
+		branchId: z.number().int().positive().optional(),
+		terminalId: z.number().int().positive().optional(),
+		customerId: z.number().int().positive().optional(),
+		cashierId: z.string().optional(),
+		transactionDate: DateStringSchema,
+		dueDate: DateStringSchema.optional(),
+		documentType: InvoiceDocumentTypeSchema.default("sales_invoice"),
+		salesType: SalesTypeSchema.default("cash"),
+		businessStyle: z.string().trim().max(160).optional(),
+		terms: z.string().trim().max(120).optional(),
+		oscaPwdIdNo: z.string().trim().max(120).optional(),
+		...BeneficiaryIdentityFields,
+		discountBeneficiaryName: z.string().trim().max(160).optional(),
+		discountBeneficiaryAddress: z.string().trim().max(300).optional(),
+		cardholderSignature: z.string().trim().max(200).optional(),
+		buyerEmail: z.string().trim().max(160).optional(),
+		sendToBuyerOnPost: z.boolean().optional(),
+		manualSerial: z.string().trim().max(40).optional(),
+		downtimeReason: z.string().trim().max(300).optional(),
+		downtimeFrom: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.optional(),
+		downtimeTo: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.optional(),
+		issuingBranchCode: z
+			.string()
+			.regex(/^\d{5}$/)
+			.optional(),
+		reservedOfficialNumber: z.number().int().positive().optional(),
+		deviceId: z
+			.string()
+			.trim()
+			.regex(/^[A-Za-z0-9_-]{4,64}$/)
+			.optional(),
+		groupHeadCount: z.number().int().positive().max(100).optional(),
+		groupDiscountMode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
+		groupBeneficiaries: z
+			.array(
+				z.object({
+					name: z.string().trim().min(1).max(160),
+					idNo: z.string().trim().min(1).max(120),
+					tin: z.string().trim().max(20).optional(),
+					signature: z.string().trim().max(200).optional(),
+					classification: z.enum(BENEFICIARY_ID_TYPES),
+					exclusiveShare: z.number().positive().optional(),
+				})
+			)
+			.max(20)
+			.optional(),
+		scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
+		withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
+		additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
+		ownBilling: z.boolean().optional(),
+		referenceInvoiceNo: z.string().trim().max(40).optional(),
+		notes: z.string().optional(),
+		lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
+	})
+	.superRefine(validateBeneficiaryIdPair)
 
-export const UpdateSalesInvoiceSchema = z.object({
-	...HistoricalCaptureFields,
-	id: z.number().int().positive(),
-	companyId: z.string().min(1),
-	branchId: z.number().int().positive().optional(),
-	terminalId: z.number().int().positive().optional(),
-	customerId: z.number().int().positive().optional(),
-	cashierId: z.string().optional(),
-	transactionDate: DateStringSchema,
-	dueDate: DateStringSchema.optional(),
-	documentType: InvoiceDocumentTypeSchema.default("sales_invoice"),
-	salesType: SalesTypeSchema.default("cash"),
-	businessStyle: z.string().trim().max(160).optional(),
-	terms: z.string().trim().max(120).optional(),
-	oscaPwdIdNo: z.string().trim().max(120).optional(),
-	discountBeneficiaryName: z.string().trim().max(160).optional(),
-	discountBeneficiaryAddress: z.string().trim().max(300).optional(),
-	cardholderSignature: z.string().trim().max(200).optional(),
-	scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
-	withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
-	additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
-	notes: z.string().optional(),
-	lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
-})
+export const UpdateSalesInvoiceSchema = z
+	.object({
+		statutoryBenefitClearConfirmed: z.boolean().optional(),
+		statutoryBenefitVerification: StatutoryBenefitVerificationSchema.nullable().optional(),
+		...HistoricalCaptureFields,
+		id: z.number().int().positive(),
+		companyId: z.string().min(1),
+		branchId: z.number().int().positive().optional(),
+		terminalId: z.number().int().positive().optional(),
+		customerId: z.number().int().positive().optional(),
+		cashierId: z.string().optional(),
+		transactionDate: DateStringSchema,
+		dueDate: DateStringSchema.optional(),
+		documentType: InvoiceDocumentTypeSchema.default("sales_invoice"),
+		salesType: SalesTypeSchema.default("cash"),
+		businessStyle: z.string().trim().max(160).optional(),
+		terms: z.string().trim().max(120).optional(),
+		oscaPwdIdNo: z.string().trim().max(120).optional(),
+		...BeneficiaryIdentityFields,
+		discountBeneficiaryName: z.string().trim().max(160).optional(),
+		discountBeneficiaryAddress: z.string().trim().max(300).optional(),
+		cardholderSignature: z.string().trim().max(200).optional(),
+		buyerEmail: z.string().trim().max(160).optional(),
+		sendToBuyerOnPost: z.boolean().optional(),
+		manualSerial: z.string().trim().max(40).optional(),
+		downtimeReason: z.string().trim().max(300).optional(),
+		downtimeFrom: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.optional(),
+		downtimeTo: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.optional(),
+		issuingBranchCode: z
+			.string()
+			.regex(/^\d{5}$/)
+			.optional(),
+		groupHeadCount: z.number().int().positive().max(100).optional(),
+		groupDiscountMode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
+		groupBeneficiaries: z
+			.array(
+				z.object({
+					name: z.string().trim().min(1).max(160),
+					idNo: z.string().trim().min(1).max(120),
+					tin: z.string().trim().max(20).optional(),
+					signature: z.string().trim().max(200).optional(),
+					classification: z.enum(BENEFICIARY_ID_TYPES),
+					exclusiveShare: z.number().positive().optional(),
+				})
+			)
+			.max(20)
+			.optional(),
+		scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
+		withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
+		additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
+		ownBilling: z.boolean().optional(),
+		referenceInvoiceNo: z.string().trim().max(40).optional(),
+		notes: z.string().optional(),
+		lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
+	})
+	.superRefine(validateBeneficiaryIdPair)
 
 export const PostSalesInvoiceSchema = z.object({
 	id: z.number().int().positive(),
@@ -402,9 +696,17 @@ export const UpdateReceiptTemplateSchema = z.object({
 })
 
 export const SalesInvoiceReceiptPreviewSchema = z.object({
+	offlineReference: z.string().nullable().optional(),
+	offlineCreatedAt: DateTimeStringSchema.nullable().optional(),
+	offlineProvisionalNumber: z.string().nullable().optional(),
+	finalNumber: z.string().nullable().optional(),
+	renumberReason: z.string().nullable().optional(),
+	statutoryBenefitVerification: RecordedStatutoryBenefitVerificationSchema.nullable().optional(),
+	statutoryDiscountBreakdown: StatutoryDiscountBreakdownSchema.nullable().optional(),
 	invoiceId: z.number().int().positive(),
 	documentLabel: z.string(),
 	taxTreatment: ReceiptTaxTreatmentSchema.optional(),
+	vatAndPercentageTaxExempt: z.boolean().optional(),
 	taxpayerName: z.string(),
 	tradeName: z.string(),
 	tin: z.string(),
@@ -425,8 +727,48 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	serialNo: z.string(),
 	atpNo: z.string(),
 	atpIssuedAt: DateStringSchema.nullable().optional(),
+	atpValidUntil: DateStringSchema.nullable().optional(),
 	looseLeafPermitNo: z.string().optional(),
 	looseLeafPermitIssuedAt: DateStringSchema.nullable().optional(),
+	looseLeafPermitValidUntil: DateStringSchema.nullable().optional(),
+	eInvoicePermitNo: z.string().nullable().optional(),
+	eInvoicePermitIssuedAt: DateStringSchema.nullable().optional(),
+	eInvoicePermitValidUntil: DateStringSchema.nullable().optional(),
+	groupDiscountAllocation: z
+		.object({
+			mode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
+			headCount: z.number().int(),
+			qualifiedCount: z.number().int().optional(),
+			vatRate: z.string(),
+			ordinaryDiscount: z.string().optional(),
+			remarks: z.string().optional(),
+			totalDiscount: z.string(),
+			totalVatExempt: z.string(),
+			totalVatExemption: z.string().optional(),
+			totalNet: z.string(),
+			totalDue: z.string().optional(),
+			allocations: z.array(
+				z.object({
+					name: z.string(),
+					idNo: z.string(),
+					tin: z.string().nullable(),
+					signature: z.string().nullable(),
+					classification: z.string(),
+					shareInclusive: z.string(),
+					vatExclusive: z.string().optional(),
+					vatExemptAmount: z.string(),
+					vatExemption: z.string().optional(),
+					vatAmount: z.string().optional(),
+					vatTreatment: z.enum(["exempt", "preserve_vat"]).optional(),
+					rate: z.string().optional(),
+					discount: z.string(),
+					amountDue: z.string().optional(),
+					net: z.string(),
+				})
+			),
+		})
+		.nullable()
+		.optional(),
 	dateIssued: DateStringSchema.nullable(),
 	approvedInclusiveSeries: z.string(),
 	permitToUseNo: z.string(),
@@ -437,9 +779,11 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	customerName: z.string().nullable(),
 	customerTin: z.string().nullable(),
 	customerAddress: z.string().nullable(),
+	customerAccountNo: z.string().nullable().optional(),
 	businessStyle: z.string().nullable(),
 	terms: z.string().nullable(),
 	oscaPwdIdNo: z.string().nullable(),
+	...BeneficiaryIdentityFields,
 	discountBeneficiaryName: z.string().nullable(),
 	discountBeneficiaryAddress: z.string().nullable(),
 	cardholderSignature: z.string().nullable(),
@@ -459,6 +803,7 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 		z.object({
 			unit: z.string(),
 			description: z.string(),
+			taxType: ReceiptTaxTreatmentSchema.exclude(["mixed"]).nullable().optional(),
 			quantity: MoneyStringSchema,
 			unitPrice: MoneyStringSchema,
 			discountAmount: MoneyStringSchema,

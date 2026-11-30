@@ -1,12 +1,77 @@
 import { sql } from "drizzle-orm"
+import { z } from "zod"
 
+import {
+	STATUTORY_CATEGORY_CODES,
+	type StatutoryDiscountClassification,
+} from "@repo/contracts/statutory-benefits"
 import { createDBClient } from "@repo/db/client"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { workspaceCompanySql } from "@/common/security/workspace-sql"
 
 import type { DataSession } from "./types"
 
 type QueryRow = Record<string, unknown>
+
+function rowsOf<T>(result: unknown): T[] {
+	if (Array.isArray(result)) return result as T[]
+	if (result && typeof result === "object" && "rows" in result)
+		return ((result as { rows?: T[] }).rows ?? []) as T[]
+	return []
+}
+
+async function foodColumnReady(db: ReturnType<typeof createDBClient>) {
+	return (
+		rowsOf(
+			await db.execute(sql`
+				SELECT 1 AS ok
+				FROM information_schema.columns
+				WHERE table_schema = current_schema()
+					AND table_name = 'products_services'
+					AND column_name = 'is_food'
+			`)
+		).length > 0
+	)
+}
+
+const PositiveUnitSchema = z
+	.string()
+	.trim()
+	.regex(/^\d+(?:\.\d{1,6})?$/)
+	.refine(
+		value => Number.isFinite(Number(value)) && Number(value) > 0,
+		"Enter a positive quantity per catalog unit."
+	)
+const ClassificationInputSchema = z
+	.object({
+		categoryCodes: z.array(z.enum(STATUTORY_CATEGORY_CODES)).max(STATUTORY_CATEGORY_CODES.length),
+		evidence: z.string().trim().min(1).max(2000),
+		lpgUnitKg: PositiveUnitSchema.optional(),
+		keroseneUnitLitres: PositiveUnitSchema.optional(),
+	})
+	.strict()
+	.superRefine((value, ctx) => {
+		if (new Set(value.categoryCodes).size !== value.categoryCodes.length)
+			ctx.addIssue({
+				code: "custom",
+				path: ["categoryCodes"],
+				message: "Select each category once.",
+			})
+		if (value.categoryCodes.includes("bnpc_lpg_5") && !value.lpgUnitKg)
+			ctx.addIssue({
+				code: "custom",
+				path: ["lpgUnitKg"],
+				message: "Record LPG kilograms per catalog unit.",
+			})
+		if (value.categoryCodes.includes("bnpc_kerosene_5") && !value.keroseneUnitLitres)
+			ctx.addIssue({
+				code: "custom",
+				path: ["keroseneUnitLitres"],
+				message: "Record kerosene litres per catalog unit.",
+			})
+	})
 
 function rows<T extends QueryRow>(result: unknown): T[] {
 	if (Array.isArray(result)) return result as T[]
@@ -95,6 +160,7 @@ export async function GET(session: DataSession): Promise<Response> {
 				allowedItemTypes: ["Product", "Service", "Fee"],
 			})
 
+		const foodReady = await foodColumnReady(db)
 		const [itemRows, taxRows, accountRows] = await Promise.all([
 			db.execute(sql`
 				SELECT
@@ -108,6 +174,8 @@ export async function GET(session: DataSession): Promise<Response> {
 					p.unit_price        AS "unitPrice",
 					p.cost,
 					p.discountable,
+					${foodReady ? sql`p.is_food AS "isFood",` : sql``}
+					p.statutory_discount_classification AS "statutoryDiscountClassification",
 					p.notes,
 					p.status::text,
 					CONCAT(t.code, ' - ', t.name)                        AS "taxCode",
@@ -147,6 +215,8 @@ export async function GET(session: DataSession): Promise<Response> {
 			unitPrice: string
 			cost: string
 			discountable: boolean
+			isFood?: boolean | null
+			statutoryDiscountClassification: StatutoryDiscountClassification | null
 			notes: string | null
 			status: string
 			taxCode: string | null
@@ -167,6 +237,8 @@ export async function GET(session: DataSession): Promise<Response> {
 			unitPrice: row.unitPrice,
 			cost: row.cost,
 			discountable: row.discountable ? "Yes" : "No",
+			isFood: row.isFood ? "Yes" : "No",
+			statutoryDiscountClassification: row.statutoryDiscountClassification ?? null,
 			notes: row.notes ?? "",
 			salesAccount: row.salesAccount ?? "",
 			inventoryAccount: row.inventoryAccount ?? "",
@@ -194,6 +266,7 @@ export async function GET(session: DataSession): Promise<Response> {
 			accounts,
 			issuingScope: company.issuingScope,
 			allowedItemTypes: allowedTypesForScope(company.issuingScope).map(displayType),
+			statutoryCategoryCodes: STATUTORY_CATEGORY_CODES,
 		})
 	} catch (error) {
 		console.error("[products-services GET]", error)
@@ -228,6 +301,33 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			)
 		}
 		const quickCreate = body.quickCreate === true && mode !== "edit"
+		const hasClassification = Object.prototype.hasOwnProperty.call(
+			body,
+			"statutoryDiscountClassification"
+		)
+		let classification: StatutoryDiscountClassification | null = null
+		if (hasClassification && body.statutoryDiscountClassification !== null) {
+			if (quickCreate)
+				return Response.json(
+					{
+						message:
+							"Review statutory classifications in the product catalog before applying a benefit.",
+					},
+					{ status: 400 }
+				)
+			const parsed = ClassificationInputSchema.safeParse(body.statutoryDiscountClassification)
+			if (!parsed.success)
+				return Response.json(
+					{ message: parsed.error.issues.map(issue => issue.message).join(" ") },
+					{ status: 400 }
+				)
+			classification = {
+				...parsed.data,
+				version: 1,
+				reviewedById: session.user.id,
+				reviewedAt: new Date().toISOString(),
+			}
+		}
 		if (quickCreate) {
 			body.status = "Active"
 			body.cost = "0"
@@ -269,6 +369,17 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		}
 		const barcode = itemType === "product" ? generateBarcode(sku) : ""
 		const discountable = String(body.discountable ?? "Yes") === "Yes"
+		const isFood = String(body.isFood ?? "No") === "Yes"
+		const foodReady = await foodColumnReady(db)
+		if (isFood && !foodReady) {
+			return Response.json(
+				{
+					message:
+						"Food items need a database update before they can be saved. Existing items stay unchanged.",
+				},
+				{ status: 400 }
+			)
+		}
 		const isActive = status === "active"
 		const allowedTypes = allowedTypesForScope(company.issuingScope)
 		if (isActive && !allowedTypes.includes(itemType)) {
@@ -401,6 +512,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					inventory_account_id = ${inventoryAccountId},
 					cogs_account_id     = ${cogsAccountId},
 					discountable        = ${discountable},
+					statutory_discount_classification = CASE WHEN ${hasClassification} THEN ${classification === null ? null : JSON.stringify(classification)}::jsonb ELSE statutory_discount_classification END,
 					notes               = ${body.notes ? String(body.notes) : null},
 					status              = ${status}::product_status,
 					updated_at          = ${now}
@@ -417,7 +529,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					company_id, sku, barcode, name, description, type,
 					unit, unit_price, cost,
 					tax_config_id, sales_account_id, inventory_account_id, cogs_account_id,
-					discountable, notes, status, created_at, updated_at
+					discountable, statutory_discount_classification, notes, status, created_at, updated_at
 				)
 				VALUES (
 					${company.id},
@@ -434,6 +546,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${inventoryAccountId},
 					${cogsAccountId},
 					${discountable},
+					${classification === null ? null : JSON.stringify(classification)}::jsonb,
 					${body.notes ? String(body.notes) : null},
 					${status}::product_status,
 					${now},
@@ -442,6 +555,37 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				RETURNING id
 			`)
 			savedId = Number(rows(inserted)[0]?.id)
+		}
+
+		if (savedId && foodReady) {
+			await db.execute(sql`
+				UPDATE products_services
+				SET is_food = ${isFood}
+				WHERE id = ${savedId} AND company_id = ${company.id}
+			`)
+		}
+
+		if (savedId) {
+			const actor = getWorkspaceActor(session.user.id)
+			await recordWorkspaceAudit(db, {
+				companyId: company.id,
+				userId: session.user.id,
+				userName: actor?.name ?? null,
+				actorRole: actor?.role ?? null,
+				action: mode === "edit" ? "update" : "create",
+				module: "products-services",
+				entityName: "product_service",
+				entityId: String(savedId),
+				activity: `${mode === "edit" ? "Edited" : "Created"} ${itemType} ${String(body.name ?? sku)}`,
+				reference: sku || null,
+				newValues: {
+					sku,
+					name: String(body.name ?? ""),
+					type: itemType,
+					status,
+					unitPrice,
+				},
+			})
 		}
 
 		return Response.json({ ok: true, id: savedId })

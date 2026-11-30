@@ -1,6 +1,8 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common"
 import { and, eq, isNull } from "drizzle-orm"
 
+import { DEBIT_MEMO_INCREASE_MESSAGE } from "@repo/contracts/bir-functional"
+import type { AdjustmentDocumentKind } from "@repo/contracts/src/adjustment-series"
 import {
 	adjustmentDocuments,
 	auditLogs,
@@ -8,12 +10,14 @@ import {
 	customers,
 	glJournalEntries,
 	looseleafSourceDocuments,
-	posTerminals,
 	salesInvoiceLines,
-	salesInvoices,
+	type salesInvoices,
 } from "@repo/db/schema"
 
-type AdjustmentDocumentType = "cancelled_sale" | "void" | "sales_return" | "refund" | "correction"
+import { allocateAdjustmentSerial } from "./adjustment-serial"
+import { resolveAdjustmentTerminal } from "./adjustment-terminal"
+
+type AdjustmentDocumentType = AdjustmentDocumentKind
 
 export type PostedAdjustmentDocumentInput = {
 	companyId: string
@@ -34,6 +38,23 @@ export type PostedAdjustmentDocumentInput = {
 	quantityAdjusted?: string | number | null
 	creditMemoRef?: string | null
 	notes?: string | null
+	taxBreakdown?: {
+		vatable: string
+		vat: string
+		exempt: string
+		zeroRated: string
+		total: string
+	}
+	creditedLines?: Array<{
+		lineNo: number
+		description: string
+		unit: string
+		quantity: string
+		unitPrice: string
+		discountAmount: string
+		outputVatAmount: string
+		netAmount: string
+	}>
 }
 
 const asText = (value: string | number | null | undefined) => String(value ?? "0")
@@ -51,6 +72,8 @@ export async function createPostedAdjustmentDocument(
 	tx: any,
 	input: PostedAdjustmentDocumentInput
 ) {
+	if (input.documentType === "debit_memo")
+		throw new BadRequestException(DEBIT_MEMO_INCREASE_MESSAGE)
 	if (
 		!input.companyId ||
 		input.originalInvoice.companyId !== input.companyId ||
@@ -98,20 +121,11 @@ export async function createPostedAdjustmentDocument(
 			.from(branches)
 			.where(and(eq(branches.id, input.branchId ?? -1), eq(branches.companyId, input.companyId)))
 			.then((rows: any[]) => rows[0] ?? null),
-		tx
-			.select({
-				id: posTerminals.id,
-				terminalCode: posTerminals.terminalCode,
-				min: posTerminals.machineIdentificationNo,
-			})
-			.from(posTerminals)
-			.where(
-				and(
-					eq(posTerminals.id, input.terminalId ?? -1),
-					eq(posTerminals.branchId, input.branchId ?? -1)
-				)
-			)
-			.then((rows: any[]) => rows[0] ?? null),
+		resolveAdjustmentTerminal(tx, {
+			companyId: input.companyId,
+			branchId: input.branchId,
+			terminalId: input.terminalId,
+		}),
 		tx
 			.select({
 				lineNo: salesInvoiceLines.lineNo,
@@ -159,7 +173,7 @@ export async function createPostedAdjustmentDocument(
 			? { name: customer.name, tin: customer.tin, address: customer.address }
 			: { name: "Walk-in customer", tin: null, address: null },
 		terminal: terminal
-			? { code: terminal.terminalCode, machineIdentificationNo: terminal.min }
+			? { code: terminal.code, machineIdentificationNo: terminal.machineIdentificationNo }
 			: { code: null, machineIdentificationNo: null },
 		branch: branch ? { code: branch.code, name: branch.name, address: branch.address } : null,
 		totals: {
@@ -184,11 +198,14 @@ export async function createPostedAdjustmentDocument(
 		reason: input.reason,
 		postingDateTime: issuedAt.toISOString(),
 		approvedById: input.approvedById,
-		adjustedLines: invoiceLines.map((line: any) => ({
+		adjustedLines: (input.creditedLines ?? invoiceLines).map((line: any) => ({
 			lineNo: line.lineNo,
 			description: line.description,
-			quantityAdjusted: input.quantityAdjusted ?? asText(line.quantity),
+			quantityAdjusted: input.creditedLines
+				? line.quantity
+				: (input.quantityAdjusted ?? asText(line.quantity)),
 		})),
+		creditedLines: input.creditedLines ?? null,
 		adjustmentAmount: asText(input.adjustmentAmount),
 		vatReversal: asText(input.outputVatAmount),
 		discountReversal: "0.00",
@@ -197,17 +214,33 @@ export async function createPostedAdjustmentDocument(
 		resultingBalance: asText(input.resultingBalance),
 		journalReference: journal?.referenceNo ?? null,
 		notes: input.notes ?? null,
+		taxBreakdown: input.taxBreakdown ?? taxBreakdown(input),
 	}
 
-	// The temporary value is transaction-local; the final document number derives
-	// from the database sequence, making it sequential and globally unique.
+	// The serial is allocated in this transaction, before insert, so the immutable
+	// row is born with its final number. The counter row lock rolls back with the
+	// insert, so a failed issue does not leave a gap.
+	const allocated = await allocateAdjustmentSerial(tx, {
+		companyId: input.companyId,
+		branchId: input.branchId,
+		documentType: input.documentType,
+		invoiceNumbers: [
+			originalNo,
+			input.originalInvoice.invoiceNo ?? "",
+			input.originalInvoice.receiptNo,
+		],
+	})
+	const documentNo = allocated.documentNo
 	const [created] = await tx
 		.insert(adjustmentDocuments)
 		.values({
 			companyId: input.companyId,
 			branchId: input.branchId,
-			terminalId: input.terminalId,
-			documentNo: `ADJ-PENDING-${input.sourceModule}-${input.sourceRecordId}`,
+			terminalId: terminal?.id ?? input.terminalId,
+			documentNo,
+			seriesCode: allocated.seriesCode,
+			seriesNo: allocated.seriesNo,
+			seriesScope: allocated.seriesScope,
 			documentType: input.documentType,
 			sourceModule: input.sourceModule,
 			sourceRecordId: String(input.sourceRecordId),
@@ -223,16 +256,6 @@ export async function createPostedAdjustmentDocument(
 		.returning({ id: adjustmentDocuments.id })
 	if (!created) throw new Error("Unable to create adjustment evidence document.")
 
-	const documentNo = `ADJ-${issuedAt.getFullYear()}-${String(created.id).padStart(6, "0")}`
-	await tx
-		.update(adjustmentDocuments)
-		.set({ documentNo })
-		.where(
-			and(
-				eq(adjustmentDocuments.id, created.id),
-				eq(adjustmentDocuments.companyId, input.companyId)
-			)
-		)
 	if (input.journalEntryId) {
 		await tx
 			.update(glJournalEntries)
@@ -271,14 +294,47 @@ export async function createPostedAdjustmentDocument(
 		module: "sales_adjustments",
 		entityName: "adjustment_document",
 		entityId: String(created.id),
-		activity: `Generated adjustment document ${documentNo} adjusting ${originalNo}`,
-		newValues: { documentNo, documentType: input.documentType, originalDocumentNo: originalNo },
+		activity: `Issued ${allocated.label} ${documentNo} from the dedicated ${allocated.seriesCode} series, adjusting invoice ${originalNo}. Existing adjustment numbers were not renumbered.`,
+		newValues: {
+			documentNo,
+			seriesCode: allocated.seriesCode,
+			seriesNo: allocated.seriesNo,
+			seriesScope: allocated.seriesScope,
+			documentType: input.documentType,
+			originalDocumentNo: originalNo,
+			numbering: "dedicated-adjustment-series",
+		},
 		createdAt: issuedAt,
 	})
 
 	return { id: created.id, documentNo }
 }
 
-export function adjustmentDocumentNoFromId(id: number, date = new Date()) {
-	return `ADJ-${date.getFullYear()}-${String(id).padStart(6, "0")}`
+function money(value: string | number | null | undefined) {
+	const amount = Number(value ?? 0)
+	return (Number.isFinite(amount) ? amount : 0).toFixed(2)
+}
+
+function taxBreakdown(input: PostedAdjustmentDocumentInput) {
+	const invoice = input.originalInvoice as typeof input.originalInvoice & {
+		vatableAmount?: string | number | null
+		vatExemptAmount?: string | number | null
+		zeroRatedAmount?: string | number | null
+	}
+	const net = Number(invoice.netAmount ?? 0)
+	const adjustment = Number(input.adjustmentAmount ?? 0)
+	const full =
+		input.documentType === "void" ||
+		input.documentType === "cancelled_sale" ||
+		(net !== 0 && Math.abs(adjustment - net) < 0.005)
+	const share = !full && net !== 0 ? adjustment / net : 1
+	const portion = (value: string | number | null | undefined) =>
+		(Number(value ?? 0) * (full ? 1 : share)).toFixed(2)
+	return {
+		vatable: portion(invoice.vatableAmount),
+		vat: money(input.outputVatAmount),
+		exempt: portion(invoice.vatExemptAmount),
+		zeroRated: portion(invoice.zeroRatedAmount),
+		total: money(input.adjustmentAmount),
+	}
 }

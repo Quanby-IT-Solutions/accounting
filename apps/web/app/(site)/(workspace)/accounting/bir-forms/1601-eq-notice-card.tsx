@@ -12,6 +12,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	use1601EQPreviewQuery,
 	useBirFormsQuery,
@@ -99,8 +100,7 @@ export function Bir1601EQNoticeCard({
 		.filter(item => item.formType === "1601-EQ")
 		.map(item => ({ item, notice: noticeFor(item, asOf) }))
 		.filter(
-			(entry): entry is { item: BirFilingReminderItem; notice: Notice } =>
-				entry.notice !== null
+			(entry): entry is { item: BirFilingReminderItem; notice: Notice } => entry.notice !== null
 		)
 		.sort((a, b) => a.item.daysRemaining - b.item.daysRemaining)
 
@@ -216,9 +216,7 @@ export function Bir1601EQNoticeCard({
 						<h3 className="text-sm font-semibold">Notices</h3>
 						<span
 							className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-								hasAny
-									? "bg-red-500 text-white"
-									: "bg-muted text-muted-foreground"
+								hasAny ? "bg-red-500 text-white" : "bg-muted text-muted-foreground"
 							}`}
 						>
 							{totalCount}
@@ -226,31 +224,25 @@ export function Bir1601EQNoticeCard({
 					</div>
 
 					{!hasAny ? (
-						<p className="text-sm text-muted-foreground">
-							No notices right now.
-						</p>
+						<p className="text-muted-foreground text-sm">No notices right now.</p>
 					) : (
 						<ul className="space-y-2">
 							{preview.map(item => (
 								<li
 									key={item.id}
-									className="flex items-start gap-2 rounded-md bg-muted/40 px-2 py-1.5"
+									className="bg-muted/40 flex items-start gap-2 rounded-md px-2 py-1.5"
 								>
-									<span
-										className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${item.dot}`}
-									/>
+									<span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${item.dot}`} />
 									<div className="min-w-0">
 										<p className="truncate text-xs font-medium">{item.title}</p>
-										<p className="truncate text-[11px] text-muted-foreground">
-											{item.subtitle}
-										</p>
+										<p className="text-muted-foreground truncate text-[11px]">{item.subtitle}</p>
 									</div>
 								</li>
 							))}
 						</ul>
 					)}
 
-					<p className="text-[11px] text-muted-foreground">
+					<p className="text-muted-foreground text-[11px]">
 						{hasAny
 							? totalCount > PREVIEW_LIMIT
 								? `+${totalCount - PREVIEW_LIMIT} more · click to view all`
@@ -270,9 +262,9 @@ export function Bir1601EQNoticeCard({
 					</DialogHeader>
 
 					{!hasAny ? (
-						<div className="rounded-lg border border-dashed bg-muted/20 px-6 py-10 text-center">
+						<div className="bg-muted/20 rounded-lg border border-dashed px-6 py-10 text-center">
 							<p className="text-sm font-medium">No notices right now</p>
-							<p className="mt-1 text-xs text-muted-foreground">
+							<p className="text-muted-foreground mt-1 text-xs">
 								Filing reminders and amendment notices will appear here.
 							</p>
 						</div>
@@ -281,18 +273,14 @@ export function Bir1601EQNoticeCard({
 							{blocked.length > 0 ? (
 								<section className="space-y-3">
 									<div className="flex items-center justify-between">
-										<h3 className="text-sm font-semibold tracking-tight">
-											Missing 0619-E
-										</h3>
-										<span className="text-xs text-muted-foreground">
-											{blocked.length} open
-										</span>
+										<h3 className="text-sm font-semibold tracking-tight">Missing 0619-E</h3>
+										<span className="text-muted-foreground text-xs">{blocked.length} open</span>
 									</div>
 									<ul className="space-y-2">
 										{blocked.map(entry => (
 											<li
 												key={entry.id}
-												className="flex items-center justify-between gap-4 rounded-lg border bg-card p-4"
+												className="bg-card flex items-center justify-between gap-4 rounded-lg border p-4"
 											>
 												<div className="min-w-0 space-y-1">
 													<div className="flex flex-wrap items-center gap-2">
@@ -301,22 +289,24 @@ export function Bir1601EQNoticeCard({
 															{monthLabel(entry.year, entry.month)}
 														</span>
 													</div>
-													<p className="text-xs text-muted-foreground">
-														Q{entry.quarter} {entry.year} credits this month, but
-														its monthly return is gone.
+													<p className="text-muted-foreground text-xs">
+														Q{entry.quarter} {entry.year} credits this month, but its monthly return
+														is gone.
 													</p>
 												</div>
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													onClick={() => {
-														onOpenMonthly(monthKey(entry.year, entry.month))
-														setOpen(false)
-													}}
-												>
-													Open
-												</Button>
+												<RowActionsMenu label={`Actions for ${entry.id}`}>
+													<Button
+														type="button"
+														size="sm"
+														variant="outline"
+														onClick={() => {
+															onOpenMonthly(monthKey(entry.year, entry.month))
+															setOpen(false)
+														}}
+													>
+														Open
+													</Button>
+												</RowActionsMenu>
 											</li>
 										))}
 									</ul>
@@ -329,15 +319,13 @@ export function Bir1601EQNoticeCard({
 										<h3 className="text-sm font-semibold tracking-tight">
 											Amended filings available
 										</h3>
-										<span className="text-xs text-muted-foreground">
-											{amended.length} open
-										</span>
+										<span className="text-muted-foreground text-xs">{amended.length} open</span>
 									</div>
 									<ul className="space-y-2">
 										{amended.map(entry => (
 											<li
 												key={entry.id}
-												className="flex items-center justify-between gap-4 rounded-lg border bg-card p-4"
+												className="bg-card flex items-center justify-between gap-4 rounded-lg border p-4"
 											>
 												<div className="min-w-0 space-y-1">
 													<div className="flex flex-wrap items-center gap-2">
@@ -346,21 +334,23 @@ export function Bir1601EQNoticeCard({
 															Q{entry.quarter} {entry.year}
 														</span>
 													</div>
-													<p className="text-xs text-muted-foreground">
+													<p className="text-muted-foreground text-xs">
 														Recomputed totals no longer match the filed return.
 													</p>
 												</div>
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													onClick={() => {
-														onOpenAmendedQuarter(entry.year, entry.quarter)
-														setOpen(false)
-													}}
-												>
-													Open
-												</Button>
+												<RowActionsMenu label={`Actions for ${entry.id}`}>
+													<Button
+														type="button"
+														size="sm"
+														variant="outline"
+														onClick={() => {
+															onOpenAmendedQuarter(entry.year, entry.quarter)
+															setOpen(false)
+														}}
+													>
+														Open
+													</Button>
+												</RowActionsMenu>
 											</li>
 										))}
 									</ul>
@@ -370,10 +360,8 @@ export function Bir1601EQNoticeCard({
 							{filingNotices.length > 0 ? (
 								<section className="space-y-3">
 									<div className="flex items-center justify-between">
-										<h3 className="text-sm font-semibold tracking-tight">
-											Filing reminders
-										</h3>
-										<span className="text-xs text-muted-foreground">
+										<h3 className="text-sm font-semibold tracking-tight">Filing reminders</h3>
+										<span className="text-muted-foreground text-xs">
 											{filingNotices.length} open
 										</span>
 									</div>
@@ -381,7 +369,7 @@ export function Bir1601EQNoticeCard({
 										{filingNotices.map(({ item, notice }) => (
 											<li
 												key={`${item.formType}-${item.periodKey}`}
-												className="flex items-center justify-between gap-4 rounded-lg border bg-card p-4"
+												className="bg-card flex items-center justify-between gap-4 rounded-lg border p-4"
 											>
 												<div className="min-w-0 space-y-1">
 													<div className="flex flex-wrap items-center gap-2">
@@ -396,25 +384,27 @@ export function Bir1601EQNoticeCard({
 														>
 															{notice.label}
 														</Badge>
-														<span className="text-sm font-medium">
-															Period {item.periodKey}
-														</span>
+														<span className="text-sm font-medium">Period {item.periodKey}</span>
 													</div>
-													<p className="text-xs text-muted-foreground">
+													<p className="text-muted-foreground text-xs">
 														Due {formatDay(item.dueDate)}
 													</p>
 												</div>
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													onClick={() => {
-														onOpenPeriod(item.periodKey)
-														setOpen(false)
-													}}
+												<RowActionsMenu
+													label={"Actions for " + `${item.formType}-${item.periodKey}`}
 												>
-													Open
-												</Button>
+													<Button
+														type="button"
+														size="sm"
+														variant="outline"
+														onClick={() => {
+															onOpenPeriod(item.periodKey)
+															setOpen(false)
+														}}
+													>
+														Open
+													</Button>
+												</RowActionsMenu>
 											</li>
 										))}
 									</ul>

@@ -346,7 +346,22 @@ async function templateFixture(
 			},
 			"@/services/realtime/use-realtime-refresh": { useRealtimeRefresh() {} },
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": {
-				useReceiptTemplateQuery: () => query,
+				useReceiptTemplateQuery: (_companyId, _enabled, requestedType = "vat_invoice") =>
+					requestedType === "payment_receipt"
+						? {
+								isSuccess: true,
+								isFetching: false,
+								isError: false,
+								data: {
+									...defaults,
+									id: 8,
+									companyId: "company-a",
+									templateType: "payment_receipt",
+									documentTitle: storedTemplate?.paymentDocumentTitle ?? "Acknowledgement Receipt",
+									brandName: storedTemplate?.brandName ?? defaults.brandName,
+								},
+							}
+						: query,
 				useUpdateReceiptTemplateMutation: () => ({
 					isPending: false,
 					mutateAsync: async input => {
@@ -667,6 +682,74 @@ test("discarding template edits preserves the company registration in the immedi
 	assert.equal(preview.props.template.brandName, "Saved business")
 	assert.equal(preview.props.template.sellerVatRegistrationType, "non_vat")
 	assert.equal(preview.props.receipt.sellerVatRegistrationType, "non_vat")
+	assert.deepEqual(fixture.mutations, [])
+})
+
+test("invoice and payment receipt templates are separate tabs and the receipt tab lists the three titles", async () => {
+	const fixture = await templateFixture(undefined, {
+		brandName: "Saved business",
+		documentTitle: "Service Invoice",
+		templateType: "vat_invoice",
+	})
+	assert.match(text(fixture.render()), /Invoice Templates/)
+	assert.match(text(fixture.render()), /Payment Receipt Templates/)
+	const invoiceOptions = nodes(fixture.render())
+		.filter(node => node.type === "SelectItem")
+		.map(node => node.props.value)
+	assert.deepEqual(invoiceOptions, [
+		"vat_invoice",
+		"non_vat_invoice",
+		"vat_exempt_invoice",
+		"vat_zero_rated_invoice",
+		"non_vat_mixed_invoice",
+	])
+	assert.equal(fixture.field("receipt-title").props.value, "Service Invoice")
+	const tabs = nodes(fixture.render()).find(node => node.type === "Tabs")
+	tabs.props.onValueChange("payment")
+	fixture.render()
+	const paymentTree = fixture.render()
+	assert.deepEqual(
+		nodes(paymentTree)
+			.filter(node => node.type === "SelectItem")
+			.map(node => node.props.value),
+		["Official Receipt", "Collection Receipt"]
+	)
+	assert.equal(
+		nodes(paymentTree).find(node => node.type === "ReceiptDocument").props.template.templateType,
+		"payment_receipt"
+	)
+	assert.equal(
+		nodes(paymentTree).find(node => node.type === "ReceiptDocument").props.template.documentTitle,
+		"Official Receipt"
+	)
+	nodes(paymentTree)
+		.find(node => node.type === "Select" && node.props.value === "Official Receipt")
+		.props.onValueChange("Collection Receipt")
+	const selected = fixture.render()
+	assert.equal(
+		nodes(selected).find(node => node.type === "ReceiptDocument").props.template.documentTitle,
+		"Collection Receipt"
+	)
+	assert.match(
+		nodes(selected).find(node => node.type === "ReceiptDocument").props.receipt.documentLabel,
+		/COLLECTION RECEIPT|Collection Receipt/
+	)
+	assert.deepEqual(fixture.mutations, [])
+	nodes(selected)
+		.find(node => node.type === "Tabs")
+		.props.onValueChange("invoice")
+	fixture.render()
+	const restored = fixture.render()
+	assert.equal(
+		nodes(restored).find(node => node.props?.id === "receipt-title").props.value,
+		"Service Invoice"
+	)
+	assert.deepEqual(
+		nodes(restored)
+			.filter(node => node.type === "SelectItem")
+			.map(node => node.props.value),
+		invoiceOptions
+	)
 	assert.deepEqual(fixture.mutations, [])
 })
 

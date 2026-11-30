@@ -2,7 +2,10 @@ import { Logger, ServiceUnavailableException } from "@nestjs/common"
 import { readFile } from "node:fs/promises"
 import { chromium } from "playwright"
 
+import { calculateInvoiceAmounts } from "@repo/contracts/invoice-calculation"
 import { DEFAULT_RECEIPT_TEMPLATE, type ReceiptPreviewData } from "@repo/contracts/receipt-template"
+
+import { buildDocumentSnapshot } from "@/modules/document-archive/archive-snapshot"
 
 import { INVOICE_PDF_TIMEOUT_MESSAGE, INVOICE_PDF_TIMEOUT_MS } from "./invoice-pdf-job"
 import { buildInvoicePdfHtml, qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
@@ -37,6 +40,809 @@ const receipt: ReceiptPreviewData = {
 	netAmount: 100,
 }
 
+const inputTaxNotice = "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX"
+
+it.each([
+	[
+		"naac_20",
+		"national_athlete_coach",
+		"0.20",
+		"preserve_original_vat",
+		"net_of_vat",
+		920,
+		120,
+		200,
+	],
+	["bnpc_general_5", "senior_citizen", "0.05", "discounted_vat", "retail_price", 1064, 114, 56],
+	["sc_pwd_20", "pwd", "0.20", "exempt", "net_of_vat", 800, 0, 200],
+	["solo_parent_child_goods_10", "solo_parent", "0.10", "exempt", "net_of_vat", 900, 0, 100],
+	["mov_20", "medal_of_valor_awardee", "0.20", "discounted_vat", "retail_price", 896, 96, 224],
+] as const)(
+	"prints the saved %s rate, basis and VAT mode in archived PDF markup",
+	async (code, type, rate, vatTreatment, discountBasis, total, vat, discount) => {
+		const original = {
+			quantity: "1",
+			unitPrice: "1120.00",
+			discountAmount: "0.00",
+			taxType: "vatable" as const,
+			taxRate: "0.12",
+			vatInclusive: true,
+		}
+		const result = calculateInvoiceAmounts({
+			lines: [
+				{
+					...original,
+					statutoryBenefit: { rate, vatTreatment, discountBasis, eligibleGrossAmount: "1120.00" },
+				},
+			],
+		})
+		const line = result.lines[0]!
+		const source = {
+			invoice: {
+				company_id: "company-a",
+				invoice_no: "000030",
+				status: "posted",
+				seller_vat_registration_type: "vat",
+				beneficiary_id_type: type,
+				beneficiary_id_no: "SAVED-POLICY-ID-00001",
+				gross_amount: result.grossAmount,
+				discount_amount: result.lineDiscount,
+				sc_pwd_discount: result.scPwdDiscount,
+				net_amount: result.netAmount,
+				vatable_amount: result.vatableSales,
+				output_vat_amount: result.vatAmount,
+				vat_exempt_amount: result.vatExemptSales,
+				zero_rated_amount: result.vatZeroRatedSales,
+				statutory_discount_breakdown: [
+					{
+						lineNo: 1,
+						description: "Saved classified item",
+						...line.benefit!,
+						policyCode: code,
+						policyVersion: "2026-11-28",
+						beneficiaryType: type,
+						categoryCodes: [code],
+						...(code === "bnpc_general_5" ? { capEligibleAmount: "1120.00" } : {}),
+					},
+				],
+			},
+			company: { legal_name: "Synthetic Policy Seller", business_tax_regime: "vat" },
+			lines: [
+				{
+					description: "Saved classified item",
+					quantity: line.quantity,
+					unit_price: line.unitPrice,
+					discount_amount: line.discountAmount,
+					net_amount: line.netAmount,
+					output_vat_amount: line.vatAmount,
+					tax_type: line.taxType,
+					vat_inclusive: line.vatInclusive,
+				},
+			],
+			template: { template_type: "vat_invoice", show_vat_breakdown: true },
+		}
+		const saved = JSON.stringify(buildDocumentSnapshot(source, "invoice"))
+		source.company.business_tax_regime = "non_vat"
+		source.invoice.statutory_discount_breakdown[0]!.discountRate = "0.99"
+		const snapshot = JSON.parse(saved)
+		const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+		expect(snapshot.receipt).toMatchObject({
+			calculationComplete: true,
+			totalSalesVatInclusive: 1120,
+			lessVat: 120,
+			amountNetOfVat: 1000,
+			netAmount: total,
+			outputVat: vat,
+		})
+		expect(html).toContain(
+			`<th>${code === "bnpc_general_5" ? "BNPC discount" : code === "naac_20" ? "NAAC discount" : code === "solo_parent_child_goods_10" ? "Solo Parent discount" : "Discount"} (${Number(rate) * 100}%)</th><td>${discount.toFixed(2)}</td>`
+		)
+		expect(html).toContain(
+			`<th>${code === "bnpc_general_5" ? "Eligible retail purchases" : `Discount base (${discountBasis === "retail_price" ? "retail price" : "net of VAT"})`}</th><td>${discountBasis === "retail_price" ? "1,120.00" : "1,000.00"}</td>`
+		)
+		if (code === "bnpc_general_5") {
+			expect(html).toContain("<strong>BNPC 5% SPECIAL DISCOUNT</strong>")
+			expect(html).toContain("Eligible purchases: PHP2,500.00; discount: PHP125.00 maximum.")
+			expect(html).toContain("Sunday–Saturday; no carryover.")
+			expect(html).toContain(
+				"Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>50.00</td>"
+			)
+		}
+		if (code === "naac_20") expect(html).toContain("<strong>NAAC 20% SPECIAL DISCOUNT</strong>")
+		if (code === "solo_parent_child_goods_10")
+			expect(html).toContain("<strong>SOLO PARENT 10% SPECIAL DISCOUNT</strong>")
+		expect(html).toContain(
+			`TOTAL AMOUNT DUE</th><td>${total.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>`
+		)
+		if (vatTreatment !== "exempt") {
+			expect(html).toContain("VAT exemption (not applicable)")
+			expect(html).not.toContain("VAT exemption (12%)")
+		}
+		expect(JSON.stringify(snapshot)).toBe(saved)
+	}
+)
+
+function statutoryArchiveSource() {
+	return {
+		invoice: {
+			company_id: "company-a",
+			invoice_no: "000020",
+			status: "posted",
+			seller_vat_registration_type: "vat",
+			gross_amount: "1120.00",
+			discount_amount: "320.00",
+			sc_pwd_discount: "200.00",
+			net_amount: "800.00",
+			balance_due: "800.00",
+			vatable_amount: "0.00",
+			output_vat_amount: "0.00",
+			vat_exempt_amount: "800.00",
+			zero_rated_amount: "0.00",
+			osca_pwd_id_no: "SAVED-PWD-00001",
+			statutory_discount_breakdown: [
+				{
+					lineNo: 1,
+					description: "Saved eligible item",
+					discountRate: "0.20",
+					discountBase: "1000.00",
+					discountAmount: "200.00",
+					vatExemptionRate: "0.12",
+					vatExemptionAmount: "120.00",
+				},
+			],
+		},
+		company: { legal_name: "Synthetic Statutory Seller", business_tax_regime: "vat" },
+		lines: [
+			{
+				description: "Saved eligible item",
+				quantity: "1",
+				unit_price: "1120.00",
+				discount_amount: "320.00",
+				net_amount: "800.00",
+				output_vat_amount: "0.00",
+				tax_type: "vat_exempt",
+				vat_inclusive: true,
+			},
+		],
+		template: { template_type: "vat_invoice", show_vat_breakdown: true },
+	}
+}
+
+it("prints saved 20% discount and verified 12% VAT exemption amounts after an archive round trip", async () => {
+	const source = statutoryArchiveSource()
+	const saved = JSON.stringify(buildDocumentSnapshot(source, "invoice"))
+	source.company.business_tax_regime = "non_vat"
+	source.invoice.statutory_discount_breakdown[0]!.vatExemptionRate = "0.99"
+	const snapshot = JSON.parse(saved)
+	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+	expect(html).toContain("<th>Discount base (net of VAT)</th><td>1,000.00</td>")
+	expect(html).toContain("<th>Discount (20%)</th><td>200.00</td>")
+	expect(html).toContain("<th>VAT exemption (12%)</th><td>120.00</td>")
+	expect(html).not.toContain("VAT exemption (99%)")
+	expect(html).toContain("TOTAL AMOUNT DUE</th><td>800.00</td>")
+	expect(snapshot.receipt).toMatchObject({
+		totalSalesVatInclusive: 1120,
+		lessVat: 120,
+		amountNetOfVat: 1000,
+		statutoryDiscountAmount: 200,
+		netAmount: 800,
+	})
+	expect(JSON.stringify(snapshot)).toBe(saved)
+})
+
+it("prints verified legacy discount/VAT amounts without claiming an unrecorded 12% VAT rate", async () => {
+	const source = statutoryArchiveSource()
+	const snapshot = buildDocumentSnapshot(
+		{ ...source, invoice: { ...source.invoice, statutory_discount_breakdown: null } },
+		"invoice"
+	)
+	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+	expect(html).toContain("<th>Discount (rate not recorded)</th><td>200.00</td>")
+	expect(html).toContain("<th>VAT exemption (rate not recorded)</th><td>120.00</td>")
+	expect(html).not.toContain("VAT exemption (12%)")
+	expect(html).not.toContain("<th>Discount (20%)</th>")
+})
+
+it.each(["0.05", "0.10", "0.20"])(
+	"prints recorded module discount rate %s and amount without guessing a VAT exemption rate",
+	async rate => {
+		const source = statutoryArchiveSource()
+		const discount = Number(rate) * 1000
+		const net = String(1000 - discount)
+		const snapshot = buildDocumentSnapshot(
+			{
+				...source,
+				invoice: {
+					...source.invoice,
+					gross_amount: "1000.00",
+					discount_amount: String(discount),
+					sc_pwd_discount: "0.00",
+					net_amount: net,
+					vat_exempt_amount: net,
+					statutory_discount_breakdown: null,
+					osca_pwd_id_no: "",
+				},
+				lines: [
+					{
+						...source.lines[0],
+						unit_price: "1000.00",
+						discount_amount: String(discount),
+						net_amount: net,
+					},
+				],
+				discounts: [
+					{
+						discount_type: "solo_parent",
+						rate,
+						amount: String(discount),
+						vat_impact_amount: "0.00",
+						beneficiary_name: "Saved Beneficiary",
+						beneficiary_id_no: "SAVED-ID-00002",
+					},
+				],
+			},
+			"invoice"
+		)
+		const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+		expect(html).toContain(`Discount (${Number(rate) * 100}%): ${discount.toFixed(2)}`)
+		expect(html).toContain("VAT adjustment: 0.00")
+		expect(html).not.toContain("VAT exemption (12%)")
+	}
+)
+
+it.each([
+	["senior_citizen", "OSCA or SC ID No."],
+	["pwd", "PWD ID No."],
+	["national_athlete_coach", "Philippine National Sports Team (PNSTM) Identification Card No."],
+	["solo_parent", "Solo Parent Identification Card No."],
+	["medal_of_valor_awardee", "MOV ID No."],
+	["medal_of_valor_dependent", "MOV Dependent ID No."],
+] as const)(
+	"prints the saved %s identity on the invoice face without applying a discount",
+	async (beneficiaryIdType, label) => {
+		const source = {
+			invoice: {
+				company_id: "company-a",
+				invoice_no: "000010",
+				document_type: "sales_invoice",
+				status: "posted",
+				seller_vat_registration_type: "vat",
+				gross_amount: "1120.00",
+				net_amount: "1120.00",
+				vatable_amount: "1000.00",
+				output_vat_amount: "120.00",
+				zero_rated_amount: "0.00",
+				vat_exempt_amount: "0.00",
+				beneficiary_id_type: beneficiaryIdType as string,
+				beneficiary_id_no: "SAVED-ID-00004567",
+				discount_amount: "0.00",
+				sc_pwd_discount: "0.00",
+			},
+			company: { legal_name: "Synthetic ID Seller", business_tax_regime: "vat" },
+			lines: [
+				{
+					description: "VAT-inclusive item",
+					quantity: "1",
+					unit_price: "1120.00",
+					net_amount: "1120.00",
+					output_vat_amount: "120.00",
+					vat_inclusive: true,
+					tax_type: "vatable",
+				},
+			],
+		}
+		const saved = JSON.stringify(buildDocumentSnapshot(source, "invoice"))
+		source.invoice.beneficiary_id_type = "pwd"
+		source.invoice.beneficiary_id_no = "CHANGED-LATER"
+		const snapshot = JSON.parse(saved)
+		const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+		const buyer = html.match(/<section class="qb-receipt-sold-to">([\s\S]*?)<\/section>/)?.[1]
+		expect(buyer).toContain(`<strong>${label}</strong><span>SAVED-ID-00004567</span>`)
+		expect(html).not.toContain("CHANGED-LATER")
+		expect(snapshot.receipt).toMatchObject({
+			netAmount: 1120,
+			outputVat: 120,
+			discountAmount: 0,
+			scPwdDiscount: 0,
+		})
+		expect(snapshot.receipt.discountDetails).toEqual([])
+		expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,120.00</td>")
+		expect(JSON.stringify(snapshot)).toBe(saved)
+	}
+)
+
+it("prints an unknown saved identity as generic and escapes the complete identifier", async () => {
+	const snapshot = buildDocumentSnapshot(
+		{
+			invoice: {
+				company_id: "company-a",
+				invoice_no: "000011",
+				document_type: "sales_invoice",
+				status: "posted",
+				net_amount: "100.00",
+				gross_amount: "100.00",
+				beneficiary_id_type: "legacy_other",
+				beneficiary_id_no: "PWD-LOOKING-000<&>",
+				osca_pwd_id_no: "OTHER-LEGACY-ID",
+			},
+			company: { legal_name: "Synthetic ID Seller", business_tax_regime: "non_vat" },
+			lines: [
+				{ description: "Saved sale", quantity: "1", unit_price: "100.00", net_amount: "100.00" },
+			],
+		},
+		"invoice"
+	)
+	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+	expect(html).toContain(
+		"<strong>Beneficiary ID No.</strong><span>PWD-LOOKING-000&lt;&amp;&gt;</span>"
+	)
+	expect(html).not.toContain("<strong>PWD ID No.</strong>")
+	expect(html).not.toContain("OTHER-LEGACY-ID")
+})
+
+it("retains an old untyped ID with the grouped legacy label and no guessed category", async () => {
+	const snapshot = buildDocumentSnapshot(
+		{
+			invoice: {
+				company_id: "company-a",
+				invoice_no: "000012",
+				document_type: "sales_invoice",
+				status: "posted",
+				net_amount: "100.00",
+				gross_amount: "100.00",
+				osca_pwd_id_no: "LEGACY-ID-0001",
+			},
+			company: { legal_name: "Synthetic ID Seller", business_tax_regime: "non_vat" },
+			lines: [
+				{ description: "Saved sale", quantity: "1", unit_price: "100.00", net_amount: "100.00" },
+			],
+		},
+		"invoice"
+	)
+	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+	expect(html).toContain("<strong>OSCA/SC/PWD ID No.</strong><span>LEGACY-ID-0001</span>")
+	expect(snapshot.receipt.beneficiaryIdType).toBeNull()
+	expect(snapshot.receipt.discountDetails).toEqual([])
+})
+
+it.each(["vat", "non_vat", "unconfigured", undefined] as const)(
+	"always prints the input-tax notice on archived payment/refund PDFs with %s seller registration",
+	async registration => {
+		for (const kind of ["payment-receipt", "refund-receipt"] as const) {
+			const isVat = registration === "vat"
+			const snapshot = JSON.parse(
+				JSON.stringify(
+					buildDocumentSnapshot(
+						{
+							invoice: {
+								company_id: "company-a",
+								invoice_no: "000007",
+								document_type: "sales_invoice",
+								status: "posted",
+								seller_vat_registration_type: registration,
+								gross_amount: "500.00",
+								vatable_amount: isVat ? "446.43" : "0.00",
+								output_vat_amount: isVat ? "53.57" : "0.00",
+								zero_rated_amount: "0.00",
+								net_amount: "500.00",
+								amount_paid: "300.00",
+								balance_due: "200.00",
+								sales_type: "credit",
+							},
+							company: { legal_name: "Synthetic Seller", business_tax_regime: registration },
+							lines: [
+								{
+									description: "Original sale",
+									quantity: "1",
+									unit_price: "500.00",
+									net_amount: "500.00",
+									tax_type: isVat ? "vatable" : "non_vat",
+									output_vat_amount: isVat ? "53.57" : "0.00",
+								},
+							],
+							payment: {
+								id: 8,
+								status: kind === "refund-receipt" ? "refund" : "posted",
+								amount: kind === "refund-receipt" ? "-300.00" : "300.00",
+								payment_method: "cash",
+								received_at: "2026-11-28T01:00:00Z",
+							},
+							template: { footer_html: "", show_draft_badge: false },
+						},
+						kind
+					)
+				)
+			)
+			if (registration === undefined) {
+				delete snapshot.receipt.sellerVatRegistrationType
+				delete snapshot.template.sellerVatRegistrationType
+			}
+			const saved = JSON.stringify(snapshot)
+			const html = await buildInvoicePdfHtml(snapshot.receipt, {
+				...snapshot.template,
+				footerHtml: "",
+				showVatBreakdown: false,
+				showDraftBadge: false,
+			})
+			expect(html).toContain(
+				`<div class="qb-receipt-input-tax-notice"><strong>${inputTaxNotice}</strong></div>`
+			)
+			expect(html).toMatch(/\.qb-receipt-input-tax-notice\s*\{[^}]*font-weight:\s*800/)
+			expect(html).toContain(
+				`${kind === "refund-receipt" ? "AMOUNT REFUNDED" : "TOTAL PAID AMOUNT"}</th><td>300.00</td>`
+			)
+			expect(JSON.stringify(snapshot)).toBe(saved)
+		}
+	}
+)
+
+it("keeps an ordinary VAT sales invoice free of the supplementary-document notice", async () => {
+	const html = await buildInvoicePdfHtml(
+		{
+			...receipt,
+			sellerVatRegistrationType: "vat",
+			taxTreatment: "vatable",
+			outputVat: 12,
+			netAmount: 112,
+		},
+		DEFAULT_RECEIPT_TEMPLATE
+	)
+	expect(html).not.toContain(inputTaxNotice)
+})
+
+it("retains the existing input-tax notice on a Non-VAT sales invoice", async () => {
+	const html = await buildInvoicePdfHtml(
+		{ ...receipt, sellerVatRegistrationType: "non_vat", taxTreatment: "non_vat", vatableSales: 0 },
+		{ ...DEFAULT_RECEIPT_TEMPLATE, footerHtml: "" }
+	)
+	expect(html).toContain(inputTaxNotice)
+})
+
+it("renders all four persisted mixed VAT amounts after an archive snapshot round trip", async () => {
+	const source = {
+		invoice: {
+			company_id: "company-a",
+			invoice_no: "000004",
+			document_type: "sales_invoice",
+			status: "posted",
+			transaction_date: "2026-11-28T01:00:00Z",
+			gross_amount: "1820.00",
+			discount_amount: "0.00",
+			vatable_amount: "1000.00",
+			output_vat_amount: "120.00",
+			vat_exempt_amount: "500.00",
+			zero_rated_amount: "200.00",
+			net_amount: "1820.00",
+			balance_due: "1820.00",
+			sales_type: "credit",
+		},
+		company: { legal_name: "Synthetic Mixed VAT Company", business_tax_regime: "vat" },
+		lines: [
+			{
+				description: "VAT-inclusive item",
+				quantity: "1",
+				unit_price: "1120.00",
+				net_amount: "1120.00",
+				output_vat_amount: "120.00",
+				vat_inclusive: true,
+			},
+			{
+				description: "Exempt item",
+				quantity: "1",
+				unit_price: "500.00",
+				net_amount: "500.00",
+				output_vat_amount: "0.00",
+			},
+			{
+				description: "Zero-rated item",
+				quantity: "1",
+				unit_price: "200.00",
+				net_amount: "200.00",
+				output_vat_amount: "0.00",
+			},
+		],
+		taxTypes: ["vatable", "vat_exempt", "zero_rated"],
+		template: { template_type: "vat_exempt_invoice", show_vat_breakdown: false },
+	}
+	const saved = JSON.stringify(buildDocumentSnapshot(source, "invoice"))
+	// Rendering uses persisted facts even after the source company and totals change.
+	source.company.business_tax_regime = "non_vat"
+	source.invoice.vatable_amount = "9999.00"
+	source.invoice.vat_exempt_amount = "0.00"
+	const snapshot = JSON.parse(saved)
+	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+	const breakdown = html.match(
+		/<table class="qb-receipt-small-table qb-receipt-vat-breakdown">([\s\S]*?)<\/table>/
+	)?.[1]
+	expect(breakdown).toBeDefined()
+	expect(breakdown).toContain("<th>VATable Sales</th><td>1,000.00</td>")
+	expect(breakdown).toContain("<th>VAT Amount</th><td>120.00</td>")
+	expect(breakdown).toContain("<th>VAT Exempt Sales</th><td>500.00</td>")
+	expect(breakdown).toContain("<th>Zero-Rated Sales</th><td>200.00</td>")
+	expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,820.00</td>")
+	expect(JSON.stringify(snapshot)).toBe(saved)
+})
+
+it.each([
+	["vat_exempt", "VAT Exempt Sales", "500.00"],
+	["zero_rated", "Zero-Rated Sale", "200.00"],
+] as const)(
+	"preserves the separate %s invoice label and VAT registration from its saved snapshot",
+	async (taxType, label, saleAmount) => {
+		const source = {
+			invoice: {
+				company_id: "company-a",
+				invoice_no: "000005",
+				document_type: "sales_invoice",
+				status: "posted",
+				transaction_date: "2026-11-28T01:00:00Z",
+				gross_amount: saleAmount,
+				vatable_amount: "0.00",
+				output_vat_amount: "0.00",
+				vat_exempt_amount: taxType === "vat_exempt" ? saleAmount : "0.00",
+				zero_rated_amount: taxType === "zero_rated" ? saleAmount : "0.00",
+				net_amount: saleAmount,
+				balance_due: saleAmount,
+				sales_type: "credit",
+			},
+			company: {
+				legal_name: "Synthetic VAT Company",
+				business_tax_regime: "vat",
+				tin: "123-456-789-00000",
+			},
+			lines: [
+				{
+					description: "Separate sale",
+					quantity: "1",
+					unit_price: saleAmount,
+					net_amount: saleAmount,
+					output_vat_amount: "0.00",
+				},
+			],
+			taxTypes: [taxType],
+			template: { template_type: "vat_invoice", show_vat_breakdown: false },
+		}
+		const persisted = JSON.stringify(buildDocumentSnapshot(source, "invoice"))
+		source.company.business_tax_regime = "non_vat"
+		source.taxTypes = [taxType === "vat_exempt" ? "zero_rated" : "vat_exempt"]
+		source.template.template_type = "non_vat_invoice"
+		const snapshot = JSON.parse(persisted)
+		for (const templateType of [
+			"vat_invoice",
+			"non_vat_invoice",
+			"vat_exempt_invoice",
+			"vat_zero_rated_invoice",
+		] as const) {
+			const html = await buildInvoicePdfHtml(snapshot.receipt, {
+				...snapshot.template,
+				templateType,
+				sellerVatRegistrationType: "non_vat",
+			})
+			expect(html).toContain(`Tax treatment: ${label}`)
+			expect(html).toContain("VAT REG TIN 123-456-789-00000")
+			expect(html).not.toContain("NON-VAT REG TIN")
+			expect(html).toContain(`TOTAL AMOUNT DUE</th><td>${saleAmount}</td>`)
+			for (const match of html.matchAll(/<th>Add: VAT<\/th><td>([^<]+)<\/td>/g))
+				expect(match[1]).toBe("0.00")
+		}
+		expect(snapshot.receipt.outputVat).toBe(0)
+		expect(snapshot.receipt.vatableSales).toBe(0)
+		expect(JSON.stringify(snapshot)).toBe(persisted)
+	}
+)
+
+it.each(["invoice", "payment-receipt", "refund-receipt"] as const)(
+	"prints the saved both-tax EXEMPT legend on the Non-VAT %s without changing its amount",
+	async kind => {
+		const source = {
+			invoice: {
+				company_id: "company-a",
+				invoice_no: "000006",
+				document_type: "sales_invoice",
+				status: "posted",
+				seller_vat_registration_type: "non_vat",
+				transaction_date: "2026-11-28T01:00:00Z",
+				gross_amount: "1000.00",
+				vatable_amount: "0.00",
+				output_vat_amount: "0.00",
+				vat_exempt_amount: "1000.00",
+				zero_rated_amount: "0.00",
+				net_amount: "1000.00",
+				amount_paid: "300.00",
+				balance_due: "700.00",
+				sales_type: "credit",
+			},
+			company: {
+				legal_name: "Synthetic saved Non-VAT Company",
+				business_tax_regime: "vat",
+				tin: "123-456-789-00000",
+			},
+			lines: ["vat_exempt", "out_of_scope"].map(taxType => ({
+				description: "Saved fully exempt sale",
+				quantity: "1",
+				unit_price: "500.00",
+				net_amount: "500.00",
+				tax_type: taxType,
+				output_vat_amount: "0.00",
+			})),
+			taxTypes: ["vatable"],
+			payment: {
+				id: 7,
+				status: kind === "refund-receipt" ? "refund" : "posted",
+				amount: kind === "refund-receipt" ? "-300.00" : "300.00",
+				payment_method: "cash",
+				received_at: "2026-11-28T02:00:00Z",
+			},
+		}
+		const saved = JSON.stringify(buildDocumentSnapshot(source, kind))
+		const snapshot = JSON.parse(saved)
+		const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+		expect(snapshot.receipt.vatAndPercentageTaxExempt).toBe(true)
+		expect(html).toMatch(/>\s*EXEMPT\s*</)
+		if (kind !== "invoice")
+			expect(html).toContain(
+				`<div class="qb-receipt-input-tax-notice"><strong>${inputTaxNotice}</strong></div>`
+			)
+		expect(html).toContain("NON-VAT REG TIN 123-456-789-00000")
+		expect(html).not.toContain("Tax treatment: VAT Exempt Sales")
+		expect(html).not.toContain("<th>Add: VAT</th>")
+		expect(snapshot.receipt.netAmount).toBe(kind === "invoice" ? 1000 : 300)
+		if (kind === "invoice") expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,000.00</td>")
+		else
+			expect(html).toContain(
+				`${kind === "refund-receipt" ? "AMOUNT REFUNDED" : "TOTAL PAID AMOUNT"}</th><td>300.00</td>`
+			)
+		expect(JSON.stringify(snapshot)).toBe(saved)
+	}
+)
+
+it("prints the two saved Non-VAT sales buckets in order without charging VAT or percentage tax", async () => {
+	const source = {
+		invoice: {
+			company_id: "company-a",
+			invoice_no: "000008",
+			document_type: "sales_invoice",
+			status: "posted",
+			seller_vat_registration_type: "non_vat",
+			gross_amount: "1120.00",
+			net_amount: "1120.00",
+			vatable_amount: "0.00",
+			output_vat_amount: "0.00",
+			zero_rated_amount: "0.00",
+			vat_exempt_amount: "1120.00",
+			balance_due: "1120.00",
+			sales_type: "credit",
+		},
+		company: { legal_name: "Synthetic saved Non-VAT Company", business_tax_regime: "vat" },
+		lines: [
+			{
+				description: "SSPT sale",
+				quantity: "1",
+				unit_price: "1000.00",
+				net_amount: "1000.00",
+				tax_type: "non_vat",
+				output_vat_amount: "0.00",
+			},
+			{
+				description: "Exempt sale",
+				quantity: "1",
+				unit_price: "120.00",
+				net_amount: "120.00",
+				tax_type: "vat_exempt",
+				output_vat_amount: "0.00",
+			},
+		],
+		taxTypes: ["vatable"],
+		template: { template_type: "vat_invoice", show_vat_breakdown: false },
+	}
+	const saved = JSON.stringify(buildDocumentSnapshot(source, "invoice"))
+	source.lines[0]!.tax_type = "vat_exempt"
+	source.invoice.net_amount = "9999.00"
+	const snapshot = JSON.parse(saved)
+	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+	const breakdown = html.match(
+		/<table[^>]*qb-receipt-mixed-sales-table[^>]*>([\s\S]*?)<\/table>/
+	)?.[1]
+	expect(breakdown).toBeDefined()
+	expect(
+		[...breakdown!.matchAll(/<tr><th>(.*?)<\/th><td>(.*?)<\/td><\/tr>/g)].map(match => [
+			match[1]!
+				.replace(/<br\s*\/?>/g, " ")
+				.replace(/<[^>]*>/g, "")
+				.replace(/\s+/g, " ")
+				.trim(),
+			match[2],
+		])
+	).toEqual([
+		["Sales Subject to Percentage Tax (SSPT)", "1,000.00"],
+		["Exempt Sales", "120.00"],
+	])
+	expect(snapshot.receipt).toMatchObject({
+		nonVatSales: 1000,
+		exemptSales: 120,
+		outputVat: 0,
+		netAmount: 1120,
+	})
+	expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,120.00</td>")
+	expect(html).not.toContain("<th>Add: VAT</th>")
+	expect(html).not.toMatch(/>\s*EXEMPT\s*</)
+	expect(JSON.stringify(snapshot)).toBe(saved)
+})
+
+it.each(["vat", "non_vat"] as const)(
+	"renders saved CWT separately on a discounted %s invoice and deducts it once",
+	async registration => {
+		const isVat = registration === "vat"
+		const source = {
+			invoice: {
+				company_id: "company-a",
+				invoice_no: "000009",
+				document_type: "sales_invoice",
+				status: "posted",
+				seller_vat_registration_type: registration,
+				gross_amount: "1200.00",
+				discount_amount: "80.00",
+				net_amount: "1120.00",
+				withholding_tax: "20.00",
+				vatable_amount: isVat ? "1000.00" : "0.00",
+				output_vat_amount: isVat ? "120.00" : "0.00",
+				zero_rated_amount: "0.00",
+				vat_exempt_amount: isVat ? "0.00" : "1120.00",
+				balance_due: "1100.00",
+				sales_type: "credit",
+			},
+			company: { legal_name: "Synthetic CWT Seller", business_tax_regime: registration },
+			lines: isVat
+				? [
+						{
+							description: "Discounted VAT-inclusive sale",
+							quantity: "1",
+							unit_price: "1200.00",
+							discount_amount: "80.00",
+							net_amount: "1120.00",
+							output_vat_amount: "120.00",
+							vat_inclusive: true,
+							tax_type: "vatable",
+						},
+					]
+				: [
+						{
+							description: "Discounted SSPT sale",
+							quantity: "1",
+							unit_price: "1050.00",
+							discount_amount: "50.00",
+							net_amount: "1000.00",
+							tax_type: "non_vat",
+							output_vat_amount: "0.00",
+						},
+						{
+							description: "Discounted exempt sale",
+							quantity: "1",
+							unit_price: "150.00",
+							discount_amount: "30.00",
+							net_amount: "120.00",
+							tax_type: "vat_exempt",
+							output_vat_amount: "0.00",
+						},
+					],
+			template: { footer_html: "", show_vat_breakdown: false },
+		}
+		const saved = JSON.stringify(buildDocumentSnapshot(source, "invoice"))
+		source.invoice.withholding_tax = "999.00"
+		const snapshot = JSON.parse(saved)
+		const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
+		expect(html).toContain("Less: Creditable Withholding Tax (CWT)</th><td>20.00</td>")
+		expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,100.00</td>")
+		expect(snapshot.receipt).toMatchObject({
+			netAmount: 1120,
+			discountAmount: 80,
+			withholdingTax: 20,
+			totalAmountDue: 1100,
+		})
+		expect(JSON.stringify(snapshot)).toBe(saved)
+	}
+)
+
 describe("draft invoice PDF watermark", () => {
 	it.each(["Sales Invoice", "Service Invoice"])(
 		"keeps the Non-VAT %s title and seller identity inside the PDF document without an outside heading",
@@ -52,7 +858,7 @@ describe("draft invoice PDF watermark", () => {
 			)
 			expect(html).not.toContain('class="qb-receipt-vat-title"')
 			expect(html).not.toContain("NON-VAT INVOICE")
-			expect(html).toContain("NON-VAT REGISTERED TIN 123-456-789-00000")
+			expect(html).toContain("NON-VAT REG TIN 123-456-789-00000")
 			expect(html).toContain(
 				`<span class="qb-receipt-title-kind">${documentLabel === "Sales Invoice" ? "SALES" : "SERVICE"}</span><span class="qb-receipt-title-main">INVOICE</span>`
 			)
@@ -76,7 +882,7 @@ describe("draft invoice PDF watermark", () => {
 	it.each([
 		["non_vat", "NON-VAT"],
 		["out_of_scope", "OUT-OF-SCOPE SALE"],
-		["vat_exempt", "VAT-EXEMPT SALE"],
+		["vat_exempt", "VAT Exempt Sales"],
 	])("keeps saved %s treatment visible in the PDF", async (taxTreatment, label) => {
 		const saved = qlegalReceiptPreview(
 			{
@@ -115,12 +921,12 @@ describe("draft invoice PDF watermark", () => {
 		const [seller, title] = header!.split('<div class="qb-receipt-title-block">')
 		if (taxTreatment === "non_vat") {
 			expect(seller).toContain(
-				'<div class="qb-receipt-muted">NON-VAT REGISTERED TIN 123-456-789-00000</div>'
+				'<div class="qb-receipt-muted">NON-VAT REG TIN 123-456-789-00000</div>'
 			)
 			expect(seller).not.toContain("Tax treatment:")
 		} else {
 			expect(seller).toContain(`Tax treatment: ${label}`)
-			expect(seller).toContain("VAT REGISTERED TIN 123-456-789-00000")
+			expect(seller).toContain("VAT REG TIN 123-456-789-00000")
 		}
 		expect(title).not.toContain(label)
 		expect(html).not.toContain('class="qb-receipt-title-subtitle"')
@@ -415,10 +1221,10 @@ it("prints explicit NON-VAT sales breakdown without a buyer VAT charge", async (
 		},
 		DEFAULT_RECEIPT_TEMPLATE
 	)
-	expect(html).toContain("Sales Subject to<br />Percentage Tax</th><td>1,000.00")
+	expect(html).toContain("Sales Subject to<br />Percentage Tax (SSPT)</th><td>1,000.00")
 	expect(html).toContain("Exempt Sales</th><td>120.00")
 	expect(html).not.toContain("<th>Add: VAT</th>")
-	expect(html).toContain("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.")
+	expect(html).toContain("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX")
 	expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,100.00")
 })
 
@@ -435,7 +1241,7 @@ it("prints EXEMPT when a NON-VAT sale is explicitly exempt from business tax", a
 		DEFAULT_RECEIPT_TEMPLATE
 	)
 	expect(html).toContain("Tax treatment: EXEMPT")
-	expect(html).not.toContain("Tax treatment: VAT-EXEMPT SALE")
+	expect(html).not.toContain("Tax treatment: VAT Exempt Sales")
 })
 
 it("keeps legacy NON-VAT sales separate from withholding without inventing percentage-tax classification", async () => {

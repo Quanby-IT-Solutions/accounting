@@ -1,9 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, asc, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm"
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
+	chartOfAccounts,
 	companies,
 	financeChartAccounts,
 	financialStatementAnnotations,
@@ -122,7 +123,8 @@ function toDateString(value: Date) {
 function inferNormalBalance(classification: string | null): "debit" | "credit" | null {
 	const normalized = classification?.trim().toLowerCase()
 	if (!normalized) return null
-	if (["asset", "expense"].includes(normalized)) return "debit"
+	if (["asset", "expense", "contra_income", "contra income"].includes(normalized)) return "debit"
+	if (["contra_asset", "contra asset"].includes(normalized)) return "credit"
 	if (["liability", "equity", "income", "revenue"].includes(normalized)) return "credit"
 	return null
 }
@@ -132,10 +134,10 @@ function classificationGroup(
 ): "asset" | "liability" | "equity" | "income" | "expense" | null {
 	const normalized = classification?.trim().toLowerCase()
 	if (!normalized) return null
-	if (normalized === "asset") return "asset"
+	if (["asset", "contra_asset", "contra asset"].includes(normalized)) return "asset"
 	if (normalized === "liability") return "liability"
 	if (normalized === "equity") return "equity"
-	if (normalized === "income" || normalized === "revenue") return "income"
+	if (["income", "revenue", "contra_income", "contra income"].includes(normalized)) return "income"
 	if (normalized === "expense") return "expense"
 	return null
 }
@@ -765,14 +767,25 @@ export class FinancialStatementsService {
 				accountId: glJournalEntryLines.accountId,
 				accountCode: financeChartAccounts.accountCode,
 				accountName: financeChartAccounts.title,
-				classification: financeChartAccounts.classification,
-				normalBalance: financeChartAccounts.normalBalance,
+				classification: sql<
+					string | null
+				>`coalesce(${chartOfAccounts.accountType}::text, ${financeChartAccounts.classification})`,
+				normalBalance: sql<
+					"debit" | "credit" | null
+				>`coalesce(${chartOfAccounts.normalBalance}::text, ${financeChartAccounts.normalBalance}::text)`,
 				debitAmount: glJournalEntryLines.debitAmount,
 				creditAmount: glJournalEntryLines.creditAmount,
 			})
 			.from(glJournalEntryLines)
 			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.leftJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.companyId, glJournalEntries.companyId),
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode)
+				)
+			)
 			.where(
 				and(
 					inArray(glJournalEntries.status, ["Posted", "Reversed"]),

@@ -36,6 +36,7 @@
 		"db:seed:demo": "pnpm --filter @repo/db seed:demo"
 	},
 	"devDependencies": {
+		"@electric-sql/pglite": "0.3.14",
 		"@repo/prettier-config": "workspace:*",
 		"@turbo/gen": "catalog:",
 		"prettier": "catalog:",

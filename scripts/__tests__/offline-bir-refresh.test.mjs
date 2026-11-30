@@ -7,6 +7,7 @@ import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
+const webRequire = createRequire(resolve(root, "apps/web/package.json"))
 const source = ts.transpileModule(
 	readFileSync(resolve(root, "apps/web/features/offline/lib/offline-runtime.ts"), "utf8"),
 	{
@@ -91,6 +92,10 @@ function fixture(allowedRoutes, respond) {
 		AbortSignal,
 		BroadcastChannel: undefined,
 		setInterval() {},
+		require: name => {
+			if (name === "@repo/contracts/offline-invoice") return webRequire(name)
+			throw new Error(`Unexpected offline runtime import: ${name}`)
+		},
 	})
 	return {
 		context,

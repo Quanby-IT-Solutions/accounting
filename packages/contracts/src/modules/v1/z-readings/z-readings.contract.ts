@@ -2,6 +2,10 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
+	SalesSummaryPdfSchema,
+	SalesSummaryReadingSchema,
+} from "../x-readings/x-readings.schema.js"
+import {
 	CloseZReadingSchema,
 	CorrectZReadingSchema,
 	ExportZReadingSchema,
@@ -13,6 +17,7 @@ import {
 	UpdateZReadingSchema,
 	ZReadingIdSchema,
 	ZReadingSchema,
+	ZReadingSummaryQuerySchema,
 } from "./z-readings.schema.js"
 
 const Z_READINGS_TAG = "Z Readings"
@@ -116,6 +121,36 @@ export const zReadingsContract = {
 		})
 		.input(CorrectZReadingSchema)
 		.output(ZReadingSchema),
+
+	summary: oc
+		.route({
+			method: "GET",
+			path: "/z-readings/summary/current",
+			summary: "Z reading for one business day",
+			tags: [Z_READINGS_TAG],
+		})
+		.input(ZReadingSummaryQuerySchema)
+		.output(SalesSummaryReadingSchema),
+
+	generateSummary: oc
+		.route({
+			method: "POST",
+			path: "/z-readings/summary/current",
+			summary: "Generate the Z reading for one business day",
+			tags: [Z_READINGS_TAG],
+		})
+		.input(ZReadingSummaryQuerySchema)
+		.output(SalesSummaryReadingSchema),
+
+	summaryPdf: oc
+		.route({
+			method: "GET",
+			path: "/z-readings/summary/current/pdf",
+			summary: "Download the Z reading PDF",
+			tags: [Z_READINGS_TAG],
+		})
+		.input(ZReadingSummaryQuerySchema)
+		.output(SalesSummaryPdfSchema),
 } as const
 
 export type ZReadingsContract = typeof zReadingsContract

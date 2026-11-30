@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Add01Icon, Eye, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { withholdingForAtc } from "@repo/contracts/withholding-amount"
+
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
@@ -23,6 +25,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -37,6 +40,7 @@ import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import {
+	useApPostingAccountsQuery,
 	useApproveApSupplierInvoiceMutation,
 	useApPurchaseOrderQuery,
 	useApPurchaseOrdersQuery,
@@ -54,6 +58,11 @@ import {
 	validatePaymentProofFile,
 } from "@/features/accounts-payable/lib/payment-proof-attachment"
 import { normalizePurchaseInvoiceOcr } from "@/features/accounts-payable/lib/purchase-invoice-ocr"
+import {
+	purchaseLineAmounts,
+	suggestedVat,
+	type PurchaseVatTreatment,
+} from "@/features/accounts-payable/lib/purchase-vat"
 import {
 	createSupplierInvoiceAttachmentUploader,
 	validateSupplierInvoiceFile,
@@ -92,6 +101,35 @@ function parseNumeric(value: string | number | undefined) {
 function formatCurrency(value: string | number | undefined) {
 	const amount = typeof value === "number" ? value : parseNumeric(value)
 	return `PHP ${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+type PostingAccountOption = {
+	id: number
+	accountCode: string
+	accountName: string
+	accountType: string
+}
+
+function postingAccountLabel(account: Pick<PostingAccountOption, "accountCode" | "accountName">) {
+	return `${account.accountCode} - ${account.accountName}`
+}
+
+function findPostingAccount(
+	accounts: PostingAccountOption[] | undefined,
+	id: number | string | null | undefined
+) {
+	if (id === null || id === undefined || id === "") return undefined
+	return accounts?.find(account => String(account.id) === String(id))
+}
+
+function orderedPostingAccounts(accounts: PostingAccountOption[] | undefined, firstType: string) {
+	const preferred = firstType.trim().toLowerCase()
+	return [...(accounts ?? [])].sort(
+		(left, right) =>
+			Number(right.accountType.trim().toLowerCase() === preferred) -
+				Number(left.accountType.trim().toLowerCase() === preferred) ||
+			left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
+	)
 }
 function filingMonthLabel(key: string) {
 	const [year, month] = key.split("-").map(Number)
@@ -132,10 +170,12 @@ type InvoiceLineForm = {
 	quantity: string
 	unitCost: string
 	taxAmount: string
+	vatTreatment: PurchaseVatTreatment
+	vatOverridden: boolean
+	withholdingAmount: string
+	withholdingOverridden: boolean
 }
 type InvForm = {
-	historicalRecord: boolean
-	historicalBuyerVatRegistrationType: "" | "vat" | "non_vat"
 	supplierId: string
 	invoiceNo: string
 	invoiceDate: string
@@ -147,8 +187,6 @@ type InvForm = {
 type VoucherForm = { supplierInvoiceId: string; amount: string; paymentReference: string }
 
 const EMPTY_INV: InvForm = {
-	historicalRecord: false,
-	historicalBuyerVatRegistrationType: "",
 	supplierId: "",
 	invoiceNo: "",
 	invoiceDate: new Date().toISOString().slice(0, 10),
@@ -162,6 +200,10 @@ const EMPTY_INV: InvForm = {
 			quantity: "1",
 			unitCost: "",
 			taxAmount: "0.00",
+			vatTreatment: "vatable",
+			vatOverridden: false,
+			withholdingAmount: "0.00",
+			withholdingOverridden: false,
 		},
 	],
 	notes: "",
@@ -211,8 +253,12 @@ export default function PurchaseDocumentsWorkspace({
 	)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [invForm, setInvForm] = useState<InvForm>(EMPTY_INV)
+	const [inputVatAccountId, setInputVatAccountId] = useState("")
+	const [saveInputVatAccount, setSaveInputVatAccount] = useState(true)
+	const [withholdingAccountId, setWithholdingAccountId] = useState("")
+	const [saveWithholdingAccount, setSaveWithholdingAccount] = useState(true)
+	const postingAccountsQuery = useApPostingAccountsQuery()
 	const [ewtLateDataAcknowledged, setEwtLateDataAcknowledged] = useState(false)
-	const isHistoricalInvoice = !isPurchaseOrder && invForm.historicalRecord
 	const [paymentMethod, setPaymentMethod] = useState<
 		"cash" | "card" | "bank_transfer" | "check" | "ewallet"
 	>("cash")
@@ -261,7 +307,7 @@ export default function PurchaseDocumentsWorkspace({
 			null
 		)
 	}, [ewtFormsQuery.data, invoiceEwtPeriod?.key])
-	useEffect(() => setEwtLateDataAcknowledged(false), [invoiceEwtMonthKey, isHistoricalInvoice])
+	useEffect(() => setEwtLateDataAcknowledged(false), [invoiceEwtMonthKey])
 	const needsEwtLateDataAcknowledgement = Boolean(submittedEwtMonth) && !ewtLateDataAcknowledged
 
 	const posQuery = useApPurchaseOrdersQuery(
@@ -271,7 +317,7 @@ export default function PurchaseDocumentsWorkspace({
 					forInvoice: true,
 					supplierId: invForm.supplierId ? Number(invForm.supplierId) : undefined,
 				},
-		isPurchaseOrder || (isFormOpen && !isHistoricalInvoice && Boolean(invForm.supplierId))
+		isPurchaseOrder || (isFormOpen && Boolean(invForm.supplierId))
 	)
 	const invoicesQuery = useApSupplierInvoicesQuery(
 		{ search: search.trim() || undefined },
@@ -421,15 +467,22 @@ export default function PurchaseDocumentsWorkspace({
 			current.supplierId ? current : { ...current, supplierId: String(matched.id) }
 		)
 	}, [suppliersQuery.data, ocrSupplier])
-	const invoiceSubtotal = invForm.lines.reduce(
-		(sum, line) => sum + parseNumeric(line.quantity) * parseNumeric(line.unitCost),
+	const invoiceAmounts = invForm.lines.map(line =>
+		purchaseLineAmounts(
+			parseNumeric(line.quantity),
+			parseNumeric(line.unitCost),
+			parseNumeric(line.taxAmount),
+			line.vatTreatment
+		)
+	)
+	const invoiceSubtotal = invoiceAmounts.reduce((sum, line) => sum + line.net, 0)
+	const invoiceTaxAmount = invoiceAmounts.reduce((sum, line) => sum + line.tax, 0)
+	const invoiceWithholding = invForm.lines.reduce(
+		(sum, line) => sum + parseNumeric(line.withholdingAmount),
 		0
 	)
-	const invoiceTaxAmount = invForm.lines.reduce(
-		(sum, line) => sum + parseNumeric(line.taxAmount),
-		0
-	)
-	const invoiceTotal = invoiceSubtotal + invoiceTaxAmount
+	const invoiceTotal = invoiceAmounts.reduce((sum, line) => sum + line.total, 0)
+	const invoiceAmountDue = invoiceTotal - invoiceWithholding
 	const ocrTotalsMismatch = Boolean(
 		ocrSourceAmounts &&
 		(invoiceOcrAmountMismatch(invoiceTotal, ocrSourceAmounts.total) ||
@@ -481,10 +534,57 @@ export default function PurchaseDocumentsWorkspace({
 		setPaymentProofFile(file ?? null)
 	}
 
-	function updateInvoiceLine(id: string, field: keyof Omit<InvoiceLineForm, "id">, value: string) {
+	function lineWithVat(line: InvoiceLineForm, patch: Partial<InvoiceLineForm>): InvoiceLineForm {
+		let next = { ...line, ...patch }
+		const quantity = parseNumeric(next.quantity)
+		const unitCost = parseNumeric(next.unitCost)
+		if (patch.vatTreatment && patch.vatTreatment !== "vatable")
+			next = { ...next, taxAmount: "0.00", vatOverridden: false }
+		else if (!next.vatOverridden && next.vatTreatment === "vatable") {
+			next = next.unitCost.trim()
+				? { ...next, taxAmount: suggestedVat(quantity, unitCost, next.vatTreatment).toFixed(2) }
+				: { ...next, taxAmount: "" }
+		}
+		if (!next.withholdingOverridden) {
+			const amounts = purchaseLineAmounts(
+				parseNumeric(next.quantity),
+				parseNumeric(next.unitCost),
+				parseNumeric(next.taxAmount),
+				next.vatTreatment
+			)
+			const code = next.atc.trim() || supplierAtcs[0]
+			next = {
+				...next,
+				withholdingAmount: withholdingForAtc(amounts.net.toFixed(2), code).withholding ?? "0.00",
+			}
+		}
+		return next
+	}
+
+	function updateInvoiceLine(
+		id: string,
+		field: "description" | "atc" | "quantity" | "unitCost" | "taxAmount" | "withholdingAmount",
+		value: string
+	) {
 		setInvForm(current => ({
 			...current,
-			lines: current.lines.map(line => (line.id === id ? { ...line, [field]: value } : line)),
+			lines: current.lines.map(line => {
+				if (line.id !== id) return line
+				if (field === "taxAmount")
+					return lineWithVat(line, { taxAmount: value, vatOverridden: true })
+				if (field === "withholdingAmount")
+					return lineWithVat(line, { withholdingAmount: value, withholdingOverridden: true })
+				return lineWithVat(line, { [field]: value })
+			}),
+		}))
+	}
+
+	function updateVatTreatment(id: string, treatment: PurchaseVatTreatment) {
+		setInvForm(current => ({
+			...current,
+			lines: current.lines.map(line =>
+				line.id === id ? lineWithVat(line, { vatTreatment: treatment, vatOverridden: false }) : line
+			),
 		}))
 	}
 
@@ -500,6 +600,10 @@ export default function PurchaseDocumentsWorkspace({
 					quantity: "1",
 					unitCost: "",
 					taxAmount: "0.00",
+					vatTreatment: "vatable",
+					vatOverridden: false,
+					withholdingAmount: "0.00",
+					withholdingOverridden: false,
 				},
 			],
 		}))
@@ -532,21 +636,11 @@ export default function PurchaseDocumentsWorkspace({
 		}
 		if (
 			!isPurchaseOrder &&
-			!isHistoricalInvoice &&
 			invForm.purchaseOrderId &&
 			(posQuery.isError || posQuery.isFetching || !selectedPurchaseOrder)
 		) {
 			setFormError(
 				"The selected purchase order is no longer available. Refresh its details or choose Direct purchase before saving."
-			)
-			return
-		}
-		if (
-			isHistoricalInvoice &&
-			(!invForm.invoiceDate || invForm.lines.some(line => !line.taxAmount.trim()))
-		) {
-			setFormError(
-				"Enter the original date and each line's source tax amount, including zero. Leave unverified registration and payment facts unconfirmed."
 			)
 			return
 		}
@@ -565,13 +659,40 @@ export default function PurchaseDocumentsWorkspace({
 			return
 		}
 		if (
-			invForm.lines.some(
-				line =>
+			invForm.lines.some(line => {
+				const inclusive = parseNumeric(line.quantity) * parseNumeric(line.unitCost)
+				const vat = parseNumeric(line.taxAmount)
+				return (
 					line.taxAmount.trim() &&
-					(!Number.isFinite(Number(line.taxAmount)) || Number(line.taxAmount) < 0)
-			)
+					(!Number.isFinite(Number(line.taxAmount)) || vat < 0 || vat - inclusive > 0.001)
+				)
+			})
 		) {
-			setFormError("Enter a valid tax amount for each invoice item.")
+			setFormError("Enter a VAT amount from 0 up to the VAT-inclusive line amount for each item.")
+			return
+		}
+		const enteredVat = invForm.lines.some(
+			line => line.vatTreatment === "vatable" && parseNumeric(line.taxAmount) > 0
+		)
+		const enteredWithholding = invForm.lines.some(line => parseNumeric(line.withholdingAmount) > 0)
+		if (
+			enteredWithholding &&
+			postingAccountsQuery.data?.withholdingPayableAccountId === null &&
+			!withholdingAccountId.trim()
+		) {
+			setFormError("Choose the withholding tax payable account before saving.")
+			return
+		}
+		if (enteredVat && postingAccountsQuery.isLoading) {
+			setFormError("Wait for the Input VAT accounts to load before saving.")
+			return
+		}
+		if (
+			enteredVat &&
+			postingAccountsQuery.data?.inputVatAccountId === null &&
+			!inputVatAccountId.trim()
+		) {
+			setFormError("Choose the Input VAT account for this company before saving.")
 			return
 		}
 		if (invForm.lines.some(line => !line.description.trim())) {
@@ -602,62 +723,73 @@ export default function PurchaseDocumentsWorkspace({
 							attachmentSize: attachment.size,
 						}
 					: {}),
-				lines: invForm.lines.map(line => ({
-					description: line.description.trim(),
-					atc: line.atc?.trim() || undefined,
-					quantity: parseNumeric(line.quantity),
-					unitCost: parseNumeric(line.unitCost),
-					taxAmount: parseNumeric(line.taxAmount),
-				})),
+				lines: invForm.lines.map(line => {
+					const amounts = purchaseLineAmounts(
+						parseNumeric(line.quantity),
+						parseNumeric(line.unitCost),
+						parseNumeric(line.taxAmount),
+						line.vatTreatment
+					)
+					return {
+						description: line.description.trim(),
+						atc: line.atc?.trim() || undefined,
+						quantity: parseNumeric(line.quantity),
+						unitCost: amounts.unitCost,
+						taxAmount: amounts.tax,
+						withholdingAmount: parseNumeric(line.withholdingAmount),
+					}
+				}),
 				notes: invForm.notes.trim() || undefined,
+			}
+			const postingChoice = {
+				...(inputVatAccountId.trim()
+					? { inputVatAccountId: Number(inputVatAccountId), saveInputVatAccount }
+					: {}),
+				...(withholdingAccountId.trim()
+					? {
+							withholdingPayableAccountId: Number(withholdingAccountId),
+							saveWithholdingAccount,
+						}
+					: {}),
 			}
 			if (isPurchaseOrder) {
 				await createPo.mutateAsync({
 					...sourceInput,
+					...postingChoice,
 					referenceNo: invForm.invoiceNo.trim() || undefined,
 					poDate: invForm.invoiceDate || undefined,
 				})
 			} else {
-				const proof =
-					!isHistoricalInvoice && paymentProofFile
-						? await uploadPaymentProof.current(paymentProofFile)
-						: null
+				const proof = paymentProofFile ? await uploadPaymentProof.current(paymentProofFile) : null
 				await createInvoice.mutateAsync({
 					...sourceInput,
-					historicalRecord: isHistoricalInvoice,
-					historicalBuyerVatRegistrationType: isHistoricalInvoice
-						? invForm.historicalBuyerVatRegistrationType || undefined
-						: undefined,
+					...postingChoice,
 					invoiceNo: invForm.invoiceNo.trim(),
 					invoiceDate: invForm.invoiceDate || undefined,
-					...(!isHistoricalInvoice && selectedPurchaseOrder
-						? { purchaseOrderId: selectedPurchaseOrder.id }
-						: {}),
-					...(isHistoricalInvoice ? { hasReceipt: Boolean(attachment) } : {}),
-					...(!isHistoricalInvoice
-						? {
-								cashDisbursement: {
-									paymentMethod,
-									paymentReference:
-										paymentReference.trim() ||
-										(paymentRequestReference.current ||= `PI-PAY-${crypto.randomUUID()}`),
-									paidAt: paymentDate || undefined,
-									...(proof
-										? {
-												proofAttachmentKey: proof.key,
-												proofAttachmentFileName: proof.fileName,
-												proofAttachmentMimeType: proof.mimeType,
-												proofAttachmentSize: proof.size,
-											}
-										: {}),
-								},
-							}
-						: {}),
+					...(selectedPurchaseOrder ? { purchaseOrderId: selectedPurchaseOrder.id } : {}),
+					cashDisbursement: {
+						paymentMethod,
+						paymentReference:
+							paymentReference.trim() ||
+							(paymentRequestReference.current ||= `PI-PAY-${crypto.randomUUID()}`),
+						paidAt: paymentDate || undefined,
+						...(proof
+							? {
+									proofAttachmentKey: proof.key,
+									proofAttachmentFileName: proof.fileName,
+									proofAttachmentMimeType: proof.mimeType,
+									proofAttachmentSize: proof.size,
+								}
+							: {}),
+					},
 				})
 			}
 			setIsFormOpen(false)
 			setInvForm(EMPTY_INV)
+			resetPostingAccountChoice()
 			setEwtLateDataAcknowledged(false)
+			if (postingChoice.saveInputVatAccount || postingChoice.saveWithholdingAccount)
+				void postingAccountsQuery.refetch()
 			setSupplierInvoiceFile(null)
 			setPaymentProofFile(null)
 			setPaymentReference("")
@@ -677,6 +809,13 @@ export default function PurchaseDocumentsWorkspace({
 			setIsUploadingInvoice(false)
 			invoiceSubmission.current = false
 		}
+	}
+
+	function resetPostingAccountChoice() {
+		setInputVatAccountId("")
+		setSaveInputVatAccount(true)
+		setWithholdingAccountId("")
+		setSaveWithholdingAccount(true)
 	}
 
 	function openInvoiceOcr() {
@@ -707,8 +846,8 @@ export default function PurchaseDocumentsWorkspace({
 			extracted.supplierName,
 			extracted.supplierTin
 		)
-		setInvForm(prev => {
-			const base = keepCurrent
+		setInvForm((prev): InvForm => {
+			const base: InvForm = keepCurrent
 				? prev
 				: {
 						...EMPTY_INV,
@@ -716,10 +855,40 @@ export default function PurchaseDocumentsWorkspace({
 						invoiceNo: "",
 						invoiceDate: "",
 						lines: [
-							{ id: "line-1", description: "", atc: "", quantity: "", unitCost: "", taxAmount: "" },
+							{
+								id: "line-1",
+								description: "",
+								atc: "",
+								quantity: "",
+								unitCost: "",
+								taxAmount: "",
+								vatTreatment: "vatable",
+								vatOverridden: false,
+								withholdingAmount: "0.00",
+								withholdingOverridden: false,
+							},
 						],
 						notes: "",
 					}
+			const lines: InvoiceLineForm[] = extracted.lines.length
+				? extracted.lines.map(line =>
+						lineWithVat(
+							{
+								id: line.id,
+								description: line.description,
+								atc: "",
+								quantity: line.quantity,
+								unitCost: line.unitCost,
+								taxAmount: line.taxAmount,
+								vatTreatment: "vatable",
+								vatOverridden: line.taxAmount.trim().length > 0,
+								withholdingAmount: "0.00",
+								withholdingOverridden: false,
+							},
+							{}
+						)
+					)
+				: base.lines
 			return {
 				...base,
 				purchaseOrderId: "",
@@ -731,9 +900,7 @@ export default function PurchaseDocumentsWorkspace({
 						: base.supplierId,
 				invoiceNo: extracted.invoiceNo || base.invoiceNo,
 				invoiceDate: extracted.invoiceDate || base.invoiceDate,
-				lines: extracted.lines.length
-					? extracted.lines.map(line => ({ ...line, atc: "" }))
-					: base.lines,
+				lines,
 				notes: [
 					base.notes,
 					`Source document: ${result.sourceFile.name}`,
@@ -855,7 +1022,14 @@ export default function PurchaseDocumentsWorkspace({
 		if (!viewInvoice) return
 		try {
 			setHistoryError(null)
-			setViewInvoice(await postInvoice.mutateAsync({ id: viewInvoice.id }))
+			setViewInvoice(
+				await postInvoice.mutateAsync({
+					id: viewInvoice.id,
+					...(inputVatAccountId.trim()
+						? { inputVatAccountId: Number(inputVatAccountId), saveInputVatAccount }
+						: {}),
+				})
+			)
 		} catch (error) {
 			setHistoryError(
 				error instanceof Error ? error.message : "Unable to post this historical invoice."
@@ -1025,20 +1199,22 @@ export default function PurchaseDocumentsWorkspace({
 														</span>
 													</td>
 													<td className="px-3 py-3 align-top">
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															onClick={() => setViewPurchaseOrderId(po.id)}
-														>
-															View order
-														</Button>
-														<OverrideDeleteButton
-															kind="purchase-order"
-															id={po.id}
-															reference={po.poNo}
-															onDeleted={() => setViewPurchaseOrderId(null)}
-														/>
+														<RowActionsMenu label={`Actions for ${po.poNo}`}>
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																onClick={() => setViewPurchaseOrderId(po.id)}
+															>
+																View order
+															</Button>
+															<OverrideDeleteButton
+																kind="purchase-order"
+																id={po.id}
+																reference={po.poNo}
+																onDeleted={() => setViewPurchaseOrderId(null)}
+															/>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))}
@@ -1064,14 +1240,11 @@ export default function PurchaseDocumentsWorkspace({
 										className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
 									>
 										<div className="min-w-0 space-y-1">
-											<AlertTitle>
-												Invoices added after a 0619-E was submitted
-											</AlertTitle>
+											<AlertTitle>Invoices added after a 0619-E was submitted</AlertTitle>
 											<AlertDescription className="text-amber-800 dark:text-amber-300">
-												These invoices were recorded after the 0619-E for their
-												month was filed, so the remittance it reported is short
-												until that month is amended. Open the amended 0619-E to
-												recalculate and refile it.
+												These invoices were recorded after the 0619-E for their month was filed, so
+												the remittance it reported is short until that month is amended. Open the
+												amended 0619-E to recalculate and refile it.
 											</AlertDescription>
 											<div className="mt-3 space-y-2">
 												{ewtLateDataMonths.map(month => (
@@ -1088,9 +1261,7 @@ export default function PurchaseDocumentsWorkspace({
 															size="sm"
 															variant="outline"
 															onClick={() =>
-																router.push(
-																	`/accounting/bir-forms/0619-e?month=${month.key}`
-																)
+																router.push(`/accounting/bir-forms/0619-e?month=${month.key}`)
 															}
 														>
 															Amend 0619-E
@@ -1102,91 +1273,95 @@ export default function PurchaseDocumentsWorkspace({
 									</Alert>
 								) : null}
 								<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
-								<RecordTableViewport label="Purchase invoices" sizing="natural" stackOnSmallScreens>
-									<table role="table" className="w-full text-sm">
-										<colgroup>
-											{[21, 23, 14, 20, 14, 8].map((width, index) => (
-												<col key={index} style={{ width: `${width}%` }} />
-											))}
-										</colgroup>
-										<thead>
-											<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Invoice No.
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Supplier
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Matched PO
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Total / Balance
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Payment Status
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Actions
-												</th>
-											</tr>
-										</thead>
-										<tbody>
-											{invoicePagination.pageItems.map(inv => (
-												<tr
-													key={inv.id}
-													className="hover:bg-muted/60 border-b transition-colors last:border-0"
-												>
-													<td className="px-4 py-3 align-top" data-label="Invoice No.">
-														<div>
-															<div className="font-medium">{inv.invoiceNo}</div>
-															<div className="text-muted-foreground text-xs">#{inv.id}</div>
-														</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Supplier">
-														<div>{inv.supplierName ?? "-"}</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Matched PO">
-														<div>{inv.purchaseOrderNo ?? "-"}</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Total / Balance">
-														<div>
-															<div className="text-right tabular-nums">
-																<p className="font-medium">{formatCurrency(inv.totalAmount)}</p>
-																<p className="text-muted-foreground text-xs">
-																	{inv.historicalRecord && inv.postingStatus === "unposted"
-																		? "Balance unconfirmed"
-																		: `Balance: ${formatCurrency(inv.balanceDue)}`}
-																</p>
+									<RecordTableViewport
+										label="Purchase invoices"
+										sizing="natural"
+										stackOnSmallScreens
+									>
+										<table role="table" className="w-full text-sm">
+											<colgroup>
+												{[21, 23, 14, 20, 14, 8].map((width, index) => (
+													<col key={index} style={{ width: `${width}%` }} />
+												))}
+											</colgroup>
+											<thead>
+												<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Invoice No.
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Supplier
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Matched PO
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Total / Balance
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Payment Status
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Actions
+													</th>
+												</tr>
+											</thead>
+											<tbody>
+												{invoicePagination.pageItems.map(inv => (
+													<tr
+														key={inv.id}
+														className="hover:bg-muted/60 border-b transition-colors last:border-0"
+													>
+														<td className="px-4 py-3 align-top" data-label="Invoice No.">
+															<div>
+																<div className="font-medium">{inv.invoiceNo}</div>
+																<div className="text-muted-foreground text-xs">#{inv.id}</div>
 															</div>
-														</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Payment Status">
-														<div>
-															{paymentStatus(inv) === "Paid" ? (
-																<span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-																	Paid
-																</span>
-															) : (
-																<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-																	{paymentStatus(inv)}
-																</span>
-															)}
-														</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Actions">
-														<div>
-															<div className="flex flex-wrap gap-1">
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Supplier">
+															<div>{inv.supplierName ?? "-"}</div>
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Matched PO">
+															<div>{inv.purchaseOrderNo ?? "-"}</div>
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Total / Balance">
+															<div>
+																<div className="text-right tabular-nums">
+																	<p className="font-medium">{formatCurrency(inv.totalAmount)}</p>
+																	<p className="text-muted-foreground text-xs">
+																		{inv.historicalRecord && inv.postingStatus === "unposted"
+																			? "Balance unconfirmed"
+																			: `Amount due: ${formatCurrency(inv.balanceDue)}`}
+																	</p>
+																</div>
+															</div>
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Payment Status">
+															<div>
+																{paymentStatus(inv) === "Paid" ? (
+																	<span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+																		Paid
+																	</span>
+																) : (
+																	<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+																		{paymentStatus(inv)}
+																	</span>
+																)}
+															</div>
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Actions">
+															<RowActionsMenu label={`Actions for ${inv.invoiceNo}`}>
 																<Button
 																	type="button"
-																	size="icon"
+																	size="sm"
 																	variant="ghost"
-																	className="size-8 text-slate-400"
+																	className="text-slate-400"
 																	aria-label={`View invoice ${inv.invoiceNo}`}
 																	title="View invoice"
 																	onClick={() => setViewInvoice(inv)}
 																>
 																	<HugeiconsIcon icon={Eye} className="size-4" />
+																	View invoice
 																</Button>
 																<OverrideDeleteButton
 																	kind="purchase-invoice"
@@ -1194,33 +1369,32 @@ export default function PurchaseDocumentsWorkspace({
 																	reference={inv.invoiceNo}
 																	onDeleted={() => setViewInvoice(null)}
 																/>
-															</div>
-														</div>
-													</td>
-												</tr>
-											))}
-											{invoices.length === 0 ? (
-												<tr>
-													<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-														<HugeiconsIcon
-															icon={ReceiptDollarIcon}
-															className="mx-auto mb-2 size-10 opacity-30"
-														/>
-														<p>
-															{search
-																? "No purchase invoices match your search."
-																: "No purchase invoices yet."}
-														</p>
-													</td>
-												</tr>
-											) : null}
-										</tbody>
-									</table>
-								</RecordTableViewport>
-								<div className="px-4 pb-3">
-									<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
+															</RowActionsMenu>
+														</td>
+													</tr>
+												))}
+												{invoices.length === 0 ? (
+													<tr>
+														<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+															<HugeiconsIcon
+																icon={ReceiptDollarIcon}
+																className="mx-auto mb-2 size-10 opacity-30"
+															/>
+															<p>
+																{search
+																	? "No purchase invoices match your search."
+																	: "No purchase invoices yet."}
+															</p>
+														</td>
+													</tr>
+												) : null}
+											</tbody>
+										</table>
+									</RecordTableViewport>
+									<div className="px-4 pb-3">
+										<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
+									</div>
 								</div>
-							</div>
 							</div>
 						) : null}
 
@@ -1255,21 +1429,23 @@ export default function PurchaseDocumentsWorkspace({
 														</span>
 													</td>
 													<td className="px-3 py-3 align-top">
-														{v.status === "paid" ? (
-															<Button
-																type="button"
-																size="sm"
-																variant="destructive"
-																onClick={() => handleReverseVoucher(v.id)}
-															>
-																Reverse
-															</Button>
-														) : null}
-														<OverrideDeleteButton
-															kind="payment"
-															id={v.id}
-															reference={v.voucherNo}
-														/>
+														<RowActionsMenu label={`Actions for ${v.voucherNo}`}>
+															{v.status === "paid" ? (
+																<Button
+																	type="button"
+																	size="sm"
+																	variant="destructive"
+																	onClick={() => handleReverseVoucher(v.id)}
+																>
+																	Reverse
+																</Button>
+															) : null}
+															<OverrideDeleteButton
+																kind="payment"
+																id={v.id}
+																reference={v.voucherNo}
+															/>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))}
@@ -1332,7 +1508,9 @@ export default function PurchaseDocumentsWorkspace({
 			<Dialog
 				open={isFormOpen && canWrite}
 				onOpenChange={open => {
-					if (!invoiceSubmission.current) setIsFormOpen(open)
+					if (invoiceSubmission.current) return
+					setIsFormOpen(open)
+					if (!open && !ocrSession.current.returnToForm) resetPostingAccountChoice()
 				}}
 			>
 				<DialogContent className="dark:border-border dark:bg-muted/35 flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden border-slate-200 bg-slate-50 p-0 shadow-2xl sm:max-w-[min(72rem,calc(100vw-1rem))]">
@@ -1343,18 +1521,12 @@ export default function PurchaseDocumentsWorkspace({
 							</div>
 							<div>
 								<DialogTitle className="dark:text-foreground text-lg tracking-tight text-slate-950">
-									{isPurchaseOrder
-										? "Create Purchase Order"
-										: isHistoricalInvoice
-											? "Capture Historical Purchase Invoice"
-											: "Create Purchase Invoice"}
+									{isPurchaseOrder ? "Create Purchase Order" : "Create Purchase Invoice"}
 								</DialogTitle>
 								<DialogDescription className="mt-1 leading-5">
 									{isPurchaseOrder
 										? "Record the supplier, source reference and items. This order remains For Payment until a payment is entered under Payments."
-										: isHistoricalInvoice
-											? "Preserve the original supplier number and date. Save a draft while registration, documents or settlement facts are being verified."
-											: "Record the supplier invoice, items and actual cash disbursement. Saving records its full payment under Payments."}
+										: "Record the supplier invoice, items and actual cash disbursement. Saving records its full payment under Payments."}
 								</DialogDescription>
 							</div>
 						</div>
@@ -1403,46 +1575,6 @@ export default function PurchaseDocumentsWorkspace({
 							aria-busy={isUploadingInvoice || createInvoice.isPending || createPo.isPending}
 							className="min-w-0 space-y-5"
 						>
-							{!isPurchaseOrder ? (
-								<div className="bg-background space-y-2 rounded-xl border p-4">
-									<Label htmlFor="purchase-capture-mode">Record type</Label>
-									<Select
-										value={isHistoricalInvoice ? "historical" : "current"}
-										onValueChange={value =>
-											setInvForm(current => ({
-												...current,
-												historicalRecord: value === "historical",
-												purchaseOrderId: "",
-												historicalBuyerVatRegistrationType: "",
-												invoiceDate:
-													value === "historical" ? "" : new Date().toISOString().slice(0, 10),
-												lines: current.lines.map(line => ({
-													...line,
-													taxAmount: value === "historical" ? "" : line.taxAmount,
-												})),
-											}))
-										}
-									>
-										<SelectTrigger id="purchase-capture-mode">
-											<SelectValue>
-												{isHistoricalInvoice
-													? "Historical record · save draft"
-													: "New purchase invoice"}
-											</SelectValue>
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="current">New purchase invoice</SelectItem>
-											<SelectItem value="historical">Historical record · save draft</SelectItem>
-										</SelectContent>
-									</Select>
-									{isHistoricalInvoice ? (
-										<p className="text-muted-foreground text-xs">
-											Enter source amounts, including zero tax where shown. A draft does not
-											establish an unpaid balance or record a payment.
-										</p>
-									) : null}
-								</div>
-							) : null}
 							<section className="dark:border-border dark:bg-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
 								<div className="mb-4 flex items-center gap-3">
 									<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
@@ -1564,8 +1696,8 @@ export default function PurchaseDocumentsWorkspace({
 													{submittedEwtMonth.formNumber}).
 												</p>
 												<p className="mt-1">
-													This invoice falls outside that filed remittance, so that 0619-E will need an
-													amendment. You can still save it now.
+													This invoice falls outside that filed remittance, so that 0619-E will need
+													an amendment. You can still save it now.
 												</p>
 											</div>
 											<label className="flex items-start gap-2 text-xs">
@@ -1575,24 +1707,54 @@ export default function PurchaseDocumentsWorkspace({
 													aria-describedby="ewt-late-data-ack"
 												/>
 												<span id="ewt-late-data-ack">
-													I understand this purchase invoice is late data for a month whose 0619-E is
-													already submitted.
+													I understand this purchase invoice is late data for a month whose 0619-E
+													is already submitted.
 												</span>
 											</label>
 										</div>
 									) : null}
-									{!isPurchaseOrder && !isHistoricalInvoice ? (
+									{!isPurchaseOrder ? (
 										<div className="space-y-2 md:col-span-2">
 											<Label htmlFor="purchase-order-reference">Purchase order (optional)</Label>
 											<Select
 												value={invForm.purchaseOrderId || "direct"}
 												disabled={!invForm.supplierId || posQuery.isFetching || posQuery.isLoading}
-												onValueChange={value =>
+												onValueChange={value => {
+													const order =
+														!value || value === "direct"
+															? undefined
+															: eligiblePurchaseOrders.find(item => String(item.id) === value)
 													setInvForm(current => ({
 														...current,
-														purchaseOrderId: !value || value === "direct" ? "" : value,
+														purchaseOrderId: order ? String(order.id) : "",
+														lines: order?.lines.length
+															? order.lines.map(line => {
+																	const quantity = parseNumeric(line.quantity)
+																	const inclusive =
+																		quantity > 0
+																			? parseNumeric(line.lineTotal) / quantity
+																			: parseNumeric(line.unitCost)
+																	return {
+																		id: `po-${line.id}`,
+																		description: line.description,
+																		atc: line.atc ?? "",
+																		quantity: line.quantity,
+																		unitCost: inclusive.toFixed(2),
+																		taxAmount: parseNumeric(line.taxAmount).toFixed(2),
+																		vatTreatment:
+																			parseNumeric(line.taxAmount) > 0
+																				? ("vatable" as const)
+																				: ("exempt" as const),
+																		vatOverridden: true,
+																		withholdingAmount: parseNumeric(line.withholdingAmount).toFixed(
+																			2
+																		),
+																		withholdingOverridden: true,
+																	}
+																})
+															: current.lines,
 													}))
-												}
+												}}
 											>
 												<SelectTrigger id="purchase-order-reference" className="w-full">
 													<SelectValue>
@@ -1642,43 +1804,206 @@ export default function PurchaseDocumentsWorkspace({
 											/>
 										</div>
 									) : null}
-									{isHistoricalInvoice ? (
-										<div className="space-y-2 md:col-span-2">
-											<Label htmlFor="purchase-historical-registration">
-												Buyer VAT registration on the original invoice date
-											</Label>
+								</div>
+							</section>
+
+							<section className="bg-card space-y-3 rounded-2xl border p-4">
+								<div className="space-y-1">
+									<h3 className="text-foreground text-sm font-semibold">Input VAT account</h3>
+									<p className="text-muted-foreground text-xs">
+										Used when this purchase has VAT. Asset accounts are listed first. The choice is
+										checked against this company&apos;s active posting accounts.
+									</p>
+								</div>
+								{postingAccountsQuery.isLoading ? (
+									<p role="status" className="text-muted-foreground text-sm">
+										Loading posting accounts…
+									</p>
+								) : postingAccountsQuery.isError ? (
+									<p role="alert" className="text-destructive text-sm">
+										Posting accounts could not be loaded.{" "}
+										<button
+											type="button"
+											className="underline"
+											onClick={() => void postingAccountsQuery.refetch()}
+										>
+											Retry
+										</button>
+									</p>
+								) : (postingAccountsQuery.data?.accounts.length ?? 0) === 0 ? (
+									<p className="text-muted-foreground text-sm">
+										No active posting accounts yet.{" "}
+										<Link href="/accounting/chart-of-accounts" className="underline">
+											Add one in the chart of accounts
+										</Link>
+										.
+									</p>
+								) : postingAccountsQuery.data?.inputVatAccountId !== null &&
+								  postingAccountsQuery.data?.inputVatAccountId !== undefined &&
+								  !inputVatAccountId ? (
+									<p className="text-foreground text-sm">
+										Company default{" "}
+										{
+											findPostingAccount(
+												postingAccountsQuery.data.accounts,
+												postingAccountsQuery.data?.inputVatAccountId
+											)?.accountCode
+										}{" "}
+										<Button
+											type="button"
+											variant="link"
+											className="h-auto p-0 underline"
+											onClick={() =>
+												setInputVatAccountId(String(postingAccountsQuery.data?.inputVatAccountId))
+											}
+										>
+											Change
+										</Button>
+									</p>
+								) : (
+									<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+										<div className="space-y-2">
+											<Label htmlFor="purchase-input-vat-account">Input VAT account</Label>
 											<Select
-												value={invForm.historicalBuyerVatRegistrationType || "unconfirmed"}
+												value={inputVatAccountId || "unset"}
 												onValueChange={value =>
-													setInvForm(current => ({
-														...current,
-														historicalBuyerVatRegistrationType:
-															value === "vat" || value === "non_vat" ? value : "",
-													}))
+													setInputVatAccountId(!value || value === "unset" ? "" : value)
 												}
 											>
-												<SelectTrigger id="purchase-historical-registration">
+												<SelectTrigger id="purchase-input-vat-account" className="w-full">
 													<SelectValue>
-														{invForm.historicalBuyerVatRegistrationType === "vat"
-															? "VAT registered"
-															: invForm.historicalBuyerVatRegistrationType === "non_vat"
-																? "NON-VAT registered"
-																: "Unconfirmed"}
+														{(() => {
+															const selected = findPostingAccount(
+																postingAccountsQuery.data?.accounts,
+																inputVatAccountId
+															)
+															return selected ? postingAccountLabel(selected) : "Choose an account"
+														})()}
 													</SelectValue>
 												</SelectTrigger>
 												<SelectContent>
-													<SelectItem value="unconfirmed">Unconfirmed</SelectItem>
-													<SelectItem value="vat">VAT registered</SelectItem>
-													<SelectItem value="non_vat">NON-VAT registered</SelectItem>
+													<SelectItem value="unset">Choose an account</SelectItem>
+													{orderedPostingAccounts(postingAccountsQuery.data?.accounts, "asset").map(
+														account => (
+															<SelectItem key={account.id} value={String(account.id)}>
+																{postingAccountLabel(account)}
+															</SelectItem>
+														)
+													)}
 												</SelectContent>
 											</Select>
-											<p className="text-muted-foreground text-xs">
-												Use the registration applicable to that date. Today&apos;s company profile
-												does not establish historical eligibility for input VAT.
-											</p>
 										</div>
-									) : null}
+										<label className="text-foreground flex items-center gap-2 pb-2 text-sm">
+											<Checkbox
+												checked={saveInputVatAccount}
+												onCheckedChange={checked => setSaveInputVatAccount(checked === true)}
+											/>
+											Save as the company default
+										</label>
+									</div>
+								)}
+							</section>
+
+							<section className="bg-card space-y-3 rounded-2xl border p-4">
+								<div className="space-y-1">
+									<h3 className="text-foreground text-sm font-semibold">Withholding tax payable</h3>
+									<p className="text-muted-foreground text-xs">
+										Recorded when the purchase invoice is paid. Liability accounts are listed first.
+										The choice is checked against this company&apos;s active posting accounts.
+									</p>
 								</div>
+								{postingAccountsQuery.isLoading ? (
+									<p role="status" className="text-muted-foreground text-sm">
+										Loading posting accounts…
+									</p>
+								) : postingAccountsQuery.isError ? (
+									<p role="alert" className="text-destructive text-sm">
+										Withholding accounts could not be loaded.{" "}
+										<button
+											type="button"
+											className="underline"
+											onClick={() => void postingAccountsQuery.refetch()}
+										>
+											Retry
+										</button>
+									</p>
+								) : (postingAccountsQuery.data?.accounts.length ?? 0) === 0 ? (
+									<p className="text-muted-foreground text-sm">
+										No active posting accounts yet.{" "}
+										<Link href="/accounting/chart-of-accounts" className="underline">
+											Add one in the chart of accounts
+										</Link>
+										.
+									</p>
+								) : postingAccountsQuery.data?.withholdingPayableAccountId !== null &&
+								  postingAccountsQuery.data?.withholdingPayableAccountId !== undefined &&
+								  !withholdingAccountId ? (
+									<p className="text-foreground text-sm">
+										Company default{" "}
+										{
+											findPostingAccount(
+												postingAccountsQuery.data.accounts,
+												postingAccountsQuery.data?.withholdingPayableAccountId
+											)?.accountCode
+										}{" "}
+										<Button
+											type="button"
+											variant="link"
+											className="h-auto p-0 underline"
+											onClick={() =>
+												setWithholdingAccountId(
+													String(postingAccountsQuery.data?.withholdingPayableAccountId)
+												)
+											}
+										>
+											Change
+										</Button>
+									</p>
+								) : (
+									<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+										<div className="space-y-2">
+											<Label htmlFor="purchase-withholding-account">
+												Withholding tax payable account
+											</Label>
+											<Select
+												value={withholdingAccountId || "unset"}
+												onValueChange={value =>
+													setWithholdingAccountId(!value || value === "unset" ? "" : value)
+												}
+											>
+												<SelectTrigger id="purchase-withholding-account" className="w-full">
+													<SelectValue>
+														{(() => {
+															const selected = findPostingAccount(
+																postingAccountsQuery.data?.accounts,
+																withholdingAccountId
+															)
+															return selected ? postingAccountLabel(selected) : "Choose an account"
+														})()}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="unset">Choose an account</SelectItem>
+													{orderedPostingAccounts(
+														postingAccountsQuery.data?.accounts,
+														"liability"
+													).map(account => (
+														<SelectItem key={account.id} value={String(account.id)}>
+															{postingAccountLabel(account)}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+										</div>
+										<label className="text-foreground flex items-center gap-2 pb-2 text-sm">
+											<Checkbox
+												checked={saveWithholdingAccount}
+												onCheckedChange={checked => setSaveWithholdingAccount(checked === true)}
+											/>
+											Save as the company default
+										</label>
+									</div>
+								)}
 							</section>
 
 							<section className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -1704,25 +2029,30 @@ export default function PurchaseDocumentsWorkspace({
 								</div>
 								<div className="overflow-x-auto">
 									<div className="min-w-0 px-3 py-4 sm:px-5 xl:min-w-[960px]">
-										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase xl:grid dark:text-slate-400">
+										<div className="hidden grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase xl:grid dark:text-slate-400">
 											<span>Description</span>
 											<span>ATC</span>
 											<span>Qty</span>
 											<span>Unit cost</span>
-											<span>Tax amount</span>
+											<span>VAT amount</span>
+											<span>Withholding</span>
 											<span className="text-right">Line total</span>
 											<span />
 										</div>
 										<div className="space-y-3">
 											{invForm.lines.map((line, index) => {
-												const lineTotal =
-													parseNumeric(line.quantity) * parseNumeric(line.unitCost) +
-													parseNumeric(line.taxAmount)
+												const amounts = purchaseLineAmounts(
+													parseNumeric(line.quantity),
+													parseNumeric(line.unitCost),
+													parseNumeric(line.taxAmount),
+													line.vatTreatment
+												)
+												const lineTotal = amounts.inclusive
 												const atcCode = line.atc.trim().toUpperCase()
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] xl:items-center xl:border-0 xl:p-2 [&>div]:min-w-0 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1"
+														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] xl:items-center xl:border-0 xl:p-2 [&>div]:min-w-0 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1"
 													>
 														<div>
 															<Label
@@ -1815,7 +2145,9 @@ export default function PurchaseDocumentsWorkspace({
 																htmlFor={`purchase-unit-cost-${line.id}`}
 																className="mb-1.5 block text-xs font-medium xl:sr-only"
 															>
-																Unit cost for item {index + 1}
+																{line.vatTreatment === "vatable"
+																	? `VAT-inclusive unit cost for item ${index + 1}`
+																	: `Unit cost for item ${index + 1}`}
 															</Label>
 															<Input
 																id={`purchase-unit-cost-${line.id}`}
@@ -1831,10 +2163,37 @@ export default function PurchaseDocumentsWorkspace({
 														</div>
 														<div>
 															<Label
+																htmlFor={`purchase-vat-treatment-${line.id}`}
+																className="mb-1.5 block text-xs font-medium xl:sr-only"
+															>
+																VAT treatment for item {index + 1}
+															</Label>
+															<Select
+																value={line.vatTreatment}
+																onValueChange={value =>
+																	updateVatTreatment(
+																		line.id,
+																		value === "exempt" || value === "zero_rated" ? value : "vatable"
+																	)
+																}
+															>
+																<SelectTrigger
+																	id={`purchase-vat-treatment-${line.id}`}
+																	className="bg-card mb-2 h-10 w-full"
+																>
+																	<SelectValue />
+																</SelectTrigger>
+																<SelectContent>
+																	<SelectItem value="vatable">VATable</SelectItem>
+																	<SelectItem value="exempt">Exempt</SelectItem>
+																	<SelectItem value="zero_rated">Zero-rated</SelectItem>
+																</SelectContent>
+															</Select>
+															<Label
 																htmlFor={`purchase-tax-${line.id}`}
 																className="mb-1.5 block text-xs font-medium xl:sr-only"
 															>
-																Tax amount for item {index + 1}
+																VAT amount for item {index + 1}
 															</Label>
 															<Input
 																id={`purchase-tax-${line.id}`}
@@ -1842,10 +2201,41 @@ export default function PurchaseDocumentsWorkspace({
 																min="0"
 																step="0.01"
 																value={line.taxAmount}
-																className="dark:bg-card bg-white"
-																placeholder="Review tax"
+																disabled={line.vatTreatment !== "vatable"}
+																className="bg-card"
+																placeholder="0.00"
+																aria-describedby={`purchase-net-${line.id}`}
 																onChange={event =>
 																	updateInvoiceLine(line.id, "taxAmount", event.target.value)
+																}
+															/>
+															<p
+																id={`purchase-net-${line.id}`}
+																className="text-muted-foreground mt-1 text-xs"
+															>
+																Net {formatCurrency(amounts.net)}
+															</p>
+														</div>
+														<div>
+															<Label
+																htmlFor={`purchase-withholding-${line.id}`}
+																className="mb-1.5 block text-xs font-medium xl:sr-only"
+															>
+																Withholding tax for item {index + 1}
+															</Label>
+															<Input
+																id={`purchase-withholding-${line.id}`}
+																type="number"
+																min="0"
+																step="0.01"
+																value={line.withholdingAmount}
+																className="bg-card"
+																onChange={event =>
+																	updateInvoiceLine(
+																		line.id,
+																		"withholdingAmount",
+																		event.target.value
+																	)
 																}
 															/>
 														</div>
@@ -1878,8 +2268,8 @@ export default function PurchaseDocumentsWorkspace({
 												+ Add line item
 											</Button>
 											<div className="flex items-baseline gap-4">
-												<span className="text-xs font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Subtotal
+												<span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+													Net
 												</span>
 												<span className="dark:text-foreground text-lg font-bold text-slate-950 tabular-nums">
 													{formatCurrency(invoiceSubtotal)}
@@ -1887,14 +2277,16 @@ export default function PurchaseDocumentsWorkspace({
 											</div>
 										</div>
 										<div className="mt-3 flex flex-wrap justify-end gap-x-5 gap-y-2 text-sm">
-											<span>Tax: {formatCurrency(invoiceTaxAmount)}</span>
+											<span>VAT: {formatCurrency(invoiceTaxAmount)}</span>
+											<span>Withholding: {formatCurrency(invoiceWithholding)}</span>
 											<strong>Total: {formatCurrency(invoiceTotal)}</strong>
+											<strong>Amount due: {formatCurrency(invoiceAmountDue)}</strong>
 										</div>
 									</div>
 								</div>
 							</section>
 
-							{!isPurchaseOrder && !isHistoricalInvoice ? (
+							{!isPurchaseOrder ? (
 								<section
 									aria-labelledby="purchase-cash-disbursement"
 									className="dark:border-border dark:bg-card space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
@@ -1904,8 +2296,8 @@ export default function PurchaseDocumentsWorkspace({
 											Cash disbursement
 										</h3>
 										<p className="text-muted-foreground mt-1 text-xs">
-											Saving records the full invoice payment of {formatCurrency(invoiceTotal)}{" "}
-											under Payments. Use Purchase Orders for purchases that will be paid later.
+											Saving records the amount due of {formatCurrency(invoiceAmountDue)} under
+											Payments. Use Purchase Orders for purchases that will be paid later.
 										</p>
 									</div>
 									<div className="grid gap-4 sm:grid-cols-2">
@@ -2043,7 +2435,9 @@ export default function PurchaseDocumentsWorkspace({
 							variant="outline"
 							disabled={isUploadingInvoice || createInvoice.isPending || createPo.isPending}
 							onClick={() => {
-								if (!invoiceSubmission.current) setIsFormOpen(false)
+								if (invoiceSubmission.current) return
+								setIsFormOpen(false)
+								resetPostingAccountChoice()
 							}}
 						>
 							Cancel
@@ -2065,9 +2459,7 @@ export default function PurchaseDocumentsWorkspace({
 									? "Creating..."
 									: isPurchaseOrder
 										? "Create Purchase Order"
-										: isHistoricalInvoice
-											? "Save Historical Draft"
-											: "Create Paid Purchase Invoice"}
+										: "Create Paid Purchase Invoice"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -2120,6 +2512,14 @@ export default function PurchaseDocumentsWorkspace({
 											: "—",
 									],
 									["Total", formatCurrency(viewPurchaseOrder.totalAmount)],
+									["Withholding tax", formatCurrency(viewPurchaseOrder.withholdingAmount ?? 0)],
+									[
+										"Amount due",
+										formatCurrency(
+											parseNumeric(viewPurchaseOrder.totalAmount) -
+												parseNumeric(viewPurchaseOrder.withholdingAmount)
+										),
+									],
 									["Supplier advances", formatCurrency(viewPurchaseOrder.amountPaid)],
 									[
 										"Order balance",
@@ -2254,6 +2654,14 @@ export default function PurchaseDocumentsWorkspace({
 											],
 											["Matched PO", viewInvoice.purchaseOrderNo || "Direct purchase"],
 											["Total", formatCurrency(viewInvoice.totalAmount)],
+											["Withholding tax", formatCurrency(viewInvoice.withholdingAmount ?? 0)],
+											[
+												"Amount due",
+												formatCurrency(
+													parseNumeric(viewInvoice.totalAmount) -
+														parseNumeric(viewInvoice.withholdingAmount)
+												),
+											],
 										].map(([label, value]) => (
 											<div key={label}>
 												<div className="text-muted-foreground text-xs">{label}</div>
@@ -2369,13 +2777,56 @@ export default function PurchaseDocumentsWorkspace({
 												</Button>
 											</>
 										) : (
-											<Button
-												type="button"
-												onClick={postHistoricalInvoice}
-												disabled={postInvoice.isPending}
-											>
-												{postInvoice.isPending ? "Posting…" : "Post confirmed purchase invoice"}
-											</Button>
+											<>
+												{postingAccountsQuery.data?.inputVatAccountId === null ? (
+													<div className="space-y-2">
+														<Label htmlFor="history-input-vat-account">Input VAT account</Label>
+														<Select
+															value={inputVatAccountId || "unset"}
+															onValueChange={value =>
+																setInputVatAccountId(!value || value === "unset" ? "" : value)
+															}
+														>
+															<SelectTrigger id="history-input-vat-account" className="w-full">
+																<SelectValue>
+																	{(() => {
+																		const selected = findPostingAccount(
+																			postingAccountsQuery.data?.accounts,
+																			inputVatAccountId
+																		)
+																		return selected
+																			? postingAccountLabel(selected)
+																			: "Choose an account"
+																	})()}
+																</SelectValue>
+															</SelectTrigger>
+															<SelectContent>
+																<SelectItem value="unset">Choose an account</SelectItem>
+																{orderedPostingAccounts(
+																	postingAccountsQuery.data?.accounts,
+																	"asset"
+																).map(account => (
+																	<SelectItem key={account.id} value={String(account.id)}>
+																		{postingAccountLabel(account)}
+																	</SelectItem>
+																))}
+															</SelectContent>
+														</Select>
+													</div>
+												) : null}
+												<Button
+													type="button"
+													onClick={postHistoricalInvoice}
+													disabled={
+														postInvoice.isPending ||
+														(postingAccountsQuery.data?.inputVatAccountId === null &&
+															!inputVatAccountId.trim() &&
+															parseNumeric(viewInvoice.taxAmount) > 0)
+													}
+												>
+													{postInvoice.isPending ? "Posting…" : "Post confirmed purchase invoice"}
+												</Button>
+											</>
 										)}
 										{historyError ? (
 											<p role="alert" className="text-destructive text-sm">

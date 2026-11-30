@@ -9,6 +9,22 @@
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
 	"exports": {
+		"./offline-invoice": {
+			"types": "./dist/offline-invoice.d.ts",
+			"default": "./dist/offline-invoice.js"
+		},
+		"./offline-serial-reconcile": {
+			"types": "./dist/offline-serial-reconcile.d.ts",
+			"default": "./dist/offline-serial-reconcile.js"
+		},
+		"./downtime-invoice-report": {
+			"types": "./dist/downtime-invoice-report.d.ts",
+			"default": "./dist/downtime-invoice-report.js"
+		},
+		"./statutory-benefits": {
+			"types": "./dist/statutory-benefits.d.ts",
+			"default": "./dist/statutory-benefits.js"
+		},
 		"./invoice-calculation": {
 			"types": "./dist/invoice-calculation.d.ts",
 			"default": "./dist/invoice-calculation.js"
@@ -49,6 +65,14 @@
 			"types": "./dist/receipt-template.d.ts",
 			"default": "./dist/receipt-template.js"
 		},
+		"./bir-functional": {
+			"types": "./dist/bir-functional.d.ts",
+			"default": "./dist/bir-functional.js"
+		},
+		"./buyer-access-token": {
+			"types": "./dist/buyer-access-token.d.ts",
+			"default": "./dist/buyer-access-token.js"
+		},
 		"./password-policy": {
 			"types": "./dist/password-policy.d.ts",
 			"default": "./dist/password-policy.js"
@@ -72,6 +96,10 @@
 		"./expanding-withholding-tax": {
 			"types": "./dist/expanding-withholding-tax.d.ts",
 			"default": "./dist/expanding-withholding-tax.js"
+		},
+		"./withholding-amount": {
+			"types": "./dist/withholding-amount.d.ts",
+			"default": "./dist/withholding-amount.js"
 		}
 	},
 	"scripts": {

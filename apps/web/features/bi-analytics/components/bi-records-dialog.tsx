@@ -13,6 +13,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 
 import { biMoney } from "./bi-widget-view"
 import styles from "./company-bi-dashboard.module.css"
@@ -107,9 +108,11 @@ export function BiRecordsDialog({
 													<td>{biMoney(row.amount)}</td>
 													<td>
 														{row.sourceHref && (
-															<Link href={row.sourceHref as Route}>
-																Open source <span aria-hidden="true">↗</span>
-															</Link>
+															<RowActionsMenu label={`Actions for ${row.reference || row.id}`}>
+																<Link href={row.sourceHref as Route}>
+																	Open source <span aria-hidden="true">↗</span>
+																</Link>
+															</RowActionsMenu>
 														)}
 													</td>
 												</tr>

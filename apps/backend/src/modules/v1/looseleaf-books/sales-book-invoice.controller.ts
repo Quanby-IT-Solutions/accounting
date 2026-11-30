@@ -104,7 +104,7 @@ export class SalesBookInvoiceController {
 		const documents = await this.invoiceDocuments(source)
 		if (!documents.some(document => document.id === documentId))
 			throw new NotFoundException("Invoice document not found.")
-		const file = await this.documents.getContent(source.companyId, documentId)
+		const file = await this.documents.getContent(source.companyId, documentId, session.user.id)
 		return this.pdf(file.bytes, file.filename)
 	}
 

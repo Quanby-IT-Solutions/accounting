@@ -16,6 +16,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 
 import {
 	clientWorkspaceRequest,
@@ -220,122 +221,126 @@ export function ClientWorkspacesPage() {
 											) : null}
 										</td>
 										<td className="p-4">
-											<div className="flex flex-wrap justify-end gap-2">
-												{workspace.id === identity.companyId &&
-												!workspace.onboardingFinished &&
-												workspace.role === "administrator" ? (
-													<Button
-														size="sm"
-														variant="outline"
-														render={<Link href="/accounting/company-profile" />}
-													>
-														Continue setup
-													</Button>
-												) : (
-													<Button
-														size="sm"
-														variant="outline"
-														disabled={
-															!workspace.canEnter ||
-															workspace.isArchived ||
-															workspace.id === identity.companyId ||
-															isSwitching ||
-															Boolean(pending)
-														}
-														onClick={() => void switchTo(workspace)}
-													>
-														{workspace.id === identity.companyId
-															? "Current"
-															: workspace.onboardingFinished
-																? "Open workspace"
-																: "Continue setup"}
-													</Button>
-												)}
-												{canManage && workspace.canManage === true ? (
-													<>
+											<RowActionsMenu
+												label={`Actions for ${workspace.tradeName || workspace.name}`}
+											>
+												<div className="flex flex-wrap justify-end gap-2">
+													{workspace.id === identity.companyId &&
+													!workspace.onboardingFinished &&
+													workspace.role === "administrator" ? (
 														<Button
 															size="sm"
 															variant="outline"
-															disabled={Boolean(pending)}
-															onClick={() => {
-																setActionError(null)
-																setStaffId("")
-																setRole("accountant")
-																setMembersWorkspace(workspace)
-															}}
+															render={<Link href="/accounting/company-profile" />}
 														>
-															Staff access
+															Continue setup
 														</Button>
+													) : (
+														<Button
+															size="sm"
+															variant="outline"
+															disabled={
+																!workspace.canEnter ||
+																workspace.isArchived ||
+																workspace.id === identity.companyId ||
+																isSwitching ||
+																Boolean(pending)
+															}
+															onClick={() => void switchTo(workspace)}
+														>
+															{workspace.id === identity.companyId
+																? "Current"
+																: workspace.onboardingFinished
+																	? "Open workspace"
+																	: "Continue setup"}
+														</Button>
+													)}
+													{canManage && workspace.canManage === true ? (
+														<>
+															<Button
+																size="sm"
+																variant="outline"
+																disabled={Boolean(pending)}
+																onClick={() => {
+																	setActionError(null)
+																	setStaffId("")
+																	setRole("accountant")
+																	setMembersWorkspace(workspace)
+																}}
+															>
+																Staff access
+															</Button>
+															<Button
+																size="sm"
+																variant="ghost"
+																disabled={
+																	Boolean(pending) ||
+																	(!workspace.isArchived && workspace.id === identity.companyId)
+																}
+																title={
+																	!workspace.isArchived && workspace.id === identity.companyId
+																		? "Switch to another workspace before archiving this client."
+																		: undefined
+																}
+																onClick={() => {
+																	if (
+																		!window.confirm(
+																			`${workspace.isArchived ? "Restore" : "Archive"} ${workspace.name}? Saved records and staff assignments are retained.`
+																		)
+																	)
+																		return
+																	void perform(`archive:${workspace.id}`, async () => {
+																		await clientWorkspaceRequest(
+																			`/${encodeURIComponent(workspace.id)}`,
+																			{
+																				method: "PATCH",
+																				body: {
+																					status: workspace.isArchived ? "active" : "archived",
+																				},
+																			}
+																		)
+																		await reload()
+																		setNotice(
+																			workspace.isArchived
+																				? "Client workspace restored."
+																				: "Client workspace archived. Its records remain saved."
+																		)
+																	})
+																}}
+															>
+																{workspace.isArchived ? "Restore" : "Archive"}
+															</Button>
+														</>
+													) : null}
+													{workspace.canDelete === true && !workspace.isHome ? (
 														<Button
 															size="sm"
 															variant="ghost"
+															className="text-destructive hover:bg-destructive/10 hover:text-destructive"
 															disabled={
 																Boolean(pending) ||
-																(!workspace.isArchived && workspace.id === identity.companyId)
+																isSwitching ||
+																workspace.id === identity.companyId ||
+																workspace.id === directory?.activeCompanyId
 															}
 															title={
-																!workspace.isArchived && workspace.id === identity.companyId
-																	? "Switch to another workspace before archiving this client."
+																workspace.id === identity.companyId ||
+																workspace.id === directory?.activeCompanyId
+																	? "Switch to your home company before deleting this client."
 																	: undefined
 															}
 															onClick={() => {
-																if (
-																	!window.confirm(
-																		`${workspace.isArchived ? "Restore" : "Archive"} ${workspace.name}? Saved records and staff assignments are retained.`
-																	)
-																)
-																	return
-																void perform(`archive:${workspace.id}`, async () => {
-																	await clientWorkspaceRequest(
-																		`/${encodeURIComponent(workspace.id)}`,
-																		{
-																			method: "PATCH",
-																			body: {
-																				status: workspace.isArchived ? "active" : "archived",
-																			},
-																		}
-																	)
-																	await reload()
-																	setNotice(
-																		workspace.isArchived
-																			? "Client workspace restored."
-																			: "Client workspace archived. Its records remain saved."
-																	)
-																})
+																setActionError(null)
+																setNotice(null)
+																setDeleteName("")
+																setDeleteWorkspace(workspace)
 															}}
 														>
-															{workspace.isArchived ? "Restore" : "Archive"}
+															Delete client
 														</Button>
-													</>
-												) : null}
-												{workspace.canDelete === true && !workspace.isHome ? (
-													<Button
-														size="sm"
-														variant="ghost"
-														className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-														disabled={
-															Boolean(pending) ||
-															isSwitching ||
-															workspace.id === identity.companyId ||
-															workspace.id === directory?.activeCompanyId
-														}
-														title={
-															workspace.id === identity.companyId ||
-															workspace.id === directory?.activeCompanyId
-																? "Switch to your home company before deleting this client."
-																: undefined
-														}
-														onClick={() => {
-															setActionError(null)
-															setNotice(null)
-															setDeleteName("")
-															setDeleteWorkspace(workspace)
-														}}
-													>
-														Delete client
-													</Button>
-												) : null}
-											</div>
+													) : null}
+												</div>
+											</RowActionsMenu>
 										</td>
 									</tr>
 								))}

@@ -34,6 +34,7 @@ export type GlCurrencyUpdateInput = V1Inputs["glCurrencies"]["update"]
 
 export type GlTrendListInput = V1Inputs["glAccountBalances"]["trend"]
 export type GlAccountLedgerInput = V1Inputs["glAccountBalances"]["ledger"]
+export type GlLedgerBookSection = V1Outputs["glAccountBalances"]["book"][number]
 export type GlLedgerExportInput = V1Inputs["glLedger"]["export"]
 
 const GL_DROPDOWN_CACHE_TIME = 30 * 60 * 1000
@@ -230,6 +231,16 @@ export function useGlAccountBalanceTrendQuery(input?: GlTrendListInput, enabled 
 	return useQuery(
 		orpc.glAccountBalances.trend.queryOptions({
 			input: input ?? {},
+			staleTime: 60 * 1000,
+			enabled,
+		})
+	)
+}
+
+export function useGlLedgerBookQuery(input: V1Inputs["glAccountBalances"]["book"], enabled = true) {
+	return useQuery(
+		orpc.glAccountBalances.book.queryOptions({
+			input,
 			staleTime: 60 * 1000,
 			enabled,
 		})

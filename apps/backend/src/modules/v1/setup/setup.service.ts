@@ -11,7 +11,9 @@ import { inArray, sql } from "drizzle-orm"
 import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
+import { schemaCapability } from "@repo/db/schema-capability"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { publicCompanyTin } from "@/common/company/company-identity"
 import {
 	loadSystemProviderProfile,
@@ -126,6 +128,9 @@ const COMPANY_DRAFT_KEYS = [
 	"rdoCode",
 	"birCertificateOfRegistrationNo",
 	"ptuAccreditationNo",
+	"eInvoicePermitNo",
+	"eInvoicePermitIssuedAt",
+	"eInvoicePermitValidUntil",
 	"businessStyle",
 	"businessAddress",
 	"zipCode",
@@ -159,6 +164,59 @@ function rowsFromExecuteResult<T extends QueryRow>(result: unknown): T[] {
 function stringValue(draft: SetupDraft, key: string, fallback: string) {
 	const value = draft[key]
 	return typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback
+}
+
+async function statutoryDiscountAccountId(
+	db: DBClient,
+	companyId: string | null,
+	draft: SetupDraft,
+	previousProfile: Record<string, unknown> | null
+) {
+	if (!Object.prototype.hasOwnProperty.call(draft, "statutoryDiscountAccountCode")) {
+		const saved = previousProfile?.statutory_discount_account_id
+		return typeof saved === "number" ? saved : null
+	}
+	const code =
+		typeof draft.statutoryDiscountAccountCode === "string"
+			? draft.statutoryDiscountAccountCode.trim()
+			: ""
+	if (!code) return null
+	if (!companyId)
+		throw new BadRequestException(
+			"Save the company profile before choosing the sales discount account."
+		)
+	const account = rowsFromExecuteResult<{
+		id: number
+		accountType: string
+		accountName: string
+		isPosting: boolean
+		isActive: boolean
+		status: string | null
+	}>(
+		await db.execute(sql`
+			SELECT id,
+				account_type AS "accountType",
+				account_name AS "accountName",
+				is_posting_account AS "isPosting",
+				is_active AS "isActive",
+				status
+			FROM chart_of_accounts
+			WHERE company_id = ${companyId} AND account_code = ${code}
+			LIMIT 1
+		`)
+	)[0]
+	if (
+		!account ||
+		!account.isActive ||
+		!account.isPosting ||
+		(account.status !== null && account.status !== "active") ||
+		account.accountType !== "contra_income"
+	) {
+		throw new BadRequestException(
+			"Choose an active posting contra-income account for the statutory sales discount. The books were not changed."
+		)
+	}
+	return account.id
 }
 
 function nullableStringValue(draft: SetupDraft, key: string) {
@@ -218,14 +276,26 @@ function invoiceStrategyForScope() {
 function accountType(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
 	const type = normalized.replace(/\s+/g, "_").replace(/-/g, "_")
-	if (["asset", "liability", "equity", "income", "expense", "contra_income"].includes(type)) {
+	if (
+		[
+			"asset",
+			"liability",
+			"equity",
+			"income",
+			"expense",
+			"contra_income",
+			"contra_asset",
+			"contra_equity",
+		].includes(type)
+	) {
 		return type
 	}
 	return "income"
 }
 
-function normalBalance(value: unknown) {
+function normalBalance(value: unknown, type?: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
+	if (!normalized && accountType(type) === "contra_asset") return "credit"
 	return normalized === "credit" ? "credit" : "debit"
 }
 
@@ -475,7 +545,7 @@ export class SetupService {
 				const status = accountStatus(draft.status)
 				result = await this.db.execute(sql`UPDATE chart_of_accounts SET
      account_code = ${code}, account_name = ${name}, account_type = ${accountType(draft.accountType)}::account_type,
-     normal_balance = ${normalBalance(draft.normalBalance)}::account_normal_balance,
+     normal_balance = ${normalBalance(draft.normalBalance, draft.accountType)}::account_normal_balance,
      is_posting_account = ${booleanFromYesNo(draft.isPostingAccount, true)}, is_system_required = ${booleanFromYesNo(draft.isSystemRequired, false)},
      is_active = ${status === "active"}, status = ${status}, account_notes = ${nullableStringValue(draft, "accountNotes")}, updated_at = now()
      WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
@@ -791,6 +861,7 @@ export class SetupService {
 				posSupplierAccreditationNo: providerText(provider?.posSupplierAccreditationNo),
 			}
 			if (!companyId) return { records: [], managedFields }
+			const ready = await schemaCapability(this.db)
 
 			const records = rowsFromExecuteResult<{
 				id: string
@@ -806,6 +877,7 @@ export class SetupService {
 				rdoCode: string
 				birCertificateOfRegistrationNo: string
 				ptuAccreditationNo: string
+				databaseUpdateNotice: string | null
 				businessStyle: string | null
 				businessAddress: string
 				zipCode: string
@@ -893,7 +965,36 @@ export class SetupService {
 							? "Non-VAT"
 							: "Unconfigured",
 				issuingScope: accountTypeLabel(row.issuingScope),
+				eInvoicePermitNo: "",
+				eInvoicePermitIssuedAt: "",
+				eInvoicePermitValidUntil: "",
+				statutoryDiscountAccountCode: "",
+				databaseUpdateNotice: ready.birFunctional
+					? ""
+					: "E-invoice permit, permit validity, and the statutory discount account need a database update. The rest of this profile can still be saved.",
 			}))
+			if (ready.birFunctional && records[0]) {
+				const extra = rowsFromExecuteResult<{
+					eInvoicePermitNo: string | null
+					eInvoicePermitIssuedAt: string | null
+					eInvoicePermitValidUntil: string | null
+					statutoryDiscountAccountCode: string | null
+				}>(
+					await this.db.execute(sql`
+						SELECT e_invoice_permit_no AS "eInvoicePermitNo",
+							e_invoice_permit_issued_at::text AS "eInvoicePermitIssuedAt",
+							e_invoice_permit_valid_until::text AS "eInvoicePermitValidUntil",
+							(SELECT account_code FROM chart_of_accounts WHERE id = companies.statutory_discount_account_id) AS "statutoryDiscountAccountCode"
+						FROM companies WHERE id = ${companyId} LIMIT 1
+					`)
+				)[0]
+				if (extra) {
+					records[0].eInvoicePermitNo = extra.eInvoicePermitNo ?? ""
+					records[0].eInvoicePermitIssuedAt = extra.eInvoicePermitIssuedAt ?? ""
+					records[0].eInvoicePermitValidUntil = extra.eInvoicePermitValidUntil ?? ""
+					records[0].statutoryDiscountAccountCode = extra.statutoryDiscountAccountCode ?? ""
+				}
+			}
 
 			return { records, managedFields }
 		}
@@ -1451,6 +1552,7 @@ export class SetupService {
 		if (!actor.isAdmin)
 			throw new ForbiddenException("Company administrator access is required to create a company.")
 
+		let previousProfile: Record<string, unknown> | null = null
 		if (existingCompanyId) {
 			const current = rowsFromExecuteResult<{ profile: Record<string, unknown> }>(
 				await db.execute(
@@ -1458,6 +1560,7 @@ export class SetupService {
 				)
 			)[0]?.profile
 			if (!current) throw new NotFoundException("Company profile not found.")
+			previousProfile = current
 			const saved = Object.fromEntries(
 				COMPANY_DRAFT_KEYS.map(key => [
 					key,
@@ -1549,6 +1652,15 @@ export class SetupService {
 					"updated_at" = ${now}
 				WHERE "id" = ${existingCompanyId}
 			`)
+			await this.recordCompanySettings(
+				db,
+				userId,
+				existingCompanyId,
+				"update",
+				company,
+				previousProfile
+			)
+			await this.persistBirCompanyFields(db, existingCompanyId, draft, previousProfile)
 			return existingCompanyId
 		}
 
@@ -1676,7 +1788,77 @@ export class SetupService {
 			WHERE "id" = ${userId}
 		`)
 
+		await this.recordCompanySettings(db, userId, inserted.id, "create", company, null)
+		await this.persistBirCompanyFields(db, inserted.id, draft, null)
 		return inserted.id
+	}
+
+	private async persistBirCompanyFields(
+		db: DBClient,
+		companyId: string,
+		draft: SetupDraft,
+		previousProfile: Record<string, unknown> | null
+	) {
+		const ready = await schemaCapability(db)
+		if (!ready.birFunctional) return
+		const accountId = await statutoryDiscountAccountId(db, companyId, draft, previousProfile)
+		await db.execute(sql`
+			UPDATE companies
+			SET e_invoice_permit_no = ${nullableStringValue(draft, "eInvoicePermitNo")},
+				e_invoice_permit_issued_at = ${nullableStringValue(draft, "eInvoicePermitIssuedAt")}::date,
+				e_invoice_permit_valid_until = ${nullableStringValue(draft, "eInvoicePermitValidUntil")}::date,
+				statutory_discount_account_id = ${accountId}
+			WHERE id = ${companyId}
+		`)
+	}
+
+	private async recordCompanySettings(
+		db: DBClient,
+		userId: string,
+		companyId: string,
+		action: "create" | "update",
+		company: {
+			legalName: string
+			tradeName: string
+			status: string
+			issuingScope: string
+			tin: string
+			registeredEmail: string
+			registeredPhone: string
+			businessAddress: string
+		},
+		before: Record<string, unknown> | null
+	) {
+		await recordWorkspaceAudit(db, {
+			companyId,
+			userId,
+			action,
+			module: "company-profile",
+			entityName: "company",
+			entityId: companyId,
+			activity: `${action === "create" ? "Created" : "Updated"} company profile ${company.legalName}`,
+			oldValues: before
+				? {
+						legalName: before.legal_name ?? null,
+						tradeName: before.trade_name ?? null,
+						status: before.status ?? null,
+						tin: before.tin ?? null,
+						registeredEmail: before.registered_email ?? null,
+						registeredPhone: before.registered_phone ?? null,
+						businessAddress: before.business_address ?? null,
+					}
+				: null,
+			newValues: {
+				legalName: company.legalName,
+				tradeName: company.tradeName,
+				status: company.status,
+				issuingScope: company.issuingScope,
+				tin: company.tin,
+				registeredEmail: company.registeredEmail,
+				registeredPhone: company.registeredPhone,
+				businessAddress: company.businessAddress,
+			},
+		})
 	}
 
 	private async upsertAccount(
@@ -1753,7 +1935,7 @@ export class SetupService {
 				draftCode,
 				draftName,
 				accountType(draft.accountType),
-				normalBalance(draft.normalBalance),
+				normalBalance(draft.normalBalance, draft.accountType),
 				booleanFromYesNo(draft.isPostingAccount, true),
 				this.db,
 				draft,

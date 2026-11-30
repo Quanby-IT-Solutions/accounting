@@ -1,6 +1,8 @@
 "use client"
 
 import { useSyncExternalStore } from "react"
+import type { Route } from "next"
+import Link from "next/link"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -58,7 +60,7 @@ export function ConnectionStatus() {
 			? "Checking network connection."
 			: online
 				? "Network connection available."
-				: "No network connection. Open the offline workspace to view saved data and prepare drafts."
+				: "No network connection. This workspace stays open. Drafts are saved on this device until you are online."
 	const pending = (offline?.state?.pending ?? 0) + (offline?.state?.failed ?? 0)
 	const working = offline?.busy || offline?.state?.syncing
 	const liveLabel =
@@ -88,7 +90,7 @@ export function ConnectionStatus() {
 					<span className={styles.label}>{label}</span>
 				</span>
 				{pending > 0 ? (
-					<span className={styles.pending} aria-label={`${pending} unsynced drafts`}>
+					<span className={styles.pending} aria-label={`${pending} unsynced offline invoices`}>
 						{pending}
 					</span>
 				) : null}
@@ -109,7 +111,7 @@ export function ConnectionStatus() {
 					<dd className="text-right" role="status">
 						{liveLabel}
 					</dd>
-					<dt className="text-muted-foreground">Pending drafts</dt>
+					<dt className="text-muted-foreground">Unsynced invoices</dt>
 					<dd className="text-right">{offline?.state?.pending ?? 0}</dd>
 					<dt className="text-muted-foreground">Need attention</dt>
 					<dd className="text-right">{offline?.state?.failed ?? 0}</dd>
@@ -120,16 +122,57 @@ export function ConnectionStatus() {
 					</p>
 				) : null}
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					View saved records and prepare drafts offline. Posting, payments, filing, and
-					reconciliation require a connection.
+					Offline invoices stay on this device until sync finishes. The badge is the number still
+					waiting. Closing this tab warns you when any are unsynced.
 				</p>
+				<Link
+					href={"/accounting/offline-reconciliation" satisfies Route}
+					className="text-xs underline"
+				>
+					Open offline reconciliation
+				</Link>
+				{offline?.drafts?.length ? (
+					<ul className="grid max-h-48 gap-2 overflow-auto">
+						{offline.drafts.map(draft => (
+							<li key={draft.id} className="border-border grid gap-1 border-b pb-2 text-xs">
+								<span className="font-medium">{draft.title}</span>
+								{draft.offlineReference ? (
+									<span className="text-muted-foreground">
+										Provisional {draft.offlineReference}
+									</span>
+								) : null}
+								<span
+									className={
+										draft.status === "failed" ? "text-destructive" : "text-muted-foreground"
+									}
+								>
+									{draft.status === "failed"
+										? (draft.error ?? "This change needs review.")
+										: (draft.error ?? "Pending sync")}
+								</span>
+								<span className="flex gap-2">
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={!online || working}
+										onClick={() => void offline.sync()}
+									>
+										Retry
+									</Button>
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={working}
+										onClick={() => void offline.discard(draft.id)}
+									>
+										Discard
+									</Button>
+								</span>
+							</li>
+						))}
+					</ul>
+				) : null}
 				<div className="grid gap-2">
-					<a
-						href="/offline"
-						className="bg-primary text-primary-foreground focus-visible:ring-ring flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium outline-none hover:opacity-90 focus-visible:ring-2"
-					>
-						Open saved workspace
-					</a>
 					<div className="grid grid-cols-2 gap-2">
 						<Button
 							size="sm"

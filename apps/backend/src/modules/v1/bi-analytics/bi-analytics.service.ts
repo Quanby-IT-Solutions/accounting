@@ -1281,12 +1281,16 @@ export class BiAnalyticsService {
 		const scopedSalesRows = filteredSalesRows.filter(row => productScopedSalesIds.has(row.id))
 		const scopedSalesIds = new Set(scopedSalesRows.map(row => row.id))
 		const filteredSalesPaymentRows = salesPaymentRows.filter(row => {
-			if (!scopedSalesIds.has(row.salesInvoiceId)) return false
+			if (row.salesInvoiceId === null || !scopedSalesIds.has(row.salesInvoiceId)) return false
 			return !paymentMethod || normalizeToken(row.paymentMethod) === paymentMethod
 		})
 		const paymentScopedSalesIds =
 			paymentMethod.length > 0
-				? new Set(filteredSalesPaymentRows.map(row => row.salesInvoiceId))
+				? new Set(
+						filteredSalesPaymentRows.flatMap(row =>
+							row.salesInvoiceId === null ? [] : [row.salesInvoiceId]
+						)
+					)
 				: scopedSalesIds
 		const finalSalesRows = scopedSalesRows.filter(row => paymentScopedSalesIds.has(row.id))
 		const finalSalesIds = new Set(finalSalesRows.map(row => row.id))
@@ -1294,7 +1298,7 @@ export class BiAnalyticsService {
 			finalSalesIds.has(row.salesInvoiceId)
 		)
 		const finalSalesPaymentRows = salesPaymentRows.filter(row => {
-			if (!finalSalesIds.has(row.salesInvoiceId)) return false
+			if (row.salesInvoiceId === null || !finalSalesIds.has(row.salesInvoiceId)) return false
 			return !paymentMethod || normalizeToken(row.paymentMethod) === paymentMethod
 		})
 		const finalSalesDiscountRows = salesDiscountRows.filter(row =>
@@ -1524,6 +1528,7 @@ export class BiAnalyticsService {
 			month.vatAmount += toNumber(row.outputVatAmount)
 		}
 		for (const row of finalSalesPaymentRows) {
+			if (row.salesInvoiceId === null) continue
 			const salesRow = salesInvoiceById.get(row.salesInvoiceId)
 			const date = row.receivedAt ?? salesRow?.transactionDate
 			if (!date) continue

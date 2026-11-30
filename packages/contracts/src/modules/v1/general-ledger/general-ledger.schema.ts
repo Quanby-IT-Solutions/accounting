@@ -8,6 +8,7 @@ const CurrencyCodeSchema = z.string().regex(/^[A-Za-z]{3}$/)
 
 export const GlChartAccountClassificationInputSchema = z.enum([
 	"Asset",
+	"Contra Asset",
 	"Liability",
 	"Equity",
 	"Revenue",
@@ -285,6 +286,39 @@ const LedgerDimensionFiltersSchema = z.object({
 	terminalId: z.number().int().positive().optional(),
 	customerId: z.number().int().positive().optional(),
 	supplierId: z.number().int().positive().optional(),
+})
+
+export const GlLedgerBookLineSchema = z.object({
+	date: DateStringSchema,
+	dateLabel: z.string(),
+	particular: z.string(),
+	ref: z.enum(["SDJ", "CRJ", "CDJ", "PJ", "GJ"]),
+	amount: MoneyStringSchema,
+})
+
+export const GlLedgerBookSectionSchema = z.object({
+	accountCode: z.string(),
+	accountName: z.string(),
+	classification: z.string().nullable(),
+	normalBalance: GlNormalBalanceSchema,
+	year: z.number().int(),
+	debitLines: z.array(GlLedgerBookLineSchema),
+	creditLines: z.array(GlLedgerBookLineSchema),
+	debitTotal: MoneyStringSchema,
+	creditTotal: MoneyStringSchema,
+	endingBalance: MoneyStringSchema,
+	endingDateLabel: z.string(),
+	endingSide: GlNormalBalanceSchema,
+})
+
+export const GetGlLedgerBookSchema = z.object({
+	year: z.number().int().min(1900).max(9999),
+	month: z.number().int().min(1).max(12).optional(),
+	accountCode: z.string().optional(),
+	search: z.string().optional(),
+	accountFrom: z.string().optional(),
+	accountTo: z.string().optional(),
+	hideInactive: z.boolean().optional(),
 })
 
 export const GetGlAccountLedgerSchema = LedgerDimensionFiltersSchema.extend({

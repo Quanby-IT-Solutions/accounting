@@ -17,6 +17,9 @@ describe("invoice issuing scope", () => {
 		["services_only", "service_invoice", true],
 		["goods_and_services", "sales_invoice", true],
 		["goods_and_services", "service_invoice", true],
+		["goods_and_services", "commercial_invoice", true],
+		["goods_only", "commercial_invoice", true],
+		["services_only", "commercial_invoice", false],
 	])("%s allows %s: %s", async (scope, type, allowed) => {
 		const service = new SalesInvoiceOfficialReceiptService(
 			{} as never,

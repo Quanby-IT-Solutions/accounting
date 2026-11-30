@@ -29,6 +29,10 @@ import {
 	isPendingRefundForClose,
 	isPendingVoidForClose,
 } from "@/modules/v1/sales-controls/sales-control-posting.rules"
+import {
+	assertTerminalInCompany,
+	requireReadingActor,
+} from "@/modules/v1/sales-summary/reading-access"
 
 type ZReadingOutput = V1Outputs["zReadings"]["list"][number]
 type ZReadingListInput = NonNullable<V1Inputs["zReadings"]["list"]>
@@ -194,23 +198,24 @@ export class ZReadingsService {
 		}
 	}
 
-	async list(input: ZReadingListInput): Promise<ZReadingOutput[]> {
+	async list(input: ZReadingListInput, actorId: string): Promise<ZReadingOutput[]> {
+		const actor = await requireReadingActor(actorId, "read")
 		const filters = [
+			eq(branches.companyId, actor.companyId),
 			input.terminalId ? eq(zReadings.terminalId, input.terminalId) : undefined,
 			input.branchId ? eq(zReadings.branchId, input.branchId) : undefined,
 			input.status ? eq(zReadings.closeStatus, input.status) : undefined,
 		].filter(Boolean)
 
-		const rows =
-			filters.length > 0
-				? await this.db
-						.select()
-						.from(zReadings)
-						.where(and(...filters))
-						.orderBy(desc(zReadings.id))
-				: await this.db.select().from(zReadings).orderBy(desc(zReadings.id))
+		const rows = await this.db
+			.select({ reading: zReadings })
+			.from(zReadings)
+			.innerJoin(posTerminals, eq(zReadings.terminalId, posTerminals.id))
+			.innerJoin(branches, eq(posTerminals.branchId, branches.id))
+			.where(and(...filters))
+			.orderBy(desc(zReadings.id))
 
-		const hydrated = await this.hydrate(rows)
+		const hydrated = await this.hydrate(rows.map(row => row.reading))
 		const from = parseDate(input.businessDateFrom)
 		const to = parseDate(input.businessDateTo)
 		const search = input.search?.trim().toLowerCase()
@@ -227,14 +232,22 @@ export class ZReadingsService {
 		})
 	}
 
-	async get(id: number): Promise<ZReadingOutput> {
+	async get(id: number, actorId?: string): Promise<ZReadingOutput> {
 		const row = await this.getReadingRow(id)
+		if (actorId) {
+			const actor = await requireReadingActor(actorId, "read")
+			await assertTerminalInCompany(actor, row.terminalId)
+		}
 		const [result] = await this.hydrate([row])
 		if (!result) throw new NotFoundException(`Z reading #${id} not found.`)
 		return result
 	}
 
-	async close(input: ZReadingCloseInput): Promise<ZReadingOutput> {
+	async close(input: ZReadingCloseInput, actorId?: string): Promise<ZReadingOutput> {
+		if (actorId) {
+			const actor = await requireReadingActor(actorId, "write")
+			await assertTerminalInCompany(actor, input.terminalId)
+		}
 		const terminal = await this.getTerminal(input.terminalId)
 		// Require active terminal.
 		if (!terminal.isActive || terminal.status !== "active") {
@@ -386,11 +399,12 @@ export class ZReadingsService {
 			activity: `Fed Z reading ${reportNo(created.id)} totals to BIR reports, analytics, and books`,
 		})
 
-		return this.get(created.id)
+		return this.get(created.id, actorId)
 	}
 
-	async review(input: ZReadingReviewInput): Promise<ZReadingOutput> {
+	async review(input: ZReadingReviewInput, actorId: string): Promise<ZReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		await this.ownReading(actorId, existing.terminalId, "write")
 		if (existing.closeStatus === "voided")
 			throw new BadRequestException("Voided Z reading cannot be reviewed.")
 		if (existing.closeStatus === "reviewed" || existing.closeStatus === "filed") {
@@ -416,11 +430,12 @@ export class ZReadingsService {
 			note: input.notes,
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async file(input: ZReadingFileInput): Promise<ZReadingOutput> {
+	async file(input: ZReadingFileInput, actorId: string): Promise<ZReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		await this.ownReading(actorId, existing.terminalId, "write")
 		if (existing.closeStatus !== "reviewed") {
 			throw new BadRequestException("Only reviewed Z readings can be filed.")
 		}
@@ -436,11 +451,12 @@ export class ZReadingsService {
 			activity: `Filed Z reading ${existing.reportNo}`,
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async update(input: ZReadingUpdateInput): Promise<ZReadingOutput> {
+	async update(input: ZReadingUpdateInput, actorId: string): Promise<ZReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		await this.ownReading(actorId, existing.terminalId, "write")
 		// After close the reading is locked except for variance/review notes.
 		if (input.varianceNotes === undefined && input.notes === undefined) {
 			throw new BadRequestException("Provide variance notes or review notes to update.")
@@ -464,22 +480,24 @@ export class ZReadingsService {
 			note: input.varianceNotes ?? input.notes,
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async print(input: ZReadingPrintInput): Promise<ZReadingOutput> {
+	async print(input: ZReadingPrintInput, actorId: string): Promise<ZReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		await this.ownReading(actorId, existing.terminalId, "read")
 		await this.db.update(zReadings).set({ printedAt: new Date() }).where(eq(zReadings.id, input.id))
 		await this.writeAuditForReading(existing, {
 			userId: input.actorById?.trim() || null,
 			action: "export",
 			activity: `Printed Z reading ${existing.reportNo}`,
 		})
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async export(input: ZReadingExportInput): Promise<ZReadingOutput> {
+	async export(input: ZReadingExportInput, actorId: string): Promise<ZReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		await this.ownReading(actorId, existing.terminalId, "read")
 		await this.db
 			.update(zReadings)
 			.set({ exportedAt: new Date() })
@@ -489,11 +507,12 @@ export class ZReadingsService {
 			action: "export",
 			activity: `Exported Z reading ${existing.reportNo}`,
 		})
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async correct(input: ZReadingCorrectInput): Promise<ZReadingOutput> {
+	async correct(input: ZReadingCorrectInput, actorId: string): Promise<ZReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		await this.ownReading(actorId, existing.terminalId, "write")
 		const ownerApprovalEnabled = process.env.Z_READING_ALLOW_CORRECTION === "true"
 
 		if (!input.approvedByProductOwner || !ownerApprovalEnabled) {
@@ -532,7 +551,12 @@ export class ZReadingsService {
 			note: input.reason,
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, actorId)
+	}
+
+	private async ownReading(actorId: string, terminalId: number | null, mode: "read" | "write") {
+		const actor = await requireReadingActor(actorId, mode)
+		await assertTerminalInCompany(actor, terminalId)
 	}
 
 	private async collectPeriod(terminalId: number, periodStart: Date, periodEnd: Date) {

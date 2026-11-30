@@ -1,0 +1,15 @@
+{
+  "preparedDate": "2026-11-29",
+  "wordFile": "QAccounting Demo Guide.docx",
+  "googleDocumentUrl": "https://docs.google.com/document/d/1SVuID_0FkKud83n-_UxqD1pL_e8MfVSMyC6iM5nVXbY",
+  "screenshotPackage": "QAccounting Demo Screenshots.zip",
+  "wordRenderedPages": 27,
+  "googleExportedPages": 27,
+  "googleInlineImages": 27,
+  "googleTables": 2,
+  "wordVisualReview": "All 27 pages inspected. Final changes affected only pages 2, 3 and 21; those were rerendered and inspected. All other rendered pages were verified byte identical.",
+  "googleVisualReview": "All 27 exported pages inspected. The suspected missing CWT source caption was confirmed present in the native document, PDF text and a full resolution crop of the final page image.",
+  "titleSanitizer": "Passed",
+  "accessibilityAudit": "Zero findings",
+  "sourceLimitations": "Live staging captures and local synthetic output examples are separately labeled. No live financial writes or BIR acceptance occurred. Runtime invoice and adjustment errors are documented."
+}

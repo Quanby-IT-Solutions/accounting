@@ -4,15 +4,17 @@ export { MAX_INVOICE_SERIAL }
 
 export type InvoiceNumbering = {
 	companyId: string
-	documentType: "sales_invoice" | "service_invoice"
+	documentType: "sales_invoice" | "service_invoice" | "commercial_invoice"
 	prefix: string
 	startNo: number
 	nextNo: number
 	endNo: number
 	atpNo?: string | null
 	atpIssuedAt?: string | null
+	atpValidUntil?: string | null
 	looseLeafPermitNo?: string | null
 	looseLeafPermitIssuedAt?: string | null
+	looseLeafPermitValidUntil?: string | null
 	ptuNo?: string | null
 	dateIssued?: string | null
 }
@@ -28,7 +30,7 @@ export function normalizeInvoiceNumbering(
 		typeof value !== "object" ||
 		Array.isArray(value) ||
 		!companyId.trim() ||
-		!["sales_invoice", "service_invoice"].includes(documentType)
+		!["sales_invoice", "service_invoice", "commercial_invoice"].includes(documentType)
 	)
 		return null
 	const raw = value as Record<string, unknown>
@@ -67,8 +69,10 @@ export function normalizeInvoiceNumbering(
 	for (const key of [
 		"atpNo",
 		"atpIssuedAt",
+		"atpValidUntil",
 		"looseLeafPermitNo",
 		"looseLeafPermitIssuedAt",
+		"looseLeafPermitValidUntil",
 		"ptuNo",
 		"dateIssued",
 	] as const) {
@@ -79,7 +83,9 @@ export function normalizeInvoiceNumbering(
 	}
 	for (const [dateKey, numberKey] of [
 		["atpIssuedAt", "atpNo"],
+		["atpValidUntil", "atpNo"],
 		["looseLeafPermitIssuedAt", "looseLeafPermitNo"],
+		["looseLeafPermitValidUntil", "looseLeafPermitNo"],
 	] as const) {
 		const date = series[dateKey]
 		if (

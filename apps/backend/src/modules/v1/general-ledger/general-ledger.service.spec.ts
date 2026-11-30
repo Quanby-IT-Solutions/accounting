@@ -31,6 +31,10 @@ type Internals = {
 	getChartAccountRowForLedger: (input: object) => Promise<unknown>
 	resolveDimensionNames: (rows: unknown[]) => Promise<unknown>
 	parseFilterDate: (value: string, endExclusive?: boolean) => Date
+	resolveNormalBalance: (
+		normalBalance: "debit" | "credit" | null,
+		classification: string | null
+	) => "debit" | "credit"
 }
 
 function fixture(queryCount = 1, rowsByQuery: unknown[][] = []) {
@@ -73,6 +77,34 @@ function expectManilaWindow(selection: ReturnType<typeof fixture>["selections"][
 	expect(filter.sql).toContain('"entry_date" >=')
 	expect(filter.sql).toContain('"entry_date" <')
 }
+
+describe("Contra Asset ledger classification", () => {
+	it("keeps Contra Asset accounts available through their display classification filter", async () => {
+		const account = {
+			id: 77,
+			accountCode: "1590",
+			accountName: "Accumulated Depreciation",
+			accountType: "contra_asset",
+			normalBalance: "credit",
+			isActive: true,
+			createdAt: new Date("2026-11-29T00:00:00Z"),
+			updatedAt: new Date("2026-11-29T00:00:00Z"),
+		}
+		const { service } = fixture(1, [[account, { ...account, id: 78, accountType: "asset" }]])
+		const accounts = await service.listChartAccounts({ classification: "Contra Asset" }, "actor")
+		expect(accounts).toHaveLength(1)
+		expect(accounts[0]).toMatchObject({ classification: "Contra Asset", normalBalance: "credit" })
+	})
+
+	it.each(["contra_asset", "Contra Asset"])(
+		"uses credit for missing %s normal balance while preserving an explicit choice",
+		classification => {
+			const { internals } = fixture()
+			expect(internals.resolveNormalBalance(null, classification)).toBe("credit")
+			expect(internals.resolveNormalBalance("debit", classification)).toBe("debit")
+		}
+	)
+})
 
 describe("General ledger calendar-date filters", () => {
 	it("includes the whole selected Manila day and excludes adjacent days", () => {

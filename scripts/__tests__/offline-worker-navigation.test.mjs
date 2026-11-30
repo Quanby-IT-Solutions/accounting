@@ -9,14 +9,26 @@ const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
 const origin = "https://accounting.example.test"
 const shellUrl = `${origin}/offline`
-const currentCache = "qacctg-public-offline-v2"
+const currentCache = "qacctg-public-offline-v4"
 const routeModule = { exports: {} }
 vm.runInNewContext(
 	ts.transpileModule(
 		readFileSync(resolve(root, "apps/web/app/offline-worker.js/route.ts"), "utf8"),
 		{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
 	).outputText,
-	{ module: routeModule, exports: routeModule.exports, Response }
+	{
+		module: routeModule,
+		exports: routeModule.exports,
+		Response,
+		require(name) {
+			if (String(name).includes("app-routes") || String(name).includes("@repo/contracts"))
+				return {
+					APP_ROUTE_PATHS: ["/accounting", "/accounting/schedules"],
+					DASHBOARD_ROUTE: "/dashboard",
+				}
+			throw new Error(`Unexpected worker import: ${name}`)
+		},
+	}
 )
 const workerSource = await routeModule.exports.GET().text()
 
@@ -184,35 +196,44 @@ test("received HTTP errors stay visible instead of being replaced by saved works
 	}
 })
 
-test("a failed accounting navigation redirects to an explicit saved workspace URL with its return path", async () => {
+test("a failed accounting navigation replays the last opened page instead of leaving the app", async () => {
+	let online = true
+	const page = new Response('<h1 data-qacctg-workspace="">Schedules</h1>', {
+		headers: { "Content-Type": "text/html" },
+	})
 	const worker = workspaceWorker({
 		fetch: async () => {
-			throw new TypeError("Failed to fetch")
+			if (!online) throw new TypeError("Failed to fetch")
+			return page
 		},
 	})
-	const response = await worker.navigate("/accounting/sales-invoice?status=draft&customer=42")
-	assert.equal(response.status, 302)
-	const location = new URL(response.headers.get("Location"), origin)
-	assert.equal(location.origin, origin)
-	assert.equal(location.pathname, "/offline")
-	assert.equal(
-		location.searchParams.get("returnTo"),
-		"/accounting/sales-invoice?status=draft&customer=42"
-	)
-	assert.equal(location.searchParams.get("reason"), "connection")
+	assert.equal(await worker.navigate("/accounting/schedules"), page)
+	online = false
+	const replay = await worker.navigate("/accounting/schedules")
+	assert.equal(replay.status, 200)
+	assert.match(await replay.text(), /Schedules/)
+	assert.equal(replay.headers.get("Location"), null)
+	const unseen = await worker.navigate("/accounting/sales-invoice?status=draft")
+	assert.equal(unseen.status, 503)
+	assert.equal(unseen.headers.get("Location"), null)
 	assert.equal(worker.storageAccesses, 0)
 })
 
-test("a disconnected visit to the saved workspace serves its cached public shell without a redirect loop", async () => {
+test("an offline visit to a page that was not opened still stays in the cached workspace", async () => {
 	const worker = workspaceWorker({
 		fetch: async () => {
 			throw new TypeError("Failed to fetch")
 		},
 	})
-	const response = await worker.navigate("/offline?returnTo=%2Fdashboard&reason=connection")
+	worker.stores
+		.get(currentCache)
+		.set(
+			`${origin}/dashboard`,
+			new Response("<h1>Dashboard</h1>", { headers: { "Content-Type": "text/html" } })
+		)
+	const response = await worker.navigate("/accounting/audit-trail")
 	assert.equal(response.status, 200)
-	assert.equal(response.headers.get("X-QAcctg-Offline-Shell"), "1")
-	assert.match(await response.text(), /Saved workspace/)
+	assert.match(await response.text(), /Dashboard/)
 	assert.equal(response.headers.get("Location"), null)
 })
 
@@ -225,11 +246,11 @@ test("a network failure without a prepared public shell returns an actionable un
 	})
 	const response = await worker.navigate()
 	assert.equal(response.status, 503)
-	assert.match(await response.text(), /not been prepared|Reconnect/i)
+	assert.match(await response.text(), /not saved on this device/i)
 	assert.equal(response.headers.get("Location"), null)
 })
 
-test("API, POST, React server component, cross-origin and unrelated navigations are left untouched", () => {
+test("API, POST, cross-origin and unrelated navigations are left untouched", () => {
 	const worker = workspaceWorker({
 		fetch: () => {
 			throw new Error("Unexpected interception")
@@ -239,53 +260,41 @@ test("API, POST, React server component, cross-origin and unrelated navigations 
 		["/dashboard", { method: "POST" }],
 		["/api/v1/offline/context", {}],
 		["/dashboard", { mode: "cors" }],
-		["/dashboard", { headers: new Headers({ RSC: "1" }) }],
-		["/dashboard?_rsc=payload", {}],
 		["https://another.example.test/dashboard", {}],
 		["/login", {}],
 	])
 		assert.equal(worker.navigate(path, overrides), undefined, path)
 })
 
-test("installation only stores the verified public HTML shell", async () => {
+test("installation caches every workspace route", async () => {
 	const calls = []
 	const worker = workspaceWorker({
 		cached: false,
 		fetch: async (url, options) => {
-			calls.push({ url, options })
-			return publicShell()
+			calls.push({ url: String(url), options })
+			return new Response(
+				'<html data-qacctg-workspace=""><script src="/_next/static/app.js"></script></html>',
+				{
+					headers: { "Content-Type": "text/html" },
+				}
+			)
 		},
 	})
 	await worker.lifecycle("install")
-	assert.equal(calls[0].url, shellUrl)
-	assert.equal(calls[0].options.credentials, "omit")
-	assert.equal(
-		worker.stores.get(currentCache).get(shellUrl).headers.get("X-QAcctg-Offline-Shell"),
-		"1"
-	)
+	assert.ok(calls.some(call => call.url.endsWith("/dashboard")))
+	assert.ok(calls.some(call => call.url.endsWith("/accounting/schedules")))
+	assert.equal(calls[0].options.credentials, "include")
 	assert.equal(worker.activated, 1)
 	assert.equal(worker.storageAccesses, 0)
 })
 
-test("installation rejects error pages, private HTML, and non-HTML responses", async () => {
-	for (const response of [
-		new Response("Server unavailable", {
-			status: 503,
-			headers: { "X-QAcctg-Offline-Shell": "1", "Content-Type": "text/html" },
-		}),
-		new Response("Signed in dashboard", { headers: { "Content-Type": "text/html" } }),
-		new Response("{}", {
-			headers: { "X-QAcctg-Offline-Shell": "1", "Content-Type": "application/json" },
-		}),
-	]) {
-		const worker = workspaceWorker({ cached: false, fetch: async () => response })
-		await assert.rejects(
-			worker.lifecycle("install"),
-			/public offline workspace could not be prepared/i
-		)
-		assert.equal(worker.stores.size, 0)
-		assert.equal(worker.activated, 0)
-	}
+test("installation fails when no workspace page can be saved", async () => {
+	const worker = workspaceWorker({
+		cached: false,
+		fetch: async () => new Response("{}", { headers: { "Content-Type": "application/json" } }),
+	})
+	await assert.rejects(worker.lifecycle("install"), /could not be saved for offline use/i)
+	assert.equal(worker.activated, 0)
 })
 
 test("activation removes only obsolete public shell caches and preserves other storage", async () => {

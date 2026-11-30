@@ -4,7 +4,11 @@ import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { chromium } from "playwright"
 
-import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
+import {
+	calculateRecordedInvoiceSummary,
+	invoiceMoney,
+	parseInvoiceMoneyCents,
+} from "@repo/contracts/invoice-calculation"
 import {
 	buildReceiptExportHtml,
 	type ReceiptPreviewData,
@@ -43,13 +47,30 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		withholdingTax: preview.summary.withholdingTax,
 		sellerIsNonVat: preview.sellerVatRegistrationType === "non_vat",
 		statutoryDiscountAmount: preview.summary.scPwdDiscount,
+		statutoryDiscountBreakdown: preview.statutoryDiscountBreakdown,
 		statutoryDiscountVerified: Boolean(preview.oscaPwdIdNo),
 	})
+	const invoiceTotal = parseInvoiceMoneyCents(preview.summary.grandTotal)
+	const withholding = parseInvoiceMoneyCents(preview.summary.withholdingTax)
+	const totalAmountDue =
+		invoiceTotal !== null && withholding !== null
+			? Number(invoiceMoney(invoiceTotal > withholding ? invoiceTotal - withholding : 0n))
+			: Math.max(Number(preview.summary.grandTotal) - Number(preview.summary.withholdingTax), 0)
 	return {
 		...summary,
 		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
-		documentLabel: invoice.documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice",
+		offlineReference: invoice.offlineReference ?? null,
+		offlineCreatedAt: invoice.offlineCreatedAt ?? null,
+		offlineProvisionalNumber: invoice.offlineProvisionalNumber ?? null,
+		offlineProvisionalIssuedAt: invoice.offlineCreatedAt ?? null,
+		documentLabel:
+			invoice.documentType === "service_invoice"
+				? "Service Invoice"
+				: invoice.documentType === "commercial_invoice"
+					? "Commercial Invoice"
+					: "Sales Invoice",
 		taxTreatment: preview.taxTreatment,
+		vatAndPercentageTaxExempt: preview.vatAndPercentageTaxExempt,
 		isDraft: invoice.status === "draft",
 		documentStatus: invoice.status,
 		companyId: invoice.companyId,
@@ -75,17 +96,27 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		serialNo: preview.serialNo,
 		atpNo: preview.atpNo,
 		atpIssuedAt: preview.atpIssuedAt ?? "",
+		atpValidUntil: preview.atpValidUntil ?? "",
 		looseLeafPermitNo: preview.looseLeafPermitNo ?? "",
 		looseLeafPermitIssuedAt: preview.looseLeafPermitIssuedAt ?? "",
+		looseLeafPermitValidUntil: preview.looseLeafPermitValidUntil ?? "",
+		eInvoicePermitNo: preview.eInvoicePermitNo ?? "",
+		eInvoicePermitIssuedAt: preview.eInvoicePermitIssuedAt ?? "",
+		eInvoicePermitValidUntil: preview.eInvoicePermitValidUntil ?? "",
+		groupDiscountAllocation: preview.groupDiscountAllocation ?? null,
 		ptuNo: preview.permitToUseNo,
 		dateIssued: preview.dateIssued ?? "",
 		approvedInclusiveSeries: preview.approvedInclusiveSeries,
 		customerName: preview.customerName || "Walk-in Customer",
 		customerTin: preview.customerTin ?? "",
 		customerAddress: preview.customerAddress ?? "",
+		customerAccountNo: preview.customerAccountNo ?? "",
 		businessStyle: preview.businessStyle ?? "",
 		terms: preview.terms ?? "",
 		oscaPwdIdNo: preview.oscaPwdIdNo ?? "",
+		beneficiaryIdType: preview.beneficiaryIdType,
+		beneficiaryIdNo: preview.beneficiaryIdNo,
+		statutoryDiscountBreakdown: preview.statutoryDiscountBreakdown,
 		cardholderSignature: preview.cardholderSignature ?? "",
 		transactionDate: preview.transactionDate ?? "",
 		salesType: invoice.salesType ?? (Number(preview.summary.balanceDue) > 0 ? "credit" : "cash"),
@@ -94,7 +125,8 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 			Number(preview.summary.grandTotal) - Number(preview.summary.balanceDue),
 			0
 		),
-		lineItems: preview.lineItems.map(line => ({
+		lineItems: preview.lineItems.map((line, index) => ({
+			taxType: invoice.lineItems[index]?.taxType ?? null,
 			unit: line.unit,
 			description: line.description,
 			quantity: Number(line.quantity),
@@ -129,10 +161,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		scPwdDiscount: Number(preview.summary.scPwdDiscount),
 		withholdingTax: Number(preview.summary.withholdingTax),
 		additionalVat: Number(preview.summary.outputVat),
-		totalAmountDue: Math.max(
-			Number(preview.summary.grandTotal) - Number(preview.summary.withholdingTax),
-			0
-		),
+		totalAmountDue,
 	}
 }
 
@@ -151,16 +180,15 @@ export async function buildInvoicePdfHtml(
 ) {
 	signal?.throwIfAborted()
 	const assets = resolve(__dirname, "../../../assets")
-	const [regular, bold, defaultLogo] = await Promise.all([
+	const [regular, bold] = await Promise.all([
 		readFile(resolve(assets, "fonts/LiberationSans-Regular.ttf"), { signal }),
 		readFile(resolve(assets, "fonts/LiberationSans-Bold.ttf"), { signal }),
-		readFile(resolve(assets, "quanby.png"), { signal }),
 	])
 	signal?.throwIfAborted()
 	const settings = {
 		...template,
 		documentTitle: receipt.documentLabel || template.documentTitle,
-		logoUrl: template.logoUrl || "/quanby.png",
+		logoUrl: template.logoUrl || "",
 	}
 	let protectedLogo: string | undefined
 	if (settings.logoUrl.startsWith("/upload/file?")) {
@@ -185,7 +213,6 @@ export async function buildInvoicePdfHtml(
 			? `${receipt.documentStatus!.toUpperCase()} - NOT VALID FOR COLLECTION`
 			: ""
 	return buildReceiptExportHtml(receipt, settings)
-		.replace('src="/quanby.png"', `src="data:image/png;base64,${defaultLogo.toString("base64")}"`)
 		.replace('src="/protected-company-logo"', `src="${protectedLogo ?? ""}"`)
 		.replace(
 			"</style>",

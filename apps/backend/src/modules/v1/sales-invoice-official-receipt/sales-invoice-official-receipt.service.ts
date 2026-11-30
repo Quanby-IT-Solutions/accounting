@@ -2,37 +2,82 @@ import {
 	BadRequestException,
 	ConflictException,
 	ForbiddenException,
+	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 } from "@nestjs/common"
 import { createHash, randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import {
+	acceptRecordedGroupInvoice,
+	allocateGroupStatutoryDiscount,
+	applyGroupDiscountToTotals,
+	BUYER_LINK_TTL_MS,
+	buyerAccessExpired,
+	buyerEmailError,
+	claimReservedOfficialNumber,
+	fiveDigitBranchCode,
+	groupInvoiceFigures,
+	HEAD_OFFICE_SERIES_CODE,
+	manualDowntimeInvoice,
+	normalizeSellerBranchCode,
+	seriesBranchCode,
+	SHARED_BILL_FOOD_REQUIRED,
+	sharedBillFoodBase,
+	takeNextSerial,
+	type StoredGroupDiscountAllocation,
+} from "@repo/contracts/bir-functional"
+import { hashBuyerAccessToken, newBuyerAccessToken } from "@repo/contracts/buyer-access-token"
+import {
 	calculateInvoiceAmounts,
 	invoiceMoney,
 	parseInvoiceMoneyCents,
 } from "@repo/contracts/invoice-calculation"
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
 import {
+	BENEFICIARY_ID_TYPES,
 	cleanReceiptHtml,
+	deriveRecordedNonVatSalesBreakdown,
 	formatInvoiceNumber,
 	isValidInvoiceNumberDigits,
+	isVatAndPercentageTaxExemptSale,
 	normalizeInvoiceNumberDigits,
+	normalizePaymentReceiptTitle,
+	officialInvoiceTemplateType,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
+	receiptTypeTitle,
+	resolveStoredReceiptType,
 	sanitizeReceiptLogoUrl,
+	type BeneficiaryIdType,
+	type ReceiptPreviewData,
 	type ReceiptTaxTreatment,
 	type SellerVatRegistrationType,
+	type StatutoryDiscountBreakdownRow,
 } from "@repo/contracts/receipt-template"
+import {
+	commitStatutoryBenefitUsage,
+	createStatutoryBenefitState,
+	resolveStatutoryLineBenefit,
+	STATUTORY_POLICY_VERSION,
+	type RecordedStatutoryBenefitVerification,
+} from "@repo/contracts/statutory-benefits"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import {
 	auditLogs,
+	branchDocumentSeries,
 	branches,
+	buyerInvoiceLinks,
 	chartOfAccounts,
 	companies,
 	customers,
 	documentSeries,
+	invoiceDeliveryEvents,
 	journalBatches,
 	looseleafSourceDocuments,
+	offlineNumberBlocks,
+	offlineNumberUsage,
 	posTerminals,
 	productsServices,
 	receiptTemplates,
@@ -43,7 +88,14 @@ import {
 	taxConfigurations,
 	users,
 } from "@repo/db/schema"
+import {
+	DATABASE_UPDATE_MESSAGE,
+	isMissingSchemaError,
+	schemaCapability,
+} from "@repo/db/schema-capability"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { salesInvoiceAuditEvent, salesInvoiceAuditValues } from "@/common/audit/sales-invoice-audit"
 import { publicCompanyTin } from "@/common/company/company-identity"
 import {
 	parsePhilippineBusinessDate,
@@ -53,15 +105,20 @@ import { loadSystemProviderProfile } from "@/common/provider/system-provider-pro
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { BIR_EIS_CAPTURE, type EisInvoiceCapture } from "@/modules/bir-eis/eis-capture-token"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { paymentCode } from "@/modules/v1/payments/payment-code"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
+import { EmailService } from "@/modules/v1/users/email.service"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
+import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline.model"
 
 import { computeHistoricalInvoiceTotals, historicalInvoiceFacts } from "./historical-invoice.rules"
 import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-create-options"
 import { ensureInvoicePostingAccount } from "./invoice-posting-accounts"
 import { resolveInvoicePostingTaxLines } from "./invoice-posting-tax"
+import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
@@ -82,6 +139,11 @@ type ReceiptTemplateRow = typeof receiptTemplates.$inferSelect
 type CompanyRow = typeof companies.$inferSelect
 
 type ComputedLine = {
+	eisNetBase?: string | null
+	eisNetDiscount?: string | null
+	eisDiscountCategory?: string
+	eisTaxSales?: string
+	excludeFromStatutoryBenefit?: boolean
 	lineNo: number
 	productServiceId: number | null
 	unit: string
@@ -106,6 +168,8 @@ type ComputedLine = {
 }
 
 type ComputedTotals = {
+	statutoryBenefitVerification?: RecordedStatutoryBenefitVerification | null
+	statutoryDiscountBreakdown?: StatutoryDiscountBreakdownRow[] | null
 	sellerVatRegistrationType: SellerVatRegistrationType
 	grossAmount: string
 	discountAmount: string
@@ -115,6 +179,7 @@ type ComputedTotals = {
 	outputVatAmount: string
 	netAmount: string
 	statutoryDiscountAmount?: string
+	groupDiscountAllocation?: StoredGroupDiscountAllocation | null
 	lines: ComputedLine[]
 }
 
@@ -122,6 +187,13 @@ type AccountAggregate = {
 	accountId: number
 	debit: number
 	credit: number
+}
+
+type VerifiedBenefitContext = {
+	verification: RecordedStatutoryBenefitVerification
+	beneficiaryType: BeneficiaryIdType
+	beneficiaryIdNo: string
+	transactionDate: string
 }
 
 type DocumentSeriesRow = {
@@ -151,6 +223,25 @@ function toDateOnly(value: Date | null | undefined) {
 	return value ? philippineDateOnly(value) : null
 }
 
+function dateOnlyValue(value: string | null | undefined) {
+	if (!value) return null
+	return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+}
+
+function emptyInvoiceExtras() {
+	return {
+		buyerEmail: null as string | null,
+		buyerDeliveryStatus: null as "sent" | "failed" | null,
+		buyerDeliveryAt: null as string | null,
+		sendToBuyerOnPost: false,
+		manualSerial: null as string | null,
+		downtimeReason: null as string | null,
+		downtimeFrom: null as string | null,
+		downtimeTo: null as string | null,
+		groupDiscountAllocation: null as StoredGroupDiscountAllocation | null,
+	}
+}
+
 function companyVatRegistrationType(company: CompanyRow): SellerVatRegistrationType {
 	return company.businessTaxRegime === "vat" || company.businessTaxRegime === "non_vat"
 		? company.businessTaxRegime
@@ -159,7 +250,6 @@ function companyVatRegistrationType(company: CompanyRow): SellerVatRegistrationT
 
 function savedInvoiceTaxTreatment(
 	invoice: SalesInvoiceOutput,
-	taxes: Array<{ id: number; taxType: Exclude<ReceiptTaxTreatment, "mixed"> }>,
 	sellerRegistration: SellerVatRegistrationType
 ): ReceiptTaxTreatment | undefined {
 	const recordedBuckets = [
@@ -170,19 +260,17 @@ function savedInvoiceTaxTreatment(
 		{ treatment: "zero_rated" as const, amount: toNumber(invoice.zeroRatedAmount) },
 		{ treatment: "vat_exempt" as const, amount: toNumber(invoice.vatExemptAmount) },
 	].filter(bucket => bucket.amount > 0)
-	// Recorded taxable/zero-rated amounts take precedence over a configuration
-	// that may have been edited since the invoice was issued.
+	// Recorded taxable/zero-rated amounts take precedence over incomplete legacy
+	// snapshots. Current directory entries never establish a saved classification.
 	if (recordedBuckets.length > 1) return "mixed"
+	const lineTreatments = invoice.lineItems.map(line => line.taxType ?? undefined)
+	const configured = [...new Set(lineTreatments.filter(treatment => treatment !== undefined))]
+	const allLinesResolved = lineTreatments.length > 0 && lineTreatments.every(Boolean)
+	if (allLinesResolved && configured.length > 1) return "mixed"
 	const recorded = recordedBuckets[0]?.treatment
 	if (recorded === "vatable" || recorded === "zero_rated") return recorded
 	if (sellerRegistration === "non_vat" && invoice.lineItems.some(line => !line.taxType))
 		return "non_vat"
-	const taxById = new Map(taxes.map(tax => [tax.id, tax.taxType]))
-	const lineTreatments = invoice.lineItems.map(
-		line => line.taxType ?? (line.taxConfigId ? taxById.get(line.taxConfigId) : undefined)
-	)
-	const configured = [...new Set(lineTreatments.filter(treatment => treatment !== undefined))]
-	const allLinesResolved = lineTreatments.length > 0 && lineTreatments.every(Boolean)
 	if (
 		allLinesResolved &&
 		(!recorded ||
@@ -211,6 +299,23 @@ function round2(value: number) {
 	return Math.round((value + Number.EPSILON) * 100) / 100
 }
 
+function distributeCents(total: number, weights: number[]) {
+	if (total <= 0 || weights.length === 0) return weights.map(() => 0)
+	const safeWeights = weights.map(weight => Math.max(weight, 0))
+	const weightSum = safeWeights.reduce((sum, weight) => sum + weight, 0)
+	if (weightSum <= 0) return safeWeights.map((_, index) => (index === 0 ? total : 0))
+	const shares = safeWeights.map(weight => Math.floor((total * weight) / weightSum))
+	const remainder = total - shares.reduce((sum, share) => sum + share, 0)
+	const order = safeWeights
+		.map((weight, index) => ({ index, residue: (total * weight) % weightSum }))
+		.sort((left, right) => right.residue - left.residue || left.index - right.index)
+	for (let index = 0; index < remainder; index += 1) {
+		const next = order[index]
+		if (next) shares[next.index] = (shares[next.index] ?? 0) + 1
+	}
+	return shares
+}
+
 function allowedProductTypesForScope(scope: string) {
 	if (scope === "goods_only") return ["product"]
 	if (scope === "services_only") return ["service", "fee"]
@@ -232,11 +337,14 @@ function primaryDocumentNo(receiptNo: string, invoiceNo: string | null) {
 function documentLabelForType(documentType: string) {
 	if (documentType === "invoice") return "Invoice"
 	if (documentType === "service_invoice") return "Service Invoice"
+	if (documentType === "commercial_invoice") return "Commercial Invoice"
 	return "Sales Invoice"
 }
 
 function normalizedInvoiceDocumentType(documentType: string | null | undefined) {
-	return documentType === "service_invoice" ? "service_invoice" : "sales_invoice"
+	if (documentType === "service_invoice" || documentType === "commercial_invoice")
+		return documentType
+	return "sales_invoice"
 }
 
 function formatNewInvoiceNumber(serial: number, digits: number) {
@@ -267,8 +375,60 @@ function computeTotalAmountDue(input: {
 	return Math.max(toNumber(input.netAmount) - toNumber(input.withholdingTax), 0).toFixed(2)
 }
 
+type InvoiceBeneficiaryIdentityInput = {
+	beneficiaryIdType?: BeneficiaryIdType | null
+	beneficiaryIdNo?: string | null
+	oscaPwdIdNo?: string | null
+}
+
+/** ID capture is metadata; only the separate legacy input can request its SC/PWD policy. */
+function normalizedBeneficiaryIdentity(
+	input: InvoiceBeneficiaryIdentityInput,
+	existing?: InvoiceBeneficiaryIdentityInput
+) {
+	const hasType = input.beneficiaryIdType !== undefined
+	const hasNumber = input.beneficiaryIdNo !== undefined
+	if (hasType !== hasNumber)
+		throw new BadRequestException(
+			"Provide both beneficiary ID type and number, or clear both with null."
+		)
+	const identity = hasType
+		? {
+				beneficiaryIdType: input.beneficiaryIdType ?? null,
+				beneficiaryIdNo: input.beneficiaryIdNo?.trim() || null,
+			}
+		: undefined
+	if (
+		identity &&
+		(Boolean(identity.beneficiaryIdType) !== Boolean(identity.beneficiaryIdNo) ||
+			(identity.beneficiaryIdType && !BENEFICIARY_ID_TYPES.includes(identity.beneficiaryIdType)) ||
+			(identity.beneficiaryIdNo?.length ?? 0) > 120)
+	)
+		throw new BadRequestException(
+			"Enter a valid beneficiary ID type and number of at most 120 characters."
+		)
+	const effectiveIdentity = identity ?? existing
+	const legacyId = input.oscaPwdIdNo?.trim()
+	if (legacyId && effectiveIdentity?.beneficiaryIdType) {
+		if (!["senior_citizen", "pwd"].includes(effectiveIdentity.beneficiaryIdType))
+			throw new BadRequestException(
+				"Automatic SC/PWD discount cannot use a different beneficiary ID category."
+			)
+		if (effectiveIdentity.beneficiaryIdNo?.trim() !== legacyId)
+			throw new BadRequestException(
+				"Beneficiary ID number must match the ID used for the automatic SC/PWD discount."
+			)
+	}
+	return identity
+}
+
 function normalizedInvoiceAdjustments(
-	input: { withholdingTax?: string; scPwdDiscount?: string; oscaPwdIdNo?: string },
+	input: {
+		withholdingTax?: string
+		scPwdDiscount?: string
+		oscaPwdIdNo?: string
+		statutoryBenefitVerification?: unknown
+	},
 	totals: { netAmount: string; outputVatAmount: string; statutoryDiscountAmount?: string }
 ) {
 	const withholding = parseInvoiceMoneyCents(input.withholdingTax ?? "0")
@@ -283,7 +443,7 @@ function normalizedInvoiceAdjustments(
 		throw new BadRequestException(
 			"Withholding tax cannot exceed the invoice amount net of VAT and discounts."
 		)
-	if (sc > 0n && !input.oscaPwdIdNo?.trim())
+	if (sc > 0n && !input.oscaPwdIdNo?.trim() && !input.statutoryBenefitVerification)
 		throw new BadRequestException(
 			"Verify the eligible discount beneficiary before applying a statutory discount; enter trade discounts on the line items."
 		)
@@ -292,6 +452,13 @@ function normalizedInvoiceAdjustments(
 		scPwdDiscount: totals.statutoryDiscountAmount ?? "0.00",
 		additionalVat: "0.00",
 	}
+}
+
+function invoiceNotes(notes: string | null | undefined, allocation?: { remarks?: string } | null) {
+	const remark = allocation?.remarks?.trim() ?? ""
+	const current = notes?.trim() ?? ""
+	if (!remark || current.includes(remark)) return current || null
+	return [current, remark].filter(Boolean).join("\n")
 }
 
 function assertPostingWithholding(
@@ -435,7 +602,10 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 		sellerRegisteredName: input.sellerRegisteredName.trim().slice(0, 120),
 		sellerTin: publicCompanyTin(input.sellerTin).slice(0, 60),
 		sellerAddress: input.sellerAddress.trim().slice(0, 300),
-		documentTitle: input.documentTitle.trim().slice(0, 60) || defaultReceiptTemplate.documentTitle,
+		documentTitle:
+			templateType === "payment_receipt"
+				? normalizePaymentReceiptTitle(input.documentTitle)
+				: input.documentTitle.trim().slice(0, 60) || defaultReceiptTemplate.documentTitle,
 		accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 		footerHtml:
 			cleanReceiptHtml(input.footerHtml).slice(0, 4000) || defaultReceiptTemplate.footerHtml,
@@ -451,7 +621,9 @@ export class SalesInvoiceOfficialReceiptService {
 	constructor(
 		private readonly canonicalPosting: CanonicalPostingService,
 		private readonly paymentsService: PaymentsService,
-		private readonly documentArchive: DocumentArchiveService
+		private readonly documentArchive: DocumentArchiveService,
+		@Optional() @Inject(BIR_EIS_CAPTURE) private readonly birEis?: EisInvoiceCapture,
+		@Optional() private readonly email?: EmailService
 	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
@@ -516,6 +688,32 @@ export class SalesInvoiceOfficialReceiptService {
 				options.offlineReceipt.requestHash !== options.qlegalRequestHash)
 		)
 			throw new BadRequestException("Invalid offline draft context.")
+		let offlineMetadata: OfflineInvoiceMetadata | undefined
+		const offlineIdentity = options.offlineReceipt
+		if (
+			offlineIdentity &&
+			(offlineIdentity.offlineReference !== undefined ||
+				offlineIdentity.offlineCreatedAt !== undefined)
+		) {
+			try {
+				if (
+					!offlineIdentity.offlineCreatedAt ||
+					formatOfflineInvoiceReference(
+						offlineIdentity.offlineCreatedAt,
+						offlineIdentity.mutationId
+					) !== offlineIdentity.offlineReference ||
+					options.transactionNo !== `OFFLINE-${offlineIdentity.mutationId}`
+				)
+					throw new Error("Invalid offline invoice provenance.")
+				offlineMetadata = {
+					offlineReference: offlineIdentity.offlineReference!,
+					offlineCreatedAt: offlineIdentity.offlineCreatedAt,
+				}
+			} catch {
+				throw new BadRequestException("Invalid offline invoice creation time or reference.")
+			}
+		}
+		const beneficiaryIdentity = normalizedBeneficiaryIdentity(input)
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
 				throw new BadRequestException(
@@ -533,28 +731,108 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Capture historical discounts and VAT in the original source line amounts; do not apply current invoice adjustments."
 			)
-		const totals = historical
-			? computeHistoricalInvoiceTotals(input)
-			: await this.computeTotals(
-					input.lineItems,
-					input.companyId,
-					Boolean(input.oscaPwdIdNo?.trim()),
-					Boolean(actorId && shouldAutoPostInvoice(options)),
-					input.additionalVat
-				)
-		const adjustments = normalizedInvoiceAdjustments(input, totals)
+		if (input.oscaPwdIdNo?.trim() && !input.statutoryBenefitVerification)
+			throw new BadRequestException(
+				"Review item classifications and verify the statutory benefit before applying an automatic discount."
+			)
 		const now = new Date()
 
 		const created = await this.db
 			.transaction(async tx => {
 				if (historical) await this.assertHistoricalActor(input.companyId, actorId, tx)
+				const benefitContext = await this.prepareStatutoryBenefitContext(input, actorId, tx)
+				const computed: ComputedTotals = historical
+					? computeHistoricalInvoiceTotals(input)
+					: await this.computeTotals(
+							input.lineItems,
+							input.companyId,
+							false,
+							Boolean(actorId && shouldAutoPostInvoice(options)),
+							input.additionalVat,
+							tx,
+							benefitContext
+						)
+				const totals = historical
+					? computed
+					: await this.applyGroupAllocation(tx, input, computed, Boolean(benefitContext))
+				const adjustments = normalizedInvoiceAdjustments(input, totals)
 				const facts = historical ? historicalInvoiceFacts(input) : null
 				const documentType = normalizedInvoiceDocumentType(input.documentType)
 				const documentLabel = documentLabelForType(documentType)
+				const manualInvoice = manualDowntimeInvoice(input)
+				if (manualInvoice && "error" in manualInvoice)
+					throw new BadRequestException(manualInvoice.error)
+				const ready = await schemaCapability(tx)
+				if (
+					!ready.commercialInvoice &&
+					normalizedInvoiceDocumentType(input.documentType) === "commercial_invoice"
+				)
+					throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+				if (
+					!ready.birFunctional &&
+					(manualInvoice ||
+						input.reservedOfficialNumber ||
+						input.groupBeneficiaries?.length ||
+						input.buyerEmail?.trim() ||
+						input.sendToBuyerOnPost)
+				)
+					throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 				let invoiceNo: string | null = facts?.originalInvoiceNo ?? null
-				if (!historical) {
-					const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
+				let offlineBlockId: number | null = null
+				let seriesCode = HEAD_OFFICE_SERIES_CODE
+				let seriesNumber: number | null = null
+				let issuingBranchId = input.branchId
+				if (!historical && !issuingBranchId && ready.branchSeries && actorId) {
+					const actorBranch = rowsFromExecuteResult<{ branchId: number | null }>(
 						await tx.execute(sql`
+							SELECT u.branch_id AS "branchId"
+							FROM users u
+							JOIN branches b ON b.id = u.branch_id AND b.company_id = ${input.companyId}
+							WHERE u.id = ${actorId}
+							LIMIT 1
+						`)
+					)[0]?.branchId
+					if (actorBranch) issuingBranchId = actorBranch
+					else {
+						const headOffice = rowsFromExecuteResult<{ id: number }>(
+							await tx.execute(sql`
+								SELECT id FROM branches
+								WHERE company_id = ${input.companyId}
+									AND (is_head_office = true OR series_code = '000' OR code IN ('000', '00000'))
+								ORDER BY is_head_office DESC, id
+								LIMIT 1
+							`)
+						)[0]
+						if (headOffice) issuingBranchId = headOffice.id
+					}
+				}
+				if (!historical && manualInvoice && !("error" in manualInvoice)) {
+					invoiceNo = manualInvoice.serial
+					if (ready.branchSeries)
+						seriesCode =
+							(await this.seriesCodeForBranch(tx, input.companyId, issuingBranchId)) ??
+							HEAD_OFFICE_SERIES_CODE
+				} else if (!historical && input.reservedOfficialNumber) {
+					const reserved = await this.claimReservedOfficialNumber(tx, input, documentType)
+					invoiceNo = reserved.invoiceNo
+					offlineBlockId = reserved.blockId
+					seriesCode = reserved.seriesCode
+					seriesNumber = reserved.seriesNumber
+				} else if (!historical) {
+					const branchNumber = await this.issueBranchSeriesNumber(
+						tx,
+						input,
+						documentType,
+						now,
+						issuingBranchId
+					)
+					if (branchNumber) {
+						invoiceNo = branchNumber.invoiceNo
+						seriesCode = branchNumber.seriesCode
+						seriesNumber = branchNumber.seriesNumber
+					} else {
+						const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
+							await tx.execute(sql`
 					SELECT
 						id,
 						document_type AS "documentType",
@@ -574,30 +852,36 @@ export class SalesInvoiceOfficialReceiptService {
 					LIMIT 1
 					FOR UPDATE
 				`)
-					)
-					if (!invoiceSequence) {
-						throw new BadRequestException(`No active ${documentLabel} series is configured.`)
+						)
+						if (!invoiceSequence) {
+							throw new BadRequestException(`No active ${documentLabel} series is configured.`)
+						}
+						// Raw node-postgres bigint values are strings; convert before incrementing.
+						const nextNo = Number(invoiceSequence.nextNo)
+						if (nextNo > Number(invoiceSequence.endNo)) {
+							throw new BadRequestException(`${documentLabel} series is exhausted.`)
+						}
+						seriesNumber = nextNo
+						seriesCode = HEAD_OFFICE_SERIES_CODE
+						invoiceNo = formatNewInvoiceNumber(
+							nextNo,
+							normalizeInvoiceNumberDigits(invoiceSequence.invoiceNumberDigits)
+						)
+						await tx
+							.update(documentSeries)
+							.set({ nextNo: nextNo + 1, updatedAt: now })
+							.where(eq(documentSeries.id, invoiceSequence.id))
 					}
-					// Raw node-postgres bigint values are strings; convert before incrementing.
-					const nextNo = Number(invoiceSequence.nextNo)
-					if (nextNo > Number(invoiceSequence.endNo)) {
-						throw new BadRequestException(`${documentLabel} series is exhausted.`)
-					}
-					invoiceNo = formatNewInvoiceNumber(
-						nextNo,
-						normalizeInvoiceNumberDigits(invoiceSequence.invoiceNumberDigits)
-					)
-					await tx
-						.update(documentSeries)
-						.set({ nextNo: nextNo + 1, updatedAt: now })
-						.where(eq(documentSeries.id, invoiceSequence.id))
+				}
+				if (ready.branchSeries && !historical) {
+					await tx.execute(sql`SELECT set_config('app.series_branch_code', ${seriesCode}, true)`)
 				}
 
 				const [invoice] = await tx
 					.insert(salesInvoices)
 					.values({
 						companyId: input.companyId,
-						branchId: input.branchId,
+						branchId: issuingBranchId,
 						terminalId: input.terminalId,
 						customerId: input.customerId,
 						cashierId: input.cashierId?.trim() || null,
@@ -614,6 +898,8 @@ export class SalesInvoiceOfficialReceiptService {
 						invoiceNo,
 						documentType: input.documentType,
 						transactionNo: options.transactionNo ?? `TXN-${randomUUID()}`,
+						offlineReference: offlineMetadata?.offlineReference ?? null,
+						offlineCreatedAt: offlineMetadata ? new Date(offlineMetadata.offlineCreatedAt) : null,
 						qlegalRequestHash: options.qlegalRequestHash,
 						transactionDate: facts?.transactionDate ?? toDateInput(input.transactionDate) ?? now,
 						dueDate:
@@ -624,11 +910,14 @@ export class SalesInvoiceOfficialReceiptService {
 						businessStyle: input.businessStyle?.trim() || null,
 						terms: input.terms?.trim() || null,
 						oscaPwdIdNo: input.oscaPwdIdNo?.trim() || null,
+						...beneficiaryIdentity,
+						statutoryDiscountBreakdown: totals.statutoryDiscountBreakdown ?? null,
+						statutoryBenefitVerification: benefitContext?.verification ?? null,
 						discountBeneficiaryName: input.discountBeneficiaryName?.trim() || null,
 						discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
 						cardholderSignature: input.cardholderSignature?.trim() || null,
 						status: "draft",
-						notes: input.notes?.trim() || null,
+						notes: invoiceNotes(input.notes, totals.groupDiscountAllocation),
 						sellerVatRegistrationType: totals.sellerVatRegistrationType,
 						grossAmount: totals.grossAmount,
 						discountAmount: totals.discountAmount,
@@ -646,11 +935,35 @@ export class SalesInvoiceOfficialReceiptService {
 					.returning()
 
 				if (!invoice) throw new BadRequestException("Failed to create sales invoice draft.")
+				await this.persistTechnicalInvoiceFields(tx, invoice.id, input.companyId, input)
+				if (ready.branchSeries && !historical) {
+					await tx.execute(sql`
+						UPDATE sales_invoice
+						SET series_branch_code = ${seriesCode},
+							series_number = ${seriesNumber}
+						WHERE id = ${invoice.id} AND company_id = ${input.companyId}
+					`)
+				}
+				if (ready.birFunctional) {
+					await tx.execute(sql`
+						UPDATE sales_invoice
+						SET buyer_email = ${input.buyerEmail?.trim() || null},
+							send_to_buyer_on_post = ${input.sendToBuyerOnPost === true},
+							manual_serial = ${manualInvoice && !("error" in manualInvoice) ? manualInvoice.serial : null},
+							downtime_reason = ${manualInvoice && !("error" in manualInvoice) ? manualInvoice.reason : null},
+							downtime_from = ${manualInvoice && !("error" in manualInvoice) ? manualInvoice.from : null}::date,
+							downtime_to = ${manualInvoice && !("error" in manualInvoice) ? manualInvoice.to : null}::date,
+							group_discount_allocation = ${totals.groupDiscountAllocation ? JSON.stringify(totals.groupDiscountAllocation) : null}::jsonb,
+							offline_block_id = ${offlineBlockId}
+						WHERE id = ${invoice.id}
+					`)
+				}
 
 				await tx.insert(salesInvoiceLines).values(
 					totals.lines.map(line => ({
 						salesInvoiceId: invoice.id,
 						lineNo: line.lineNo,
+						excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit ?? false,
 						productServiceId: line.productServiceId,
 						unit: line.unit,
 						description: line.description,
@@ -668,6 +981,11 @@ export class SalesInvoiceOfficialReceiptService {
 					}))
 				)
 
+				await recordWorkspaceAudit(
+					tx,
+					salesInvoiceAuditEvent({ action: "create", invoice, userId: actorId })
+				)
+
 				if (options.offlineReceipt) {
 					await writeOfflineReceipt(tx, options.offlineReceipt, {
 						mutationId: options.offlineReceipt.mutationId,
@@ -675,6 +993,7 @@ export class SalesInvoiceOfficialReceiptService {
 						recordId: String(invoice.id),
 						referenceNo: invoiceNo!,
 						syncedAt: now.toISOString(),
+						...offlineMetadata,
 					})
 				}
 
@@ -693,7 +1012,10 @@ export class SalesInvoiceOfficialReceiptService {
 				throw error
 			})
 
-		return this.get(created.id, actorId)
+		const createdInvoice = await this.get(created.id, actorId)
+		if (createdInvoice.sendToBuyerOnPost && createdInvoice.postingStatus === "posted")
+			await this.deliverBuyerCopy(createdInvoice.id, actorId, true)
+		return createdInvoice
 	}
 
 	async update(input: SalesInvoiceUpdateInput, actorId?: string): Promise<SalesInvoiceOutput> {
@@ -734,6 +1056,7 @@ export class SalesInvoiceOfficialReceiptService {
 		if (existing.status !== "draft") {
 			throw new BadRequestException("Only draft invoices can be edited directly.")
 		}
+		normalizedBeneficiaryIdentity(input, existing)
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
 				throw new BadRequestException(
@@ -752,16 +1075,6 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Capture historical discounts and VAT in the original source line amounts; do not apply current invoice adjustments."
 			)
-		const totals = historical
-			? computeHistoricalInvoiceTotals(input)
-			: await this.computeTotals(
-					input.lineItems,
-					input.companyId,
-					Boolean(input.oscaPwdIdNo?.trim()),
-					false,
-					input.additionalVat
-				)
-		const adjustments = normalizedInvoiceAdjustments(input, totals)
 		const now = new Date()
 
 		await this.db
@@ -782,6 +1095,95 @@ export class SalesInvoiceOfficialReceiptService {
 				}
 				if (locked.status !== "draft")
 					throw new BadRequestException("Only draft invoices can be edited directly.")
+				const beneficiaryIdentity = normalizedBeneficiaryIdentity(input, locked)
+				const hasRecordedBenefit = Boolean(
+					locked.statutoryBenefitVerification ||
+					locked.oscaPwdIdNo?.trim() ||
+					locked.statutoryDiscountBreakdown?.length
+				)
+				const preserveRecorded =
+					input.statutoryBenefitVerification === undefined && hasRecordedBenefit
+				if (
+					preserveRecorded &&
+					((beneficiaryIdentity
+						? beneficiaryIdentity.beneficiaryIdType
+						: locked.beneficiaryIdType) !== locked.beneficiaryIdType ||
+						(beneficiaryIdentity ? beneficiaryIdentity.beneficiaryIdNo : locked.beneficiaryIdNo) !==
+							locked.beneficiaryIdNo ||
+						(input.discountBeneficiaryName ?? locked.discountBeneficiaryName)?.trim() !==
+							locked.discountBeneficiaryName?.trim() ||
+						(input.oscaPwdIdNo === undefined
+							? locked.oscaPwdIdNo
+							: input.oscaPwdIdNo.trim() || null) !== locked.oscaPwdIdNo ||
+						input.transactionDate !== toDateOnly(locked.transactionDate))
+				)
+					throw new BadRequestException(
+						"Reverify the statutory benefit before changing its beneficiary identity, name or transaction date."
+					)
+				if (hasRecordedBenefit && input.statutoryBenefitVerification === null)
+					await this.assertOrdinaryBenefitClear(input, locked, tx)
+				const benefitContext = preserveRecorded
+					? undefined
+					: await this.prepareStatutoryBenefitContext(input, actorId, tx, locked)
+				let totals: ComputedTotals
+				if (historical) totals = computeHistoricalInvoiceTotals(input)
+				else if (preserveRecorded) {
+					const savedLines: SalesInvoiceLineRow[] = await tx
+						.select()
+						.from(salesInvoiceLines)
+						.where(eq(salesInvoiceLines.salesInvoiceId, locked.id))
+						.orderBy(salesInvoiceLines.lineNo)
+					if (
+						savedLines.length !== input.lineItems.length ||
+						savedLines.some((line, index) => {
+							const changed = input.lineItems[index]!
+							return (
+								Number(changed.quantity) !== Number(line.quantity) ||
+								parseInvoiceMoneyCents(changed.unitPrice) !==
+									parseInvoiceMoneyCents(line.unitPrice) ||
+								parseInvoiceMoneyCents(changed.discountAmount ?? "0") !==
+									parseInvoiceMoneyCents(line.discountAmount) ||
+								(changed.taxConfigId ?? null) !== line.taxConfigId ||
+								(changed.productServiceId ?? null) !== line.productServiceId ||
+								(changed.vatInclusive ?? true) !== line.vatInclusive ||
+								Boolean(changed.excludeFromStatutoryBenefit) !==
+									Boolean(line.excludeFromStatutoryBenefit)
+							)
+						})
+					)
+						throw new BadRequestException(
+							"Reverify the statutory benefit and item classifications before changing recorded discounted invoice lines."
+						)
+					totals = await this.computeRecordedInvoiceTotals(locked, savedLines, tx)
+				} else
+					totals = await this.computeTotals(
+						input.lineItems,
+						input.companyId,
+						false,
+						false,
+						input.additionalVat,
+						tx,
+						benefitContext
+					)
+				if (!historical && !preserveRecorded)
+					totals = await this.applyGroupAllocation(tx, input, totals, Boolean(benefitContext))
+				const adjustments = preserveRecorded
+					? {
+							...normalizedInvoiceAdjustments(
+								{
+									...input,
+									oscaPwdIdNo: locked.oscaPwdIdNo ?? undefined,
+									statutoryBenefitVerification: locked.statutoryBenefitVerification,
+								},
+								totals
+							),
+							scPwdDiscount: locked.scPwdDiscount,
+							additionalVat: locked.additionalVat,
+						}
+					: normalizedInvoiceAdjustments(
+							{ ...input, statutoryBenefitVerification: benefitContext?.verification },
+							totals
+						)
 				const [updated] = await tx
 					.update(salesInvoices)
 					.set({
@@ -813,11 +1215,25 @@ export class SalesInvoiceOfficialReceiptService {
 						salesType: input.salesType,
 						businessStyle: input.businessStyle?.trim() || null,
 						terms: input.terms?.trim() || null,
-						oscaPwdIdNo: input.oscaPwdIdNo?.trim() || null,
-						discountBeneficiaryName: input.discountBeneficiaryName?.trim() || null,
-						discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
+						oscaPwdIdNo:
+							preserveRecorded && input.oscaPwdIdNo === undefined
+								? locked.oscaPwdIdNo
+								: input.oscaPwdIdNo?.trim() || null,
+						...beneficiaryIdentity,
+						statutoryDiscountBreakdown: totals.statutoryDiscountBreakdown ?? null,
+						statutoryBenefitVerification:
+							benefitContext?.verification ?? totals.statutoryBenefitVerification ?? null,
+						discountBeneficiaryName:
+							input.discountBeneficiaryName === undefined && (benefitContext || preserveRecorded)
+								? locked.discountBeneficiaryName
+								: input.discountBeneficiaryName?.trim() || null,
+						discountBeneficiaryAddress:
+							input.discountBeneficiaryAddress === undefined && (benefitContext || preserveRecorded)
+								? locked.discountBeneficiaryAddress
+								: input.discountBeneficiaryAddress?.trim() || null,
 						cardholderSignature: input.cardholderSignature?.trim() || null,
-						notes: input.notes?.trim() || null,
+						...(await this.manualInvoiceNumber(input)),
+						notes: invoiceNotes(input.notes, totals.groupDiscountAllocation),
 						sellerVatRegistrationType: totals.sellerVatRegistrationType,
 						grossAmount: totals.grossAmount,
 						discountAmount: totals.discountAmount,
@@ -839,12 +1255,37 @@ export class SalesInvoiceOfficialReceiptService {
 					.returning()
 
 				if (!updated) throw new NotFoundException(`Sales invoice #${input.id} not found.`)
+				await this.persistTechnicalInvoiceFields(tx, input.id, input.companyId, input)
+				if ((await schemaCapability(tx)).birFunctional && !preserveRecorded) {
+					const manualInvoice = manualDowntimeInvoice(input)
+					if (manualInvoice && "error" in manualInvoice)
+						throw new BadRequestException(manualInvoice.error)
+					await tx.execute(sql`
+						UPDATE sales_invoice
+						SET buyer_email = ${input.buyerEmail?.trim() || null},
+							send_to_buyer_on_post = ${input.sendToBuyerOnPost === true},
+							manual_serial = ${manualInvoice?.serial ?? null},
+							downtime_reason = ${manualInvoice?.reason ?? null},
+							downtime_from = ${manualInvoice?.from ?? null}::date,
+							downtime_to = ${manualInvoice?.to ?? null}::date,
+							group_discount_allocation = ${totals.groupDiscountAllocation ? JSON.stringify(totals.groupDiscountAllocation) : null}::jsonb
+						WHERE id = ${input.id}
+					`)
+				} else if (
+					input.buyerEmail?.trim() ||
+					input.sendToBuyerOnPost ||
+					input.groupBeneficiaries?.length ||
+					input.manualSerial
+				) {
+					throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+				}
 
 				await tx.delete(salesInvoiceLines).where(eq(salesInvoiceLines.salesInvoiceId, input.id))
 				await tx.insert(salesInvoiceLines).values(
 					totals.lines.map(line => ({
 						salesInvoiceId: input.id,
 						lineNo: line.lineNo,
+						excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit ?? false,
 						productServiceId: line.productServiceId,
 						unit: line.unit,
 						description: line.description,
@@ -863,6 +1304,15 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 				if (!historical)
 					await this.documentArchive.captureInvoice(tx, input.id, "draft_updated", actorId)
+				await recordWorkspaceAudit(
+					tx,
+					salesInvoiceAuditEvent({
+						action: "update",
+						invoice: updated,
+						userId: actorId,
+						before: salesInvoiceAuditValues(existing),
+					})
+				)
 			})
 			.catch(error => {
 				if (error?.code === "23505" || error?.cause?.code === "23505")
@@ -879,7 +1329,11 @@ export class SalesInvoiceOfficialReceiptService {
 		const source = await this.getInvoiceRow(id)
 		if (actorId) await this.assertCompany(source.companyId, actorId)
 		await this.db.transaction(tx => this.postWithinTransaction(tx, id, actorId))
-		return this.get(id, actorId)
+		if (source.recordOrigin !== "historical")
+			await this.documentArchive.ensurePostedInvoicePdf?.(source.companyId, id, actorId)
+		const posted = await this.get(id, actorId)
+		if (posted.sendToBuyerOnPost) await this.deliverBuyerCopy(posted.id, actorId, true)
+		return posted
 	}
 
 	private async postWithinTransaction(tx: any, id: number, actorId?: string) {
@@ -923,48 +1377,61 @@ export class SalesInvoiceOfficialReceiptService {
 		if (lineRows.length === 0) {
 			throw new BadRequestException("Cannot post invoice without at least one line item.")
 		}
-		const postingLines = historical
-			? lineRows
-			: await resolveInvoicePostingTaxLines(tx, invoice, lineRows)
+		const recordedBenefit =
+			!historical &&
+			Boolean(
+				invoice.statutoryBenefitVerification ||
+				invoice.oscaPwdIdNo?.trim() ||
+				invoice.statutoryDiscountBreakdown?.length ||
+				Number(invoice.scPwdDiscount) > 0
+			)
+		const postingLines =
+			historical || recordedBenefit
+				? lineRows
+				: await resolveInvoicePostingTaxLines(tx, invoice, lineRows)
 
-		const totals = historical
-			? computeHistoricalInvoiceTotals({
-					originalInvoiceNo: invoice.invoiceNo!,
-					sourceCustomerName: invoice.sourceCustomerName!,
-					sourceReference: invoice.sourceReference!,
-					evidenceType: "original_invoice",
-					historicalFactsConfirmed: true,
-					historicalSellerVatRegistrationType: invoice.sellerVatRegistrationType as
-						"vat" | "non_vat",
-					transactionDate: philippineDateOnly(invoice.transactionDate),
-					lineItems: lineRows.map(line => ({
-						description: line.description,
-						unit: line.unit,
-						quantity: line.quantity,
-						unitPrice: line.unitPrice,
-						discountAmount: line.discountAmount,
-						vatInclusive: line.vatInclusive,
-						historicalTaxType: line.taxType ?? undefined,
-						recordedVatAmount: line.outputVatAmount,
-					})),
-				})
-			: await this.computeTotals(
-					postingLines.map(line => ({
-						productServiceId: line.productServiceId ?? undefined,
-						unit: line.unit,
-						description: line.description,
-						quantity: toNumericString(line.quantity),
-						unitPrice: toNumericString(line.unitPrice),
-						discountAmount: toNumericString(line.discountAmount),
-						taxConfigId: line.taxConfigId ?? undefined,
-						vatInclusive: line.vatInclusive,
-					})),
-					invoice.companyId,
-					false,
-					true,
-					invoice.additionalVat,
-					tx
-				)
+		let totals = recordedBenefit
+			? await this.computeRecordedInvoiceTotals(invoice, lineRows, tx)
+			: historical
+				? computeHistoricalInvoiceTotals({
+						originalInvoiceNo: invoice.invoiceNo!,
+						sourceCustomerName: invoice.sourceCustomerName!,
+						sourceReference: invoice.sourceReference!,
+						evidenceType: "original_invoice",
+						historicalFactsConfirmed: true,
+						historicalSellerVatRegistrationType: invoice.sellerVatRegistrationType as
+							"vat" | "non_vat",
+						transactionDate: philippineDateOnly(invoice.transactionDate),
+						lineItems: lineRows.map(line => ({
+							description: line.description,
+							unit: line.unit,
+							quantity: line.quantity,
+							unitPrice: line.unitPrice,
+							discountAmount: line.discountAmount,
+							vatInclusive: line.vatInclusive,
+							historicalTaxType: line.taxType ?? undefined,
+							recordedVatAmount: line.outputVatAmount,
+						})),
+					})
+				: await this.computeTotals(
+						postingLines.map(line => ({
+							productServiceId: line.productServiceId ?? undefined,
+							unit: line.unit,
+							description: line.description,
+							quantity: toNumericString(line.quantity),
+							unitPrice: toNumericString(line.unitPrice),
+							discountAmount: toNumericString(line.discountAmount),
+							taxConfigId: line.taxConfigId ?? undefined,
+							vatInclusive: line.vatInclusive,
+						})),
+						invoice.companyId,
+						false,
+						true,
+						invoice.additionalVat,
+						tx
+					)
+		if (!historical && !recordedBenefit)
+			totals = await this.reapplyStoredGroupAllocation(tx, invoice.id, invoice.companyId, totals)
 		if (
 			postingLines.some((line, index) => line.taxConfigId !== lineRows[index]?.taxConfigId) &&
 			(Math.abs(toNumber(totals.netAmount) - toNumber(invoice.netAmount)) > 0.009 ||
@@ -1142,6 +1609,7 @@ export class SalesInvoiceOfficialReceiptService {
 		// Preserve the issued invoice before an automatic cash collection creates its receipt.
 		if (!historical)
 			await this.documentArchive.captureInvoice(tx, invoice.id, "invoice_posted", actorId)
+		if (!historical && this.birEis) await this.birEis.capture(tx, invoice.id, totals.lines)
 		const netCents = parseInvoiceMoneyCents(totals.netAmount)
 		const paidCents = parseInvoiceMoneyCents(invoice.amountPaid ?? "0") ?? 0n
 		const withholdingCents = parseInvoiceMoneyCents(invoice.withholdingTax ?? "0") ?? 0n
@@ -1172,6 +1640,23 @@ export class SalesInvoiceOfficialReceiptService {
 				{ idempotentReference: true }
 			)
 		}
+		await recordWorkspaceAudit(
+			tx,
+			salesInvoiceAuditEvent({
+				action: "post",
+				invoice: {
+					...invoice,
+					invoiceNo,
+					status: nextStatus,
+					netAmount: totals.netAmount,
+					balanceDue: computeBalanceDue(totals.netAmount, invoice.amountPaid),
+					outputVatAmount: totals.outputVatAmount,
+					discountAmount: totals.discountAmount,
+				},
+				userId: actorId ?? invoice.cashierId,
+				before: salesInvoiceAuditValues(invoice),
+			})
+		)
 	}
 
 	async recordPayment(_input: SalesPaymentInput): Promise<SalesInvoiceOutput> {
@@ -1438,24 +1923,6 @@ export class SalesInvoiceOfficialReceiptService {
 			? `${String(selectedSequence.startNo).padStart(issuedDigits, "0")} to ${String(selectedSequence.endNo).padStart(issuedDigits, "0")}`
 			: "-"
 		const documentLabel = documentLabelForType(documentType)
-		const taxConfigIds = [
-			...new Set(
-				invoice.lineItems
-					.map(line => line.taxConfigId)
-					.filter((taxId): taxId is number => typeof taxId === "number" && taxId > 0)
-			),
-		]
-		const invoiceTaxes = taxConfigIds.length
-			? await this.db
-					.select({ id: taxConfigurations.id, taxType: taxConfigurations.taxType })
-					.from(taxConfigurations)
-					.where(
-						and(
-							eq(taxConfigurations.companyId, invoice.companyId),
-							inArray(taxConfigurations.id, taxConfigIds)
-						)
-					)
-			: []
 		const sellerVatRegistrationType =
 			invoice.sellerVatRegistrationType ??
 			(toNumber(invoice.outputVatAmount) > 0 ||
@@ -1463,27 +1930,49 @@ export class SalesInvoiceOfficialReceiptService {
 			toNumber(invoice.zeroRatedAmount) > 0
 				? "vat"
 				: companyVatRegistrationType(company))
-		const classifiedNonVatSales = invoice.lineItems.reduce(
-			(totals, line) => {
-				const treatment = line.taxType
-				if (treatment === "non_vat") totals.nonVat += toNumber(line.netAmount)
-				else if (treatment === "vat_exempt" || treatment === "out_of_scope")
-					totals.exempt += toNumber(line.netAmount)
-				return totals
-			},
-			{ nonVat: 0, exempt: 0 }
-		)
+		const classifiedNonVatSales = deriveRecordedNonVatSalesBreakdown({
+			sellerVatRegistrationType: invoice.sellerVatRegistrationType,
+			lines: invoice.lineItems.map(line => ({
+				taxType: line.taxType,
+				netAmount: line.netAmount,
+				vatAmount: line.vatAmount,
+			})),
+			netAmount: invoice.netAmount,
+			vatableSales: invoice.vatableAmount,
+			vatAmount: invoice.outputVatAmount,
+			zeroRatedSales: invoice.zeroRatedAmount,
+		})
 
+		const printingBranch = await this.printingBranch(
+			invoice.companyId,
+			invoice.branchId,
+			invoice.id
+		)
 		return {
 			invoiceId: invoice.id,
+			offlineReference: invoice.offlineReference ?? null,
+			offlineCreatedAt: invoice.offlineCreatedAt ?? null,
+			offlineProvisionalNumber: invoice.offlineProvisionalNumber ?? null,
+			finalNumber: invoice.finalNumber ?? null,
+			renumberReason: invoice.renumberReason ?? null,
 			documentLabel: documentLabel.toUpperCase(),
-			taxTreatment: savedInvoiceTaxTreatment(invoice, invoiceTaxes, sellerVatRegistrationType),
+			taxTreatment: savedInvoiceTaxTreatment(invoice, sellerVatRegistrationType),
+			vatAndPercentageTaxExempt: isVatAndPercentageTaxExemptSale({
+				sellerVatRegistrationType: invoice.sellerVatRegistrationType,
+				lines: invoice.lineItems.map(line => ({
+					taxType: line.taxType,
+					vatAmount: line.vatAmount,
+				})),
+				vatableSales: invoice.vatableAmount,
+				vatAmount: invoice.outputVatAmount,
+				zeroRatedSales: invoice.zeroRatedAmount,
+			}),
 			taxpayerName: company.legalName,
 			tradeName: company.tradeName,
 			tin: publicCompanyTin(company.tin),
 			sellerVatRegistrationType,
-			registeredAddress: company.businessAddress,
-			branchCode: company.branchCode,
+			registeredAddress: printingBranch?.address || company.businessAddress,
+			branchCode: printingBranch?.tinBranchSuffix || company.branchCode,
 			softwareVersion: provider.softwareVersion,
 			posSupplierName: provider.posSupplierName,
 			posSupplierTin: provider.posSupplierTin,
@@ -1491,8 +1980,8 @@ export class SalesInvoiceOfficialReceiptService {
 			posSupplierAccreditationNo: provider.posSupplierAccreditationNo,
 			posSupplierAccreditationIssuedAt: toDateOnly(provider.posSupplierAccreditationIssuedAt),
 			posSupplierAccreditationValidUntil: toDateOnly(provider.posSupplierAccreditationValidUntil),
-			branchName: branch?.name ?? company.tradeName,
-			branchAddress: branch?.address ?? company.businessAddress,
+			branchName: printingBranch?.name ?? branch?.name ?? company.tradeName,
+			branchAddress: printingBranch?.address ?? branch?.address ?? company.businessAddress,
 			terminalCode: terminal?.terminalCode ?? "",
 			min: terminal?.machineIdentificationNo ?? "",
 			serialNo: terminal?.serialNo ?? "",
@@ -1502,6 +1991,11 @@ export class SalesInvoiceOfficialReceiptService {
 			looseLeafPermitIssuedAt: selectedSequence?.looseLeafPermitNo?.trim()
 				? (selectedSequence.looseLeafPermitIssuedAt ?? null)
 				: null,
+			...(await this.invoicePrintExtras(
+				invoice.companyId,
+				invoice.id,
+				selectedSequence?.id ?? null
+			)),
 			dateIssued: selectedSequence?.ptuNo?.trim() ? (selectedSequence.dateIssued ?? null) : null,
 			approvedInclusiveSeries,
 			permitToUseNo: selectedSequence?.ptuNo ?? company.ptuAccreditationNo,
@@ -1512,9 +2006,14 @@ export class SalesInvoiceOfficialReceiptService {
 			customerName: customer?.name ?? null,
 			customerTin: customer?.tin ?? null,
 			customerAddress: customer?.address ?? null,
+			customerAccountNo: customer?.customerNo ?? null,
 			businessStyle: invoice.businessStyle,
 			terms: invoice.terms,
 			oscaPwdIdNo: invoice.oscaPwdIdNo,
+			beneficiaryIdType: invoice.beneficiaryIdType ?? null,
+			beneficiaryIdNo: invoice.beneficiaryIdNo ?? null,
+			statutoryDiscountBreakdown: invoice.statutoryDiscountBreakdown ?? null,
+			statutoryBenefitVerification: invoice.statutoryBenefitVerification ?? null,
 			discountBeneficiaryName: invoice.discountBeneficiaryName,
 			discountBeneficiaryAddress: invoice.discountBeneficiaryAddress,
 			cardholderSignature: invoice.cardholderSignature,
@@ -1529,6 +2028,7 @@ export class SalesInvoiceOfficialReceiptService {
 				vatImpactAmount: toNumericString(discount.vatImpactAmount),
 			})),
 			lineItems: invoice.lineItems.map(line => ({
+				taxType: line.taxType ?? null,
 				unit: line.unit,
 				description: line.description,
 				quantity: line.quantity,
@@ -1542,12 +2042,8 @@ export class SalesInvoiceOfficialReceiptService {
 				discountTotal: invoice.discountAmount,
 				vatableSales: invoice.vatableAmount,
 				vatExemptSales: invoice.vatExemptAmount,
-				nonVatSales: invoice.lineItems.every(line => line.taxType)
-					? classifiedNonVatSales.nonVat.toFixed(2)
-					: undefined,
-				exemptSales: invoice.lineItems.every(line => line.taxType)
-					? classifiedNonVatSales.exempt.toFixed(2)
-					: undefined,
+				nonVatSales: classifiedNonVatSales?.nonVatSales,
+				exemptSales: classifiedNonVatSales?.exemptSales,
 				zeroRatedSales: invoice.zeroRatedAmount,
 				outputVat: invoice.outputVatAmount,
 				grandTotal: invoice.netAmount,
@@ -1677,26 +2173,36 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 				.limit(1)
 
-			if (existing) {
-				const [updated] = await tx
-					.update(receiptTemplates)
-					.set({ ...values, updatedAt: now })
-					.where(eq(receiptTemplates.id, existing.id))
-					.returning()
-				return this.mapReceiptTemplate(updated ?? null, savedCompany, templateType)
-			}
-
-			const [created] = await tx
-				.insert(receiptTemplates)
-				.values({
-					companyId: input.companyId,
-					...values,
-					createdAt: now,
-					updatedAt: now,
-				})
-				.returning()
-
-			return this.mapReceiptTemplate(created ?? null, savedCompany, templateType)
+			const saved = existing
+				? (
+						await tx
+							.update(receiptTemplates)
+							.set({ ...values, updatedAt: now })
+							.where(eq(receiptTemplates.id, existing.id))
+							.returning()
+					)[0]
+				: (
+						await tx
+							.insert(receiptTemplates)
+							.values({
+								companyId: input.companyId,
+								...values,
+								createdAt: now,
+								updatedAt: now,
+							})
+							.returning()
+					)[0]
+			await recordWorkspaceAudit(tx, {
+				companyId: input.companyId,
+				userId: actorId ?? null,
+				action: existing ? "update" : "create",
+				module: "receipt-template",
+				entityName: "receipt_template",
+				entityId: String(saved?.id ?? templateType),
+				activity: `${existing ? "Updated" : "Created"} ${templateType.replaceAll("_", " ")} settings`,
+				newValues: { templateType, documentTitle: saved?.documentTitle ?? null },
+			})
+			return this.mapReceiptTemplate(saved ?? null, savedCompany, templateType)
 		})
 	}
 
@@ -1959,7 +2465,9 @@ export class SalesInvoiceOfficialReceiptService {
 		const company = await this.getCompany(companyId, db)
 		const type = normalizedInvoiceDocumentType(documentType)
 		if (
-			(company.issuingScope === "goods_only" && type !== "sales_invoice") ||
+			(company.issuingScope === "goods_only" &&
+				type !== "sales_invoice" &&
+				type !== "commercial_invoice") ||
 			(company.issuingScope === "services_only" && type !== "service_invoice")
 		) {
 			throw new BadRequestException(
@@ -2013,6 +2521,339 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
+	private async assertOrdinaryBenefitClear(
+		input: SalesInvoiceUpdateInput,
+		invoice: SalesInvoiceRow,
+		tx: any
+	) {
+		if (!input.statutoryBenefitClearConfirmed)
+			throw new BadRequestException(
+				"Review and confirm the original ordinary tax treatment and discounts before removing a recorded statutory benefit."
+			)
+		const taxIds = [
+			...new Set(input.lineItems.flatMap(line => (line.taxConfigId ? [line.taxConfigId] : []))),
+		]
+		const taxes: Array<typeof taxConfigurations.$inferSelect> = taxIds.length
+			? await tx.select().from(taxConfigurations).where(inArray(taxConfigurations.id, taxIds))
+			: []
+		const taxById = new Map(
+			taxes
+				.filter(tax => tax.companyId === input.companyId && tax.isActive)
+				.map(tax => [tax.id, tax])
+		)
+		for (const [index, line] of input.lineItems.entries()) {
+			const tax = line.taxConfigId ? taxById.get(line.taxConfigId) : undefined
+			if (!tax)
+				throw new BadRequestException(
+					`Select an active company ordinary tax treatment for line ${index + 1} before removing its statutory benefit.`
+				)
+			const proof = invoice.statutoryDiscountBreakdown?.find(row => row.lineNo === index + 1)
+			if (!proof) continue
+			const originalType =
+				proof.originalTaxType ?? (Number(proof.vatExemptionAmount) > 0 ? "vatable" : undefined)
+			const originalRate =
+				proof.originalTaxRate ?? (originalType === "vatable" ? proof.vatExemptionRate : undefined)
+			if (
+				(originalType && tax.taxType !== originalType) ||
+				(originalRate !== undefined &&
+					originalRate !== null &&
+					Number(tax.rate) !== Number(originalRate))
+			)
+				throw new BadRequestException(
+					`Line ${index + 1} must restore its verified original ordinary tax treatment before removing the statutory benefit.`
+				)
+			if (
+				proof.originalDiscountAmount !== undefined &&
+				parseInvoiceMoneyCents(line.discountAmount ?? "0") !==
+					parseInvoiceMoneyCents(proof.originalDiscountAmount)
+			)
+				throw new BadRequestException(
+					`Restore the recorded original ordinary discount for line ${index + 1} before removing its statutory benefit.`
+				)
+			if (line.discountAmount === undefined)
+				throw new BadRequestException(
+					`Review and enter the ordinary discount for line ${index + 1}; do not carry over its statutory deduction.`
+				)
+		}
+	}
+
+	private async prepareStatutoryBenefitContext(
+		input: SalesInvoiceCreateInput,
+		actorId: string | undefined,
+		tx: any,
+		existing?: SalesInvoiceRow
+	): Promise<VerifiedBenefitContext | undefined> {
+		const verification =
+			input.statutoryBenefitVerification === undefined
+				? existing?.statutoryBenefitVerification
+				: input.statutoryBenefitVerification
+		if (!verification) {
+			if (input.oscaPwdIdNo?.trim() && !existing?.oscaPwdIdNo?.trim())
+				throw new BadRequestException(
+					"Review item classifications and verify the statutory benefit before applying an automatic discount."
+				)
+			return undefined
+		}
+		if (input.recordOrigin === "historical")
+			throw new BadRequestException(
+				"Historical invoices retain their recorded discounts; current statutory policies cannot be applied."
+			)
+		if (!actorId)
+			throw new BadRequestException(
+				"An authenticated verifier is required for a statutory benefit."
+			)
+		const beneficiaryType =
+			input.beneficiaryIdType === undefined ? existing?.beneficiaryIdType : input.beneficiaryIdType
+		const beneficiaryIdNo = (
+			input.beneficiaryIdNo === undefined ? existing?.beneficiaryIdNo : input.beneficiaryIdNo
+		)?.trim()
+		if (
+			!beneficiaryType ||
+			!beneficiaryIdNo ||
+			!(input.discountBeneficiaryName ?? existing?.discountBeneficiaryName)?.trim() ||
+			!(input.discountBeneficiaryAddress ?? existing?.discountBeneficiaryAddress)?.trim()
+		)
+			throw new BadRequestException(
+				"Record the verified beneficiary category, ID, name and address before applying a statutory benefit."
+			)
+		if (existing) {
+			const adjustments: Array<typeof salesDiscounts.$inferSelect> = await tx
+				.select()
+				.from(salesDiscounts)
+				.where(eq(salesDiscounts.salesInvoiceId, existing.id))
+			const reversedIds = new Set(
+				adjustments.flatMap(row => (row.reversalOfId ? [row.reversalOfId] : []))
+			)
+			if (
+				adjustments.some(
+					row => !row.reversalOfId && Number(row.amount) > 0 && !reversedIds.has(row.id)
+				)
+			)
+				throw new BadRequestException(
+					"Reverse or remove existing invoice-wide discounts before applying a per-item statutory benefit."
+				)
+		}
+		const adjusted = await lockAndLoadStatutoryBenefitVerification(tx, {
+			companyId: input.companyId,
+			beneficiaryType,
+			beneficiaryIdNo,
+			transactionDate: input.transactionDate,
+			excludeInvoiceId: existing?.id,
+			verification,
+		})
+		return {
+			beneficiaryType,
+			beneficiaryIdNo,
+			transactionDate: input.transactionDate,
+			verification: {
+				...adjusted,
+				verifiedById: actorId,
+				verifiedAt: new Date().toISOString(),
+				policyVersion: STATUTORY_POLICY_VERSION,
+			},
+		}
+	}
+
+	/** Posting consumes saved financial facts; catalog changes cannot reprice a recorded benefit. */
+	private async computeRecordedInvoiceTotals(
+		invoice: SalesInvoiceRow,
+		savedLines: SalesInvoiceLineRow[],
+		db: any
+	): Promise<ComputedTotals> {
+		const allocation = await this.loadGroupAllocation(db, invoice.id, invoice.companyId)
+		const accepted = allocation
+			? acceptRecordedGroupInvoice({
+					allocation,
+					grossAmount: invoice.grossAmount,
+					discountAmount: invoice.discountAmount,
+					vatableAmount: invoice.vatableAmount,
+					vatExemptAmount: invoice.vatExemptAmount,
+					zeroRatedAmount: invoice.zeroRatedAmount,
+					outputVatAmount: invoice.outputVatAmount,
+					netAmount: invoice.netAmount,
+					statutoryDiscount: invoice.scPwdDiscount,
+					lines: savedLines.map(line => ({
+						lineNo: line.lineNo,
+						grossAmount: line.grossAmount,
+						discountAmount: line.discountAmount,
+						netAmount: line.netAmount,
+						outputVatAmount: line.outputVatAmount,
+						vatInclusive: line.vatInclusive,
+						taxType: line.taxType,
+					})),
+				})
+			: null
+		if (accepted && "error" in accepted) throw new BadRequestException(accepted.error)
+		const restoredByLine = new Map(
+			(accepted && !("error" in accepted) ? accepted.lines : []).map(line => [line.lineNo, line])
+		)
+		const sourceLines = allocation
+			? savedLines.map(line => {
+					const restored = restoredByLine.get(line.lineNo)
+					return restored
+						? {
+								...line,
+								netAmount: String(restored.netAmount),
+								outputVatAmount: String(restored.outputVatAmount ?? line.outputVatAmount),
+							}
+						: line
+				})
+			: savedLines
+		if (!["vat", "non_vat"].includes(invoice.sellerVatRegistrationType ?? ""))
+			throw new BadRequestException(
+				"Review the saved seller registration before posting this discounted invoice."
+			)
+		const productIds = [
+			...new Set(
+				savedLines.flatMap(line => (line.productServiceId ? [line.productServiceId] : []))
+			),
+		]
+		const products: Array<typeof productsServices.$inferSelect> = productIds.length
+			? await db.select().from(productsServices).where(inArray(productsServices.id, productIds))
+			: []
+		const productById = new Map(
+			products
+				.filter(product => product.companyId === invoice.companyId)
+				.map(product => [product.id, product])
+		)
+		const proofByLine = new Map(
+			(invoice.statutoryDiscountBreakdown ?? [])
+				.filter(proof => proof.policyCode)
+				.map(proof => [proof.lineNo, proof])
+		)
+		const sums = {
+			grossAmount: 0n,
+			discountAmount: 0n,
+			netAmount: 0n,
+			outputVatAmount: 0n,
+			vatableAmount: 0n,
+			vatExemptAmount: 0n,
+			zeroRatedAmount: 0n,
+		}
+		const lines = sourceLines.map(line => {
+			const gross = parseInvoiceMoneyCents(line.grossAmount),
+				discount = parseInvoiceMoneyCents(line.discountAmount),
+				net = parseInvoiceMoneyCents(line.netAmount),
+				vat = parseInvoiceMoneyCents(line.outputVatAmount)
+			if (
+				gross === null ||
+				discount === null ||
+				net === null ||
+				vat === null ||
+				(line.vatInclusive && vat > net) ||
+				!line.taxType ||
+				!["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope"].includes(line.taxType)
+			)
+				throw new BadRequestException(
+					`Review saved financial facts for discounted line ${line.lineNo}.`
+				)
+			if (line.taxType !== "vatable" && vat > 0n)
+				throw new BadRequestException(`Saved VAT contradicts line ${line.lineNo}'s tax treatment.`)
+			if (gross - discount !== net)
+				throw new BadRequestException(
+					`Saved discount and VAT do not reconcile for line ${line.lineNo}.`
+				)
+			if (
+				invoice.sellerVatRegistrationType === "non_vat" &&
+				(vat > 0n || line.taxType === "vatable" || line.taxType === "zero_rated")
+			)
+				throw new BadRequestException(
+					"A saved NON-VAT invoice cannot contain VAT or zero-rated sales."
+				)
+			const product = line.productServiceId ? productById.get(line.productServiceId) : undefined
+			if (line.productServiceId && !product)
+				throw new BadRequestException("A saved invoice product is unavailable in this company.")
+			const cogs =
+				product?.type === "product" ? round2(toNumber(product.cost) * toNumber(line.quantity)) : 0
+			const total = net + (line.vatInclusive ? 0n : vat)
+			const revenue = net - (line.vatInclusive ? vat : 0n)
+			const proof = proofByLine.get(line.lineNo)
+			if (
+				proof &&
+				(parseInvoiceMoneyCents(proof.sourceNetAmount) !== net ||
+					parseInvoiceMoneyCents(proof.sourceDiscountAmount) !== discount ||
+					parseInvoiceMoneyCents(proof.netAmount) !== total ||
+					parseInvoiceMoneyCents(proof.outputVat) !== vat ||
+					parseInvoiceMoneyCents(proof.revenueAmount) !== revenue ||
+					proof.originalVatInclusive !== line.vatInclusive)
+			)
+				throw new BadRequestException(`Saved statutory proof does not match line ${line.lineNo}.`)
+			sums.grossAmount += gross
+			sums.discountAmount += discount
+			sums.netAmount += total
+			sums.outputVatAmount += vat
+			if (line.taxType === "vatable") {
+				const recordedBase = proof ? parseInvoiceMoneyCents(proof.vatableSales) : revenue
+				if (recordedBase === null)
+					throw new BadRequestException("Review the saved statutory VAT base before posting.")
+				sums.vatableAmount += recordedBase
+			} else if (line.taxType === "zero_rated") sums.zeroRatedAmount += net
+			else sums.vatExemptAmount += net
+			return {
+				lineNo: line.lineNo,
+				eisNetBase:
+					proof?.amountNetOfVat ??
+					(!line.vatInclusive || discount === 0n ? invoiceMoney(revenue + discount) : null),
+				eisNetDiscount:
+					proof?.discountBaseNetOfVat ??
+					(!line.vatInclusive || discount === 0n ? invoiceMoney(discount) : null),
+				eisDiscountCategory:
+					proof && proof.discountSource !== "regular_promotion"
+						? (proof.beneficiaryType ?? "unknown")
+						: "regular",
+				eisTaxSales:
+					proof && line.taxType === "vatable" ? proof.vatableSales : invoiceMoney(revenue),
+				productServiceId: line.productServiceId,
+				excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit,
+				unit: line.unit,
+				description: line.description,
+				quantity: line.quantity,
+				unitPrice: line.unitPrice,
+				grossAmount: line.grossAmount,
+				discountAmount: line.discountAmount,
+				netAmount: line.netAmount,
+				taxConfigId: line.taxConfigId,
+				taxType: line.taxType,
+				vatInclusive: line.vatInclusive,
+				vatAmount: line.outputVatAmount,
+				outputVatAmount: line.outputVatAmount,
+				revenueAmount: invoiceMoney(revenue),
+				cogsAmount: cogs.toFixed(2),
+				inventoryReduction: cogs.toFixed(2),
+				salesAccountId: product?.salesAccountId ?? null,
+				inventoryAccountId: product?.inventoryAccountId ?? null,
+				cogsAccountId: product?.cogsAccountId ?? null,
+				productType: product?.type ?? null,
+			}
+		})
+		if (!accepted) {
+			for (const key of Object.keys(sums) as Array<keyof typeof sums>)
+				if (parseInvoiceMoneyCents(invoice[key]) !== sums[key])
+					throw new BadRequestException(
+						"Saved discounted invoice totals do not reconcile with its recorded lines."
+					)
+		}
+		return {
+			...(Object.fromEntries(
+				Object.entries(sums).map(([key, amount]) => [key, invoiceMoney(amount)])
+			) as Pick<ComputedTotals, keyof typeof sums>),
+			...(accepted && !("error" in accepted)
+				? {
+						vatableAmount: accepted.vatableAmount,
+						vatExemptAmount: accepted.vatExemptAmount,
+						outputVatAmount: accepted.outputVatAmount,
+						netAmount: accepted.netAmount,
+						statutoryDiscountAmount: accepted.statutoryDiscountAmount,
+						groupDiscountAllocation: allocation,
+					}
+				: { statutoryDiscountAmount: invoice.scPwdDiscount }),
+			sellerVatRegistrationType: invoice.sellerVatRegistrationType as "vat" | "non_vat",
+			lines,
+			statutoryDiscountBreakdown: invoice.statutoryDiscountBreakdown,
+			statutoryBenefitVerification: invoice.statutoryBenefitVerification,
+		}
+	}
+
 	private async computeTotals(
 		inputLines: Array<{
 			productServiceId?: number
@@ -2023,13 +2864,15 @@ export class SalesInvoiceOfficialReceiptService {
 			discountAmount?: string
 			taxConfigId?: number
 			vatExemptionRate?: string
+			excludeFromStatutoryBenefit?: boolean
 			vatInclusive?: boolean
 		}>,
 		companyId: string,
 		pwdEligible = false,
 		requirePostingMappings = false,
 		additionalVat?: string,
-		db: Pick<DBClient, "select"> = this.db
+		db: Pick<DBClient, "select"> = this.db,
+		benefitContext?: VerifiedBenefitContext
 	): Promise<ComputedTotals> {
 		if (inputLines.length === 0) {
 			throw new BadRequestException("At least one line item is required.")
@@ -2133,6 +2976,16 @@ export class SalesInvoiceOfficialReceiptService {
 		let outputVatAmount = 0n
 		let netAmount = 0n
 		let statutoryDiscountAmount = 0n
+		const statutoryDiscountBreakdown: StatutoryDiscountBreakdownRow[] = []
+		const benefitState = benefitContext
+			? createStatutoryBenefitState({
+					beneficiaryType: benefitContext.beneficiaryType,
+					beneficiaryIdNo: benefitContext.beneficiaryIdNo,
+					transactionDate: benefitContext.transactionDate,
+					verification: benefitContext.verification,
+				})
+			: undefined
+		if (benefitState?.errors.length) throw new BadRequestException(benefitState.errors.join(" "))
 
 		const lines: ComputedLine[] = inputLines.map((line, index) => {
 			const quantity = Number(line.quantity)
@@ -2185,7 +3038,7 @@ export class SalesInvoiceOfficialReceiptService {
 				throw new BadRequestException(
 					"The selected original tax configuration is inactive or unavailable."
 				)
-			const taxConfigId = pwdEligible
+			let taxConfigId = pwdEligible
 				? (pwdTax?.id ?? null)
 				: (line.taxConfigId ?? product?.taxConfigId ?? null)
 			const tax = taxConfigId ? taxById.get(taxConfigId) : null
@@ -2233,8 +3086,46 @@ export class SalesInvoiceOfficialReceiptService {
 				throw new BadRequestException(
 					"The original VAT rate must match a verified company tax configuration before applying the statutory exemption."
 				)
-			const originalRate =
-				suppliedRate ?? (originalTax?.taxType === "vatable" ? originalTax.rate : undefined)
+			const originalRate = benefitContext
+				? originalTax?.taxType === "vatable"
+					? originalTax.rate
+					: "0"
+				: (suppliedRate ?? (originalTax?.taxType === "vatable" ? originalTax.rate : undefined))
+			const ordinaryLine = benefitState
+				? calculateInvoiceAmounts({
+						lines: [
+							{
+								quantity: line.quantity,
+								unitPrice: line.unitPrice,
+								discountAmount: "0",
+								taxType: tax?.taxType ?? null,
+								taxRate: tax?.rate,
+								vatInclusive,
+							},
+						],
+						sellerIsNonVat,
+					})
+				: undefined
+			if (ordinaryLine && !ordinaryLine.isComplete)
+				throw new BadRequestException(ordinaryLine.errors.join(" "))
+			const decision = benefitState
+				? resolveStatutoryLineBenefit(
+						{
+							lineNo: index + 1,
+							productServiceId: product?.id ?? null,
+							productType: product?.type,
+							classification: product?.statutoryDiscountClassification,
+							quantity: line.quantity,
+							grossSalesVatInclusive: ordinaryLine!.lines[0]!.grossSalesVatInclusive,
+							excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit,
+						},
+						benefitState
+					)
+				: undefined
+			if (decision?.status === "verification_required")
+				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
+			if (decision?.status === "not_eligible" && decision.policyCode && !decision.benefit)
+				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
 			const calculated = calculateInvoiceAmounts({
 				lines: [
 					{
@@ -2245,6 +3136,7 @@ export class SalesInvoiceOfficialReceiptService {
 						taxRate: tax?.rate,
 						vatInclusive,
 						vatExemptionRate: originalRate,
+						statutoryBenefit: decision?.benefit,
 					},
 				],
 				sellerIsNonVat,
@@ -2252,6 +3144,16 @@ export class SalesInvoiceOfficialReceiptService {
 			})
 			if (!calculated.isComplete) throw new BadRequestException(calculated.errors.join(" "))
 			const result = calculated.lines[0]!
+			if (result.benefit && decision && benefitState) {
+				commitStatutoryBenefitUsage(benefitState, decision)
+				if (result.taxType === "vat_exempt" && tax?.taxType === "vatable") {
+					if (!pwdTax)
+						throw new BadRequestException(
+							"An active VAT-exempt tax configuration is required for this verified benefit."
+						)
+					taxConfigId = pwdTax.id
+				}
+			}
 			grossAmount += parseInvoiceMoneyCents(result.grossAmount)!
 			discountAmount += parseInvoiceMoneyCents(result.discountAmount)!
 			vatableAmount += parseInvoiceMoneyCents(calculated.vatableSales)!
@@ -2263,12 +3165,52 @@ export class SalesInvoiceOfficialReceiptService {
 
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
+			if (pwdEligible) {
+				const rate = Number(originalRate)
+				statutoryDiscountBreakdown.push({
+					lineNo: index + 1,
+					description: lineDescription,
+					discountRate: "0.20",
+					discountBase: result.amountNetOfVat,
+					discountAmount: result.statutoryDiscount,
+					vatExemptionRate: sellerIsNonVat
+						? "0"
+						: originalRate !== undefined && Number.isFinite(rate) && rate >= 0 && rate <= 1
+							? String(rate)
+							: null,
+					vatExemptionAmount: result.vatBeforeDiscount,
+				})
+			}
+			if (result.benefit && decision?.benefit) {
+				statutoryDiscountBreakdown.push({
+					lineNo: index + 1,
+					description: lineDescription,
+					...result.benefit,
+					policyCode: decision.policyCode,
+					policyVersion: decision.policyVersion,
+					beneficiaryType: decision.beneficiaryType,
+					categoryCodes: decision.categoryCodes,
+					capEligibleAmount: decision.capEligibleAmount,
+					lpgKilograms: decision.lpgKilograms,
+					keroseneLitres: decision.keroseneLitres,
+				})
+			}
 
 			const costPerUnit = product?.type === "product" ? toNumber(product.cost) : 0
 			const cogsAmount = round2(costPerUnit * quantity)
 
 			return {
 				lineNo: index + 1,
+				eisNetBase: result.amountNetOfVat,
+				eisNetDiscount: result.discountBase,
+				eisDiscountCategory:
+					result.benefit && result.benefit.discountSource !== "regular_promotion"
+						? (decision?.beneficiaryType ?? "unknown")
+						: pwdEligible
+							? "unknown"
+							: "regular",
+				eisTaxSales: result.taxType === "vatable" ? calculated.vatableSales : result.revenueAmount,
+				excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit ?? false,
 				productServiceId: product?.id ?? line.productServiceId ?? null,
 				unit: line.unit?.trim() || "unit",
 				description: lineDescription,
@@ -2276,7 +3218,7 @@ export class SalesInvoiceOfficialReceiptService {
 				unitPrice: result.unitPrice,
 				discountAmount: result.discountAmount,
 				taxConfigId: taxConfigId ?? null,
-				taxType: tax?.taxType ?? null,
+				taxType: result.taxType ?? tax?.taxType ?? null,
 				vatInclusive,
 				vatAmount: result.vatAmount,
 				netAmount: result.netAmount,
@@ -2308,6 +3250,8 @@ export class SalesInvoiceOfficialReceiptService {
 			)
 		return {
 			statutoryDiscountAmount: invoiceMoney(statutoryDiscountAmount),
+			statutoryDiscountBreakdown: pwdEligible || benefitContext ? statutoryDiscountBreakdown : null,
+			statutoryBenefitVerification: benefitContext?.verification ?? null,
 			sellerVatRegistrationType: companyVatRegistrationType(company as CompanyRow),
 			grossAmount: invoiceMoney(grossAmount),
 			discountAmount: invoiceMoney(discountAmount),
@@ -2323,7 +3267,7 @@ export class SalesInvoiceOfficialReceiptService {
 	private async buildPostingAggregates(
 		companyId: string,
 		totals: ComputedTotals,
-		documentType: "sales_invoice" | "service_invoice",
+		documentType: "sales_invoice" | "service_invoice" | "commercial_invoice",
 		db: any = this.db
 	) {
 		const receivableAccountId = await this.getPostingAccountId(
@@ -2353,11 +3297,59 @@ export class SalesInvoiceOfficialReceiptService {
 			aggregates.set(accountId, current)
 		}
 
-		addDebit(receivableAccountId, toNumber(totals.netAmount))
+		const groupFigures = totals.groupDiscountAllocation?.allocations?.length
+			? groupInvoiceFigures(totals.groupDiscountAllocation, toNumber(totals.grossAmount))
+			: null
+		if (groupFigures && "error" in groupFigures) throw new BadRequestException(groupFigures.error)
+		const grouped = groupFigures && !("error" in groupFigures) ? groupFigures : null
+		addDebit(receivableAccountId, toNumber(grouped ? grouped.totalDue : totals.netAmount))
+
+		if (grouped) {
+			const salesCents = Math.round(
+				(toNumber(grouped.vatableSales) + toNumber(grouped.vatExemptSales)) * 100
+			)
+			const statutoryCents = Math.round(toNumber(grouped.statutoryDiscount) * 100)
+			const baseCents = salesCents - statutoryCents
+			if (baseCents < 0)
+				throw new BadRequestException(
+					"Saved discounted invoice totals do not reconcile with its recorded lines."
+				)
+			const shares = distributeCents(
+				baseCents,
+				totals.lines.map(line => Math.max(Math.round(toNumber(line.grossAmount) * 100), 0))
+			)
+			for (const [index, line] of totals.lines.entries()) {
+				const revenue = (shares[index] ?? 0) / 100
+				if (revenue > 0.009) {
+					const revenueAccountId = line.salesAccountId ?? defaultRevenueAccountId
+					if (!revenueAccountId)
+						throw new BadRequestException("Posting blocked: sales account mapping is missing.")
+					addCredit(revenueAccountId, revenue)
+				}
+			}
+			const vat = toNumber(grouped.outputVat)
+			if (vat > 0.009) {
+				const taxLine = totals.lines.find(line => line.taxConfigId)
+				const tax = taxLine?.taxConfigId
+					? (
+							await db
+								.select({ outputVatAccountId: taxConfigurations.outputVatAccountId })
+								.from(taxConfigurations)
+								.where(eq(taxConfigurations.id, taxLine.taxConfigId))
+								.limit(1)
+						)[0]
+					: undefined
+				addCredit(
+					tax?.outputVatAccountId ??
+						(await this.getPostingAccountId(db, companyId, "2100", "output VAT")),
+					vat
+				)
+			}
+		}
 
 		for (const line of totals.lines) {
-			const revenue = toNumber(line.revenueAmount)
-			const vat = toNumber(line.outputVatAmount)
+			const revenue = grouped ? 0 : toNumber(line.revenueAmount)
+			const vat = grouped ? 0 : toNumber(line.outputVatAmount)
 			const cogs = toNumber(line.cogsAmount)
 			const inventory = toNumber(line.inventoryReduction)
 			if (revenue > 0.009) {
@@ -2394,6 +3386,21 @@ export class SalesInvoiceOfficialReceiptService {
 						(await this.getPostingAccountId(db, companyId, "1300", "inventory")),
 					inventory
 				)
+		}
+
+		const statutoryDiscount = toNumber(totals.statutoryDiscountAmount ?? "0")
+		if (statutoryDiscount > 0.009 && (await schemaCapability(db)).birFunctional) {
+			const discountAccountId = await this.resolveStatutoryDiscountAccount(db, companyId)
+			if (!discountAccountId)
+				throw new BadRequestException(
+					"Posting blocked: choose a sales discount account before posting a statutory discount. The discount was not buried in sales."
+				)
+			const revenueAccountId =
+				totals.lines.find(line => line.salesAccountId)?.salesAccountId ?? defaultRevenueAccountId
+			if (!revenueAccountId)
+				throw new BadRequestException("Posting blocked: sales account mapping is missing.")
+			addDebit(discountAccountId, statutoryDiscount)
+			addCredit(revenueAccountId, statutoryDiscount)
 		}
 
 		return Array.from(aggregates.values())
@@ -2455,6 +3462,7 @@ export class SalesInvoiceOfficialReceiptService {
 
 		const paymentMap = new Map<number, SalesPaymentRow[]>()
 		for (const payment of paymentRows) {
+			if (payment.salesInvoiceId === null) continue
 			const payments = paymentMap.get(payment.salesInvoiceId) ?? []
 			payments.push(payment)
 			paymentMap.set(payment.salesInvoiceId, payments)
@@ -2471,6 +3479,9 @@ export class SalesInvoiceOfficialReceiptService {
 			ids.push(book.id)
 			bookMap.set(book.canonicalJournalEntryId, ids)
 		}
+
+		const extras = await this.invoiceExtras(rows.map(row => row.id))
+		const offlineSerials = await this.offlineSerialColumns(rows.map(row => row.id))
 
 		return rows.map(row => {
 			const payments = paymentMap.get(row.id) ?? []
@@ -2509,15 +3520,28 @@ export class SalesInvoiceOfficialReceiptService {
 				documentType,
 				documentLabel,
 				transactionNo: row.transactionNo,
+				offlineReference: row.offlineReference ?? null,
+				offlineCreatedAt: row.offlineCreatedAt ? toTimestamp(row.offlineCreatedAt) : null,
+				...(offlineSerials.get(row.id) ?? {
+					offlineProvisionalNumber: null,
+					finalNumber: null,
+					renumberedAt: null,
+					renumberReason: null,
+				}),
 				transactionDate: toDateOnly(row.transactionDate),
 				dueDate: toDateOnly(row.dueDate),
 				salesType: row.salesType,
 				businessStyle: row.businessStyle,
 				terms: row.terms,
 				oscaPwdIdNo: row.oscaPwdIdNo,
+				beneficiaryIdType: row.beneficiaryIdType ?? null,
+				beneficiaryIdNo: row.beneficiaryIdNo ?? null,
+				statutoryDiscountBreakdown: row.statutoryDiscountBreakdown ?? null,
+				statutoryBenefitVerification: row.statutoryBenefitVerification ?? null,
 				discountBeneficiaryName: row.discountBeneficiaryName,
 				discountBeneficiaryAddress: row.discountBeneficiaryAddress,
 				cardholderSignature: row.cardholderSignature,
+				...(extras.get(row.id) ?? emptyInvoiceExtras()),
 				status: row.status,
 				paymentStatus:
 					row.recordOrigin === "historical" && row.status === "draft"
@@ -2562,6 +3586,7 @@ export class SalesInvoiceOfficialReceiptService {
 				lineItems: (lineMap.get(row.id) ?? []).map(line => ({
 					id: line.id,
 					lineNo: line.lineNo,
+					excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit ?? false,
 					productServiceId: line.productServiceId,
 					unit: line.unit,
 					description: line.description,
@@ -2699,6 +3724,935 @@ export class SalesInvoiceOfficialReceiptService {
 		return terminal
 	}
 
+	private async persistTechnicalInvoiceFields(
+		tx: any,
+		invoiceId: number,
+		companyId: string,
+		input: { ownBilling?: boolean; referenceInvoiceNo?: string }
+	) {
+		if (input.ownBilling === undefined && input.referenceInvoiceNo === undefined) return
+		try {
+			if (input.ownBilling !== undefined) {
+				await tx.execute(sql`
+					UPDATE sales_invoice SET own_billing = ${input.ownBilling}
+					WHERE id = ${invoiceId} AND company_id = ${companyId}
+				`)
+			}
+			if (input.referenceInvoiceNo !== undefined) {
+				await tx.execute(sql`
+					UPDATE sales_invoice SET reference_invoice_no = ${input.referenceInvoiceNo.trim() || null}
+					WHERE id = ${invoiceId} AND company_id = ${companyId}
+				`)
+			}
+		} catch {
+			throw new BadRequestException(
+				"Own billing and reference invoices need the latest database update before they can be saved."
+			)
+		}
+	}
+
+	private async loadGroupAllocation(
+		db: { execute: DBClient["execute"] },
+		invoiceId: number,
+		companyId: string
+	): Promise<StoredGroupDiscountAllocation | null> {
+		try {
+			const allocation = rowsFromExecuteResult<{
+				allocation: StoredGroupDiscountAllocation | null
+			}>(
+				await db.execute(sql`
+					SELECT group_discount_allocation AS allocation
+					FROM sales_invoice WHERE id=${invoiceId} AND company_id=${companyId}
+				`)
+			)[0]?.allocation
+			return allocation?.allocations?.length ? allocation : null
+		} catch {
+			return null
+		}
+	}
+
+	/** Posting recomputes line prices. Put the saved group allocation back on those totals. */
+	private async reapplyStoredGroupAllocation(
+		tx: DBClient,
+		invoiceId: number,
+		companyId: string,
+		totals: ComputedTotals
+	): Promise<ComputedTotals> {
+		const allocation = await this.loadGroupAllocation(tx, invoiceId, companyId)
+		if (!allocation) return totals
+		const applied = applyGroupDiscountToTotals({
+			grossAmount: totals.grossAmount,
+			vatableAmount: totals.vatableAmount,
+			vatExemptAmount: totals.vatExemptAmount,
+			zeroRatedAmount: totals.zeroRatedAmount,
+			outputVatAmount: totals.outputVatAmount,
+			netAmount: totals.netAmount,
+			lines: totals.lines,
+			allocation,
+			vatRate: Number(allocation.vatRate),
+		})
+		if ("error" in applied) throw new BadRequestException(applied.error)
+		return {
+			...totals,
+			...applied.amounts,
+			lines: applied.lines,
+			groupDiscountAllocation: allocation,
+		}
+	}
+
+	private async applyGroupAllocation(
+		tx: DBClient,
+		input: {
+			companyId: string
+			groupHeadCount?: number
+			groupDiscountMode?: "per_person" | "exclusive_items" | "separate_invoice"
+			groupBeneficiaries?: SalesInvoiceCreateInput["groupBeneficiaries"]
+		},
+		totals: ComputedTotals,
+		hasSingleBeneficiary: boolean
+	): Promise<ComputedTotals> {
+		if (!input.groupBeneficiaries?.length) return totals
+		if (hasSingleBeneficiary)
+			throw new BadRequestException(
+				"Use either one verified beneficiary or a group allocation, not both."
+			)
+		const foodIds = await this.foodProductIds(
+			tx,
+			input.companyId,
+			totals.lines.flatMap(line => (line.productServiceId ? [line.productServiceId] : []))
+		)
+		const foodLines = totals.lines.filter(
+			line => line.productServiceId !== null && foodIds.has(line.productServiceId)
+		)
+		const foodBase = sharedBillFoodBase(
+			totals.lines.map(line => ({
+				isFood: line.productServiceId !== null && foodIds.has(line.productServiceId),
+				grossVatInclusive: line.vatInclusive
+					? toNumber(line.grossAmount)
+					: toNumber(line.grossAmount) + toNumber(line.vatAmount),
+				ordinaryDiscount: toNumber(line.discountAmount),
+			}))
+		)
+		if (!foodBase.hasFood) throw new BadRequestException(SHARED_BILL_FOOD_REQUIRED)
+		const [company] = await tx
+			.select({ regime: companies.businessTaxRegime })
+			.from(companies)
+			.where(eq(companies.id, input.companyId))
+			.limit(1)
+		const vatRate = company?.regime === "vat" ? 0.12 : company?.regime === "non_vat" ? 0 : null
+		if (vatRate === null)
+			throw new BadRequestException(
+				"Configure the company as VAT or Non-VAT before allocating a group statutory discount."
+			)
+		const allocated = allocateGroupStatutoryDiscount({
+			grossVatInclusive: foodBase.grossVatInclusive,
+			vatRate,
+			headCount: input.groupHeadCount ?? 0,
+			mode: input.groupDiscountMode,
+			ordinaryDiscount: foodBase.ordinaryDiscount,
+			beneficiaries: input.groupBeneficiaries.map(row => ({
+				...row,
+				exclusiveShare: input.groupDiscountMode === "per_person" ? undefined : row.exclusiveShare,
+				classification: row.classification,
+			})),
+		})
+		if ("error" in allocated) throw new BadRequestException(allocated.error)
+		const applied = applyGroupDiscountToTotals({
+			...totals,
+			grossAmount: foodBase.foodGross.toFixed(2),
+			zeroRatedAmount: "0.00",
+			lines: foodLines,
+			allocation: allocated.allocation,
+			vatRate,
+		})
+		if ("error" in applied) throw new BadRequestException(applied.error)
+		const adjustedFood = new Map(applied.lines.map(line => [line.lineNo, line]))
+		const nonFood = totals.lines.filter(line => !adjustedFood.has(line.lineNo))
+		const nonFoodVat = nonFood.reduce((sum, line) => sum + toNumber(line.vatAmount), 0)
+		const nonFoodNet = nonFood.reduce((sum, line) => sum + toNumber(line.netAmount), 0)
+		const nonFoodVatable = nonFood.reduce(
+			(sum, line) => sum + (line.taxType === "vatable" ? toNumber(line.revenueAmount) : 0),
+			0
+		)
+		const nonFoodExempt = nonFood.reduce(
+			(sum, line) =>
+				sum +
+				(line.taxType === "vatable" || line.taxType === "zero_rated"
+					? 0
+					: toNumber(line.revenueAmount)),
+			0
+		)
+		return {
+			...totals,
+			...applied.amounts,
+			vatableAmount: (toNumber(applied.amounts.vatableAmount) + nonFoodVatable).toFixed(2),
+			vatExemptAmount: (toNumber(applied.amounts.vatExemptAmount) + nonFoodExempt).toFixed(2),
+			outputVatAmount: (toNumber(applied.amounts.outputVatAmount) + nonFoodVat).toFixed(2),
+			netAmount: (toNumber(applied.amounts.netAmount) + nonFoodNet).toFixed(2),
+			lines: totals.lines.map(line => adjustedFood.get(line.lineNo) ?? line),
+			groupDiscountAllocation: allocated.allocation,
+		}
+	}
+
+	private async foodProductIds(tx: DBClient, companyId: string, productIds: number[]) {
+		if (!productIds.length || typeof tx.execute !== "function") return new Set<number>()
+		const ready = rowsFromExecuteResult(
+			await tx.execute(sql`
+				SELECT 1 AS ok
+				FROM information_schema.columns
+				WHERE table_schema = current_schema()
+					AND table_name = 'products_services'
+					AND column_name = 'is_food'
+			`)
+		)
+		if (!ready.length)
+			throw new BadRequestException(
+				"Food items need a database update before a shared-bill statutory discount can be used."
+			)
+		const food = rowsFromExecuteResult<{ id: number }>(
+			await tx.execute(sql`
+				SELECT id FROM products_services
+				WHERE company_id = ${companyId}
+					AND is_food = true
+					AND id IN (${sql.join(
+						productIds.map(id => sql`${id}`),
+						sql`, `
+					)})
+			`)
+		)
+		return new Set(food.map(row => row.id))
+	}
+
+	private async printingBranch(companyId: string, branchId: number | null, invoiceId: number) {
+		if (!(await schemaCapability(this.db)).branchSeries) return null
+		const series = rowsFromExecuteResult<{ seriesCode: string | null }>(
+			await this.db.execute(sql`
+				SELECT series_branch_code AS "seriesCode"
+				FROM sales_invoice
+				WHERE id = ${invoiceId} AND company_id = ${companyId}
+				LIMIT 1
+			`)
+		)[0]?.seriesCode
+		const code = seriesBranchCode(series)
+		const load = async (where: ReturnType<typeof sql>) =>
+			rowsFromExecuteResult<{
+				name: string
+				address: string
+				tinBranchSuffix: string | null
+			}>(
+				await this.db.execute(sql`
+					SELECT name, address, tin_branch_suffix AS "tinBranchSuffix"
+					FROM branches
+					WHERE company_id = ${companyId} AND ${where}
+					LIMIT 1
+				`)
+			)[0]
+		const row = code
+			? await load(sql`series_code = ${code}`)
+			: branchId
+				? await load(sql`id = ${branchId}`)
+				: undefined
+		if (!row) return null
+		return {
+			name: row.name,
+			address: row.address,
+			tinBranchSuffix: row.tinBranchSuffix || (code ? code.padStart(5, "0") : null),
+		}
+	}
+
+	private async seriesCodeForBranch(tx: DBClient, companyId: string, branchId?: number | null) {
+		if (!branchId || typeof tx.execute !== "function") return HEAD_OFFICE_SERIES_CODE
+		const row = rowsFromExecuteResult<{ code: string | null }>(
+			await tx.execute(sql`
+				SELECT COALESCE(series_code, code) AS code
+				FROM branches
+				WHERE id = ${branchId} AND company_id = ${companyId}
+				LIMIT 1
+			`)
+		)[0]
+		return seriesBranchCode(row?.code) ?? HEAD_OFFICE_SERIES_CODE
+	}
+
+	private async issueBranchSeriesNumber(
+		tx: DBClient,
+		input: SalesInvoiceCreateInput,
+		documentType: string,
+		now: Date,
+		branchId?: number | null
+	) {
+		if (typeof tx.select !== "function") return null
+		const ready = await schemaCapability(tx)
+		if (!ready.birFunctional) return null
+		const selectedBranchId = branchId ?? input.branchId
+		let branchCode = input.issuingBranchCode ?? ""
+		if (!branchCode && selectedBranchId) {
+			if (ready.branchSeries) {
+				branchCode = (await this.seriesCodeForBranch(tx, input.companyId, selectedBranchId)) ?? ""
+			} else {
+				const [branch] = await tx
+					.select({ code: branches.code })
+					.from(branches)
+					.where(and(eq(branches.id, selectedBranchId), eq(branches.companyId, input.companyId)))
+					.limit(1)
+				branchCode = branch?.code ?? ""
+			}
+		}
+		const seriesCode = ready.branchSeries ? seriesBranchCode(branchCode) : null
+		const normalized = seriesCode ?? normalizeSellerBranchCode(branchCode)
+		const headOffice = ready.branchSeries
+			? !seriesCode || seriesCode === HEAD_OFFICE_SERIES_CODE
+			: !normalized || normalized === "00000"
+		if (headOffice) return null
+		if (!normalized) throw new BadRequestException("Branch code must be 000, 001, 002, and so on.")
+		const codes = ready.branchSeries ? [normalized, fiveDigitBranchCode(normalized)] : [normalized]
+		const [series] = await tx
+			.select()
+			.from(branchDocumentSeries)
+			.where(
+				and(
+					eq(branchDocumentSeries.companyId, input.companyId),
+					inArray(branchDocumentSeries.branchCode, codes),
+					eq(branchDocumentSeries.documentType, documentType),
+					eq(branchDocumentSeries.isActive, true)
+				)
+			)
+			.limit(1)
+			.for("update")
+		if (!series) {
+			if (ready.branchSeries)
+				throw new BadRequestException(
+					"This branch has no invoice series. Add one in Settings before issuing an invoice."
+				)
+			return null
+		}
+		const taken = takeNextSerial({
+			startNo: Number(series.startNo),
+			nextNo: Number(series.nextNo),
+			endNo: Number(series.endNo),
+		})
+		if ("error" in taken) throw new BadRequestException("The branch invoice series is exhausted.")
+		const [company] = await tx
+			.select({ digits: companies.invoiceNumberDigits })
+			.from(companies)
+			.where(eq(companies.id, input.companyId))
+			.limit(1)
+		const body = formatNewInvoiceNumber(taken.number, normalizeInvoiceNumberDigits(company?.digits))
+		const prefix = series.prefix.trim()
+		const invoiceNo = prefix ? `${prefix}${body}` : body
+		await tx
+			.update(branchDocumentSeries)
+			.set({ nextNo: taken.nextNo, updatedAt: now })
+			.where(eq(branchDocumentSeries.id, series.id))
+		return {
+			invoiceNo,
+			seriesCode: seriesBranchCode(series.branchCode) ?? normalized,
+			seriesNumber: taken.number,
+		}
+	}
+
+	private async claimReservedOfficialNumber(
+		tx: DBClient,
+		input: SalesInvoiceCreateInput,
+		documentType: string
+	) {
+		if (!input.deviceId || !input.reservedOfficialNumber)
+			throw new BadRequestException("A device id and reserved official number are required.")
+		const branchCode = normalizeSellerBranchCode(input.issuingBranchCode) ?? "00000"
+		const blocks = await tx
+			.select()
+			.from(offlineNumberBlocks)
+			.where(
+				and(
+					eq(offlineNumberBlocks.companyId, input.companyId),
+					eq(offlineNumberBlocks.deviceId, input.deviceId),
+					eq(offlineNumberBlocks.branchCode, branchCode),
+					eq(offlineNumberBlocks.documentType, documentType)
+				)
+			)
+			.for("update")
+		const requested = input.reservedOfficialNumber
+		const block = blocks.find(
+			row => requested >= Number(row.startNo) && requested <= Number(row.endNo)
+		)
+		if (!block) throw new BadRequestException("This device has no reserved official number block.")
+		const claimed = claimReservedOfficialNumber(
+			{ startNo: Number(block.startNo), endNo: Number(block.endNo), nextNo: Number(block.nextNo) },
+			input.reservedOfficialNumber
+		)
+		if ("error" in claimed) throw new BadRequestException(claimed.error)
+		const [company] = await tx
+			.select({ digits: companies.invoiceNumberDigits })
+			.from(companies)
+			.where(eq(companies.id, input.companyId))
+			.limit(1)
+		await tx
+			.update(offlineNumberBlocks)
+			.set({ nextNo: claimed.number + 1 })
+			.where(eq(offlineNumberBlocks.id, block.id))
+		const used = await tx
+			.update(offlineNumberUsage)
+			.set({ status: "used" })
+			.where(
+				and(
+					eq(offlineNumberUsage.blockId, block.id),
+					eq(offlineNumberUsage.numberValue, claimed.number),
+					eq(offlineNumberUsage.status, "unused")
+				)
+			)
+			.returning({ id: offlineNumberUsage.id })
+		if (!used.length)
+			throw new BadRequestException(
+				"This official number is not an unused number in the device block."
+			)
+		let seriesCode = HEAD_OFFICE_SERIES_CODE
+		if ((await schemaCapability(tx)).branchSeries) {
+			const scope = rowsFromExecuteResult<{ scope: string | null }>(
+				await tx.execute(sql`
+					SELECT counter_scope AS scope FROM offline_number_blocks WHERE id = ${block.id} LIMIT 1
+				`)
+			)[0]?.scope
+			if (scope === "branch")
+				seriesCode = seriesBranchCode(block.branchCode) ?? HEAD_OFFICE_SERIES_CODE
+		}
+		const digits = normalizeInvoiceNumberDigits(company?.digits)
+		const body = formatNewInvoiceNumber(claimed.number, digits)
+		const prefix = seriesCode === HEAD_OFFICE_SERIES_CODE ? "" : block.prefix.trim()
+		return {
+			blockId: block.id,
+			seriesCode,
+			seriesNumber: claimed.number,
+			invoiceNo: prefix ? `${prefix}${body}` : body,
+		}
+	}
+
+	private async resolveStatutoryDiscountAccount(db: DBClient, companyId: string) {
+		const configured = rowsFromExecuteResult<{ accountId: number | null }>(
+			await db.execute(sql`
+				SELECT statutory_discount_account_id AS "accountId"
+				FROM companies WHERE id = ${companyId} LIMIT 1
+			`)
+		)[0]
+		const usable = async (accountId: number) => {
+			const [account] = await db
+				.select()
+				.from(chartOfAccounts)
+				.where(
+					and(
+						eq(chartOfAccounts.id, accountId),
+						eq(chartOfAccounts.companyId, companyId),
+						eq(chartOfAccounts.isActive, true),
+						eq(chartOfAccounts.isPostingAccount, true)
+					)
+				)
+				.limit(1)
+			if (!account) return null
+			if (account.accountType !== "contra_income") return null
+			if (account.status && account.status !== "active") return null
+			return account.id
+		}
+		if (configured?.accountId) return usable(configured.accountId)
+		const [fallback] = await db
+			.select()
+			.from(chartOfAccounts)
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.accountCode, "4030"),
+					eq(chartOfAccounts.accountType, "contra_income"),
+					eq(chartOfAccounts.isActive, true),
+					eq(chartOfAccounts.isPostingAccount, true)
+				)
+			)
+			.limit(1)
+		if (
+			!fallback ||
+			(fallback.status && fallback.status !== "active") ||
+			!fallback.accountName.toLowerCase().includes("discount")
+		)
+			return null
+		return fallback.id
+	}
+
+	private manualInvoiceNumber(input: {
+		manualSerial?: string
+		downtimeReason?: string
+		downtimeFrom?: string
+		downtimeTo?: string
+	}) {
+		const manual = manualDowntimeInvoice(input)
+		if (!manual) return {}
+		if ("error" in manual) throw new BadRequestException(manual.error)
+		return { invoiceNo: manual.serial, receiptNo: manual.serial }
+	}
+
+	private async offlineSerialColumns(ids: number[]) {
+		const extras = new Map<
+			number,
+			{
+				offlineProvisionalNumber: string | null
+				finalNumber: string | null
+				renumberedAt: string | null
+				renumberReason: string | null
+			}
+		>()
+		if (!ids.length) return extras
+		try {
+			const result = rowsFromExecuteResult<{
+				id: number
+				offlineProvisionalNumber: string | null
+				finalNumber: string | null
+				renumberedAt: Date | string | null
+				renumberReason: string | null
+			}>(
+				await this.db.execute(sql`
+					SELECT id,
+						offline_provisional_number AS "offlineProvisionalNumber",
+						final_number AS "finalNumber",
+						renumbered_at AS "renumberedAt",
+						renumber_reason AS "renumberReason"
+					FROM sales_invoice
+					WHERE id IN (${sql.join(
+						ids.map(id => sql`${id}`),
+						sql`, `
+					)})
+				`)
+			)
+			for (const row of result) {
+				const renumbered =
+					row.renumberedAt instanceof Date
+						? row.renumberedAt
+						: row.renumberedAt
+							? new Date(row.renumberedAt)
+							: null
+				extras.set(row.id, {
+					offlineProvisionalNumber: row.offlineProvisionalNumber,
+					finalNumber: row.finalNumber,
+					renumberedAt:
+						renumbered && Number.isFinite(renumbered.getTime()) ? renumbered.toISOString() : null,
+					renumberReason: row.renumberReason,
+				})
+			}
+		} catch (error) {
+			if (!isMissingSchemaError(error)) throw error
+		}
+		return extras
+	}
+
+	private async invoiceExtras(ids: number[]) {
+		const extras = new Map<number, ReturnType<typeof emptyInvoiceExtras>>()
+		if (!ids.length || !(await schemaCapability(this.db)).birFunctional) return extras
+		const result = rowsFromExecuteResult<{
+			id: number
+			buyerEmail: string | null
+			buyerDeliveryStatus: string | null
+			buyerDeliveryAt: Date | string | null
+			sendToBuyerOnPost: boolean | null
+			manualSerial: string | null
+			downtimeReason: string | null
+			downtimeFrom: string | null
+			downtimeTo: string | null
+			groupDiscountAllocation: StoredGroupDiscountAllocation | null
+		}>(
+			await this.db.execute(sql`
+				SELECT id,
+					buyer_email AS "buyerEmail",
+					buyer_delivery_status AS "buyerDeliveryStatus",
+					buyer_delivery_at AS "buyerDeliveryAt",
+					send_to_buyer_on_post AS "sendToBuyerOnPost",
+					manual_serial AS "manualSerial",
+					downtime_reason AS "downtimeReason",
+					downtime_from::text AS "downtimeFrom",
+					downtime_to::text AS "downtimeTo",
+					group_discount_allocation AS "groupDiscountAllocation"
+				FROM sales_invoice
+				WHERE id IN (${sql.join(
+					ids.map(id => sql`${id}`),
+					sql`, `
+				)})
+			`)
+		)
+		for (const row of result) {
+			extras.set(row.id, {
+				buyerEmail: row.buyerEmail,
+				buyerDeliveryStatus:
+					row.buyerDeliveryStatus === "sent" || row.buyerDeliveryStatus === "failed"
+						? row.buyerDeliveryStatus
+						: null,
+				buyerDeliveryAt: row.buyerDeliveryAt
+					? toTimestamp(
+							row.buyerDeliveryAt instanceof Date
+								? row.buyerDeliveryAt
+								: new Date(row.buyerDeliveryAt)
+						)
+					: null,
+				sendToBuyerOnPost: row.sendToBuyerOnPost === true,
+				manualSerial: row.manualSerial,
+				downtimeReason: row.downtimeReason,
+				downtimeFrom: row.downtimeFrom,
+				downtimeTo: row.downtimeTo,
+				groupDiscountAllocation: row.groupDiscountAllocation,
+			})
+		}
+		return extras
+	}
+
+	private async invoicePrintExtras(companyId: string, invoiceId: number, seriesId: number | null) {
+		if (!(await schemaCapability(this.db)).birFunctional) return {}
+		const company = rowsFromExecuteResult<{
+			eInvoicePermitNo: string | null
+			eInvoicePermitIssuedAt: string | null
+			eInvoicePermitValidUntil: string | null
+		}>(
+			await this.db.execute(sql`
+				SELECT e_invoice_permit_no AS "eInvoicePermitNo",
+					e_invoice_permit_issued_at::text AS "eInvoicePermitIssuedAt",
+					e_invoice_permit_valid_until::text AS "eInvoicePermitValidUntil"
+				FROM companies WHERE id = ${companyId} LIMIT 1
+			`)
+		)[0]
+		const series = seriesId
+			? rowsFromExecuteResult<{
+					atpValidUntil: string | null
+					looseLeafPermitValidUntil: string | null
+				}>(
+					await this.db.execute(sql`
+						SELECT atp_valid_until::text AS "atpValidUntil",
+							loose_leaf_permit_valid_until::text AS "looseLeafPermitValidUntil"
+						FROM document_series WHERE id = ${seriesId} LIMIT 1
+					`)
+				)[0]
+			: undefined
+		const invoice = (await this.invoiceExtras([invoiceId])).get(invoiceId)
+		return {
+			atpValidUntil: series?.atpValidUntil ?? null,
+			looseLeafPermitValidUntil: series?.looseLeafPermitValidUntil ?? null,
+			eInvoicePermitNo: company?.eInvoicePermitNo ?? "",
+			eInvoicePermitIssuedAt: dateOnlyValue(company?.eInvoicePermitIssuedAt),
+			eInvoicePermitValidUntil: dateOnlyValue(company?.eInvoicePermitValidUntil),
+			groupDiscountAllocation: invoice?.groupDiscountAllocation ?? null,
+		}
+	}
+
+	async deliverBuyerCopy(
+		invoiceId: number,
+		actorId?: string,
+		quiet = false
+	): Promise<{ status: "sent" | "failed"; expiresAt: string | null }> {
+		try {
+			if (!(await schemaCapability(this.db)).birFunctional)
+				throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+			if (actorId)
+				await this.assertCompany((await this.getInvoiceRow(invoiceId)).companyId, actorId)
+			const invoice = await this.get(invoiceId, actorId)
+			const [customer] = invoice.customerId
+				? await this.db
+						.select({ email: customers.email })
+						.from(customers)
+						.where(eq(customers.id, invoice.customerId))
+						.limit(1)
+				: [undefined]
+			const email = invoice.buyerEmail?.trim() || customer?.email?.trim() || ""
+			const emailError = buyerEmailError(email)
+			if (emailError) throw new BadRequestException(emailError)
+			const token = newBuyerAccessToken()
+			const expiresAt = new Date(Date.now() + BUYER_LINK_TTL_MS)
+			await this.db.insert(buyerInvoiceLinks).values({
+				companyId: invoice.companyId,
+				salesInvoiceId: invoice.id,
+				tokenHash: hashBuyerAccessToken(token),
+				expiresAt,
+			})
+			const preview = await this.preview(invoiceId, actorId)
+			const { renderInvoicePdf, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
+			const receipt = qlegalReceiptPreview(invoice, preview)
+			const pdf = await renderInvoicePdf(
+				receipt,
+				await this.templateForInvoice(invoice.companyId, receipt)
+			)
+			const link = `${process.env.FRONTEND_URL || "http://localhost:3001"}/buyer-invoice/${token}`
+			const sent = await this.email?.sendBuyerDocument({
+				to: email,
+				subject: `Invoice ${invoice.primaryDocumentNo}`,
+				html: `<p>Your invoice ${invoice.primaryDocumentNo} is attached.</p><p><a href="${link}">View or download the invoice</a>. This link expires in 7 days.</p>`,
+				attachments: [{ filename: `invoice-${invoice.primaryDocumentNo}.pdf`, content: pdf }],
+			})
+			const status: "sent" | "failed" = sent?.success ? "sent" : "failed"
+			const occurredAt = new Date()
+			await this.db.execute(sql`
+				UPDATE sales_invoice
+				SET buyer_email = ${email},
+					buyer_delivery_status = ${status},
+					buyer_delivery_at = ${occurredAt},
+					updated_at = ${occurredAt}
+				WHERE id = ${invoice.id}
+			`)
+			await this.db.insert(invoiceDeliveryEvents).values({
+				companyId: invoice.companyId,
+				salesInvoiceId: invoice.id,
+				status,
+				occurredAt,
+			})
+			await recordWorkspaceAudit(this.db, {
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				userId: actorId ?? null,
+				action: "export",
+				module: "sales-invoice",
+				entityName: "sales_invoice",
+				entityId: String(invoice.id),
+				activity: `Buyer e-invoice delivery ${status} for ${invoice.primaryDocumentNo}`,
+				newValues: { status, occurredAt: occurredAt.toISOString() },
+			})
+			if (!quiet && status === "failed")
+				throw new BadRequestException(
+					"The invoice was not emailed. Check mail delivery and try again."
+				)
+			return { status, expiresAt: expiresAt.toISOString() }
+		} catch (error) {
+			if (quiet) return { status: "failed" as const, expiresAt: null }
+			throw error
+		}
+	}
+
+	async deliverPaymentReceipt(paymentId: number, actorId: string) {
+		if (!(await schemaCapability(this.db)).birFunctional)
+			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+		const payment = rowsFromExecuteResult<{
+			id: number
+			salesInvoiceId: number | null
+			companyId: string | null
+			amount: string
+			paymentMethod: string
+			referenceNo: string | null
+			ewalletProvider: string | null
+			receivedAt: Date | string
+			status: string
+			invoiceNo: string | null
+			receiptNo: string | null
+			transactionNo: string | null
+			customerId: number | null
+			branchId: number | null
+		}>(
+			await this.db.execute(sql`
+				SELECT p.id,
+					p.sales_invoice_id AS "salesInvoiceId",
+					i.company_id AS "companyId",
+					p.amount::text AS amount,
+					p.payment_method::text AS "paymentMethod",
+					p.reference_no AS "referenceNo",
+					p.ewallet_provider AS "ewalletProvider",
+					p.received_at AS "receivedAt",
+					p.status::text AS status,
+					i.invoice_no AS "invoiceNo",
+					i.receipt_no AS "receiptNo",
+					i.transaction_no AS "transactionNo",
+					i.customer_id AS "customerId",
+					i.branch_id AS "branchId"
+				FROM sales_payments p
+				LEFT JOIN sales_invoice i ON i.id = p.sales_invoice_id
+				WHERE p.id = ${paymentId}
+				LIMIT 1
+			`)
+		)[0]
+		if (!payment) throw new NotFoundException("Receipt not found.")
+		let companyId = payment.companyId
+		if (!companyId && (await schemaCapability(this.db)).unappliedReceipts) {
+			const owned = rowsFromExecuteResult<{ companyId: string | null }>(
+				await this.db.execute(sql`
+					SELECT company_id AS "companyId" FROM sales_payments WHERE id = ${paymentId} LIMIT 1
+				`)
+			)[0]
+			companyId = owned?.companyId ?? null
+		}
+		if (!companyId)
+			throw new BadRequestException("Link this receipt to an invoice before emailing it.")
+		await this.assertCompany(companyId, actorId)
+		const customer = payment.customerId ? await this.getCustomer(payment.customerId) : null
+		const extras = payment.salesInvoiceId
+			? (await this.invoiceExtras([payment.salesInvoiceId])).get(payment.salesInvoiceId)
+			: undefined
+		const email = extras?.buyerEmail?.trim() || customer?.email?.trim() || ""
+		if (buyerEmailError(email))
+			throw new BadRequestException("Add a buyer email on the invoice before sending this receipt.")
+		let meta: { amountTendered?: string; balanceDueAfter?: string; receiptType?: unknown } = {}
+		try {
+			const parsed = JSON.parse(payment.ewalletProvider || "{}") as unknown
+			if (parsed && typeof parsed === "object")
+				meta = parsed as {
+					amountTendered?: string
+					balanceDueAfter?: string
+					receiptType?: unknown
+				}
+		} catch {
+			meta = {}
+		}
+		const template = await this.getTemplate(companyId, "payment_receipt", actorId)
+		const applied = Math.abs(Number(payment.amount) || 0)
+		const tendered = Math.abs(Number(meta.amountTendered ?? applied) || applied)
+		const balanceAfter = Number(meta.balanceDueAfter ?? 0) || 0
+		const receivedAt =
+			payment.receivedAt instanceof Date ? payment.receivedAt : new Date(payment.receivedAt)
+		const code = paymentCode(payment.id, receivedAt)
+		const invoiceReference = [payment.invoiceNo, payment.receiptNo, payment.transactionNo].find(
+			value => value?.trim()
+		)
+		const receipt: ReceiptPreviewData = {
+			documentNo: code,
+			documentLabel: receiptTypeTitle(
+				payment.salesInvoiceId
+					? resolveStoredReceiptType(meta.receiptType, template.documentTitle)
+					: "acknowledgement_receipt"
+			),
+			companyId,
+			isDraft: false,
+			sellerRegisteredName: template.sellerRegisteredName,
+			sellerTradeName: template.brandName,
+			sellerTin: template.sellerTin,
+			sellerVatRegistrationType: template.sellerVatRegistrationType,
+			sellerAddress: template.sellerAddress,
+			branchId: "",
+			terminalId: "",
+			customerName: customer?.name || "Walk-in Customer",
+			customerTin: customer?.tin || "",
+			customerAddress: customer?.address || "",
+			transactionDate: receivedAt.toISOString(),
+			salesType: "cash",
+			paymentRecorded: true,
+			description: `Payment for ${invoiceReference || code}`,
+			quantity: 1,
+			unitPrice: applied,
+			grossAmount: applied,
+			discountAmount: 0,
+			vatableSales: 0,
+			outputVat: 0,
+			netAmount: applied,
+			totalAmountDue: applied,
+			paymentDetails: {
+				kind: payment.status === "refund" ? "refund" : "payment",
+				invoiceReference: invoiceReference || "",
+				method: payment.paymentMethod,
+				reference: payment.referenceNo || "",
+				amountApplied: applied,
+				amountTendered: tendered,
+				change: Math.max(tendered - applied, 0),
+				balanceBefore: balanceAfter + applied,
+				balanceAfter,
+			},
+		}
+		const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
+		const pdf = await renderInvoicePdf(receipt, template)
+		const sent = await this.email?.sendBuyerDocument({
+			to: email,
+			subject: `Receipt ${code}`,
+			html: `<p>Your payment receipt ${code} is attached.</p>`,
+			attachments: [{ filename: `receipt-${code}.pdf`, content: pdf }],
+		})
+		const status: "sent" | "failed" = sent?.success ? "sent" : "failed"
+		const occurredAt = new Date()
+		if (payment.salesInvoiceId) {
+			await this.db.insert(invoiceDeliveryEvents).values({
+				companyId,
+				salesInvoiceId: payment.salesInvoiceId,
+				status,
+				occurredAt,
+			})
+		}
+		await recordWorkspaceAudit(this.db, {
+			companyId,
+			branchId: payment.branchId,
+			userId: actorId,
+			action: "export",
+			module: "receipts",
+			entityName: "sales_payments",
+			entityId: String(payment.id),
+			activity: `Buyer receipt delivery ${status} for ${code}`,
+			newValues: { status, occurredAt: occurredAt.toISOString(), paymentId: payment.id },
+		})
+		if (status === "failed")
+			throw new BadRequestException(
+				"The receipt was not emailed. Check mail delivery and try again."
+			)
+		return { status, expiresAt: null as string | null }
+	}
+
+	async publicBuyerInvoice(token: string) {
+		const link = await this.buyerLink(token)
+		const invoice = await this.get(link.salesInvoiceId)
+		if (invoice.companyId !== link.companyId)
+			throw new NotFoundException("This invoice link is invalid or has expired.")
+		const preview = await this.preview(link.salesInvoiceId)
+		const { buildInvoicePdfHtml, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
+		const receipt = qlegalReceiptPreview(invoice, preview)
+		const template = await this.templateForInvoice(invoice.companyId, receipt)
+		const html = await buildInvoicePdfHtml(receipt, template)
+		return {
+			invoiceNo: invoice.primaryDocumentNo,
+			expiresAt: link.expiresAt.toISOString(),
+			html,
+		}
+	}
+
+	async publicBuyerInvoicePdf(token: string) {
+		const link = await this.buyerLink(token)
+		const invoice = await this.get(link.salesInvoiceId)
+		if (invoice.companyId !== link.companyId)
+			throw new NotFoundException("This invoice link is invalid or has expired.")
+		const preview = await this.preview(link.salesInvoiceId)
+		const { renderInvoicePdf, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
+		const receipt = qlegalReceiptPreview(invoice, preview)
+		const pdf = await renderInvoicePdf(
+			receipt,
+			await this.templateForInvoice(invoice.companyId, receipt)
+		)
+		return {
+			filename: `invoice-${invoice.primaryDocumentNo}.pdf`,
+			pdfBase64: pdf.toString("base64"),
+		}
+	}
+
+	private async buyerLink(token: string) {
+		if (!/^[A-Za-z0-9_-]{20,128}$/.test(token))
+			throw new NotFoundException("This invoice link is invalid or has expired.")
+		const [link] = await this.db
+			.select()
+			.from(buyerInvoiceLinks)
+			.where(eq(buyerInvoiceLinks.tokenHash, hashBuyerAccessToken(token)))
+			.limit(1)
+		if (!link || buyerAccessExpired(link.expiresAt))
+			throw new NotFoundException("This invoice link is invalid or has expired.")
+		return link
+	}
+
+	private async templateForInvoice(
+		companyId: string,
+		receipt?: Pick<
+			ReceiptPreviewData,
+			"sellerVatRegistrationType" | "lineItems" | "nonVatSales" | "exemptSales" | "paymentDetails"
+		>
+	) {
+		const company = await this.getCompany(companyId)
+		const templateType = receipt
+			? officialInvoiceTemplateType({
+					paymentReceipt: receipt.paymentDetails !== undefined,
+					sellerVatRegistrationType: receipt.sellerVatRegistrationType,
+					lines: receipt.lineItems,
+					nonVatSales: receipt.nonVatSales,
+					exemptSales: receipt.exemptSales,
+				})
+			: "vat_invoice"
+		const [row] = await this.db
+			.select()
+			.from(receiptTemplates)
+			.where(
+				and(
+					eq(receiptTemplates.companyId, companyId),
+					eq(receiptTemplates.templateType, templateType)
+				)
+			)
+			.limit(1)
+		return this.mapReceiptTemplate(row ?? null, company, templateType)
+	}
+
 	private async getCompany(companyId: string, db: Pick<DBClient, "select"> = this.db) {
 		const [company] = await db.select().from(companies).where(eq(companies.id, companyId)).limit(1)
 		if (!company) throw new NotFoundException(`Company ${companyId} not found.`)
@@ -2726,7 +4680,7 @@ export class SalesInvoiceOfficialReceiptService {
 			sellerAddress: replaceLegacyQuanbyTemplateValue(company.businessAddress, ""),
 			documentTitle:
 				templateType === "payment_receipt"
-					? "Payment Receipt"
+					? "Official Receipt"
 					: defaultReceiptTemplate.documentTitle,
 		}
 		const template = row ?? {
@@ -2766,7 +4720,10 @@ export class SalesInvoiceOfficialReceiptService {
 				template.sellerAddress,
 				companyDefaults.sellerAddress
 			),
-			documentTitle: template.documentTitle,
+			documentTitle:
+				template.templateType === "payment_receipt"
+					? normalizePaymentReceiptTitle(template.documentTitle)
+					: template.documentTitle,
 			accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 			footerHtml: template.footerHtml,
 			showVatBreakdown: template.templateType === "vat_invoice" ? template.showVatBreakdown : false,

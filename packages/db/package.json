@@ -28,6 +28,14 @@
 		"./workspace-access": {
 			"types": "./dist/workspace-access.d.ts",
 			"default": "./dist/workspace-access.js"
+		},
+		"./audit-log": {
+			"types": "./dist/audit-log.d.ts",
+			"default": "./dist/audit-log.js"
+		},
+		"./schema-capability": {
+			"types": "./dist/schema-capability.d.ts",
+			"default": "./dist/schema-capability.js"
 		}
 	},
 	"typesVersions": {
@@ -46,6 +54,12 @@
 			],
 			"workspace-access": [
 				"./dist/workspace-access.d.ts"
+			],
+			"audit-log": [
+				"./dist/audit-log.d.ts"
+			],
+			"schema-capability": [
+				"./dist/schema-capability.d.ts"
 			]
 		}
 	},
@@ -59,6 +73,7 @@
 		"fix-enum": "tsx src/fix-enum.ts",
 		"apply-qlegal-service-invoice": "tsx src/apply-qlegal-service-invoice.ts",
 		"apply-custom-migrations": "tsx src/apply-custom-migrations.ts",
+		"module-schema": "tsx src/module-schema-command.ts",
 		"historical-schema": "tsx src/historical-schema-command.ts",
 		"retire:user-type": "tsx src/retire-legacy-user-type.ts",
 		"retire:invoice-models": "tsx src/invoice-retirement-command.ts",

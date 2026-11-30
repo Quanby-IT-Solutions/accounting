@@ -109,6 +109,7 @@ fi
 # An absent schema requires the separate explicit --apply command in the guide.
 compose run --rm --no-deps --pull "$pull_policy" -T --entrypoint node backend apps/backend/dist/modules/storage-mirror/schema-command.js
 compose run --rm --no-deps --pull "$pull_policy" -T --entrypoint node backend apps/backend/dist/modules/document-archive/schema-command.js --inspect-configured
+compose run --rm --no-deps --pull "$pull_policy" -T --entrypoint node backend packages/db/dist/module-schema-command.js
 printf '%s\n' 'Starting the API independently of the local file disk...'
 compose up -d --no-deps --no-build --pull "$pull_policy" backend web gateway
 if [ "$target" = aws ]; then

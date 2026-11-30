@@ -1,10 +1,11 @@
-import { oc } from "@orpc/contract"
+import { oc, type EnhancedContractRouter } from "@orpc/contract"
 
 import { accountingAuditContract } from "./accounting-audit/accounting-audit.contract.js"
 import { accountingEngineContract } from "./accounting-engine/accounting-engine.contract.js"
 import { accountsPayableContract } from "./accounts-payable-ap/accounts-payable-ap.contract.js"
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { adjustmentDocumentsContract } from "./adjustment-documents/adjustment-documents.contract.js"
+import { adjustmentSummaryContract } from "./adjustment-summary/adjustment-summary.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
 import { auditReportsContract } from "./audit-reports/audit-reports.contract.js"
 import {
@@ -19,12 +20,15 @@ import {
 	billingRecordsContract,
 } from "./billing-collections/billing-collections.contract.js"
 import { birFormsContract, birReportsContract } from "./bir-compliance/bir-compliance.contract.js"
+import { birTechnicalContract } from "./bir-technical/bir-technical.contract.js"
+import { birEisContract } from "./bir-eis/bir-eis.contract.js"
 import { budgetAllocationsContract } from "./budget-allocations/budget-allocations.contract.js"
 import { budgetProposalsContract } from "./budget-proposals/budget-proposals.contract.js"
 import { dashboardContract } from "./dashboard/dashboard.contract.js"
 import { discountsContract } from "./discounts/discounts.contract.js"
 import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
 import { eJournalContract } from "./e-journal/e-journal.contract.js"
+import { einvoiceFunctionalContract } from "./einvoice-functional/einvoice-functional.contract.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
 import { financialStatementsContract } from "./financial-statements/financial-statements.contract.js"
 import { fundReleasesContract } from "./fund-releases/fund-releases.contract.js"
@@ -92,11 +96,101 @@ import { voidTransactionsContract } from "./void-transactions/void-transactions.
 import { xReadingsContract } from "./x-readings/x-readings.contract.js"
 import { zReadingsContract } from "./z-readings/z-readings.contract.js"
 
+// Name the feature types explicitly so declaration emit can reference their
+// modules instead of expanding every endpoint schema into one oversized type.
+type V1FeatureContracts = {
+	health: typeof healthContract
+	users: typeof usersContract
+	arInvoices: typeof arInvoicesContract
+	biDashboard: typeof biDashboardContract
+	companyBiDashboard: typeof companyBiDashboardContract
+	biDashboardWidgets: typeof biDashboardWidgetsContract
+	biKpis: typeof biKpisContract
+	biAnnotations: typeof biAnnotationsContract
+	billingRecords: typeof billingRecordsContract
+	billingCollections: typeof billingCollectionsContract
+	dashboard: typeof dashboardContract
+	approvalSequence: typeof approvalSequenceContract
+	documentApprovals: typeof documentApprovalsContract
+	notifications: typeof notificationsContract
+	securityEvents: typeof securityEventsContract
+	salesInvoices: typeof salesInvoicesContract
+	discounts: typeof discountsContract
+	payments: typeof paymentsContract
+	voidTransactions: typeof voidTransactionsContract
+	refundTransactions: typeof refundTransactionsContract
+	salesReturns: typeof salesReturnsContract
+	xReadings: typeof xReadingsContract
+	zReadings: typeof zReadingsContract
+	accountsPayable: typeof accountsPayableContract
+	items: typeof itemsContract
+	budgetProposals: typeof budgetProposalsContract
+	budgetAllocations: typeof budgetAllocationsContract
+	fundReleases: typeof fundReleasesContract
+	revenueCollections: typeof revenueCollectionsContract
+	expenditureReports: typeof expenditureReportsContract
+	auditReports: typeof auditReportsContract
+	glChartAccounts: typeof glChartAccountsContract
+	glJournalEntries: typeof glJournalEntriesContract
+	glPeriods: typeof glPeriodsContract
+	glCurrencies: typeof glCurrenciesContract
+	glAccountBalances: typeof glAccountBalancesContract
+	glLedger: typeof glLedgerContract
+	looseleafBooks: typeof looseleafBooksContract
+	eJournal: typeof eJournalContract
+	einvoiceFunctional: typeof einvoiceFunctionalContract
+	trialBalance: typeof trialBalanceContract
+	financialStatements: typeof financialStatementsContract
+	taxManagement: typeof taxManagementContract
+	taskManagerTasks: typeof taskManagerTasksContract
+	taskManagerTemplates: typeof taskManagerTemplatesContract
+	taskManagerComments: typeof taskManagerCommentsContract
+	taskManagerAuditEvents: typeof taskManagerAuditEventsContract
+	accountingEngine: typeof accountingEngineContract
+	accountingAudit: typeof accountingAuditContract
+	adjustmentDocuments: typeof adjustmentDocumentsContract
+	adjustmentSummary: typeof adjustmentSummaryContract
+	birReports: typeof birReportsContract
+	birEis: typeof birEisContract
+	birForms: typeof birFormsContract
+	birTechnical: typeof birTechnicalContract
+	reconciliationSessions: typeof reconciliationSessionsContract
+	reconciliationItems: typeof reconciliationItemsContract
+	treasuryBankAccounts: typeof treasuryBankAccountsContract
+	treasuryBankTransactions: typeof treasuryBankTransactionsContract
+	treasuryCashPosition: typeof treasuryCashPositionContract
+	treasuryReleaseUtilization: typeof treasuryReleaseUtilizationContract
+	inventoryBatches: typeof inventoryBatchesContract
+	integrationConfigs: typeof integrationConfigsContract
+	integrationApiLogs: typeof integrationApiLogsContract
+	suppliers: typeof suppliersContract
+	propertyCards: typeof propertyCardsContract
+	purchaseRequests: typeof purchaseRequestsContract
+	regSpiReports: typeof regSpiReportsContract
+	itrReports: typeof itrReportsContract
+	rspiReports: typeof rspiReportsContract
+	rpcspReports: typeof rpcspReportsContract
+	rlsddspReports: typeof rlsddspReportsContract
+	splcReports: typeof splcReportsContract
+	iiruspReports: typeof iiruspReportsContract
+	rpciReports: typeof rpciReportsContract
+	rpcppeReports: typeof rpcppeReportsContract
+	systemConfigEntries: typeof systemConfigEntriesContract
+	referenceTableEntries: typeof referenceTableEntriesContract
+	rrspReports: typeof rrspReportsContract
+	ppelcReports: typeof ppelcReportsContract
+}
+
+export type V1Contract = EnhancedContractRouter<
+	EnhancedContractRouter<V1FeatureContracts, Record<never, never>>,
+	Record<never, never>
+>
+
 /**
  * V1 contract router for the accounting APIs.
  * Assembles all v1 feature contracts and applies the /v1 prefix
  */
-export const v1Contract = oc.prefix("/v1").router(
+export const v1Contract: V1Contract = oc.prefix("/v1").router(
 	oc.router({
 		health: healthContract,
 		users: usersContract,
@@ -137,6 +231,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		glLedger: glLedgerContract,
 		looseleafBooks: looseleafBooksContract,
 		eJournal: eJournalContract,
+		einvoiceFunctional: einvoiceFunctionalContract,
 		trialBalance: trialBalanceContract,
 		financialStatements: financialStatementsContract,
 		taxManagement: taxManagementContract,
@@ -147,8 +242,11 @@ export const v1Contract = oc.prefix("/v1").router(
 		accountingEngine: accountingEngineContract,
 		accountingAudit: accountingAuditContract,
 		adjustmentDocuments: adjustmentDocumentsContract,
+		adjustmentSummary: adjustmentSummaryContract,
 		birReports: birReportsContract,
+		birEis: birEisContract,
 		birForms: birFormsContract,
+		birTechnical: birTechnicalContract,
 		reconciliationSessions: reconciliationSessionsContract,
 		reconciliationItems: reconciliationItemsContract,
 		treasuryBankAccounts: treasuryBankAccountsContract,
@@ -176,5 +274,3 @@ export const v1Contract = oc.prefix("/v1").router(
 		ppelcReports: ppelcReportsContract,
 	})
 )
-
-export type V1Contract = typeof v1Contract

@@ -1,28 +1,18 @@
-type AuditValues = Record<string, unknown> | null
+import { maskAuditValues, type AuditValues } from "@repo/db/audit-log"
+
+export { maskAuditValues }
 
 const PROTECTED_KEY =
-	/(?:password|passcode|token|secret|api[_-]?key|authorization|cookie|session|bank(?:[_\s-]?(?:account|number))?|account[_\s-]?number|iban|routing|card(?:[_\s-]?number)?|cvv|pin)/i
+	/(?:password|passcode|token|secret|api[_-]?key|authorization|cookie|session|bank(?:[_\s-]?(?:account|number))?|account[_\s-]?number|iban|routing|card(?:[_\s-]?number)?|cvv|pin|e-?mail|phone|mobile|\btin\b|tax[_-]?id|address|osca|signature|beneficiary|cardholder)/i
+const PREFERRED_REFERENCE_KEYS = [
+	"referenceNo",
+	"invoiceNo",
+	"documentNo",
+	"receiptNo",
+	"sourceReference",
+]
 const REFERENCE_KEY =
 	/(?:invoice|receipt|document|reference|report|reading|journal|export|adjustment)(?:[_\s-]?(?:no|number|reference|id))?/i
-const MASKED = "••••••"
-
-function safelyCopy(value: unknown, key = ""): unknown {
-	if (PROTECTED_KEY.test(key)) return MASKED
-	if (Array.isArray(value)) return value.map(item => safelyCopy(item))
-	if (value && typeof value === "object") {
-		return Object.fromEntries(
-			Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => [
-				childKey,
-				safelyCopy(childValue, childKey),
-			])
-		)
-	}
-	return value
-}
-
-export function maskAuditValues(values: AuditValues): AuditValues {
-	return values ? (safelyCopy(values) as Record<string, unknown>) : null
-}
 
 function displayValue(value: unknown) {
 	if (value === null || value === undefined || value === "") return "—"
@@ -58,15 +48,80 @@ export function formatAuditDifferences(beforeValues: AuditValues, afterValues: A
 		})
 }
 
+function referenceText(value: unknown) {
+	if ((typeof value === "string" && value.trim()) || typeof value === "number") return String(value)
+	return null
+}
+
 export function findAuditReference(...values: AuditValues[]) {
+	for (const valuesObject of values) {
+		if (!valuesObject) continue
+		for (const key of PREFERRED_REFERENCE_KEYS) {
+			const reference = referenceText(valuesObject[key])
+			if (reference) return reference
+		}
+	}
 	for (const valuesObject of values) {
 		if (!valuesObject) continue
 		for (const [key, value] of Object.entries(valuesObject)) {
 			if (!REFERENCE_KEY.test(key) || PROTECTED_KEY.test(key)) continue
-			if (typeof value === "string" || typeof value === "number") return String(value)
+			const reference = referenceText(value)
+			if (reference) return reference
 		}
 	}
 	return null
+}
+
+export const auditTrailExportHeader = [
+	"Date/time (Asia/Manila)",
+	"User name",
+	"User ID",
+	"Role",
+	"Module",
+	"Entity type",
+	"Entity ID",
+	"Source/reference",
+	"Action",
+	"Activity",
+	"IP address",
+	"Before values (masked)",
+	"After values (masked)",
+] as const
+
+export function auditTrailExportRow(event: {
+	createdAt: string
+	userName: string | null
+	userId: string | null
+	userRole: string | null
+	module: string
+	entityName: string
+	entityId: string | null
+	reference: string | null
+	action: string
+	activity: string
+	ipAddress: string | null
+	oldValues: Record<string, unknown> | null
+	newValues: Record<string, unknown> | null
+}) {
+	return [
+		new Intl.DateTimeFormat("en-PH", {
+			dateStyle: "medium",
+			timeStyle: "medium",
+			timeZone: "Asia/Manila",
+		}).format(new Date(event.createdAt)),
+		event.userName ?? "System",
+		event.userId ?? "",
+		event.userRole ?? "",
+		event.module,
+		event.entityName,
+		event.entityId ?? "",
+		event.reference ?? "",
+		event.action,
+		event.activity,
+		event.ipAddress ?? "",
+		event.oldValues ? JSON.stringify(event.oldValues) : "",
+		event.newValues ? JSON.stringify(event.newValues) : "",
+	]
 }
 
 export function escapeCsvCell(value: unknown) {

@@ -11,7 +11,7 @@ export function useAdjustmentDocumentQuery(id: number | null) {
 	return useQuery({
 		...orpc.adjustmentDocuments.get.queryOptions({ input: { id: id ?? 0 } }),
 		enabled: typeof id === "number" && id > 0,
-		staleTime: 30_000,
+		staleTime: 0,
 	})
 }
 

@@ -9,6 +9,7 @@ import {
 	ReturnRequestIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { useMutation } from "@tanstack/react-query"
 
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -37,6 +38,7 @@ import { Skeleton } from "@/core/components/ui/skeleton"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
+import { orpc } from "@/services/orpc/client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	ACCOUNTING_MODULES,
@@ -59,6 +61,7 @@ import {
 } from "@/features/accounts-payable/lib/payment-proof-attachment"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
+	useCreateAcknowledgementMutation,
 	useCreatePaymentMutation,
 	usePaymentQuery,
 	usePaymentsQuery,
@@ -67,14 +70,17 @@ import {
 } from "@/features/payments/api/use-payments"
 import {
 	useReceiptTemplateQuery,
-	useSalesInvoicePreviewQuery,
 	useSalesInvoiceQuery,
 	useSalesInvoicesQuery,
 	type SalesInvoice,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
-import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
+import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
+	defaultInvoiceReceiptType,
+	normalizePaymentReceiptTitle,
+	receiptTypeTitle,
+	resolveStoredReceiptType,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
@@ -94,53 +100,6 @@ const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === modul
 const statusTabs = ["all", "posted", "refund"] as const
 const modeOfPaymentOptions = ["cash", "card", "bank_transfer", "check", "ewallet"] as const
 type PaymentTab = "sales" | "purchase"
-
-function InvoicePaperSkeleton() {
-	return (
-		<div role="status" aria-label="Loading invoice template">
-			<div
-				aria-hidden="true"
-				className="document-paper mx-auto min-h-[440px] w-full max-w-[760px] space-y-6 rounded-md border p-5 sm:p-8"
-			>
-				<div className="flex items-start justify-between gap-6">
-					<Skeleton className="size-14 rounded-xl" />
-					<div className="w-1/2 space-y-2">
-						<Skeleton className="ml-auto h-4 w-full" />
-						<Skeleton className="ml-auto h-3 w-4/5" />
-						<Skeleton className="ml-auto h-3 w-3/5" />
-					</div>
-				</div>
-				<Skeleton className="mx-auto h-6 w-36" />
-				<div className="grid grid-cols-2 gap-x-6 gap-y-4">
-					{Array.from({ length: 6 }, (_, index) => (
-						<div key={index} className="space-y-2">
-							<Skeleton className="h-2.5 w-1/3" />
-							<Skeleton className="h-3 w-full" />
-						</div>
-					))}
-				</div>
-				<div className="space-y-3 border-y py-4">
-					{Array.from({ length: 5 }, (_, index) => (
-						<div key={index} className="grid grid-cols-[2fr_1fr_1fr] gap-4">
-							<Skeleton className="h-3 w-full" />
-							<Skeleton className="h-3 w-full" />
-							<Skeleton className="h-3 w-full" />
-						</div>
-					))}
-				</div>
-				<div className="ml-auto w-1/2 space-y-3">
-					<Skeleton className="h-3 w-full" />
-					<Skeleton className="h-3 w-full" />
-					<Skeleton className="h-5 w-full" />
-				</div>
-				<div className="space-y-2 border-t pt-5">
-					<Skeleton className="h-2.5 w-2/3" />
-					<Skeleton className="h-2.5 w-1/2" />
-				</div>
-			</div>
-		</div>
-	)
-}
 
 function PurchaseInvoiceAttachment({
 	invoice,
@@ -226,19 +185,7 @@ type CustomerOption = {
 	name: string
 	tin: string
 	address: string
-}
-
-type InvoicePreviewFields = {
-	tradeName?: string
-	tin?: string
-	registeredAddress?: string
-	branchCode?: string
-	softwareVersion?: string
-	atpNo?: string
-	dateIssued?: string | null
-	approvedInclusiveSeries?: string
-	customerTin?: string | null
-	customerAddress?: string | null
+	customerNo?: string
 }
 
 type FormState = {
@@ -254,6 +201,8 @@ type FormState = {
 	bankName: string
 	bankEntered: boolean
 	notes: string
+	receiptType: "official_receipt" | "collection_receipt"
+	receiptTypeTouched: boolean
 }
 
 const EMPTY_FORM: FormState = {
@@ -269,6 +218,8 @@ const EMPTY_FORM: FormState = {
 	bankName: "",
 	bankEntered: false,
 	notes: "",
+	receiptType: "collection_receipt",
+	receiptTypeTouched: false,
 }
 
 function receiptToday() {
@@ -377,98 +328,124 @@ function modeOfPaymentLabel(value: string) {
 	return value.replaceAll("_", " ").replace(/\b\w/g, character => character.toUpperCase())
 }
 
-function buildInvoicePreviewFromInvoice(
-	invoice: SalesInvoice,
+function receiptCustomer(
+	invoice: SalesInvoice | null,
 	customers: CustomerOption[],
-	template: ReceiptTemplateSettings
-): ReceiptPreviewData {
-	const firstLine = invoice.lineItems[0]
+	paymentName?: string | null
+) {
+	const source = invoice as
+		| (SalesInvoice & {
+				sourceCustomerName?: string | null
+				sourceCustomerTin?: string | null
+				sourceCustomerAddress?: string | null
+		  })
+		| null
+	if (source?.sourceCustomerName?.trim()) {
+		return {
+			name: source.sourceCustomerName.trim(),
+			tin: source.sourceCustomerTin?.trim() || "",
+			address: source.sourceCustomerAddress?.trim() || "",
+		}
+	}
 	const customer = customerForInvoice(invoice, customers)
-	const netAmount = parseNumeric(invoice.netAmount)
-	const outputVat = parseNumeric(invoice.outputVatAmount)
 	return {
-		documentNo: invoiceDisplayNo(invoice),
-		documentLabel: invoice.documentLabel || "INVOICE",
-		companyId: invoice.companyId,
-		sellerRegisteredName: template.sellerRegisteredName,
-		sellerTradeName: template.brandName,
-		sellerTin: template.sellerTin,
-		sellerVatRegistrationType: template.sellerVatRegistrationType ?? "unconfigured",
-		sellerAddress: template.sellerAddress,
-		branchId: String(invoice.branchId),
-		branchName: String(invoice.branchId),
-		branchAddress: "",
-		terminalId: String(invoice.terminalId),
-		terminalCode: String(invoice.terminalId),
-		min: "",
-		serialNo: "",
-		atpNo: "",
-		ptuNo: "",
-		dateIssued: "",
-		approvedInclusiveSeries: "",
-		customerName: customer?.name || "Walk-in Customer",
-		customerTin: customer?.tin || "",
-		customerAddress: customer?.address || "",
-		transactionDate: invoice.transactionDate ?? "",
-		salesType: invoice.salesType,
-		paymentRecorded: parseNumeric(invoice.amountPaid) > 0 || invoice.payments.length > 0,
-		amountPaid: parseNumeric(invoice.amountPaid),
-		description: firstLine?.description || "Product / Service",
-		quantity: parseNumeric(firstLine?.quantity ?? "1") || 1,
-		unitPrice: parseNumeric(firstLine?.unitPrice ?? "0"),
-		grossAmount: parseNumeric(invoice.grossAmount),
-		discountAmount: parseNumeric(invoice.discountAmount),
-		vatableSales: Math.max(netAmount - outputVat, 0),
-		outputVat,
-		netAmount,
+		name: paymentName?.trim() || customer?.name || "Walk-in Customer",
+		tin: customer?.tin || "",
+		address: customer?.address || "",
 	}
 }
 
-function buildInvoicePreviewFromApi(
-	previewData: NonNullable<ReturnType<typeof useSalesInvoicePreviewQuery>["data"]> &
-		InvoicePreviewFields,
-	companyId: string
-): ReceiptPreviewData {
-	return {
-		documentNo: previewData.receiptNo || previewData.invoiceNo || "Pending assignment",
-		documentLabel: previewData.documentLabel || "INVOICE",
-		companyId,
-		sellerRegisteredName: previewData.taxpayerName,
-		sellerTradeName: previewData.tradeName,
-		sellerTin: previewData.tin,
-		sellerVatRegistrationType: previewData.sellerVatRegistrationType,
-		sellerAddress: previewData.registeredAddress,
-		sellerBranchCode: previewData.branchCode,
-		sellerSoftwareVersion: previewData.softwareVersion,
-		branchId: previewData.branchName,
-		branchName: previewData.branchName,
-		branchAddress: previewData.branchAddress,
-		terminalId: previewData.terminalCode,
-		terminalCode: previewData.terminalCode,
-		min: previewData.min,
-		serialNo: previewData.serialNo,
-		atpNo: previewData.atpNo,
-		ptuNo: previewData.permitToUseNo,
-		dateIssued: previewData.dateIssued ?? "",
-		approvedInclusiveSeries: previewData.approvedInclusiveSeries,
-		customerName: previewData.customerName || "Walk-in Customer",
-		customerTin: previewData.customerTin ?? "",
-		customerAddress: previewData.customerAddress ?? "",
-		transactionDate: previewData.transactionDate ?? "",
-		salesType: parseNumeric(previewData.summary.balanceDue) > 0 ? "credit" : "cash",
-		paymentRecorded: previewData.payments?.length > 0,
-		amountPaid: Math.max(
-			parseNumeric(previewData.summary.grandTotal) - parseNumeric(previewData.summary.balanceDue),
-			0
+function invoiceReferenceNumbers(
+	invoice: {
+		primaryDocumentNo?: string | null
+		invoiceNo?: string | null
+		receiptNo?: string | null
+		originalInvoiceNo?: string | null
+	} | null,
+	payment?: {
+		primaryDocumentNo?: string | null
+		invoiceNo?: string | null
+		receiptNo?: string | null
+	} | null
+) {
+	return [
+		...new Set(
+			[
+				payment?.primaryDocumentNo,
+				payment?.invoiceNo,
+				invoice?.originalInvoiceNo,
+				invoice?.primaryDocumentNo,
+				invoice?.invoiceNo,
+				invoice?.receiptNo,
+			]
+				.map(value => value?.trim() || "")
+				.filter(Boolean)
 		),
-		description: previewData.lineItems[0]?.description || "Product / Service",
-		quantity: parseNumeric(previewData.lineItems[0]?.quantity ?? "1") || 1,
-		unitPrice: parseNumeric(previewData.lineItems[0]?.unitPrice ?? "0"),
-		grossAmount: parseNumeric(previewData.summary.subtotal),
-		discountAmount: parseNumeric(previewData.summary.discountTotal),
-		vatableSales: parseNumeric(previewData.summary.vatableSales),
-		outputVat: parseNumeric(previewData.summary.outputVat),
-		netAmount: parseNumeric(previewData.summary.grandTotal),
+	]
+}
+
+/** One collection or refund, printed with the saved payment-receipt template. */
+export function collectionReceiptPreview(input: {
+	companyId: string
+	template: ReceiptTemplateSettings
+	documentNo: string
+	kind: "payment" | "refund"
+	receivedAt: string
+	customerName: string
+	customerTin: string
+	customerAddress: string
+	method: string
+	reference: string
+	amountApplied: number
+	amountTendered: number
+	change: number
+	balanceBefore: number
+	balanceAfter: number
+	invoiceNumbers: string[]
+	isDraft: boolean
+	documentLabel?: string
+}): ReceiptPreviewData {
+	const paid = Math.abs(input.amountApplied)
+	const invoiceReference = input.invoiceNumbers.join(", ")
+	return {
+		documentNo: input.documentNo || "Pending",
+		documentLabel:
+			input.documentLabel || normalizePaymentReceiptTitle(input.template.documentTitle),
+		companyId: input.companyId,
+		isDraft: input.isDraft,
+		sellerRegisteredName: input.template.sellerRegisteredName,
+		sellerTradeName: input.template.brandName,
+		sellerTin: input.template.sellerTin,
+		sellerVatRegistrationType: input.template.sellerVatRegistrationType,
+		sellerAddress: input.template.sellerAddress,
+		branchId: "",
+		terminalId: "",
+		customerName: input.customerName || "Walk-in Customer",
+		customerTin: input.customerTin,
+		customerAddress: input.customerAddress,
+		transactionDate: input.receivedAt,
+		salesType: "cash",
+		paymentRecorded: true,
+		description: `Payment for ${invoiceReference}`,
+		quantity: 1,
+		unitPrice: paid,
+		grossAmount: paid,
+		discountAmount: 0,
+		vatableSales: 0,
+		outputVat: 0,
+		netAmount: paid,
+		totalAmountDue: paid,
+		paymentDetails: {
+			kind: input.kind,
+			invoiceReference,
+			method: input.method,
+			reference: input.reference,
+			amountApplied: paid,
+			amountTendered: Math.abs(input.amountTendered),
+			change: Math.max(input.change, 0),
+			balanceBefore: input.balanceBefore,
+			balanceAfter: input.balanceAfter,
+		},
 	}
 }
 
@@ -877,7 +854,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 				</div>
 			}
 		>
-			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+			<div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4">
 				<FinanceSummaryStrip
 					variant="cards"
 					items={[
@@ -890,7 +867,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						{ label: "Unpaid Purchases", value: payable.length },
 					]}
 				/>
-				<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
+				<div className="w-full min-w-0 max-w-full space-y-4 overflow-hidden">
 					<SourceDocumentToolbar
 						filterGridClassName="sm:grid-cols-[minmax(0,1fr)_180px] xl:grid-cols-[minmax(0,1fr)_180px]"
 						id="purchase-payments-search"
@@ -930,33 +907,33 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 							</Select>
 						</div>
 					</SourceDocumentToolbar>
-					<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
-						<RecordTableViewport className="w-full max-w-full min-w-0">
+					<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
+						<RecordTableViewport className="w-full min-w-0 max-w-full">
 							<table className="w-full min-w-[960px] text-sm">
 								<thead>
 									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Payment
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Purchase Document
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Supplier
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Mode
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Amount
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Payment Reference
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Status
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Actions
 										</th>
 									</tr>
@@ -1013,12 +990,13 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 																},
 															},
 														]}
-													/>
-													<OverrideDeleteButton
-														kind="payment"
-														id={voucher.id}
-														reference={voucher.voucherNo}
-													/>
+													>
+														<OverrideDeleteButton
+															kind="payment"
+															id={voucher.id}
+															reference={voucher.voucherNo}
+														/>
+													</DataTableRowActions>
 												</td>
 											</tr>
 										))
@@ -1176,7 +1154,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 											) : null}
 										</div>
 									) : null}
-									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+									<div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
 										Payment entry
 									</div>
 									<div className="space-y-2">
@@ -1265,7 +1243,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 											</div>
 										</div>
 									</div>
-									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
 										Reference details
 									</div>
 									<div className="space-y-2">
@@ -1380,7 +1358,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 								<div className="bg-background h-full max-h-[620px] overflow-auto rounded-md p-5">
 									<div className="mx-auto max-w-xl space-y-6 text-sm">
 										<div className="border-b pb-4">
-											<div className="text-muted-foreground text-xs tracking-wide uppercase">
+											<div className="text-muted-foreground text-xs uppercase tracking-wide">
 												{selectedLabel}
 											</div>
 											<div className="mt-1 text-xl font-semibold">
@@ -1482,7 +1460,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										].map(([label, value]) => (
 											<div key={label} className="bg-muted/20 rounded-lg border p-3">
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="mt-1 font-medium break-words">{value}</dd>
+												<dd className="mt-1 break-words font-medium">{value}</dd>
 											</div>
 										))}
 									</dl>
@@ -1578,7 +1556,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										].map(([label, value]) => (
 											<div key={label} className="bg-muted/20 rounded-lg border p-3">
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="mt-1 font-medium break-words">{value}</dd>
+												<dd className="mt-1 break-words font-medium">{value}</dd>
 											</div>
 										))}
 									</dl>
@@ -1654,6 +1632,10 @@ export function ReceiptsPage() {
 	const [search, setSearch] = useState(sourceSearch)
 	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
+	const [typeFilter, setTypeFilter] = useState<
+		"all" | "official_receipt" | "collection_receipt" | "acknowledgement_receipt"
+	>("all")
+	const [unappliedOpen, setUnappliedOpen] = useState(false)
 	const [selectedId, setSelectedId] = useState<number | null>(null)
 	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
@@ -1673,8 +1655,9 @@ export function ReceiptsPage() {
 		() => ({
 			search: search.trim() || undefined,
 			status: statusFilter === "all" ? undefined : statusFilter,
+			receiptType: typeFilter === "all" ? undefined : typeFilter,
 		}),
-		[search, statusFilter]
+		[search, statusFilter, typeFilter]
 	)
 
 	const paymentsQuery = usePaymentsQuery(listInput)
@@ -1707,18 +1690,11 @@ export function ReceiptsPage() {
 		companyInvoices.find(invoice => invoice.id === previewInvoiceId) ??
 		null
 	const historicalInvoice = sourceInvoice?.recordOrigin === "historical" ? sourceInvoice : null
-	const previewQuery = useSalesInvoicePreviewQuery(
-		previewInvoiceId,
-		typeof previewInvoiceId === "number" &&
-			previewInvoiceId > 0 &&
-			!!sourceInvoice &&
-			!historicalInvoice
-	)
 	const templateCompanyId =
 		matchingDetailInvoice?.companyId ??
 		companyInvoices.find(invoice => invoice.id === previewInvoiceId)?.companyId ??
 		sessionCompanyId
-	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
+	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending, "payment_receipt")
 	const customers = customerData.companyId === sessionCompanyId ? customerData.records : []
 	const matchingTemplate =
 		templateQuery.data?.companyId === templateCompanyId ? templateQuery.data : null
@@ -1737,8 +1713,33 @@ export function ReceiptsPage() {
 				sellerTin: "",
 				sellerAddress: "",
 				sellerVatRegistrationType: "unconfigured",
+				templateType: "payment_receipt",
 			}
+	const paymentTemplate: ReceiptTemplateSettings = {
+		...receiptTemplate,
+		templateType: "payment_receipt",
+		logoUrl: receiptTemplate.logoUrl || "",
+	}
 	const createMutation = useCreatePaymentMutation()
+	const sendReceipt = useMutation(orpc.einvoiceFunctional.sendReceipt.mutationOptions())
+	const [receiptSendMessage, setReceiptSendMessage] = useState<string | null>(null)
+	const acknowledgeMutation = useCreateAcknowledgementMutation()
+	const [unappliedForm, setUnappliedForm] = useState({
+		receivedDate: "",
+		payerName: "",
+		payerTin: "",
+		payerAddress: "",
+		description: "",
+		tenderType: "cash",
+		amount: "",
+		referenceNo: "",
+		bankName: "",
+		creditAccountId: "",
+	})
+	const [creditAccounts, setCreditAccounts] = useState<{ id: string; label: string }[]>([])
+	const [creditAccountsLoading, setCreditAccountsLoading] = useState(false)
+	const [creditAccountsError, setCreditAccountsError] = useState(false)
+	const [unappliedError, setUnappliedError] = useState<string | null>(null)
 	const reverseMutation = useReversePaymentMutation()
 	const updateReconciliationMutation = useUpdateReconciliationMutation()
 
@@ -1777,6 +1778,55 @@ export function ReceiptsPage() {
 		}
 	}, [isPending, realtimeRevision, sessionCompanyId])
 
+	useEffect(() => {
+		if (!unappliedOpen) return
+		const controller = new AbortController()
+		setCreditAccountsLoading(true)
+		setCreditAccountsError(false)
+		void fetch("/api/setup/module-records?module=chart-of-accounts", {
+			credentials: "include",
+			cache: "no-store",
+			signal: controller.signal,
+		})
+			.then(async response => {
+				if (!response.ok) throw new Error("Unable to load accounts.")
+				const payload = (await response.json()) as {
+					records?: {
+						id: string
+						accountCode: string
+						accountName: string
+						accountType: string
+						status: string
+						isPostingAccount: string
+					}[]
+				}
+				if (controller.signal.aborted) return
+				setCreditAccounts(
+					(payload.records ?? [])
+						.filter(
+							account =>
+								account.status === "Active" &&
+								account.isPostingAccount === "Yes" &&
+								["liability", "equity"].includes(account.accountType.toLowerCase())
+						)
+						.map(account => ({
+							id: String(account.id),
+							label: `${account.accountCode} · ${account.accountName}`,
+						}))
+				)
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) {
+					setCreditAccounts([])
+					setCreditAccountsError(true)
+				}
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setCreditAccountsLoading(false)
+			})
+		return () => controller.abort()
+	}, [unappliedOpen])
+
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
@@ -1788,7 +1838,7 @@ export function ReceiptsPage() {
 	]
 
 	const payments = paymentsQuery.data ?? []
-	const paymentPagination = useRecordPagination(payments, `${search}|${statusFilter}`)
+	const paymentPagination = useRecordPagination(payments, `${search}|${statusFilter}|${typeFilter}`)
 
 	if (isPending) {
 		return (
@@ -1862,17 +1912,56 @@ export function ReceiptsPage() {
 	const paymentMethodNeedsProvider = formState.tenderType !== "cash"
 	const paymentMethodNeedsReference = paymentMethodNeedsProvider || historicalReceipt
 	const invoiceById = new Map(companyInvoices.map(invoice => [invoice.id, invoice]))
-	const previewInvoice = sourceInvoice
-	const invoicePreview = historicalInvoice
-		? null
-		: previewQuery.data?.invoiceId === previewInvoiceId && previewInvoice
-			? buildInvoicePreviewFromApi(
-					previewQuery.data as typeof previewQuery.data & InvoicePreviewFields,
-					previewInvoice.companyId
-				)
-			: previewInvoice
-				? buildInvoicePreviewFromInvoice(previewInvoice, customers, receiptTemplate)
-				: null
+	const draftCustomer = receiptCustomer(selectedInvoice, customers)
+	const draftReceipt = selectedInvoice
+		? collectionReceiptPreview({
+				companyId: selectedInvoice.companyId || sessionCompanyId,
+				template: paymentTemplate,
+				documentNo: "Pending",
+				kind: "payment",
+				receivedAt: formState.receivedDate,
+				customerName: draftCustomer.name,
+				customerTin: draftCustomer.tin,
+				customerAddress: draftCustomer.address,
+				method: formState.tenderType,
+				reference: formState.referenceNo,
+				amountApplied: amountAppliedValue,
+				amountTendered: amountTenderedValue,
+				change: calculatedChange,
+				balanceBefore: selectedBalanceDue,
+				balanceAfter: calculatedRemainingBalance,
+				invoiceNumbers: invoiceReferenceNumbers(selectedInvoice, null),
+				isDraft: true,
+				documentLabel: receiptTypeTitle(formState.receiptType),
+			})
+		: null
+	const savedCustomer = receiptCustomer(sourceInvoice, customers, detail?.customerName)
+	const savedReceipt = detail
+		? collectionReceiptPreview({
+				companyId: sourceInvoice?.companyId || sessionCompanyId,
+				template: paymentTemplate,
+				documentNo: detail.paymentCode || `PAY-${detail.id}`,
+				kind: detail.status === "refund" ? "refund" : "payment",
+				receivedAt: detail.receivedAt || detail.createdAt,
+				customerName: savedCustomer.name,
+				customerTin: savedCustomer.tin,
+				customerAddress: savedCustomer.address,
+				method: detail.tenderType,
+				reference: detail.referenceNo ?? "",
+				amountApplied: parseNumeric(detail.amountApplied),
+				amountTendered: parseNumeric(detail.amountTendered),
+				change: parseNumeric(detail.changeAmount),
+				balanceBefore: parseNumeric(detail.balanceDueAfter) + parseNumeric(detail.amountApplied),
+				balanceAfter: parseNumeric(detail.balanceDueAfter),
+				invoiceNumbers: invoiceReferenceNumbers(sourceInvoice, detail),
+				isDraft: false,
+				documentLabel: receiptTypeTitle(
+					detail.salesInvoiceId
+						? resolveStoredReceiptType(detail.receiptType, paymentTemplate.documentTitle)
+						: "acknowledgement_receipt"
+				),
+			})
+		: null
 
 	function openCreateDialog() {
 		receiptRequestReference.current = `REC-${crypto.randomUUID()}`
@@ -1883,6 +1972,11 @@ export function ReceiptsPage() {
 			...EMPTY_FORM,
 			receivedDate: firstInvoice?.recordOrigin === "historical" ? "" : receiptToday(),
 			salesInvoiceId: firstInvoice ? String(firstInvoice.id) : "",
+			receiptType: defaultInvoiceReceiptType(
+				firstInvoice?.salesType,
+				paymentTemplate.documentTitle
+			),
+			receiptTypeTouched: false,
 			amountTendered: suggestedCollectionCash(firstInvoice),
 			amountApplied: suggestedCollectionCash(firstInvoice),
 			withholdingApplied: suggestedWithholding(firstInvoice),
@@ -1938,6 +2032,14 @@ export function ReceiptsPage() {
 		setFormState(prev => ({
 			...prev,
 			salesInvoiceId: invoiceId,
+			...(prev.receiptTypeTouched
+				? {}
+				: {
+						receiptType: defaultInvoiceReceiptType(
+							invoice?.salesType,
+							paymentTemplate.documentTitle
+						),
+					}),
 			receivedDate: prev.receivedDateEntered
 				? prev.receivedDate
 				: invoice?.recordOrigin === "historical"
@@ -2086,6 +2188,7 @@ export function ReceiptsPage() {
 					(receiptRequestReference.current ||= `REC-${crypto.randomUUID()}`),
 				bankName: formState.bankName.trim() || undefined,
 				notes: formState.notes.trim() || undefined,
+				receiptType: formState.receiptType,
 			})
 			setIsCreateOpen(false)
 			setFormState(EMPTY_FORM)
@@ -2116,6 +2219,59 @@ export function ReceiptsPage() {
 		}
 	}
 
+	async function handleAcknowledge() {
+		setUnappliedError(null)
+		if (!validReceiptDate(unappliedForm.receivedDate)) {
+			setUnappliedError("Enter the actual date the money was received.")
+			return
+		}
+		if (unappliedForm.receivedDate > receiptToday()) {
+			setUnappliedError("Date received cannot be in the future.")
+			return
+		}
+		if (!unappliedForm.payerName.trim()) {
+			setUnappliedError("Enter who the money was received from.")
+			return
+		}
+		if (!unappliedForm.description.trim()) {
+			setUnappliedError("Enter what this receipt is for.")
+			return
+		}
+		if (parseNumeric(unappliedForm.amount) <= 0) {
+			setUnappliedError("Amount must be greater than zero.")
+			return
+		}
+		if (!unappliedForm.creditAccountId) {
+			setUnappliedError("Choose the liability or equity account to credit.")
+			return
+		}
+		if (unappliedForm.tenderType !== "cash" && !unappliedForm.referenceNo.trim()) {
+			setUnappliedError("A reference number is required for this payment method.")
+			return
+		}
+		if (unappliedForm.tenderType !== "cash" && !unappliedForm.bankName.trim()) {
+			setUnappliedError("A bank or payment provider is required for this payment method.")
+			return
+		}
+		try {
+			await acknowledgeMutation.mutateAsync({
+				receivedDate: unappliedForm.receivedDate,
+				payerName: unappliedForm.payerName.trim(),
+				payerTin: unappliedForm.payerTin.trim() || undefined,
+				payerAddress: unappliedForm.payerAddress.trim() || undefined,
+				description: unappliedForm.description.trim(),
+				tenderType: unappliedForm.tenderType as FormState["tenderType"],
+				amount: unappliedForm.amount,
+				referenceNo: unappliedForm.referenceNo.trim() || undefined,
+				bankName: unappliedForm.bankName.trim() || undefined,
+				creditAccountId: Number(unappliedForm.creditAccountId),
+			})
+			setUnappliedOpen(false)
+		} catch (error) {
+			setUnappliedError(error instanceof Error ? error.message : "Unable to record this receipt.")
+		}
+	}
+
 	function openSalesReturn(salesInvoiceId: number) {
 		setActionError(null)
 		router.push(`/accounting/sales-return?invoiceId=${salesInvoiceId}`)
@@ -2128,6 +2284,9 @@ export function ReceiptsPage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					<Button type="button" size="sm" variant="outline" onClick={() => setUnappliedOpen(true)}>
+						Record payment without invoice
+					</Button>
 					<Button type="button" size="sm" className="gap-1.5" onClick={openCreateDialog}>
 						<HugeiconsIcon icon={Add01Icon} className="size-4" />
 						Record Payment
@@ -2135,7 +2294,7 @@ export function ReceiptsPage() {
 				</div>
 			}
 		>
-			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+			<div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4">
 				<FinanceSummaryStrip
 					variant="cards"
 					items={[
@@ -2146,7 +2305,7 @@ export function ReceiptsPage() {
 					]}
 				/>
 
-				<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
+				<div className="w-full min-w-0 max-w-full space-y-4 overflow-hidden">
 					<div>
 						{actionError ? (
 							<div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
@@ -2192,51 +2351,78 @@ export function ReceiptsPage() {
 									</SelectContent>
 								</Select>
 							</div>
+							<div className="space-y-1.5">
+								<Label
+									htmlFor="payments-type"
+									className="text-muted-foreground text-xs font-medium"
+								>
+									Type
+								</Label>
+								<Select
+									value={typeFilter}
+									onValueChange={value => setTypeFilter((value ?? "all") as typeof typeFilter)}
+								>
+									<SelectTrigger id="payments-type" className="h-9 w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="all">All</SelectItem>
+										<SelectItem value="official_receipt">Official Receipt</SelectItem>
+										<SelectItem value="collection_receipt">Collection Receipt</SelectItem>
+										<SelectItem value="acknowledgement_receipt">Acknowledgement Receipt</SelectItem>
+									</SelectContent>
+								</Select>
+							</div>
 						</SourceDocumentToolbar>
 					</div>
-					<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
-						<RecordTableViewport className="w-full max-w-full min-w-0">
+					<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
+						<RecordTableViewport className="w-full min-w-0 max-w-full">
 							<table className="w-full min-w-[960px] text-sm">
 								<thead>
 									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Payment
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Invoice
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Customer
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+											Type
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Mode
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Tendered
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Applied
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Change
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Payment Reference
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Status
 										</th>
-										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Actions
 										</th>
 									</tr>
 								</thead>
 								<tbody>
 									{paymentsQuery.isLoading ? (
-										<TableSkeletonRows columnCount={10} rowCount={paymentPagination.pageSize} />
+										<TableSkeletonRows columnCount={11} rowCount={paymentPagination.pageSize} />
 									) : (
 										paymentPagination.pageItems.map(payment => {
-											const linkedInvoice = invoiceById.get(payment.salesInvoiceId)
+											const linkedInvoice = payment.salesInvoiceId
+												? invoiceById.get(payment.salesInvoiceId)
+												: undefined
 											const canRefundOrReturn =
 												payment.status === "posted" && linkedInvoice?.status === "paid"
 
@@ -2260,6 +2446,16 @@ export function ReceiptsPage() {
 													</td>
 													<td className="px-4 py-3 align-top">
 														<div>{payment.customerName ?? "-"}</div>
+													</td>
+													<td className="px-4 py-3 align-top">
+														{payment.status === "refund"
+															? "Refund Receipt"
+															: receiptTypeTitle(
+																	resolveStoredReceiptType(
+																		payment.receiptType,
+																		paymentTemplate.documentTitle
+																	)
+																)}
 													</td>
 													<td className="px-4 py-3 align-top capitalize">
 														{modeOfPaymentLabel(payment.tenderType)}
@@ -2301,13 +2497,23 @@ export function ReceiptsPage() {
 																				: "reconciled"
 																		),
 																},
-																{
-																	label: "Sales invoice",
-																	icon: (
-																		<HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />
-																	),
-																	onClick: row => setInvoiceFileId(row.salesInvoiceId),
-																},
+																...(payment.salesInvoiceId
+																	? [
+																			{
+																				label: "Sales invoice",
+																				icon: (
+																					<HugeiconsIcon
+																						icon={File01Icon}
+																						className="mr-2 h-4 w-4"
+																					/>
+																				),
+																				onClick: (item: typeof payment) => {
+																					if (item.salesInvoiceId)
+																						setInvoiceFileId(item.salesInvoiceId)
+																				},
+																			},
+																		]
+																	: []),
 																...(canRefundOrReturn
 																	? [
 																			{
@@ -2328,19 +2534,22 @@ export function ReceiptsPage() {
 																						className="mr-2 h-4 w-4"
 																					/>
 																				),
-																				onClick: (row: typeof payment) =>
-																					openSalesReturn(row.salesInvoiceId),
+																				onClick: (row: typeof payment) => {
+																					if (row.salesInvoiceId)
+																						openSalesReturn(row.salesInvoiceId)
+																				},
 																			},
 																		]
 																	: []),
 															]}
-														/>
-														<OverrideDeleteButton
-															kind="receipt"
-															id={payment.id}
-															reference={payment.paymentCode}
-															onDeleted={() => setSelectedId(null)}
-														/>
+														>
+															<OverrideDeleteButton
+																kind="receipt"
+																id={payment.id}
+																reference={payment.paymentCode}
+																onDeleted={() => setSelectedId(null)}
+															/>
+														</DataTableRowActions>
 													</td>
 												</tr>
 											)
@@ -2437,7 +2646,7 @@ export function ReceiptsPage() {
 											</div>
 										</div>
 									) : null}
-									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+									<div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
 										Payment entry
 									</div>
 									<div className="space-y-2 md:col-span-2">
@@ -2453,6 +2662,33 @@ export function ReceiptsPage() {
 										/>
 										<p className="text-muted-foreground text-xs">
 											Use the actual receipt date from your records, in Philippine time.
+										</p>
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="payment-receipt-type">Receipt type</Label>
+										<Select
+											value={formState.receiptType}
+											onValueChange={value => {
+												if (value !== "official_receipt" && value !== "collection_receipt") return
+												setFormState(prev => ({
+													...prev,
+													receiptType: value,
+													receiptTypeTouched: true,
+												}))
+											}}
+										>
+											<SelectTrigger id="payment-receipt-type" className="h-10 w-full">
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="collection_receipt">Collection Receipt</SelectItem>
+												<SelectItem value="official_receipt">Official Receipt</SelectItem>
+											</SelectContent>
+										</Select>
+										<p className="text-muted-foreground text-xs">
+											Charge sales default to a collection receipt. Cash sales can use an official
+											receipt. A saved Official or Collection title on the payment template replaces
+											that default.
 										</p>
 									</div>
 									<div className="space-y-2">
@@ -2587,7 +2823,7 @@ export function ReceiptsPage() {
 											</div>
 										</div>
 									</div>
-									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
 										Reference details
 									</div>
 									<div className="space-y-2">
@@ -2654,44 +2890,40 @@ export function ReceiptsPage() {
 							<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3 dark:bg-sky-950/60">
 								<div className="mb-3 flex items-center justify-between gap-2">
 									<div>
-										<div className="text-sm font-semibold">
-											{historicalInvoice ? "Historical source record" : "Invoice Template"}
-										</div>
+										<div className="text-sm font-semibold">Payment receipt</div>
 										<div className="text-muted-foreground text-xs">
 											{historicalInvoice
 												? "This collection refers to an existing invoice. Its original tax document is not reissued."
-												: "Uses the saved template from /accounting/receipt-template."}
+												: "Uses the saved payment receipt template."}
 										</div>
 									</div>
 									<Badge variant="outline">
-										{historicalInvoice ? "Historical" : receiptTemplate.templateType}
+										{normalizePaymentReceiptTitle(paymentTemplate.documentTitle)}
 									</Badge>
 								</div>
 								<div className="bg-background max-h-[620px] overflow-auto rounded-md p-4">
 									{historicalInvoice ? (
-										<div className="space-y-3 p-3 text-sm">
+										<div className="text-muted-foreground mb-3 space-y-1 text-xs">
 											<div>
-												<div className="text-muted-foreground text-xs">Original invoice number</div>
-												<div>{historicalInvoice.originalInvoiceNo || "Unconfirmed"}</div>
+												Original invoice number:{" "}
+												{historicalInvoice.originalInvoiceNo || "Unconfirmed"}
+											</div>
+											<div className="break-words">
+												Source reference: {historicalInvoice.sourceReference}
 											</div>
 											<div>
-												<div className="text-muted-foreground text-xs">Source reference</div>
-												<div className="break-words">{historicalInvoice.sourceReference}</div>
+												Recorded source amount: {formatCurrency(historicalInvoice.netAmount)}
 											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">Recorded source amount</div>
-												<div>{formatCurrency(historicalInvoice.netAmount)}</div>
-											</div>
-										</div>
-									) : previewQuery.isLoading && !invoicePreview ? (
-										<InvoicePaperSkeleton />
-									) : invoicePreview ? (
-										<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
-									) : !previewQuery.isLoading ? (
-										<div className="text-muted-foreground p-6 text-sm">
-											Select a sales invoice to preview the invoice template.
+											<div>Received from: {historicalInvoice.sourceCustomerName}</div>
 										</div>
 									) : null}
+									{draftReceipt ? (
+										<InvoicePdfPreview receipt={draftReceipt} template={paymentTemplate} />
+									) : (
+										<div className="text-muted-foreground p-6 text-sm">
+											Select a sales invoice to preview its payment receipt.
+										</div>
+									)}
 								</div>
 							</div>
 						</div>
@@ -2805,17 +3037,64 @@ export function ReceiptsPage() {
 									</div>
 								) : null}
 							</div>
-							{detail ? (
+							{detail && savedReceipt ? (
 								<div className="min-w-0 space-y-3">
-									<div>
-										<div className="text-sm font-semibold">Sales invoice</div>
-										<div className="text-muted-foreground text-xs">
-											The saved sales invoice linked to this payment.
+									<div className="flex items-start justify-between gap-3">
+										<div>
+											<div className="text-sm font-semibold">Payment receipt</div>
+											<div className="text-muted-foreground text-xs">
+												The saved payment receipt template for this collection.
+											</div>
+										</div>
+										<div className="flex flex-wrap justify-end gap-2">
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												disabled={sendReceipt.isPending}
+												onClick={() => {
+													setReceiptSendMessage(null)
+													void sendReceipt
+														.mutateAsync({ id: detail.id })
+														.then(result => {
+															setReceiptSendMessage(
+																result.status === "sent"
+																	? "The payment receipt PDF was emailed to the buyer."
+																	: "The receipt was not emailed. Check the buyer email and mail delivery."
+															)
+														})
+														.catch(error => {
+															setReceiptSendMessage(
+																error instanceof Error
+																	? error.message
+																	: "The receipt was not emailed."
+															)
+														})
+												}}
+											>
+												{sendReceipt.isPending ? "Sending…" : "Send to buyer"}
+											</Button>
+											{detail.salesInvoiceId ? (
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() => setInvoiceFileId(detail.salesInvoiceId)}
+												>
+													View sales invoice
+												</Button>
+											) : null}
 										</div>
 									</div>
-									<StoredDocumentViewer
-										key={`${sessionCompanyId}:${detail.salesInvoiceId}`}
-										invoiceId={detail.salesInvoiceId}
+									{receiptSendMessage ? (
+										<p role="status" className="text-sm">
+											{receiptSendMessage}
+										</p>
+									) : null}
+									<InvoicePdfPreview
+										receipt={savedReceipt}
+										template={paymentTemplate}
+										documentNumber={savedReceipt.documentNo}
 									/>
 								</div>
 							) : null}
@@ -2848,6 +3127,175 @@ export function ReceiptsPage() {
 						<DialogFooter>
 							<Button type="button" variant="outline" onClick={() => setInvoiceFileId(null)}>
 								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+
+				<Dialog open={unappliedOpen} onOpenChange={setUnappliedOpen}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>Record payment without invoice</DialogTitle>
+							<DialogDescription>
+								Deposits, advances, refundable amounts, and other money not tied to a sales invoice.
+								This prints an Acknowledgement Receipt and does not create VAT or a sales-book
+								entry.
+							</DialogDescription>
+						</DialogHeader>
+						<div className="grid gap-4 md:grid-cols-2">
+							<div className="space-y-2">
+								<Label htmlFor="unapplied-date">Date received</Label>
+								<Input
+									id="unapplied-date"
+									type="date"
+									max={receiptToday()}
+									value={unappliedForm.receivedDate}
+									onChange={event =>
+										setUnappliedForm(prev => ({ ...prev, receivedDate: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="unapplied-payer">Received from</Label>
+								<Input
+									id="unapplied-payer"
+									value={unappliedForm.payerName}
+									onChange={event =>
+										setUnappliedForm(prev => ({ ...prev, payerName: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="unapplied-tin">TIN</Label>
+								<Input
+									id="unapplied-tin"
+									value={unappliedForm.payerTin}
+									onChange={event =>
+										setUnappliedForm(prev => ({ ...prev, payerTin: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="unapplied-address">Address</Label>
+								<Input
+									id="unapplied-address"
+									value={unappliedForm.payerAddress}
+									onChange={event =>
+										setUnappliedForm(prev => ({ ...prev, payerAddress: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-2 md:col-span-2">
+								<Label htmlFor="unapplied-purpose">Description / purpose</Label>
+								<Input
+									id="unapplied-purpose"
+									value={unappliedForm.description}
+									onChange={event =>
+										setUnappliedForm(prev => ({ ...prev, description: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="unapplied-method">Mode of payment</Label>
+								<Select
+									value={unappliedForm.tenderType}
+									onValueChange={value =>
+										setUnappliedForm(prev => ({ ...prev, tenderType: value ?? "cash" }))
+									}
+								>
+									<SelectTrigger id="unapplied-method" className="h-10 w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{modeOfPaymentOptions.map(type => (
+											<SelectItem key={type} value={type}>
+												{modeOfPaymentLabel(type)}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="unapplied-amount">Amount</Label>
+								<Input
+									id="unapplied-amount"
+									inputMode="decimal"
+									value={unappliedForm.amount}
+									onChange={event =>
+										setUnappliedForm(prev => ({ ...prev, amount: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="unapplied-reference">Reference</Label>
+								<Input
+									id="unapplied-reference"
+									value={unappliedForm.referenceNo}
+									onChange={event =>
+										setUnappliedForm(prev => ({ ...prev, referenceNo: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="unapplied-bank">Bank / provider</Label>
+								<Input
+									id="unapplied-bank"
+									value={unappliedForm.bankName}
+									onChange={event =>
+										setUnappliedForm(prev => ({ ...prev, bankName: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-2 md:col-span-2">
+								<Label htmlFor="unapplied-account">Credit account</Label>
+								{creditAccountsLoading ? (
+									<p role="status" className="text-muted-foreground text-sm">
+										Loading chart of accounts…
+									</p>
+								) : creditAccountsError ? (
+									<p role="alert" className="text-destructive text-sm">
+										Chart of accounts could not be loaded.
+									</p>
+								) : creditAccounts.length === 0 ? (
+									<p className="text-muted-foreground text-sm">
+										No active liability or equity posting account is available.
+									</p>
+								) : (
+									<Select
+										value={unappliedForm.creditAccountId}
+										onValueChange={value =>
+											setUnappliedForm(prev => ({ ...prev, creditAccountId: value ?? "" }))
+										}
+									>
+										<SelectTrigger id="unapplied-account" className="h-10 w-full">
+											<SelectValue placeholder="Choose an account" />
+										</SelectTrigger>
+										<SelectContent>
+											{creditAccounts.map(account => (
+												<SelectItem key={account.id} value={account.id}>
+													{account.label}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								)}
+							</div>
+						</div>
+						{unappliedError ? (
+							<p role="alert" className="text-destructive text-sm">
+								{unappliedError}
+							</p>
+						) : null}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setUnappliedOpen(false)}>
+								Cancel
+							</Button>
+							<Button
+								type="button"
+								onClick={() => void handleAcknowledge()}
+								disabled={acknowledgeMutation.isPending}
+							>
+								{acknowledgeMutation.isPending ? "Saving…" : "Save acknowledgement receipt"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>

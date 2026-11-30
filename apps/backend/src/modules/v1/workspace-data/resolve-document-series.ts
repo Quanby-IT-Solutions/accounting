@@ -5,18 +5,8 @@ import { documentSeries } from "@repo/db/schema"
 
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
+import { SERIES_DOC_TYPES, seriesLookupOrder, type SeriesDocType } from "./series-doc-types"
 import type { DataSession } from "./types"
-
-type SeriesDocType =
-	"invoice" | "sales_invoice" | "service_invoice" | "billing_invoice" | "payment_receipt"
-
-const VALID_DOC_TYPES: SeriesDocType[] = [
-	"invoice",
-	"sales_invoice",
-	"service_invoice",
-	"billing_invoice",
-	"payment_receipt",
-]
 
 type RawRow = Record<string, unknown>
 
@@ -49,9 +39,9 @@ export async function GET(session: DataSession, request: Request): Promise<Respo
 	if (!documentType) {
 		return Response.json({ message: "documentType is required." }, { status: 400 })
 	}
-	if (!VALID_DOC_TYPES.includes(documentType as SeriesDocType)) {
+	if (!SERIES_DOC_TYPES.includes(documentType as SeriesDocType)) {
 		return Response.json(
-			{ message: `documentType must be one of: ${VALID_DOC_TYPES.join(", ")}.` },
+			{ message: `documentType must be one of: ${SERIES_DOC_TYPES.join(", ")}.` },
 			{ status: 400 }
 		)
 	}
@@ -72,14 +62,18 @@ export async function GET(session: DataSession, request: Request): Promise<Respo
 			.where(
 				and(
 					eq(documentSeries.companyId, companyId),
-					inArray(documentSeries.documentType, [documentType as SeriesDocType, "invoice"]),
+					inArray(documentSeries.documentType, seriesLookupOrder(documentType as SeriesDocType)),
 					eq(documentSeries.isPrimary, true),
 					sql`${documentSeries.status} IN ('active', 'exhausted')`
 				)
 			)
 			.orderBy(
 				desc(documentSeries.isActive),
-				sql`CASE WHEN ${documentSeries.documentType} = ${documentType} THEN 0 ELSE 1 END`,
+				sql`CASE
+					WHEN ${documentSeries.documentType} = ${documentType} THEN 0
+					WHEN ${documentType} = 'commercial_invoice' AND ${documentSeries.documentType} = 'sales_invoice' THEN 1
+					ELSE 2
+				END`,
 				desc(documentSeries.createdAt)
 			)
 			.limit(1)

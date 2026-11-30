@@ -6,7 +6,7 @@ import {
 	NotFoundException,
 } from "@nestjs/common"
 import { createHash, randomUUID } from "node:crypto"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import {
 	aggregateCwtBookAllocations,
@@ -31,8 +31,9 @@ import {
 	type CwtSaveInput,
 	type CwtSource,
 } from "@repo/contracts/bir-2307"
+import { withholdingForAtc } from "@repo/contracts/withholding-amount"
 import { createDBClient } from "@repo/db/client"
-import { auditLogs, birFormRecords, companies } from "@repo/db/schema"
+import { auditLogs, birFormRecords, companies, gamPageCollections } from "@repo/db/schema"
 
 import {
 	parsePhilippineBusinessDate,
@@ -151,7 +152,7 @@ export class CreditableWithholdingService {
 				 AND j.source_module='sales-invoice' AND j.source_document_type='sales_invoice' AND j.source_document_id=i.id::text
 				 AND j.branch_id IS NOT DISTINCT FROM i.branch_id AND j.currency_code='PHP'
 				 AND (j.customer_id IS NULL OR j.customer_id=i.customer_id)
-				JOIN looseleaf_source_documents b ON b.company_id=i.company_id AND b.canonical_journal_entry_id=j.id
+				LEFT JOIN looseleaf_source_documents b ON b.company_id=i.company_id AND b.canonical_journal_entry_id=j.id
 				 AND b.branch_id IS NOT DISTINCT FROM i.branch_id AND b.journal_kind='sales_book' AND b.source_module='sales-invoice'
 				 AND b.source_record_id=i.id::text AND b.posting_status='posted' AND b.reversal_of_id IS NULL
 				 AND b.document_date=i.transaction_date AND b.gross_amount=i.net_amount
@@ -171,13 +172,13 @@ export class CreditableWithholdingService {
 				: await db.execute(sql`
 				SELECT i.id, i.invoice_no AS reference, to_char(i.invoice_date + interval '8 hours','YYYY-MM-DD') AS date,
 				 i.supplier_id AS "partyId", COALESCE(NULLIF(b.party_name,''),s.name,'') AS "partyName", COALESCE(NULLIF(b.party_tin,''),s.tin,'') AS "partyTin", COALESCE(NULLIF(b.party_address,''),s.address,'') AS "partyAddress",
-				 i.gross_amount::text AS "incomeAmount", NULL::text AS "withholdingAmount"
+				 (CASE WHEN i.gross_amount + i.tax_amount = i.total_amount THEN i.gross_amount WHEN i.tax_amount > 0 THEN round(i.total_amount / 1.12, 2) ELSE i.total_amount END)::text AS "incomeAmount", NULL::text AS "withholdingAmount", i.atc AS atc
 				FROM purchase_invoice i
 				JOIN gl_journal_entries j ON j.id=i.journal_entry_id AND j.company_id=${companyId} AND j.status='Posted'
 				 AND j.source_module='accounts-payable' AND j.source_document_type='ap_supplier_invoice' AND j.source_document_id=i.id::text
 				 AND j.branch_id IS NOT DISTINCT FROM i.branch_id AND j.currency_code='PHP'
 				 AND (j.supplier_id IS NULL OR j.supplier_id=i.supplier_id)
-				JOIN looseleaf_source_documents b ON b.company_id=i.company_id AND b.canonical_journal_entry_id=j.id
+				LEFT JOIN looseleaf_source_documents b ON b.company_id=i.company_id AND b.canonical_journal_entry_id=j.id
 				 AND b.branch_id IS NOT DISTINCT FROM i.branch_id AND b.journal_kind='purchases_book' AND b.source_module='accounts-payable'
 				 AND b.source_record_id=i.id::text AND b.posting_status='posted' AND b.reversal_of_id IS NULL
 				 AND b.document_date=i.invoice_date AND b.gross_amount=i.total_amount
@@ -191,7 +192,50 @@ export class CreditableWithholdingService {
 				 AND i.reversal_journal_entry_id IS NULL AND i.invoice_date>=(${period.start}::date::timestamp-interval '8 hours') AND i.invoice_date<((${period.end}::date+1)::timestamp-interval '8 hours')
 				 AND j.reversed_entry_id IS NULL AND NOT EXISTS (SELECT 1 FROM gl_journal_entries r WHERE r.company_id=${companyId} AND r.reversed_entry_id=j.id AND r.status='Posted')
 				ORDER BY i.invoice_date,i.id`)
-		return resultRows<CwtSource>(result)
+		const rows = resultRows<CwtSource & { atc?: string | null }>(result)
+		if (input.direction !== "purchases") return rows
+		let missingAtc = 0
+		const sources = rows.map(row => {
+			const { atc, ...source } = row
+			const withholding = withholdingForAtc(source.incomeAmount, atc)
+			if (!withholding.hasCode && !source.withholdingAmount) missingAtc += 1
+			return {
+				...source,
+				withholdingAmount: withholding.hasCode
+					? withholding.withholding
+					: (source.withholdingAmount ?? null),
+			}
+		})
+		if (missingAtc) console.warn(`[2307-purchases] ${missingAtc} posted bills have no ATC`)
+		// The certificate stays in the bill's invoice-date quarter. The withholding
+		// journal itself is dated on the payment. A saved amount replaces the ATC estimate.
+		if (typeof db.select !== "function" || !sources.length) return sources
+		const keys = sources.map(source => `${companyId}:invoice:${source.id}`)
+		const saved = await db
+			.select({
+				collectionKey: gamPageCollections.collectionKey,
+				payload: gamPageCollections.payload,
+			})
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, "ap-withholding"),
+					inArray(gamPageCollections.collectionKey, keys)
+				)
+			)
+		const totals = new Map(
+			saved.flatMap(row => {
+				const total =
+					row.payload && typeof row.payload === "object" && "total" in row.payload
+						? String((row.payload as { total?: unknown }).total ?? "")
+						: ""
+				return total ? [[row.collectionKey, total] as const] : []
+			})
+		)
+		return sources.map(source => {
+			const total = totals.get(`${companyId}:invoice:${source.id}`)
+			return total ? { ...source, withholdingAmount: total } : source
+		})
 	}
 	async sources(input: PeriodInput, actorId: string) {
 		input = calculation(() => CwtPeriodSchema.parse(input))

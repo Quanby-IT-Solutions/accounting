@@ -1,0 +1,63 @@
+{
+  "evidenceType": "Local source-renderer samples with synthetic fixtures; NOT staging screenshots",
+  "createdFor": "2026-11-29 demo document",
+  "generator": "generate.mjs",
+  "sources": [
+    {
+      "path": "packages/contracts/src/receipt-template.ts",
+      "sha256": "91887ae8e72dabfc22c4de2cf7990ea0bbfd307a0424d9e836de6567ee079ed4"
+    },
+    {
+      "path": "apps/web/features/adjustment-documents/components/adjustment-document-actions.tsx",
+      "sha256": "7b9f55dbc3b67023f5749cca2d1c3fcfd025f9cf80a39cf0e53580bd45f1fd5b"
+    },
+    {
+      "path": "apps/web/features/readings/lib/reading-print.ts",
+      "sha256": "cb960c68f73fc22414184b315be5fd4dd21431400302a6b2224e7cffb7ace351"
+    }
+  ],
+  "artifacts": [
+    {
+      "file": "sales-return-local-synthetic.html",
+      "sha256": "159b8eee786cdf18a9441ff0e947da9585d93b0ec406570806323f8941252b7f",
+      "bytes": 3952
+    },
+    {
+      "file": "x-reading-local-synthetic.html",
+      "sha256": "c78286cda7a6ddf3f43e5d36c20f4c093996e90704eaacda9c70353a5700d199",
+      "bytes": 4898
+    }
+  ],
+  "execution": {
+    "adjustment": "Unchanged private printableHtml reached through the actual AdjustmentDocumentActions public component; hooks, output-audit mutation and popup are local no-op/capture stubs, matching the repository unit-test pattern.",
+    "xReading": "Actual exported buildXReadingPrintHtml function, unchanged; fixture values supplied directly."
+  },
+  "xReadingArithmetic": {
+    "formulaSources": [
+      {
+        "path": "apps/backend/src/modules/v1/x-readings/x-readings.service.ts",
+        "sha256": "83e4e660056ce138911e67dd0ca3ef41936fa635faaccedcfafab3f6e16d9ee7"
+      },
+      {
+        "path": "apps/backend/src/modules/v1/z-readings/z-readings.service.ts",
+        "sha256": "61f54c408c3d4c476f5fa2078eb52b5c9ff2a3144ed5a83f5ddd1399108e4728"
+      }
+    ],
+    "sourceBehavior": "Gross sales, discounts and net sales are separate sums of reportable non-voided invoice header values. Voids are summed separately from voided invoice gross amounts. Posted refunds and returns are separate activity totals; this service does not subtract them again from netSales.",
+    "fixtureChecks": [
+      "12,200 gross - 500 discount = 11,700 invoice-header net",
+      "10,000 VATable + 1,200 output VAT + 300 exempt + 200 zero-rated = 11,700",
+      "1,000 opening cash + 8,700 net cash tender = 9,700 expected cash"
+    ],
+    "caption": "Voids, refunds and returns are separate activity totals. Net sales here is the sum of non-voided invoice-header net amounts, not a recomputation after all adjustments.",
+    "numericChange": "None. Changing gross to 15,000 to force a subtract-all equation would misrepresent the current service formula."
+  },
+  "caveats": [
+    "No browser, database, API, environment file, live write, transaction posting or saved-report generation was used.",
+    "These samples prove only source-renderer output. They do not prove that staging has the required schema, that an adjustment can post, or that the displayed totals were aggregated from live transactions.",
+    "The known ADJ-PENDING/immutable-trigger conflict remains unresolved. Staging Sales Return reports missing required application setup; these files are not evidence of that live workflow succeeding.",
+    "All identifiers, customers, terminal/MIN fields, amounts, statuses and dates are synthetic. The source renderer's standard stored/posted wording is product layout text, not an assertion that these fixtures are posted records.",
+    "Keep a visible caption beside every screenshot: LOCAL SYNTHETIC RENDERER SAMPLE - NOT LIVE STAGING EVIDENCE.",
+    "Sales/adjustment rows are supplied display values. The source formula is documented separately above; this rendering fixture is not proof of automatic generation success, live transaction aggregation or comprehensive report completeness."
+  ]
+}

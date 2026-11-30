@@ -531,7 +531,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Validate discounts and withholding",
-				"The totals include Less: SC/PWD-Discount, Less: Withholding Tax, and Add: VAT when applicable. Enter only supported amounts and beneficiary information. These invoice adjustments do not automatically prepare all compensation or withholding returns.",
+				"The totals include Less: SC/PWD-Discount, Less: Creditable Withholding Tax (CWT), and Add: VAT when applicable. Enter only supported amounts and beneficiary information. These invoice adjustments do not automatically prepare all compensation or withholding returns.",
 				page
 			),
 			step(
@@ -1106,12 +1106,12 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Find a run for review",
-				"Status filter and Search runs narrow the list of saved generations. Compare period, creation details, debit/credit totals, variance, and status before opening or reviewing a run.",
+				"Status filter and Search runs narrow the saved reports. Choose one by its name, period, and date. Account figures stay hidden until that saved trial balance is selected.",
 				records
 			),
 			step(
 				"Inspect account-level amounts",
-				"View opens the Trial Balance detail with the saved account balances and totals. Check unexpected balances against General Ledger and the underlying posted journal, using the same accounting period.",
+				"Choosing a saved trial balance opens its account balances and totals. Check unexpected balances against General Ledger and the underlying posted journal, using the same accounting period.",
 				records
 			),
 			step(
@@ -1121,7 +1121,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Export the selected run",
-				"Use a row's CSV action or Export CSV/Export PDF in detail. The output belongs to that saved run, so confirm its run number and period before sharing it with a reviewer or using it as statement support.",
+				"CSV, PDF, and Excel export the selected saved run only, and stay disabled until one is chosen. Confirm its run number and period before sharing it with a reviewer or using it as statement support.",
 				records
 			),
 		]
@@ -1441,14 +1441,9 @@ const staticGuides: Record<string, PageTourDefinition> = {
 				heading
 			),
 			step(
-				"Search a transaction or event",
-				"Search all audit evidence looks through activity, users, source numbers, or values. Source / reference targets a document reference. Combine the filters to investigate the intended transaction rather than scanning an unrelated period.",
-				filters
-			),
-			step(
-				"Narrow who, what, and where",
-				"Module, Action, Role, Branch ID, Terminal ID, and From/To filters constrain the company-scoped events. The date fields explicitly use Asia/Manila, so compare them with the same timezone in source evidence.",
-				filters
+				"Read activity from the books",
+				"The table lists stored audit events and activity read from source records such as sales invoices, payments, voids, refunds, returns, and journals. Rows taken from a source record are marked from record. Times use Asia/Manila.",
+				records
 			),
 			step(
 				"Open the event detail",

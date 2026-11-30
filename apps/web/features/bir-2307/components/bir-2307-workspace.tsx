@@ -8,6 +8,7 @@ import { Button } from "@/core/components/ui/button"
 import { Checkbox } from "@/core/components/ui/checkbox"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { useAuth } from "@/services/better-auth/context/auth-provider"
 import { useRealtimeWorkspace } from "@/services/realtime/workspace-context"
 import {
@@ -266,12 +267,22 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			bookChangesPending)
 	const records = useMemo(
 		() =>
-			(list.data ?? []).filter(
-				record =>
-					record.companyId === identity?.companyId &&
-					record.formType === "2307" &&
-					record.formData.direction === direction
-			),
+			(list.data ?? []).flatMap(record => {
+				try {
+					if (
+						record.companyId !== identity?.companyId ||
+						record.formType !== "2307" ||
+						record.formData.direction !== direction
+					)
+						return []
+					return [record]
+				} catch (error) {
+					console.warn(
+						`[2307] skipped certificate ${record?.id ?? "unknown"} (${error instanceof Error ? error.name : "Error"})`
+					)
+					return []
+				}
+			}),
 		[list.data, identity?.companyId, direction]
 	)
 	const filtered = records.filter(
@@ -1270,7 +1281,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 					</p>
 				))}
 			{prepared ? (
-				<p className="text-muted-foreground text-xs break-words">
+				<p className="text-muted-foreground break-words text-xs">
 					{sourceIds.length
 						? `Linked source references: ${sourceReferences.join(", ") || sourceIds.map(id => `ID ${id}`).join(", ")}`
 						: "Manual certificate — amounts and party details require your supporting evidence."}
@@ -1432,24 +1443,26 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 										<Badge variant="outline">{statusLabel(record.status, direction)}</Badge>
 									</td>
 									<td className="p-4">
-										<Button
-											variant="outline"
-											size="sm"
-											disabled={automaticBusy}
-											onClick={() => openRecord(record)}
-										>
-											Open
-										</Button>
+										<RowActionsMenu label={`Actions for ${record.formNumber}`}>
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={automaticBusy}
+												onClick={() => openRecord(record)}
+											>
+												Open
+											</Button>
+										</RowActionsMenu>
 									</td>
 								</tr>
 							))}
 							{!filtered.length ? (
 								<tr>
 									<td colSpan={6} className="text-muted-foreground p-8 text-center">
-										{list.isPending
-											? "Loading certificates…"
-											: list.isError
-												? "Reload the certificate list to try again."
+										{list.isError
+											? "Certificates could not be loaded."
+											: list.isPending
+												? "Loading certificates…"
 												: "No certificates match these filters."}
 									</td>
 								</tr>

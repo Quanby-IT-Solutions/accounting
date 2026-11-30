@@ -63,8 +63,15 @@ function fixture(initial: Record<string, unknown> = {}) {
 		if (query.sql.includes("INSERT INTO customers")) return []
 		return [state]
 	})
-	jest.mocked(createDBClient).mockReturnValue({ execute } as never)
-	return { state, queries, execute }
+	const audits: Record<string, unknown>[] = []
+	const insert = jest.fn(() => ({
+		values: (value: Record<string, unknown>) => {
+			audits.push(value)
+			return Promise.resolve()
+		},
+	}))
+	jest.mocked(createDBClient).mockReturnValue({ execute, insert } as never)
+	return { state, queries, execute, audits }
 }
 
 describe("customer setup persistence", () => {
@@ -134,8 +141,14 @@ describe("customer setup persistence", () => {
 	it.each(["Draft", "Active", "For Review", "Archived"])(
 		"inserts %s with explicit lifecycle and posting eligibility",
 		async status => {
-			const { queries } = fixture()
+			const { queries, audits } = fixture()
 			expect((await POST(session, request({ ...draft, mode: "create", status }))).status).toBe(200)
+			expect(audits[0]).toMatchObject({
+				action: "create",
+				module: "customers",
+				companyId: "company-a",
+				newValues: expect.objectContaining({ tin: "••••••", email: "••••••" }),
+			})
 			const insert = queries.find(query => query.sql.includes("INSERT INTO customers"))!
 			expect(insert.sql).toContain("is_active, status")
 			expect(insert.params).toContain(status.toLowerCase().replace(/ /g, "_"))

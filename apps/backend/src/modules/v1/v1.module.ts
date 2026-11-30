@@ -6,12 +6,15 @@ import { AccountingOverrideDeleteModule } from "./accounting-override-delete/acc
 import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-ap.module"
 import { AccountsReceivableModule } from "./accounts-receivable/accounts-receivable.module"
 import { AdjustmentDocumentsModule } from "./adjustment-documents/adjustment-documents.module"
+import { AdjustmentSummaryModule } from "./adjustment-summary/adjustment-summary.module"
 import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
 import { BirComplianceModule } from "./bir-compliance/bir-compliance.module"
+import { BirTechnicalModule } from "./bir-technical/bir-technical.module"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { DiscountsModule } from "./discounts/discounts.module"
 import { EJournalModule } from "./e-journal/e-journal.module"
+import { EinvoiceFunctionalModule } from "./einvoice-functional/einvoice-functional.module"
 import { FinancialStatementsModule } from "./financial-statements/financial-statements.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
 import { GeneralLedgerModule } from "./general-ledger/general-ledger.module"
@@ -44,9 +47,11 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		AccountingEngineModule,
 		AccountingOverrideDeleteModule,
 		AdjustmentDocumentsModule,
+		AdjustmentSummaryModule,
 		AccountsReceivableModule,
 		BiAnalyticsModule,
 		BirComplianceModule,
+		BirTechnicalModule,
 		BillingCollectionsModule,
 		ClientWorkspacesModule,
 		GeneralLedgerModule,
@@ -66,6 +71,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		SuppliersModule,
 		DiscountsModule,
 		EJournalModule,
+		EinvoiceFunctionalModule,
 		TaxManagementModule,
 		TaskManagerModule,
 		ReconciliationModule,

@@ -12,6 +12,7 @@ import {
 	normalizeInvoiceNumbering,
 	type InvoiceNumbering,
 } from "../lib/invoice-numbering"
+import { BranchSeriesSetup } from "./branch-series-setup"
 
 type InvoiceSeriesSetupProps = {
 	companyId: string
@@ -26,8 +27,10 @@ const EMPTY_FIELDS = {
 	endNo: "",
 	atpNo: "",
 	atpIssuedAt: "",
+	atpValidUntil: "",
 	looseLeafPermitNo: "",
 	looseLeafPermitIssuedAt: "",
+	looseLeafPermitValidUntil: "",
 	ptuNo: "",
 	dateIssued: "",
 	prefix: "",
@@ -75,6 +78,12 @@ const REGISTRATION_FIELDS: Field[] = [
 		type: "date",
 	},
 	{
+		key: "looseLeafPermitValidUntil",
+		label: "Loose-leaf permit valid until (optional)",
+		help: "Printed with the date issued. Leave blank when the permit has no validity date.",
+		type: "date",
+	},
+	{
 		key: "atpNo",
 		label: "BIR Authority to Print no. (optional)",
 		help: "Authority to Print for the client's manual or loose-leaf invoices. Leave blank if it does not apply to this series.",
@@ -83,6 +92,12 @@ const REGISTRATION_FIELDS: Field[] = [
 		key: "atpIssuedAt",
 		label: "ATP date issued (optional)",
 		help: "Use the date printed on the Authority to Print. It can differ from the loose-leaf permit date.",
+		type: "date",
+	},
+	{
+		key: "atpValidUntil",
+		label: "ATP valid until (optional)",
+		help: "Printed with the ATP date issued. Leave blank when the ATP has no validity date.",
 		type: "date",
 	},
 	{
@@ -100,7 +115,12 @@ const REGISTRATION_FIELDS: Field[] = [
 
 type FooterFields = Pick<
 	typeof EMPTY_FIELDS,
-	"atpNo" | "atpIssuedAt" | "looseLeafPermitNo" | "looseLeafPermitIssuedAt"
+	| "atpNo"
+	| "atpIssuedAt"
+	| "atpValidUntil"
+	| "looseLeafPermitNo"
+	| "looseLeafPermitIssuedAt"
+	| "looseLeafPermitValidUntil"
 >
 
 function footerReferenceError(
@@ -108,7 +128,9 @@ function footerReferenceError(
 ): { field: Field["key"]; message: string } | null {
 	for (const [dateKey, numberKey, label] of [
 		["looseLeafPermitIssuedAt", "looseLeafPermitNo", "loose-leaf permit"],
+		["looseLeafPermitValidUntil", "looseLeafPermitNo", "loose-leaf permit"],
 		["atpIssuedAt", "atpNo", "ATP"],
+		["atpValidUntil", "atpNo", "ATP"],
 	] as const) {
 		const date = fields[dateKey]
 		if (!date) continue
@@ -124,19 +146,52 @@ function footerReferenceError(
 				message: `Enter the ${label} number for its issue date, or leave the date blank.`,
 			}
 	}
+	if (
+		fields.looseLeafPermitValidUntil &&
+		fields.looseLeafPermitIssuedAt &&
+		fields.looseLeafPermitValidUntil < fields.looseLeafPermitIssuedAt
+	)
+		return {
+			field: "looseLeafPermitValidUntil",
+			message: "Loose-leaf permit Valid Until cannot be earlier than the date issued.",
+		}
+	if (fields.atpValidUntil && fields.atpIssuedAt && fields.atpValidUntil < fields.atpIssuedAt)
+		return {
+			field: "atpValidUntil",
+			message: "ATP Valid Until cannot be earlier than the date issued.",
+		}
+	if (fields.looseLeafPermitValidUntil && !fields.looseLeafPermitIssuedAt)
+		return {
+			field: "looseLeafPermitIssuedAt",
+			message: "Enter the loose-leaf permit date issued with its Valid Until date.",
+		}
+	if (fields.atpValidUntil && !fields.atpIssuedAt)
+		return {
+			field: "atpIssuedAt",
+			message: "Enter the ATP date issued with its Valid Until date.",
+		}
 	return null
 }
 
 const FOOTER_FIELDS = REGISTRATION_FIELDS.filter(field =>
-	["atpNo", "atpIssuedAt", "looseLeafPermitNo", "looseLeafPermitIssuedAt"].includes(field.key)
+	[
+		"atpNo",
+		"atpIssuedAt",
+		"atpValidUntil",
+		"looseLeafPermitNo",
+		"looseLeafPermitIssuedAt",
+		"looseLeafPermitValidUntil",
+	].includes(field.key)
 )
 
 function footerFieldsForSeries(series: InvoiceNumbering): FooterFields {
 	return {
 		atpNo: series.atpNo ?? "",
 		atpIssuedAt: series.atpIssuedAt ?? "",
+		atpValidUntil: series.atpValidUntil ?? "",
 		looseLeafPermitNo: series.looseLeafPermitNo ?? "",
 		looseLeafPermitIssuedAt: series.looseLeafPermitIssuedAt ?? "",
+		looseLeafPermitValidUntil: series.looseLeafPermitValidUntil ?? "",
 	}
 }
 
@@ -156,8 +211,10 @@ export function InvoiceFooterSettings({
 	const [fields, setFields] = useState<FooterFields>({
 		atpNo: "",
 		atpIssuedAt: "",
+		atpValidUntil: "",
 		looseLeafPermitNo: "",
 		looseLeafPermitIssuedAt: "",
+		looseLeafPermitValidUntil: "",
 	})
 	const [loading, setLoading] = useState(true)
 	const [loadAttempt, setLoadAttempt] = useState(0)
@@ -242,8 +299,10 @@ export function InvoiceFooterSettings({
 					id: current.id,
 					atpNo: fields.atpNo.trim(),
 					atpIssuedAt: fields.atpIssuedAt,
+					atpValidUntil: fields.atpValidUntil,
 					looseLeafPermitNo: fields.looseLeafPermitNo.trim(),
 					looseLeafPermitIssuedAt: fields.looseLeafPermitIssuedAt,
+					looseLeafPermitValidUntil: fields.looseLeafPermitValidUntil,
 				}),
 			})
 			const payload: unknown = await response.json().catch(() => null)
@@ -374,12 +433,19 @@ export function InvoiceSeriesSetup(props: InvoiceSeriesSetupProps) {
 		<section className="bg-background space-y-4 rounded-md border p-4">
 			<div className="space-y-1">
 				<h3 className="text-sm font-semibold">
-					Set up {props.documentType === "service_invoice" ? "service" : "sales"} invoice numbering
+					Set up{" "}
+					{props.documentType === "service_invoice"
+						? "service"
+						: props.documentType === "commercial_invoice"
+							? "commercial"
+							: "sales"}{" "}
+					invoice numbering
 				</h3>
 				<p className="text-muted-foreground text-xs leading-relaxed">
 					No active numbering series is configured for this invoice type.
 				</p>
 			</div>
+			<BranchSeriesSetup documentType={props.documentType} canConfigure={props.canConfigure} />
 			{props.canConfigure ? (
 				<InvoiceSeriesSetupForm key={`${props.companyId}:${props.documentType}`} {...props} />
 			) : (
@@ -398,7 +464,12 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 	const [error, setError] = useState<{ field?: Field["key"]; message: string } | null>(null)
 	const request = useRef<AbortController | null>(null)
 	const mounted = useRef(false)
-	const documentTitle = documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice"
+	const documentTitle =
+		documentType === "service_invoice"
+			? "Service Invoice"
+			: documentType === "commercial_invoice"
+				? "Commercial Invoice"
+				: "Sales Invoice"
 
 	useEffect(() => {
 		mounted.current = true
@@ -489,8 +560,10 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 					endNo,
 					atpNo: fields.atpNo.trim() || undefined,
 					atpIssuedAt: fields.atpIssuedAt || undefined,
+					atpValidUntil: fields.atpValidUntil || undefined,
 					looseLeafPermitNo: fields.looseLeafPermitNo.trim() || undefined,
 					looseLeafPermitIssuedAt: fields.looseLeafPermitIssuedAt || undefined,
+					looseLeafPermitValidUntil: fields.looseLeafPermitValidUntil || undefined,
 					ptuNo: fields.ptuNo.trim() || undefined,
 					dateIssued: fields.dateIssued || undefined,
 					prefix: fields.prefix.trim(),

@@ -485,6 +485,7 @@ function workspaceFixture({
 			"@/core/components/ui/badge": { Badge },
 			"@/core/components/ui/button": { Button },
 			"@/core/components/ui/card": { Card: Container, CardContent: Container },
+			"@/core/components/ui/row-actions-menu": { RowActionsMenu: ({ children }) => children },
 			"@/core/components/ui/input": { Input },
 			"@/core/components/ui/label": {
 				Label: ({ children, ...props }) => React.createElement("label", props, children),

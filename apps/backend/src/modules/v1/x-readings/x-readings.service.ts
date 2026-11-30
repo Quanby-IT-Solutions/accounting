@@ -23,6 +23,10 @@ import { backgroundJobsEnabled } from "@/common/scheduling/background-jobs"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { endOfBusinessDay, startOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
 import { buildTenderBreakdown } from "@/modules/v1/sales-controls/sales-control-posting.rules"
+import {
+	assertTerminalInCompany,
+	requireReadingActor,
+} from "@/modules/v1/sales-summary/reading-access"
 
 type XReadingOutput = V1Outputs["xReadings"]["list"][number]
 type XReadingListInput = NonNullable<V1Inputs["xReadings"]["list"]>
@@ -163,24 +167,25 @@ export class XReadingsService {
 		}
 	}
 
-	async list(input: XReadingListInput): Promise<XReadingOutput[]> {
+	async list(input: XReadingListInput, actorId: string): Promise<XReadingOutput[]> {
+		const actor = await requireReadingActor(actorId, "read")
 		const filters = [
+			eq(branches.companyId, actor.companyId),
 			input.terminalId ? eq(xReadings.terminalId, input.terminalId) : undefined,
 			input.branchId ? eq(xReadings.branchId, input.branchId) : undefined,
 			input.shiftId ? eq(xReadings.shiftId, input.shiftId) : undefined,
 			input.status ? eq(xReadings.status, input.status) : undefined,
 		].filter(Boolean)
 
-		const rows =
-			filters.length > 0
-				? await this.db
-						.select()
-						.from(xReadings)
-						.where(and(...filters))
-						.orderBy(desc(xReadings.id))
-				: await this.db.select().from(xReadings).orderBy(desc(xReadings.id))
+		const rows = await this.db
+			.select({ reading: xReadings })
+			.from(xReadings)
+			.innerJoin(posTerminals, eq(xReadings.terminalId, posTerminals.id))
+			.innerJoin(branches, eq(posTerminals.branchId, branches.id))
+			.where(and(...filters))
+			.orderBy(desc(xReadings.id))
 
-		const hydrated = await this.hydrate(rows)
+		const hydrated = await this.hydrate(rows.map(row => row.reading))
 		const from = parseDate(input.businessDateFrom)
 		const to = parseDate(input.businessDateTo)
 		const search = input.search?.trim().toLowerCase()
@@ -197,14 +202,20 @@ export class XReadingsService {
 		})
 	}
 
-	async get(id: number): Promise<XReadingOutput> {
+	async get(id: number, actorId?: string): Promise<XReadingOutput> {
 		const row = await this.getReadingRow(id)
+		if (actorId) {
+			const actor = await requireReadingActor(actorId, "read")
+			await assertTerminalInCompany(actor, row.terminalId)
+		}
 		const [result] = await this.hydrate([row])
 		if (!result) throw new NotFoundException(`X reading #${id} not found.`)
 		return result
 	}
 
-	async generate(input: XReadingGenerateInput): Promise<XReadingOutput> {
+	async generate(input: XReadingGenerateInput, actorId: string): Promise<XReadingOutput> {
+		const actor = await requireReadingActor(actorId, "write")
+		await assertTerminalInCompany(actor, input.terminalId)
 		const terminal = await this.getTerminal(input.terminalId)
 		// Require active terminal.
 		if (!terminal.isActive || terminal.status !== "active") {
@@ -296,11 +307,13 @@ export class XReadingsService {
 			note: input.varianceNotes,
 		})
 
-		return this.get(created.id)
+		return this.get(created.id, actorId)
 	}
 
-	async review(input: XReadingReviewInput): Promise<XReadingOutput> {
+	async review(input: XReadingReviewInput, actorId: string): Promise<XReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		const actor = await requireReadingActor(actorId, "write")
+		await assertTerminalInCompany(actor, existing.terminalId)
 		if (existing.status === "reviewed") {
 			throw new BadRequestException("X reading is already reviewed.")
 		}
@@ -323,11 +336,13 @@ export class XReadingsService {
 			note: input.annotations,
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async update(input: XReadingUpdateInput): Promise<XReadingOutput> {
+	async update(input: XReadingUpdateInput, actorId: string): Promise<XReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		const actor = await requireReadingActor(actorId, "write")
+		await assertTerminalInCompany(actor, existing.terminalId)
 		// Generated readings are locked from edit except review notes / annotations / variance reason.
 		if (input.annotations === undefined && input.varianceNotes === undefined) {
 			throw new BadRequestException("Provide annotations or a variance reason to update.")
@@ -357,22 +372,26 @@ export class XReadingsService {
 			note: input.varianceNotes ?? input.annotations,
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async print(input: XReadingPrintInput): Promise<XReadingOutput> {
+	async print(input: XReadingPrintInput, actorId: string): Promise<XReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		const actor = await requireReadingActor(actorId, "read")
+		await assertTerminalInCompany(actor, existing.terminalId)
 		await this.db.update(xReadings).set({ printedAt: new Date() }).where(eq(xReadings.id, input.id))
 		await this.writeAuditForReading(existing, {
 			userId: input.actorById?.trim() || null,
 			action: "export",
 			activity: `Printed X reading ${existing.reportNo}`,
 		})
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async export(input: XReadingExportInput): Promise<XReadingOutput> {
+	async export(input: XReadingExportInput, actorId: string): Promise<XReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
+		const actor = await requireReadingActor(actorId, "read")
+		await assertTerminalInCompany(actor, existing.terminalId)
 		await this.db
 			.update(xReadings)
 			.set({ exportedAt: new Date() })
@@ -382,7 +401,7 @@ export class XReadingsService {
 			action: "export",
 			activity: `Exported X reading ${existing.reportNo}`,
 		})
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
 	private async computeTotals(terminalId: number, periodStart: Date, periodEnd: Date) {

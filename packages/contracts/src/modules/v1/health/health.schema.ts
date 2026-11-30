@@ -15,6 +15,7 @@ export const HealthCheckSchema = z.object({
 	uptime: z.number(),
 	version: z.string(),
 	environment: z.string(),
+	moduleSchema: z.enum(["ready", "upgrade_required", "unknown"]).optional(),
 	checks: z.object({
 		database: ServiceCheckSchema,
 	}),

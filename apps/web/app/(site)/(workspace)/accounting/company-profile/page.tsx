@@ -1,5 +1,7 @@
 "use client"
 
+import { useEffect, useState } from "react"
+
 import { getCompanyReadinessIssues } from "@repo/contracts/company-readiness"
 
 import { getApiErrorMessage } from "@/core/lib/api-error"
@@ -94,6 +96,11 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 			"defaultGoodsInvoiceTitle",
 			"defaultServicesInvoiceTitle",
 			"ptuAccreditationNo",
+			"databaseUpdateNotice",
+			"eInvoicePermitNo",
+			"eInvoicePermitIssuedAt",
+			"eInvoicePermitValidUntil",
+			"statutoryDiscountAccountCode",
 			"posSupplierAccreditationNo",
 		],
 	},
@@ -342,6 +349,44 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 }
 
 export default function CompanyProfilePage() {
+	const [discountAccounts, setDiscountAccounts] = useState<string[]>([])
+	const [discountAccountsLoaded, setDiscountAccountsLoaded] = useState(false)
+	const [discountAccountError, setDiscountAccountError] = useState<string | null>(null)
+	useEffect(() => {
+		const controller = new AbortController()
+		fetch("/api/setup/module-records?module=chart-of-accounts", {
+			cache: "no-store",
+			signal: controller.signal,
+		})
+			.then(async response => {
+				if (!response.ok) throw new Error("Unable to load the chart of accounts.")
+				return response.json()
+			})
+			.then((data: { records?: Record<string, unknown>[] }) => {
+				const options = (data.records ?? [])
+					.filter(row => {
+						const type = String(row.accountType ?? "")
+							.toLowerCase()
+							.replaceAll(" ", "_")
+						const posting = row.isPostingAccount === true || row.isPostingAccount === "Yes"
+						const status = String(row.status ?? "").toLowerCase()
+						const active = status === "active"
+						return active && posting && type === "contra_income"
+					})
+					.map(row => `${row.accountCode} ${row.accountName}`.trim())
+				setDiscountAccounts(options)
+			})
+			.catch(error => {
+				if (!controller.signal.aborted)
+					setDiscountAccountError(
+						error instanceof Error ? error.message : "Unable to load discount accounts."
+					)
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setDiscountAccountsLoaded(true)
+			})
+		return () => controller.abort()
+	}, [])
 	return (
 		<SetupModulePage
 			title="Company Profile"
@@ -386,7 +431,14 @@ export default function CompanyProfilePage() {
 				},
 				{ key: "logoUrl", label: "Company Logo", type: "image" },
 				{ key: "tin", label: "TIN", required: true, placeholder: "000-000-000-00000" },
-				{ key: "branchCode", label: "Branch Code", required: true, placeholder: "00000" },
+				{
+					key: "branchCode",
+					label: "Branch Code",
+					required: true,
+					placeholder: "00000",
+					helpText:
+						"Exactly five digits. 00000 is the head office. A blank code is shown and printed as 00000; existing companies are not rewritten.",
+				},
 				{ key: "tinIssuanceDate", label: "TIN Issuance Date", type: "date", required: true },
 				{
 					key: "registeringOffice",
@@ -410,6 +462,44 @@ export default function CompanyProfilePage() {
 					visibleWhen: record => Boolean(record.birCertificateOfRegistrationNo?.trim()),
 					helpText:
 						"An existing reference saved with this profile. Clear any placeholder, or keep the actual reference if available. This is not required from your certificate.",
+				},
+				{
+					key: "databaseUpdateNotice",
+					label: "Database update",
+					readOnly: true,
+					fullWidth: true,
+					visibleWhen: record => Boolean(String(record.databaseUpdateNotice ?? "").trim()),
+				},
+				{
+					key: "eInvoicePermitNo",
+					label: "Permit to Issue E-Invoice / E-Receipt No. (optional)",
+					placeholder: "PTU / e-invoicing permit number",
+					helpText:
+						"Printed in the invoice and receipt footer only when this number is saved. Leave it blank if it does not apply.",
+				},
+				{
+					key: "eInvoicePermitIssuedAt",
+					label: "E-invoice permit date issued (optional)",
+					type: "date",
+				},
+				{
+					key: "eInvoicePermitValidUntil",
+					label: "E-invoice permit valid until (optional)",
+					type: "date",
+					helpText: "Printed with the date issued. It cannot be earlier than the date issued.",
+				},
+				{
+					key: "statutoryDiscountAccountCode",
+					label: "Statutory sales discount account",
+					type: "select",
+					options: discountAccounts.map(option => option.split(" ")[0]!).filter(Boolean),
+					helpText: discountAccountError
+						? discountAccountError
+						: !discountAccountsLoaded
+							? "Loading discount accounts…"
+							: discountAccounts.length
+								? `Choose an active posting contra-income account. ${discountAccounts.join("; ")}. Leave blank to use 4030 only when that account is already a sales discount account.`
+								: "No active posting contra-income account is on the chart. Leave blank to use 4030 only when that account is already a sales discount account.",
 				},
 				{
 					key: "ptuAccreditationNo",
@@ -623,6 +713,19 @@ export default function CompanyProfilePage() {
 				}
 				if (draft.branchCode && !/^\d{5}$/.test(draft.branchCode)) {
 					return "Branch Code must contain exactly five digits."
+				}
+				if (
+					(draft.eInvoicePermitIssuedAt || draft.eInvoicePermitValidUntil) &&
+					!draft.eInvoicePermitNo?.trim()
+				) {
+					return "Enter the Permit to Issue E-Invoice / E-Receipt No. for its dates, or leave the dates blank."
+				}
+				if (
+					draft.eInvoicePermitIssuedAt &&
+					draft.eInvoicePermitValidUntil &&
+					draft.eInvoicePermitValidUntil < draft.eInvoicePermitIssuedAt
+				) {
+					return "E-invoice permit Valid Until cannot be earlier than the date issued."
 				}
 				if (draft.tinIssuanceDate) {
 					const value = draft.tinIssuanceDate

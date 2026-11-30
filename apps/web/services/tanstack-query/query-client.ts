@@ -1,12 +1,13 @@
 import { cache } from "react"
 import { StandardRPCJsonSerializer } from "@orpc/client/standard"
-import { defaultShouldDehydrateQuery, isServer, MutationCache, QueryClient } from "@tanstack/react-query"
-
 import {
-	notifyMutationError,
-	notifyMutationPending,
-	notifyMutationSuccess,
-} from "./mutation-toast"
+	defaultShouldDehydrateQuery,
+	isServer,
+	MutationCache,
+	QueryClient,
+} from "@tanstack/react-query"
+
+import { notifyMutationError, notifyMutationPending, notifyMutationSuccess } from "./mutation-toast"
 
 const serializer = new StandardRPCJsonSerializer({ customJsonSerializers: [] })
 
@@ -29,6 +30,7 @@ export const createQueryClient = () =>
 		}),
 		defaultOptions: {
 			queries: {
+				networkMode: "offlineFirst",
 				queryKeyHashFn(queryKey) {
 					const [json, meta] = serializer.serialize(queryKey)
 					return JSON.stringify({ json, meta })
@@ -36,6 +38,9 @@ export const createQueryClient = () =>
 				// With SSR, we usually want to set some default staleTime
 				// above 0 to avoid refetching immediately on the client
 				staleTime: 60 * 1000,
+			},
+			mutations: {
+				networkMode: "always",
 			},
 			dehydrate: {
 				shouldDehydrateQuery: query =>

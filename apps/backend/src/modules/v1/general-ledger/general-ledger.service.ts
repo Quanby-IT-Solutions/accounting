@@ -22,6 +22,7 @@ import {
 	posTerminals,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import {
 	assertPlatformAdministrator,
 	canWriteCompanyAccounting,
@@ -32,6 +33,7 @@ import { derivePostingPeriod } from "@/modules/v1/accounting-engine/canonical-po
 import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
 
 import { generalJournalScope } from "./general-journal-scope"
+import { buildLedgerBook } from "./ledger-book"
 
 type ChartAccountOutput = V1Outputs["glChartAccounts"]["list"][number]
 type ChartAccountListInput = NonNullable<V1Inputs["glChartAccounts"]["list"]>
@@ -793,19 +795,26 @@ export class GeneralLedgerService {
 	) {
 		try {
 			const [entry] = await this.db
-				.select({ companyId: glJournalEntries.companyId })
+				.select({
+					companyId: glJournalEntries.companyId,
+					referenceNo: glJournalEntries.referenceNo,
+					branchId: glJournalEntries.branchId,
+					terminalId: glJournalEntries.terminalId,
+				})
 				.from(glJournalEntries)
 				.where(eq(glJournalEntries.id, entryId))
 				.limit(1)
-			await this.db.insert(auditLogs).values({
+			await recordWorkspaceAudit(this.db, {
 				companyId: entry?.companyId ?? null,
+				branchId: entry?.branchId ?? null,
+				terminalId: entry?.terminalId ?? null,
 				userId: userId ?? null,
 				action,
 				module: "general-ledger",
 				entityName: "gl_journal_entries",
 				entityId: String(entryId),
 				activity,
-				createdAt: new Date(),
+				reference: entry?.referenceNo ?? null,
 			})
 		} catch {
 			// Audit logging is best-effort; never block the journal operation on it.
@@ -1144,6 +1153,84 @@ export class GeneralLedgerService {
 			.sort((left, right) =>
 				left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
 			)
+	}
+
+	async getAccountBook(input: V1Inputs["glAccountBalances"]["book"], actorId: string) {
+		const companyId = await this.resolveUserCompanyId(actorId)
+		const accounts = await this.db
+			.select({
+				accountCode: chartOfAccounts.accountCode,
+				accountName: chartOfAccounts.accountName,
+				classification: chartOfAccounts.accountType,
+				normalBalance: chartOfAccounts.normalBalance,
+			})
+			.from(chartOfAccounts)
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.isActive, true),
+					eq(chartOfAccounts.isPostingAccount, true)
+				)
+			)
+		const rows = await this.db
+			.select({
+				accountCode: financeChartAccounts.accountCode,
+				entryDate: glJournalEntries.entryDate,
+				debit: glJournalEntryLines.debitAmount,
+				credit: glJournalEntryLines.creditAmount,
+				sourceModule: glJournalEntries.sourceModule,
+				sourceDocumentType: glJournalEntries.sourceDocumentType,
+				description: glJournalEntries.description,
+				referenceNo: glJournalEntries.referenceNo,
+			})
+			.from(glJournalEntryLines)
+			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
+			.innerJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.where(
+				and(
+					eq(glJournalEntries.companyId, companyId),
+					inArray(glJournalEntries.status, ["Posted", "Reversed"]),
+					lt(glJournalEntries.entryDate, this.parseFilterDate(`${input.year + 1}-01-01`))
+				)
+			)
+		return buildLedgerBook({
+			year: input.year,
+			month: input.month,
+			accountCode: input.accountCode,
+			search: input.search,
+			accountFrom: input.accountFrom,
+			accountTo: input.accountTo,
+			hideInactive: input.hideInactive,
+			accounts: accounts.flatMap(account => {
+				if (account.normalBalance !== "debit" && account.normalBalance !== "credit") return []
+				return [
+					{
+						accountCode: account.accountCode,
+						accountName: account.accountName,
+						classification: account.classification,
+						normalBalance: this.resolveNormalBalance(account.normalBalance, account.classification),
+					},
+				]
+			}),
+			movements: rows.flatMap(row => {
+				try {
+					return [
+						{
+							accountCode: row.accountCode,
+							entryDate: this.formatDate(row.entryDate),
+							debit: Number(row.debit),
+							credit: Number(row.credit),
+							sourceModule: row.sourceModule,
+							sourceDocumentType: row.sourceDocumentType,
+							description: row.description,
+							referenceNo: row.referenceNo,
+						},
+					]
+				} catch {
+					return []
+				}
+			}),
+		})
 	}
 
 	async getAccountLedger(input: AccountLedgerInput, actorId: string): Promise<AccountLedgerOutput> {
@@ -1601,6 +1688,8 @@ export class GeneralLedgerService {
 		switch (accountType) {
 			case "asset":
 				return "Asset"
+			case "contra_asset":
+				return "Contra Asset"
 			case "liability":
 				return "Liability"
 			case "equity":
@@ -1622,6 +1711,8 @@ export class GeneralLedgerService {
 		classification: string | null
 	): "debit" | "credit" {
 		if (normalBalance) return normalBalance
+		if (["contra_asset", "contra asset"].includes((classification ?? "").trim().toLowerCase()))
+			return "credit"
 		const credit = ["Liability", "Equity", "Revenue", "Income"]
 		return credit.includes((classification ?? "").trim()) ? "credit" : "debit"
 	}

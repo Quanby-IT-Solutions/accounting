@@ -32,6 +32,17 @@ function load(path, imports = {}, globals = {}, appended = "") {
 			require(name) {
 				if (name in imports) return imports[name]
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+				if (name === "next/link") return { __esModule: true, default: "Link" }
+				if (name === "@repo/contracts/withholding-amount")
+					return load("packages/contracts/src/withholding-amount.ts", {
+						"./expanding-withholding-tax.js": { findWithholdingAtc: () => null },
+					})
+				if (name.endsWith("/purchase-vat"))
+					return load("apps/web/features/accounts-payable/lib/purchase-vat.ts")
+				if (name.endsWith("/use-bir-compliance"))
+					return {
+						useBirFormsQuery: () => ({ data: [], isLoading: false, isError: false }),
+					}
 				if (
 					name.startsWith("@/core/components/") ||
 					name.startsWith("@hugeicons/") ||
@@ -115,7 +126,24 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 			}
 		},
 	}
-	const q = data => ({ data, isLoading: false, refetch: async () => {} })
+	const postingAccounts = {
+		accounts: [
+			{ id: 11, accountCode: "1310", accountName: "Input VAT", accountType: "asset" },
+			{ id: 33, accountCode: "5000", accountName: "Purchases", accountType: "expense" },
+			{
+				id: 22,
+				accountCode: "2220",
+				accountName: "Withholding Tax Payable",
+				accountType: "liability",
+			},
+		],
+		inputVatAccountId: 11,
+		expenseAccountId: null,
+		apControlAccountId: null,
+		withholdingPayableAccountId: null,
+		...(options.postingAccounts ?? {}),
+	}
+	const q = data => ({ data, isLoading: false, isError: false, refetch: async () => ({ data }) })
 	const mutation = fn => ({
 		isPending: false,
 		mutateAsync:
@@ -138,6 +166,17 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 			return q(invoices)
 		},
 		useApVouchersQuery: () => q([]),
+		useApPostingAccountsQuery: () => ({
+			...q(postingAccounts),
+			refetch: async () => {
+				const saved = creates.at(-1) ?? poCreates.at(-1)
+				if (saved?.saveWithholdingAccount && saved.withholdingPayableAccountId)
+					postingAccounts.withholdingPayableAccountId = saved.withholdingPayableAccountId
+				if (saved?.saveInputVatAccount && saved.inputVatAccountId)
+					postingAccounts.inputVatAccountId = saved.inputVatAccountId
+				return { data: postingAccounts }
+			},
+		}),
 		useCreateApPurchaseOrderMutation: () =>
 			mutation(async input => {
 				poCreates.push(input)
@@ -330,31 +369,29 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 	return page
 }
 
-test("historical AP capture clears inferred date/tax and saves an unposted source draft without an original upload", async () => {
+test("create purchase invoice has no record type and always saves a new paid invoice", async () => {
 	const page = await mount()
 	await page.click("Add Purchase Invoice")
-	await page.select("purchase-capture-mode", "historical")
-	assert.equal(page.node("purchase-invoice-date").props.value, "")
-	assert.equal(page.node("purchase-tax-line-1").props.value, "")
-	await page.select("purchase-supplier-id", "1")
-	await page.change("purchase-invoice-no", "000-ORIGINAL-42")
-	await page.change("purchase-invoice-date", "2024-04-28")
-	await page.change("purchase-description-line-1", "Source service")
-	await page.change("purchase-unit-cost-line-1", "1000")
-	await page.click("Save Historical Draft")
-	assert.equal(page.creates.length, 0)
-	await page.change("purchase-tax-line-1", "0")
-	await page.click("Save Historical Draft")
+	assert.equal(
+		page.all().some(node => node.props?.id === "purchase-capture-mode"),
+		false
+	)
+	assert.doesNotMatch(page.text(), /Record type|Historical record|Save Historical Draft/)
+	assert.match(page.text(), /Create Purchase Invoice/)
+	assert.equal(page.node("purchase-invoice-date").props.value.length > 0, true)
+	assert.ok(page.all().some(node => node.props?.id === "purchase-disbursement-method"))
+	await fillPurchase(page, "PI-NEW-42")
+	await page.click("Create Paid Purchase Invoice")
+	assert.equal(page.creates.length, 1)
 	assert.equal(page.uploads.length, 0)
 	assert.equal(page.posts.length, 0)
 	assert.equal(page.approvals.length, 0)
-	assert.equal(page.creates[0].historicalRecord, true)
-	assert.equal(page.creates[0].invoiceNo, "000-ORIGINAL-42")
-	assert.equal(page.creates[0].invoiceDate, "2024-04-28")
-	assert.equal(page.creates[0].hasReceipt, false)
-	assert.equal(page.creates[0].historicalBuyerVatRegistrationType, undefined)
-	assert.match(page.text(), /Balance unconfirmed/)
-	assert.match(page.text(), /Historical draft/)
+	assert.equal(page.creates[0].invoiceNo, "PI-NEW-42")
+	assert.equal(page.creates[0].invoiceDate, "2026-11-11")
+	assert.equal(page.creates[0].cashDisbursement.paymentMethod, "cash")
+	assert.equal("historicalRecord" in page.creates[0], false)
+	assert.equal("hasReceipt" in page.creates[0], false)
+	assert.match(page.text(), /Paid/)
 })
 
 test("historical review requires separate full-payable confirmation and a source before confirmation; posting remains separate", async () => {
@@ -412,6 +449,58 @@ test("tax source links filter purchase invoices without creating or posting a pu
 	assert.equal(page.creates.length, 0)
 	assert.equal(page.posts.length, 0)
 	assert.ok(!page.all().some(node => node.type === "Dialog" && node.props.open))
+})
+
+function selectFor(page, id) {
+	const trigger = page.node(id)
+	const select = page
+		.all()
+		.find(node => node.type === "Select" && nodes(node.props.children).includes(trigger))
+	assert.ok(select, id)
+	return select
+}
+
+test("selecting a withholding payable account displays it and saves it on the purchase", async () => {
+	const page = await mount()
+	await page.click("Add Purchase Invoice")
+	assert.match(text(page.node("purchase-withholding-account")), /Choose an account/)
+	assert.doesNotMatch(page.text(), /Selected account/)
+	const withholdingValues = nodes(selectFor(page, "purchase-withholding-account"))
+		.filter(node => node.type === "SelectItem")
+		.map(node => node.props.value)
+	assert.deepEqual(withholdingValues, ["unset", "22", "11", "33"])
+	await page.select("purchase-withholding-account", "22")
+	assert.match(text(page.node("purchase-withholding-account")), /2220 - Withholding Tax Payable/)
+	await page.click("Change")
+	assert.match(text(page.node("purchase-input-vat-account")), /1310 - Input VAT/)
+	const vatValues = nodes(selectFor(page, "purchase-input-vat-account"))
+		.filter(node => node.type === "SelectItem")
+		.map(node => node.props.value)
+	assert.deepEqual(vatValues, ["unset", "11", "22", "33"])
+	await fillPurchase(page)
+	await page.change("purchase-withholding-line-1", "50")
+	await page.click("Create Paid Purchase Invoice")
+	assert.equal(page.creates[0].withholdingPayableAccountId, 22)
+	assert.equal(page.creates[0].saveWithholdingAccount, true)
+	assert.equal(page.creates[0].lines[0].withholdingAmount, 50)
+	await page.click("Add Purchase Invoice")
+	assert.match(page.text(), /Company default\s+2220/)
+	assert.equal(
+		page.all().some(node => node.props?.id === "purchase-withholding-account"),
+		false
+	)
+
+	const order = await mount([], "", { documentKind: "purchase_order" })
+	await order.click("Add Purchase Order")
+	await order.select("purchase-withholding-account", "22")
+	assert.match(text(order.node("purchase-withholding-account")), /2220 - Withholding Tax Payable/)
+	await fillPurchase(order, "PO-WHT")
+	await order.change("purchase-withholding-line-1", "25")
+	await order.click("Create Purchase Order")
+	assert.equal(order.poCreates[0].withholdingPayableAccountId, 22)
+	assert.equal(order.poCreates[0].saveWithholdingAccount, true)
+	assert.equal(order.poCreates[0].lines[0].withholdingAmount, 25)
+	assert.equal("cashDisbursement" in order.poCreates[0], false)
 })
 
 async function fillPurchase(page, number = "PI-042") {
@@ -519,7 +608,7 @@ test("purchase orders reuse source and item fields and never submit a cash disbu
 	assert.ok(!page.all().some(node => node.props?.id === "purchase-capture-mode"))
 	await fillPurchase(page, "SUPPLIER-REF")
 	await page.change("purchase-due-date", "2026-12-01")
-	await page.change("purchase-atc-line-1", "WC120")
+	await page.select("purchase-atc-line-1", "WC120")
 	await page.file(
 		"purchase-invoice-file",
 		new File(["order"], "order.pdf", { type: "application/pdf" })
@@ -535,18 +624,6 @@ test("purchase orders reuse source and item fields and never submit a cash disbu
 	assert.equal(page.poCreates[0].attachmentFileName, "order.pdf")
 	assert.equal("cashDisbursement" in page.poCreates[0], false)
 	assert.equal("historicalRecord" in page.poCreates[0], false)
-})
-
-test("historical drafts hide disbursement inputs and omit cashDisbursement", async () => {
-	const page = await mount()
-	await page.click("Add Purchase Invoice")
-	await page.select("purchase-capture-mode", "historical")
-	await fillPurchase(page, "OLD-42")
-	assert.ok(!page.all().some(node => node.props?.id === "purchase-disbursement-method"))
-	await page.click("Save Historical Draft")
-	assert.equal(page.creates.length, 1)
-	assert.equal("cashDisbursement" in page.creates[0], false)
-	assert.equal(page.proofUploads.length, 0)
 })
 
 test("saving locks all draft inputs, ignores duplicate submission and keeps the dialog open until completion", async () => {

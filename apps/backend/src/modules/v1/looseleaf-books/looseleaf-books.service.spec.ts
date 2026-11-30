@@ -71,7 +71,7 @@ const snapshot = {
 
 function fixture(rows: unknown[] = []) {
 	const selections = [query([{ companyId: company.id }]), query([company]), query(rows)]
-	const select = jest.fn()
+	const select = jest.fn(() => query([]))
 	selections.forEach(item => select.mockReturnValueOnce(item))
 	const updateQuery = query([])
 	const values = jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([record]) })
@@ -225,7 +225,7 @@ describe("looseleaf source register integrity", () => {
 				secondLines.map(({ entryId: _entryId, ...account }) => account)
 			)
 			expect(records[2]?.postedAccounts).toEqual([])
-			expect(db.select).toHaveBeenCalledTimes(4)
+			expect(db.select).toHaveBeenCalledTimes(journalKind === "purchases_book" ? 5 : 4)
 			const filter = new PgDialect().sqlToQuery(accountsQuery.where.mock.calls[0][0])
 			expect(filter.params).toEqual(
 				expect.arrayContaining([company.id, 23, 24, "Posted", "Reversed"])
@@ -689,7 +689,7 @@ describe("Purchases Book supplier invoice identity", () => {
 				grossAmount: "1120.00",
 				...projectLooseleafDocument(purchase as never),
 			})
-			expect(db.select).toHaveBeenCalledTimes(3)
+			expect(db.select).toHaveBeenCalledTimes(get ? 3 : 7)
 			expect(db.insert).not.toHaveBeenCalled()
 			expect(db.update).not.toHaveBeenCalled()
 		}

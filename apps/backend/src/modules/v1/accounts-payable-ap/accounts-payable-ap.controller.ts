@@ -60,6 +60,14 @@ export class AccountsPayableApController {
 		)
 	}
 
+	@Implement(v1.accountsPayable.postingAccounts)
+	@RequireAnyPage("/accounting/accounts-payable", "/accounting/purchase-orders")
+	async listPostingAccounts(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.postingAccounts).handler(async () =>
+			withHttpErrors(() => this.service.listPostingAccounts(session.user.id))
+		)
+	}
+
 	@Implement(v1.accountsPayable.listInvoices)
 	@RequireAnyPage("/accounting/accounts-payable", "/accounting/payments")
 	async listInvoices(@Session() session: UserSession) {

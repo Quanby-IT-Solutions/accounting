@@ -1,6 +1,7 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import {
+	auditLogs,
 	chartOfAccounts,
 	companies,
 	customers,
@@ -129,7 +130,9 @@ function postingFixture(
 		canonicalJournalEntryId: null,
 	}
 	const savedLine = { ...manualLine, productServiceId: null, taxConfigId: 7 }
+	const savedLines = [savedLine]
 	const insertedRows: { table: unknown; value: Record<string, unknown> }[] = []
+	const updatedRows: { table: unknown; value: Record<string, unknown> }[] = []
 	const tx = {
 		execute: jest.fn(async () => ({ rows: series })),
 		select: (selection?: any) => {
@@ -144,13 +147,14 @@ function postingFixture(
 				where: () => query,
 				limit: () => query,
 				for: async () => [invoice],
-				orderBy: async () => (table === salesInvoiceLines ? [savedLine] : []),
+				orderBy: async () => (table === salesInvoiceLines ? savedLines : []),
 			}
 			return query
 		},
 		update: (table: unknown) => ({
 			set: (values: Record<string, unknown>) => ({
 				where: async () => {
+					updatedRows.push({ table, value: values })
 					if (table === salesInvoices) Object.assign(invoice, values)
 				},
 			}),
@@ -170,7 +174,7 @@ function postingFixture(
 	service.getCustomer = jest.fn(async () => ({ companyId: "company-a", arStatus: "good_standing" }))
 	service.db.execute = jest.fn(async () => ({ rows: [{ companyId: "company-a", ...setup }] }))
 	service.get = jest.fn(async () => invoice)
-	return { service, tx, savedLine, insertedRows }
+	return { service, tx, savedLine, savedLines, insertedRows, updatedRows }
 }
 
 const postingRequirements = {
@@ -234,6 +238,105 @@ describe("manual and scanned invoice lines", () => {
 			service.computeTotals([{ ...manualLine, taxConfigId: 7 }], "company-a", false, false, "100")
 		).rejects.toThrow("VAT is calculated from the invoice lines")
 	})
+	it("keeps each selected mixed-sale treatment instead of using the catalog's default VAT", async () => {
+		const { service } = fixture({
+			products: [
+				{
+					id: 42,
+					companyId: "company-a",
+					status: "active",
+					type: "service",
+					taxConfigId: 7,
+					salesAccountId: 4700,
+				},
+			],
+			additionalTaxes: [
+				{ ...activeVat, id: 8, taxType: "vat_exempt", rate: "0" },
+				{ ...activeVat, id: 9, taxType: "zero_rated", rate: "0" },
+			],
+		})
+		const totals = await service.computeTotals(
+			[
+				{ ...manualLine, productServiceId: 42, quantity: "1", unitPrice: "1120", taxConfigId: 7 },
+				{ ...manualLine, productServiceId: 42, quantity: "1", unitPrice: "500", taxConfigId: 8 },
+				{ ...manualLine, productServiceId: 42, quantity: "1", unitPrice: "200", taxConfigId: 9 },
+			],
+			"company-a",
+			false,
+			true
+		)
+		expect(totals).toMatchObject({
+			vatableAmount: "1000.00",
+			outputVatAmount: "120.00",
+			vatExemptAmount: "500.00",
+			zeroRatedAmount: "200.00",
+			netAmount: "1820.00",
+			lines: [
+				{ taxConfigId: 7, taxType: "vatable", revenueAmount: "1000.00", vatAmount: "120.00" },
+				{ taxConfigId: 8, taxType: "vat_exempt", revenueAmount: "500.00", vatAmount: "0.00" },
+				{ taxConfigId: 9, taxType: "zero_rated", revenueAmount: "200.00", vatAmount: "0.00" },
+			],
+		})
+	})
+	it("posts mixed manual lines while saving all tax buckets and balanced ledger amounts", async () => {
+		const { service, tx, savedLine, savedLines, updatedRows } = postingFixture(
+			"sales_invoice",
+			{},
+			[],
+			{
+				additionalTaxes: [
+					{ ...activeVat, id: 8, taxType: "vat_exempt", rate: "0" },
+					{ ...activeVat, id: 9, taxType: "zero_rated", rate: "0" },
+				],
+			}
+		)
+		Object.assign(savedLine, { quantity: "1", unitPrice: "1120.00" })
+		savedLines.push(
+			{ ...savedLine, description: "Exempt sale", unitPrice: "500.00", taxConfigId: 8 },
+			{ ...savedLine, description: "Zero-rated sale", unitPrice: "200.00", taxConfigId: 9 }
+		)
+		await expect(service.post(5)).resolves.toMatchObject({
+			status: "posted",
+			vatableAmount: "1000.00",
+			outputVatAmount: "120.00",
+			vatExemptAmount: "500.00",
+			zeroRatedAmount: "200.00",
+			netAmount: "1820.00",
+			balanceDue: "1820.00",
+		})
+		expect(
+			updatedRows.filter(row => row.table === salesInvoiceLines).map(row => row.value)
+		).toEqual([
+			expect.objectContaining({
+				taxConfigId: 7,
+				taxType: "vatable",
+				outputVatAmount: "120.00",
+				netAmount: "1120.00",
+			}),
+			expect.objectContaining({
+				taxConfigId: 8,
+				taxType: "vat_exempt",
+				outputVatAmount: "0.00",
+				netAmount: "500.00",
+			}),
+			expect.objectContaining({
+				taxConfigId: 9,
+				taxType: "zero_rated",
+				outputVatAmount: "0.00",
+				netAmount: "200.00",
+			}),
+		])
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			tx,
+			expect.objectContaining({
+				lines: [
+					{ primaryAccountId: 1100, debit: 1820, credit: 0, memo: expect.any(String) },
+					{ primaryAccountId: 4000, debit: 0, credit: 1700, memo: expect.any(String) },
+					{ primaryAccountId: 2100, debit: 0, credit: 120, memo: expect.any(String) },
+				],
+			})
+		)
+	})
 	it.each(["NaN", "1,771,113", "Infinity", "two"])(
 		"rejects malformed scanned unit price %s",
 		async unitPrice => {
@@ -258,12 +361,135 @@ describe("manual and scanned invoice lines", () => {
 			outputVatAmount: "0.00",
 			statutoryDiscountAmount: "20.00",
 			vatExemptAmount: "80.00",
+			statutoryDiscountBreakdown: [
+				{
+					lineNo: 1,
+					description: manualLine.description,
+					discountRate: "0.20",
+					discountBase: "100.00",
+					discountAmount: "20.00",
+					vatExemptionRate: "0.12",
+					vatExemptionAmount: "12.00",
+				},
+			],
 		})
 		const posted = await service.computeTotals(totals.lines, "company-a", false)
 		expect(posted.netAmount).toBe("80.00")
 		await expect(
 			service.computeTotals([{ ...manualLine, taxConfigId: 8 }], "company-a", true)
 		).rejects.toThrow("verify the original VAT rate")
+	})
+	it.each(["0.10", "0.12"])(
+		"captures the verified original rate %s even when removed VAT rounds identically",
+		async rate => {
+			const { service } = fixture({
+				tax: { rate },
+				additionalTaxes: [{ ...activeVat, id: 8, taxType: "vat_exempt", rate: "0" }],
+			})
+			const totals = await service.computeTotals(
+				[{ ...manualLine, quantity: "1", unitPrice: "0.10", taxConfigId: 7 }],
+				"company-a",
+				true
+			)
+			expect(totals.statutoryDiscountBreakdown).toEqual([
+				{
+					lineNo: 1,
+					description: manualLine.description,
+					discountRate: "0.20",
+					discountBase: "0.09",
+					discountAmount: "0.02",
+					vatExemptionRate: String(Number(rate)),
+					vatExemptionAmount: "0.01",
+				},
+			])
+			expect(totals.netAmount).toBe("0.07")
+		}
+	)
+	it("records no VAT rate for an exclusive statutory sale whose original rate is unknown", async () => {
+		const { service } = fixture({
+			additionalTaxes: [{ ...activeVat, id: 8, taxType: "vat_exempt", rate: "0" }],
+		})
+		const totals = await service.computeTotals(
+			[{ ...manualLine, quantity: "1", unitPrice: "100", taxConfigId: 8, vatInclusive: false }],
+			"company-a",
+			true
+		)
+		expect(totals.statutoryDiscountBreakdown[0]).toMatchObject({
+			discountRate: "0.20",
+			discountBase: "100.00",
+			discountAmount: "20.00",
+			vatExemptionRate: null,
+			vatExemptionAmount: "0.00",
+		})
+	})
+	it("records a known zero VAT rate for a NON-VAT statutory sale and leaves ordinary sales unset", async () => {
+		const { service } = fixture({
+			regime: "non_vat",
+			tax: { taxType: "non_vat", rate: "0" },
+			additionalTaxes: [{ ...activeVat, id: 8, taxType: "vat_exempt", rate: "0" }],
+		})
+		const input = [{ ...manualLine, quantity: "1", unitPrice: "100", taxConfigId: 7 }]
+		const statutory = await service.computeTotals(input, "company-a", true)
+		expect(statutory.statutoryDiscountBreakdown[0]).toMatchObject({
+			discountRate: "0.20",
+			discountBase: "100.00",
+			discountAmount: "20.00",
+			vatExemptionRate: "0",
+			vatExemptionAmount: "0.00",
+		})
+		expect(
+			(await service.computeTotals(input, "company-a", false)).statutoryDiscountBreakdown
+		).toBeNull()
+	})
+	it("preserves saved statutory proof and amounts without repricing already-discounted lines", async () => {
+		const { service, savedLine, updatedRows } = postingFixture("sales_invoice", {}, [], {
+			additionalTaxes: [{ ...activeVat, id: 8, taxType: "vat_exempt", rate: "0" }],
+		})
+		const proof = [
+			{
+				lineNo: 1,
+				description: manualLine.description,
+				discountRate: "0.20",
+				discountBase: "100.00",
+				discountAmount: "20.00",
+				vatExemptionRate: "0.12",
+				vatExemptionAmount: "12.00",
+			},
+		]
+		const invoice = await service.getInvoiceRow(5)
+		Object.assign(invoice, {
+			sellerVatRegistrationType: "vat",
+			grossAmount: "112.00",
+			discountAmount: "32.00",
+			netAmount: "80.00",
+			vatableAmount: "0.00",
+			vatExemptAmount: "80.00",
+			zeroRatedAmount: "0.00",
+			outputVatAmount: "0.00",
+			statutoryDiscountBreakdown: proof,
+			scPwdDiscount: "20.00",
+			oscaPwdIdNo: "SYNTHETIC-ID",
+		})
+		Object.assign(savedLine, {
+			lineNo: 1,
+			grossAmount: "112.00",
+			netAmount: "80.00",
+			outputVatAmount: "0.00",
+			taxType: "vat_exempt",
+			quantity: "1",
+			unitPrice: "112.00",
+			discountAmount: "32.00",
+			taxConfigId: 8,
+		})
+		await expect(service.post(5)).resolves.toMatchObject({
+			netAmount: "80.00",
+			statutoryDiscountBreakdown: proof,
+		})
+		expect(
+			updatedRows
+				.filter(row => row.table === salesInvoices)
+				.every(row => !("statutoryDiscountBreakdown" in row.value))
+		).toBe(true)
 	})
 	it("splits automatic Cash Sales withholding into cash and creditable withholding", async () => {
 		const { service, tx } = postingFixture("sales_invoice")
@@ -331,6 +557,10 @@ describe("manual and scanned invoice lines", () => {
 			{
 				table: looseleafSourceDocuments,
 				value: expect.objectContaining({ journalKind: "sales_book", grossAmount: "86240.00" }),
+			},
+			{
+				table: auditLogs,
+				value: expect.objectContaining({ action: "post", module: "sales-invoice" }),
 			},
 		])
 		expect(service.paymentsService.createWithinTransaction).not.toHaveBeenCalled()
@@ -420,6 +650,7 @@ describe("manual and scanned invoice lines", () => {
 	it.each([
 		["sales_invoice", 4000],
 		["service_invoice", 4010],
+		["commercial_invoice", 4000],
 		["invoice", 4000],
 	])("posts a manual %s to revenue account %s", async (documentType, accountId) => {
 		const { service, tx } = postingFixture(documentType)
@@ -585,7 +816,7 @@ describe("manual and scanned invoice lines", () => {
 		})
 		await expect(service.post(5)).resolves.toMatchObject({ status: "posted" })
 		expect(service.db.execute).not.toHaveBeenCalled()
-		expect(insertedRows.map(row => row.table)).toEqual([looseleafSourceDocuments])
+		expect(insertedRows.map(row => row.table)).toEqual([looseleafSourceDocuments, auditLogs])
 		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
@@ -884,4 +1115,322 @@ it("keeps a legacy draft unposted if restoring its tax link would change the sav
 	await expect(service.post(5)).rejects.toThrow("would change this invoice's saved amounts")
 	expect(update).not.toHaveBeenCalled()
 	expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+})
+
+describe("reviewed per-item statutory benefits", () => {
+	const exempt = { ...activeVat, id: 8, taxType: "vat_exempt", rate: "0", outputVatAccountId: null }
+	const product = (id: number, codes: string[] | null, overrides = {}) => ({
+		id,
+		companyId: "company-a",
+		status: "active",
+		type: "product",
+		cost: "0",
+		discountable: false,
+		statutoryDiscountClassification:
+			codes === null
+				? null
+				: {
+						version: 1,
+						categoryCodes: codes,
+						evidence: "Reviewed synthetic covered item",
+						reviewedById: "catalog-reviewer",
+						reviewedAt: "2026-11-28T00:00:00Z",
+					},
+		...overrides,
+	})
+	const line = (id?: number, overrides = {}) => ({
+		productServiceId: id,
+		description: "Synthetic catalog sale",
+		quantity: "1",
+		unitPrice: "1120.00",
+		taxConfigId: 7,
+		vatInclusive: true,
+		...overrides,
+	})
+	const context = (type = "pwd", overrides = {}) => ({
+		beneficiaryType: type,
+		beneficiaryIdNo: "SYNTHETIC-ID",
+		transactionDate: "2026-11-28",
+		verification: {
+			identityVerified: true,
+			personalUseVerified: true,
+			evidenceReference: "Synthetic reviewed documents",
+			scPwd20DocumentsVerified: true,
+			verifiedById: "invoice-reviewer",
+			verifiedAt: "2026-11-28T00:00:00Z",
+			policyVersion: "2026-11-28",
+			...overrides,
+		},
+	})
+	function calculate(
+		products: any[],
+		lines: any[],
+		verified = context(),
+		regime: "vat" | "non_vat" = "vat"
+	) {
+		const { service } = fixture({ products, additionalTaxes: [exempt], regime })
+		return service.computeTotals(lines, "company-a", false, false, undefined, service.db, verified)
+	}
+	it("applies 20%, 5% and ordinary treatment independently without a commercial flag veto", async () => {
+		const result = await calculate(
+			[product(1, ["sc_pwd_20"]), product(2, []), product(3, ["bnpc_general_5"])],
+			[line(1), line(2), line(3)],
+			context("pwd", {
+				bnpc: {
+					bookletVerified: true,
+					requirementsVerified: true,
+					remainingWeeklyAmount: "2500.00",
+				},
+			})
+		)
+		expect(result).toMatchObject({
+			grossAmount: "3360.00",
+			discountAmount: "376.00",
+			vatableAmount: "1950.00",
+			outputVatAmount: "234.00",
+			vatExemptAmount: "800.00",
+			netAmount: "2984.00",
+		})
+		expect(result.lines.map((row: any) => [row.taxType, row.taxConfigId, row.netAmount])).toEqual([
+			["vat_exempt", 8, "800.00"],
+			["vatable", 7, "1120.00"],
+			["vatable", 7, "1064.00"],
+		])
+		expect(result.statutoryDiscountBreakdown).toEqual([
+			expect.objectContaining({
+				lineNo: 1,
+				policyCode: "sc_pwd_20",
+				discountRate: "0.2",
+				discountBase: "1000.00",
+				discountAmount: "200.00",
+				vatExemptionAmount: "120.00",
+			}),
+			expect.objectContaining({
+				lineNo: 3,
+				policyCode: "bnpc_general_5",
+				discountRate: "0.05",
+				discountBase: "1120.00",
+				discountAmount: "56.00",
+				vatExemptionAmount: "0.00",
+				capEligibleAmount: "1120.00",
+			}),
+		])
+	})
+	it.each([
+		[
+			"national_athlete_coach",
+			"naac_20",
+			{ naac: { bookletVerified: true } },
+			"920.00",
+			"120.00",
+			"vatable",
+		],
+		[
+			"solo_parent",
+			"solo_parent_child_goods_10",
+			{
+				soloParent: {
+					annualIncome: "200000.00",
+					childBirthDate: "2023-01-01",
+					bookletVerified: true,
+				},
+			},
+			"900.00",
+			"0.00",
+			"vat_exempt",
+		],
+		[
+			"medal_of_valor_awardee",
+			"mov_20",
+			{ mov: { entitlementVerified: true } },
+			"896.00",
+			"96.00",
+			"vatable",
+		],
+	])(
+		"retains the programme-specific VAT treatment for %s",
+		async (type, code, details, total, vat, taxType) => {
+			const result = await calculate(
+				[product(1, [String(code)])],
+				[line(1)],
+				context(String(type), details)
+			)
+			expect(result).toMatchObject({ netAmount: total, outputVatAmount: vat })
+			expect(result.lines[0].taxType).toBe(taxType)
+			expect(result.statutoryDiscountBreakdown[0]).toMatchObject({
+				policyCode: code,
+				beneficiaryType: type,
+			})
+		}
+	)
+	it("does not infer eligibility for manual, unknown, excluded or another programme's items", async () => {
+		const result = await calculate(
+			[product(1, null), product(2, ["sc_pwd_20"]), product(3, ["naac_20"])],
+			[line(), line(1), line(2, { excludeFromStatutoryBenefit: true }), line(3)]
+		)
+		expect(result).toMatchObject({
+			netAmount: "4480.00",
+			outputVatAmount: "480.00",
+			statutoryDiscountBreakdown: [],
+		})
+		expect(result.lines[2].excludeFromStatutoryBenefit).toBe(true)
+	})
+	it("rejects missing evidence and cross-company catalog products", async () => {
+		await expect(
+			calculate([product(1, ["sc_pwd_20"])], [line(1)], context("pwd", { identityVerified: false }))
+		).rejects.toThrow("Verify beneficiary identity")
+		await expect(
+			calculate([product(1, ["sc_pwd_20"], { companyId: "company-b" })], [line(1)])
+		).rejects.toThrow("does not belong to this company")
+	})
+	it("chooses a higher regular promotion without consuming the BNPC allowance", async () => {
+		const result = await calculate(
+			[product(1, ["bnpc_general_5"])],
+			[line(1, { discountAmount: "100.00" }), line(1)],
+			context("pwd", {
+				bnpc: {
+					bookletVerified: true,
+					requirementsVerified: true,
+					remainingWeeklyAmount: "1120.00",
+				},
+			})
+		)
+		expect(result.lines.map((row: any) => row.netAmount)).toEqual(["1020.00", "1064.00"])
+		expect(result.statutoryDiscountBreakdown).toEqual([
+			expect.objectContaining({ lineNo: 2, capEligibleAmount: "1120.00", discountAmount: "56.00" }),
+		])
+	})
+	it.each(["senior_citizen", "pwd"])(
+		"keeps a qualified %s sale exempt when its higher regular promotion is selected",
+		async type => {
+			const result = await calculate(
+				[product(1, ["sc_pwd_20"])],
+				[line(1, { discountAmount: "560.00" })],
+				context(type)
+			)
+			expect(result).toMatchObject({
+				netAmount: "500.00",
+				outputVatAmount: "0.00",
+				statutoryDiscountAmount: "500.00",
+				vatExemptAmount: "500.00",
+			})
+			expect(result.lines[0]).toMatchObject({
+				taxType: "vat_exempt",
+				taxConfigId: 8,
+				discountAmount: "620.00",
+			})
+			expect(result.statutoryDiscountBreakdown).toEqual([
+				expect.objectContaining({
+					discountRate: null,
+					discountSource: "regular_promotion",
+					statutoryDiscountRate: "0.2",
+					originalDiscountAmount: "560.00",
+					discountAmount: "500.00",
+					vatExemptionAmount: "120.00",
+					policyCode: "sc_pwd_20",
+					beneficiaryType: type,
+				}),
+			])
+		}
+	)
+	it("reserves actual rounded BNPC discounts independently from the remaining purchase allowance", async () => {
+		const result = await calculate(
+			[product(1, ["bnpc_general_5"])],
+			[line(1, { unitPrice: "0.10" }), line(1, { unitPrice: "0.10" })],
+			context("pwd", {
+				bnpc: {
+					bookletVerified: true,
+					requirementsVerified: true,
+					remainingWeeklyAmount: "1000.00",
+					remainingWeeklyDiscountAmount: "0.01",
+				},
+			})
+		)
+		expect(result.lines.map((row: any) => row.netAmount)).toEqual(["0.09", "0.10"])
+		expect(result.statutoryDiscountAmount).toBe("0.01")
+		expect(result.statutoryDiscountBreakdown).toEqual([
+			expect.objectContaining({
+				lineNo: 1,
+				policyCode: "bnpc_general_5",
+				capEligibleAmount: "0.10",
+				discountAmount: "0.01",
+			}),
+		])
+	})
+	it("preserves saved NON-VAT treatment when a reviewed statutory discount applies", async () => {
+		const { service } = fixture({
+			products: [product(1, ["sc_pwd_20"])],
+			tax: { taxType: "non_vat", rate: "0" },
+			additionalTaxes: [exempt],
+			regime: "non_vat",
+		})
+		const result = await service.computeTotals(
+			[line(1)],
+			"company-a",
+			false,
+			false,
+			undefined,
+			service.db,
+			context()
+		)
+		expect(result).toMatchObject({
+			netAmount: "896.00",
+			outputVatAmount: "0.00",
+			sellerVatRegistrationType: "non_vat",
+		})
+		expect(result.lines[0]).toMatchObject({
+			taxType: "non_vat",
+			taxConfigId: 7,
+			vatInclusive: false,
+		})
+		expect(result.statutoryDiscountBreakdown[0]).toMatchObject({
+			vatExemptionRate: "0",
+			vatExemptionAmount: "0.00",
+		})
+	})
+	it.each([true, false])(
+		"posts saved NAAC amounts and VAT basis after catalog changes (inclusive=%s)",
+		async inclusive => {
+			const saved = await calculate(
+				[product(1, ["naac_20"])],
+				[line(1, { vatInclusive: inclusive, unitPrice: inclusive ? "1120.00" : "1000.00" })],
+				context("national_athlete_coach", { naac: { bookletVerified: true } })
+			)
+			const { service, savedLine, updatedRows } = postingFixture("sales_invoice", {}, [], {
+				products: [product(1, [], { status: "archived" })],
+				tax: { rate: "0.18", taxType: "vat_exempt" },
+			})
+			const invoice = await service.getInvoiceRow(5)
+			Object.assign(invoice, saved, {
+				scPwdDiscount: saved.statutoryDiscountAmount,
+				withholdingTax: "20.00",
+			})
+			Object.assign(savedLine, saved.lines[0], { outputVatAmount: saved.lines[0].vatAmount })
+			const recompute = jest.spyOn(service, "computeTotals")
+			await expect(service.post(5)).resolves.toMatchObject({
+				netAmount: "920.00",
+				outputVatAmount: "120.00",
+				vatableAmount: "1000.00",
+				statutoryDiscountBreakdown: saved.statutoryDiscountBreakdown,
+			})
+			expect(recompute).not.toHaveBeenCalled()
+			const entry = service.canonicalPosting.postWithinTransaction.mock.calls[0][1]
+			expect(entry.lines).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ primaryAccountId: 1100, debit: 920, credit: 0 }),
+					expect.objectContaining({ primaryAccountId: 4000, debit: 0, credit: 800 }),
+					expect.objectContaining({ primaryAccountId: 2100, debit: 0, credit: 120 }),
+				])
+			)
+			expect(
+				updatedRows
+					.filter(row => row.table === salesInvoices)
+					.every(
+						row =>
+							!("statutoryDiscountBreakdown" in row.value) &&
+							!("statutoryBenefitVerification" in row.value)
+					)
+			).toBe(true)
+		}
+	)
 })

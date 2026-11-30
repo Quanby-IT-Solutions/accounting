@@ -25,6 +25,10 @@ function load(path, globals = {}) {
 			Response,
 			AbortSignal,
 			Error,
+			require: name => {
+				if (name === "@repo/contracts/offline-invoice") return webRequire(name)
+				throw new Error(`Unexpected workspace lifecycle import: ${name}`)
+			},
 			...globals,
 		}
 	)

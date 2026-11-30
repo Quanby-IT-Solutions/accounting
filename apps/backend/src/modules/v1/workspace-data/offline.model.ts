@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { z } from "zod"
 
 import type { AppCapability } from "@repo/contracts"
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
 
 import { parseAccountingRecord } from "./accounting-records.model"
 
@@ -13,9 +14,37 @@ export const offlineSyncSchema = z
 		companyId: z.string().trim().min(1).max(200),
 		mutationId: z.uuid().transform(value => value.toLowerCase()),
 		kind: z.enum(offlineMutationKinds),
+		createdAt: z.string().optional(),
+		offlineReference: z.string().max(55).optional(),
 		payload: z.record(z.string(), z.unknown()),
 	})
 	.strict()
+	.superRefine((input, ctx) => {
+		if (input.createdAt === undefined && input.offlineReference === undefined) return
+		if (input.kind !== "sales-draft" || !input.createdAt || !input.offlineReference) {
+			ctx.addIssue({
+				code: "custom",
+				message: "Offline invoice provenance requires a sales draft, creation time and reference.",
+			})
+			return
+		}
+		try {
+			if (
+				formatOfflineInvoiceReference(input.createdAt, input.mutationId) !== input.offlineReference
+			)
+				throw new Error("Offline reference does not match the draft creation time and ID.")
+		} catch {
+			ctx.addIssue({
+				code: "custom",
+				message: "Invalid offline invoice creation time or reference.",
+			})
+		}
+	})
+
+export type OfflineInvoiceMetadata = {
+	offlineReference: string
+	offlineCreatedAt: string
+}
 
 export type OfflineSyncResult = {
 	mutationId: string
@@ -23,6 +52,8 @@ export type OfflineSyncResult = {
 	recordId: string
 	referenceNo: string
 	syncedAt: string
+	offlineReference?: string
+	offlineCreatedAt?: string
 }
 
 export type OfflineMutationIdentity = {
@@ -30,6 +61,8 @@ export type OfflineMutationIdentity = {
 	companyId: string
 	mutationId: string
 	requestHash: string
+	offlineReference?: string
+	offlineCreatedAt?: string
 }
 
 export const offlinePermissions: Record<
@@ -65,7 +98,8 @@ export function offlineRequestHash(
 	companyId: string,
 	mutationId: string,
 	kind: OfflineMutationKind,
-	payload: unknown
+	payload: unknown,
+	metadata?: OfflineInvoiceMetadata
 ) {
 	return createHash("sha256")
 		.update(
@@ -76,6 +110,7 @@ export function offlineRequestHash(
 				mutationId,
 				kind,
 				payload,
+				...(metadata ? { offlineInvoice: metadata } : {}),
 			})
 		)
 		.digest("hex")

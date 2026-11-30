@@ -20,6 +20,8 @@ export const AccountingAuditEventSchema = z.object({
 	reference: z.string().nullable(),
 	createdAt: z.string(),
 	sourceHref: z.string().nullable(),
+	/** audit_log rows were inserted by the application; record rows are read from source documents. */
+	origin: z.enum(["audit_log", "record"]),
 })
 
 export const ListAccountingAuditEventsSchema = z.object({

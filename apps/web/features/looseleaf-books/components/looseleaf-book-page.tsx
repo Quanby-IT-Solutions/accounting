@@ -23,6 +23,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -183,8 +184,12 @@ function displayValue(
 	format: "date" | "currency" | "text" = "text"
 ) {
 	const value = record[key as keyof LooseleafSourceDocument]
-	if (format === "currency") return currency(value as string)
+	if (format === "currency") {
+		if (value === null || value === undefined || value === "") return "—"
+		return currency(String(value))
+	}
 	if (format === "date") return dateLabel(String(value))
+	if (key === "adjustedFromSource") return value === true ? "Adjusted from source" : ""
 	if (key === "documentType") return value === "sale" ? "Sale" : "Purchase"
 	if (key === "taxTreatment") return taxLabel(String(value))
 	return value ? String(value) : "—"
@@ -515,14 +520,18 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									{tableLayout.columns.map(column => (
 										<TableHead
 											key={column.key}
-											className={`px-4 py-3 align-top text-xs font-semibold tracking-wide [overflow-wrap:anywhere] whitespace-normal text-slate-500 uppercase dark:text-slate-400 ${
-												column.format === "currency" ? "text-right" : ""
-											} ${column.key === "documentDate" ? "dark:bg-muted sticky left-0 z-10 bg-gray-50" : column.key === "partyTin" ? "dark:bg-muted sticky left-32 z-10 bg-gray-50" : ""}`}
+											className={`${
+												column.format === "currency"
+													? "text-right whitespace-nowrap"
+													: column.format === "date"
+														? "whitespace-nowrap"
+														: "[overflow-wrap:anywhere] whitespace-normal"
+											} px-4 py-3 align-top text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400 ${column.key === "documentDate" ? "dark:bg-muted sticky left-0 z-10 bg-gray-50" : column.key === "partyTin" ? "dark:bg-muted sticky left-32 z-10 bg-gray-50" : ""}`}
 										>
 											{column.label}
 										</TableHead>
 									))}
-									<TableHead className="px-4 py-3 text-right align-top text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									<TableHead className="min-w-28 px-4 py-3 text-right align-top text-xs font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase dark:text-slate-400">
 										Actions
 									</TableHead>
 								</TableRow>
@@ -532,9 +541,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									<TableRow>
 										<TableCell
 											colSpan={tableLayout.columns.length + 1}
-											className="h-24 text-center text-slate-500 dark:text-slate-400"
+											className="text-muted-foreground h-24 text-center"
 										>
-											No source documents match the current filters.
+											{query.isError
+												? "This book could not be loaded."
+												: "No source documents match the current filters."}
 										</TableCell>
 									</TableRow>
 								) : (
@@ -587,28 +598,30 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 												</TableCell>
 											))}
 											<TableCell className="px-3 py-3 align-top">
-												<div className="flex flex-nowrap justify-end gap-1">
+												<RowActionsMenu label={`Actions for ${record.referenceNo}`}>
 													<Button
 														variant="ghost"
-														size="icon"
+														size="sm"
 														aria-label={`View ${record.referenceNo}`}
 														onClick={() => setSelected(record)}
 													>
 														<HugeiconsIcon icon={ViewIcon} className="size-4" />
+														View
 													</Button>
 													{!isGeneratedBookRecord(record) ? (
 														<>
 															<Button
 																variant="ghost"
-																size="icon"
+																size="sm"
 																aria-label={`Edit ${record.referenceNo}`}
 																onClick={() => openEdit(record)}
 															>
 																<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+																Edit
 															</Button>
 															<Button
 																variant="ghost"
-																size="icon"
+																size="sm"
 																aria-label={`Delete ${record.referenceNo}`}
 																onClick={() => setDeleting(record)}
 															>
@@ -616,6 +629,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 																	icon={Delete02Icon}
 																	className="size-4 text-rose-600 dark:text-rose-400"
 																/>
+																Delete
 															</Button>
 														</>
 													) : null}
@@ -625,7 +639,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 														reference={record.referenceNo}
 														onDeleted={() => setSelected(null)}
 													/>
-												</div>
+												</RowActionsMenu>
 											</TableCell>
 										</TableRow>
 									))
@@ -885,9 +899,13 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 											<Table>
 												<TableHeader>
 													<TableRow>
-														<TableHead>Account</TableHead>
-														<TableHead className="text-right">Debit</TableHead>
-														<TableHead className="text-right">Credit</TableHead>
+														<TableHead className="whitespace-normal">Account</TableHead>
+														<TableHead className="min-w-32 text-right whitespace-nowrap">
+															Debit
+														</TableHead>
+														<TableHead className="min-w-32 text-right whitespace-nowrap">
+															Credit
+														</TableHead>
 													</TableRow>
 												</TableHeader>
 												<TableBody>

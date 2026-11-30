@@ -1,4 +1,10 @@
-function offlineWorkerBrowser() {
+import { APP_ROUTE_PATHS, DASHBOARD_ROUTE } from "@repo/contracts"
+
+const workspaceRoutes = [
+	...new Set([DASHBOARD_ROUTE, "/accounting", "/account", ...APP_ROUTE_PATHS]),
+]
+
+function offlineWorkerBrowser(routes?: string[]) {
 	type WorkerEvent = { waitUntil(promise: Promise<unknown>): void }
 	type FetchEvent = { request: Request; respondWith(promise: Promise<Response>): void }
 	type MessageEvent = {
@@ -16,20 +22,57 @@ function offlineWorkerBrowser() {
 	}
 	const worker = self as unknown as Worker
 	const prefix = "qacctg-public-offline-"
-	const cacheName = `${prefix}v2`
-	const shellUrl = new URL("/offline", worker.location.origin).href
-	const cacheShell = async () => {
-		const response = await fetch(shellUrl, { cache: "reload", credentials: "omit" })
-		if (
-			!response.ok ||
-			response.headers.get("X-QAcctg-Offline-Shell") !== "1" ||
-			!response.headers.get("Content-Type")?.includes("text/html")
-		)
-			throw new Error("The public offline workspace could not be prepared.")
-		await (await caches.open(cacheName)).put(shellUrl, response)
+	const cacheName = `${prefix}v4`
+	const pages = Array.isArray(routes) ? routes : []
+	const appMarker = "data-qacctg-workspace"
+	const cacheAssets = async (cache: Cache, source: string) => {
+		for (const match of source.matchAll(/\/_next\/static\/[^"'\\\s)]+/g)) {
+			const assetUrl = new URL(match[0], worker.location.origin).href
+			if (await cache.match(assetUrl)) continue
+			const asset = await fetch(assetUrl)
+			if (asset.ok) await cache.put(assetUrl, asset)
+		}
+	}
+	const cachePages = async () => {
+		const cache = await caches.open(cacheName)
+		let saved = 0
+		for (const path of pages) {
+			try {
+				const pageUrl = new URL(path, worker.location.origin).href
+				const response = await fetch(pageUrl, { credentials: "include", cache: "reload" })
+				const type = response.headers.get("content-type") ?? ""
+				if (!response.ok || !type.includes("text/html")) continue
+				const html = await response.text()
+				// A signed-out response is still HTML. Saving it would open the login screen offline.
+				if (!html.includes(appMarker)) continue
+				await cache.put(
+					pageUrl,
+					new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } })
+				)
+				saved += 1
+				await cacheAssets(cache, html)
+				const flight = await fetch(pageUrl, {
+					credentials: "include",
+					cache: "reload",
+					headers: { "RSC": "1", "Next-Url": path },
+				})
+				const flightType = flight.headers.get("content-type") ?? ""
+				if (flight.ok && flightType.includes("text/x-component")) {
+					const payload = await flight.text()
+					await cache.put(
+						`${pageUrl}?__qacctg_rsc=1`,
+						new Response(payload, { headers: { "Content-Type": flightType } })
+					)
+					await cacheAssets(cache, payload)
+				}
+			} catch {
+				/* One unavailable route must not stop the rest of the workspace. */
+			}
+		}
+		if (saved === 0) throw new Error("The workspace could not be saved for offline use.")
 	}
 	worker.addEventListener("install", event => {
-		event.waitUntil(cacheShell().then(() => worker.skipWaiting()))
+		event.waitUntil(cachePages().then(() => worker.skipWaiting()))
 	})
 	worker.addEventListener("activate", event => {
 		event.waitUntil(
@@ -49,51 +92,62 @@ function offlineWorkerBrowser() {
 		)
 			return
 		event.waitUntil(
-			cacheShell().then(
+			cachePages().then(
 				() => event.ports[0]?.postMessage({ ok: true }),
 				() => event.ports[0]?.postMessage({ ok: false })
 			)
 		)
 	})
+	const workspacePath = (pathname: string) =>
+		pathname === "/dashboard" ||
+		pathname === "/account" ||
+		pathname === "/accounting" ||
+		pathname.startsWith("/accounting/") ||
+		pathname.startsWith("/shared/")
+	const remember = async (request: Request, response: Response) => {
+		if (!response.ok) return response
+		const type = response.headers.get("content-type") ?? ""
+		const html = type.includes("text/html")
+		const script = type.includes("javascript") || type.includes("text/css")
+		const flight = type.includes("text/x-component")
+		if (!html && !script && !flight) return response
+		if (html && !(await response.clone().text()).includes(appMarker)) return response
+		await (await caches.open(cacheName)).put(request.url, response.clone())
+		return response
+	}
 	worker.addEventListener("fetch", event => {
 		const request = event.request
 		const url = new URL(request.url)
-		if (
-			request.method !== "GET" ||
-			request.mode !== "navigate" ||
-			url.origin !== worker.location.origin ||
-			request.headers.has("RSC") ||
-			url.searchParams.has("_rsc")
-		)
-			return
-		if (!(
-			url.pathname === "/offline" ||
-			url.pathname === "/dashboard" ||
-			url.pathname === "/accounting" ||
-			url.pathname.startsWith("/accounting/")
-		))
-			return
+		if (request.method !== "GET" || url.origin !== worker.location.origin) return
+		const asset = url.pathname.startsWith("/_next/static/")
+		const appData = request.headers.has("RSC") || url.searchParams.has("_rsc")
+		const page = request.mode === "navigate" && workspacePath(url.pathname)
+		if (!asset && !appData && !page) return
 		event.respondWith(
 			(async () => {
+				const cache = await caches.open(cacheName)
 				try {
 					// Slow page loads and HTTP errors are still live server responses.
-					// Only a rejected network request should open the saved workspace.
-					return await fetch(request)
+					// Only a rejected network request may use a previously opened page.
+					return await remember(request, await fetch(request))
 				} catch {
-					const shell = await (await caches.open(cacheName)).match(shellUrl)
-					if (shell && url.pathname !== "/offline") {
-						const fallback = new URL("/offline", worker.location.origin)
-						fallback.searchParams.set("returnTo", `${url.pathname}${url.search}`)
-						fallback.searchParams.set("reason", "connection")
-						return Response.redirect(fallback.href, 302)
-					}
-					return (
-						shell ??
-						new Response(
-							"The offline workspace has not been prepared on this device. Reconnect and open the app first.",
-							{ status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }
+					const cached =
+						(await cache.match(request.url)) ??
+						(await cache.match(new URL(url.pathname, worker.location.origin).href))
+					if (cached) return cached
+					if (appData) {
+						const flight = await cache.match(
+							new URL(`${url.pathname}?__qacctg_rsc=1`, worker.location.origin).href
 						)
-					)
+						if (flight) return flight
+					} else {
+						const dashboard = await cache.match(new URL("/dashboard", worker.location.origin).href)
+						if (dashboard) return dashboard
+					}
+					return new Response("The workspace is not saved on this device yet.", {
+						status: 503,
+						headers: { "Content-Type": "text/plain; charset=utf-8" },
+					})
 				}
 			})()
 		)
@@ -101,12 +155,15 @@ function offlineWorkerBrowser() {
 }
 
 export function GET() {
-	return new Response(`;(${offlineWorkerBrowser.toString()})();`, {
-		headers: {
-			"Content-Type": "application/javascript; charset=utf-8",
-			"Cache-Control": "no-store",
-			"Service-Worker-Allowed": "/",
-			"X-Content-Type-Options": "nosniff",
-		},
-	})
+	return new Response(
+		`;(${offlineWorkerBrowser.toString()})(${JSON.stringify(workspaceRoutes)});`,
+		{
+			headers: {
+				"Content-Type": "application/javascript; charset=utf-8",
+				"Cache-Control": "no-store",
+				"Service-Worker-Allowed": "/",
+				"X-Content-Type-Options": "nosniff",
+			},
+		}
+	)
 }

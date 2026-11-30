@@ -1160,6 +1160,37 @@ test("chart edit saves every editable account field through an authoritative rel
 	for (const [key, value] of Object.entries(edits)) assert.equal(reloaded.row()[key], value, key)
 })
 
+for (const [accountType, normalBalance, accountNotes] of [
+	["Contra Asset", "Credit", "Accumulated depreciation"],
+	["Contra Equity", "Debit", "Treasury shares"],
+])
+	test(`${accountType} is available when adding an account and retains its normal balance after save and reload`, async () => {
+		const server = serverFixture()
+		const page = await mount(server)
+		page.create()
+		assert.ok(
+			nodes(page.field("accountType")).some(
+				node => node.type === "option" && node.props.value === accountType
+			)
+		)
+		assert.equal(page.field("normalBalance").props.value, "Debit")
+		page.set("normalBalance", normalBalance === "Credit" ? "Debit" : "Credit")
+		page.set("accountType", accountType)
+		assert.equal(page.field("normalBalance").props.value, normalBalance)
+		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+
+		page.edit()
+		page.set("normalBalance", normalBalance === "Credit" ? "Debit" : "Credit")
+		page.set("accountType", accountType)
+		await page.save()
+		const reloaded = await mount(server)
+		assert.equal(reloaded.row().accountType, accountType)
+		assert.equal(reloaded.row().normalBalance, normalBalance)
+		reloaded.edit()
+		reloaded.set("accountNotes", accountNotes)
+		assert.equal(reloaded.field("normalBalance").props.value, normalBalance)
+	})
+
 test("editing an archived account can restore Active while changing account information", async () => {
 	const server = serverFixture("Archived")
 	const page = await mount(server)

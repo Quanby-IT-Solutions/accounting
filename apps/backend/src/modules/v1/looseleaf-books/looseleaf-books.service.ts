@@ -22,20 +22,31 @@ import {
 } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 
-import { projectLooseleafDocument, projectLooseleafSalesSnapshot } from "@repo/contracts"
+import {
+	projectLooseleafDocument,
+	projectLooseleafSalesSnapshot,
+	purchaseVatSplit,
+	sourceAdjustedBook,
+} from "@repo/contracts"
+import { withholdingForAtc } from "@repo/contracts/withholding-amount"
 import { createDBClient } from "@repo/db/client"
 import {
+	apPurchaseOrderLines,
 	apPurchaseOrders,
+	apSupplierInvoiceLines,
 	apSupplierInvoices,
 	apVouchers,
 	chartOfAccounts,
 	companies,
 	financeChartAccounts,
+	gamPageCollections,
 	glJournalEntries,
 	glJournalEntryLines,
 	looseleafSourceDocuments,
 	salesInvoices,
 	salesPayments,
+	suppliers,
+	taxTypes,
 	users,
 } from "@repo/db/schema"
 
@@ -78,6 +89,10 @@ function dateAtEndOfDay(value: string) {
 function cleanOptional(value: string | null | undefined) {
 	const cleaned = value?.trim()
 	return cleaned ? cleaned : null
+}
+
+function positiveId(value: number | null | undefined) {
+	return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
 function numericSourceId(value: SQLWrapper) {
@@ -161,29 +176,37 @@ export class LooseleafBooksService {
 			company.id,
 			rows.map(row => row.document.canonicalJournalEntryId)
 		)
+		const records = rows.map(row =>
+			this.mapDocument(
+				row.document,
+				row.invoice,
+				row.sourceInvoiceId,
+				row.sourcePurchaseInvoiceId,
+				row.sourcePaymentVoucherId,
+				postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? [],
+				row.purchaseOrder,
+				row.purchaseAmounts,
+				row.saleSource
+			)
+		)
+		const supplemented =
+			input.journalKind === "purchases_book"
+				? await this.missingPostedPurchases(company.id, records, input)
+				: []
+		const combined = [...records, ...supplemented]
+		if (input.journalKind === "purchases_book") await this.applyPurchaseWithholding(combined)
+		if (input.journalKind === "sales_book") this.noteSalesWithoutWithholding(combined)
 		return {
 			company,
-			records: rows
-				.map(row =>
-					this.mapDocument(
-						row.document,
-						row.invoice,
-						row.sourceInvoiceId,
-						row.sourcePurchaseInvoiceId,
-						row.sourcePaymentVoucherId,
-						postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? [],
-						row.purchaseOrder
-					)
-				)
-				.filter(row => {
-					if (!input.taxTreatment) return true
-					const bucket = {
-						vatable: row.vatableAmount,
-						tax_exempt: row.taxExemptAmount,
-						zero_rated: row.zeroRatedAmount,
-					}[input.taxTreatment]
-					return Number(bucket) !== 0
-				}),
+			records: combined.filter(row => {
+				if (!input.taxTreatment) return true
+				const bucket = {
+					vatable: row.vatableAmount,
+					tax_exempt: row.taxExemptAmount,
+					zero_rated: row.zeroRatedAmount,
+				}[input.taxTreatment]
+				return Number(bucket) !== 0
+			}),
 		}
 	}
 
@@ -194,7 +217,11 @@ export class LooseleafBooksService {
 				and(eq(looseleafSourceDocuments.id, id), eq(looseleafSourceDocuments.companyId, company.id))
 			)
 			.limit(1)
-		if (!row) throw new NotFoundException(`Source document #${id} not found.`)
+		if (!row) {
+			const synthetic = await this.syntheticPurchase(company.id, id)
+			if (synthetic) return synthetic
+			throw new NotFoundException(`Source document #${id} not found.`)
+		}
 		const postedAccounts = await this.loadPostedAccounts(company.id, [
 			row.document.canonicalJournalEntryId,
 		])
@@ -205,7 +232,9 @@ export class LooseleafBooksService {
 			row.sourcePurchaseInvoiceId,
 			row.sourcePaymentVoucherId,
 			postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? [],
-			row.purchaseOrder
+			row.purchaseOrder,
+			row.purchaseAmounts,
+			row.saleSource
 		)
 	}
 
@@ -478,6 +507,20 @@ export class LooseleafBooksService {
 						zeroRatedAmount: salesInvoices.zeroRatedAmount,
 						outputVatAmount: salesInvoices.outputVatAmount,
 					},
+					saleSource: {
+						transactionDate: salesInvoices.transactionDate,
+						netAmount: salesInvoices.netAmount,
+						withholdingTax: salesInvoices.withholdingTax,
+						branchId: salesInvoices.branchId,
+					},
+					purchaseAmounts: {
+						invoiceDate: linkedPurchaseInvoice.invoiceDate,
+						branchId: linkedPurchaseInvoice.branchId,
+						grossAmount: linkedPurchaseInvoice.grossAmount,
+						taxAmount: linkedPurchaseInvoice.taxAmount,
+						totalAmount: linkedPurchaseInvoice.totalAmount,
+						atc: linkedPurchaseInvoice.atc,
+					},
 				})
 				.from(looseleafSourceDocuments)
 				.leftJoin(
@@ -562,6 +605,314 @@ export class LooseleafBooksService {
 		)
 	}
 
+	private async missingPostedPurchases(
+		companyId: string,
+		records: DocumentOutput[],
+		input: ListInput
+	): Promise<DocumentOutput[]> {
+		const covered = new Map<number, { original: boolean; reversal: boolean }>()
+		for (const record of records) {
+			if (
+				record.journalKind !== "purchases_book" ||
+				(record.sourceModule !== "accounts-payable" &&
+					record.sourceModule !== "accounts-payable-reversal") ||
+				!record.sourceRecordId ||
+				!/^\d+$/.test(record.sourceRecordId)
+			)
+				continue
+			const id = Number(record.sourceRecordId)
+			const entry = covered.get(id) ?? { original: false, reversal: false }
+			if (record.sourceModule === "accounts-payable-reversal" || record.reversalOfId)
+				entry.reversal = true
+			else entry.original = true
+			covered.set(id, entry)
+		}
+		const invoices = await this.db
+			.select({
+				invoice: apSupplierInvoices,
+				supplierName: suppliers.name,
+				supplierTin: suppliers.tin,
+				supplierAddress: suppliers.address,
+				poNo: apPurchaseOrders.poNo,
+				poReference: apPurchaseOrders.referenceNo,
+			})
+			.from(apSupplierInvoices)
+			.leftJoin(
+				suppliers,
+				and(eq(suppliers.id, apSupplierInvoices.supplierId), eq(suppliers.companyId, companyId))
+			)
+			.leftJoin(
+				apPurchaseOrders,
+				and(
+					eq(apPurchaseOrders.id, apSupplierInvoices.purchaseOrderId),
+					eq(apPurchaseOrders.companyId, companyId),
+					sql`${apPurchaseOrders.branchId} IS NOT DISTINCT FROM ${apSupplierInvoices.branchId}`
+				)
+			)
+			.where(
+				and(
+					eq(apSupplierInvoices.companyId, companyId),
+					inArray(apSupplierInvoices.postingStatus, ["posted", "reversed"])
+				)
+			)
+		const search = input.search?.trim().toLowerCase()
+		const output: DocumentOutput[] = []
+		for (const row of invoices) {
+			try {
+				const state = covered.get(row.invoice.id) ?? { original: false, reversal: false }
+				const movements: Array<"original" | "reversal"> = []
+				if (!state.original) movements.push("original")
+				if (row.invoice.postingStatus === "reversed" && !state.reversal) movements.push("reversal")
+				for (const movement of movements) {
+					const presented = this.presentMissingPurchase(row, movement)
+					if (!presented) continue
+					if (input.dateFrom && presented.documentDate < input.dateFrom) continue
+					if (input.dateTo && presented.documentDate > input.dateTo) continue
+					if (
+						search &&
+						![
+							presented.partyName,
+							presented.partyTin ?? "",
+							presented.invoiceNo ?? "",
+							presented.referenceNo,
+							presented.purchaseOrderNo ?? "",
+							presented.purchaseOrderReferenceNo ?? "",
+							presented.description,
+						]
+							.join(" ")
+							.toLowerCase()
+							.includes(search)
+					)
+						continue
+					output.push(presented)
+				}
+			} catch (error) {
+				const kind = error instanceof Error ? error.name : "Error"
+				console.warn(`[purchases-book] skipped AP invoice ${row.invoice.id} (${kind})`)
+			}
+		}
+		return output
+	}
+
+	private presentMissingPurchase(
+		row: {
+			invoice: typeof apSupplierInvoices.$inferSelect
+			supplierName: string | null
+			supplierTin: string | null
+			supplierAddress: string | null
+			poNo: string | null
+			poReference: string | null
+		},
+		movement: "original" | "reversal"
+	): DocumentOutput | null {
+		const invoice = row.invoice
+		if (!invoice.companyId) return null
+		const reversal = movement === "reversal"
+		const inclusive = Number(invoice.totalAmount)
+		if (!Number.isFinite(inclusive)) return null
+		const signed = (reversal ? -Math.abs(inclusive) : inclusive).toFixed(2)
+		const treatment = Number(invoice.taxAmount) > 0 ? "vatable" : "tax_exempt"
+		const split = purchaseVatSplit({
+			inclusive: signed,
+			taxTreatment: treatment,
+			recordedNet: invoice.grossAmount,
+			recordedTax: invoice.taxAmount,
+			recordedTotal: invoice.totalAmount,
+		})
+		const now = new Date()
+		const documentDate = reversal ? invoice.updatedAt : invoice.invoiceDate
+		return {
+			id: (reversal ? 1_500_000_000 : 1_000_000_000) + invoice.id,
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			documentType: "purchase",
+			journalKind: "purchases_book",
+			documentDate: formatDateInManila(documentDate),
+			partyTin: row.supplierTin,
+			partyName: row.supplierName ?? "Supplier",
+			partyAddress: row.supplierAddress,
+			invoiceNo: invoice.invoiceNo,
+			referenceNo: reversal ? `AP-${invoice.id}-REV` : `AP-${invoice.id}`,
+			sourceModule: reversal ? "accounts-payable-reversal" : "accounts-payable",
+			sourceRecordId: String(invoice.id),
+			sourceInvoiceId: null,
+			sourcePurchaseInvoiceId: invoice.id,
+			purchaseOrderId: row.poNo ? invoice.purchaseOrderId : null,
+			purchaseOrderNo: row.poNo,
+			purchaseOrderReferenceNo: row.poReference,
+			sourcePaymentVoucherId: null,
+			postingStatus: reversal ? "posted" : invoice.postingStatus,
+			canonicalJournalEntryId: positiveId(
+				reversal ? invoice.reversalJournalEntryId : invoice.journalEntryId
+			),
+			postedAccounts: [],
+			reversalOfId: null,
+			description: reversal
+				? `Reversal of purchase invoice ${invoice.invoiceNo}`
+				: `Purchase invoice ${invoice.invoiceNo}`,
+			taxTreatment: treatment,
+			grossAmount: split.grossAmount,
+			vatRate: Number(invoice.taxAmount) > 0 ? "0.120000" : "0.000000",
+			vatExclusiveAmount: split.vatExclusiveAmount,
+			vatAmount: split.vatAmount,
+			withholdingAmount: null,
+			adjustedFromSource: false,
+			vatableAmount: treatment === "vatable" ? split.grossAmount : "0.00",
+			taxExemptAmount: treatment === "tax_exempt" ? split.grossAmount : "0.00",
+			zeroRatedAmount: "0.00",
+			createdById: invoice.createdById,
+			createdAt: (invoice.createdAt ?? now).toISOString(),
+			updatedAt: (invoice.updatedAt ?? now).toISOString(),
+		}
+	}
+
+	private noteSalesWithoutWithholding(records: DocumentOutput[]) {
+		const missing = records.filter(
+			row => row.journalKind === "sales_book" && row.sourceInvoiceId && !row.withholdingAmount
+		).length
+		if (missing) console.warn(`[sales-book] ${missing} posted invoices have no stored withholding`)
+	}
+
+	private async applyPurchaseWithholding(records: DocumentOutput[]) {
+		const ids = [
+			...new Set(
+				records.flatMap(row =>
+					typeof row.sourcePurchaseInvoiceId === "number" ? [row.sourcePurchaseInvoiceId] : []
+				)
+			),
+		]
+		if (!ids.length) return
+		const lines = await this.db
+			.select({
+				invoiceId: apSupplierInvoiceLines.supplierInvoiceId,
+				lineAtc: apSupplierInvoiceLines.atc,
+				poLineAtc: apPurchaseOrderLines.atc,
+			})
+			.from(apSupplierInvoiceLines)
+			.leftJoin(
+				apPurchaseOrderLines,
+				eq(apPurchaseOrderLines.id, apSupplierInvoiceLines.matchedPoLineId)
+			)
+			.where(inArray(apSupplierInvoiceLines.supplierInvoiceId, ids))
+		const bills = await this.db
+			.select({
+				id: apSupplierInvoices.id,
+				atc: apSupplierInvoices.atc,
+				supplierAtc: suppliers.atc,
+			})
+			.from(apSupplierInvoices)
+			.leftJoin(
+				suppliers,
+				and(
+					eq(suppliers.id, apSupplierInvoices.supplierId),
+					eq(suppliers.companyId, apSupplierInvoices.companyId)
+				)
+			)
+			.where(inArray(apSupplierInvoices.id, ids))
+		const rates = await this.db
+			.select({ code: taxTypes.code, rate: taxTypes.rate })
+			.from(taxTypes)
+			.where(eq(taxTypes.isActive, true))
+		const rateByCode = new Map(
+			rates.map(row => [row.code.trim().toUpperCase(), Number(row.rate)] as const)
+		)
+		const billById = new Map(bills.map(row => [row.id, row]))
+		const linesByInvoice = new Map<number, typeof lines>()
+		for (const line of lines) {
+			const group = linesByInvoice.get(line.invoiceId) ?? []
+			group.push(line)
+			linesByInvoice.set(line.invoiceId, group)
+		}
+		let missingAtc = 0
+		for (const record of records) {
+			if (typeof record.sourcePurchaseInvoiceId !== "number") continue
+			const bill = billById.get(record.sourcePurchaseInvoiceId)
+			const lineRows = linesByInvoice.get(record.sourcePurchaseInvoiceId) ?? []
+			const code = [
+				...lineRows.map(line => line.lineAtc),
+				...lineRows.map(line => line.poLineAtc),
+				bill?.atc,
+				bill?.supplierAtc,
+			].find(value => value?.trim())
+			const settings = code ? rateByCode.get(code.trim().toUpperCase()) : null
+			const withholding = withholdingForAtc(record.vatExclusiveAmount, code, settings ?? null)
+			record.withholdingAmount = withholding.withholding
+			if (!withholding.hasCode && (settings ?? 0) <= 0) missingAtc += 1
+		}
+		if (missingAtc) console.warn(`[purchases-book] ${missingAtc} posted bills have no ATC`)
+		const keys = records.flatMap(row =>
+			typeof row.sourcePurchaseInvoiceId === "number" && row.companyId
+				? [`${row.companyId}:invoice:${row.sourcePurchaseInvoiceId}`]
+				: []
+		)
+		if (!keys.length) return
+		const saved = await this.db
+			.select({
+				collectionKey: gamPageCollections.collectionKey,
+				payload: gamPageCollections.payload,
+			})
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, "ap-withholding"),
+					inArray(gamPageCollections.collectionKey, keys)
+				)
+			)
+		const totals = new Map(
+			saved.flatMap(row => {
+				const total =
+					row.payload && typeof row.payload === "object" && "total" in row.payload
+						? String((row.payload as { total?: unknown }).total ?? "")
+						: ""
+				return total ? [[row.collectionKey, total] as const] : []
+			})
+		)
+		for (const record of records) {
+			const total = totals.get(`${record.companyId}:invoice:${record.sourcePurchaseInvoiceId}`)
+			if (total) record.withholdingAmount = total
+		}
+	}
+
+	private async syntheticPurchase(companyId: string, id: number) {
+		const reversal = id >= 1_500_000_000 && id < 2_000_000_000
+		const original = id >= 1_000_000_000 && id < 1_500_000_000
+		if (!reversal && !original) return null
+		const invoiceId = id - (reversal ? 1_500_000_000 : 1_000_000_000)
+		const [row] = await this.db
+			.select({
+				invoice: apSupplierInvoices,
+				supplierName: suppliers.name,
+				supplierTin: suppliers.tin,
+				supplierAddress: suppliers.address,
+				poNo: apPurchaseOrders.poNo,
+				poReference: apPurchaseOrders.referenceNo,
+			})
+			.from(apSupplierInvoices)
+			.leftJoin(
+				suppliers,
+				and(eq(suppliers.id, apSupplierInvoices.supplierId), eq(suppliers.companyId, companyId))
+			)
+			.leftJoin(
+				apPurchaseOrders,
+				and(
+					eq(apPurchaseOrders.id, apSupplierInvoices.purchaseOrderId),
+					eq(apPurchaseOrders.companyId, companyId),
+					sql`${apPurchaseOrders.branchId} IS NOT DISTINCT FROM ${apSupplierInvoices.branchId}`
+				)
+			)
+			.where(
+				and(
+					eq(apSupplierInvoices.id, invoiceId),
+					eq(apSupplierInvoices.companyId, companyId),
+					inArray(apSupplierInvoices.postingStatus, ["posted", "reversed"])
+				)
+			)
+			.limit(1)
+		if (!row) return null
+		if (reversal && row.invoice.postingStatus !== "reversed") return null
+		return this.presentMissingPurchase(row, reversal ? "reversal" : "original")
+	}
+
 	private async loadPostedAccounts(companyId: string, entryIds: Array<number | null>) {
 		const ids = [...new Set(entryIds.filter((id): id is number => typeof id === "number"))]
 		const result = new Map<number, DocumentOutput["postedAccounts"]>()
@@ -608,7 +959,21 @@ export class LooseleafBooksService {
 		sourcePurchaseInvoiceId?: number | null,
 		sourcePaymentVoucherId?: number | null,
 		postedAccounts: DocumentOutput["postedAccounts"] = [],
-		purchaseOrder?: PurchaseOrderReference | null
+		purchaseOrder?: PurchaseOrderReference | null,
+		purchaseAmounts?: {
+			invoiceDate?: Date | null
+			branchId?: number | null
+			grossAmount: string | null
+			taxAmount: string | null
+			totalAmount: string | null
+			atc?: string | null
+		} | null,
+		saleSource?: {
+			transactionDate?: Date | null
+			netAmount?: string | null
+			withholdingTax?: string | null
+			branchId?: number | null
+		} | null
 	): DocumentOutput {
 		const order =
 			row.documentType === "purchase" &&
@@ -624,6 +989,92 @@ export class LooseleafBooksService {
 				grossAmount: row.grossAmount,
 				vatRate: row.vatRate,
 			})
+		const inclusive = Number(row.grossAmount).toFixed(2)
+		const storedDate = formatDateInManila(row.documentDate)
+		const reversal =
+			row.reversalOfId !== null ||
+			(row.sourceModule?.endsWith("-reversal") ?? false) ||
+			Number(row.grossAmount) < 0
+		let documentDate = storedDate
+		let grossAmount = inclusive
+		let branchId = row.branchId
+		let adjustedFromSource = false
+		let withholdingAmount: string | null = null
+		if (
+			row.journalKind === "sales_book" &&
+			saleSource?.netAmount !== null &&
+			saleSource?.netAmount !== undefined &&
+			saleSource.transactionDate
+		) {
+			const aligned = sourceAdjustedBook({
+				storedDate,
+				storedGross: inclusive,
+				storedBranchId: row.branchId,
+				sourceDate: formatDateInManila(saleSource.transactionDate),
+				sourceGross: Number(saleSource.netAmount).toFixed(2),
+				sourceBranchId: saleSource.branchId ?? null,
+				reversal,
+			})
+			adjustedFromSource = aligned.adjustedFromSource
+			documentDate = aligned.documentDate
+			grossAmount = aligned.grossAmount
+			branchId = aligned.branchId
+			if (aligned.adjustedFromSource)
+				console.warn(`[sales-book] adjusted row ${row.id} (${aligned.fields.join(", ")})`)
+			const storedWithholding = Number(saleSource.withholdingTax)
+			withholdingAmount =
+				Number.isFinite(storedWithholding) && storedWithholding !== 0
+					? storedWithholding.toFixed(2)
+					: null
+		}
+		const purchaseSplit =
+			row.journalKind === "purchases_book"
+				? purchaseVatSplit({
+						inclusive: purchaseAmounts?.totalAmount
+							? Number(purchaseAmounts.totalAmount).toFixed(2)
+							: grossAmount,
+						taxTreatment: row.taxTreatment,
+						recordedNet: purchaseAmounts?.grossAmount,
+						recordedTax: purchaseAmounts?.taxAmount,
+						recordedTotal: purchaseAmounts?.totalAmount,
+					})
+				: null
+		if (
+			row.journalKind === "purchases_book" &&
+			purchaseAmounts?.totalAmount !== null &&
+			purchaseAmounts?.totalAmount !== undefined &&
+			purchaseAmounts.invoiceDate
+		) {
+			const aligned = sourceAdjustedBook({
+				storedDate,
+				storedGross: inclusive,
+				storedBranchId: row.branchId,
+				sourceDate: formatDateInManila(purchaseAmounts.invoiceDate),
+				sourceGross: Number(purchaseAmounts.totalAmount).toFixed(2),
+				sourceBranchId: purchaseAmounts.branchId ?? null,
+				reversal,
+			})
+			adjustedFromSource = aligned.adjustedFromSource
+			documentDate = aligned.documentDate
+			grossAmount = aligned.grossAmount
+			branchId = aligned.branchId
+			if (aligned.adjustedFromSource)
+				console.warn(`[purchases-book] adjusted row ${row.id} (${aligned.fields.join(", ")})`)
+		}
+		const salesProjection =
+			row.journalKind === "sales_book" &&
+			saleSource?.netAmount !== null &&
+			saleSource?.netAmount !== undefined
+				? (projectLooseleafSalesSnapshot(
+						grossAmount,
+						invoice ?? {
+							vatableAmount: "0",
+							vatExemptAmount: "0",
+							zeroRatedAmount: "0",
+							outputVatAmount: "0",
+						}
+					) ?? projection)
+				: projection
 		return {
 			...row,
 			postedAccounts,
@@ -633,10 +1084,26 @@ export class LooseleafBooksService {
 			purchaseOrderId: order?.id ?? null,
 			purchaseOrderNo: order?.poNo ?? null,
 			purchaseOrderReferenceNo: order?.referenceNo ?? null,
-			documentDate: formatDateInManila(row.documentDate),
-			grossAmount: Number(row.grossAmount).toFixed(2),
+			documentDate,
+			branchId,
+			grossAmount,
 			vatRate: Number(row.vatRate).toFixed(6),
-			...projection,
+			...salesProjection,
+			...(purchaseSplit
+				? {
+						grossAmount: reversal
+							? `-${purchaseSplit.grossAmount.replace("-", "")}`
+							: purchaseSplit.grossAmount,
+						vatExclusiveAmount: reversal
+							? `-${purchaseSplit.vatExclusiveAmount.replace("-", "")}`
+							: purchaseSplit.vatExclusiveAmount,
+						vatAmount: reversal
+							? `-${purchaseSplit.vatAmount.replace("-", "")}`
+							: purchaseSplit.vatAmount,
+					}
+				: {}),
+			withholdingAmount,
+			adjustedFromSource,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
 		}

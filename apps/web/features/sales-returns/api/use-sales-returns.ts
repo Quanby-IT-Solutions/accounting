@@ -20,13 +20,15 @@ async function invalidateSalesReturnQueries(queryClient: ReturnType<typeof useQu
 }
 
 export function useSalesReturnsQuery(input?: SalesReturnListInput, enabled = true) {
-	return useQuery(
-		orpc.salesReturns.list.queryOptions({
+	return useQuery({
+		...orpc.salesReturns.list.queryOptions({
 			input: input ?? {},
 			enabled,
 			staleTime: 30_000,
-		})
-	)
+		}),
+		retry: false,
+		refetchOnWindowFocus: false,
+	})
 }
 
 export function useSalesReturnQuery(id: number | null, enabled = true) {
@@ -34,6 +36,8 @@ export function useSalesReturnQuery(id: number | null, enabled = true) {
 		...orpc.salesReturns.get.queryOptions({ input: { id: id ?? 0 } }),
 		enabled: enabled && typeof id === "number" && id > 0,
 		staleTime: 30_000,
+		retry: false,
+		refetchOnWindowFocus: false,
 	})
 }
 

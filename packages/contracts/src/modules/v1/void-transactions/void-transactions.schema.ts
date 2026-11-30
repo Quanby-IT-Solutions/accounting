@@ -11,6 +11,7 @@ export const VoidTransactionSchema = z.object({
 	voidNo: z.string(),
 	salesInvoiceId: z.number().int().positive(),
 	originalReceiptNo: z.string(),
+	originalInvoiceDate: DateTimeStringSchema,
 	originalSaleReference: z.string(),
 	terminalId: z.number().int().positive().nullable(),
 	branchId: z.number().int().positive().nullable(),

@@ -35,6 +35,17 @@ export class PaymentsController {
 		)
 	}
 
+	@Implement(v1.payments.acknowledge)
+	@RequireAnyPage("/accounting/receipts")
+	async acknowledge(@Session() session: UserSession) {
+		return implement(v1.payments.acknowledge).handler(async ({ input }) =>
+			this.service.createAcknowledgement(
+				{ ...input, receivedById: session.user.id },
+				session.user.id
+			)
+		)
+	}
+
 	@Implement(v1.payments.create)
 	@RequireAnyPage("/accounting/receipts")
 	async create(@Session() session: UserSession) {

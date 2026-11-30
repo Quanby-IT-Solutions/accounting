@@ -2,6 +2,11 @@
 
 import { useCallback, useState } from "react"
 
+import {
+	STATUTORY_CATEGORY_CODES,
+	type StatutoryDiscountClassification,
+} from "@repo/contracts/statutory-benefits"
+
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import {
 	SetupModulePage,
@@ -9,10 +14,20 @@ import {
 	type SetupRequirement,
 } from "@/app/(site)/(workspace)/accounting/components/setup-module-page"
 
+import {
+	classificationFromFormFields,
+	classificationToFormFields,
+	statutoryCategoryField,
+	statutoryCategoryLabels,
+	validateClassificationFields,
+	withoutClassificationFormFields,
+} from "../lib/statutory-classification"
 import { CatalogInventoryNav } from "./catalog-inventory-nav"
 
 type ItemsResponse = {
-	records?: SetupRecord[]
+	records?: Array<
+		SetupRecord & { statutoryDiscountClassification?: StatutoryDiscountClassification | null }
+	>
 	accounts?: string[]
 	issuingScope?: IssuingScope
 	allowedItemTypes?: ItemTypeLabel[]
@@ -54,12 +69,20 @@ function generateBarcode(sku: string) {
 async function saveItem(
 	draft: SetupRecord,
 	mode: "create" | "edit",
-	onSaved?: (id: string) => Promise<void>
+	onSaved?: (id: string) => Promise<void>,
+	preserveClassification = false
 ): Promise<string | null> {
 	const res = await fetch("/api/v1/products-services", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ ...draft, mode, quickCreate: Boolean(onSaved) }),
+		body: JSON.stringify({
+			...withoutClassificationFormFields(draft),
+			mode,
+			quickCreate: Boolean(onSaved),
+			...(!onSaved && !preserveClassification
+				? { statutoryDiscountClassification: classificationFromFormFields(draft) }
+				: {}),
+		}),
 	})
 	const data = (await res.json()) as { message?: string; id?: number }
 	if (!res.ok) return getApiErrorMessage(data, "Failed to save item.")
@@ -68,7 +91,7 @@ async function saveItem(
 }
 
 async function archiveItem(record: SetupRecord): Promise<string | null> {
-	return saveItem({ ...record, status: "Archived" }, "edit")
+	return saveItem({ ...record, status: "Archived" }, "edit", undefined, true)
 }
 
 function hasMappings(row: SetupRecord) {
@@ -159,7 +182,10 @@ export function ProductsServicesManager({
 		setAccountOptions(data.accounts ?? [])
 		setIssuingScope(data.issuingScope ?? "goods_and_services")
 		setAllowedItemTypes(data.allowedItemTypes?.filter(isItemType) ?? ALL_ITEM_TYPES)
-		return data.records ?? []
+		return (data.records ?? []).map(({ statutoryDiscountClassification, ...record }) => ({
+			...record,
+			...classificationToFormFields(statutoryDiscountClassification),
+		}))
 	}, [])
 
 	return (
@@ -174,7 +200,7 @@ export function ProductsServicesManager({
 			prefix="PS"
 			formDescription={
 				inlineCreate
-					? "Add the item details below. It will be saved to your catalog and selected on this invoice."
+					? "Add the item details below. It will be saved to your catalog and selected on this invoice. Statutory benefit eligibility remains Unclassified until reviewed in Products and Services."
 					: "Choose Product or Service first. Product-only fields such as SKU, barcode, inventory, and COGS appear automatically."
 			}
 			records={[]}
@@ -193,6 +219,7 @@ export function ProductsServicesManager({
 				Product: [
 					{ key: "sku", label: "SKU" },
 					{ key: "name", label: "Product Name" },
+					{ key: "isFood", label: "Food" },
 					{ key: "unit", label: "Unit" },
 					{ key: "unitPrice", label: "Selling Price", format: "currency" },
 				],
@@ -274,9 +301,62 @@ export function ProductsServicesManager({
 							{
 								key: "discountable",
 								label: "Discountable",
+								helpText:
+									"Commercial discounts only. Statutory eligibility is reviewed separately below.",
 								type: "select",
 								options: ["Yes", "No"],
 								required: true,
+							},
+							{
+								key: "isFood",
+								label: "Food / restaurant meal",
+								type: "checkbox",
+								helpText:
+									"Turn this on for meals and other food. A shared-bill statutory discount is available only when the invoice includes one of these items.",
+							},
+							{
+								key: "statutoryClassificationReview",
+								label: "Statutory Benefit Classification",
+								type: "select",
+								options: ["Unclassified", "Not eligible", "Reviewed eligible items"],
+								helpText:
+									"Review the item's covered category. An ID or commercial Discountable flag does not establish statutory eligibility.",
+								fullWidth: true,
+							},
+							...STATUTORY_CATEGORY_CODES.map(code => ({
+								key: statutoryCategoryField(code),
+								label: statutoryCategoryLabels[code],
+								type: "select" as const,
+								options: ["No", "Yes"],
+								visibleWhen: (draft: SetupRecord) =>
+									draft.statutoryClassificationReview === "Reviewed eligible items",
+							})),
+							{
+								key: "statutoryClassificationEvidence",
+								label: "Classification Evidence / Reference",
+								type: "textarea",
+								fullWidth: true,
+								visibleWhen: (draft: SetupRecord) =>
+									Boolean(
+										draft.statutoryClassificationReview &&
+										draft.statutoryClassificationReview !== "Unclassified"
+									),
+							},
+							{
+								key: "statutoryLpgUnitKg",
+								label: "LPG Kilograms per Catalog Unit",
+								type: "number",
+								visibleWhen: (draft: SetupRecord) =>
+									draft.statutoryClassificationReview === "Reviewed eligible items" &&
+									draft.statutoryCategory_bnpc_lpg_5 === "Yes",
+							},
+							{
+								key: "statutoryKeroseneUnitLitres",
+								label: "Kerosene Litres per Catalog Unit",
+								type: "number",
+								visibleWhen: (draft: SetupRecord) =>
+									draft.statutoryClassificationReview === "Reviewed eligible items" &&
+									draft.statutoryCategory_bnpc_kerosene_5 === "Yes",
 							},
 							{ key: "notes", label: "Notes", type: "textarea" },
 						]
@@ -309,7 +389,19 @@ export function ProductsServicesManager({
 					title: "Item Identity",
 					fields: ["sku", "barcode", "name", "description", "type", "unit"],
 				},
-				{ title: "Pricing", fields: ["unitPrice", "cost", "discountable"] },
+				{ title: "Pricing", fields: ["unitPrice", "cost", "discountable", "isFood"] },
+				{
+					title: "Statutory Benefit Classification",
+					fields: [
+						"statutoryClassificationReview",
+						...STATUTORY_CATEGORY_CODES.map(statutoryCategoryField),
+						"statutoryClassificationEvidence",
+						"statutoryLpgUnitKg",
+						"statutoryKeroseneUnitLitres",
+						"statutoryClassificationReviewedBy",
+						"statutoryClassificationReviewedAt",
+					],
+				},
 				{
 					title: "Mappings",
 					fields: ["salesAccount", "inventoryAccount", "cogsAccount", "notes"],
@@ -356,6 +448,8 @@ export function ProductsServicesManager({
 				unitPrice: "0.00",
 				cost: "0.00",
 				discountable: "No",
+				isFood: "No",
+				...classificationToFormFields(null),
 			}}
 			deriveDraft={draft => {
 				if (draft.type !== "Product") {
@@ -374,6 +468,8 @@ export function ProductsServicesManager({
 				}
 			}}
 			validateDraft={(draft, rows) => {
+				const classificationError = inlineCreate ? null : validateClassificationFields(draft)
+				if (classificationError) return classificationError
 				const duplicate = rows.some(
 					row =>
 						row.id !== draft.id &&

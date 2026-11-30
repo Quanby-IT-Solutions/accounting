@@ -190,6 +190,7 @@ describe("client invoice template identity", () => {
 					operation({
 						select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 7 }] }) }) }),
 						update: () => ({ set }),
+						insert: () => ({ values: async () => undefined }),
 					}),
 				select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 7 }] }) }) }),
 				update: () => ({ set }),

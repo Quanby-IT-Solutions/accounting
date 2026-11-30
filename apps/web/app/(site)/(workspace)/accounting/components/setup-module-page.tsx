@@ -32,6 +32,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { SETUP_FLOW_STEPS } from "@/core/lib/setup-progress"
@@ -80,7 +81,7 @@ export type SetupTab = {
 export type SetupFormField = {
 	key: string
 	label: string
-	type?: "text" | "textarea" | "select" | "number" | "date" | "image" | "registered-taxes"
+	type?: "text" | "textarea" | "select" | "number" | "date" | "image" | "registered-taxes" | "checkbox"
 	required?: boolean
 	requiredForLive?: boolean
 	readOnly?: boolean
@@ -752,6 +753,16 @@ export function SetupModulePage({
 						disabled={disabled}
 						onChange={url => updateDraftValue(field.key, url)}
 						onBusyChange={setIsUploadingImage}
+					/>
+				) : field.type === "checkbox" ? (
+					<input
+						id={id}
+						type="checkbox"
+						aria-label={field.label}
+						className="border-input accent-primary size-4"
+						checked={fieldValue(field.key, draft) === "Yes"}
+						disabled={disabled || field.readOnly}
+						onChange={event => updateDraftValue(field.key, event.target.checked ? "Yes" : "No")}
 					/>
 				) : field.type === "textarea" ? (
 					<Textarea
@@ -1604,6 +1615,18 @@ export function SetupModulePage({
 											onChange={url => updateDraftValue(field.key, url)}
 											onBusyChange={setIsUploadingImage}
 										/>
+									) : field.type === "checkbox" ? (
+										<input
+											id={`${shortTitle}-${field.key}`}
+											type="checkbox"
+											aria-label={field.label}
+											className="border-input accent-primary mt-1 size-4"
+											checked={fieldValue(field.key, draft) === "Yes"}
+											disabled={isSaving || isCompletingSetup || field.readOnly}
+											onChange={event =>
+												updateDraftValue(field.key, event.target.checked ? "Yes" : "No")
+											}
+										/>
 									) : field.type === "textarea" ? (
 										<Textarea
 											id={`${shortTitle}-${field.key}`}
@@ -1813,6 +1836,18 @@ export function SetupModulePage({
 														onChange={url => updateDraftValue(field.key, url)}
 														onBusyChange={setIsUploadingImage}
 													/>
+												) : field.type === "checkbox" ? (
+													<input
+														id={`onboarding-${shortTitle}-${field.key}`}
+														type="checkbox"
+														aria-label={field.label}
+														className="border-input accent-primary mt-1 size-4"
+														checked={fieldValue(field.key, draft) === "Yes"}
+														disabled={field.readOnly}
+														onChange={event =>
+															updateDraftValue(field.key, event.target.checked ? "Yes" : "No")
+														}
+													/>
 												) : field.type === "textarea" ? (
 													<Textarea
 														id={`onboarding-${shortTitle}-${field.key}`}
@@ -1965,27 +2000,31 @@ export function SetupModulePage({
 														</span>
 													</td>
 													<td data-label="Actions" className="px-3 py-3 align-top">
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															className="mr-2 mb-1"
-															disabled={isRowActionSaving || isCompletingSetup}
-															aria-label={`Edit ${row.accountCode || row.code || row.referenceNo}`}
-															onClick={() => openEdit(row)}
+														<RowActionsMenu
+															label={`Actions for ${row.accountCode || row.code || row.referenceNo}`}
 														>
-															Edit
-														</Button>
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															disabled={isRowActionSaving || isCompletingSetup}
-															onClick={() => deleteOnboardingRecord(row)}
-															aria-label={`Delete ${row.accountCode || row.code || row.referenceNo}`}
-														>
-															Delete
-														</Button>
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																className="mr-2 mb-1"
+																disabled={isRowActionSaving || isCompletingSetup}
+																aria-label={`Edit ${row.accountCode || row.code || row.referenceNo}`}
+																onClick={() => openEdit(row)}
+															>
+																Edit
+															</Button>
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																disabled={isRowActionSaving || isCompletingSetup}
+																onClick={() => deleteOnboardingRecord(row)}
+																aria-label={`Delete ${row.accountCode || row.code || row.referenceNo}`}
+															>
+																Delete
+															</Button>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))}

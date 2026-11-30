@@ -74,9 +74,10 @@ function fixture(
 			}
 		return { rows: [] }
 	})
-	const db: { execute: typeof execute; transaction: jest.Mock } = {
+	const db: { execute: typeof execute; transaction: jest.Mock; insert: jest.Mock } = {
 		execute,
 		transaction: jest.fn((callback: any) => callback(db)),
+		insert: jest.fn(() => ({ values: jest.fn(async () => undefined) })),
 	}
 	Object.defineProperty(service, "db", { value: db })
 	jest.spyOn(service as any, "getUserCompanyId").mockResolvedValue(companyId)

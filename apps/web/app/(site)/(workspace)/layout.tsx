@@ -25,6 +25,7 @@ import { getSession, SessionVerificationError } from "@/services/better-auth/aut
 import { RealtimeProvider } from "@/services/realtime/realtime-provider"
 import { SessionActivity } from "@/features/auth/components/session-activity"
 import { SessionRecovery } from "@/features/auth/components/session-recovery"
+import { AppVersionFooter, PlatformNoticeBanner } from "@/features/bir-technical/panels"
 import {
 	ClientWorkspacesProvider,
 	ClientWorkspaceSwitcher,
@@ -182,7 +183,10 @@ export default async function RootLayout({
 				<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
 					<SessionActivity />
 					<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
-						<header className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6">
+						<header
+							data-qacctg-workspace=""
+							className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6"
+						>
 							<QAccountingBrand />
 							<Link
 								href="/accounting/client-workspaces"
@@ -192,8 +196,12 @@ export default async function RootLayout({
 							</Link>
 							<ClientWorkspaceSwitcher compact />
 						</header>
+						<PlatformNoticeBanner />
 						<div className="flex min-w-0">
-							<div className="min-w-0 flex-1">{children}</div>
+							<div className="min-w-0 flex-1">
+								{children}
+								<AppVersionFooter />
+							</div>
 							<PageTourLauncher
 								userId={session.user.id}
 								companyId={setupState.companyId}
@@ -229,7 +237,7 @@ export default async function RootLayout({
 							</a>
 							<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
 							<SidebarInset className={styles.inset}>
-								<header className={styles.header}>
+								<header data-qacctg-workspace="" className={styles.header}>
 									<div className={styles.headerInner}>
 										<div className={styles.context}>
 											<SidebarTrigger className={styles.sidebarTrigger} />
@@ -255,8 +263,10 @@ export default async function RootLayout({
 										</div>
 									</div>
 								</header>
+								<PlatformNoticeBanner />
 								<div id="workspace-content" tabIndex={-1} className={styles.content}>
 									{children}
+									<AppVersionFooter />
 								</div>
 							</SidebarInset>
 						</SidebarProvider>
