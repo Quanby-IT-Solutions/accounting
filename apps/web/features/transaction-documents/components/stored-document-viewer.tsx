@@ -132,6 +132,7 @@ export function StoredDocumentViewer({
 	const documents = list?.scope === scope ? list.documents : null
 	const selected =
 		documents?.find(item => item.id === selectedId) ??
+		(!payment ? documents?.find(item => item.event === "invoice_posted") : null) ??
 		(!payment
 			? documents?.find(item => !["payment_recorded", "payment_reversed"].includes(item.event))
 			: null) ??
@@ -348,7 +349,7 @@ export function StoredDocumentViewer({
 	}
 
 	return (
-		<div className="max-w-full min-w-0 space-y-3">
+		<div className="min-w-0 max-w-full space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="text-sm font-medium">Saved {label} PDF</div>
 				<div className="flex items-center gap-2">

@@ -327,7 +327,9 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		if (!UUID.test(id)) throw new NotFoundException("Document not found")
 		const row = rows(
 			await this.db.execute(
-				sql`SELECT status,storage_key,pdf_sha256,byte_size,document_number,kind,invoice_id FROM transaction_documents WHERE id=${id}::uuid AND company_id=${companyId}`
+				sql`SELECT status,storage_key,pdf_sha256,byte_size,document_number,kind,invoice_id,
+					(SELECT i.status FROM sales_invoice i WHERE i.id=transaction_documents.invoice_id AND i.company_id=transaction_documents.company_id) AS invoice_status
+					FROM transaction_documents WHERE id=${id}::uuid AND company_id=${companyId}`
 			)
 		)[0]
 		if (!row) throw new NotFoundException("Document not found")
@@ -337,6 +339,19 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 				message:
 					"The document is saved. Its PDF is still being prepared. Retry the saved PDF, not the invoice or payment.",
 			})
+		if (row.invoice_status && row.invoice_status !== "draft") {
+			const clean = await this.issuedCopyWithoutDraftWatermark(
+				companyId,
+				id,
+				row,
+				String(row.invoice_status),
+				actorId
+			)
+			if (clean) {
+				const name = String(row.document_number).replace(/[^a-zA-Z0-9_-]/g, "-")
+				return { bytes: clean, filename: `${row.kind}-${name}-${id}.pdf` }
+			}
+		}
 		let bytes: Buffer | undefined
 		let failure: DocumentReadFailure | undefined
 		try {
@@ -473,6 +488,89 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			} catch {
 				const reference = createHash("sha256").update(id).digest("hex").slice(0, 12)
 				this.logger.warn(`Saved PDF restore was stored but not recorded document=${reference}`)
+			}
+			return bytes
+		} catch {
+			return undefined
+		}
+	}
+
+	/**
+	 * A snapshot captured before posting keeps isDraft. An issued invoice must
+	 * not download that watermark. Amounts and the document number stay as snapshotted.
+	 */
+	private async issuedCopyWithoutDraftWatermark(
+		companyId: string,
+		id: string,
+		row: { document_number: string; invoice_id: number },
+		invoiceStatus: string,
+		actorId?: string
+	) {
+		const snapshot = rows(
+			await this.db.execute(sql`
+				SELECT snapshot FROM transaction_documents
+				WHERE id=${id}::uuid AND company_id=${companyId} AND status='ready'
+			`)
+		)[0]?.snapshot
+		if (snapshot?.receipt?.isDraft !== true) return undefined
+		const receipt = {
+			...snapshot.receipt,
+			isDraft: false,
+			documentStatus: invoiceStatus,
+		}
+		try {
+			const bytes = await renderInvoicePdf(receipt, snapshot.template)
+			if (!Buffer.isBuffer(bytes) || bytes.subarray(0, 5).toString("ascii") !== "%PDF-")
+				return undefined
+			const hash = createHash("sha256").update(bytes).digest("hex")
+			const repair = rows(
+				await this.db.execute(sql`
+					SELECT storage_key, pdf_sha256, byte_size FROM transaction_document_repairs
+					WHERE document_id=${id}::uuid
+				`)
+			)[0]
+			if (repair?.pdf_sha256 === hash) {
+				const stored = await this.readRepair(id)
+				if (stored) return stored
+			}
+			const storageKey = `documents/${companyId}/${row.invoice_id}/invoice/${randomUUID()}.pdf`
+			await this.storeVerifiedPdf(bytes, storageKey, new AbortController().signal)
+			try {
+				if (repair) {
+					await this.db.execute(sql`
+						UPDATE transaction_document_repairs
+						SET storage_key=${storageKey}, pdf_sha256=${hash}, byte_size=${bytes.length}
+						WHERE document_id=${id}::uuid AND pdf_sha256=${repair.pdf_sha256}
+					`)
+				} else {
+					await this.db.execute(sql`
+						INSERT INTO transaction_document_repairs(document_id, storage_key, pdf_sha256, byte_size)
+						VALUES(${id}::uuid, ${storageKey}, ${hash}, ${bytes.length})
+						ON CONFLICT (document_id) DO NOTHING
+					`)
+				}
+				try {
+					await recordWorkspaceAudit(this.db, {
+						companyId,
+						userId: actorId ?? null,
+						action: "export",
+						module: "sales-invoice",
+						entityName: "transaction_documents",
+						entityId: id,
+						activity: `Removed the draft watermark from the saved PDF for issued invoice ${row.document_number}`,
+						newValues: { status: invoiceStatus, invoiceId: row.invoice_id },
+					})
+				} catch {
+					const reference = createHash("sha256").update(id).digest("hex").slice(0, 12)
+					this.logger.warn(
+						`Issued PDF watermark removal was stored but not audited document=${reference}`
+					)
+				}
+			} catch {
+				const reference = createHash("sha256").update(id).digest("hex").slice(0, 12)
+				this.logger.warn(
+					`Issued PDF watermark removal was rendered but not recorded document=${reference}`
+				)
 			}
 			return bytes
 		} catch {

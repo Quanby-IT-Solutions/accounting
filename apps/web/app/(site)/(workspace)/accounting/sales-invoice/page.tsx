@@ -2204,6 +2204,15 @@ export default function SalesInvoicePage() {
 		terminal => !formState.branchId || terminal.branchId === formState.branchId
 	)
 	const isRecordedBenefitMode = formState.benefitMode === "recorded"
+	const groupBenefitReady =
+		formState.groupBeneficiaries.length > 0 &&
+		Number(formState.groupHeadCount) >= formState.groupBeneficiaries.length &&
+		formState.groupBeneficiaries.every(
+			row => row.classification && row.name.trim() && row.idNo.trim()
+		)
+	const singleBeneficiaryReady = Boolean(
+		formState.beneficiaryIdType && formState.beneficiaryIdNo.trim()
+	)
 	const benefitCategoryCodes = [
 		...new Set(
 			formState.lineItems.flatMap(line =>
@@ -2241,7 +2250,7 @@ export default function SalesInvoicePage() {
 			historicalRecord: isHistoricalRecord,
 			statutoryDiscountEligible: false,
 			statutoryBenefits:
-				formState.benefitMode === "apply"
+				formState.benefitMode === "apply" && !groupBenefitReady
 					? {
 							stateInput: {
 								beneficiaryType: formState.beneficiaryIdType || null,
@@ -3122,7 +3131,13 @@ export default function SalesInvoicePage() {
 			throw new Error(
 				"The beneficiary ID number must match the SC/PWD discount ID number. Reverify the source identification before saving."
 			)
-		if (formState.benefitMode === "apply" && editorTotals.benefitErrors.length)
+		if (groupBenefitReady && singleBeneficiaryReady)
+			throw new Error("Use either one verified beneficiary or a group allocation, not both.")
+		if (
+			formState.benefitMode === "apply" &&
+			!groupBenefitReady &&
+			editorTotals.benefitErrors.length
+		)
 			throw new Error(editorTotals.benefitErrors[0])
 		if (
 			formState.recordedBenefitInvoice &&
@@ -3249,7 +3264,7 @@ export default function SalesInvoicePage() {
 				? {}
 				: {
 						statutoryBenefitVerification:
-							formState.benefitMode === "apply"
+							formState.benefitMode === "apply" && !groupBenefitReady
 								? statutoryBenefitVerificationPayload(
 										formState.statutoryBenefitVerification,
 										formState.beneficiaryIdType,
@@ -6276,6 +6291,32 @@ export default function SalesInvoicePage() {
 											</div>
 										))}
 									</dl>
+								</section>
+							) : null}
+							{detailInvoice?.groupDiscountAllocation?.allocations?.length ? (
+								<section
+									className="mb-4 space-y-2 rounded-lg border p-4"
+									data-testid="saved-group-discount"
+								>
+									<h3 className="text-sm font-semibold">Shared-bill statutory discount</h3>
+									{detailInvoice.groupDiscountAllocation.remarks ? (
+										<p className="text-sm">{detailInvoice.groupDiscountAllocation.remarks}</p>
+									) : null}
+									{detailInvoice.groupDiscountAllocation.allocations.map(row => (
+										<p key={`${row.idNo}-${row.name}`} className="text-sm">
+											{row.name} · {row.idNo}
+											{row.rate ? ` · ${formatInvoiceDiscountRate(row.rate)}` : ""} · Discount{" "}
+											{row.discount}
+											{row.signature ? ` · Signature: ${row.signature}` : ""}
+										</p>
+									))}
+									<p className="text-sm font-medium">
+										Statutory discount {detailInvoice.groupDiscountAllocation.totalDiscount}. Amount
+										due for the qualified shares{" "}
+										{detailInvoice.groupDiscountAllocation.totalDue ??
+											detailInvoice.groupDiscountAllocation.totalNet}
+										.
+									</p>
 								</section>
 							) : null}
 							{detailInvoice && detailInvoice.recordOrigin !== "historical"

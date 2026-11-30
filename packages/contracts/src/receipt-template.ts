@@ -63,6 +63,19 @@ export function formatInvoiceDiscountRate(rate?: string | number | null): string
 export const SUPPLEMENTARY_DOCUMENT_INPUT_TAX_NOTICE =
 	"THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX"
 
+/** Rate implied by the saved price and discount, only when it divides exactly. */
+function exactRecordedPercent(discount: bigint, base: bigint): string | undefined {
+	if (base <= 0n || discount <= 0n || discount > base) return undefined
+	const scaled = discount * 10_000n
+	if (scaled % base !== 0n) return undefined
+	const hundredths = scaled / base
+	if (hundredths <= 0n || hundredths > 10_000n) return undefined
+	const whole = hundredths / 100n
+	const fraction = hundredths % 100n
+	if (fraction === 0n) return `${whole}%`
+	return `${whole}.${String(fraction).padStart(2, "0").replace(/0+$/, "")}%`
+}
+
 function isRecordedZero(value: string | number | null | undefined) {
 	return typeof value === "number"
 		? Number.isFinite(value) && value === 0
@@ -378,6 +391,7 @@ export type ReceiptPreviewData = {
 			discount: string
 			amountDue?: string
 			net: string
+			rate?: string
 		}>
 		totalDiscount: string
 		totalDue?: string
@@ -560,7 +574,13 @@ function recordedRegularDiscounts(receipt: ReceiptPreviewData) {
 		qualifiedAmount
 	)
 		return undefined
-	const regularLines: { lineNo: number; description: string; amount: bigint; basis: string }[] = []
+	const regularLines: {
+		lineNo: number
+		description: string
+		amount: bigint
+		basis: string
+		rate?: string
+	}[] = []
 	let gross = 0n,
 		discounts = 0n,
 		net = 0n,
@@ -600,16 +620,18 @@ function recordedRegularDiscounts(receipt: ReceiptPreviewData) {
 			)
 				return undefined
 		} else if (discount > 0n) {
+			const basis =
+				receipt.sellerVatRegistrationType === "non_vat"
+					? "NON-VAT"
+					: line.vatInclusive
+						? "VAT-inclusive"
+						: "VAT-exclusive"
 			regularLines.push({
 				lineNo: index + 1,
 				description: line.description,
 				amount: discount,
-				basis:
-					receipt.sellerVatRegistrationType === "non_vat"
-						? "NON-VAT"
-						: line.vatInclusive
-							? "VAT-inclusive"
-							: "VAT-exclusive",
+				basis,
+				rate: exactRecordedPercent(discount, lineGross),
 			})
 		}
 	}
@@ -631,7 +653,15 @@ function recordedRegularDiscounts(receipt: ReceiptPreviewData) {
 	const regularNet = totalDiscountNet - statutoryNet
 	const hasRegularDiscount = regularLines.length > 0 || promotionNet > 0n
 	if (!hasRegularDiscount !== (regularNet === 0n)) return undefined
-	return { regularLines, regularNet, statutoryNet, hasRegularDiscount }
+	const sharedRate = regularLines[0]?.rate
+	const uniformRate =
+		promotionNet === 0n &&
+		regularLines.length > 0 &&
+		sharedRate &&
+		regularLines.every(line => line.rate === sharedRate)
+			? sharedRate
+			: undefined
+	return { regularLines, regularNet, statutoryNet, hasRegularDiscount, uniformRate }
 }
 
 export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
@@ -1112,7 +1142,7 @@ export function buildReceiptDocumentMarkup(
 			}${groupAllocation
 				.map(
 					row =>
-						`<div>${escapeReceiptHtml(row.classification.replaceAll("_", " ").toUpperCase())} · ${escapeReceiptHtml(row.name)} · ID: ${escapeReceiptHtml(row.idNo)} · TIN: ${escapeReceiptHtml(row.tin || "-")} · Share: ${escapeReceiptHtml(row.shareInclusive)} · VAT-exempt: ${escapeReceiptHtml(row.vatExemptAmount)} · VAT exemption: ${escapeReceiptHtml(row.vatExemption || "0.00")} · Discount: ${escapeReceiptHtml(row.discount)} · Due: ${escapeReceiptHtml(row.amountDue || row.net)} · Signature: ${escapeReceiptHtml(row.signature || "-")}</div>`
+						`<div>${escapeReceiptHtml(row.classification.replaceAll("_", " ").toUpperCase())} · ${escapeReceiptHtml(row.name)} · ID: ${escapeReceiptHtml(row.idNo)} · TIN: ${escapeReceiptHtml(row.tin || "-")} · Share: ${escapeReceiptHtml(row.shareInclusive)} · VAT-exempt: ${escapeReceiptHtml(row.vatExemptAmount)} · VAT exemption: ${escapeReceiptHtml(row.vatExemption || "0.00")} · Discount${row.rate ? ` (${escapeReceiptHtml(formatInvoiceDiscountRate(row.rate))})` : ""}: ${escapeReceiptHtml(row.discount)} · Due: ${escapeReceiptHtml(row.amountDue || row.net)} · Signature: ${escapeReceiptHtml(row.signature || "-")}</div>`
 				)
 				.join(
 					""
@@ -1280,10 +1310,14 @@ export function buildReceiptDocumentMarkup(
 					const discountRowLabel = qualifiedPromotion
 						? "Regular promotional discount"
 						: `${programme?.label ?? "Discount"} (${formatInvoiceDiscountRate(row.discountRate)})`
+					const retailBasis =
+						row.discountBasis === "retail_price"
+							? `<tr><th>Discount basis</th><td>VAT-inclusive price. The totals line is this discount net of VAT.</td></tr>`
+							: ""
 					const minimumReference = qualifiedPromotion
 						? `<br /><small>Statutory minimum: ${escapeReceiptHtml(formatInvoiceDiscountRate(row.statutoryDiscountRate))} (reference)</small>`
 						: ""
-					return `<table class="qb-receipt-small-table"><caption>Line ${escapeReceiptHtml(String(row.lineNo))}: ${escapeReceiptHtml(row.description)}${minimumReference}</caption><tbody><tr><th>${escapeReceiptHtml(baseLabel)}</th><td>${calculatedCurrency(Number(row.discountBase))}</td></tr><tr><th>${escapeReceiptHtml(discountRowLabel)}</th><td>${calculatedCurrency(Number(row.discountAmount))}</td></tr><tr><th>${escapeReceiptHtml(vatLabel)}</th><td>${calculatedCurrency(Number(row.vatExemptionAmount))}</td></tr></tbody></table>`
+					return `<table class="qb-receipt-small-table"><caption>Line ${escapeReceiptHtml(String(row.lineNo))}: ${escapeReceiptHtml(row.description)}${minimumReference}</caption><tbody><tr><th>${escapeReceiptHtml(baseLabel)}</th><td>${calculatedCurrency(Number(row.discountBase))}</td></tr><tr><th>${escapeReceiptHtml(discountRowLabel)}</th><td>${calculatedCurrency(Number(row.discountAmount))}</td></tr>${retailBasis}<tr><th>${escapeReceiptHtml(vatLabel)}</th><td>${calculatedCurrency(Number(row.vatExemptionAmount))}</td></tr></tbody></table>`
 				})
 				.join(
 					""
@@ -1295,7 +1329,7 @@ export function buildReceiptDocumentMarkup(
 		? `<section class="qb-receipt-discount-breakdown qb-receipt-regular-discounts"><strong>REGULAR DISCOUNTS</strong>${regularDiscounts.regularLines
 				.map(
 					line =>
-						`<table class="qb-receipt-small-table"><caption>Line ${line.lineNo}: ${escapeReceiptHtml(line.description)}</caption><tbody><tr><th>Regular discount (${line.basis})</th><td>${calculatedCurrency(Number(line.amount) / 100)}</td></tr></tbody></table>`
+						`<table class="qb-receipt-small-table"><caption>Line ${line.lineNo}: ${escapeReceiptHtml(line.description)}</caption><tbody><tr><th>Regular discount (${line.rate ? `${line.rate}, ` : ""}${line.basis})</th><td>${calculatedCurrency(Number(line.amount) / 100)}</td></tr></tbody></table>`
 				)
 				.join("")}</section>`
 		: ""
@@ -1372,11 +1406,28 @@ export function buildReceiptDocumentMarkup(
 							: vatSalesSummaryMarkup
 	const groupOrdinary = Number(receipt.groupDiscountAllocation?.ordinaryDiscount || 0)
 	const groupStatutory = Number(receipt.groupDiscountAllocation?.totalDiscount || 0)
+	const groupRates = [
+		...new Set(
+			groupAllocation.map(row => row.rate).filter((rate): rate is string => Boolean(rate))
+		),
+	]
+	const groupRate =
+		groupRates.length === 1 ? formatInvoiceDiscountRate(groupRates[0]) : "Rate not recorded"
+	const groupDiscountLabel =
+		groupRate === "Rate not recorded"
+			? discountLabel
+			: `Less: Discount (${groupRate})<br /><small>[SC/PWD/NAAC/MOV/SP]</small>`
+	const netOfVatStatutory =
+		receipt.calculationComplete === true &&
+		receipt.discountBase !== undefined &&
+		receipt.discountBase !== null
+			? discountBase
+			: Math.max(discountBase, scPwdDiscount)
 	const discountRowsMarkup = groupAllocation.length
-		? `${groupOrdinary > 0 ? `<tr><th>Less: Regular discount<br /><small>(before statutory)</small></th><td>${calculatedCurrency(groupOrdinary)}</td></tr>` : ""}<tr><th>${discountLabel}</th><td>${calculatedCurrency(groupStatutory)}</td></tr>`
+		? `${groupOrdinary > 0 ? `<tr><th>Less: Regular discount<br /><small>(before statutory)</small></th><td>${calculatedCurrency(groupOrdinary)}</td></tr>` : ""}<tr><th>${groupDiscountLabel}</th><td>${calculatedCurrency(groupStatutory)}</td></tr>`
 		: regularDiscounts?.hasRegularDiscount
-			? `<tr><th>Less: Regular discount<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.regularNet) / 100)}</td></tr>${regularDiscounts.statutoryNet > 0n ? `<tr><th>Less: Statutory discount<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.statutoryNet) / 100)}</td></tr>` : ""}`
-			: `<tr><th>${discountLabel}</th><td>${calculatedCurrency(Math.max(discountBase, scPwdDiscount))}</td></tr>`
+			? `<tr><th>Less: Regular discount${regularDiscounts.uniformRate ? ` (${regularDiscounts.uniformRate})` : ""}<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.regularNet) / 100)}</td></tr>${regularDiscounts.statutoryNet > 0n ? `<tr><th>Less: Statutory discount<br /><small>(net of VAT)</small></th><td>${calculatedCurrency(Number(regularDiscounts.statutoryNet) / 100)}</td></tr>` : ""}`
+			: `<tr><th>${discountLabel}</th><td>${calculatedCurrency(netOfVatStatutory)}</td></tr>`
 	const totalsMarkup = usesSimplifiedVatTotals
 		? `
 								<tr><th>${simplifiedSalesLabel}</th><td>${calculatedCurrency(totalSales)}</td></tr>
@@ -1395,7 +1446,11 @@ export function buildReceiptDocumentMarkup(
 								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${calculatedCurrency(totalAmountDue)}</td></tr>
 					`
 	const typedBeneficiaryIdNo = receipt.beneficiaryIdNo?.trim()
-	const beneficiaryIdNo = typedBeneficiaryIdNo || receipt.oscaPwdIdNo?.trim()
+	const soleGroupBeneficiary = groupAllocation.length === 1 ? groupAllocation[0] : undefined
+	const beneficiaryIdNo =
+		typedBeneficiaryIdNo || receipt.oscaPwdIdNo?.trim() || soleGroupBeneficiary?.idNo?.trim()
+	const printedSignature =
+		receipt.cardholderSignature?.trim() || soleGroupBeneficiary?.signature?.trim() || ""
 	const beneficiaryIdLabel = typedBeneficiaryIdNo
 		? getBeneficiaryIdLabel(receipt.beneficiaryIdType)
 		: "OSCA/SC/PWD ID No."
@@ -1486,7 +1541,7 @@ export function buildReceiptDocumentMarkup(
 							<div>SC/PWD/NAAC/MOV/<br />Solo Parent ID No.:</div>
 							<div class="qb-receipt-signature-boxes"><span>${escapeReceiptHtml(beneficiaryIdNo || "")}</span></div>
 							<div>SC/PWD/NAAC/MOV/<br />Solo Parent Signature:</div>
-							<div class="qb-receipt-signature-boxes"><span>${escapeReceiptHtml(receipt.cardholderSignature || "")}</span></div>
+							<div class="qb-receipt-signature-boxes"><span>${escapeReceiptHtml(printedSignature)}</span></div>
 						</div>
 					</div>
 				</section>

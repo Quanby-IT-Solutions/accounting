@@ -306,10 +306,10 @@ describe("saved discount line presentation facts", () => {
 			row.company.business_tax_regime = "non_vat"
 			const html = buildReceiptDocumentMarkup(snapshot.receipt, snapshot.template)
 			expect(html).toContain(
-				`Regular discount (${vatInclusive ? "VAT-inclusive" : "VAT-exclusive"})</th><td>${vatInclusive ? "112.00" : "100.00"}</td>`
+				`Regular discount (10%, ${vatInclusive ? "VAT-inclusive" : "VAT-exclusive"})</th><td>${vatInclusive ? "112.00" : "100.00"}</td>`
 			)
 			expect(html).toContain(
-				"Less: Regular discount<br /><small>(net of VAT)</small></th><td>100.00</td>"
+				"Less: Regular discount (10%)<br /><small>(net of VAT)</small></th><td>100.00</td>"
 			)
 			expect(html).toContain(
 				"Less: Statutory discount<br /><small>(net of VAT)</small></th><td>200.00</td>"

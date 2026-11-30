@@ -276,6 +276,7 @@ export function buildDocumentSnapshot(
 		oscaPwdIdNo: text(i.osca_pwd_id_no),
 		beneficiaryIdType: i.beneficiary_id_type ?? null,
 		beneficiaryIdNo: text(i.beneficiary_id_no),
+		groupDiscountAllocation: i.group_discount_allocation ?? null,
 		statutoryDiscountBreakdown: Array.isArray(i.statutory_discount_breakdown)
 			? JSON.parse(JSON.stringify(i.statutory_discount_breakdown))
 			: null,

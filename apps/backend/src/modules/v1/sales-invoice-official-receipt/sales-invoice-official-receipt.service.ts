@@ -1367,7 +1367,7 @@ export class SalesInvoiceOfficialReceiptService {
 				? lineRows
 				: await resolveInvoicePostingTaxLines(tx, invoice, lineRows)
 
-		const totals = recordedBenefit
+		let totals = recordedBenefit
 			? await this.computeRecordedInvoiceTotals(invoice, lineRows, tx)
 			: historical
 				? computeHistoricalInvoiceTotals({
@@ -1407,6 +1407,8 @@ export class SalesInvoiceOfficialReceiptService {
 						invoice.additionalVat,
 						tx
 					)
+		if (!historical && !recordedBenefit)
+			totals = await this.reapplyStoredGroupAllocation(tx, invoice.id, invoice.companyId, totals)
 		if (
 			postingLines.some((line, index) => line.taxConfigId !== lineRows[index]?.taxConfigId) &&
 			(Math.abs(toNumber(totals.netAmount) - toNumber(invoice.netAmount)) > 0.009 ||
@@ -3593,6 +3595,41 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException("No active POS terminal is configured for Quanby sales.")
 		}
 		return terminal
+	}
+
+	/** Posting recomputes line prices. Put the saved group allocation back on those totals. */
+	private async reapplyStoredGroupAllocation(
+		tx: DBClient,
+		invoiceId: number,
+		companyId: string,
+		totals: ComputedTotals
+	): Promise<ComputedTotals> {
+		if (!(await schemaCapability(tx)).birFunctional) return totals
+		const allocation = rowsFromExecuteResult<{ allocation: StoredGroupDiscountAllocation | null }>(
+			await tx.execute(sql`
+				SELECT group_discount_allocation AS allocation
+				FROM sales_invoice WHERE id=${invoiceId} AND company_id=${companyId}
+			`)
+		)[0]?.allocation
+		if (!allocation?.allocations?.length) return totals
+		const applied = applyGroupDiscountToTotals({
+			grossAmount: totals.grossAmount,
+			vatableAmount: totals.vatableAmount,
+			vatExemptAmount: totals.vatExemptAmount,
+			zeroRatedAmount: totals.zeroRatedAmount,
+			outputVatAmount: totals.outputVatAmount,
+			netAmount: totals.netAmount,
+			lines: totals.lines,
+			allocation,
+			vatRate: Number(allocation.vatRate),
+		})
+		if ("error" in applied) throw new BadRequestException(applied.error)
+		return {
+			...totals,
+			...applied.amounts,
+			lines: applied.lines,
+			groupDiscountAllocation: allocation,
+		}
 	}
 
 	private async applyGroupAllocation(

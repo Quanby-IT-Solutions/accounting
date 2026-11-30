@@ -119,10 +119,10 @@ for (const [code, category, rate, mode, label, amount, total, vat] of programmes
 					`${label} discount \\(${Number(rate) * 100}%\\)<\\/th><td>${amount.toFixed(2)}<\\/td>`
 				)
 			)
-			assert.match(html, /Regular discount \(VAT-inclusive\)<\/th><td>112\.00<\/td>/)
+			assert.match(html, /Regular discount \(10%, VAT-inclusive\)<\/th><td>112\.00<\/td>/)
 			assert.match(
 				html,
-				/Less: Regular discount<br \/><small>\(net of VAT\)<\/small><\/th><td>100\.00<\/td>/
+				/Less: Regular discount \(10%\)<br \/><small>\(net of VAT\)<\/small><\/th><td>100\.00<\/td>/
 			)
 			assert.match(
 				html,
@@ -141,14 +141,21 @@ for (const [code, category, rate, mode, label, amount, total, vat] of programmes
 	})
 }
 
-test("a regular invoice with complete saved facts has a known discount amount but no invented rate", () => {
-	const receipt = makeReceipt([{ ...ordinary, discountAmount: "112.00" }])
-	const html = buildReceiptDocumentMarkup(receipt, DEFAULT_RECEIPT_TEMPLATE)
-	assert.ok(html.includes("REGULAR DISCOUNTS"))
-	assert.match(html, /Regular discount \(VAT-inclusive\)<\/th><td>112\.00<\/td>/)
-	assert.ok(!html.includes("Regular discount (10%)"))
-	assert.ok(!html.includes("Less: Statutory discount"))
-	assert.match(html, /TOTAL AMOUNT DUE<\/th><td>1,008\.00<\/td>/)
+test("a regular invoice prints a rate only when the saved discount is exactly that percentage", () => {
+	const exact = makeReceipt([{ ...ordinary, discountAmount: "112.00" }])
+	const exactHtml = buildReceiptDocumentMarkup(exact, DEFAULT_RECEIPT_TEMPLATE)
+	assert.ok(exactHtml.includes("REGULAR DISCOUNTS"))
+	assert.match(exactHtml, /Regular discount \(10%, VAT-inclusive\)<\/th><td>112\.00<\/td>/)
+	assert.match(
+		exactHtml,
+		/Less: Regular discount \(10%\)<br \/><small>\(net of VAT\)<\/small><\/th><td>100\.00<\/td>/
+	)
+	assert.ok(!exactHtml.includes("Less: Statutory discount"))
+	assert.match(exactHtml, /TOTAL AMOUNT DUE<\/th><td>1,008\.00<\/td>/)
+	const uneven = makeReceipt([{ ...ordinary, discountAmount: "113.00" }])
+	const unevenHtml = buildReceiptDocumentMarkup(uneven, DEFAULT_RECEIPT_TEMPLATE)
+	assert.match(unevenHtml, /Regular discount \(VAT-inclusive\)<\/th><td>113\.00<\/td>/)
+	assert.ok(!unevenHtml.includes("Regular discount (10"))
 })
 
 test("VAT-inclusive and exclusive regular amounts retain their own saved price bases", () => {
@@ -158,11 +165,11 @@ test("VAT-inclusive and exclusive regular amounts retain their own saved price b
 		{ ...ordinary, unitPrice: "1000.00", discountAmount: "100.00", vatInclusive: false },
 	])
 	const html = buildReceiptDocumentMarkup(receipt, DEFAULT_RECEIPT_TEMPLATE)
-	assert.match(html, /Regular discount \(VAT-inclusive\)<\/th><td>112\.00<\/td>/)
-	assert.match(html, /Regular discount \(VAT-exclusive\)<\/th><td>100\.00<\/td>/)
+	assert.match(html, /Regular discount \(10%, VAT-inclusive\)<\/th><td>112\.00<\/td>/)
+	assert.match(html, /Regular discount \(10%, VAT-exclusive\)<\/th><td>100\.00<\/td>/)
 	assert.match(
 		html,
-		/Less: Regular discount<br \/><small>\(net of VAT\)<\/small><\/th><td>200\.00<\/td>/
+		/Less: Regular discount \(10%\)<br \/><small>\(net of VAT\)<\/small><\/th><td>200\.00<\/td>/
 	)
 	assert.match(
 		html,
@@ -295,7 +302,7 @@ for (const [code, category, minimum] of [
 		assert.match(html, /Regular promotional discount<\/th><td>446\.43<\/td>/)
 		assert.ok(html.includes(`Statutory minimum: ${Number(minimum) * 100}% (reference)`))
 		assert.match(html, /VAT exemption \(12%\)<\/th><td>120\.00<\/td>/)
-		assert.match(html, /Regular discount \(VAT-inclusive\)<\/th><td>112\.00<\/td>/)
+		assert.match(html, /Regular discount \(10%, VAT-inclusive\)<\/th><td>112\.00<\/td>/)
 		assert.match(
 			html,
 			/Less: Regular discount<br \/><small>\(net of VAT\)<\/small><\/th><td>546\.43<\/td>/

@@ -24,6 +24,7 @@ function fixture() {
 		document_number: "000293",
 		kind: "invoice",
 		invoice_id: 293,
+		invoice_status: null as string | null,
 	}
 	const execute = jest.fn().mockResolvedValueOnce([row]).mockResolvedValue([])
 	const storage = { getFile: jest.fn().mockResolvedValue(bytes), uploadBuffer: jest.fn() }
@@ -89,6 +90,49 @@ describe("saved document content availability", () => {
 		await expect(f.service.getContent("company-b", id)).rejects.toBeInstanceOf(NotFoundException)
 		expect(f.storage.getFile).not.toHaveBeenCalled()
 		expect(f.execute).toHaveBeenCalledTimes(1)
+	})
+
+	it("reprints a posted invoice without the draft watermark and keeps the snapshotted amounts", async () => {
+		const f = fixture()
+		f.row.invoice_status = "posted"
+		const clean = Buffer.from("%PDF-1.7 issued without a draft watermark")
+		const snapshot = {
+			receipt: {
+				documentNo: "000293",
+				companyId: company,
+				isDraft: true,
+				documentStatus: "draft",
+				netAmount: 3157.14,
+				totalAmountDue: 3157.14,
+			},
+			template: { templateType: "vat_invoice" },
+		}
+		jest.mocked(renderInvoicePdf).mockResolvedValue(clean)
+		f.storage.getFile.mockResolvedValue(clean)
+		f.storage.uploadBuffer.mockResolvedValue({ key: "issued.pdf" })
+		f.execute.mockReset().mockImplementation(async query => {
+			const sql = new PgDialect().sqlToQuery(query).sql
+			if (sql.includes("SELECT status,")) return [f.row]
+			if (sql.includes("SELECT snapshot")) return [{ snapshot }]
+			if (sql.includes("FROM transaction_document_repairs")) return []
+			if (sql.includes("INSERT INTO transaction_document_repairs")) return [{ document_id: id }]
+			return []
+		})
+		await expect(f.service.getContent(company, id, "actor-1")).resolves.toEqual({
+			bytes: clean,
+			filename: `invoice-000293-${id}.pdf`,
+		})
+		expect(renderInvoicePdf).toHaveBeenCalledWith(
+			expect.objectContaining({
+				isDraft: false,
+				documentStatus: "posted",
+				documentNo: "000293",
+				netAmount: 3157.14,
+				totalAmountDue: 3157.14,
+			}),
+			snapshot.template
+		)
+		expect(JSON.stringify(f.execute.mock.calls)).not.toMatch(/UPDATE sales_invoice|password|secret/)
 	})
 
 	it("rebuilds a missing stored PDF from the posted snapshot and keeps the invoice unchanged", async () => {
