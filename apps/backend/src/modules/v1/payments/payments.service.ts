@@ -4,7 +4,7 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 
 import { parseInvoiceMoneyCents } from "@repo/contracts/invoice-calculation"
 import { resolveStoredReceiptType, type StoredReceiptType } from "@repo/contracts/receipt-template"
@@ -21,6 +21,7 @@ import {
 	salesReturns,
 	users,
 } from "@repo/db/schema"
+import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import {
@@ -188,13 +189,15 @@ export class PaymentsService {
 			.from(salesInvoices)
 			.where(eq(salesInvoices.companyId, companyId))
 		const invoiceIds = invoiceRows.map(row => row.id)
-		const companyReceipts = and(
-			eq(salesPayments.companyId, companyId),
-			isNull(salesPayments.salesInvoiceId)
-		)
+		const receiptsReady = (await schemaCapability(this.db)).unappliedReceipts
+		const companyReceipts = receiptsReady
+			? and(sql`company_id = ${companyId}`, isNull(salesPayments.salesInvoiceId))
+			: undefined
 		const filters = [
 			invoiceIds.length
-				? or(inArray(salesPayments.salesInvoiceId, invoiceIds), companyReceipts)
+				? companyReceipts
+					? or(inArray(salesPayments.salesInvoiceId, invoiceIds), companyReceipts)
+					: inArray(salesPayments.salesInvoiceId, invoiceIds)
 				: companyReceipts,
 			input.salesInvoiceId ? eq(salesPayments.salesInvoiceId, input.salesInvoiceId) : undefined,
 		].filter(Boolean)
@@ -245,14 +248,17 @@ export class PaymentsService {
 
 	async get(id: number, actorId?: string): Promise<PaymentOutput> {
 		const payment = await this.getPaymentRow(id)
-		let companyId: string | null = payment.companyId
+		const receiptCompany = (await schemaCapability(this.db)).unappliedReceipts
+			? await this.paymentCompanyId(payment.id)
+			: null
+		let companyId: string | null = receiptCompany
 		if (actorId) {
 			if (payment.salesInvoiceId) {
 				await this.assertInvoiceCompany(payment.salesInvoiceId, actorId)
 				companyId = companyId ?? (await this.invoiceCompanyId(payment.salesInvoiceId))
 			} else {
-				if (!payment.companyId) throw new NotFoundException(`Payment #${id} not found.`)
-				await this.assertCompany(payment.companyId, actorId)
+				if (!receiptCompany) throw new NotFoundException(`Payment #${id} not found.`)
+				await this.assertCompany(receiptCompany, actorId)
 			}
 		}
 		const templateTitle = companyId ? await this.paymentTemplateTitle(companyId) : null
@@ -265,6 +271,9 @@ export class PaymentsService {
 		input: V1Inputs["payments"]["acknowledge"],
 		actorId: string
 	): Promise<PaymentOutput> {
+		if (!(await schemaCapability(this.db)).unappliedReceipts) {
+			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+		}
 		const companyId = await this.resolveUserCompanyId(actorId)
 		await this.assertCompany(companyId, actorId)
 		if (!["cash", "card", "bank_transfer", "ewallet", "check"].includes(input.tenderType)) {
@@ -318,7 +327,6 @@ export class PaymentsService {
 				.insert(salesPayments)
 				.values({
 					salesInvoiceId: null,
-					companyId,
 					paymentMethod: tenderTypeToPaymentMethod(input.tenderType),
 					amount: toMoney(amount),
 					referenceNo: input.referenceNo?.trim() || null,
@@ -342,6 +350,9 @@ export class PaymentsService {
 				})
 				.returning()
 			if (!payment) throw new BadRequestException("Failed to record the acknowledgement receipt.")
+			await tx.execute(sql`
+				UPDATE sales_payments SET company_id = ${companyId} WHERE id = ${payment.id}
+			`)
 			const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
 				companyId,
 				branchId: null,
@@ -405,6 +416,16 @@ export class PaymentsService {
 	private async invoiceCompanyId(invoiceId: number) {
 		const invoice = await this.getInvoice(invoiceId)
 		return invoice.companyId
+	}
+
+	private async paymentCompanyId(paymentId: number) {
+		const result = await this.db.execute(sql`
+			SELECT company_id AS "companyId" FROM sales_payments WHERE id = ${paymentId} LIMIT 1
+		`)
+		const rows = Array.isArray(result)
+			? (result as { companyId?: string | null }[])
+			: ((result as { rows?: { companyId?: string | null }[] }).rows ?? [])
+		return rows[0]?.companyId ?? null
 	}
 
 	async updateReconciliation(

@@ -136,6 +136,7 @@ type V1FeatureContracts = {
 	glLedger: typeof glLedgerContract
 	looseleafBooks: typeof looseleafBooksContract
 	eJournal: typeof eJournalContract
+	einvoiceFunctional: typeof einvoiceFunctionalContract
 	trialBalance: typeof trialBalanceContract
 	financialStatements: typeof financialStatementsContract
 	taxManagement: typeof taxManagementContract

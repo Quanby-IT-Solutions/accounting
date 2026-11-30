@@ -11,6 +11,7 @@ import { inArray, sql } from "drizzle-orm"
 import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
+import { schemaCapability } from "@repo/db/schema-capability"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { publicCompanyTin } from "@/common/company/company-identity"
@@ -861,6 +862,7 @@ export class SetupService {
 				posSupplierAccreditationNo: providerText(provider?.posSupplierAccreditationNo),
 			}
 			if (!companyId) return { records: [], managedFields }
+			const ready = await schemaCapability(this.db)
 
 			const records = rowsFromExecuteResult<{
 				id: string
@@ -876,10 +878,7 @@ export class SetupService {
 				rdoCode: string
 				birCertificateOfRegistrationNo: string
 				ptuAccreditationNo: string
-				eInvoicePermitNo: string | null
-				eInvoicePermitIssuedAt: string | null
-				eInvoicePermitValidUntil: string | null
-				statutoryDiscountAccountCode: string | null
+				databaseUpdateNotice: string | null
 				businessStyle: string | null
 				businessAddress: string
 				zipCode: string
@@ -916,10 +915,6 @@ export class SetupService {
 						"rdo_code" AS "rdoCode",
 						"bir_certificate_of_registration_no" AS "birCertificateOfRegistrationNo",
 						"ptu_accreditation_no" AS "ptuAccreditationNo",
-						"e_invoice_permit_no" AS "eInvoicePermitNo",
-						"e_invoice_permit_issued_at"::text AS "eInvoicePermitIssuedAt",
-						"e_invoice_permit_valid_until"::text AS "eInvoicePermitValidUntil",
-						(SELECT account_code FROM chart_of_accounts WHERE id = companies.statutory_discount_account_id) AS "statutoryDiscountAccountCode",
 						"business_style" AS "businessStyle",
 						"business_address" AS "businessAddress",
 						"zip_code" AS "zipCode",
@@ -949,10 +944,6 @@ export class SetupService {
 				id: row.id,
 				referenceNo: `CP-2026-${String(index + 1).padStart(4, "0")}`,
 				tin: publicCompanyTin(row.tin),
-				eInvoicePermitNo: row.eInvoicePermitNo ?? "",
-				eInvoicePermitIssuedAt: row.eInvoicePermitIssuedAt ?? "",
-				eInvoicePermitValidUntil: row.eInvoicePermitValidUntil ?? "",
-				statutoryDiscountAccountCode: row.statutoryDiscountAccountCode ?? "",
 				tinIssuanceDate: row.tinIssuanceDate ?? "",
 				taxpayerType: row.taxpayerType ?? "",
 				psicCode: row.psicCode ?? "",
@@ -975,7 +966,36 @@ export class SetupService {
 							? "Non-VAT"
 							: "Unconfigured",
 				issuingScope: accountTypeLabel(row.issuingScope),
+				eInvoicePermitNo: "",
+				eInvoicePermitIssuedAt: "",
+				eInvoicePermitValidUntil: "",
+				statutoryDiscountAccountCode: "",
+				databaseUpdateNotice: ready.birFunctional
+					? ""
+					: "E-invoice permit, permit validity, and the statutory discount account need a database update. The rest of this profile can still be saved.",
 			}))
+			if (ready.birFunctional && records[0]) {
+				const extra = rowsFromExecuteResult<{
+					eInvoicePermitNo: string | null
+					eInvoicePermitIssuedAt: string | null
+					eInvoicePermitValidUntil: string | null
+					statutoryDiscountAccountCode: string | null
+				}>(
+					await this.db.execute(sql`
+						SELECT e_invoice_permit_no AS "eInvoicePermitNo",
+							e_invoice_permit_issued_at::text AS "eInvoicePermitIssuedAt",
+							e_invoice_permit_valid_until::text AS "eInvoicePermitValidUntil",
+							(SELECT account_code FROM chart_of_accounts WHERE id = companies.statutory_discount_account_id) AS "statutoryDiscountAccountCode"
+						FROM companies WHERE id = ${companyId} LIMIT 1
+					`)
+				)[0]
+				if (extra) {
+					records[0].eInvoicePermitNo = extra.eInvoicePermitNo ?? ""
+					records[0].eInvoicePermitIssuedAt = extra.eInvoicePermitIssuedAt ?? ""
+					records[0].eInvoicePermitValidUntil = extra.eInvoicePermitValidUntil ?? ""
+					records[0].statutoryDiscountAccountCode = extra.statutoryDiscountAccountCode ?? ""
+				}
+			}
 
 			return { records, managedFields }
 		}
@@ -1572,15 +1592,6 @@ export class SetupService {
 			rdoCode: stringValue(draft, "rdoCode", ""),
 			birCertificateOfRegistrationNo: stringValue(draft, "birCertificateOfRegistrationNo", ""),
 			ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", ""),
-			eInvoicePermitNo: nullableStringValue(draft, "eInvoicePermitNo"),
-			eInvoicePermitIssuedAt: nullableStringValue(draft, "eInvoicePermitIssuedAt"),
-			eInvoicePermitValidUntil: nullableStringValue(draft, "eInvoicePermitValidUntil"),
-			statutoryDiscountAccountId: await statutoryDiscountAccountId(
-				db,
-				existingCompanyId,
-				draft,
-				previousProfile
-			),
 			businessStyle: stringValue(draft, "businessStyle", ""),
 			businessAddress: stringValue(draft, "businessAddress", ""),
 			zipCode: stringValue(draft, "zipCode", ""),
@@ -1619,10 +1630,6 @@ export class SetupService {
 					"rdo_code" = ${company.rdoCode},
 					"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
 					"ptu_accreditation_no" = ${company.ptuAccreditationNo},
-					"e_invoice_permit_no" = ${company.eInvoicePermitNo},
-					"e_invoice_permit_issued_at" = ${company.eInvoicePermitIssuedAt}::date,
-					"e_invoice_permit_valid_until" = ${company.eInvoicePermitValidUntil}::date,
-					"statutory_discount_account_id" = ${company.statutoryDiscountAccountId},
 					"business_style" = ${company.businessStyle || null},
 					"business_address" = ${company.businessAddress},
 					"zip_code" = ${company.zipCode},
@@ -1654,6 +1661,7 @@ export class SetupService {
 				company,
 				previousProfile
 			)
+			await this.persistBirCompanyFields(db, existingCompanyId, draft, previousProfile)
 			return existingCompanyId
 		}
 
@@ -1687,10 +1695,6 @@ export class SetupService {
 					"rdo_code",
 					"bir_certificate_of_registration_no",
 					"ptu_accreditation_no",
-					"e_invoice_permit_no",
-					"e_invoice_permit_issued_at",
-					"e_invoice_permit_valid_until",
-					"statutory_discount_account_id",
 					"business_style",
 					"business_address",
 					"zip_code",
@@ -1738,10 +1742,6 @@ export class SetupService {
 					${company.rdoCode},
 					${company.birCertificateOfRegistrationNo},
 					${company.ptuAccreditationNo},
-					${company.eInvoicePermitNo},
-					${company.eInvoicePermitIssuedAt}::date,
-					${company.eInvoicePermitValidUntil}::date,
-					${company.statutoryDiscountAccountId},
 					${company.businessStyle || null},
 					${company.businessAddress},
 					${company.zipCode},
@@ -1790,7 +1790,27 @@ export class SetupService {
 		`)
 
 		await this.recordCompanySettings(db, userId, inserted.id, "create", company, null)
+		await this.persistBirCompanyFields(db, inserted.id, draft, null)
 		return inserted.id
+	}
+
+	private async persistBirCompanyFields(
+		db: DBClient,
+		companyId: string,
+		draft: SetupDraft,
+		previousProfile: Record<string, unknown> | null
+	) {
+		const ready = await schemaCapability(db)
+		if (!ready.birFunctional) return
+		const accountId = await statutoryDiscountAccountId(db, companyId, draft, previousProfile)
+		await db.execute(sql`
+			UPDATE companies
+			SET e_invoice_permit_no = ${nullableStringValue(draft, "eInvoicePermitNo")},
+				e_invoice_permit_issued_at = ${nullableStringValue(draft, "eInvoicePermitIssuedAt")}::date,
+				e_invoice_permit_valid_until = ${nullableStringValue(draft, "eInvoicePermitValidUntil")}::date,
+				statutory_discount_account_id = ${accountId}
+			WHERE id = ${companyId}
+		`)
 	}
 
 	private async recordCompanySettings(

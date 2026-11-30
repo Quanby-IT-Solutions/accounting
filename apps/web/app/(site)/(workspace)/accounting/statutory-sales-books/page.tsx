@@ -22,11 +22,13 @@ export default function StatutorySalesBooksPage() {
 	const [from, setFrom] = useState(`${today.slice(0, 8)}01`)
 	const [to, setTo] = useState(today)
 	const [query, setQuery] = useState({ book, from, to })
-	const report = useQuery(
-		orpc.einvoiceFunctional.statutoryBook.queryOptions({
+	const schema = useQuery(orpc.einvoiceFunctional.schemaStatus.queryOptions())
+	const report = useQuery({
+		...orpc.einvoiceFunctional.statutoryBook.queryOptions({
 			input: query,
-		})
-	)
+		}),
+		enabled: schema.data?.birFunctional === true,
+	})
 	const title = BOOKS.find(item => item[0] === query.book)?.[1] ?? "Statutory Sales Book"
 	const rows = report.data ?? []
 
@@ -130,7 +132,11 @@ export default function StatutorySalesBooksPage() {
 					Show book
 				</Button>
 			</form>
-			{report.isLoading ? (
+			{schema.data && !schema.data.birFunctional ? (
+				<p role="status" className="rounded-md border p-4 text-sm">
+					These statutory sales books need a database update. The Sales Book Journal is unchanged.
+				</p>
+			) : report.isLoading ? (
 				<p role="status" className="text-muted-foreground text-sm">
 					Loading {title}…
 				</p>

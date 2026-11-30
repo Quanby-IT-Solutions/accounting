@@ -94,6 +94,7 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 			"defaultGoodsInvoiceTitle",
 			"defaultServicesInvoiceTitle",
 			"ptuAccreditationNo",
+			"databaseUpdateNotice",
 			"eInvoicePermitNo",
 			"eInvoicePermitIssuedAt",
 			"eInvoicePermitValidUntil",
@@ -421,6 +422,13 @@ export default function CompanyProfilePage() {
 					visibleWhen: record => Boolean(record.birCertificateOfRegistrationNo?.trim()),
 					helpText:
 						"An existing reference saved with this profile. Clear any placeholder, or keep the actual reference if available. This is not required from your certificate.",
+				},
+				{
+					key: "databaseUpdateNotice",
+					label: "Database update",
+					readOnly: true,
+					fullWidth: true,
+					visibleWhen: record => Boolean(String(record.databaseUpdateNotice ?? "").trim()),
 				},
 				{
 					key: "eInvoicePermitNo",

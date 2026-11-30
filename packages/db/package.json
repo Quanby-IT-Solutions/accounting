@@ -32,6 +32,10 @@
 		"./audit-log": {
 			"types": "./dist/audit-log.d.ts",
 			"default": "./dist/audit-log.js"
+		},
+		"./schema-capability": {
+			"types": "./dist/schema-capability.d.ts",
+			"default": "./dist/schema-capability.js"
 		}
 	},
 	"typesVersions": {
@@ -53,6 +57,9 @@
 			],
 			"audit-log": [
 				"./dist/audit-log.d.ts"
+			],
+			"schema-capability": [
+				"./dist/schema-capability.d.ts"
 			]
 		}
 	},

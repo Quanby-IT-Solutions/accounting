@@ -13,7 +13,11 @@ export default function ManualInvoicesPage() {
 	const [from, setFrom] = useState(`${today.slice(0, 8)}01`)
 	const [to, setTo] = useState(today)
 	const [period, setPeriod] = useState({ from, to })
-	const report = useQuery(orpc.einvoiceFunctional.manualInvoices.queryOptions({ input: period }))
+	const schema = useQuery(orpc.einvoiceFunctional.schemaStatus.queryOptions())
+	const report = useQuery({
+		...orpc.einvoiceFunctional.manualInvoices.queryOptions({ input: period }),
+		enabled: schema.data?.birFunctional === true,
+	})
 	const [serial, setSerial] = useState("")
 	const [reason, setReason] = useState("")
 	const [downFrom, setDownFrom] = useState(today)
@@ -182,7 +186,11 @@ export default function ManualInvoicesPage() {
 					Print
 				</Button>
 			</form>
-			{report.isLoading ? (
+			{schema.data && !schema.data.birFunctional ? (
+				<p role="status" className="rounded-md border p-4 text-sm">
+					Manual downtime invoices need a database update. Ordinary invoice entry is unchanged.
+				</p>
+			) : report.isLoading ? (
 				<p role="status" className="text-muted-foreground text-sm">
 					Loading manual invoices…
 				</p>

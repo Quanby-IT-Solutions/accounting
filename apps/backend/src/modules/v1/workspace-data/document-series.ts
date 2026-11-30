@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm"
 import { MAX_INVOICE_SERIAL } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
+import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
@@ -285,6 +286,14 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				}
 			}
 
+			const ready = await schemaCapability(tx)
+			if (
+				(footer.values.atpValidUntil || footer.values.looseLeafPermitValidUntil) &&
+				!ready.birFunctional
+			) {
+				return Response.json({ message: DATABASE_UPDATE_MESSAGE }, { status: 409 })
+			}
+			const { atpValidUntil, looseLeafPermitValidUntil, ...storedFooter } = footer.values
 			const [created] = await tx
 				.insert(documentSeries)
 				.values({
@@ -298,7 +307,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					nextNo,
 					endNo,
 					atpNo: text.atpNo,
-					...footer.values,
+					...storedFooter,
 					ptuNo: text.ptuNo,
 					dateIssued: text.dateIssued,
 					isVat: (body.isVat as boolean | undefined) ?? true,
@@ -308,6 +317,18 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					notes: text.notes,
 				})
 				.returning()
+			if (
+				created &&
+				ready.birFunctional &&
+				(atpValidUntil !== undefined || looseLeafPermitValidUntil !== undefined)
+			) {
+				await tx.execute(sql`
+					UPDATE document_series
+					SET atp_valid_until = ${atpValidUntil ?? null}::date,
+						loose_leaf_permit_valid_until = ${looseLeafPermitValidUntil ?? null}::date
+					WHERE id = ${created.id}
+				`)
+			}
 
 			return Response.json({ series: created }, { status: 201 })
 		})
@@ -394,13 +415,21 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 					{ status: 400 }
 				)
 			}
+			const ready = await schemaCapability(tx)
+			const pendingValidity = Boolean(
+				footer.values.atpValidUntil || footer.values.looseLeafPermitValidUntil
+			)
+			if (pendingValidity && !ready.birFunctional) {
+				return Response.json({ message: DATABASE_UPDATE_MESSAGE }, { status: 409 })
+			}
+			const { atpValidUntil, looseLeafPermitValidUntil, ...storedFooter } = footer.values
 			const updates: FooterUpdates & {
 				updatedAt: Date
 				nextNo?: number
 				status?: "exhausted"
 				isActive?: boolean
 				notes?: string
-			} = { updatedAt: new Date(), ...footer.values }
+			} = { updatedAt: new Date(), ...storedFooter }
 			if (nextNo !== undefined) {
 				updates.nextNo = nextNo
 				if (nextNo > current.endNo) {
@@ -413,6 +442,17 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 			const [updated] = await tx.update(documentSeries).set(updates).where(ownedSeries).returning()
 			if (!updated) {
 				return Response.json({ message: "Series not found in your company." }, { status: 404 })
+			}
+			if (
+				ready.birFunctional &&
+				(atpValidUntil !== undefined || looseLeafPermitValidUntil !== undefined)
+			) {
+				await tx.execute(sql`
+					UPDATE document_series
+					SET atp_valid_until = ${atpValidUntil ?? null}::date,
+						loose_leaf_permit_valid_until = ${looseLeafPermitValidUntil ?? null}::date
+					WHERE id = ${id} AND company_id = ${companyId}
+				`)
 			}
 
 			return Response.json({ series: updated })

@@ -77,6 +77,7 @@ import {
 	taxConfigurations,
 	users,
 } from "@repo/db/schema"
+import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { salesInvoiceAuditEvent, salesInvoiceAuditValues } from "@/common/audit/sales-invoice-audit"
@@ -209,6 +210,20 @@ function toDateOnly(value: Date | null | undefined) {
 function dateOnlyValue(value: string | null | undefined) {
 	if (!value) return null
 	return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+}
+
+function emptyInvoiceExtras() {
+	return {
+		buyerEmail: null as string | null,
+		buyerDeliveryStatus: null as "sent" | "failed" | null,
+		buyerDeliveryAt: null as string | null,
+		sendToBuyerOnPost: false,
+		manualSerial: null as string | null,
+		downtimeReason: null as string | null,
+		downtimeFrom: null as string | null,
+		downtimeTo: null as string | null,
+		groupDiscountAllocation: null as StoredGroupDiscountAllocation | null,
+	}
 }
 
 function companyVatRegistrationType(company: CompanyRow): SellerVatRegistrationType {
@@ -707,6 +722,21 @@ export class SalesInvoiceOfficialReceiptService {
 				const manualInvoice = manualDowntimeInvoice(input)
 				if (manualInvoice && "error" in manualInvoice)
 					throw new BadRequestException(manualInvoice.error)
+				const ready = await schemaCapability(tx)
+				if (
+					!ready.commercialInvoice &&
+					normalizedInvoiceDocumentType(input.documentType) === "commercial_invoice"
+				)
+					throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+				if (
+					!ready.birFunctional &&
+					(manualInvoice ||
+						input.reservedOfficialNumber ||
+						input.groupBeneficiaries?.length ||
+						input.buyerEmail?.trim() ||
+						input.sendToBuyerOnPost)
+				)
+					throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 				let invoiceNo: string | null = facts?.originalInvoiceNo ?? null
 				let offlineBlockId: number | null = null
 				if (!historical && manualInvoice && !("error" in manualInvoice)) {
@@ -799,16 +829,6 @@ export class SalesInvoiceOfficialReceiptService {
 						discountBeneficiaryName: input.discountBeneficiaryName?.trim() || null,
 						discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
 						cardholderSignature: input.cardholderSignature?.trim() || null,
-						buyerEmail: input.buyerEmail?.trim() || null,
-						sendToBuyerOnPost: input.sendToBuyerOnPost === true,
-						manualSerial:
-							manualInvoice && !("error" in manualInvoice) ? manualInvoice.serial : null,
-						downtimeReason:
-							manualInvoice && !("error" in manualInvoice) ? manualInvoice.reason : null,
-						downtimeFrom: manualInvoice && !("error" in manualInvoice) ? manualInvoice.from : null,
-						downtimeTo: manualInvoice && !("error" in manualInvoice) ? manualInvoice.to : null,
-						groupDiscountAllocation: totals.groupDiscountAllocation ?? null,
-						offlineBlockId,
 						status: "draft",
 						notes: input.notes?.trim() || null,
 						sellerVatRegistrationType: totals.sellerVatRegistrationType,
@@ -828,6 +848,20 @@ export class SalesInvoiceOfficialReceiptService {
 					.returning()
 
 				if (!invoice) throw new BadRequestException("Failed to create sales invoice draft.")
+				if (ready.birFunctional) {
+					await tx.execute(sql`
+						UPDATE sales_invoice
+						SET buyer_email = ${input.buyerEmail?.trim() || null},
+							send_to_buyer_on_post = ${input.sendToBuyerOnPost === true},
+							manual_serial = ${manualInvoice && !("error" in manualInvoice) ? manualInvoice.serial : null},
+							downtime_reason = ${manualInvoice && !("error" in manualInvoice) ? manualInvoice.reason : null},
+							downtime_from = ${manualInvoice && !("error" in manualInvoice) ? manualInvoice.from : null}::date,
+							downtime_to = ${manualInvoice && !("error" in manualInvoice) ? manualInvoice.to : null}::date,
+							group_discount_allocation = ${totals.groupDiscountAllocation ? JSON.stringify(totals.groupDiscountAllocation) : null}::jsonb,
+							offline_block_id = ${offlineBlockId}
+						WHERE id = ${invoice.id}
+					`)
+				}
 
 				await tx.insert(salesInvoiceLines).values(
 					totals.lines.map(line => ({
@@ -1102,31 +1136,7 @@ export class SalesInvoiceOfficialReceiptService {
 								? locked.discountBeneficiaryAddress
 								: input.discountBeneficiaryAddress?.trim() || null,
 						cardholderSignature: input.cardholderSignature?.trim() || null,
-						buyerEmail:
-							input.buyerEmail === undefined ? locked.buyerEmail : input.buyerEmail.trim() || null,
-						sendToBuyerOnPost:
-							input.sendToBuyerOnPost === undefined
-								? locked.sendToBuyerOnPost
-								: input.sendToBuyerOnPost,
-						...(input.manualSerial === undefined
-							? {}
-							: (() => {
-									const manualInvoice = manualDowntimeInvoice(input)
-									if (manualInvoice && "error" in manualInvoice)
-										throw new BadRequestException(manualInvoice.error)
-									return {
-										manualSerial: manualInvoice?.serial ?? null,
-										downtimeReason: manualInvoice?.reason ?? null,
-										downtimeFrom: manualInvoice?.from ?? null,
-										downtimeTo: manualInvoice?.to ?? null,
-										...(manualInvoice
-											? { invoiceNo: manualInvoice.serial, receiptNo: manualInvoice.serial }
-											: {}),
-									}
-								})()),
-						groupDiscountAllocation: preserveRecorded
-							? locked.groupDiscountAllocation
-							: (totals.groupDiscountAllocation ?? null),
+						...(await this.manualInvoiceNumber(input)),
 						notes: input.notes?.trim() || null,
 						sellerVatRegistrationType: totals.sellerVatRegistrationType,
 						grossAmount: totals.grossAmount,
@@ -1149,6 +1159,29 @@ export class SalesInvoiceOfficialReceiptService {
 					.returning()
 
 				if (!updated) throw new NotFoundException(`Sales invoice #${input.id} not found.`)
+				if ((await schemaCapability(tx)).birFunctional && !preserveRecorded) {
+					const manualInvoice = manualDowntimeInvoice(input)
+					if (manualInvoice && "error" in manualInvoice)
+						throw new BadRequestException(manualInvoice.error)
+					await tx.execute(sql`
+						UPDATE sales_invoice
+						SET buyer_email = ${input.buyerEmail?.trim() || null},
+							send_to_buyer_on_post = ${input.sendToBuyerOnPost === true},
+							manual_serial = ${manualInvoice?.serial ?? null},
+							downtime_reason = ${manualInvoice?.reason ?? null},
+							downtime_from = ${manualInvoice?.from ?? null}::date,
+							downtime_to = ${manualInvoice?.to ?? null}::date,
+							group_discount_allocation = ${totals.groupDiscountAllocation ? JSON.stringify(totals.groupDiscountAllocation) : null}::jsonb
+						WHERE id = ${input.id}
+					`)
+				} else if (
+					input.buyerEmail?.trim() ||
+					input.sendToBuyerOnPost ||
+					input.groupBeneficiaries?.length ||
+					input.manualSerial
+				) {
+					throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+				}
 
 				await tx.delete(salesInvoiceLines).where(eq(salesInvoiceLines.salesInvoiceId, input.id))
 				await tx.insert(salesInvoiceLines).values(
@@ -1844,20 +1877,15 @@ export class SalesInvoiceOfficialReceiptService {
 			serialNo: terminal?.serialNo ?? "",
 			atpNo: selectedSequence?.atpNo ?? "",
 			atpIssuedAt: selectedSequence?.atpNo?.trim() ? (selectedSequence.atpIssuedAt ?? null) : null,
-			atpValidUntil: selectedSequence?.atpNo?.trim()
-				? (selectedSequence.atpValidUntil ?? null)
-				: null,
 			looseLeafPermitNo: selectedSequence?.looseLeafPermitNo ?? "",
 			looseLeafPermitIssuedAt: selectedSequence?.looseLeafPermitNo?.trim()
 				? (selectedSequence.looseLeafPermitIssuedAt ?? null)
 				: null,
-			looseLeafPermitValidUntil: selectedSequence?.looseLeafPermitNo?.trim()
-				? (selectedSequence.looseLeafPermitValidUntil ?? null)
-				: null,
-			eInvoicePermitNo: company.eInvoicePermitNo ?? "",
-			eInvoicePermitIssuedAt: dateOnlyValue(company.eInvoicePermitIssuedAt),
-			eInvoicePermitValidUntil: dateOnlyValue(company.eInvoicePermitValidUntil),
-			groupDiscountAllocation: invoice.groupDiscountAllocation ?? null,
+			...(await this.invoicePrintExtras(
+				invoice.companyId,
+				invoice.id,
+				selectedSequence?.id ?? null
+			)),
 			dateIssued: selectedSequence?.ptuNo?.trim() ? (selectedSequence.dateIssued ?? null) : null,
 			approvedInclusiveSeries,
 			permitToUseNo: selectedSequence?.ptuNo ?? company.ptuAccreditationNo,
@@ -3151,7 +3179,7 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 
 		const statutoryDiscount = toNumber(totals.statutoryDiscountAmount ?? "0")
-		if (statutoryDiscount > 0.009) {
+		if (statutoryDiscount > 0.009 && (await schemaCapability(db)).birFunctional) {
 			const discountAccountId = await this.resolveStatutoryDiscountAccount(db, companyId)
 			if (!discountAccountId)
 				throw new BadRequestException(
@@ -3242,6 +3270,8 @@ export class SalesInvoiceOfficialReceiptService {
 			bookMap.set(book.canonicalJournalEntryId, ids)
 		}
 
+		const extras = await this.invoiceExtras(rows.map(row => row.id))
+
 		return rows.map(row => {
 			const payments = paymentMap.get(row.id) ?? []
 			const documentType = normalizedInvoiceDocumentType(row.documentType)
@@ -3294,18 +3324,7 @@ export class SalesInvoiceOfficialReceiptService {
 				discountBeneficiaryName: row.discountBeneficiaryName,
 				discountBeneficiaryAddress: row.discountBeneficiaryAddress,
 				cardholderSignature: row.cardholderSignature,
-				buyerEmail: row.buyerEmail ?? null,
-				buyerDeliveryStatus:
-					row.buyerDeliveryStatus === "sent" || row.buyerDeliveryStatus === "failed"
-						? row.buyerDeliveryStatus
-						: null,
-				buyerDeliveryAt: row.buyerDeliveryAt ? toTimestamp(row.buyerDeliveryAt) : null,
-				sendToBuyerOnPost: row.sendToBuyerOnPost === true,
-				manualSerial: row.manualSerial ?? null,
-				downtimeReason: row.downtimeReason ?? null,
-				downtimeFrom: row.downtimeFrom ?? null,
-				downtimeTo: row.downtimeTo ?? null,
-				groupDiscountAllocation: row.groupDiscountAllocation ?? null,
+				...(extras.get(row.id) ?? emptyInvoiceExtras()),
 				status: row.status,
 				paymentStatus:
 					row.recordOrigin === "historical" && row.status === "draft"
@@ -3545,6 +3564,7 @@ export class SalesInvoiceOfficialReceiptService {
 		now: Date
 	) {
 		if (typeof tx.select !== "function") return null
+		if (!(await schemaCapability(tx)).birFunctional) return null
 		let branchCode = input.issuingBranchCode ?? ""
 		if (!branchCode && input.branchId) {
 			const [branch] = await tx
@@ -3647,11 +3667,12 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async resolveStatutoryDiscountAccount(db: DBClient, companyId: string) {
-		const [company] = await db
-			.select({ accountId: companies.statutoryDiscountAccountId })
-			.from(companies)
-			.where(eq(companies.id, companyId))
-			.limit(1)
+		const configured = rowsFromExecuteResult<{ accountId: number | null }>(
+			await db.execute(sql`
+				SELECT statutory_discount_account_id AS "accountId"
+				FROM companies WHERE id = ${companyId} LIMIT 1
+			`)
+		)[0]
 		const usable = async (accountId: number) => {
 			const [account] = await db
 				.select()
@@ -3671,7 +3692,7 @@ export class SalesInvoiceOfficialReceiptService {
 			if (!account.accountName.toLowerCase().includes("discount")) return null
 			return account.id
 		}
-		if (company?.accountId) return usable(company.accountId)
+		if (configured?.accountId) return usable(configured.accountId)
 		const [fallback] = await db
 			.select()
 			.from(chartOfAccounts)
@@ -3694,12 +3715,121 @@ export class SalesInvoiceOfficialReceiptService {
 		return fallback.id
 	}
 
+	private manualInvoiceNumber(input: {
+		manualSerial?: string
+		downtimeReason?: string
+		downtimeFrom?: string
+		downtimeTo?: string
+	}) {
+		const manual = manualDowntimeInvoice(input)
+		if (!manual) return {}
+		if ("error" in manual) throw new BadRequestException(manual.error)
+		return { invoiceNo: manual.serial, receiptNo: manual.serial }
+	}
+
+	private async invoiceExtras(ids: number[]) {
+		const extras = new Map<number, ReturnType<typeof emptyInvoiceExtras>>()
+		if (!ids.length || !(await schemaCapability(this.db)).birFunctional) return extras
+		const result = rowsFromExecuteResult<{
+			id: number
+			buyerEmail: string | null
+			buyerDeliveryStatus: string | null
+			buyerDeliveryAt: Date | string | null
+			sendToBuyerOnPost: boolean | null
+			manualSerial: string | null
+			downtimeReason: string | null
+			downtimeFrom: string | null
+			downtimeTo: string | null
+			groupDiscountAllocation: StoredGroupDiscountAllocation | null
+		}>(
+			await this.db.execute(sql`
+				SELECT id,
+					buyer_email AS "buyerEmail",
+					buyer_delivery_status AS "buyerDeliveryStatus",
+					buyer_delivery_at AS "buyerDeliveryAt",
+					send_to_buyer_on_post AS "sendToBuyerOnPost",
+					manual_serial AS "manualSerial",
+					downtime_reason AS "downtimeReason",
+					downtime_from::text AS "downtimeFrom",
+					downtime_to::text AS "downtimeTo",
+					group_discount_allocation AS "groupDiscountAllocation"
+				FROM sales_invoice
+				WHERE id IN (${sql.join(
+					ids.map(id => sql`${id}`),
+					sql`, `
+				)})
+			`)
+		)
+		for (const row of result) {
+			extras.set(row.id, {
+				buyerEmail: row.buyerEmail,
+				buyerDeliveryStatus:
+					row.buyerDeliveryStatus === "sent" || row.buyerDeliveryStatus === "failed"
+						? row.buyerDeliveryStatus
+						: null,
+				buyerDeliveryAt: row.buyerDeliveryAt
+					? toTimestamp(
+							row.buyerDeliveryAt instanceof Date
+								? row.buyerDeliveryAt
+								: new Date(row.buyerDeliveryAt)
+						)
+					: null,
+				sendToBuyerOnPost: row.sendToBuyerOnPost === true,
+				manualSerial: row.manualSerial,
+				downtimeReason: row.downtimeReason,
+				downtimeFrom: row.downtimeFrom,
+				downtimeTo: row.downtimeTo,
+				groupDiscountAllocation: row.groupDiscountAllocation,
+			})
+		}
+		return extras
+	}
+
+	private async invoicePrintExtras(companyId: string, invoiceId: number, seriesId: number | null) {
+		if (!(await schemaCapability(this.db)).birFunctional) return {}
+		const company = rowsFromExecuteResult<{
+			eInvoicePermitNo: string | null
+			eInvoicePermitIssuedAt: string | null
+			eInvoicePermitValidUntil: string | null
+		}>(
+			await this.db.execute(sql`
+				SELECT e_invoice_permit_no AS "eInvoicePermitNo",
+					e_invoice_permit_issued_at::text AS "eInvoicePermitIssuedAt",
+					e_invoice_permit_valid_until::text AS "eInvoicePermitValidUntil"
+				FROM companies WHERE id = ${companyId} LIMIT 1
+			`)
+		)[0]
+		const series = seriesId
+			? rowsFromExecuteResult<{
+					atpValidUntil: string | null
+					looseLeafPermitValidUntil: string | null
+				}>(
+					await this.db.execute(sql`
+						SELECT atp_valid_until::text AS "atpValidUntil",
+							loose_leaf_permit_valid_until::text AS "looseLeafPermitValidUntil"
+						FROM document_series WHERE id = ${seriesId} LIMIT 1
+					`)
+				)[0]
+			: undefined
+		const invoice = (await this.invoiceExtras([invoiceId])).get(invoiceId)
+		return {
+			atpValidUntil: series?.atpValidUntil ?? null,
+			looseLeafPermitValidUntil: series?.looseLeafPermitValidUntil ?? null,
+			eInvoicePermitNo: company?.eInvoicePermitNo ?? "",
+			eInvoicePermitIssuedAt: dateOnlyValue(company?.eInvoicePermitIssuedAt),
+			eInvoicePermitValidUntil: dateOnlyValue(company?.eInvoicePermitValidUntil),
+			groupDiscountAllocation: invoice?.groupDiscountAllocation ?? null,
+		}
+	}
+
 	async deliverBuyerCopy(
 		invoiceId: number,
 		actorId?: string,
 		quiet = false
 	): Promise<{ status: "sent" | "failed"; expiresAt: string | null }> {
 		try {
+			if (!(await schemaCapability(this.db)).birFunctional)
+				throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 			if (actorId)
 				await this.assertCompany((await this.getInvoiceRow(invoiceId)).companyId, actorId)
 			const invoice = await this.get(invoiceId, actorId)
@@ -3734,15 +3864,14 @@ export class SalesInvoiceOfficialReceiptService {
 			})
 			const status: "sent" | "failed" = sent?.success ? "sent" : "failed"
 			const occurredAt = new Date()
-			await this.db
-				.update(salesInvoices)
-				.set({
-					buyerEmail: email,
-					buyerDeliveryStatus: status,
-					buyerDeliveryAt: occurredAt,
-					updatedAt: occurredAt,
-				})
-				.where(eq(salesInvoices.id, invoice.id))
+			await this.db.execute(sql`
+				UPDATE sales_invoice
+				SET buyer_email = ${email},
+					buyer_delivery_status = ${status},
+					buyer_delivery_at = ${occurredAt},
+					updated_at = ${occurredAt}
+				WHERE id = ${invoice.id}
+			`)
 			await this.db.insert(invoiceDeliveryEvents).values({
 				companyId: invoice.companyId,
 				salesInvoiceId: invoice.id,

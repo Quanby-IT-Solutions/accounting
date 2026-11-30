@@ -12,6 +12,18 @@ import { EinvoiceFunctionalService } from "./einvoice-functional.service"
 export class EinvoiceFunctionalController {
 	constructor(private readonly service: EinvoiceFunctionalService) {}
 
+	@Implement(v1.einvoiceFunctional.schemaStatus)
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/company-profile",
+		"/accounting/receipts"
+	)
+	async schemaStatus() {
+		return implement(v1.einvoiceFunctional.schemaStatus).handler(async () =>
+			this.service.schemaStatus()
+		)
+	}
+
 	@Implement(v1.einvoiceFunctional.statutoryBook)
 	@RequireAnyPage("/accounting/sales-book-journal", "/accounting/statutory-sales-books")
 	async statutoryBook(@Session() session: UserSession) {

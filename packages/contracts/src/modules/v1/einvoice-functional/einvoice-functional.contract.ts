@@ -12,6 +12,7 @@ import {
 	PublicBuyerPdfSchema,
 	ReserveOfflineBlockSchema,
 	SaveBranchSeriesSchema,
+	SchemaStatusSchema,
 	SendBuyerInvoiceSchema,
 	StatutoryBookQuerySchema,
 	StatutoryBookRowSchema,
@@ -20,6 +21,15 @@ import {
 const TAG = "E-invoice"
 
 export const einvoiceFunctionalContract = {
+	schemaStatus: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/schema-status",
+			summary: "Whether the pending BIR migrations are applied",
+			tags: [TAG],
+		})
+		.output(SchemaStatusSchema),
+
 	statutoryBook: oc
 		.route({
 			method: "GET",

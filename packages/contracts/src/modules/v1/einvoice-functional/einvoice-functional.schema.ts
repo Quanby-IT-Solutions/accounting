@@ -1,5 +1,11 @@
 import { z } from "zod"
 
+export const SchemaStatusSchema = z.object({
+	birFunctional: z.boolean(),
+	unappliedReceipts: z.boolean(),
+	commercialInvoice: z.boolean(),
+})
+
 export const StatutoryBookSchema = z.enum([
 	"senior_citizen",
 	"pwd",

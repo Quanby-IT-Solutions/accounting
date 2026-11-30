@@ -4,7 +4,7 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm"
+import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm"
 
 import {
 	normalizeSellerBranchCode,
@@ -19,6 +19,7 @@ import {
 	offlineNumberUsage,
 	salesInvoices,
 } from "@repo/db/schema"
+import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -33,6 +34,7 @@ export class EinvoiceFunctionalService {
 	async statutoryBook(input: V1Inputs["einvoiceFunctional"]["statutoryBook"], actorId: string) {
 		if (input.from > input.to) throw new BadRequestException("The period end is before the start.")
 		const companyId = (await requireCompanyActor(actorId)).companyId
+		const ready = (await schemaCapability(this.db)).birFunctional
 		const rows = await this.db
 			.select({
 				invoice: salesInvoices,
@@ -52,9 +54,13 @@ export class EinvoiceFunctionalService {
 		const report: V1Outputs["einvoiceFunctional"]["statutoryBook"] = []
 		for (const row of rows) {
 			const invoice = row.invoice
-			const date = invoice.transactionDate.toISOString().slice(0, 10)
+			const rawDate = invoice.transactionDate
+			const date =
+				rawDate instanceof Date
+					? rawDate.toISOString().slice(0, 10)
+					: String(rawDate ?? "").slice(0, 10)
 			const invoiceNo = invoice.invoiceNo || invoice.receiptNo
-			const allocation = invoice.groupDiscountAllocation
+			const allocation = ready ? await this.groupAllocation(invoice.id) : null
 			if (allocation?.allocations.length) {
 				for (const beneficiary of allocation.allocations) {
 					if (statutoryBookForClassification(beneficiary.classification) !== input.book) continue
@@ -90,6 +96,7 @@ export class EinvoiceFunctionalService {
 
 	async manualInvoices(input: V1Inputs["einvoiceFunctional"]["manualInvoices"], actorId: string) {
 		const companyId = (await requireCompanyActor(actorId)).companyId
+		if (!(await schemaCapability(this.db)).birFunctional) return []
 		const from = input?.from
 		const to = input?.to
 		if (from && to && from > to)
@@ -100,19 +107,20 @@ export class EinvoiceFunctionalService {
 			.where(
 				and(
 					eq(salesInvoices.companyId, companyId),
-					isNotNull(salesInvoices.manualSerial),
+					sql`manual_serial IS NOT NULL`,
 					from ? gte(salesInvoices.transactionDate, new Date(`${from}T00:00:00+08:00`)) : undefined,
 					to ? lte(salesInvoices.transactionDate, new Date(`${to}T23:59:59+08:00`)) : undefined
 				)
 			)
 			.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
+		const details = await this.manualDetails(rows.map(row => row.id))
 		return rows.map(row => ({
 			id: row.id,
 			invoiceNo: row.invoiceNo || row.receiptNo,
-			manualSerial: row.manualSerial || "",
-			downtimeReason: row.downtimeReason,
-			downtimeFrom: row.downtimeFrom,
-			downtimeTo: row.downtimeTo,
+			manualSerial: details.get(row.id)?.manualSerial || "",
+			downtimeReason: details.get(row.id)?.downtimeReason ?? null,
+			downtimeFrom: details.get(row.id)?.downtimeFrom ?? null,
+			downtimeTo: details.get(row.id)?.downtimeTo ?? null,
 			transactionDate: row.transactionDate ? row.transactionDate.toISOString().slice(0, 10) : null,
 			status: row.status,
 			grossAmount: row.grossAmount,
@@ -124,6 +132,8 @@ export class EinvoiceFunctionalService {
 		input: V1Inputs["einvoiceFunctional"]["reserveOfflineBlock"],
 		actorId: string
 	) {
+		if (!(await schemaCapability(this.db)).birFunctional)
+			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const companyId = (await requireCompanyActor(actorId)).companyId
 		const branchCode = normalizeSellerBranchCode(input.branchCode)
 		if (!branchCode) throw new BadRequestException("Branch code must be exactly five digits.")
@@ -185,6 +195,7 @@ export class EinvoiceFunctionalService {
 	}
 
 	async offlineBlocks(actorId: string) {
+		if (!(await schemaCapability(this.db)).birFunctional) return []
 		const companyId = (await requireCompanyActor(actorId)).companyId
 		const blocks = await this.db
 			.select()
@@ -223,6 +234,8 @@ export class EinvoiceFunctionalService {
 		input: V1Inputs["einvoiceFunctional"]["saveBranchSeries"],
 		actorId: string
 	) {
+		if (!(await schemaCapability(this.db)).birFunctional)
+			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const companyId = (await requireCompanyActor(actorId)).companyId
 		const branchCode = normalizeSellerBranchCode(input.branchCode)
 		if (!branchCode || branchCode === "00000")
@@ -288,6 +301,7 @@ export class EinvoiceFunctionalService {
 	}
 
 	async branchSeries(actorId: string) {
+		if (!(await schemaCapability(this.db)).birFunctional) return []
 		const companyId = (await requireCompanyActor(actorId)).companyId
 		const rows = await this.db
 			.select()
@@ -307,6 +321,64 @@ export class EinvoiceFunctionalService {
 		}))
 	}
 
+	private async groupAllocation(invoiceId: number) {
+		const row = rowsOf<{
+			allocation: {
+				allocations: {
+					name: string
+					idNo: string
+					tin: string | null
+					signature: string | null
+					classification: string
+					shareInclusive: string
+					vatExemptAmount: string
+					discount: string
+					net: string
+				}[]
+			} | null
+		}>(
+			await this.db.execute(sql`
+				SELECT group_discount_allocation AS allocation FROM sales_invoice WHERE id = ${invoiceId} LIMIT 1
+			`)
+		)[0]
+		return row?.allocation ?? null
+	}
+
+	private async manualDetails(ids: number[]) {
+		const details = new Map<
+			number,
+			{
+				manualSerial: string | null
+				downtimeReason: string | null
+				downtimeFrom: string | null
+				downtimeTo: string | null
+			}
+		>()
+		if (!ids.length) return details
+		const rows = rowsOf<{
+			id: number
+			manualSerial: string | null
+			downtimeReason: string | null
+			downtimeFrom: string | null
+			downtimeTo: string | null
+		}>(
+			await this.db.execute(sql`
+				SELECT id, manual_serial AS "manualSerial", downtime_reason AS "downtimeReason",
+					downtime_from::text AS "downtimeFrom", downtime_to::text AS "downtimeTo"
+				FROM sales_invoice WHERE id IN (${sql.join(
+					ids.map(id => sql`${id}`),
+					sql`, `
+				)})
+			`)
+		)
+		for (const row of rows) details.set(row.id, row)
+		return details
+	}
+
+	async schemaStatus() {
+		return schemaCapability(this.db)
+	}
+
 	sendToBuyer(id: number, actorId: string) {
 		return this.invoices.deliverBuyerCopy(id, actorId, false)
 	}
@@ -318,4 +390,11 @@ export class EinvoiceFunctionalService {
 	publicInvoicePdf(token: string) {
 		return this.invoices.publicBuyerInvoicePdf(token)
 	}
+}
+
+function rowsOf<T>(result: unknown): T[] {
+	if (Array.isArray(result)) return result as T[]
+	if (result && typeof result === "object" && "rows" in result)
+		return ((result as { rows?: T[] }).rows ?? []) as T[]
+	return []
 }

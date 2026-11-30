@@ -14,7 +14,11 @@ type BranchSeriesSetupProps = {
 }
 
 export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSetupProps) {
-	const series = useQuery(orpc.einvoiceFunctional.branchSeries.queryOptions())
+	const schema = useQuery(orpc.einvoiceFunctional.schemaStatus.queryOptions())
+	const series = useQuery({
+		...orpc.einvoiceFunctional.branchSeries.queryOptions(),
+		enabled: schema.data?.birFunctional === true,
+	})
 	const saveSeries = useMutation(orpc.einvoiceFunctional.saveBranchSeries.mutationOptions())
 	const [branchCode, setBranchCode] = useState("00000")
 	const [startNo, setStartNo] = useState("1")
@@ -59,7 +63,11 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 					series is used only for that five-digit branch code.
 				</p>
 			</div>
-			{series.isLoading ? (
+			{schema.data && !schema.data.birFunctional ? (
+				<p role="status" className="text-sm">
+					Branch series need a database update. The head-office series keeps working.
+				</p>
+			) : series.isLoading ? (
 				<p role="status" className="text-muted-foreground text-sm">
 					Loading branch series…
 				</p>

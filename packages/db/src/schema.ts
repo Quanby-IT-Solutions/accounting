@@ -9,7 +9,6 @@ import {
 	type AnyPgColumn,
 } from "drizzle-orm/pg-core"
 
-import type { StoredGroupDiscountAllocation } from "@repo/contracts/bir-functional"
 import type { CompanyBiDefinition } from "@repo/contracts/company-bi"
 import type {
 	BeneficiaryIdType,
@@ -531,10 +530,9 @@ export const companies = createTable(
 		rdoCode: t.text("rdo_code").notNull(),
 		birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no").notNull(),
 		ptuAccreditationNo: t.text("ptu_accreditation_no").notNull().default(""),
-		eInvoicePermitNo: t.text("e_invoice_permit_no"),
-		eInvoicePermitIssuedAt: t.date("e_invoice_permit_issued_at"),
-		eInvoicePermitValidUntil: t.date("e_invoice_permit_valid_until"),
-		statutoryDiscountAccountId: t.integer("statutory_discount_account_id"),
+		// Permit and discount-account columns are read with raw SQL after
+		// schemaCapability confirms migration 20261130160000. Leaving them off
+		// this table keeps company reads working before that migration.
 		businessStyle: t.text("business_style"),
 		businessAddress: t.text("business_address").notNull(),
 		zipCode: t.text("zip_code").notNull().default(""),
@@ -1036,10 +1034,8 @@ export const documentSeries = createTable(
 		endNo: t.bigint("end_no", { mode: "number" }).notNull(),
 		atpNo: t.text("atp_no"),
 		atpIssuedAt: t.date("atp_issued_at"),
-		atpValidUntil: t.date("atp_valid_until"),
 		looseLeafPermitNo: t.text("loose_leaf_permit_no"),
 		looseLeafPermitIssuedAt: t.date("loose_leaf_permit_issued_at"),
-		looseLeafPermitValidUntil: t.date("loose_leaf_permit_valid_until"),
 		ptuNo: t.text("ptu_no"),
 		dateIssued: t.date("date_issued"),
 		isVat: t.boolean("is_vat").notNull().default(true),
@@ -1205,18 +1201,6 @@ export const salesInvoices = createTable(
 		/** Device draft provenance; never replaces the server-assigned invoice number. */
 		offlineReference: t.text("offline_reference"),
 		offlineCreatedAt: t.timestamp("offline_created_at", { mode: "date", withTimezone: true }),
-		buyerEmail: t.text("buyer_email"),
-		buyerDeliveryStatus: t.text("buyer_delivery_status"),
-		buyerDeliveryAt: t.timestamp("buyer_delivery_at", { mode: "date" }),
-		sendToBuyerOnPost: t.boolean("send_to_buyer_on_post"),
-		manualSerial: t.text("manual_serial"),
-		downtimeReason: t.text("downtime_reason"),
-		downtimeFrom: t.date("downtime_from"),
-		downtimeTo: t.date("downtime_to"),
-		groupDiscountAllocation: t
-			.jsonb("group_discount_allocation")
-			.$type<StoredGroupDiscountAllocation | null>(),
-		offlineBlockId: t.integer("offline_block_id"),
 		/** Registration captured with the invoice; null only for legacy rows. */
 		sellerVatRegistrationType: businessTaxRegimeEnum("seller_vat_registration_type"),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).defaultNow().notNull(),
@@ -1558,7 +1542,6 @@ export const salesPayments = createTable(
 		salesInvoiceId: t
 			.integer("sales_invoice_id")
 			.references(() => salesInvoices.id, { onDelete: "cascade" }),
-		companyId: t.text("company_id"),
 		paymentMethod: paymentMethodEnum("payment_method").notNull(),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull(),
 		referenceNo: t.text("reference_no"),
