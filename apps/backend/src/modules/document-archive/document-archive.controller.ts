@@ -55,7 +55,7 @@ export class DocumentArchiveController {
 		@Param("id", new ParseUUIDPipe({ version: "4" })) id: string
 	) {
 		const actor = await requireCompanyActor(session?.user?.id)
-		const file = await this.documents.getContent(actor.companyId, id)
+		const file = await this.documents.getContent(actor.companyId, id, session.user.id)
 		const filename = file.filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180)
 		return new StreamableFile(file.bytes, {
 			type: "application/pdf",

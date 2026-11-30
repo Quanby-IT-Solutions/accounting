@@ -13,6 +13,8 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient, type PooledDBClient } from "@repo/db/client"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+
 import { S3Service } from "../s3/s3.service"
 import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
 import { buildDocumentSnapshot, type SnapshotSource } from "./archive-snapshot"
@@ -172,8 +174,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		this.worker = new ArchiveWorker(
 			this.repository(),
 			(snapshot, signal) => renderInvoicePdf(snapshot.receipt, snapshot.template, signal),
-			(bytes, key, signal) =>
-				this.storage.uploadBuffer(bytes, key, "application/pdf", undefined, signal)
+			(bytes, key, signal) => this.storeVerifiedPdf(bytes, key, signal)
 		)
 	}
 	onModuleInit() {
@@ -318,11 +319,15 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		if (!UUID.test(id)) throw new NotFoundException("Document not found")
 		return this.worker.process(companyId, id)
 	}
-	async getContent(companyId: string, id: string): Promise<{ bytes: Buffer; filename: string }> {
+	async getContent(
+		companyId: string,
+		id: string,
+		actorId?: string
+	): Promise<{ bytes: Buffer; filename: string }> {
 		if (!UUID.test(id)) throw new NotFoundException("Document not found")
 		const row = rows(
 			await this.db.execute(
-				sql`SELECT status,storage_key,pdf_sha256,byte_size,document_number,kind FROM transaction_documents WHERE id=${id}::uuid AND company_id=${companyId}`
+				sql`SELECT status,storage_key,pdf_sha256,byte_size,document_number,kind,invoice_id FROM transaction_documents WHERE id=${id}::uuid AND company_id=${companyId}`
 			)
 		)[0]
 		if (!row) throw new NotFoundException("Document not found")
@@ -360,6 +365,8 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 				// A fallback database error is not permission to expose different bytes.
 			}
 		}
+		if (!bytes && failure === "STORAGE_NOT_FOUND")
+			bytes = await this.restoreMissingPdf(companyId, id, row, actorId)
 		if (!bytes)
 			throw new ServiceUnavailableException({
 				code:
@@ -374,6 +381,121 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		const name = String(row.document_number).replace(/[^a-zA-Z0-9_-]/g, "-")
 		return { bytes, filename: `${row.kind}-${name}-${id}.pdf` }
 	}
+	/** Confirm the object can be read back before the database copy is treated as stored. */
+	private async storeVerifiedPdf(bytes: Buffer, key: string, signal: AbortSignal) {
+		await this.storage.uploadBuffer(bytes, key, "application/pdf", undefined, signal)
+		signal.throwIfAborted()
+		const stored = await this.storage.getFile(key, LIMIT, signal)
+		const hash = createHash("sha256").update(bytes).digest("hex")
+		if (!verifiedDocumentBytes(stored, bytes.length, hash))
+			throw new Error("DOCUMENT_STORAGE_UNREADABLE")
+	}
+
+	async ensurePostedInvoicePdf(companyId: string, invoiceId: number, actorId?: string) {
+		const posted = rows(
+			await this.db.execute(sql`
+				SELECT id, status FROM transaction_documents
+				WHERE company_id=${companyId} AND invoice_id=${invoiceId}
+					AND kind='invoice' AND event='invoice_posted'
+				ORDER BY created_at DESC LIMIT 1
+			`)
+		)[0]
+		if (!posted) return
+		if (posted.status !== "ready") {
+			for (let attempt = 0; attempt < 8 && posted.status !== "ready"; attempt += 1) {
+				const done = await this.worker.process(companyId, String(posted.id))
+				if (done) break
+				await new Promise(resolve => setTimeout(resolve, 250))
+			}
+		}
+		try {
+			await this.getContent(companyId, String(posted.id), actorId)
+		} catch {
+			const reference = createHash("sha256").update(String(invoiceId)).digest("hex").slice(0, 12)
+			this.logger.warn(`Posted invoice PDF was not readable after posting invoice=${reference}`)
+		}
+	}
+
+	private async restoreMissingPdf(
+		companyId: string,
+		id: string,
+		row: { invoice_id: number; kind: string; document_number: string },
+		actorId?: string
+	) {
+		const repaired = await this.readRepair(id)
+		if (repaired) return repaired
+		const snapshot = rows(
+			await this.db.execute(sql`
+				SELECT snapshot FROM transaction_documents
+				WHERE id=${id}::uuid AND company_id=${companyId} AND status='ready'
+			`)
+		)[0]?.snapshot
+		const receipt = snapshot?.receipt
+		const template = snapshot?.template
+		if (!receipt || !template) return undefined
+		let bytes: Buffer
+		try {
+			bytes = await renderInvoicePdf(receipt, template)
+			if (!Buffer.isBuffer(bytes) || bytes.subarray(0, 5).toString("ascii") !== "%PDF-")
+				return undefined
+			const storageKey = `documents/${companyId}/${row.invoice_id}/${row.kind}/${randomUUID()}.pdf`
+			await this.storeVerifiedPdf(bytes, storageKey, new AbortController().signal)
+			const hash = createHash("sha256").update(bytes).digest("hex")
+			try {
+				const inserted = rows(
+					await this.db.execute(sql`
+						INSERT INTO transaction_document_repairs(document_id, storage_key, pdf_sha256, byte_size)
+						VALUES(${id}::uuid, ${storageKey}, ${hash}, ${bytes.length})
+						ON CONFLICT (document_id) DO NOTHING
+						RETURNING document_id
+					`)
+				)[0]
+				if (!inserted) {
+					const existing = await this.readRepair(id)
+					if (existing) return existing
+				} else {
+					try {
+						await recordWorkspaceAudit(this.db, {
+							companyId,
+							userId: actorId ?? null,
+							action: "export",
+							module: "sales-invoice",
+							entityName: "transaction_documents",
+							entityId: id,
+							activity: `Restored missing saved PDF for invoice ${row.document_number}`,
+							newValues: { status: "restored", invoiceId: row.invoice_id },
+						})
+					} catch {
+						const reference = createHash("sha256").update(id).digest("hex").slice(0, 12)
+						this.logger.warn(`Saved PDF restore was stored but not audited document=${reference}`)
+					}
+				}
+			} catch {
+				const reference = createHash("sha256").update(id).digest("hex").slice(0, 12)
+				this.logger.warn(`Saved PDF restore was stored but not recorded document=${reference}`)
+			}
+			return bytes
+		} catch {
+			return undefined
+		}
+	}
+
+	private async readRepair(id: string) {
+		const repair = rows(
+			await this.db.execute(sql`
+				SELECT storage_key, pdf_sha256, byte_size FROM transaction_document_repairs
+				WHERE document_id=${id}::uuid
+			`)
+		)[0]
+		if (!repair) return undefined
+		try {
+			const stored = await this.readStoredContent(repair.storage_key)
+			return verifiedDocumentBytes(stored, repair.byte_size, repair.pdf_sha256) ? stored : undefined
+		} catch {
+			return undefined
+		}
+	}
+
 	private async readStoredContent(key: string) {
 		const controller = new AbortController()
 		let timer: ReturnType<typeof setTimeout> | undefined
@@ -447,7 +569,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			complete: async job =>
 				rows(
 					await this.db.execute(sql`
-				UPDATE transaction_documents SET status='ready',ready_at=now(),pdf_bytes=NULL,lease_token=NULL,lease_until=NULL,last_error_code=NULL
+				UPDATE transaction_documents SET status='ready',ready_at=now(),lease_token=NULL,lease_until=NULL,last_error_code=NULL
 				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND lease_until>now() AND status='processing' RETURNING id
 			`)
 				).length === 1,

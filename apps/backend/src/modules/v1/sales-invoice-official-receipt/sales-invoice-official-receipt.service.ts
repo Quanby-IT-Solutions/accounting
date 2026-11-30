@@ -1242,6 +1242,8 @@ export class SalesInvoiceOfficialReceiptService {
 		const source = await this.getInvoiceRow(id)
 		if (actorId) await this.assertCompany(source.companyId, actorId)
 		await this.db.transaction(tx => this.postWithinTransaction(tx, id, actorId))
+		if (source.recordOrigin !== "historical")
+			await this.documentArchive.ensurePostedInvoicePdf?.(source.companyId, id, actorId)
 		const posted = await this.get(id, actorId)
 		if (posted.sendToBuyerOnPost) await this.deliverBuyerCopy(posted.id, actorId, true)
 		return posted

@@ -23,6 +23,7 @@ function fixture() {
 		byte_size: bytes.length,
 		document_number: "000293",
 		kind: "invoice",
+		invoice_id: 293,
 	}
 	const execute = jest.fn().mockResolvedValueOnce([row]).mockResolvedValue([])
 	const storage = { getFile: jest.fn().mockResolvedValue(bytes), uploadBuffer: jest.fn() }
@@ -34,6 +35,7 @@ describe("saved document content availability", () => {
 	let warn: jest.SpyInstance
 	beforeEach(() => {
 		warn = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => {})
+		jest.mocked(renderInvoicePdf).mockReset()
 	})
 	afterEach(() => {
 		jest.restoreAllMocks()
@@ -87,6 +89,82 @@ describe("saved document content availability", () => {
 		await expect(f.service.getContent("company-b", id)).rejects.toBeInstanceOf(NotFoundException)
 		expect(f.storage.getFile).not.toHaveBeenCalled()
 		expect(f.execute).toHaveBeenCalledTimes(1)
+	})
+
+	it("rebuilds a missing stored PDF from the posted snapshot and keeps the invoice unchanged", async () => {
+		const f = fixture()
+		const restored = Buffer.from("%PDF-1.7 restored from the posted snapshot")
+		const snapshot = {
+			receipt: { documentNo: "000293", companyId: company },
+			template: { templateType: "vat_invoice" },
+		}
+		jest.mocked(renderInvoicePdf).mockResolvedValue(restored)
+		f.storage.getFile
+			.mockRejectedValueOnce(Object.assign(new Error("missing object"), { name: "NoSuchKey" }))
+			.mockResolvedValue(restored)
+		f.storage.uploadBuffer.mockResolvedValue({ key: "restored.pdf" })
+		f.execute.mockReset().mockImplementation(async query => {
+			const sql = new PgDialect().sqlToQuery(query).sql
+			if (sql.includes("SELECT status,")) return [f.row]
+			if (sql.includes("FROM transaction_document_repairs")) return []
+			if (sql.includes("SELECT snapshot")) return [{ snapshot }]
+			if (sql.includes("INSERT INTO transaction_document_repairs")) return [{ document_id: id }]
+			return []
+		})
+		await expect(f.service.getContent(company, id, "actor-1")).resolves.toEqual({
+			bytes: restored,
+			filename: `invoice-000293-${id}.pdf`,
+		})
+		expect(renderInvoicePdf).toHaveBeenCalledWith(snapshot.receipt, snapshot.template)
+		expect(f.storage.uploadBuffer).toHaveBeenCalledWith(
+			restored,
+			expect.stringMatching(/^documents\/company-a\/293\/invoice\/[a-f0-9-]{36}\.pdf$/),
+			"application/pdf",
+			undefined,
+			expect.any(AbortSignal)
+		)
+		const insert = f.execute.mock.calls
+			.map(call => new PgDialect().sqlToQuery(call[0]).sql)
+			.find(sql => sql.includes("INSERT INTO transaction_document_repairs"))
+		expect(insert).toContain("ON CONFLICT (document_id) DO NOTHING")
+		expect(JSON.stringify(f.execute.mock.calls)).not.toMatch(/UPDATE sales_invoice|password|secret/)
+	})
+
+	it("still returns a verified rebuild when the repair record cannot be saved", async () => {
+		const f = fixture()
+		const restored = Buffer.from("%PDF-1.7 restored before the repair table exists")
+		jest.mocked(renderInvoicePdf).mockResolvedValue(restored)
+		f.storage.getFile
+			.mockRejectedValueOnce(Object.assign(new Error("missing object"), { name: "NoSuchKey" }))
+			.mockResolvedValue(restored)
+		f.storage.uploadBuffer.mockResolvedValue({ key: "restored.pdf" })
+		f.execute.mockReset().mockImplementation(async query => {
+			const sql = new PgDialect().sqlToQuery(query).sql
+			if (sql.includes("SELECT status,")) return [f.row]
+			if (sql.includes("FROM transaction_document_repairs")) return []
+			if (sql.includes("SELECT snapshot"))
+				return [
+					{
+						snapshot: {
+							receipt: { documentNo: "000293" },
+							template: { templateType: "vat_invoice" },
+						},
+					},
+				]
+			if (sql.includes("INSERT INTO transaction_document_repairs"))
+				throw new Error("relation transaction_document_repairs does not exist")
+			return []
+		})
+		await expect(f.service.getContent(company, id, "actor-1")).resolves.toEqual({
+			bytes: restored,
+			filename: `invoice-000293-${id}.pdf`,
+		})
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringMatching(/^Saved PDF restore was stored but not recorded document=[a-f0-9]{12}$/)
+		)
+		expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+			/does not exist|storage_key|password|secret/
+		)
 	})
 
 	it("distinguishes pending preparation from a ready document's unavailable storage", async () => {
