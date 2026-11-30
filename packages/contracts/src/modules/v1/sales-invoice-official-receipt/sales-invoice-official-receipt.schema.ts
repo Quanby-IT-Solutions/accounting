@@ -336,11 +336,17 @@ export const SalesInvoiceSchema = z.object({
 	downtimeTo: z.string().nullable().optional(),
 	groupDiscountAllocation: z
 		.object({
+			mode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
 			headCount: z.number().int(),
+			qualifiedCount: z.number().int().optional(),
 			vatRate: z.string(),
+			ordinaryDiscount: z.string().optional(),
+			remarks: z.string().optional(),
 			totalDiscount: z.string(),
 			totalVatExempt: z.string(),
+			totalVatExemption: z.string().optional(),
 			totalNet: z.string(),
+			totalDue: z.string().optional(),
 			allocations: z.array(
 				z.object({
 					name: z.string(),
@@ -349,8 +355,14 @@ export const SalesInvoiceSchema = z.object({
 					signature: z.string().nullable(),
 					classification: z.string(),
 					shareInclusive: z.string(),
+					vatExclusive: z.string().optional(),
 					vatExemptAmount: z.string(),
+					vatExemption: z.string().optional(),
+					vatAmount: z.string().optional(),
+					vatTreatment: z.enum(["exempt", "preserve_vat"]).optional(),
+					rate: z.string().optional(),
 					discount: z.string(),
+					amountDue: z.string().optional(),
 					net: z.string(),
 				})
 			),
@@ -444,6 +456,7 @@ export const CreateSalesInvoiceSchema = z
 			.regex(/^[A-Za-z0-9_-]{4,64}$/)
 			.optional(),
 		groupHeadCount: z.number().int().positive().max(100).optional(),
+		groupDiscountMode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
 		groupBeneficiaries: z
 			.array(
 				z.object({
@@ -504,6 +517,7 @@ export const UpdateSalesInvoiceSchema = z
 			.regex(/^\d{5}$/)
 			.optional(),
 		groupHeadCount: z.number().int().positive().max(100).optional(),
+		groupDiscountMode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
 		groupBeneficiaries: z
 			.array(
 				z.object({
@@ -711,11 +725,17 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	eInvoicePermitValidUntil: DateStringSchema.nullable().optional(),
 	groupDiscountAllocation: z
 		.object({
+			mode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
 			headCount: z.number().int(),
+			qualifiedCount: z.number().int().optional(),
 			vatRate: z.string(),
+			ordinaryDiscount: z.string().optional(),
+			remarks: z.string().optional(),
 			totalDiscount: z.string(),
 			totalVatExempt: z.string(),
+			totalVatExemption: z.string().optional(),
 			totalNet: z.string(),
+			totalDue: z.string().optional(),
 			allocations: z.array(
 				z.object({
 					name: z.string(),
@@ -724,8 +744,14 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 					signature: z.string().nullable(),
 					classification: z.string(),
 					shareInclusive: z.string(),
+					vatExclusive: z.string().optional(),
 					vatExemptAmount: z.string(),
+					vatExemption: z.string().optional(),
+					vatAmount: z.string().optional(),
+					vatTreatment: z.enum(["exempt", "preserve_vat"]).optional(),
+					rate: z.string().optional(),
 					discount: z.string(),
+					amountDue: z.string().optional(),
 					net: z.string(),
 				})
 			),

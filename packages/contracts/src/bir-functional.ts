@@ -12,7 +12,36 @@ export const HEAD_OFFICE_BRANCH_CODE = "00000"
 export const LEGACY_OFFLINE_REFERENCE = /^OFF-[0-9]{8}-[0-9]{9}-[0-9A-F]{32}$/
 export const BUYER_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
-const STATUTORY_RATE = 0.2
+function benefitRule(classification: GroupBeneficiaryClassification) {
+	if (classification === "solo_parent")
+		return { rate: 0.1, vat: "exempt" as const, label: "Solo Parent" }
+	if (classification === "national_athlete_coach")
+		return { rate: 0.2, vat: "preserve_vat" as const, label: "NAAC" }
+	if (classification === "pwd") return { rate: 0.2, vat: "exempt" as const, label: "PWD" }
+	if (classification === "medal_of_valor_awardee" || classification === "medal_of_valor_dependent")
+		return { rate: 0.2, vat: "exempt" as const, label: "MOV" }
+	return { rate: 0.2, vat: "exempt" as const, label: "SC" }
+}
+
+export function groupDiscountRemarks(input: {
+	mode: GroupDiscountMode
+	headCount: number
+	beneficiaries: { classification: GroupBeneficiaryClassification }[]
+}) {
+	const counts = new Map<string, number>()
+	for (const row of input.beneficiaries) {
+		const label = benefitRule(row.classification).label
+		counts.set(label, (counts.get(label) ?? 0) + 1)
+	}
+	const who = [...counts.entries()].map(([label, count]) => `${count} ${label}`).join(", ")
+	const how =
+		input.mode === "exclusive_items"
+			? "discount allocated by exclusive items / most expensive meal combo (RMC 38-2012)"
+			: input.mode === "separate_invoice"
+				? "separate invoice per beneficiary (RMC 38-2012)"
+				: "discount allocated by number of persons (RMC 38-2012)"
+	return `Group bill: ${input.headCount} persons, ${who}; ${how}`
+}
 
 export function isLegacyOfflineReference(value: string | null | undefined) {
 	return typeof value === "string" && LEGACY_OFFLINE_REFERENCE.test(value)
@@ -34,6 +63,9 @@ export function sellerTinWithBranch(tin: string, branchCode?: string | null) {
 	return cleanTin ? `${cleanTin}-${branch}` : branch
 }
 
+export const GROUP_DISCOUNT_MODES = ["per_person", "exclusive_items", "separate_invoice"] as const
+export type GroupDiscountMode = (typeof GROUP_DISCOUNT_MODES)[number]
+
 export type GroupBeneficiaryInput = {
 	name: string
 	idNo: string
@@ -50,18 +82,42 @@ export type GroupAllocationLine = {
 	signature: string | null
 	classification: GroupBeneficiaryClassification
 	shareInclusive: string
+	vatExclusive: string
 	vatExemptAmount: string
+	vatExemption: string
+	vatAmount: string
+	vatTreatment: "exempt" | "preserve_vat"
+	rate: string
 	discount: string
+	amountDue: string
 	net: string
 }
 
 export type StoredGroupDiscountAllocation = {
+	mode: GroupDiscountMode
 	headCount: number
+	qualifiedCount: number
 	vatRate: string
+	ordinaryDiscount: string
+	remarks: string
 	allocations: GroupAllocationLine[]
 	totalDiscount: string
 	totalVatExempt: string
+	totalVatExemption: string
 	totalNet: string
+	totalDue: string
+}
+
+export type GroupInvoiceFigures = {
+	gross: string
+	lessVat: string
+	amountNetOfVat: string
+	vatableSales: string
+	vatExemptSales: string
+	outputVat: string
+	statutoryDiscount: string
+	ordinaryDiscount: string
+	totalDue: string
 }
 
 function cents(value: number) {
@@ -78,14 +134,18 @@ function fail(error: string): { error: string } {
 }
 
 /**
- * SC/PWD/NAAC/Solo Parent/MOV discount on a shared bill.
- * The discount applies only to each beneficiary's exclusive VAT-inclusive share,
- * or to an equal per-head share when the items are not individually identifiable.
+ * SC/PWD/NAAC/Solo Parent/MOV discount on a shared dining bill.
+ * Pro-rata gives each qualified diner bill / N. Exclusive items use the entered
+ * VAT-inclusive share. A separate invoice records one beneficiary's whole bill.
+ * SC/PWD/MOV and Solo Parent are VAT-exempt: discount is 20% or 10% of share / 1.12.
+ * NAAC keeps the VAT and takes 20% of the VAT-exclusive amount.
  */
 export function allocateGroupStatutoryDiscount(input: {
 	grossVatInclusive: number
 	vatRate: number
 	headCount: number
+	mode?: GroupDiscountMode
+	ordinaryDiscount?: number
 	beneficiaries: GroupBeneficiaryInput[]
 }): { allocation: StoredGroupDiscountAllocation } | { error: string } {
 	const gross = cents(input.grossVatInclusive)
@@ -101,15 +161,31 @@ export function allocateGroupStatutoryDiscount(input: {
 		return fail(
 			"Configure the company as VAT or Non-VAT before allocating a group statutory discount."
 		)
+	const mode: GroupDiscountMode =
+		input.mode ??
+		(input.beneficiaries.every(
+			row => row.exclusiveShare !== undefined && row.exclusiveShare !== null
+		)
+			? "exclusive_items"
+			: "per_person")
+	if (!GROUP_DISCOUNT_MODES.includes(mode)) return fail("Choose how the shared bill is allocated.")
+	if (mode === "separate_invoice" && input.beneficiaries.length !== 1)
+		return fail(
+			"A separate invoice can record only one qualified diner. Issue one invoice per beneficiary."
+		)
 	const exclusiveFlags = input.beneficiaries.map(
 		row => row.exclusiveShare !== undefined && row.exclusiveShare !== null
 	)
-	if (exclusiveFlags.some(Boolean) && !exclusiveFlags.every(Boolean))
+	if (mode === "exclusive_items" && !exclusiveFlags.every(Boolean))
+		return fail("Enter the exclusive VAT-inclusive share for every beneficiary.")
+	if (mode === "per_person" && exclusiveFlags.some(Boolean) && !exclusiveFlags.every(Boolean))
 		return fail(
 			"Use exclusive shares for every beneficiary, or leave every share blank to split the bill per head."
 		)
 	const bases: number[] = []
-	if (exclusiveFlags[0]) {
+	if (mode === "separate_invoice") {
+		bases.push(gross)
+	} else if (mode === "exclusive_items" || exclusiveFlags[0]) {
 		let used = 0
 		for (const row of input.beneficiaries) {
 			const share = cents(row.exclusiveShare ?? Number.NaN)
@@ -122,12 +198,19 @@ export function allocateGroupStatutoryDiscount(input: {
 	} else {
 		const share = Math.round(gross / input.headCount)
 		if (share <= 0) return fail("The per-head share is too small to allocate.")
-		for (let index = 0; index < input.beneficiaries.length; index += 1) bases.push(share)
+		let used = 0
+		for (let index = 0; index < input.beneficiaries.length; index += 1) {
+			const next = index === input.beneficiaries.length - 1 ? Math.min(share, gross - used) : share
+			if (next <= 0) return fail("The per-head share is too small to allocate.")
+			used += next
+			bases.push(next)
+		}
 	}
 	const allocations: GroupAllocationLine[] = []
 	let totalDiscount = 0
 	let totalVatExempt = 0
-	let totalNet = 0
+	let totalVatExemption = 0
+	let totalDue = 0
 	for (const [index, row] of input.beneficiaries.entries()) {
 		const name = row.name.trim()
 		const idNo = row.idNo.trim()
@@ -135,16 +218,19 @@ export function allocateGroupStatutoryDiscount(input: {
 			return fail("Each beneficiary needs a name and ID number.")
 		if (!GROUP_BENEFICIARY_CLASSIFICATIONS.includes(row.classification))
 			return fail("Choose a statutory beneficiary classification.")
+		const rule = benefitRule(row.classification)
 		const share = bases[index] ?? 0
 		const vat = input.vatRate > 0 ? Math.round((share * input.vatRate) / (1 + input.vatRate)) : 0
-		const exempt = share - vat
-		const discount = Math.round(exempt * STATUTORY_RATE)
-		const net = exempt - discount
-		if (discount < 0 || net < 0)
+		const exclusive = share - vat
+		const discount = Math.round(exclusive * rule.rate)
+		const vatExemption = rule.vat === "exempt" ? vat : 0
+		const amountDue = rule.vat === "exempt" ? exclusive - discount : share - discount
+		if (discount < 0 || amountDue < 0)
 			return fail("The statutory discount exceeds the beneficiary share.")
 		totalDiscount += discount
-		totalVatExempt += exempt
-		totalNet += net
+		totalVatExempt += exclusive
+		totalVatExemption += vatExemption
+		totalDue += amountDue
 		allocations.push({
 			name,
 			idNo,
@@ -152,20 +238,84 @@ export function allocateGroupStatutoryDiscount(input: {
 			signature: row.signature?.trim() || null,
 			classification: row.classification,
 			shareInclusive: money(share),
-			vatExemptAmount: money(exempt),
+			vatExclusive: money(exclusive),
+			vatExemptAmount: money(exclusive),
+			vatExemption: money(vatExemption),
+			vatAmount: money(vat),
+			vatTreatment: rule.vat,
+			rate: rule.rate.toFixed(2),
 			discount: money(discount),
-			net: money(net),
+			amountDue: money(amountDue),
+			net: money(amountDue),
 		})
 	}
+	const ordinary = cents(input.ordinaryDiscount ?? 0) ?? 0
 	return {
 		allocation: {
+			mode,
 			headCount: input.headCount,
+			qualifiedCount: input.beneficiaries.length,
 			vatRate: input.vatRate.toFixed(2),
+			ordinaryDiscount: money(Math.max(ordinary, 0)),
+			remarks: groupDiscountRemarks({
+				mode,
+				headCount: input.headCount,
+				beneficiaries: input.beneficiaries,
+			}),
 			allocations,
 			totalDiscount: money(totalDiscount),
 			totalVatExempt: money(totalVatExempt),
-			totalNet: money(totalNet),
+			totalVatExemption: money(totalVatExemption),
+			totalNet: money(totalDue),
+			totalDue: money(totalDue),
 		},
+	}
+}
+
+/** Invoice-level figures that reconcile to the amount due. */
+export function groupInvoiceFigures(
+	allocation: StoredGroupDiscountAllocation,
+	grossVatInclusive: number
+): GroupInvoiceFigures | { error: string } {
+	const gross = cents(grossVatInclusive)
+	if (gross === null || gross < 0) return fail("The invoice amounts are not valid.")
+	const vatRate = Number(allocation.vatRate)
+	let shares = 0
+	let discount = 0
+	let exemptBase = 0
+	let preservedBase = 0
+	let preservedVat = 0
+	let due = 0
+	for (const row of allocation.allocations) {
+		const share = cents(Number(row.shareInclusive)) ?? 0
+		const rowDiscount = cents(Number(row.discount)) ?? 0
+		const exclusive = cents(Number(row.vatExclusive ?? row.vatExemptAmount)) ?? 0
+		const vat = cents(Number(row.vatAmount ?? 0)) ?? share - exclusive
+		shares += share
+		discount += rowDiscount
+		due += cents(Number(row.amountDue ?? row.net)) ?? 0
+		if (row.vatTreatment === "preserve_vat") {
+			preservedBase += exclusive
+			preservedVat += vat
+		} else exemptBase += exclusive
+	}
+	const other = gross - shares
+	if (other < 0) return fail("Beneficiary shares exceed the invoice total.")
+	const otherVat = vatRate > 0 ? Math.round((other * vatRate) / (1 + vatRate)) : 0
+	const otherNet = other - otherVat
+	const embeddedVat = vatRate > 0 ? Math.round((gross * vatRate) / (1 + vatRate)) : 0
+	const outputVat = otherVat + preservedVat
+	const totalDue = other + due
+	return {
+		gross: money(gross),
+		lessVat: money(embeddedVat),
+		amountNetOfVat: money(gross - embeddedVat),
+		vatableSales: money(otherNet + preservedBase),
+		vatExemptSales: money(exemptBase),
+		outputVat: money(outputVat),
+		statutoryDiscount: money(discount),
+		ordinaryDiscount: allocation.ordinaryDiscount || "0.00",
+		totalDue: money(totalDue),
 	}
 }
 
@@ -196,20 +346,10 @@ export function applyGroupDiscountToTotals<T extends AdjustableLine>(input: {
 		return fail(
 			"Group statutory allocation applies to one shared VAT-inclusive bill. Split mixed tax treatments into separate invoices."
 		)
-	const share = input.allocation.allocations.reduce(
-		(sum, row) => sum + (cents(Number(row.shareInclusive)) ?? 0),
-		0
-	)
-	const other = gross - share
-	if (other < 0) return fail("Beneficiary shares exceed the invoice total.")
-	const otherVat = input.vatRate > 0 ? Math.round((other * input.vatRate) / (1 + input.vatRate)) : 0
-	const otherNet = other - otherVat
-	const discount = cents(Number(input.allocation.totalDiscount)) ?? 0
-	const exempt =
-		(cents(Number(input.allocation.totalVatExempt)) ?? 0) + (input.vatRate > 0 ? 0 : otherNet)
-	const vatable = input.vatRate > 0 ? otherNet : 0
-	const outputVat = input.vatRate > 0 ? otherVat : 0
-	const net = exempt - discount + vatable + outputVat
+	const figures = groupInvoiceFigures(input.allocation, Number(input.grossAmount))
+	if ("error" in figures) return figures
+	const outputVat = cents(Number(figures.outputVat)) ?? 0
+	const net = cents(Number(figures.totalDue)) ?? 0
 	const currentRevenue = input.lines.reduce(
 		(sum, line) => sum + (cents(Number(line.revenueAmount)) ?? 0),
 		0
@@ -222,7 +362,7 @@ export function applyGroupDiscountToTotals<T extends AdjustableLine>(input: {
 		(sum, line) => sum + (cents(Number(line.netAmount)) ?? 0),
 		0
 	)
-	const targetRevenue = vatable + exempt - discount
+	const targetRevenue = net - outputVat
 	const lines = input.lines.map(line => ({ ...line }))
 	const first = lines[0]
 	if (!first) return fail("Add at least one invoice line.")
@@ -240,11 +380,11 @@ export function applyGroupDiscountToTotals<T extends AdjustableLine>(input: {
 	return {
 		lines,
 		amounts: {
-			vatableAmount: money(vatable),
-			vatExemptAmount: money(exempt),
-			outputVatAmount: money(outputVat),
-			netAmount: money(net),
-			statutoryDiscountAmount: money(discount),
+			vatableAmount: figures.vatableSales,
+			vatExemptAmount: figures.vatExemptSales,
+			outputVatAmount: figures.outputVat,
+			netAmount: figures.totalDue,
+			statutoryDiscountAmount: figures.statutoryDiscount,
 		},
 	}
 }

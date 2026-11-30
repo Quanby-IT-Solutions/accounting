@@ -109,6 +109,105 @@ test("group statutory discount uses the beneficiary share, not the whole bill", 
 	assert.match(mixed.error, /exclusive shares/)
 })
 
+test("a shared P1,120 bill for 4 persons and 1 SC removes VAT then takes 20 percent", () => {
+	const shared = bir.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 1120,
+		vatRate: 0.12,
+		headCount: 4,
+		mode: "per_person",
+		beneficiaries: [{ name: "Ana Cruz", idNo: "SC-1", classification: "senior_citizen" }],
+	})
+	const line = shared.allocation.allocations[0]
+	assert.equal(line.shareInclusive, "280.00")
+	assert.equal(line.vatExclusive, "250.00")
+	assert.equal(line.vatExemption, "30.00")
+	assert.equal(line.discount, "50.00")
+	assert.equal(line.amountDue, "200.00")
+	assert.equal(
+		shared.allocation.remarks,
+		"Group bill: 4 persons, 1 SC; discount allocated by number of persons (RMC 38-2012)"
+	)
+	const figures = bir.groupInvoiceFigures(shared.allocation, 1120)
+	assert.equal(figures.vatableSales, "750.00")
+	assert.equal(figures.outputVat, "90.00")
+	assert.equal(figures.vatExemptSales, "250.00")
+	assert.equal(figures.statutoryDiscount, "50.00")
+	assert.equal(figures.lessVat, "120.00")
+	assert.equal(figures.totalDue, "1040.00")
+	const html = receipt.buildReceiptDocumentMarkup(
+		{
+			...baseReceipt(),
+			grossAmount: 1120,
+			totalSalesVatInclusive: 1120,
+			lessVat: 120,
+			amountNetOfVat: 1000,
+			discountBase: 50,
+			statutoryDiscountAmount: 50,
+			outputVat: 90,
+			vatableSales: 750,
+			vatExemptSales: 250,
+			totalAmountDue: 1040,
+			netAmount: 1040,
+			calculationComplete: true,
+			taxTreatment: "mixed",
+			groupDiscountAllocation: shared.allocation,
+		},
+		receipt.DEFAULT_RECEIPT_TEMPLATE
+	)
+	assert.match(html, /Group bill: 4 persons, 1 SC/)
+	assert.match(
+		html,
+		/Less: Discount<br \/><small>\[SC\/PWD\/NAAC\/MOV\/SP\]<\/small><\/th><td>50\.00<\/td>/
+	)
+	assert.match(html, /TOTAL AMOUNT DUE<\/th><td>1,040\.00<\/td>/)
+})
+
+test("a P100 senior-citizen sale is 89.29 less 17.86, due 71.43", () => {
+	const sale = bir.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 100,
+		vatRate: 0.12,
+		headCount: 1,
+		mode: "separate_invoice",
+		beneficiaries: [{ name: "Ana Cruz", idNo: "SC-1", classification: "senior_citizen" }],
+	})
+	const line = sale.allocation.allocations[0]
+	assert.equal(line.vatExclusive, "89.29")
+	assert.equal(line.vatExemption, "10.71")
+	assert.equal(line.discount, "17.86")
+	assert.equal(line.amountDue, "71.43")
+	const figures = bir.groupInvoiceFigures(sale.allocation, 100)
+	assert.equal(figures.outputVat, "0.00")
+	assert.equal(figures.totalDue, "71.43")
+	assert.match(sale.allocation.remarks, /separate invoice per beneficiary/)
+})
+
+test("NAAC keeps VAT and Solo Parent takes 10 percent of the VAT-exclusive share", () => {
+	const naac = bir.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 1120,
+		vatRate: 0.12,
+		headCount: 4,
+		mode: "per_person",
+		beneficiaries: [
+			{ name: "Coach Reyes", idNo: "NAAC-1", classification: "national_athlete_coach" },
+		],
+	})
+	assert.equal(naac.allocation.allocations[0].discount, "50.00")
+	assert.equal(naac.allocation.allocations[0].vatExemption, "0.00")
+	assert.equal(naac.allocation.allocations[0].amountDue, "230.00")
+	assert.equal(bir.groupInvoiceFigures(naac.allocation, 1120).totalDue, "1070.00")
+	const solo = bir.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 100,
+		vatRate: 0.12,
+		headCount: 1,
+		mode: "separate_invoice",
+		beneficiaries: [{ name: "Liza Santos", idNo: "SP-1", classification: "solo_parent" }],
+	})
+	assert.equal(solo.allocation.allocations[0].vatExclusive, "89.29")
+	assert.equal(solo.allocation.allocations[0].discount, "8.93")
+	assert.equal(solo.allocation.allocations[0].amountDue, "80.36")
+	assert.match(solo.allocation.remarks, /1 Solo Parent/)
+})
+
 test("offline blocks refuse gaps and duplicates and still recognize legacy OFF- refs", () => {
 	const block = { startNo: 10, endNo: 12, nextNo: 10 }
 	assert.equal(bir.claimReservedOfficialNumber(block, 10).number, 10)

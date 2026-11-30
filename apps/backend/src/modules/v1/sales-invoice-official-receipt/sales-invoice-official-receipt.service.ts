@@ -424,6 +424,13 @@ function normalizedInvoiceAdjustments(
 	}
 }
 
+function invoiceNotes(notes: string | null | undefined, allocation?: { remarks?: string } | null) {
+	const remark = allocation?.remarks?.trim() ?? ""
+	const current = notes?.trim() ?? ""
+	if (!remark || current.includes(remark)) return current || null
+	return [current, remark].filter(Boolean).join("\n")
+}
+
 function assertPostingWithholding(
 	invoice: Pick<SalesInvoiceRow, "withholdingTax">,
 	totals: Pick<ComputedTotals, "netAmount" | "outputVatAmount">
@@ -833,7 +840,7 @@ export class SalesInvoiceOfficialReceiptService {
 						discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
 						cardholderSignature: input.cardholderSignature?.trim() || null,
 						status: "draft",
-						notes: input.notes?.trim() || null,
+						notes: invoiceNotes(input.notes, totals.groupDiscountAllocation),
 						sellerVatRegistrationType: totals.sellerVatRegistrationType,
 						grossAmount: totals.grossAmount,
 						discountAmount: totals.discountAmount,
@@ -1140,7 +1147,7 @@ export class SalesInvoiceOfficialReceiptService {
 								: input.discountBeneficiaryAddress?.trim() || null,
 						cardholderSignature: input.cardholderSignature?.trim() || null,
 						...(await this.manualInvoiceNumber(input)),
-						notes: input.notes?.trim() || null,
+						notes: invoiceNotes(input.notes, totals.groupDiscountAllocation),
 						sellerVatRegistrationType: totals.sellerVatRegistrationType,
 						grossAmount: totals.grossAmount,
 						discountAmount: totals.discountAmount,
@@ -3515,6 +3522,7 @@ export class SalesInvoiceOfficialReceiptService {
 		input: {
 			companyId: string
 			groupHeadCount?: number
+			groupDiscountMode?: "per_person" | "exclusive_items" | "separate_invoice"
 			groupBeneficiaries?: SalesInvoiceCreateInput["groupBeneficiaries"]
 		},
 		totals: ComputedTotals,
@@ -3535,12 +3543,16 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Configure the company as VAT or Non-VAT before allocating a group statutory discount."
 			)
+		const ordinaryDiscount = toNumber(totals.discountAmount)
 		const allocated = allocateGroupStatutoryDiscount({
-			grossVatInclusive: toNumber(totals.grossAmount),
+			grossVatInclusive: Math.max(toNumber(totals.grossAmount) - ordinaryDiscount, 0),
 			vatRate,
 			headCount: input.groupHeadCount ?? 0,
+			mode: input.groupDiscountMode,
+			ordinaryDiscount,
 			beneficiaries: input.groupBeneficiaries.map(row => ({
 				...row,
+				exclusiveShare: input.groupDiscountMode === "per_person" ? undefined : row.exclusiveShare,
 				classification: row.classification,
 			})),
 		})

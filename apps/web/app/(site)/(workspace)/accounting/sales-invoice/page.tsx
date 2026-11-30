@@ -17,7 +17,11 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation } from "@tanstack/react-query"
 
-import { allocateGroupStatutoryDiscount } from "@repo/contracts/bir-functional"
+import {
+	allocateGroupStatutoryDiscount,
+	groupInvoiceFigures,
+	type GroupDiscountMode,
+} from "@repo/contracts/bir-functional"
 import {
 	calculateRecordedInvoiceSummary,
 	type InvoiceCalculatedBenefit,
@@ -364,6 +368,7 @@ type InvoiceFormState = {
 	buyerEmail: string
 	sendToBuyerOnPost: boolean
 	groupHeadCount: string
+	groupDiscountMode: GroupDiscountMode
 	groupBeneficiaries: {
 		classification: BeneficiaryIdType | ""
 		name: string
@@ -547,6 +552,7 @@ const EMPTY_FORM: InvoiceFormState = {
 	buyerEmail: "",
 	sendToBuyerOnPost: false,
 	groupHeadCount: "",
+	groupDiscountMode: "per_person",
 	groupBeneficiaries: [],
 	reservedOfficialNumber: "",
 	offlineDeviceId: "",
@@ -1109,6 +1115,7 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		groupHeadCount: invoice.groupDiscountAllocation
 			? String(invoice.groupDiscountAllocation.headCount)
 			: "",
+		groupDiscountMode: invoice.groupDiscountAllocation?.mode ?? "per_person",
 		groupBeneficiaries:
 			invoice.groupDiscountAllocation?.allocations.map(row => ({
 				classification: row.classification as BeneficiaryIdType,
@@ -2344,14 +2351,20 @@ export default function SalesInvoicePage() {
 	]
 	const groupPreview = (() => {
 		if (!formState.groupBeneficiaries.length) return null
-		const gross = formState.lineItems.reduce(
+		const inclusive = formState.lineItems.reduce(
 			(sum, line) => sum + Number(line.quantity || 0) * Number(line.unitPrice || 0),
 			0
 		)
+		const ordinary = formState.lineItems.reduce(
+			(sum, line) => sum + Number(line.discountAmount || 0),
+			0
+		)
 		const allocated = allocateGroupStatutoryDiscount({
-			grossVatInclusive: gross,
+			grossVatInclusive: Math.max(inclusive - ordinary, 0),
 			vatRate: sellerIsNonVat ? 0 : 0.12,
 			headCount: Number(formState.groupHeadCount),
+			mode: formState.groupDiscountMode,
+			ordinaryDiscount: ordinary,
 			beneficiaries: formState.groupBeneficiaries.flatMap(row =>
 				row.classification
 					? [
@@ -2360,7 +2373,10 @@ export default function SalesInvoicePage() {
 								name: row.name,
 								idNo: row.idNo,
 								signature: row.signature,
-								exclusiveShare: row.exclusiveShare.trim() ? Number(row.exclusiveShare) : undefined,
+								exclusiveShare:
+									formState.groupDiscountMode === "exclusive_items" && row.exclusiveShare.trim()
+										? Number(row.exclusiveShare)
+										: undefined,
 							},
 						]
 					: []
@@ -2370,6 +2386,23 @@ export default function SalesInvoicePage() {
 	})()
 	const groupAllocation =
 		groupPreview && "allocation" in groupPreview ? groupPreview.allocation : null
+	const groupFigures =
+		groupAllocation && editorTotals.isComplete
+			? groupInvoiceFigures(
+					groupAllocation,
+					Math.max(
+						formState.lineItems.reduce(
+							(sum, line) =>
+								sum +
+								Number(line.quantity || 0) * Number(line.unitPrice || 0) -
+								Number(line.discountAmount || 0),
+							0
+						),
+						0
+					)
+				)
+			: null
+	const groupInvoice = groupFigures && !("error" in groupFigures) ? groupFigures : null
 	const draftReceiptPreview: ReceiptPreviewData =
 		isRecordedBenefitMode && formState.recordedBenefitInvoice
 			? buildInvoicePreviewFromInvoice(formState.recordedBenefitInvoice)
@@ -2389,8 +2422,13 @@ export default function SalesInvoicePage() {
 					sellerTradeName: receiptTemplate.brandName,
 					sellerTin: receiptTemplate.sellerTin,
 					sellerVatRegistrationType: receiptTemplate.sellerVatRegistrationType,
-					taxTreatment:
-						formState.benefitMode === "apply" && editorTotals.lines.some(line => line.benefit)
+					taxTreatment: groupInvoice
+						? Number(groupInvoice.vatableSales) > 0 && Number(groupInvoice.vatExemptSales) > 0
+							? "mixed"
+							: Number(groupInvoice.vatExemptSales) > 0
+								? "vat_exempt"
+								: draftTaxTreatment
+						: formState.benefitMode === "apply" && editorTotals.lines.some(line => line.benefit)
 							? calculatedTreatments.length > 1
 								? "mixed"
 								: (calculatedTreatments[0] ?? draftTaxTreatment)
@@ -2467,24 +2505,38 @@ export default function SalesInvoicePage() {
 					unitPrice: unitPriceValue,
 					grossAmount: grossPreviewAmount,
 					discountAmount: discountPreviewAmount,
-					vatableSales: vatablePreviewAmount,
-					vatExemptSales: parseMoney(editorTotals.vatExemptSales),
+					vatableSales: groupInvoice ? Number(groupInvoice.vatableSales) : vatablePreviewAmount,
+					vatExemptSales: groupInvoice
+						? Number(groupInvoice.vatExemptSales)
+						: parseMoney(editorTotals.vatExemptSales),
 					nonVatSales: parseMoney(editorTotals.nonVatSales),
 					exemptSales: parseMoney(editorTotals.exemptSales),
 					vatZeroRatedSales: parseMoney(editorTotals.vatZeroRatedSales),
-					outputVat: outputVatPreviewAmount,
-					netAmount: netPreviewAmount,
-					scPwdDiscount: parseMoney(editorTotals.scPwdDiscount),
+					outputVat: groupInvoice ? Number(groupInvoice.outputVat) : outputVatPreviewAmount,
+					netAmount: groupInvoice ? Number(groupInvoice.totalDue) : netPreviewAmount,
+					scPwdDiscount: groupInvoice
+						? Number(groupInvoice.statutoryDiscount)
+						: parseMoney(editorTotals.scPwdDiscount),
 					withholdingTax: parseMoney(editorTotals.withholdingTax),
 					additionalVat: parseMoney(editorTotals.additionalVat),
-					totalAmountDue: parseMoney(editorTotals.totalAmountDue),
-					calculationComplete: editorTotals.isComplete,
+					totalAmountDue: groupInvoice
+						? Number(groupInvoice.totalDue)
+						: parseMoney(editorTotals.totalAmountDue),
+					calculationComplete: groupInvoice ? true : editorTotals.isComplete,
 					calculationErrors: editorTotals.errors,
-					totalSalesVatInclusive: parseMoney(editorTotals.totalSalesVatInclusive),
-					lessVat: parseMoney(editorTotals.lessVat),
-					amountNetOfVat: parseMoney(editorTotals.amountNetOfVat),
-					discountBase: parseMoney(editorTotals.discountBase),
-					statutoryDiscountAmount: parseMoney(editorTotals.scPwdDiscount),
+					totalSalesVatInclusive: groupInvoice
+						? Number(groupInvoice.gross)
+						: parseMoney(editorTotals.totalSalesVatInclusive),
+					lessVat: groupInvoice ? Number(groupInvoice.lessVat) : parseMoney(editorTotals.lessVat),
+					amountNetOfVat: groupInvoice
+						? Number(groupInvoice.amountNetOfVat)
+						: parseMoney(editorTotals.amountNetOfVat),
+					discountBase: groupInvoice
+						? Number(groupInvoice.statutoryDiscount)
+						: parseMoney(editorTotals.discountBase),
+					statutoryDiscountAmount: groupInvoice
+						? Number(groupInvoice.statutoryDiscount)
+						: parseMoney(editorTotals.scPwdDiscount),
 				}
 	const invoiceSettingsError =
 		issuingScopeError ||
@@ -2543,6 +2595,7 @@ export default function SalesInvoicePage() {
 			buyerEmail: "",
 			sendToBuyerOnPost: false,
 			groupHeadCount: "",
+			groupDiscountMode: "per_person",
 			groupBeneficiaries: [],
 			reservedOfficialNumber: "",
 			offlineDeviceId: "",
@@ -3101,6 +3154,9 @@ export default function SalesInvoicePage() {
 		})
 		const manualNotes = [
 			formState.notes.trim(),
+			groupAllocation && !formState.notes.includes(groupAllocation.remarks)
+				? groupAllocation.remarks
+				: "",
 			isHistoricalRecord
 				? `Historical evidence: ${formState.evidenceType}; source: ${formState.sourceReference.trim()}`
 				: "",
@@ -3167,13 +3223,19 @@ export default function SalesInvoicePage() {
 			groupHeadCount: formState.groupBeneficiaries.length
 				? Number(formState.groupHeadCount)
 				: undefined,
+			groupDiscountMode: formState.groupBeneficiaries.length
+				? formState.groupDiscountMode
+				: undefined,
 			groupBeneficiaries: formState.groupBeneficiaries.length
 				? formState.groupBeneficiaries.map(row => ({
 						classification: row.classification as BeneficiaryIdType,
 						name: row.name.trim(),
 						idNo: row.idNo.trim(),
 						signature: row.signature.trim() || undefined,
-						exclusiveShare: row.exclusiveShare.trim() ? Number(row.exclusiveShare) : undefined,
+						exclusiveShare:
+							formState.groupDiscountMode === "exclusive_items" && row.exclusiveShare.trim()
+								? Number(row.exclusiveShare)
+								: undefined,
 					}))
 				: undefined,
 			...(reserved
@@ -3642,28 +3704,28 @@ export default function SalesInvoicePage() {
 						</colgroup>
 						<TableHeader className="dark:bg-muted/35 bg-gray-50">
 							<TableRow className="hover:bg-transparent">
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									{documentTitle} No.
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									{documentTitle} Date
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Type
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Customer
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Net
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Balance
 								</TableHead>
-								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -3748,7 +3810,7 @@ export default function SalesInvoicePage() {
 													<div>
 														<Badge
 															variant="outline"
-															className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
+															className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
 														>
 															{invoice.recordOrigin === "historical" &&
 															invoice.evidenceType === "client_ledger_extract"
@@ -3789,7 +3851,7 @@ export default function SalesInvoicePage() {
 												<TableCell className="min-w-32" data-label="Status">
 													<div>
 														<span
-															className={`inline-flex max-w-full rounded-full px-2 py-1 text-xs leading-snug font-medium wrap-normal whitespace-normal capitalize ${statusClass(visibleStatus)}`}
+															className={`wrap-normal inline-flex max-w-full whitespace-normal rounded-full px-2 py-1 text-xs font-medium capitalize leading-snug ${statusClass(visibleStatus)}`}
 														>
 															{invoice.recordOrigin === "historical" &&
 															!invoice.historicalFactsConfirmed
@@ -5228,11 +5290,30 @@ export default function SalesInvoicePage() {
 													Shared-bill statutory discount
 												</h3>
 												<p className="text-muted-foreground text-xs">
-													Discount only each beneficiary&apos;s exclusive share, or an equal
-													per-head share when the items are not individually identifiable. Leave
-													exclusive share blank to use the per-head share.
+													Choose pro-rata by head count, exclusive items or the most expensive meal
+													combo, or a separate invoice for one beneficiary. Regular line discounts
+													are taken off the bill before the statutory discount.
 												</p>
 											</div>
+											<label className="space-y-1 text-sm">
+												Computation
+												<select
+													className="border-input bg-background h-9 w-full rounded-md border px-2"
+													value={formState.groupDiscountMode}
+													onChange={event =>
+														setFormState(current => ({
+															...current,
+															groupDiscountMode: event.target.value as GroupDiscountMode,
+														}))
+													}
+												>
+													<option value="per_person">By number of persons</option>
+													<option value="exclusive_items">
+														Exclusive items / most expensive meal
+													</option>
+													<option value="separate_invoice">Separate invoice per beneficiary</option>
+												</select>
+											</label>
 											<div className="space-y-1.5">
 												<Label htmlFor="group-head-count">Head count</Label>
 												<Input
@@ -5367,8 +5448,9 @@ export default function SalesInvoicePage() {
 											</Button>
 											{groupAllocation ? (
 												<p role="status" className="text-sm">
-													Allocated statutory discount {groupAllocation.totalDiscount}. The invoice
-													preview shows each share.
+													{groupAllocation.remarks} Statutory discount{" "}
+													{groupAllocation.totalDiscount}. Amount due for the qualified shares{" "}
+													{groupAllocation.totalDue}.
 												</p>
 											) : groupPreview && "error" in groupPreview ? (
 												<p role="status" className="text-muted-foreground text-sm">
@@ -5413,9 +5495,15 @@ export default function SalesInvoicePage() {
 																exemptSales: editorTotals.exemptSales,
 															})
 														: invoiceVatBreakdownRows({
-																vatableSales: editorTotals.vatableSales,
-																vatAmount: editorTotals.vatAmount,
-																vatExemptSales: editorTotals.vatExemptSales,
+																vatableSales: groupInvoice
+																	? groupInvoice.vatableSales
+																	: editorTotals.vatableSales,
+																vatAmount: groupInvoice
+																	? groupInvoice.outputVat
+																	: editorTotals.vatAmount,
+																vatExemptSales: groupInvoice
+																	? groupInvoice.vatExemptSales
+																	: editorTotals.vatExemptSales,
 																zeroRatedSales: editorTotals.vatZeroRatedSales,
 															})
 													).map(([label, value]) => (
@@ -5438,8 +5526,16 @@ export default function SalesInvoicePage() {
 																	"Total Sales (VAT Inclusive)",
 																	editorTotals.totalSalesVatInclusive,
 																],
-																["Less: VAT", editorTotals.lessVat],
-																["Amount: Net of VAT", editorTotals.amountNetOfVat],
+																[
+																	"Less: VAT",
+																	groupInvoice ? groupInvoice.lessVat : editorTotals.lessVat,
+																],
+																[
+																	"Amount: Net of VAT",
+																	groupInvoice
+																		? groupInvoice.amountNetOfVat
+																		: editorTotals.amountNetOfVat,
+																],
 															]
 													).map(([label, value]) => (
 														<div
@@ -5472,9 +5568,11 @@ export default function SalesInvoicePage() {
 															</p>
 														</div>
 														<span className="shrink-0 tabular-nums">
-															{editorTotals.isComplete
-																? formatCurrency(editorTotals.discountBase)
-																: "—"}
+															{groupInvoice
+																? formatCurrency(groupInvoice.statutoryDiscount)
+																: editorTotals.isComplete
+																	? formatCurrency(editorTotals.discountBase)
+																	: "—"}
 														</span>
 													</div>
 													<div className="space-y-2 px-4 py-3">
@@ -5520,18 +5618,22 @@ export default function SalesInvoicePage() {
 														<div className="flex items-center justify-between gap-4 px-4 py-3">
 															<span className="text-sm font-medium">Add: VAT</span>
 															<span className="shrink-0 tabular-nums">
-																{editorTotals.isComplete
-																	? formatCurrency(editorTotals.additionalVat)
-																	: "—"}
+																{groupInvoice
+																	? formatCurrency(groupInvoice.outputVat)
+																	: editorTotals.isComplete
+																		? formatCurrency(editorTotals.additionalVat)
+																		: "—"}
 															</span>
 														</div>
 													)}
 													<div className="bg-primary/5 flex items-center justify-between gap-4 px-4 py-4">
 														<span className="text-base font-bold">Total Amount Due</span>
 														<span className="text-primary text-lg font-bold tabular-nums">
-															{editorTotals.isComplete
-																? formatCurrency(editorTotals.totalAmountDue)
-																: "—"}
+															{groupInvoice
+																? formatCurrency(groupInvoice.totalDue)
+																: editorTotals.isComplete
+																	? formatCurrency(editorTotals.totalAmountDue)
+																	: "—"}
 														</span>
 													</div>
 												</div>
@@ -5928,7 +6030,7 @@ export default function SalesInvoicePage() {
 										].map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="font-medium break-words">{value}</dd>
+												<dd className="break-words font-medium">{value}</dd>
 											</div>
 										))}
 									</dl>
