@@ -81,7 +81,7 @@ export type SetupTab = {
 export type SetupFormField = {
 	key: string
 	label: string
-	type?: "text" | "textarea" | "select" | "number" | "date" | "image" | "registered-taxes"
+	type?: "text" | "textarea" | "select" | "number" | "date" | "image" | "registered-taxes" | "checkbox"
 	required?: boolean
 	requiredForLive?: boolean
 	readOnly?: boolean
@@ -753,6 +753,16 @@ export function SetupModulePage({
 						disabled={disabled}
 						onChange={url => updateDraftValue(field.key, url)}
 						onBusyChange={setIsUploadingImage}
+					/>
+				) : field.type === "checkbox" ? (
+					<input
+						id={id}
+						type="checkbox"
+						aria-label={field.label}
+						className="border-input accent-primary size-4"
+						checked={fieldValue(field.key, draft) === "Yes"}
+						disabled={disabled || field.readOnly}
+						onChange={event => updateDraftValue(field.key, event.target.checked ? "Yes" : "No")}
 					/>
 				) : field.type === "textarea" ? (
 					<Textarea
@@ -1605,6 +1615,18 @@ export function SetupModulePage({
 											onChange={url => updateDraftValue(field.key, url)}
 											onBusyChange={setIsUploadingImage}
 										/>
+									) : field.type === "checkbox" ? (
+										<input
+											id={`${shortTitle}-${field.key}`}
+											type="checkbox"
+											aria-label={field.label}
+											className="border-input accent-primary mt-1 size-4"
+											checked={fieldValue(field.key, draft) === "Yes"}
+											disabled={isSaving || isCompletingSetup || field.readOnly}
+											onChange={event =>
+												updateDraftValue(field.key, event.target.checked ? "Yes" : "No")
+											}
+										/>
 									) : field.type === "textarea" ? (
 										<Textarea
 											id={`${shortTitle}-${field.key}`}
@@ -1813,6 +1835,18 @@ export function SetupModulePage({
 														disabled={isSaving || isCompletingSetup}
 														onChange={url => updateDraftValue(field.key, url)}
 														onBusyChange={setIsUploadingImage}
+													/>
+												) : field.type === "checkbox" ? (
+													<input
+														id={`onboarding-${shortTitle}-${field.key}`}
+														type="checkbox"
+														aria-label={field.label}
+														className="border-input accent-primary mt-1 size-4"
+														checked={fieldValue(field.key, draft) === "Yes"}
+														disabled={field.readOnly}
+														onChange={event =>
+															updateDraftValue(field.key, event.target.checked ? "Yes" : "No")
+														}
 													/>
 												) : field.type === "textarea" ? (
 													<Textarea

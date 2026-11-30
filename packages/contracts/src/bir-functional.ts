@@ -328,6 +328,24 @@ export function allocateGroupStatutoryDiscount(input: {
 	}
 }
 
+/** RMC 38-2012 shared-bill base: only food or restaurant-meal lines. */
+export function sharedBillFoodBase(
+	lines: Array<{ isFood: boolean; grossVatInclusive: number; ordinaryDiscount?: number }>
+) {
+	const food = lines.filter(line => line.isFood)
+	const ordinaryDiscount = food.reduce((sum, line) => sum + Math.max(line.ordinaryDiscount ?? 0, 0), 0)
+	const foodGross = food.reduce((sum, line) => sum + Math.max(line.grossVatInclusive, 0), 0)
+	return {
+		hasFood: food.length > 0,
+		foodGross,
+		ordinaryDiscount,
+		grossVatInclusive: Math.max(foodGross - ordinaryDiscount, 0),
+	}
+}
+
+export const SHARED_BILL_FOOD_REQUIRED =
+	"Shared-bill statutory discount applies only when the invoice includes a food or restaurant meal."
+
 /** Invoice-level figures that reconcile to the amount due. */
 export function groupInvoiceFigures(
 	allocation: StoredGroupDiscountAllocation,

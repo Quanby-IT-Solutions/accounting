@@ -219,6 +219,7 @@ export function ProductsServicesManager({
 				Product: [
 					{ key: "sku", label: "SKU" },
 					{ key: "name", label: "Product Name" },
+					{ key: "isFood", label: "Food" },
 					{ key: "unit", label: "Unit" },
 					{ key: "unitPrice", label: "Selling Price", format: "currency" },
 				],
@@ -307,6 +308,13 @@ export function ProductsServicesManager({
 								required: true,
 							},
 							{
+								key: "isFood",
+								label: "Food / restaurant meal",
+								type: "checkbox",
+								helpText:
+									"Turn this on for meals and other food. A shared-bill statutory discount is available only when the invoice includes one of these items.",
+							},
+							{
 								key: "statutoryClassificationReview",
 								label: "Statutory Benefit Classification",
 								type: "select",
@@ -381,7 +389,7 @@ export function ProductsServicesManager({
 					title: "Item Identity",
 					fields: ["sku", "barcode", "name", "description", "type", "unit"],
 				},
-				{ title: "Pricing", fields: ["unitPrice", "cost", "discountable"] },
+				{ title: "Pricing", fields: ["unitPrice", "cost", "discountable", "isFood"] },
 				{
 					title: "Statutory Benefit Classification",
 					fields: [
@@ -440,6 +448,7 @@ export function ProductsServicesManager({
 				unitPrice: "0.00",
 				cost: "0.00",
 				discountable: "No",
+				isFood: "No",
 				...classificationToFormFields(null),
 			}}
 			deriveDraft={draft => {

@@ -22,6 +22,8 @@ import {
 	manualDowntimeInvoice,
 	normalizeSellerBranchCode,
 	seriesBranchCode,
+	SHARED_BILL_FOOD_REQUIRED,
+	sharedBillFoodBase,
 	takeNextSerial,
 	type StoredGroupDiscountAllocation,
 } from "@repo/contracts/bir-functional"
@@ -3658,6 +3660,24 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Use either one verified beneficiary or a group allocation, not both."
 			)
+		const foodIds = await this.foodProductIds(
+			tx,
+			input.companyId,
+			totals.lines.flatMap(line => (line.productServiceId ? [line.productServiceId] : []))
+		)
+		const foodLines = totals.lines.filter(
+			line => line.productServiceId !== null && foodIds.has(line.productServiceId)
+		)
+		const foodBase = sharedBillFoodBase(
+			totals.lines.map(line => ({
+				isFood: line.productServiceId !== null && foodIds.has(line.productServiceId),
+				grossVatInclusive: line.vatInclusive
+					? toNumber(line.grossAmount)
+					: toNumber(line.grossAmount) + toNumber(line.vatAmount),
+				ordinaryDiscount: toNumber(line.discountAmount),
+			}))
+		)
+		if (!foodBase.hasFood) throw new BadRequestException(SHARED_BILL_FOOD_REQUIRED)
 		const [company] = await tx
 			.select({ regime: companies.businessTaxRegime })
 			.from(companies)
@@ -3668,13 +3688,12 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Configure the company as VAT or Non-VAT before allocating a group statutory discount."
 			)
-		const ordinaryDiscount = toNumber(totals.discountAmount)
 		const allocated = allocateGroupStatutoryDiscount({
-			grossVatInclusive: Math.max(toNumber(totals.grossAmount) - ordinaryDiscount, 0),
+			grossVatInclusive: foodBase.grossVatInclusive,
 			vatRate,
 			headCount: input.groupHeadCount ?? 0,
 			mode: input.groupDiscountMode,
-			ordinaryDiscount,
+			ordinaryDiscount: foodBase.ordinaryDiscount,
 			beneficiaries: input.groupBeneficiaries.map(row => ({
 				...row,
 				exclusiveShare: input.groupDiscountMode === "per_person" ? undefined : row.exclusiveShare,
@@ -3684,17 +3703,68 @@ export class SalesInvoiceOfficialReceiptService {
 		if ("error" in allocated) throw new BadRequestException(allocated.error)
 		const applied = applyGroupDiscountToTotals({
 			...totals,
-			lines: totals.lines,
+			grossAmount: foodBase.foodGross.toFixed(2),
+			zeroRatedAmount: "0.00",
+			lines: foodLines,
 			allocation: allocated.allocation,
 			vatRate,
 		})
 		if ("error" in applied) throw new BadRequestException(applied.error)
+		const adjustedFood = new Map(applied.lines.map(line => [line.lineNo, line]))
+		const nonFood = totals.lines.filter(line => !adjustedFood.has(line.lineNo))
+		const nonFoodVat = nonFood.reduce((sum, line) => sum + toNumber(line.vatAmount), 0)
+		const nonFoodNet = nonFood.reduce((sum, line) => sum + toNumber(line.netAmount), 0)
+		const nonFoodVatable = nonFood.reduce(
+			(sum, line) => sum + (line.taxType === "vatable" ? toNumber(line.revenueAmount) : 0),
+			0
+		)
+		const nonFoodExempt = nonFood.reduce(
+			(sum, line) =>
+				sum +
+				(line.taxType === "vatable" || line.taxType === "zero_rated"
+					? 0
+					: toNumber(line.revenueAmount)),
+			0
+		)
 		return {
 			...totals,
 			...applied.amounts,
-			lines: applied.lines,
+			vatableAmount: (toNumber(applied.amounts.vatableAmount) + nonFoodVatable).toFixed(2),
+			vatExemptAmount: (toNumber(applied.amounts.vatExemptAmount) + nonFoodExempt).toFixed(2),
+			outputVatAmount: (toNumber(applied.amounts.outputVatAmount) + nonFoodVat).toFixed(2),
+			netAmount: (toNumber(applied.amounts.netAmount) + nonFoodNet).toFixed(2),
+			lines: totals.lines.map(line => adjustedFood.get(line.lineNo) ?? line),
 			groupDiscountAllocation: allocated.allocation,
 		}
+	}
+
+	private async foodProductIds(tx: DBClient, companyId: string, productIds: number[]) {
+		if (!productIds.length || typeof tx.execute !== "function") return new Set<number>()
+		const ready = rowsFromExecuteResult(
+			await tx.execute(sql`
+				SELECT 1 AS ok
+				FROM information_schema.columns
+				WHERE table_schema = current_schema()
+					AND table_name = 'products_services'
+					AND column_name = 'is_food'
+			`)
+		)
+		if (!ready.length)
+			throw new BadRequestException(
+				"Food items need a database update before a shared-bill statutory discount can be used."
+			)
+		const food = rowsFromExecuteResult<{ id: number }>(
+			await tx.execute(sql`
+				SELECT id FROM products_services
+				WHERE company_id = ${companyId}
+					AND is_food = true
+					AND id IN (${sql.join(
+						productIds.map(id => sql`${id}`),
+						sql`, `
+					)})
+			`)
+		)
+		return new Set(food.map(row => row.id))
 	}
 
 	private async printingBranch(companyId: string, branchId: number | null, invoiceId: number) {

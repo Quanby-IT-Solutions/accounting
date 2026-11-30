@@ -462,6 +462,7 @@ type ProductServiceOption = {
 	unitPrice: string
 	status: string
 	taxCode: string
+	isFood: boolean
 	statutoryDiscountClassification?: StatutoryDiscountClassification | null
 }
 
@@ -776,6 +777,7 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 					unitPrice: String(row.unitPrice ?? "0.00"),
 					status: String(row.status ?? ""),
 					taxCode: String(row.taxCode ?? ""),
+					isFood: row.isFood === true || row.isFood === "Yes",
 					statutoryDiscountClassification: row.statutoryDiscountClassification as
 						StatutoryDiscountClassification | null | undefined,
 				}))
@@ -1295,6 +1297,22 @@ export default function SalesInvoicePage() {
 		taxes: [],
 	})
 	const [setupOptionsError, setSetupOptionsError] = useState<string | null>(null)
+	useEffect(() => {
+		const hasFood = formState.lineItems.some(line =>
+			setupOptions.items.some(item => item.id === line.productServiceId && item.isFood)
+		)
+		if (hasFood) return
+		setFormState(current =>
+			current.groupBeneficiaries.length === 0 && current.groupHeadCount === ""
+				? current
+				: {
+						...current,
+						groupBeneficiaries: [],
+						groupHeadCount: "",
+						groupDiscountMode: "per_person",
+					}
+		)
+	}, [formState.lineItems, setupOptions.items])
 	const [setupOptionsLoading, setSetupOptionsLoading] = useState(true)
 	const [settingsAttempt, setSettingsAttempt] = useState(0)
 	const [numberingAttempt, setNumberingAttempt] = useState(0)
@@ -2435,13 +2453,18 @@ export default function SalesInvoicePage() {
 				.filter(Boolean)
 		),
 	]
+	const foodInvoiceLines = formState.lineItems.filter(line => {
+		const item = setupOptions.items.find(option => option.id === line.productServiceId)
+		return item?.isFood === true
+	})
+	const hasFoodLine = foodInvoiceLines.length > 0
 	const groupPreview = (() => {
-		if (!formState.groupBeneficiaries.length) return null
-		const inclusive = formState.lineItems.reduce(
+		if (!hasFoodLine || !formState.groupBeneficiaries.length) return null
+		const inclusive = foodInvoiceLines.reduce(
 			(sum, line) => sum + Number(line.quantity || 0) * Number(line.unitPrice || 0),
 			0
 		)
-		const ordinary = formState.lineItems.reduce(
+		const ordinary = foodInvoiceLines.reduce(
 			(sum, line) => sum + Number(line.discountAmount || 0),
 			0
 		)
@@ -2477,11 +2500,9 @@ export default function SalesInvoicePage() {
 			? groupInvoiceFigures(
 					groupAllocation,
 					Math.max(
-						formState.lineItems.reduce(
+						foodInvoiceLines.reduce(
 							(sum, line) =>
-								sum +
-								Number(line.quantity || 0) * Number(line.unitPrice || 0) -
-								Number(line.discountAmount || 0),
+								sum + Number(line.quantity || 0) * Number(line.unitPrice || 0),
 							0
 						),
 						0
@@ -3315,13 +3336,15 @@ export default function SalesInvoicePage() {
 					: "",
 			buyerEmail: formState.buyerEmail.trim() || selectedCustomer?.email || undefined,
 			sendToBuyerOnPost: formState.sendToBuyerOnPost,
-			groupHeadCount: formState.groupBeneficiaries.length
-				? Number(formState.groupHeadCount)
-				: undefined,
-			groupDiscountMode: formState.groupBeneficiaries.length
-				? formState.groupDiscountMode
-				: undefined,
-			groupBeneficiaries: formState.groupBeneficiaries.length
+			groupHeadCount:
+				hasFoodLine && formState.groupBeneficiaries.length
+					? Number(formState.groupHeadCount)
+					: undefined,
+			groupDiscountMode:
+				hasFoodLine && formState.groupBeneficiaries.length
+					? formState.groupDiscountMode
+					: undefined,
+			groupBeneficiaries: hasFoodLine && formState.groupBeneficiaries.length
 				? formState.groupBeneficiaries.map(row => ({
 						classification: row.classification as BeneficiaryIdType,
 						name: row.name.trim(),
@@ -5407,7 +5430,7 @@ export default function SalesInvoicePage() {
 										</fieldset>
 									)}
 
-									{!isLedgerExtract ? (
+									{!isLedgerExtract && hasFoodLine ? (
 										<section
 											className="space-y-3 rounded-md border p-4"
 											aria-labelledby="group-discount-title"

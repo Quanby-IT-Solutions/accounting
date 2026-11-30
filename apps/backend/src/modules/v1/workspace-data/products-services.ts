@@ -15,6 +15,27 @@ import type { DataSession } from "./types"
 
 type QueryRow = Record<string, unknown>
 
+function rowsOf<T>(result: unknown): T[] {
+	if (Array.isArray(result)) return result as T[]
+	if (result && typeof result === "object" && "rows" in result)
+		return ((result as { rows?: T[] }).rows ?? []) as T[]
+	return []
+}
+
+async function foodColumnReady(db: ReturnType<typeof createDBClient>) {
+	return (
+		rowsOf(
+			await db.execute(sql`
+				SELECT 1 AS ok
+				FROM information_schema.columns
+				WHERE table_schema = current_schema()
+					AND table_name = 'products_services'
+					AND column_name = 'is_food'
+			`)
+		).length > 0
+	)
+}
+
 const PositiveUnitSchema = z
 	.string()
 	.trim()
@@ -139,6 +160,7 @@ export async function GET(session: DataSession): Promise<Response> {
 				allowedItemTypes: ["Product", "Service", "Fee"],
 			})
 
+		const foodReady = await foodColumnReady(db)
 		const [itemRows, taxRows, accountRows] = await Promise.all([
 			db.execute(sql`
 				SELECT
@@ -152,6 +174,7 @@ export async function GET(session: DataSession): Promise<Response> {
 					p.unit_price        AS "unitPrice",
 					p.cost,
 					p.discountable,
+					${foodReady ? sql`p.is_food AS "isFood",` : sql``}
 					p.statutory_discount_classification AS "statutoryDiscountClassification",
 					p.notes,
 					p.status::text,
@@ -192,6 +215,7 @@ export async function GET(session: DataSession): Promise<Response> {
 			unitPrice: string
 			cost: string
 			discountable: boolean
+			isFood?: boolean | null
 			statutoryDiscountClassification: StatutoryDiscountClassification | null
 			notes: string | null
 			status: string
@@ -213,6 +237,7 @@ export async function GET(session: DataSession): Promise<Response> {
 			unitPrice: row.unitPrice,
 			cost: row.cost,
 			discountable: row.discountable ? "Yes" : "No",
+			isFood: row.isFood ? "Yes" : "No",
 			statutoryDiscountClassification: row.statutoryDiscountClassification ?? null,
 			notes: row.notes ?? "",
 			salesAccount: row.salesAccount ?? "",
@@ -344,6 +369,17 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		}
 		const barcode = itemType === "product" ? generateBarcode(sku) : ""
 		const discountable = String(body.discountable ?? "Yes") === "Yes"
+		const isFood = String(body.isFood ?? "No") === "Yes"
+		const foodReady = await foodColumnReady(db)
+		if (isFood && !foodReady) {
+			return Response.json(
+				{
+					message:
+						"Food items need a database update before they can be saved. Existing items stay unchanged.",
+				},
+				{ status: 400 }
+			)
+		}
 		const isActive = status === "active"
 		const allowedTypes = allowedTypesForScope(company.issuingScope)
 		if (isActive && !allowedTypes.includes(itemType)) {
@@ -519,6 +555,14 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				RETURNING id
 			`)
 			savedId = Number(rows(inserted)[0]?.id)
+		}
+
+		if (savedId && foodReady) {
+			await db.execute(sql`
+				UPDATE products_services
+				SET is_food = ${isFood}
+				WHERE id = ${savedId} AND company_id = ${company.id}
+			`)
 		}
 
 		if (savedId) {
