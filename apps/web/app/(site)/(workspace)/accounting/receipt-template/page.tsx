@@ -247,7 +247,9 @@ export default function ReceiptTemplatePage() {
 		const savedTitle = templateQuery.data.documentTitle
 		const nextTitle =
 			templateQuery.data.templateType === "payment_receipt"
-				? normalizePaymentReceiptTitle(savedTitle)
+				? savedTitle.trim().toLowerCase() === "collection receipt"
+					? "Collection Receipt"
+					: "Official Receipt"
 				: ["Sales Invoice", "Service Invoice", "Commercial Invoice"].includes(savedTitle)
 					? savedTitle
 					: issuingScope === "goods_and_services"

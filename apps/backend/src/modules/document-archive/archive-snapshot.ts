@@ -5,7 +5,8 @@ import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	deriveRecordedNonVatSalesBreakdown,
 	isVatAndPercentageTaxExemptSale,
-	normalizePaymentReceiptTitle,
+	receiptTypeTitle,
+	resolveStoredReceiptType,
 	sanitizeReceiptTemplate,
 	type ReceiptPreviewData,
 	type ReceiptTaxTreatment,
@@ -31,6 +32,18 @@ export interface SnapshotSource {
 	payment?: Row | null
 }
 const text = (value: unknown) => (typeof value === "string" ? value : "")
+function savedReceiptTitle(payment: Row | null | undefined, templateTitle: unknown) {
+	let stored: unknown
+	const raw = payment?.ewallet_provider
+	if (typeof raw === "string" && raw.trim().startsWith("{")) {
+		try {
+			stored = JSON.parse(raw).receiptType
+		} catch {
+			stored = undefined
+		}
+	}
+	return receiptTypeTitle(resolveStoredReceiptType(stored, text(templateTitle)))
+}
 const amount = (value: unknown) => Number(value || 0)
 function savedLineTaxType(value: unknown): Exclude<ReceiptTaxTreatment, "mixed"> | null {
 	return typeof value === "string" &&
@@ -173,7 +186,7 @@ export function buildDocumentSnapshot(
 		documentTitle: isPayment
 			? kind === "refund-receipt"
 				? "Refund Receipt"
-				: normalizePaymentReceiptTitle(saved.document_title)
+				: savedReceiptTitle(source.payment, saved.document_title)
 			: i.document_type === "service_invoice"
 				? "Service Invoice"
 				: i.document_type === "commercial_invoice"

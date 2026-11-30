@@ -242,8 +242,10 @@ export class AccountsReceivableService {
 					row => row.salesInvoiceId
 				)
 				const paymentsByInvoice = group(
-					paymentRows.map(row => row.payment),
-					row => row.salesInvoiceId
+					paymentRows
+						.map(row => row.payment)
+						.filter(payment => payment.salesInvoiceId !== null),
+					row => row.salesInvoiceId!
 				)
 				const returnsByInvoice = group(
 					returnRows.map(row => row.adjustment),

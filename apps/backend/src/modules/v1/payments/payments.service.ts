@@ -4,15 +4,17 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm"
 
 import { parseInvoiceMoneyCents } from "@repo/contracts/invoice-calculation"
+import { resolveStoredReceiptType, type StoredReceiptType } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import {
 	chartOfAccounts,
 	customers,
 	journalBatches,
 	looseleafSourceDocuments,
+	receiptTemplates,
 	refundTransactions,
 	salesInvoices,
 	salesPayments,
@@ -126,6 +128,12 @@ type PaymentMeta = {
 	reconciliationStatus?: "pending" | "reconciled"
 	balanceDueAfter?: string
 	receivedDate?: string
+	receiptType?: StoredReceiptType
+	payerName?: string
+	payerTin?: string
+	payerAddress?: string
+	purpose?: string
+	creditAccountId?: number
 }
 
 function encodeMeta(input: PaymentMeta) {
@@ -180,9 +188,14 @@ export class PaymentsService {
 			.from(salesInvoices)
 			.where(eq(salesInvoices.companyId, companyId))
 		const invoiceIds = invoiceRows.map(row => row.id)
-		if (!invoiceIds.length) return []
+		const companyReceipts = and(
+			eq(salesPayments.companyId, companyId),
+			isNull(salesPayments.salesInvoiceId)
+		)
 		const filters = [
-			inArray(salesPayments.salesInvoiceId, invoiceIds),
+			invoiceIds.length
+				? or(inArray(salesPayments.salesInvoiceId, invoiceIds), companyReceipts)
+				: companyReceipts,
 			input.salesInvoiceId ? eq(salesPayments.salesInvoiceId, input.salesInvoiceId) : undefined,
 		].filter(Boolean)
 		const rows =
@@ -194,17 +207,25 @@ export class PaymentsService {
 						.orderBy(desc(salesPayments.id))
 				: await this.db.select().from(salesPayments).orderBy(desc(salesPayments.id))
 
-		const hydrated = await this.hydrate(rows)
+		const templateTitle = await this.paymentTemplateTitle(companyId)
+		const hydrated = await this.hydrate(rows, templateTitle)
 		const search = input.search?.trim().toLowerCase()
 
 		return hydrated.filter(payment => {
 			const statusMatches = input.status ? payment.status === input.status : true
+			const typeMatches = input.receiptType ? payment.receiptType === input.receiptType : true
 			const customerMatches = input.customerId ? payment.customerId === input.customerId : true
 			const tenderMatches = input.tenderType ? payment.tenderType === input.tenderType : true
 			const reconciliationMatches = input.reconciliationStatus
 				? payment.reconciliationStatus === input.reconciliationStatus
 				: true
-			if (!statusMatches || !customerMatches || !tenderMatches || !reconciliationMatches)
+			if (
+				!statusMatches ||
+				!typeMatches ||
+				!customerMatches ||
+				!tenderMatches ||
+				!reconciliationMatches
+			)
 				return false
 			if (!search) return true
 
@@ -224,10 +245,166 @@ export class PaymentsService {
 
 	async get(id: number, actorId?: string): Promise<PaymentOutput> {
 		const payment = await this.getPaymentRow(id)
-		if (actorId) await this.assertInvoiceCompany(payment.salesInvoiceId, actorId)
-		const [result] = await this.hydrate([payment])
+		let companyId: string | null = payment.companyId
+		if (actorId) {
+			if (payment.salesInvoiceId) {
+				await this.assertInvoiceCompany(payment.salesInvoiceId, actorId)
+				companyId = companyId ?? (await this.invoiceCompanyId(payment.salesInvoiceId))
+			} else {
+				if (!payment.companyId) throw new NotFoundException(`Payment #${id} not found.`)
+				await this.assertCompany(payment.companyId, actorId)
+			}
+		}
+		const templateTitle = companyId ? await this.paymentTemplateTitle(companyId) : null
+		const [result] = await this.hydrate([payment], templateTitle)
 		if (!result) throw new NotFoundException(`Payment #${id} not found.`)
 		return result
+	}
+
+	async createAcknowledgement(
+		input: V1Inputs["payments"]["acknowledge"],
+		actorId: string
+	): Promise<PaymentOutput> {
+		const companyId = await this.resolveUserCompanyId(actorId)
+		await this.assertCompany(companyId, actorId)
+		if (!["cash", "card", "bank_transfer", "ewallet", "check"].includes(input.tenderType)) {
+			throw new BadRequestException("Choose cash, card, transfer, e-wallet, or check.")
+		}
+		const amount = round2(toNumber(input.amount))
+		if (amount <= 0.009) throw new BadRequestException("Amount must be greater than zero.")
+		const needsReference = input.tenderType !== "cash"
+		if (needsReference && !input.referenceNo?.trim()) {
+			throw new BadRequestException("Reference number is required for non-cash receipts.")
+		}
+		if (needsReference && !input.bankName?.trim()) {
+			throw new BadRequestException("A bank or payment provider is required for non-cash receipts.")
+		}
+		const receivedAt = parsePhilippineBusinessDate(input.receivedDate)
+		if (!receivedAt) throw new BadRequestException("Enter the actual date the money was received.")
+		const created = await this.db.transaction(async tx => {
+			const [account] = await tx
+				.select()
+				.from(chartOfAccounts)
+				.where(eq(chartOfAccounts.id, input.creditAccountId))
+				.limit(1)
+			if (
+				!account ||
+				account.companyId !== companyId ||
+				account.isActive === false ||
+				account.isPostingAccount === false ||
+				account.status === "archived" ||
+				!["liability", "equity"].includes(account.accountType)
+			) {
+				throw new BadRequestException(
+					"Choose an active liability or equity posting account for this receipt."
+				)
+			}
+			if (input.customerId) {
+				const [customer] = await tx
+					.select({ id: customers.id })
+					.from(customers)
+					.where(and(eq(customers.id, input.customerId), eq(customers.companyId, companyId)))
+					.limit(1)
+				if (!customer) throw new BadRequestException("Customer does not belong to this company.")
+			}
+			const cashAccountId = await this.getPostingAccountId(
+				tx,
+				companyId,
+				input.tenderType === "cash" ? "1010" : "1020",
+				"cash/bank settlement"
+			)
+			const now = new Date()
+			const [payment] = await tx
+				.insert(salesPayments)
+				.values({
+					salesInvoiceId: null,
+					companyId,
+					paymentMethod: tenderTypeToPaymentMethod(input.tenderType),
+					amount: toMoney(amount),
+					referenceNo: input.referenceNo?.trim() || null,
+					bankName: input.bankName?.trim() || null,
+					ewalletProvider: encodeMeta({
+						tenderType: input.tenderType,
+						amountTendered: toMoney(amount),
+						receiptType: "acknowledgement_receipt",
+						payerName: input.payerName.trim(),
+						payerTin: input.payerTin?.trim() || undefined,
+						payerAddress: input.payerAddress?.trim() || undefined,
+						purpose: input.description.trim(),
+						creditAccountId: account.id,
+						notes: input.description.trim(),
+						receivedDate: input.receivedDate,
+					}),
+					status: "posted",
+					receivedById: input.receivedById?.trim() || actorId,
+					receivedAt,
+					createdAt: now,
+				})
+				.returning()
+			if (!payment) throw new BadRequestException("Failed to record the acknowledgement receipt.")
+			const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
+				companyId,
+				branchId: null,
+				customerId: input.customerId ?? null,
+				entryDate: receivedAt,
+				sourceModule: "acknowledgements",
+				sourceDocumentType: "acknowledgement_receipt",
+				sourceDocumentId: String(payment.id),
+				sourceReference: paymentCode(payment.id, payment.receivedAt),
+				description: input.description.trim(),
+				postedById: payment.receivedById,
+				lines: [
+					{
+						primaryAccountId: cashAccountId,
+						debit: amount,
+						credit: 0,
+						memo: "Cash/Bank received",
+					},
+					{
+						primaryAccountId: account.id,
+						debit: 0,
+						credit: amount,
+						memo: input.description.trim(),
+					},
+				],
+			})
+			await tx
+				.update(salesPayments)
+				.set({ canonicalJournalEntryId: canonical.journalEntryId })
+				.where(eq(salesPayments.id, payment.id))
+			await this.writeAudit(tx, {
+				companyId,
+				branchId: null,
+				terminalId: null,
+				userId: payment.receivedById,
+				action: "create",
+				entityId: String(payment.id),
+				reference: paymentCode(payment.id, payment.receivedAt),
+				activity: `Recorded acknowledgement receipt ${paymentCode(payment.id, payment.receivedAt)}`,
+				note: input.description.trim(),
+			})
+			return { ...payment, canonicalJournalEntryId: canonical.journalEntryId }
+		})
+		return this.get(created.id, actorId)
+	}
+
+	private async paymentTemplateTitle(companyId: string) {
+		const [template] = await this.db
+			.select({ documentTitle: receiptTemplates.documentTitle })
+			.from(receiptTemplates)
+			.where(
+				and(
+					eq(receiptTemplates.companyId, companyId),
+					eq(receiptTemplates.templateType, "payment_receipt")
+				)
+			)
+			.limit(1)
+		return template?.documentTitle ?? null
+	}
+
+	private async invoiceCompanyId(invoiceId: number) {
+		const invoice = await this.getInvoice(invoiceId)
+		return invoice.companyId
 	}
 
 	async updateReconciliation(
@@ -401,8 +578,18 @@ export class PaymentsService {
 
 		const paymentMethod = tenderTypeToPaymentMethod(tenderType)
 		const settlementCents = cashCents + withholdingApplied
+		if (
+			input.receiptType &&
+			input.receiptType !== "official_receipt" &&
+			input.receiptType !== "collection_receipt"
+		) {
+			throw new BadRequestException(
+				"Invoice payments use an Official Receipt or a Collection Receipt."
+			)
+		}
 		let metadata = encodeMeta({
 			tenderType,
+			...(input.receiptType ? { receiptType: input.receiptType } : {}),
 			amountTendered: toMoney(amountTendered),
 			...(withholdingApplied > 0n
 				? { withholdingApplied: formatMoneyCents(withholdingApplied) }
@@ -572,6 +759,7 @@ export class PaymentsService {
 					cardType: original.cardType,
 					ewalletProvider: encodeMeta({
 						tenderType: metadata.tenderType ?? paymentMethodToTenderType(original.paymentMethod),
+						...(metadata.receiptType ? { receiptType: metadata.receiptType } : {}),
 						amountTendered: toMoney(-(toNumber(metadata.amountTendered) || moneyNumber(cashCents))),
 						...(withholdingCents > 0n
 							? { withholdingApplied: formatMoneyCents(withholdingCents) }
@@ -654,25 +842,34 @@ export class PaymentsService {
 		return this.get(created.id, actorId)
 	}
 
-	private async hydrate(rows: PaymentRow[]): Promise<PaymentOutput[]> {
+	private async hydrate(
+		rows: PaymentRow[],
+		templateTitle: string | null = null
+	): Promise<PaymentOutput[]> {
 		if (rows.length === 0) return []
 
-		const invoiceIds = Array.from(new Set(rows.map(row => row.salesInvoiceId)))
-		const invoices = await this.db
-			.select({
-				id: salesInvoices.id,
-				transactionNo: salesInvoices.transactionNo,
-				receiptNo: salesInvoices.receiptNo,
-				invoiceNo: salesInvoices.invoiceNo,
-				customerId: salesInvoices.customerId,
-				sourceCustomerName: salesInvoices.sourceCustomerName,
-				balanceDue: salesInvoices.balanceDue,
-				status: salesInvoices.status,
-				terminalId: salesInvoices.terminalId,
-				branchId: salesInvoices.branchId,
-			})
-			.from(salesInvoices)
-			.where(inArray(salesInvoices.id, invoiceIds))
+		const invoiceIds = Array.from(
+			new Set(
+				rows.map(row => row.salesInvoiceId).filter((id): id is number => typeof id === "number")
+			)
+		)
+		const invoices = invoiceIds.length
+			? await this.db
+					.select({
+						id: salesInvoices.id,
+						transactionNo: salesInvoices.transactionNo,
+						receiptNo: salesInvoices.receiptNo,
+						invoiceNo: salesInvoices.invoiceNo,
+						customerId: salesInvoices.customerId,
+						sourceCustomerName: salesInvoices.sourceCustomerName,
+						balanceDue: salesInvoices.balanceDue,
+						status: salesInvoices.status,
+						terminalId: salesInvoices.terminalId,
+						branchId: salesInvoices.branchId,
+					})
+					.from(salesInvoices)
+					.where(inArray(salesInvoices.id, invoiceIds))
+			: []
 		const invoiceMap = new Map(invoices.map(invoice => [invoice.id, invoice]))
 		const canonicalEntryIds = rows
 			.map(row => row.canonicalJournalEntryId)
@@ -724,12 +921,57 @@ export class PaymentsService {
 		const customerMap = new Map(customerRows.map(customer => [customer.id, customer]))
 
 		return rows.map(row => {
+			const meta = decodeMeta(row.ewalletProvider)
+			const receiptType = resolveStoredReceiptType(
+				row.salesInvoiceId ? meta.receiptType : "acknowledgement_receipt",
+				templateTitle
+			)
+			if (!row.salesInvoiceId) {
+				const amountApplied = toNumber(row.amount)
+				return {
+					id: row.id,
+					paymentCode: paymentCode(row.id, row.receivedAt),
+					salesInvoiceId: null,
+					receiptType,
+					saleReference: meta.purpose || "Acknowledgement",
+					receiptNo: paymentCode(row.id, row.receivedAt),
+					invoiceNo: null,
+					primaryDocumentNo: "",
+					customerId: null,
+					customerName: meta.payerName || "Walk-in Customer",
+					tenderType:
+						meta.tenderType ??
+						(paymentMethodToTenderType(row.paymentMethod as string) satisfies TenderType),
+					amountTendered: toMoney(
+						meta.amountTendered !== undefined ? toNumber(meta.amountTendered) : amountApplied
+					),
+					amountApplied: toMoney(amountApplied),
+					withholdingApplied: "0.00",
+					changeAmount: "0.00",
+					balanceDueAfter: "0.00",
+					referenceNo: row.referenceNo,
+					bankName: row.bankName,
+					terminalId: null,
+					branchId: null,
+					reconciliationStatus: meta.reconciliationStatus ?? "pending",
+					status: row.status ?? "posted",
+					canonicalJournalEntryId: row.canonicalJournalEntryId,
+					batchNo: row.canonicalJournalEntryId
+						? (batchMap.get(row.canonicalJournalEntryId) ?? null)
+						: null,
+					bookRecordIds: row.canonicalJournalEntryId
+						? (bookMap.get(row.canonicalJournalEntryId) ?? [])
+						: [],
+					notes: meta.notes ?? meta.purpose ?? null,
+					createdAt: toTimestamp(row.receivedAt ?? row.createdAt),
+					receivedAt: toTimestamp(row.receivedAt),
+				}
+			}
 			const invoice = invoiceMap.get(row.salesInvoiceId)
 			if (!invoice)
 				throw new NotFoundException(
 					`Sales invoice #${row.salesInvoiceId} not found for payment ${row.id}.`
 				)
-			const meta = decodeMeta(row.ewalletProvider)
 			const status: PaymentStatus = row.status ?? (toNumber(row.amount) < 0 ? "refund" : "posted")
 			const tenderType =
 				meta.tenderType ??
@@ -747,6 +989,7 @@ export class PaymentsService {
 				id: row.id,
 				paymentCode: paymentCode(row.id, row.receivedAt),
 				salesInvoiceId: row.salesInvoiceId,
+				receiptType,
 				saleReference: invoice.transactionNo,
 				receiptNo: invoice.receiptNo,
 				invoiceNo: invoice.invoiceNo,

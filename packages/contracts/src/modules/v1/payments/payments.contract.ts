@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
+	CreateAcknowledgementReceiptSchema,
 	CreatePaymentSchema,
 	ListPaymentsSchema,
 	PaymentIdSchema,
@@ -42,6 +43,16 @@ export const paymentsContract = {
 			tags: [PAYMENTS_TAG],
 		})
 		.input(CreatePaymentSchema)
+		.output(PaymentSchema),
+
+	acknowledge: oc
+		.route({
+			method: "POST",
+			path: "/payments/acknowledgements",
+			summary: "Record money received that is not applied to a sales invoice",
+			tags: [PAYMENTS_TAG],
+		})
+		.input(CreateAcknowledgementReceiptSchema)
 		.output(PaymentSchema),
 
 	recordQlegalPayment: oc

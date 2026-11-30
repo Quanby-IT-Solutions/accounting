@@ -35,6 +35,15 @@ export function usePaymentQuery(id: number | null, enabled = true) {
 	})
 }
 
+export function useCreateAcknowledgementMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.payments.acknowledge.mutationOptions({
+			onSuccess: async () => invalidatePaymentQueries(queryClient),
+		})
+	)
+}
+
 export function useCreatePaymentMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(

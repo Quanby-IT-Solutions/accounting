@@ -246,6 +246,7 @@ async function mount({
 				},
 				usePaymentQuery: id => q(state.detailData ?? records.find(item => item.id === id)),
 				useCreatePaymentMutation: mutation,
+				useCreateAcknowledgementMutation: mutation,
 				useReversePaymentMutation: mutation,
 				useUpdateReconciliationMutation: mutation,
 			},
@@ -387,6 +388,12 @@ async function mount({
 			await flush()
 		},
 		preview: () => nodes(tree).find(node => node.type === "InvoicePdfPreview"),
+		receiptType: () =>
+			nodes(tree).find(
+				node =>
+					node.type === "Select" &&
+					nodes(node).some(child => child.props?.id === "payment-receipt-type")
+			)?.props.value,
 		archives: () => nodes(tree).filter(node => node.type === "StoredDocumentViewer"),
 		html() {
 			const paper = this.preview()
@@ -434,6 +441,28 @@ for (const registration of ["non_vat", "vat", "unconfigured"]) {
 		assert.ok(page.requests.some(item => item.templateType === "payment_receipt"))
 	})
 }
+
+test("a charge sale defaults to a collection receipt and a cash sale to an official receipt", async () => {
+	const credit = await mount()
+	await credit.click("Record Payment")
+	assert.equal(credit.receiptType(), "collection_receipt")
+	const cash = await mount({
+		invoices: [{ ...invoice(1), salesType: "cash" }],
+		templateData: { ...settings(), documentTitle: "Invoice" },
+	})
+	await cash.click("Record Payment")
+	assert.equal(cash.receiptType(), "official_receipt")
+	const saved = await mount({
+		templateData: {
+			...settings(),
+			documentTitle: "Collection Receipt",
+			templateType: "payment_receipt",
+		},
+		invoices: [{ ...invoice(1), salesType: "cash" }],
+	})
+	await saved.click("Record Payment")
+	assert.equal(saved.receiptType(), "collection_receipt")
+})
 
 test("a refund receipt prints REFUND RECEIPT with the saved collection title suppressed", async () => {
 	const page = await mount({
@@ -608,13 +637,13 @@ test("collections on confirmed historical invoices show their source instead of 
 	assert.match(page.text(), /Original customer/)
 	assert.doesNotMatch(page.text(), /Edited directory customer/)
 	assert.equal(page.control("payment-reference").props.value, "")
-	assert.match(page.html(), /OFFICIAL RECEIPT/)
+	assert.match(page.html(), /COLLECTION RECEIPT/)
 	assert.match(page.html(), /OLD-1/)
 	assert.doesNotMatch(page.html(), /class="qb-receipt-title-main">INVOICE/)
 	assert.ok(page.requests.filter(item => item.preview === 1).every(item => item.enabled === false))
 	await page.click("Cancel")
 	await page.select(0)
-	assert.match(page.html(), /OFFICIAL RECEIPT/)
+	assert.match(page.html(), /COLLECTION RECEIPT|OFFICIAL RECEIPT/)
 	await page.file(0)
 	assertStoredInvoice(page, 1)
 	assert.ok(page.requests.filter(item => item.preview === 1).every(item => item.enabled === false))

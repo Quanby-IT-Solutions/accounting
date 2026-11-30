@@ -1470,8 +1470,8 @@ export const salesPayments = createTable(
 		id: t.serial("id").primaryKey(),
 		salesInvoiceId: t
 			.integer("sales_invoice_id")
-			.notNull()
 			.references(() => salesInvoices.id, { onDelete: "cascade" }),
+		companyId: t.text("company_id"),
 		paymentMethod: paymentMethodEnum("payment_method").notNull(),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull(),
 		referenceNo: t.text("reference_no"),

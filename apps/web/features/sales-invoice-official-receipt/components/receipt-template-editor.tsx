@@ -134,9 +134,10 @@ export function ReceiptTemplateEditor({
 	onReset,
 	onSave,
 }: ReceiptTemplateEditorProps) {
+	const invoicePaymentTitles = ["Official Receipt", "Collection Receipt"] as const
 	const templateChoices =
 		mode === "payment"
-			? paymentReceiptTitleOptions.map(title => ({ label: title, value: title }))
+			? invoicePaymentTitles.map(title => ({ label: title, value: title }))
 			: receiptTemplateTypeOptions
 	return (
 		<div className="grid gap-5 xl:grid-cols-[minmax(0,4fr)_minmax(0,3fr)]">
@@ -408,12 +409,7 @@ export function ReceiptTemplateEditor({
 						disabled={readOnly}
 						onValueChange={value => {
 							if (mode === "payment") {
-								if (
-									value !== "Official Receipt" &&
-									value !== "Acknowledgement Receipt" &&
-									value !== "Collection Receipt"
-								)
-									return
+								if (value !== "Official Receipt" && value !== "Collection Receipt") return
 								onDocumentTitleChange?.(value)
 								onTemplateChange?.({ documentTitle: value, templateType: "payment_receipt" })
 								return
@@ -437,7 +433,7 @@ export function ReceiptTemplateEditor({
 					</Select>
 					<p className="text-muted-foreground text-xs">
 						{mode === "payment"
-							? "Official Receipt, Acknowledgement Receipt, and Collection Receipt use this supplementary form. The chosen title replaces PAYMENT RECEIPT. The input-tax notice and footer stay in place."
+							? "This title is the default for invoice payments. The sales invoice is the primary document. Use Collection Receipt for payments on charge sales, and Official Receipt when a cash-sale invoice is already the proof of payment. Acknowledgement Receipt is for money that is not tied to an invoice. Receipts cannot support an input-tax claim."
 							: template.sellerVatRegistrationType === "non_vat"
 								? "This company is Non-VAT. Non-VAT Invoice and Mixed Sales match that registration. VAT, VAT-exempt, and Zero-rated stay available to preview."
 								: template.sellerVatRegistrationType === "vat"

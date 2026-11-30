@@ -645,6 +645,45 @@ export function paymentReceiptHeading(title: string | null | undefined, kind?: s
 	return normalizePaymentReceiptTitle(title).toUpperCase()
 }
 
+export const invoiceReceiptTypes = ["official_receipt", "collection_receipt"] as const
+export const storedReceiptTypes = [...invoiceReceiptTypes, "acknowledgement_receipt"] as const
+export type InvoiceReceiptType = (typeof invoiceReceiptTypes)[number]
+export type StoredReceiptType = (typeof storedReceiptTypes)[number]
+
+export function receiptTypeTitle(type: StoredReceiptType) {
+	if (type === "collection_receipt") return "Collection Receipt"
+	if (type === "acknowledgement_receipt") return "Acknowledgement Receipt"
+	return "Official Receipt"
+}
+
+/** A missing saved type follows the payment-template title. Unknown titles stay Official Receipt. */
+export function resolveStoredReceiptType(
+	stored: unknown,
+	templateTitle: string | null | undefined
+): StoredReceiptType {
+	if (
+		stored === "official_receipt" ||
+		stored === "collection_receipt" ||
+		stored === "acknowledgement_receipt"
+	)
+		return stored
+	const cleaned = (templateTitle ?? "").trim().toLowerCase()
+	if (cleaned === "collection receipt") return "collection_receipt"
+	if (cleaned === "acknowledgement receipt") return "acknowledgement_receipt"
+	return "official_receipt"
+}
+
+/** A saved Official or Collection title is the invoice-payment default. Acknowledgement is not. */
+export function defaultInvoiceReceiptType(
+	salesType: string | null | undefined,
+	templateTitle: string | null | undefined
+): InvoiceReceiptType {
+	const cleaned = (templateTitle ?? "").trim().toLowerCase()
+	if (cleaned === "official receipt") return "official_receipt"
+	if (cleaned === "collection receipt") return "collection_receipt"
+	return salesType === "cash" ? "official_receipt" : "collection_receipt"
+}
+
 export function sanitizeReceiptLogoUrl(value: string) {
 	const url = value.trim()
 	if (/^\/(?!\/)[^\s\\]*$/.test(url)) return url

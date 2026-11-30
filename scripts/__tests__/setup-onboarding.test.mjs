@@ -712,7 +712,7 @@ test("invoice and payment receipt templates are separate tabs and the receipt ta
 		nodes(paymentTree)
 			.filter(node => node.type === "SelectItem")
 			.map(node => node.props.value),
-		["Official Receipt", "Acknowledgement Receipt", "Collection Receipt"]
+		["Official Receipt", "Collection Receipt"]
 	)
 	assert.equal(
 		nodes(paymentTree).find(node => node.type === "ReceiptDocument").props.template.templateType,
@@ -720,10 +720,10 @@ test("invoice and payment receipt templates are separate tabs and the receipt ta
 	)
 	assert.equal(
 		nodes(paymentTree).find(node => node.type === "ReceiptDocument").props.template.documentTitle,
-		"Acknowledgement Receipt"
+		"Official Receipt"
 	)
 	nodes(paymentTree)
-		.find(node => node.type === "Select" && node.props.value === "Acknowledgement Receipt")
+		.find(node => node.type === "Select" && node.props.value === "Official Receipt")
 		.props.onValueChange("Collection Receipt")
 	const selected = fixture.render()
 	assert.equal(

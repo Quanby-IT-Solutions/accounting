@@ -3114,6 +3114,7 @@ export class SalesInvoiceOfficialReceiptService {
 
 		const paymentMap = new Map<number, SalesPaymentRow[]>()
 		for (const payment of paymentRows) {
+			if (payment.salesInvoiceId === null) continue
 			const payments = paymentMap.get(payment.salesInvoiceId) ?? []
 			payments.push(payment)
 			paymentMap.set(payment.salesInvoiceId, payments)
