@@ -82,6 +82,15 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	}),
 	"/accounting/adjustment-series": register("Adjustment Series", 0, 6, 0, 0, 1),
 	"/accounting/adjustment-summary": register("Summary of Adjustments", 1, 15, 3, 0, 2),
+	"/accounting/offline-reconciliation": register("Offline Invoice Reconciliation", 3, 6, 0, 0, 1),
+	"/accounting/reports/invoices-issued-during-downtime": register(
+		"Invoices Issued During Downtime (Offline)",
+		4,
+		15,
+		2,
+		0,
+		2
+	),
 	"/accounting/audit-trail": register("Audit Trail", 0, 7, 5, 0, 2),
 	"/accounting/client-workspaces": workspace("information", "Client Workspaces", {
 		cards: 3,

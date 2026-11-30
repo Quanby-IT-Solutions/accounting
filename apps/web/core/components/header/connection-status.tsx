@@ -1,6 +1,7 @@
 "use client"
 
 import { useSyncExternalStore } from "react"
+import type { Route } from "next"
 import Link from "next/link"
 
 import { Button } from "@/core/components/ui/button"
@@ -124,7 +125,10 @@ export function ConnectionStatus() {
 					Offline invoices stay on this device until sync finishes. The badge is the number still
 					waiting. Closing this tab warns you when any are unsynced.
 				</p>
-				<Link href="/accounting/offline-reconciliation" className="text-xs underline">
+				<Link
+					href={"/accounting/offline-reconciliation" satisfies Route}
+					className="text-xs underline"
+				>
 					Open offline reconciliation
 				</Link>
 				{offline?.drafts?.length ? (
