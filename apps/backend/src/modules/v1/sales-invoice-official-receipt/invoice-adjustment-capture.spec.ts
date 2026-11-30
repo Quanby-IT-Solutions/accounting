@@ -131,11 +131,15 @@ function fixture(kind: (typeof kinds)[number], raced = false) {
 			state.documents.push({ invoiceId, event, invoice: structuredClone(state.invoice) })
 		}),
 	}
-	const service: any = new kind.Service({} as never, archive as never)
+	const service: any = new kind.Service(
+		{} as never,
+		archive as never,
+		{ reverseWithinTransaction: jest.fn() } as never
+	)
 	Object.defineProperty(service, "db", { value: { transaction, select } })
 	service.getInvoice = jest.fn(async () => structuredClone(state.invoice))
 	service.assertInvoiceWorkspace = jest.fn(async () => structuredClone(state.invoice))
-	service.assertInvoiceCanBeVoided = jest.fn()
+	service.assertInvoiceCanBeVoided = jest.fn(async () => [])
 	service.assertInvoiceCanBeRefunded = jest.fn()
 	service.assertInvoiceCanBeReturned = jest.fn()
 	service.getRefundableBalance = jest.fn(async () => 100)
