@@ -7,6 +7,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import {
@@ -28,33 +29,42 @@ const TYPES = [
 	["offline_sync", "Offline sync adjustment"],
 ] as const
 
-function todayIso() {
-	return new Date().toISOString().slice(0, 10)
+function manilaToday() {
+	const parts = new Intl.DateTimeFormat("en-CA", {
+		timeZone: "Asia/Manila",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).formatToParts(new Date())
+	const value = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? ""
+	return `${value("year")}-${value("month")}-${value("day")}`
 }
 
 function monthStartIso() {
-	const today = todayIso()
-	return `${today.slice(0, 8)}01`
+	return `${manilaToday().slice(0, 8)}01`
 }
 
 export function AdjustmentSummaryPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [from, setFrom] = useState(monthStartIso)
-	const [to, setTo] = useState(todayIso)
+	const [to, setTo] = useState(manilaToday)
 	const [adjustmentType, setAdjustmentType] = useState<(typeof TYPES)[number][0]>("all")
 	const [branchId, setBranchId] = useState<number | null>(null)
 	const [exportError, setExportError] = useState<string | null>(null)
 	const queryClient = useQueryClient()
-	const input = {
+	const filters = {
 		from,
 		to,
 		adjustmentType,
 		branchId,
 	}
 	const summary = useQuery({
-		...orpc.adjustmentSummary.get.queryOptions({ input }),
+		...orpc.adjustmentSummary.get.queryOptions({ input: filters }),
 		enabled: Boolean(session?.user) && from <= to,
+		staleTime: 0,
+		networkMode: "always",
+		refetchOnMount: "always",
 	})
 
 	if (isPending) return null
@@ -75,9 +85,14 @@ export function AdjustmentSummaryPage() {
 	async function download(format: "csv" | "pdf") {
 		setExportError(null)
 		try {
-			const file = await queryClient.fetchQuery(
-				orpc.adjustmentSummary.export.queryOptions({ input: { ...input, format } })
-			)
+			const fresh = await summary.refetch()
+			if (!fresh.data) throw new Error("Load the summary before exporting.")
+			const file = await queryClient.fetchQuery({
+				...orpc.adjustmentSummary.export.queryOptions({
+					input: { ...filters, format },
+				}),
+				staleTime: 0,
+			})
 			const bytes =
 				format === "pdf"
 					? Uint8Array.from(atob(file.body), character => character.charCodeAt(0))
@@ -206,9 +221,14 @@ export function AdjustmentSummaryPage() {
 				{summary.isSuccess && rows.length === 0 ? (
 					<p className="text-muted-foreground text-sm">No adjustments were issued in this period.</p>
 				) : null}
+				{summary.isSuccess && rows.length > 0 ? (
+					<p className="text-sm">
+						{rows.length} adjustment document{rows.length === 1 ? "" : "s"} for {summary.data?.header.period}
+					</p>
+				) : null}
 				{summary.isSuccess ? (
-					<div className="overflow-x-auto">
-						<table className="w-full min-w-[1100px] text-sm">
+					<RecordTableViewport label="Summary of adjustments" sizing="natural">
+						<table className="w-max min-w-full text-sm wrap-normal whitespace-nowrap">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									{[
@@ -273,7 +293,7 @@ export function AdjustmentSummaryPage() {
 								</tfoot>
 							) : null}
 						</table>
-					</div>
+					</RecordTableViewport>
 				) : null}
 			</div>
 		</PsmsModulePage>

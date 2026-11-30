@@ -4,6 +4,7 @@ import { and, eq, isNull } from "drizzle-orm"
 import type { AdjustmentDocumentKind } from "@repo/contracts/src/adjustment-series"
 
 import { allocateAdjustmentSerial } from "./adjustment-serial"
+import { resolveAdjustmentTerminal } from "./adjustment-terminal"
 
 import {
 	adjustmentDocuments,
@@ -12,7 +13,6 @@ import {
 	customers,
 	glJournalEntries,
 	looseleafSourceDocuments,
-	posTerminals,
 	salesInvoiceLines,
 	type salesInvoices,
 } from "@repo/db/schema"
@@ -119,20 +119,11 @@ export async function createPostedAdjustmentDocument(
 			.from(branches)
 			.where(and(eq(branches.id, input.branchId ?? -1), eq(branches.companyId, input.companyId)))
 			.then((rows: any[]) => rows[0] ?? null),
-		tx
-			.select({
-				id: posTerminals.id,
-				terminalCode: posTerminals.terminalCode,
-				min: posTerminals.machineIdentificationNo,
-			})
-			.from(posTerminals)
-			.where(
-				and(
-					eq(posTerminals.id, input.terminalId ?? -1),
-					eq(posTerminals.branchId, input.branchId ?? -1)
-				)
-			)
-			.then((rows: any[]) => rows[0] ?? null),
+		resolveAdjustmentTerminal(tx, {
+			companyId: input.companyId,
+			branchId: input.branchId,
+			terminalId: input.terminalId,
+		}),
 		tx
 			.select({
 				lineNo: salesInvoiceLines.lineNo,
@@ -180,7 +171,7 @@ export async function createPostedAdjustmentDocument(
 			? { name: customer.name, tin: customer.tin, address: customer.address }
 			: { name: "Walk-in customer", tin: null, address: null },
 		terminal: terminal
-			? { code: terminal.terminalCode, machineIdentificationNo: terminal.min }
+			? { code: terminal.code, machineIdentificationNo: terminal.machineIdentificationNo }
 			: { code: null, machineIdentificationNo: null },
 		branch: branch ? { code: branch.code, name: branch.name, address: branch.address } : null,
 		totals: {
@@ -237,7 +228,7 @@ export async function createPostedAdjustmentDocument(
 		.values({
 			companyId: input.companyId,
 			branchId: input.branchId,
-			terminalId: input.terminalId,
+			terminalId: terminal?.id ?? input.terminalId,
 			documentNo,
 			seriesCode: allocated.seriesCode,
 			seriesNo: allocated.seriesNo,

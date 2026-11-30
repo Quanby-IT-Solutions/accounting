@@ -79,6 +79,10 @@ export function buildAdjustmentSummaryPdfBase64(summary: AdjustmentSummary) {
 		doc.moveDown(0.4)
 		doc.font("Helvetica-Bold").fontSize(11).text("Summary of Adjustments", { align: "center" })
 		doc.font("Helvetica").fontSize(8).text(`Period ${header.period}`, { align: "center" })
+		doc.text(
+			`${summary.rows.length} adjustment document${summary.rows.length === 1 ? "" : "s"}`,
+			{ align: "center" }
+		)
 		doc.text(`Generated ${header.generatedAt} · ${header.user}`, { align: "center" })
 		doc.moveDown(0.6)
 		const labels = COLUMNS.map(([label]) => label).join(" | ")

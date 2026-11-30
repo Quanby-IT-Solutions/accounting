@@ -87,6 +87,7 @@ describe("summary of adjustments export", () => {
 			.replace(/<([0-9A-Fa-f]+)>/g, (_match, hex: string) => Buffer.from(hex, "hex").toString("latin1"))
 			.replace(/\s-?\d+(?:\.\d+)?\s/g, "")
 		expect(body).toContain("Reference Invoice No.")
+		expect(body).toContain("adjustment document")
 		expect(body).toContain("CM-000004")
 		expect(body).toContain("TIN 123-456-789-00000")
 		expect(body).toContain("Quanby Trading")

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from "@nestjs/common"
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm"
+import { and, asc, eq, inArray, sql } from "drizzle-orm"
 
 import {
 	adjustmentSeriesFor,
@@ -28,6 +28,7 @@ import {
 	buildAdjustmentSummaryPdfBase64,
 	type AdjustmentSummary,
 } from "./adjustment-summary.document"
+import { adjustmentCoversIssuedAt, shiftIsoDate } from "./adjustment-summary-period"
 
 type Query = V1Inputs["adjustmentSummary"]["get"]
 type Summary = V1Outputs["adjustmentSummary"]["get"]
@@ -70,8 +71,6 @@ export class AdjustmentSummaryService {
 			throw new BadRequestException("The start date cannot be after the end date.")
 		const actor = await requireCompanyActor(actorId)
 		const companyId = actor.companyId
-		const from = new Date(`${input.from}T00:00:00.000Z`)
-		const to = new Date(`${input.to}T23:59:59.999Z`)
 		const reportType = input.adjustmentType && input.adjustmentType !== "all" ? input.adjustmentType : null
 		const documentTypes = reportType ? documentTypesForReport(reportType as AdjustmentReportType) : null
 
@@ -99,12 +98,11 @@ export class AdjustmentSummaryService {
 
 		const filters = [
 			eq(adjustmentDocuments.companyId, companyId),
-			gte(adjustmentDocuments.issuedAt, from),
-			lte(adjustmentDocuments.issuedAt, to),
+			sql`${adjustmentDocuments.issuedAt}::date BETWEEN ${shiftIsoDate(input.from, -1)}::date AND ${shiftIsoDate(input.to, 1)}::date`,
 			documentTypes ? inArray(adjustmentDocuments.documentType, documentTypes) : undefined,
 			input.branchId ? eq(adjustmentDocuments.branchId, input.branchId) : undefined,
 		].filter(Boolean)
-		const documents = await this.db
+		const issued = await this.db
 			.select({
 				documentNo: adjustmentDocuments.documentNo,
 				documentType: adjustmentDocuments.documentType,
@@ -121,6 +119,9 @@ export class AdjustmentSummaryService {
 			.from(adjustmentDocuments)
 			.where(and(...filters))
 			.orderBy(asc(adjustmentDocuments.issuedAt), asc(adjustmentDocuments.id))
+		const documents = issued.filter(document =>
+			adjustmentCoversIssuedAt(document.issuedAt, input.from, input.to)
+		)
 
 		const invoiceIds = Array.from(new Set(documents.map(row => row.originalInvoiceId)))
 		const invoices = invoiceIds.length
@@ -278,7 +279,15 @@ export class AdjustmentSummaryService {
 	}
 
 	async export(input: V1Inputs["adjustmentSummary"]["export"], actorId: string) {
-		const summary = await this.get(input, actorId)
+		const summary = await this.get(
+			{
+				from: input.from,
+				to: input.to,
+				adjustmentType: input.adjustmentType,
+				branchId: input.branchId,
+			},
+			actorId
+		)
 		const stamp = input.from.replaceAll("-", "")
 		if (input.format === "csv") {
 			return {

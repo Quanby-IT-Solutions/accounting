@@ -518,7 +518,13 @@ export function offlineRuntimeFactory(
 				})
 			return response
 		} catch (cause) {
-			if (watched && valid(context)) {
+			// The summary screen and its PDF must not fall back to an older saved
+			// copy while this browser is online. A failed read stays an error.
+			const liveSummary =
+				navigator.onLine &&
+				(url.pathname === "/api/v1/adjustment-summary" ||
+					url.pathname === "/api/v1/adjustment-summary/export")
+			if (watched && valid(context) && !liveSummary) {
 				const saved = await offlineDocument(url)
 				if (saved) return saved
 			}

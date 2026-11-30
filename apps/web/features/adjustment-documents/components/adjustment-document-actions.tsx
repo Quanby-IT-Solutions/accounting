@@ -35,9 +35,16 @@ function serialLabel(type: string) {
 	return adjustmentSeriesFor(type)?.label ?? "Adjustment No."
 }
 
-function printableHtml(
-	document: NonNullable<ReturnType<typeof useAdjustmentDocumentQuery>["data"]>
-) {
+type PrintableAdjustment = NonNullable<ReturnType<typeof useAdjustmentDocumentQuery>["data"]>
+
+function printableDocument(value: unknown, fallback: PrintableAdjustment) {
+	if (!value || typeof value !== "object") return fallback
+	const record = value as Partial<PrintableAdjustment>
+	if (!record.documentNo || !record.originalSnapshot) return fallback
+	return record as PrintableAdjustment
+}
+
+function printableHtml(document: PrintableAdjustment) {
 	const original = document.originalSnapshot as Record<string, any>
 	const adjustment = document.adjustmentSnapshot as Record<string, any>
 	const totals = (original.totals ?? {}) as Record<string, unknown>
@@ -89,9 +96,9 @@ export function AdjustmentDocumentActions({
 		const popup = window.open("", "_blank", "width=900,height=1100")
 		if (!popup) return
 		try {
-			await outputMutation.mutateAsync({ id: document.id, action })
+			const recorded = await outputMutation.mutateAsync({ id: document.id, action })
 			popup.document.open()
-			popup.document.write(printableHtml(document))
+			popup.document.write(printableHtml(printableDocument(recorded, document)))
 			popup.document.close()
 			popup.focus()
 			popup.print()

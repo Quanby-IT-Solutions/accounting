@@ -142,6 +142,26 @@ test("the offline sync adjustment notice names the invoice and its date", () => 
 	assert.match(source, /Invoice Date \$\{dateText\(mutation\.createdAt\)\}/)
 })
 
+test("an adjustment prints the original invoice terminal and MIN", async () => {
+	const output = fixture("void", false, {
+		documentNo: "VD-000000000024",
+		originalDocumentNo: "000000000067",
+		originalSnapshot: {
+			transactionDate: "2026-11-30T02:00:00.000Z",
+			customer: { name: "Test buyer" },
+			terminal: { code: "HO-POS-01", machineIdentificationNo: "MIN-HO-0001" },
+			itemLines: [],
+			totals: { netAmount: "100.00" },
+		},
+	})
+	await output.buttons[0].props.onClick()
+	const html = output.html.at(-1)
+	assert.match(html, /Terminal \/ MIN/)
+	assert.match(html, /HO-POS-01 \/ MIN-HO-0001/)
+	assert.doesNotMatch(html, /HO-POS-01 \/ -/)
+	assert.doesNotMatch(html, /- \/ MIN-HO-0001/)
+})
+
 test("a credit memo lists only the credited line and labels the original invoice total", async () => {
 	const output = fixture("sales_return", false, {
 		originalDocumentNo: "000000000059",

@@ -2,10 +2,18 @@ import { Injectable, NotFoundException } from "@nestjs/common"
 import { and, eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
-import { adjustmentDocuments, auditLogs, salesInvoiceLines, salesReturns } from "@repo/db/schema"
+import {
+	adjustmentDocuments,
+	auditLogs,
+	salesInvoiceLines,
+	salesInvoices,
+	salesReturns,
+} from "@repo/db/schema"
 
 import { assertCompanyAccess } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+
+import { resolveAdjustmentTerminal, storedAdjustmentTerminal } from "./adjustment-terminal"
 
 type AdjustmentDocumentOutput = V1Outputs["adjustmentDocuments"]["get"]
 type RecordOutputInput = V1Inputs["adjustmentDocuments"]["recordOutput"]
@@ -21,7 +29,7 @@ export class AdjustmentDocumentsService {
 			.where(eq(adjustmentDocuments.id, id))
 		if (!document) throw new NotFoundException(`Adjustment document #${id} not found.`)
 		await assertCompanyAccess(actorId, document.companyId)
-		return this.serialize(await this.withCreditedLines(document))
+		return this.serialize(await this.withIssuedTerminal(await this.withCreditedLines(document)))
 	}
 
 	async recordOutput(
@@ -65,7 +73,42 @@ export class AdjustmentDocumentsService {
 			return [row]
 		})
 		if (!updated) throw new NotFoundException(`Adjustment document #${input.id} not found.`)
-		return this.serialize(await this.withCreditedLines(updated))
+		return this.serialize(await this.withIssuedTerminal(await this.withCreditedLines(updated)))
+	}
+
+	/**
+	 * Issued snapshots are immutable. When the stored terminal is blank, print the
+	 * original invoice terminal, or the branch/company issuing terminal.
+	 */
+	private async withIssuedTerminal(document: typeof adjustmentDocuments.$inferSelect) {
+		const original = { ...(document.originalSnapshot as Record<string, unknown>) }
+		if (storedAdjustmentTerminal(original)) return document
+		const [invoice] = await this.db
+			.select({ terminalId: salesInvoices.terminalId, branchId: salesInvoices.branchId })
+			.from(salesInvoices)
+			.where(
+				and(
+					eq(salesInvoices.id, document.originalSalesInvoiceId),
+					eq(salesInvoices.companyId, document.companyId)
+				)
+			)
+			.limit(1)
+		const terminal = await resolveAdjustmentTerminal(this.db, {
+			companyId: document.companyId,
+			branchId: invoice?.branchId ?? document.branchId,
+			terminalId: invoice?.terminalId ?? document.terminalId,
+		})
+		if (!terminal) return document
+		return {
+			...document,
+			originalSnapshot: {
+				...original,
+				terminal: {
+					code: terminal.code,
+					machineIdentificationNo: terminal.machineIdentificationNo,
+				},
+			},
+		}
 	}
 
 	/** Existing credit memos stored every invoice line. Resolve the credited line at read time. */
