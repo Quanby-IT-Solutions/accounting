@@ -1,21 +1,35 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { resolve } from "node:path"
+import { dirname, relative, resolve } from "node:path"
 import test from "node:test"
 import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../..")
-const require = createRequire(import.meta.url)
-const ts = require("typescript")
+const nodeRequire = createRequire(import.meta.url)
+const ts = nodeRequire("typescript")
 
 function load(file) {
+	const filename = resolve(root, file)
 	const module = { exports: {} }
 	vm.runInNewContext(
-		ts.transpileModule(readFileSync(resolve(root, file), "utf8"), {
+		ts.transpileModule(readFileSync(filename, "utf8"), {
 			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 		}).outputText,
-		{ module, exports: module.exports, require, process, Buffer }
+		{
+			module,
+			exports: module.exports,
+			process,
+			Buffer,
+			require(name) {
+				if (name.startsWith(".")) {
+					const target = resolve(dirname(filename), name)
+					const source = target.endsWith(".js") ? `${target.slice(0, -3)}.ts` : target
+					return load(relative(root, source))
+				}
+				return nodeRequire(name)
+			},
+		}
 	)
 	return module.exports
 }
@@ -157,7 +171,7 @@ test("a shared P1,120 bill for 4 persons and 1 SC removes VAT then takes 20 perc
 	assert.match(html, /Group bill: 4 persons, 1 SC/)
 	assert.match(
 		html,
-		/Less: Discount<br \/><small>\[SC\/PWD\/NAAC\/MOV\/SP\]<\/small><\/th><td>50\.00<\/td>/
+		/Less: Discount \(20%\)<br \/><small>\[SC\/PWD\/NAAC\/MOV\/SP\]<\/small><\/th><td>50\.00<\/td>/
 	)
 	assert.match(html, /TOTAL AMOUNT DUE<\/th><td>1,040\.00<\/td>/)
 })
@@ -179,6 +193,175 @@ test("a P100 senior-citizen sale is 89.29 less 17.86, due 71.43", () => {
 	assert.equal(figures.outputVat, "0.00")
 	assert.equal(figures.totalDue, "71.43")
 	assert.match(sale.allocation.remarks, /separate invoice per beneficiary/)
+})
+
+function foodLines(first = "pork") {
+	const lines = [
+		["Pork Sinigang (Family Size)", "420.00", "375.00", "45.00"],
+		["Beef Kare-Kare", "520.00", "464.29", "55.71"],
+		["Chicken Adobo with Rice", "370.00", "330.36", "39.64"],
+		["Garlic Fried Rice", "180.00", "160.71", "19.29"],
+		["Iced Tea (Bottomless)", "300.00", "267.86", "32.14"],
+	]
+	if (first === "kare-kare") {
+		const [pork, beef] = lines
+		lines[0] = beef
+		lines[1] = pork
+	}
+	return lines.map(([description, gross, revenue, vat], index) => ({
+		lineNo: index + 1,
+		description,
+		grossAmount: gross,
+		discountAmount: "0.00",
+		netAmount: gross,
+		revenueAmount: revenue,
+		vatAmount: vat,
+		outputVatAmount: vat,
+		vatInclusive: true,
+		taxType: "vatable",
+	}))
+}
+
+function foodAllocation(beneficiaries) {
+	return bir.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 1790,
+		vatRate: 0.12,
+		headCount: 4,
+		mode: "per_person",
+		beneficiaries,
+	})
+}
+
+test("a shared 1,790 food bill posts the RMC 38-2012 result without using line 1", () => {
+	const diners = {
+		both: [
+			{ name: "Test Senior", idNo: "TEST-SC-101", classification: "senior_citizen" },
+			{ name: "Test PWD", idNo: "TEST-PWD-101", classification: "pwd" },
+		],
+		senior: [{ name: "Test Senior", idNo: "TEST-SC-101", classification: "senior_citizen" }],
+	}
+	const expected = {
+		both: {
+			vatableSales: "799.11",
+			outputVat: "95.89",
+			vatExemptSales: "799.10",
+			statutoryDiscount: "159.82",
+			totalDue: "1534.28",
+			vatExemption: "95.90",
+		},
+		senior: {
+			vatableSales: "1198.66",
+			outputVat: "143.84",
+			vatExemptSales: "399.55",
+			statutoryDiscount: "79.91",
+			totalDue: "1662.14",
+			vatExemption: "47.95",
+		},
+	}
+	for (const [name, beneficiaries] of Object.entries(diners)) {
+		const shared = foodAllocation(beneficiaries)
+		const figures = bir.groupInvoiceFigures(shared.allocation, 1790)
+		const want = expected[name]
+		assert.equal(figures.vatableSales, want.vatableSales)
+		assert.equal(figures.outputVat, want.outputVat)
+		assert.equal(figures.vatExemptSales, want.vatExemptSales)
+		assert.equal(figures.statutoryDiscount, want.statutoryDiscount)
+		assert.equal(figures.totalDue, want.totalDue)
+		assert.equal(shared.allocation.totalVatExemption, want.vatExemption)
+		const due = Math.round(Number(figures.totalDue) * 100)
+		const discount = Math.round(Number(figures.statutoryDiscount) * 100)
+		const sales =
+			Math.round(Number(figures.vatableSales) * 100) +
+			Math.round(Number(figures.vatExemptSales) * 100)
+		const vat = Math.round(Number(figures.outputVat) * 100)
+		assert.equal(due + discount, sales + vat)
+		const lines = foodLines(name === "senior" ? "kare-kare" : "pork")
+		const applied = bir.applyGroupDiscountToTotals({
+			grossAmount: "1790.00",
+			vatableAmount: "1598.22",
+			vatExemptAmount: "0.00",
+			zeroRatedAmount: "0.00",
+			outputVatAmount: "191.78",
+			netAmount: "1790.00",
+			lines,
+			allocation: shared.allocation,
+			vatRate: 0.12,
+		})
+		assert.equal("error" in applied, false)
+		assert.equal(applied.lines[0].netAmount, lines[0].netAmount)
+		assert.equal(applied.lines[0].vatAmount, lines[0].vatAmount)
+		assert.equal(applied.amounts.vatableAmount, want.vatableSales)
+		assert.equal(applied.amounts.vatExemptAmount, want.vatExemptSales)
+		assert.equal(applied.amounts.outputVatAmount, want.outputVat)
+		assert.equal(applied.amounts.netAmount, want.totalDue)
+		assert.equal(applied.amounts.statutoryDiscountAmount, want.statutoryDiscount)
+		for (const line of applied.lines)
+			assert.equal(
+				Math.round(Number(line.grossAmount) * 100) - Math.round(Number(line.discountAmount) * 100),
+				Math.round(Number(line.netAmount) * 100)
+			)
+		const squeezed = lines.map((line, index) =>
+			index === 0
+				? { ...line, netAmount: "1.00", outputVatAmount: "0.00", vatAmount: "0.00" }
+				: line
+		)
+		const accepted = bir.acceptRecordedGroupInvoice({
+			allocation: shared.allocation,
+			grossAmount: "1790.00",
+			discountAmount: "0.00",
+			vatableAmount: want.vatableSales,
+			vatExemptAmount: want.vatExemptSales,
+			zeroRatedAmount: "0.00",
+			outputVatAmount: want.outputVat,
+			netAmount: want.totalDue,
+			statutoryDiscount: want.statutoryDiscount,
+			lines: squeezed,
+		})
+		assert.equal(accepted.lines[0].netAmount, lines[0].grossAmount)
+		assert.equal(accepted.netAmount, want.totalDue)
+		const html = receipt.buildReceiptDocumentMarkup(
+			{
+				...baseReceipt(),
+				sellerVatRegistrationType: "vat",
+				taxTreatment: "mixed",
+				calculationComplete: true,
+				grossAmount: 1790,
+				totalSalesVatInclusive: 1790,
+				vatableSales: Number(want.vatableSales),
+				vatExemptSales: Number(want.vatExemptSales),
+				outputVat: Number(want.outputVat),
+				netAmount: Number(want.totalDue),
+				totalAmountDue: Number(want.totalDue),
+				statutoryDiscountAmount: Number(want.statutoryDiscount),
+				groupDiscountAllocation: shared.allocation,
+				lineItems: lines.map(line => ({
+					description: line.description,
+					quantity: 1,
+					unitPrice: Number(line.grossAmount),
+					amount: Number(line.grossAmount),
+					taxType: "vatable",
+				})),
+			},
+			{
+				...receipt.DEFAULT_RECEIPT_TEMPLATE,
+				sellerVatRegistrationType: "vat",
+				showVatBreakdown: true,
+			}
+		)
+		const shown = value =>
+			Number(value)
+				.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+				.replaceAll(".", "\\.")
+		assert.match(html, /RMC 38-2012/)
+		assert.match(html, new RegExp(`VATable Sales</th><td>${shown(want.vatableSales)}</td>`))
+		assert.match(html, new RegExp(`VAT Amount</th><td>${shown(want.outputVat)}</td>`))
+		assert.match(html, new RegExp(`VAT Exempt Sales</th><td>${shown(want.vatExemptSales)}</td>`))
+		assert.match(html, /Less: VAT<\/th><td>191\.79<\/td>/)
+		assert.match(html, /Amount : Net of VAT<\/th><td>1,598\.21<\/td>/)
+		assert.match(html, new RegExp(`Less: Discount \\(20%\\).*${shown(want.statutoryDiscount)}`))
+		assert.match(html, new RegExp(`VAT exemption: ${shown(want.vatExemption)}`))
+		assert.match(html, new RegExp(`TOTAL AMOUNT DUE</th><td>${shown(want.totalDue)}</td>`))
+	}
 })
 
 test("NAAC keeps VAT and Solo Parent takes 10 percent of the VAT-exclusive share", () => {

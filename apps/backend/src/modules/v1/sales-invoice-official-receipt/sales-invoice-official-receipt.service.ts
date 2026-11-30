@@ -11,6 +11,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import {
+	acceptRecordedGroupInvoice,
 	allocateGroupStatutoryDiscount,
 	applyGroupDiscountToTotals,
 	BUYER_LINK_TTL_MS,
@@ -18,6 +19,7 @@ import {
 	buyerEmailError,
 	claimReservedOfficialNumber,
 	fiveDigitBranchCode,
+	groupInvoiceFigures,
 	HEAD_OFFICE_SERIES_CODE,
 	manualDowntimeInvoice,
 	normalizeSellerBranchCode,
@@ -295,6 +297,23 @@ function toNumericString(value: string | number | null | undefined) {
 
 function round2(value: number) {
 	return Math.round((value + Number.EPSILON) * 100) / 100
+}
+
+function distributeCents(total: number, weights: number[]) {
+	if (total <= 0 || weights.length === 0) return weights.map(() => 0)
+	const safeWeights = weights.map(weight => Math.max(weight, 0))
+	const weightSum = safeWeights.reduce((sum, weight) => sum + weight, 0)
+	if (weightSum <= 0) return safeWeights.map((_, index) => (index === 0 ? total : 0))
+	const shares = safeWeights.map(weight => Math.floor((total * weight) / weightSum))
+	const remainder = total - shares.reduce((sum, share) => sum + share, 0)
+	const order = safeWeights
+		.map((weight, index) => ({ index, residue: (total * weight) % weightSum }))
+		.sort((left, right) => right.residue - left.residue || left.index - right.index)
+	for (let index = 0; index < remainder; index += 1) {
+		const next = order[index]
+		if (next) shares[next.index] = (shares[next.index] ?? 0) + 1
+	}
+	return shares
 }
 
 function allowedProductTypesForScope(scope: string) {
@@ -2639,6 +2658,45 @@ export class SalesInvoiceOfficialReceiptService {
 		savedLines: SalesInvoiceLineRow[],
 		db: any
 	): Promise<ComputedTotals> {
+		const allocation = await this.loadGroupAllocation(db, invoice.id, invoice.companyId)
+		const accepted = allocation
+			? acceptRecordedGroupInvoice({
+					allocation,
+					grossAmount: invoice.grossAmount,
+					discountAmount: invoice.discountAmount,
+					vatableAmount: invoice.vatableAmount,
+					vatExemptAmount: invoice.vatExemptAmount,
+					zeroRatedAmount: invoice.zeroRatedAmount,
+					outputVatAmount: invoice.outputVatAmount,
+					netAmount: invoice.netAmount,
+					statutoryDiscount: invoice.scPwdDiscount,
+					lines: savedLines.map(line => ({
+						lineNo: line.lineNo,
+						grossAmount: line.grossAmount,
+						discountAmount: line.discountAmount,
+						netAmount: line.netAmount,
+						outputVatAmount: line.outputVatAmount,
+						vatInclusive: line.vatInclusive,
+						taxType: line.taxType,
+					})),
+				})
+			: null
+		if (accepted && "error" in accepted) throw new BadRequestException(accepted.error)
+		const restoredByLine = new Map(
+			(accepted && !("error" in accepted) ? accepted.lines : []).map(line => [line.lineNo, line])
+		)
+		const sourceLines = allocation
+			? savedLines.map(line => {
+					const restored = restoredByLine.get(line.lineNo)
+					return restored
+						? {
+								...line,
+								netAmount: String(restored.netAmount),
+								outputVatAmount: String(restored.outputVatAmount ?? line.outputVatAmount),
+							}
+						: line
+				})
+			: savedLines
 		if (!["vat", "non_vat"].includes(invoice.sellerVatRegistrationType ?? ""))
 			throw new BadRequestException(
 				"Review the saved seller registration before posting this discounted invoice."
@@ -2670,7 +2728,7 @@ export class SalesInvoiceOfficialReceiptService {
 			vatExemptAmount: 0n,
 			zeroRatedAmount: 0n,
 		}
-		const lines = savedLines.map(line => {
+		const lines = sourceLines.map(line => {
 			const gross = parseInvoiceMoneyCents(line.grossAmount),
 				discount = parseInvoiceMoneyCents(line.discountAmount),
 				net = parseInvoiceMoneyCents(line.netAmount),
@@ -2766,20 +2824,31 @@ export class SalesInvoiceOfficialReceiptService {
 				productType: product?.type ?? null,
 			}
 		})
-		for (const key of Object.keys(sums) as Array<keyof typeof sums>)
-			if (parseInvoiceMoneyCents(invoice[key]) !== sums[key])
-				throw new BadRequestException(
-					"Saved discounted invoice totals do not reconcile with its recorded lines."
-				)
+		if (!accepted) {
+			for (const key of Object.keys(sums) as Array<keyof typeof sums>)
+				if (parseInvoiceMoneyCents(invoice[key]) !== sums[key])
+					throw new BadRequestException(
+						"Saved discounted invoice totals do not reconcile with its recorded lines."
+					)
+		}
 		return {
 			...(Object.fromEntries(
 				Object.entries(sums).map(([key, amount]) => [key, invoiceMoney(amount)])
 			) as Pick<ComputedTotals, keyof typeof sums>),
+			...(accepted && !("error" in accepted)
+				? {
+						vatableAmount: accepted.vatableAmount,
+						vatExemptAmount: accepted.vatExemptAmount,
+						outputVatAmount: accepted.outputVatAmount,
+						netAmount: accepted.netAmount,
+						statutoryDiscountAmount: accepted.statutoryDiscountAmount,
+						groupDiscountAllocation: allocation,
+					}
+				: { statutoryDiscountAmount: invoice.scPwdDiscount }),
 			sellerVatRegistrationType: invoice.sellerVatRegistrationType as "vat" | "non_vat",
 			lines,
 			statutoryDiscountBreakdown: invoice.statutoryDiscountBreakdown,
 			statutoryBenefitVerification: invoice.statutoryBenefitVerification,
-			statutoryDiscountAmount: invoice.scPwdDiscount,
 		}
 	}
 
@@ -3226,11 +3295,59 @@ export class SalesInvoiceOfficialReceiptService {
 			aggregates.set(accountId, current)
 		}
 
-		addDebit(receivableAccountId, toNumber(totals.netAmount))
+		const groupFigures = totals.groupDiscountAllocation?.allocations?.length
+			? groupInvoiceFigures(totals.groupDiscountAllocation, toNumber(totals.grossAmount))
+			: null
+		if (groupFigures && "error" in groupFigures) throw new BadRequestException(groupFigures.error)
+		const grouped = groupFigures && !("error" in groupFigures) ? groupFigures : null
+		addDebit(receivableAccountId, toNumber(grouped ? grouped.totalDue : totals.netAmount))
+
+		if (grouped) {
+			const salesCents = Math.round(
+				(toNumber(grouped.vatableSales) + toNumber(grouped.vatExemptSales)) * 100
+			)
+			const statutoryCents = Math.round(toNumber(grouped.statutoryDiscount) * 100)
+			const baseCents = salesCents - statutoryCents
+			if (baseCents < 0)
+				throw new BadRequestException(
+					"Saved discounted invoice totals do not reconcile with its recorded lines."
+				)
+			const shares = distributeCents(
+				baseCents,
+				totals.lines.map(line => Math.max(Math.round(toNumber(line.grossAmount) * 100), 0))
+			)
+			for (const [index, line] of totals.lines.entries()) {
+				const revenue = (shares[index] ?? 0) / 100
+				if (revenue > 0.009) {
+					const revenueAccountId = line.salesAccountId ?? defaultRevenueAccountId
+					if (!revenueAccountId)
+						throw new BadRequestException("Posting blocked: sales account mapping is missing.")
+					addCredit(revenueAccountId, revenue)
+				}
+			}
+			const vat = toNumber(grouped.outputVat)
+			if (vat > 0.009) {
+				const taxLine = totals.lines.find(line => line.taxConfigId)
+				const tax = taxLine?.taxConfigId
+					? (
+							await db
+								.select({ outputVatAccountId: taxConfigurations.outputVatAccountId })
+								.from(taxConfigurations)
+								.where(eq(taxConfigurations.id, taxLine.taxConfigId))
+								.limit(1)
+						)[0]
+					: undefined
+				addCredit(
+					tax?.outputVatAccountId ??
+						(await this.getPostingAccountId(db, companyId, "2100", "output VAT")),
+					vat
+				)
+			}
+		}
 
 		for (const line of totals.lines) {
-			const revenue = toNumber(line.revenueAmount)
-			const vat = toNumber(line.outputVatAmount)
+			const revenue = grouped ? 0 : toNumber(line.revenueAmount)
+			const vat = grouped ? 0 : toNumber(line.outputVatAmount)
 			const cogs = toNumber(line.cogsAmount)
 			const inventory = toNumber(line.inventoryReduction)
 			if (revenue > 0.009) {
@@ -3605,6 +3722,26 @@ export class SalesInvoiceOfficialReceiptService {
 		return terminal
 	}
 
+	private async loadGroupAllocation(
+		db: { execute: DBClient["execute"] },
+		invoiceId: number,
+		companyId: string
+	): Promise<StoredGroupDiscountAllocation | null> {
+		try {
+			const allocation = rowsFromExecuteResult<{
+				allocation: StoredGroupDiscountAllocation | null
+			}>(
+				await db.execute(sql`
+					SELECT group_discount_allocation AS allocation
+					FROM sales_invoice WHERE id=${invoiceId} AND company_id=${companyId}
+				`)
+			)[0]?.allocation
+			return allocation?.allocations?.length ? allocation : null
+		} catch {
+			return null
+		}
+	}
+
 	/** Posting recomputes line prices. Put the saved group allocation back on those totals. */
 	private async reapplyStoredGroupAllocation(
 		tx: DBClient,
@@ -3612,18 +3749,8 @@ export class SalesInvoiceOfficialReceiptService {
 		companyId: string,
 		totals: ComputedTotals
 	): Promise<ComputedTotals> {
-		let allocation: StoredGroupDiscountAllocation | null | undefined
-		try {
-			allocation = rowsFromExecuteResult<{ allocation: StoredGroupDiscountAllocation | null }>(
-				await tx.execute(sql`
-					SELECT group_discount_allocation AS allocation
-					FROM sales_invoice WHERE id=${invoiceId} AND company_id=${companyId}
-				`)
-			)[0]?.allocation
-		} catch {
-			return totals
-		}
-		if (!allocation?.allocations?.length) return totals
+		const allocation = await this.loadGroupAllocation(tx, invoiceId, companyId)
+		if (!allocation) return totals
 		const applied = applyGroupDiscountToTotals({
 			grossAmount: totals.grossAmount,
 			vatableAmount: totals.vatableAmount,

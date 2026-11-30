@@ -401,7 +401,21 @@ type AdjustableLine = {
 	vatInclusive: boolean
 }
 
-/** Replace invoice totals with the group allocation. Rejects mixed tax treatments. */
+type GroupMenuLine = {
+	lineNo?: number
+	grossAmount: string | number
+	discountAmount: string | number
+	netAmount: string | number
+	outputVatAmount?: string | number | null
+	vatAmount?: string | number | null
+	vatInclusive: boolean
+	taxType?: string | null
+}
+
+/**
+ * RMC 38-2012 allocates the qualified share across the whole bill. Menu lines keep
+ * their own price so a small first line is not asked to absorb every other diner.
+ */
 export function applyGroupDiscountToTotals<T extends AdjustableLine>(input: {
 	grossAmount: string
 	vatableAmount: string
@@ -416,43 +430,15 @@ export function applyGroupDiscountToTotals<T extends AdjustableLine>(input: {
 	const gross = cents(Number(input.grossAmount))
 	const zeroRated = cents(Number(input.zeroRatedAmount))
 	if (gross === null || zeroRated === null) return fail("The invoice amounts are not valid.")
+	if (!input.lines.length) return fail("Add at least one invoice line.")
 	if (zeroRated > 0 || input.lines.some(line => !line.vatInclusive))
 		return fail(
 			"Group statutory allocation applies to one shared VAT-inclusive bill. Split mixed tax treatments into separate invoices."
 		)
 	const figures = groupInvoiceFigures(input.allocation, Number(input.grossAmount))
 	if ("error" in figures) return figures
-	const outputVat = cents(Number(figures.outputVat)) ?? 0
-	const net = cents(Number(figures.totalDue)) ?? 0
-	const currentRevenue = input.lines.reduce(
-		(sum, line) => sum + (cents(Number(line.revenueAmount)) ?? 0),
-		0
-	)
-	const currentVat = input.lines.reduce(
-		(sum, line) => sum + (cents(Number(line.vatAmount)) ?? 0),
-		0
-	)
-	const currentNet = input.lines.reduce(
-		(sum, line) => sum + (cents(Number(line.netAmount)) ?? 0),
-		0
-	)
-	const targetRevenue = net - outputVat
-	const lines = input.lines.map(line => ({ ...line }))
-	const first = lines[0]
-	if (!first) return fail("Add at least one invoice line.")
-	const nextRevenue = (cents(Number(first.revenueAmount)) ?? 0) + (targetRevenue - currentRevenue)
-	const nextVat = (cents(Number(first.vatAmount)) ?? 0) + (outputVat - currentVat)
-	const nextNet = (cents(Number(first.netAmount)) ?? 0) + (net - currentNet)
-	if (nextRevenue < 0 || nextVat < 0 || nextNet < 0)
-		return fail(
-			"The beneficiary share does not fit on the first line. Put the shared bill on the first line."
-		)
-	first.revenueAmount = money(nextRevenue)
-	first.vatAmount = money(nextVat)
-	first.outputVatAmount = money(nextVat)
-	first.netAmount = money(nextNet)
 	return {
-		lines,
+		lines: input.lines.map(line => ({ ...line })),
 		amounts: {
 			vatableAmount: figures.vatableSales,
 			vatExemptAmount: figures.vatExemptSales,
@@ -460,6 +446,105 @@ export function applyGroupDiscountToTotals<T extends AdjustableLine>(input: {
 			netAmount: figures.totalDue,
 			statutoryDiscountAmount: figures.statutoryDiscount,
 		},
+	}
+}
+
+function inclusiveVatCents(net: number, vatRate: number) {
+	if (!(vatRate > 0) || net <= 0) return 0
+	return Math.round((net * vatRate) / (1 + vatRate))
+}
+
+/**
+ * A saved group bill keeps menu prices on the lines and the RMC 38-2012 result on
+ * the invoice. Older drafts that folded the whole share into line 1 are restored
+ * to those menu prices before the header is checked.
+ */
+export function acceptRecordedGroupInvoice<T extends GroupMenuLine>(input: {
+	allocation: StoredGroupDiscountAllocation
+	grossAmount: string | number
+	discountAmount: string | number
+	vatableAmount: string | number
+	vatExemptAmount: string | number
+	zeroRatedAmount: string | number
+	outputVatAmount: string | number
+	netAmount: string | number
+	statutoryDiscount: string | number
+	lines: T[]
+}):
+	| {
+			lines: T[]
+			vatableAmount: string
+			vatExemptAmount: string
+			outputVatAmount: string
+			netAmount: string
+			statutoryDiscountAmount: string
+	  }
+	| { error: string } {
+	const figures = groupInvoiceFigures(input.allocation, Number(input.grossAmount))
+	if ("error" in figures) return figures
+	const headerMatches = (
+		[
+			[input.vatableAmount, figures.vatableSales],
+			[input.vatExemptAmount, figures.vatExemptSales],
+			[input.outputVatAmount, figures.outputVat],
+			[input.netAmount, figures.totalDue],
+			[input.statutoryDiscount, figures.statutoryDiscount],
+		] as const
+	).every(([saved, expected]) => cents(Number(saved)) === cents(Number(expected)))
+	if (!headerMatches || (cents(Number(input.zeroRatedAmount)) ?? 0) !== 0)
+		return fail("Saved discounted invoice totals do not reconcile with its recorded lines.")
+	let gross = 0
+	let discount = 0
+	const vatRate = Number(input.allocation.vatRate)
+	const lines = input.lines.map((line, index) => {
+		const lineGross = cents(Number(line.grossAmount))
+		const lineDiscount = cents(Number(line.discountAmount))
+		const lineNet = cents(Number(line.netAmount))
+		const lineVat = cents(Number(line.outputVatAmount ?? line.vatAmount ?? 0))
+		const lineNo = line.lineNo ?? index + 1
+		if (
+			lineGross === null ||
+			lineDiscount === null ||
+			lineNet === null ||
+			lineVat === null ||
+			lineGross < lineDiscount
+		)
+			return { line, error: `Saved discount and VAT do not reconcile for line ${lineNo}.` }
+		let nextNet = lineNet
+		let nextVat = lineVat
+		if (lineGross - lineDiscount !== lineNet) {
+			nextNet = lineGross - lineDiscount
+			nextVat =
+				line.vatInclusive && line.taxType === "vatable" ? inclusiveVatCents(nextNet, vatRate) : 0
+		}
+		if (line.vatInclusive && nextVat > nextNet)
+			return { line, error: `Saved discount and VAT do not reconcile for line ${lineNo}.` }
+		gross += lineGross
+		discount += lineDiscount
+		if (nextNet === lineNet && nextVat === lineVat) return { line }
+		return {
+			line: {
+				...line,
+				netAmount: money(nextNet),
+				vatAmount: money(nextVat),
+				outputVatAmount: money(nextVat),
+			},
+		}
+	})
+	const invalid = lines.find(row => "error" in row && row.error)
+	if (invalid && "error" in invalid && invalid.error) return fail(invalid.error)
+	if (
+		cents(Number(input.grossAmount)) !== gross ||
+		cents(Number(input.discountAmount)) !== discount
+	)
+		return fail("Saved discounted invoice totals do not reconcile with its recorded lines.")
+	return {
+		lines: lines.map(row => ("line" in row ? row.line : row)) as T[],
+		vatableAmount: figures.vatableSales,
+		vatExemptAmount: figures.vatExemptSales,
+		outputVatAmount: figures.outputVat,
+		netAmount: figures.totalDue,
+		statutoryDiscountAmount: figures.statutoryDiscount,
 	}
 }
 

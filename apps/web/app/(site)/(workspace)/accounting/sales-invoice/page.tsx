@@ -2253,12 +2253,23 @@ export default function SalesInvoicePage() {
 		terminal => !formState.branchId || terminal.branchId === formState.branchId
 	)
 	const isRecordedBenefitMode = formState.benefitMode === "recorded"
-	const groupBenefitReady =
-		formState.groupBeneficiaries.length > 0 &&
-		Number(formState.groupHeadCount) >= formState.groupBeneficiaries.length &&
-		formState.groupBeneficiaries.every(
-			row => row.classification && row.name.trim() && row.idNo.trim()
+	const completeGroupBeneficiaries = formState.groupBeneficiaries.filter(
+		row => row.classification && row.name.trim() && row.idNo.trim()
+	)
+	const incompleteGroupBeneficiary = formState.groupBeneficiaries.some(row => {
+		const started = Boolean(
+			row.classification ||
+			row.name.trim() ||
+			row.idNo.trim() ||
+			row.signature.trim() ||
+			row.exclusiveShare.trim()
 		)
+		return started && !(row.classification && row.name.trim() && row.idNo.trim())
+	})
+	const groupBenefitReady =
+		completeGroupBeneficiaries.length > 0 &&
+		Number(formState.groupHeadCount) >= completeGroupBeneficiaries.length &&
+		!incompleteGroupBeneficiary
 	const singleBeneficiaryReady = Boolean(
 		formState.beneficiaryIdType && formState.beneficiaryIdNo.trim()
 	)
@@ -3337,15 +3348,16 @@ export default function SalesInvoicePage() {
 			buyerEmail: formState.buyerEmail.trim() || selectedCustomer?.email || undefined,
 			sendToBuyerOnPost: formState.sendToBuyerOnPost,
 			groupHeadCount:
-				hasFoodLine && formState.groupBeneficiaries.length
+				hasFoodLine && completeGroupBeneficiaries.length
 					? Number(formState.groupHeadCount)
 					: undefined,
 			groupDiscountMode:
-				hasFoodLine && formState.groupBeneficiaries.length
+				hasFoodLine && completeGroupBeneficiaries.length
 					? formState.groupDiscountMode
 					: undefined,
-			groupBeneficiaries: hasFoodLine && formState.groupBeneficiaries.length
-				? formState.groupBeneficiaries.map(row => ({
+			groupBeneficiaries:
+				hasFoodLine && completeGroupBeneficiaries.length
+					? completeGroupBeneficiaries.map(row => ({
 						classification: row.classification as BeneficiaryIdType,
 						name: row.name.trim(),
 						idNo: row.idNo.trim(),
@@ -3380,6 +3392,10 @@ export default function SalesInvoicePage() {
 		setFormError(null)
 		setActionError(null)
 		try {
+			if (incompleteGroupBeneficiary)
+				throw new Error(
+					"Remove the unfinished beneficiary row, or enter its category, name and ID number."
+				)
 			if (formState.benefitMode === "apply" && editorTotals.benefitErrors.length)
 				throw new Error(editorTotals.benefitErrors[0])
 			if (
@@ -5573,6 +5589,23 @@ export default function SalesInvoicePage() {
 															}
 														/>
 													</label>
+													<div className="flex items-end sm:col-span-2">
+														<Button
+															type="button"
+															variant="outline"
+															aria-label={`Remove beneficiary ${index + 1}`}
+															onClick={() =>
+																setFormState(current => ({
+																	...current,
+																	groupBeneficiaries: current.groupBeneficiaries.filter(
+																		(_, rowIndex) => rowIndex !== index
+																	),
+																}))
+															}
+														>
+															Remove beneficiary
+														</Button>
+													</div>
 												</div>
 											))}
 											<Button
