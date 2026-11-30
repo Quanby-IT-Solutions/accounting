@@ -64,6 +64,12 @@ type DiscountBuckets = {
 	mov: number
 }
 
+function asRows<T>(value: readonly T[] | null | undefined): T[] {
+	return Array.isArray(value)
+		? value.filter((row): row is T => row !== null && typeof row === "object")
+		: []
+}
+
 function emptyBuckets(): DiscountBuckets {
 	return { senior_citizen: 0, pwd: 0, national_athlete_coach: 0, solo_parent: 0, mov: 0 }
 }
@@ -81,14 +87,14 @@ function addBucket(
 /** Same source order as the statutory books, summed for the sales summary. */
 export function discountBuckets(invoice: SummaryInvoice): DiscountBuckets {
 	const buckets = emptyBuckets()
-	const mappedGroup = (invoice.groupAllocations ?? []).filter(row =>
+	const mappedGroup = asRows(invoice.groupAllocations).filter(row =>
 		statutoryBookForClassification(row.classification)
 	)
 	if (mappedGroup.length) {
 		for (const row of mappedGroup) addBucket(buckets, row.classification, toCents(row.discount))
 		return buckets
 	}
-	const mappedBreakdown = (invoice.breakdown ?? []).filter(row =>
+	const mappedBreakdown = asRows(invoice.breakdown).filter(row =>
 		statutoryBookForClassification(row.beneficiaryType)
 	)
 	if (mappedBreakdown.length) {
@@ -105,7 +111,7 @@ export function discountBuckets(invoice: SummaryInvoice): DiscountBuckets {
 		)
 		return buckets
 	}
-	for (const discount of invoice.salesDiscounts ?? [])
+	for (const discount of asRows(invoice.salesDiscounts))
 		addBucket(buckets, discount.discountType, toCents(discount.amount))
 	return buckets
 }

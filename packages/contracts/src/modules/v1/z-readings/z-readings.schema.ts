@@ -131,8 +131,25 @@ export const CorrectZReadingSchema = z.object({
 	actorById: z.string().optional(),
 })
 
-export const ZReadingSummaryQuerySchema = z.object({
-	businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-})
+function blankToUndefined(value: unknown) {
+	if (typeof value !== "string") return value
+	const trimmed = value.trim()
+	return trimmed === "" ? undefined : trimmed
+}
+
+export const ZReadingSummaryQuerySchema = z.preprocess(
+	value => {
+		const record =
+			value && typeof value === "object" && !Array.isArray(value)
+				? (value as Record<string, unknown>)
+				: {}
+		return {
+			businessDate: blankToUndefined(
+				record.businessDate ?? record.date ?? record.dateFrom ?? record.from
+			),
+		}
+	},
+	z.object({ businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
+)
 
 export type ZReading = z.infer<typeof ZReadingSchema>

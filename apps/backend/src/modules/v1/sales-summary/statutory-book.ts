@@ -90,6 +90,12 @@ export type StatutoryBookLine = {
 	net: string
 }
 
+function asRows<T>(value: readonly T[] | null | undefined): T[] {
+	return Array.isArray(value)
+		? value.filter((row): row is T => row !== null && typeof row === "object")
+		: []
+}
+
 function invoiceNumber(invoice: StatutoryBookInvoice) {
 	return invoice.invoiceNo?.trim() || invoice.receiptNo?.trim() || ""
 }
@@ -117,7 +123,7 @@ export function statutoryBookLines(
 		const invoiceNo = invoiceNumber(invoice)
 		if (!invoiceNo) continue
 		const transactionDate = displayBusinessDate(invoice.transactionAt)
-		const mappedGroup = (invoice.groupAllocations ?? []).filter(row =>
+		const mappedGroup = asRows(invoice.groupAllocations).filter(row =>
 			statutoryBookForClassification(row.classification)
 		)
 		if (mappedGroup.length) {
@@ -142,7 +148,7 @@ export function statutoryBookLines(
 			continue
 		}
 
-		const mappedBreakdown = (invoice.breakdown ?? []).filter(row =>
+		const mappedBreakdown = asRows(invoice.breakdown).filter(row =>
 			statutoryBookForClassification(row.beneficiaryType)
 		)
 		if (mappedBreakdown.length) {
@@ -179,7 +185,7 @@ export function statutoryBookLines(
 			continue
 		}
 
-		for (const discount of invoice.salesDiscounts ?? []) {
+		for (const discount of asRows(invoice.salesDiscounts)) {
 			if (statutoryBookForClassification(discount.discountType) !== book) continue
 			lines.push({
 				transactionDate,

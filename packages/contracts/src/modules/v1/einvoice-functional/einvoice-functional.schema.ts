@@ -15,17 +15,35 @@ export const StatutoryBookSchema = z.enum([
 	"mov",
 ])
 
-export const StatutoryBookQuerySchema = z.object({
-	book: StatutoryBookSchema,
-	from: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
-		.optional(),
-	to: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
-		.optional(),
-})
+const optionalBookDate = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/)
+	.optional()
+
+function blankToUndefined(value: unknown) {
+	if (typeof value !== "string") return value
+	const trimmed = value.trim()
+	return trimmed === "" ? undefined : trimmed
+}
+
+export const StatutoryBookQuerySchema = z.preprocess(
+	value => {
+		const record =
+			value && typeof value === "object" && !Array.isArray(value)
+				? (value as Record<string, unknown>)
+				: {}
+		return {
+			book: record.book,
+			from: blankToUndefined(record.from ?? record.dateFrom),
+			to: blankToUndefined(record.to ?? record.dateTo),
+		}
+	},
+	z.object({
+		book: StatutoryBookSchema,
+		from: optionalBookDate,
+		to: optionalBookDate,
+	})
+)
 
 export const StatutoryBookRowSchema = z.object({
 	transactionDate: z.string(),

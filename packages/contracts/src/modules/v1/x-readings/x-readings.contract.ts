@@ -101,7 +101,7 @@ export const xReadingsContract = {
 	summary: oc
 		.route({
 			method: "GET",
-			path: "/x-readings/sales-summary",
+			path: "/x-readings/summary/current",
 			summary: "X reading sales summary for the workspace",
 			tags: [X_READINGS_TAG],
 		})
@@ -111,7 +111,7 @@ export const xReadingsContract = {
 	generateSummary: oc
 		.route({
 			method: "POST",
-			path: "/x-readings/sales-summary",
+			path: "/x-readings/summary/current",
 			summary: "Generate an X reading sales summary for the workspace",
 			tags: [X_READINGS_TAG],
 		})
@@ -121,7 +121,7 @@ export const xReadingsContract = {
 	summaryPdf: oc
 		.route({
 			method: "GET",
-			path: "/x-readings/sales-summary/pdf",
+			path: "/x-readings/summary/current/pdf",
 			summary: "Download the X reading sales summary PDF",
 			tags: [X_READINGS_TAG],
 		})

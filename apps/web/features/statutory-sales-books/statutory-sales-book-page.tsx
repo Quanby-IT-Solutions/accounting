@@ -66,6 +66,7 @@ export function StatutorySalesBookPage({
 			},
 		}),
 		enabled: periodReady,
+		retry: false,
 	})
 	const rows = useMemo(() => {
 		const query = search.trim().toLowerCase()
@@ -133,13 +134,7 @@ export function StatutorySalesBookPage({
 		URL.revokeObjectURL(url)
 	}
 
-	if (report.isLoading) {
-		return (
-			<PsmsModulePage title={title} description={description}>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
-	}
+	const waiting = report.isPending && !report.isError && !report.data
 
 	return (
 		<PsmsModulePage
@@ -164,6 +159,13 @@ export function StatutorySalesBookPage({
 			}
 		>
 			<div className="space-y-4">
+				{waiting ? <ModuleLoadingSkeleton /> : null}
+				{!periodReady ? (
+					<Alert>
+						<AlertTitle>The period end is before the start</AlertTitle>
+						<AlertDescription>Choose a Date To that is on or after Date From.</AlertDescription>
+					</Alert>
+				) : null}
 				{report.isError ? (
 					<Alert variant="destructive">
 						<AlertTitle>Unable to load this book</AlertTitle>
@@ -250,9 +252,11 @@ export function StatutorySalesBookPage({
 							{rows.length === 0 ? (
 								<TableRow>
 									<TableCell colSpan={9} className="text-muted-foreground h-24 text-center">
-										{report.isError
-											? "This book could not be loaded."
-											: "No source documents match the current filters."}
+										{waiting
+											? "Loading this sales book…"
+											: report.isError
+												? "This book could not be loaded."
+												: "No source documents match the current filters."}
 									</TableCell>
 								</TableRow>
 							) : (

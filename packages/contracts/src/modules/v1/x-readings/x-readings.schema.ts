@@ -125,10 +125,25 @@ export const ExportXReadingSchema = z.object({
 
 const BusinessDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
-export const SalesSummaryQuerySchema = z.object({
-	from: BusinessDateSchema,
-	to: BusinessDateSchema,
-})
+function blankToUndefined(value: unknown) {
+	if (typeof value !== "string") return value
+	const trimmed = value.trim()
+	return trimmed === "" ? undefined : trimmed
+}
+
+/** Accept the journal date names and ignore empty optional query params. */
+export const SalesSummaryQuerySchema = z.preprocess(
+	value => {
+		const record =
+			value && typeof value === "object" && !Array.isArray(value)
+				? (value as Record<string, unknown>)
+				: {}
+		const from = blankToUndefined(record.from ?? record.dateFrom ?? record.businessDate)
+		const to = blankToUndefined(record.to ?? record.dateTo ?? record.businessDate ?? from)
+		return { from, to }
+	},
+	z.object({ from: BusinessDateSchema, to: BusinessDateSchema })
+)
 
 export const SalesSummaryReadingSchema = z.object({
 	periodStart: BusinessDateSchema,

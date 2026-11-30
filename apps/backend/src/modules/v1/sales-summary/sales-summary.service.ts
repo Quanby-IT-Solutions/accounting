@@ -1,17 +1,10 @@
 import { BadRequestException, Injectable } from "@nestjs/common"
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
-import {
-	companies,
-	customers,
-	refundTransactions,
-	salesDiscounts,
-	salesInvoices,
-	salesReturns,
-} from "@repo/db/schema"
-import { schemaCapability } from "@repo/db/schema-capability"
+import { companies } from "@repo/db/schema"
+import { isMissingSchemaError } from "@repo/db/schema-capability"
 
 import { displayBusinessDate } from "./business-date"
 import { requireReadingActor } from "./reading-access"
@@ -28,8 +21,6 @@ import {
 	type StatutoryBookInvoice,
 } from "./statutory-book"
 
-const REPORTABLE_STATUSES = ["posted", "paid", "partially_paid", "refunded", "voided"] as const
-
 export type SalesSummaryReport = SalesSummaryFigures & {
 	companyName: string
 	latestBusinessDate: string | null
@@ -39,6 +30,17 @@ type LoadedInvoice = StatutoryBookInvoice &
 	SummaryInvoice & {
 		id: number
 	}
+
+function field(row: Record<string, unknown>, name: string) {
+	if (name in row) return row[name]
+	const lower = name.toLowerCase()
+	return lower in row ? row[lower] : undefined
+}
+
+function textField(value: unknown) {
+	if (value === null || value === undefined) return null
+	return String(value)
+}
 
 function rowsOf<T>(result: unknown): T[] {
 	if (Array.isArray(result)) return result as T[]
@@ -106,67 +108,25 @@ export class SalesSummaryService {
 			.from(companies)
 			.where(eq(companies.id, companyId))
 			.limit(1)
-		const invoiceRows = await this.db
-			.select({
-				id: salesInvoices.id,
-				transactionDate: salesInvoices.transactionDate,
-				invoiceNo: salesInvoices.invoiceNo,
-				receiptNo: salesInvoices.receiptNo,
-				status: salesInvoices.status,
-				grossAmount: salesInvoices.grossAmount,
-				vatableAmount: salesInvoices.vatableAmount,
-				vatExemptAmount: salesInvoices.vatExemptAmount,
-				zeroRatedAmount: salesInvoices.zeroRatedAmount,
-				outputVatAmount: salesInvoices.outputVatAmount,
-				netAmount: salesInvoices.netAmount,
-				discountAmount: salesInvoices.discountAmount,
-				scPwdDiscount: salesInvoices.scPwdDiscount,
-				beneficiaryIdType: salesInvoices.beneficiaryIdType,
-				beneficiaryIdNo: salesInvoices.beneficiaryIdNo,
-				discountBeneficiaryName: salesInvoices.discountBeneficiaryName,
-				oscaPwdIdNo: salesInvoices.oscaPwdIdNo,
-				statutoryDiscountBreakdown: salesInvoices.statutoryDiscountBreakdown,
-				customerTin: customers.tin,
-			})
-			.from(salesInvoices)
-			.leftJoin(customers, eq(customers.id, salesInvoices.customerId))
-			.where(
-				and(
-					eq(salesInvoices.companyId, companyId),
-					inArray(salesInvoices.status, [...REPORTABLE_STATUSES]),
-					lte(salesInvoices.transactionDate, end)
-				)
-			)
-			.orderBy(asc(salesInvoices.transactionDate), asc(salesInvoices.id))
-		const ids = invoiceRows.map(row => row.id)
+		const invoiceColumns = await this.tableColumns("sales_invoice")
+		const customerColumns = await this.tableColumns("customers")
+		const invoiceRows = rowsOf<Record<string, unknown>>(
+			await this.db.execute(sql`
+				SELECT ${sql.raw(postedInvoiceSelect(invoiceColumns, customerColumns))}
+				FROM sales_invoice
+				LEFT JOIN customers ON customers.id = sales_invoice.customer_id
+				WHERE sales_invoice.company_id = ${companyId}
+					AND sales_invoice.status::text IN ('posted', 'paid', 'partially_paid', 'refunded', 'voided')
+					AND sales_invoice.transaction_date <= ${end}
+				ORDER BY sales_invoice.transaction_date ASC, sales_invoice.id ASC
+			`)
+		)
+		const ids = invoiceRows.map(row => Number(field(row, "id"))).filter(id => id > 0)
 		const [allocations, discountRows, returnRows, refundRows] = await Promise.all([
-			this.groupAllocations(ids),
-			ids.length
-				? this.db
-						.select({
-							id: salesDiscounts.id,
-							salesInvoiceId: salesDiscounts.salesInvoiceId,
-							reversalOfId: salesDiscounts.reversalOfId,
-							discountType: salesDiscounts.discountType,
-							beneficiaryName: salesDiscounts.beneficiaryName,
-							beneficiaryIdNo: salesDiscounts.beneficiaryIdNo,
-							amount: salesDiscounts.amount,
-						})
-						.from(salesDiscounts)
-						.where(inArray(salesDiscounts.salesInvoiceId, ids))
-				: Promise.resolve([]),
-			this.db
-				.select({ at: salesReturns.returnedAt, amount: salesReturns.returnAmount })
-				.from(salesReturns)
-				.innerJoin(salesInvoices, eq(salesReturns.salesInvoiceId, salesInvoices.id))
-				.where(and(eq(salesInvoices.companyId, companyId), lte(salesReturns.returnedAt, end))),
-			this.db
-				.select({ at: refundTransactions.refundedAt, amount: refundTransactions.refundAmount })
-				.from(refundTransactions)
-				.innerJoin(salesInvoices, eq(refundTransactions.salesInvoiceId, salesInvoices.id))
-				.where(
-					and(eq(salesInvoices.companyId, companyId), lte(refundTransactions.refundedAt, end))
-				),
+			this.groupAllocations(ids, invoiceColumns),
+			this.discountRows(ids),
+			this.adjustmentRows("sales_returns", "return_amount", "returned_at", companyId, end),
+			this.adjustmentRows("refund_transactions", "refund_amount", "refunded_at", companyId, end),
 		])
 		const reversed = new Set(
 			discountRows.flatMap(row => (row.reversalOfId ? [row.reversalOfId] : []))
@@ -183,29 +143,32 @@ export class SalesSummaryService {
 			})
 			discountsByInvoice.set(row.salesInvoiceId, list)
 		}
-		const invoices: LoadedInvoice[] = invoiceRows.map(row => ({
-			id: row.id,
-			transactionAt: row.transactionDate,
-			invoiceNo: row.invoiceNo,
-			receiptNo: row.receiptNo,
-			status: row.status,
-			grossAmount: row.grossAmount,
-			vatableAmount: row.vatableAmount,
-			vatExemptAmount: row.vatExemptAmount,
-			zeroRatedAmount: row.zeroRatedAmount,
-			outputVatAmount: row.outputVatAmount,
-			netAmount: row.netAmount,
-			discountAmount: row.discountAmount,
-			scPwdDiscount: row.scPwdDiscount,
-			beneficiaryIdType: row.beneficiaryIdType,
-			beneficiaryIdNo: row.beneficiaryIdNo,
-			beneficiaryName: row.discountBeneficiaryName,
-			oscaPwdIdNo: row.oscaPwdIdNo,
-			customerTin: row.customerTin,
-			breakdown: row.statutoryDiscountBreakdown,
-			groupAllocations: allocations.get(row.id) ?? null,
-			salesDiscounts: discountsByInvoice.get(row.id) ?? [],
-		}))
+		const invoices: LoadedInvoice[] = invoiceRows.map(row => {
+			const id = Number(field(row, "id"))
+			return {
+				id,
+				transactionAt: field(row, "transactionDate") as Date | string | null,
+				invoiceNo: textField(field(row, "invoiceNo")),
+				receiptNo: textField(field(row, "receiptNo")),
+				status: textField(field(row, "status")) ?? "",
+				grossAmount: textField(field(row, "grossAmount")),
+				vatableAmount: textField(field(row, "vatableAmount")),
+				vatExemptAmount: textField(field(row, "vatExemptAmount")),
+				zeroRatedAmount: textField(field(row, "zeroRatedAmount")),
+				outputVatAmount: textField(field(row, "outputVatAmount")),
+				netAmount: textField(field(row, "netAmount")),
+				discountAmount: textField(field(row, "discountAmount")),
+				scPwdDiscount: textField(field(row, "scPwdDiscount")),
+				beneficiaryIdType: textField(field(row, "beneficiaryIdType")),
+				beneficiaryIdNo: textField(field(row, "beneficiaryIdNo")),
+				beneficiaryName: textField(field(row, "discountBeneficiaryName")),
+				oscaPwdIdNo: textField(field(row, "oscaPwdIdNo")),
+				customerTin: textField(field(row, "customerTin")),
+				breakdown: field(row, "statutoryDiscountBreakdown") as LoadedInvoice["breakdown"],
+				groupAllocations: allocations.get(id) ?? null,
+				salesDiscounts: discountsByInvoice.get(id) ?? [],
+			}
+		})
 		const adjustments: SummaryAdjustment[] = [
 			...returnRows.map(row => ({ kind: "return" as const, at: row.at, amount: row.amount })),
 			...refundRows.map(row => ({ kind: "refund" as const, at: row.at, amount: row.amount })),
@@ -224,23 +187,20 @@ export class SalesSummaryService {
 		}
 	}
 
-	private async groupAllocations(ids: number[]) {
+	private async groupAllocations(ids: number[], invoiceColumns: ReadonlySet<string>) {
 		const allocations = new Map<number, StatutoryAllocation[]>()
-		if (!ids.length) return allocations
-		if (!(await schemaCapability(this.db)).birFunctional) return allocations
-		const rows = rowsOf<{
+		if (!ids.length || !invoiceColumns.has("group_discount_allocation")) return allocations
+		const rows = await this.optionalRows<{
 			id: number
 			allocation: { allocations?: StatutoryAllocation[] } | string | null
-		}>(
-			await this.db.execute(sql`
-				SELECT id, group_discount_allocation AS allocation
-				FROM sales_invoice
-				WHERE id IN (${sql.join(
-					ids.map(id => sql`${id}`),
-					sql`, `
-				)})
-			`)
-		)
+		}>(sql`
+			SELECT id, group_discount_allocation AS allocation
+			FROM sales_invoice
+			WHERE id IN (${sql.join(
+				ids.map(id => sql`${id}`),
+				sql`, `
+			)})
+		`)
 		for (const row of rows) {
 			let allocation = row.allocation
 			if (typeof allocation === "string") {
@@ -250,10 +210,112 @@ export class SalesSummaryService {
 					allocation = null
 				}
 			}
-			if (allocation?.allocations?.length) allocations.set(row.id, allocation.allocations)
+			if (Array.isArray(allocation?.allocations) && allocation.allocations.length)
+				allocations.set(row.id, allocation.allocations)
 		}
 		return allocations
 	}
+
+	private async discountRows(ids: number[]) {
+		if (!ids.length) return []
+		const columns = await this.tableColumns("sales_discounts")
+		if (!columns.has("sales_invoice_id") || !columns.has("discount_type")) return []
+		return this.optionalRows<{
+			id: number
+			salesInvoiceId: number
+			reversalOfId: number | null
+			discountType: string
+			beneficiaryName: string | null
+			beneficiaryIdNo: string | null
+			amount: string | null
+		}>(sql`
+			SELECT
+				id,
+				sales_invoice_id AS "salesInvoiceId",
+				${sql.raw(columns.has("reversal_of_id") ? "reversal_of_id" : "NULL")} AS "reversalOfId",
+				discount_type AS "discountType",
+				${sql.raw(columns.has("beneficiary_name") ? "beneficiary_name" : "NULL")} AS "beneficiaryName",
+				${sql.raw(columns.has("beneficiary_id_no") ? "beneficiary_id_no" : "NULL")} AS "beneficiaryIdNo",
+				${sql.raw(columns.has("amount") ? "amount" : "NULL")} AS amount
+			FROM sales_discounts
+			WHERE sales_invoice_id IN (${sql.join(
+				ids.map(id => sql`${id}`),
+				sql`, `
+			)})
+		`)
+	}
+
+	private async adjustmentRows(
+		table: "sales_returns" | "refund_transactions",
+		amountColumn: "return_amount" | "refund_amount",
+		dateColumn: "returned_at" | "refunded_at",
+		companyId: string,
+		end: Date
+	) {
+		const columns = await this.tableColumns(table)
+		if (!columns.has("sales_invoice_id") || !columns.has(amountColumn) || !columns.has(dateColumn))
+			return []
+		return this.optionalRows<{ at: Date | string | null; amount: string | null }>(sql`
+			SELECT adjustment.${sql.raw(dateColumn)} AS at, adjustment.${sql.raw(amountColumn)} AS amount
+			FROM ${sql.raw(table)} AS adjustment
+			INNER JOIN sales_invoice ON sales_invoice.id = adjustment.sales_invoice_id
+			WHERE sales_invoice.company_id = ${companyId}
+				AND adjustment.${sql.raw(dateColumn)} <= ${end}
+		`)
+	}
+
+	private async tableColumns(table: string) {
+		const rows = await this.optionalRows<{ column: string }>(sql`
+			SELECT column_name AS column
+			FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = ${table}
+		`)
+		return new Set(rows.map(row => row.column).filter(Boolean))
+	}
+
+	private async optionalRows<T>(query: ReturnType<typeof sql>) {
+		try {
+			return rowsOf<T>(await this.db.execute(query))
+		} catch (error) {
+			if (isMissingSchemaError(error)) return []
+			throw error
+		}
+	}
+}
+
+const INVOICE_FIELDS = [
+	["id", "id"],
+	["transaction_date", "transactionDate"],
+	["invoice_no", "invoiceNo"],
+	["receipt_no", "receiptNo"],
+	["status", "status"],
+	["gross_amount", "grossAmount"],
+	["vatable_amount", "vatableAmount"],
+	["vat_exempt_amount", "vatExemptAmount"],
+	["zero_rated_amount", "zeroRatedAmount"],
+	["output_vat_amount", "outputVatAmount"],
+	["net_amount", "netAmount"],
+	["discount_amount", "discountAmount"],
+	["sc_pwd_discount", "scPwdDiscount"],
+	["beneficiary_id_type", "beneficiaryIdType"],
+	["beneficiary_id_no", "beneficiaryIdNo"],
+	["discount_beneficiary_name", "discountBeneficiaryName"],
+	["osca_pwd_id_no", "oscaPwdIdNo"],
+	["statutory_discount_breakdown", "statutoryDiscountBreakdown"],
+] as const
+
+/** Select only columns that exist. Extra series columns are ignored; a missing optional column stays null. */
+export function postedInvoiceSelect(
+	invoiceColumns: ReadonlySet<string>,
+	customerColumns: ReadonlySet<string>
+) {
+	const fields = INVOICE_FIELDS.map(([column, alias]) =>
+		invoiceColumns.has(column) ? `sales_invoice."${column}" AS "${alias}"` : `NULL AS "${alias}"`
+	)
+	fields.push(
+		customerColumns.has("tin") ? `customers.tin AS "customerTin"` : `NULL AS "customerTin"`
+	)
+	return fields.join(", ")
 }
 
 function renderPdf(report: SalesSummaryReport, title: string) {

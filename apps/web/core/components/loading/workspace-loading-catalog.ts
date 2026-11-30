@@ -288,6 +288,9 @@ export function getWorkspaceLoadingSpec(pathname: string): WorkspaceLoadingSpec 
 	const path = (pathname.split(/[?#]/)[0] || "/").replace(/\/+$/, "") || "/"
 	const exact = WORKSPACE_LOADING_ROUTES[path]
 	if (exact) return exact
+	if (path.startsWith("/accounting/statutory-sales-books")) {
+		return register("Statutory Sales Book", 4, 9, 3, 0, 2)
+	}
 	const birForm = /^\/accounting\/bir-forms\/([^/]+)$/.exec(path)
 	if (birForm) {
 		const slug = birForm[1]!.toLowerCase()

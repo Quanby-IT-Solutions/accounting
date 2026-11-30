@@ -39,7 +39,14 @@ export class EinvoiceFunctionalService {
 
 	constructor(private readonly invoices: SalesInvoiceOfficialReceiptService) {}
 
-	statutoryBook(input: V1Inputs["einvoiceFunctional"]["statutoryBook"], actorId: string) {
+	statutoryBook(
+		input: {
+			book: "senior_citizen" | "pwd" | "national_athlete_coach" | "solo_parent" | "mov"
+			from?: string | null
+			to?: string | null
+		},
+		actorId: string
+	) {
 		return this.salesSummary.statutoryBook(actorId, input)
 	}
 

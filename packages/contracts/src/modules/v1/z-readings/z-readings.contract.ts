@@ -125,7 +125,7 @@ export const zReadingsContract = {
 	summary: oc
 		.route({
 			method: "GET",
-			path: "/z-readings/sales-summary",
+			path: "/z-readings/summary/current",
 			summary: "Z reading for one business day",
 			tags: [Z_READINGS_TAG],
 		})
@@ -135,7 +135,7 @@ export const zReadingsContract = {
 	generateSummary: oc
 		.route({
 			method: "POST",
-			path: "/z-readings/sales-summary",
+			path: "/z-readings/summary/current",
 			summary: "Generate the Z reading for one business day",
 			tags: [Z_READINGS_TAG],
 		})
@@ -145,7 +145,7 @@ export const zReadingsContract = {
 	summaryPdf: oc
 		.route({
 			method: "GET",
-			path: "/z-readings/sales-summary/pdf",
+			path: "/z-readings/summary/current/pdf",
 			summary: "Download the Z reading PDF",
 			tags: [Z_READINGS_TAG],
 		})
