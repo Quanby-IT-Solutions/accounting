@@ -99,4 +99,30 @@ test("template choices use the separate VAT invoice labels without relabeling NO
 	assert.equal(labels.vat_zero_rated_invoice, "VAT Invoice - Zero-Rated Sale (0% VAT)")
 	assert.equal(labels.non_vat_invoice, "Non-VAT Invoice")
 	assert.equal(labels.non_vat_mixed_invoice, "Non-VAT Invoice - Mixed Sales Transaction")
+	assert.equal(labels.vat_invoice, "VAT Invoice")
+	assert.equal(labels.payment_receipt, "Payment Receipt")
+	assert.deepEqual(Object.keys(labels).sort(), [
+		"non_vat_invoice",
+		"non_vat_mixed_invoice",
+		"payment_receipt",
+		"vat_exempt_invoice",
+		"vat_invoice",
+		"vat_zero_rated_invoice",
+	])
+})
+
+test("the template editor lists every invoice title and does not hide titles behind issuing scope", () => {
+	const path = resolve(
+		root,
+		"apps/web/features/sales-invoice-official-receipt/components/receipt-template-editor.tsx"
+	)
+	const source = readFileSync(path, "utf8")
+	assert.match(source, /Sales Invoice/)
+	assert.match(source, /Service Invoice/)
+	assert.match(source, /Commercial Invoice/)
+	assert.doesNotMatch(source, /issuingScope === "goods_and_services" && templateType/)
+	const titles = source.match(/export const invoiceDocumentTitleOptions = \[([\s\S]*?)\]/)?.[1]
+	assert.ok(titles)
+	for (const title of ["Sales Invoice", "Service Invoice", "Commercial Invoice"])
+		assert.match(titles, new RegExp(title))
 })

@@ -133,7 +133,9 @@ function sampleReceiptForTitle(
 							? `Payment for Invoice No. ${formatInvoiceNumber(1, template.invoiceNumberDigits)}`
 							: documentTitle === "Service Invoice"
 								? "Professional Service Fee"
-								: "Product / Service Line",
+								: documentTitle === "Commercial Invoice"
+									? "Commercial goods"
+									: "Product / Service Line",
 		vatableSales: suppressVat ? 0 : sampleReceipt.vatableSales,
 		outputVat: suppressVat ? 0 : sampleReceipt.outputVat,
 	}
@@ -231,11 +233,13 @@ export default function ReceiptTemplatePage() {
 			templateQuery.data.templateType !== templateType
 		)
 			return
-		const nextTitle =
-			issuingScope === "goods_and_services"
-				? templateQuery.data.documentTitle === "Service Invoice"
-					? "Service Invoice"
-					: "Sales Invoice"
+		const savedTitle = templateQuery.data.documentTitle
+		const nextTitle = ["Sales Invoice", "Service Invoice", "Commercial Invoice"].includes(
+			savedTitle
+		)
+			? savedTitle
+			: issuingScope === "goods_and_services"
+				? "Sales Invoice"
 				: birDocumentTitleForScope(issuingScope)
 		setDocumentTitle(nextTitle)
 		const loadedTemplate = {

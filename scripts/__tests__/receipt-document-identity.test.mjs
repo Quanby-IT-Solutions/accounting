@@ -659,6 +659,19 @@ test("an invoice with no entered lines states that instead of inventing a produc
 	assert.doesNotMatch(lines, /Product \/ Service|Sample sale|<td>&nbsp;<\/td>/)
 })
 
+test("Commercial Invoice prints COMMERCIAL above the larger INVOICE word", () => {
+	for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+		const html = render(
+			{ ...receipt, documentLabel: "Commercial Invoice", sellerVatRegistrationType: "vat" },
+			DEFAULT_RECEIPT_TEMPLATE
+		)
+		assert.match(
+			html,
+			/<span class="qb-receipt-title-kind">COMMERCIAL<\/span><span class="qb-receipt-title-main">INVOICE<\/span>/
+		)
+	}
+})
+
 test("annex invoice faces print the branch code, enlarged INVOICE, and standing discount and beneficiary lines", () => {
 	const face = {
 		...receipt,

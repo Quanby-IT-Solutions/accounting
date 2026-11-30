@@ -36,6 +36,12 @@ import { ReceiptDocument } from "./receipt-document"
 
 export type ReceiptTemplateType = ReceiptTemplateSettings["templateType"]
 
+export const invoiceDocumentTitleOptions = [
+	"Sales Invoice",
+	"Service Invoice",
+	"Commercial Invoice",
+] as const
+
 export const receiptTemplateTypeOptions: { label: string; value: ReceiptTemplateType }[] = [
 	{ label: "VAT Invoice", value: "vat_invoice" },
 	{ label: "Non-VAT Invoice", value: "non_vat_invoice" },
@@ -172,7 +178,14 @@ export function ReceiptTemplateEditor({
 								<Label className={fieldLabelClass} htmlFor="receipt-title">
 									Document Title
 								</Label>
-								{issuingScope === "goods_and_services" && templateType !== "payment_receipt" ? (
+								{templateType === "payment_receipt" ? (
+									<Input
+										id="receipt-title"
+										className={fieldControlClass}
+										value={activeDocumentTitle}
+										readOnly
+									/>
+								) : (
 									<select
 										id="receipt-title"
 										className={cn(fieldControlClass, "h-10 w-full")}
@@ -183,17 +196,22 @@ export function ReceiptTemplateEditor({
 											onTemplateChange?.({ documentTitle: event.target.value })
 										}}
 									>
-										<option value="Sales Invoice">Sales Invoice</option>
-										<option value="Service Invoice">Service Invoice</option>
+										{invoiceDocumentTitleOptions.map(title => (
+											<option key={title} value={title}>
+												{title}
+											</option>
+										))}
 									</select>
-								) : (
-									<Input
-										id="receipt-title"
-										className={fieldControlClass}
-										value={activeDocumentTitle}
-										readOnly
-									/>
 								)}
+								<p className="text-muted-foreground text-xs">
+									{templateType === "payment_receipt"
+										? "Payment Receipt is the supplementary collection form. Choose an invoice template to preview Sales, Service, or Commercial Invoice."
+										: issuingScope === "services_only"
+											? "This company issues services. Service Invoice matches that scope. Sales Invoice and Commercial Invoice stay available to preview."
+											: issuingScope === "goods_only"
+												? "This company issues goods. Sales Invoice matches that scope. Service Invoice and Commercial Invoice stay available to preview."
+												: "Sales Invoice matches goods, Service Invoice matches services, and Commercial Invoice is an allowed invoice description. All three can be previewed."}
+								</p>
 							</div>
 						</div>
 						<div className="space-y-2">
@@ -405,6 +423,13 @@ export function ReceiptTemplateEditor({
 							))}
 						</SelectContent>
 					</Select>
+					<p className="text-muted-foreground text-xs">
+						{template.sellerVatRegistrationType === "non_vat"
+							? "This company is Non-VAT. Non-VAT Invoice, Mixed Sales, and Payment Receipt match that registration. VAT, VAT-exempt, and Zero-rated stay available to preview."
+							: template.sellerVatRegistrationType === "vat"
+								? "This company is VAT registered. VAT Invoice, VAT-exempt, Zero-rated, and Payment Receipt match that registration. Non-VAT formats stay available to preview."
+								: "VAT registration is not confirmed. All six formats stay available to preview."}
+					</p>
 				</div>
 				<ReceiptDocument
 					className="qb-receipt-preview-fit w-full"
