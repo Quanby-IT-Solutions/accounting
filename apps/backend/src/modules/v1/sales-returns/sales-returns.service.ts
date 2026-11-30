@@ -32,6 +32,11 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
+import {
+	returnBookTaxTreatment,
+	returnJournalClass,
+	taxSplitForReturnedLine,
+} from "@/modules/v1/adjustment-documents/adjustment-tax-split"
 import { buildSalesReturnPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
 type SalesReturnOutput = V1Outputs["salesReturns"]["list"][number]
@@ -436,12 +441,20 @@ export class SalesReturnsService {
 				existing.id,
 				existing.linkedRefundId
 			)
+			const returnedLine = await this.getLine(existing.salesInvoiceLineId, invoice.id, workspace)
+			const taxSplit = taxSplitForReturnedLine({
+				taxType: returnedLine.taxType,
+				lineOutputVat: returnedLine.outputVatAmount,
+				returnAmount: existing.returnAmount,
+				outputVat: existing.outputVatAmount,
+			})
 			const entryId = await this.createReturnReversalEntry(
 				tx,
 				invoice,
 				existing,
 				workspace.actor.id,
-				workspace
+				workspace,
+				returnedLine.taxType
 			)
 			await tx
 				.update(salesReturns)
@@ -479,6 +492,19 @@ export class SalesReturnsService {
 				reason: existing.reason,
 				adjustmentAmount: existing.returnAmount,
 				outputVatAmount: existing.outputVatAmount,
+				taxBreakdown: taxSplit,
+				creditedLines: [
+					{
+						lineNo: returnedLine.lineNo,
+						description: returnedLine.description,
+						unit: returnedLine.unit,
+						quantity: String(existing.quantityReturned),
+						unitPrice: String(returnedLine.unitPrice),
+						discountAmount: "0.00",
+						outputVatAmount: String(existing.outputVatAmount),
+						netAmount: String(existing.returnAmount),
+					},
+				],
 				resultingBalance: toMoney(resultingBalance),
 				approvedById: existing.approvedById,
 				quantityAdjusted: existing.quantityReturned,
@@ -758,7 +784,8 @@ export class SalesReturnsService {
 		invoice: typeof salesInvoices.$inferSelect,
 		returnRow: SalesReturnRow,
 		postedById: string,
-		workspace: ReturnWorkspace
+		workspace: ReturnWorkspace,
+		lineTaxType: string | null = null
 	) {
 		const now = new Date()
 		const cogsAmount = returnRow.restock ? await this.estimateReturnCost(returnRow, workspace) : 0
@@ -766,6 +793,7 @@ export class SalesReturnsService {
 			amount: returnRow.returnAmount,
 			outputVat: returnRow.outputVatAmount,
 			restockCost: cogsAmount,
+			classification: returnJournalClass(lineTaxType),
 		})
 		const [originalBook] = await tx
 			.select()
@@ -833,9 +861,15 @@ export class SalesReturnsService {
 			canonicalJournalEntryId: canonical.journalEntryId,
 			reversalOfId: originalBook.id,
 			description: `Sales return for ${invoiceDocumentNo(invoice)}`,
-			taxTreatment: originalBook.taxTreatment,
+			taxTreatment: returnBookTaxTreatment(lineTaxType),
 			grossAmount: toMoney(-Math.abs(toNumber(returnRow.returnAmount))),
-			vatRate: originalBook.vatRate,
+			vatRate:
+				lineTaxType === "vatable" && toNumber(returnRow.returnAmount) > toNumber(returnRow.outputVatAmount)
+					? (
+							toNumber(returnRow.outputVatAmount) /
+							(toNumber(returnRow.returnAmount) - toNumber(returnRow.outputVatAmount))
+						).toFixed(6)
+					: "0.000000",
 			createdById: postedById,
 		})
 

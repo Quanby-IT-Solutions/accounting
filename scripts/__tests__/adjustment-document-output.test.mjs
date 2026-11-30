@@ -37,7 +37,7 @@ const template = load("packages/contracts/src/receipt-template.ts")
 const series = load("packages/contracts/src/adjustment-series.ts")
 const expectedNotice = "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX"
 
-function fixture(documentType, fail = false) {
+function fixture(documentType, fail = false, documentOverrides = {}) {
 	const events = []
 	const html = []
 	const document = {
@@ -54,6 +54,7 @@ function fixture(documentType, fail = false) {
 			totals: { netAmount: "100.00" },
 		},
 		adjustmentSnapshot: { reason: "Test adjustment", adjustmentAmount: "25.00" },
+		...documentOverrides,
 	}
 	const popup = {
 		document: {
@@ -139,6 +140,45 @@ test("the offline sync adjustment notice names the invoice and its date", () => 
 	assert.match(source, /Offline sync adjustment/)
 	assert.match(source, /Reference Invoice No\. \$\{invoiceNo\}/)
 	assert.match(source, /Invoice Date \$\{dateText\(mutation\.createdAt\)\}/)
+})
+
+test("a credit memo lists only the credited line and labels the original invoice total", async () => {
+	const output = fixture("sales_return", false, {
+		originalDocumentNo: "000000000059",
+		originalSnapshot: {
+			transactionDate: "2026-11-01T00:00:00.000Z",
+			customer: { name: "Test buyer" },
+			itemLines: [
+				{ lineNo: 1, description: "USB-C cable", quantity: "1", netAmount: "850.00" },
+				{ lineNo: 2, description: "TEST Fresh vegetables", quantity: "2", netAmount: "200.00" },
+			],
+			totals: { netAmount: "1050.00" },
+		},
+		adjustmentSnapshot: {
+			reason: "Returned vegetables",
+			adjustmentAmount: "200.00",
+			creditedLines: [
+				{
+					lineNo: 2,
+					description: "TEST Fresh vegetables",
+					unit: "kg",
+					quantity: "2",
+					unitPrice: "100.00",
+					discountAmount: "0.00",
+					outputVatAmount: "0.00",
+					netAmount: "200.00",
+				},
+			],
+		},
+	})
+	await output.buttons[1].props.onClick()
+	const html = output.html.at(-1)
+	assert.match(html, /TEST Fresh vegetables/)
+	assert.match(html, /Qty credited/)
+	assert.match(html, /Amount credited/)
+	assert.match(html, /Original invoice total/)
+	assert.doesNotMatch(html, /USB-C cable/)
+	assert.doesNotMatch(html, /Original net total/)
 })
 
 test("the supplementary notice preserves source escaping and does not permit an unrecorded output", async () => {

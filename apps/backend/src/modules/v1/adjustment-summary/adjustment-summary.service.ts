@@ -7,13 +7,16 @@ import {
 	formatAdjustmentInvoiceDate,
 	type AdjustmentReportType,
 } from "@repo/contracts/src/adjustment-series"
+import { taxSplitForReturnedLine } from "@/modules/v1/adjustment-documents/adjustment-tax-split"
 import { createDBClient } from "@repo/db/client"
 import {
 	adjustmentDocuments,
 	branches,
 	companies,
 	glJournalEntries,
+	salesInvoiceLines,
 	salesInvoices,
+	salesReturns,
 	users,
 } from "@repo/db/schema"
 
@@ -105,6 +108,8 @@ export class AdjustmentSummaryService {
 			.select({
 				documentNo: adjustmentDocuments.documentNo,
 				documentType: adjustmentDocuments.documentType,
+				sourceModule: adjustmentDocuments.sourceModule,
+				sourceRecordId: adjustmentDocuments.sourceRecordId,
 				issuedAt: adjustmentDocuments.issuedAt,
 				originalDocumentNo: adjustmentDocuments.originalDocumentNo,
 				originalInvoiceId: adjustmentDocuments.originalSalesInvoiceId,
@@ -156,19 +161,73 @@ export class AdjustmentSummaryService {
 		const preparerMap = new Map(
 			preparers.map(row => [row.id, row.fullname?.trim() || row.name || row.id])
 		)
+		const returnIds = documents
+			.filter(document => document.documentType === "sales_return")
+			.map(document => Number(document.sourceRecordId))
+			.filter(id => Number.isInteger(id) && id > 0)
+		const returnRows = returnIds.length
+			? await this.db
+					.select({
+						id: salesReturns.id,
+						lineId: salesReturns.salesInvoiceLineId,
+						returnAmount: salesReturns.returnAmount,
+						outputVatAmount: salesReturns.outputVatAmount,
+					})
+					.from(salesReturns)
+					.where(inArray(salesReturns.id, returnIds))
+			: []
+		const lineIds = returnRows
+			.map(row => row.lineId)
+			.filter((id): id is number => typeof id === "number")
+		const lineRows = lineIds.length
+			? await this.db
+					.select({
+						id: salesInvoiceLines.id,
+						taxType: salesInvoiceLines.taxType,
+						outputVatAmount: salesInvoiceLines.outputVatAmount,
+					})
+					.from(salesInvoiceLines)
+					.where(inArray(salesInvoiceLines.id, lineIds))
+			: []
+		const lineMap = new Map(lineRows.map(row => [row.id, row]))
+		const returnSplit = new Map(
+			returnRows.map(row => {
+				const line = row.lineId ? lineMap.get(row.lineId) : undefined
+				return [
+					row.id,
+					taxSplitForReturnedLine({
+						taxType: line?.taxType,
+						lineOutputVat: line?.outputVatAmount,
+						returnAmount: row.returnAmount,
+						outputVat: row.outputVatAmount,
+					}),
+				] as const
+			})
+		)
 
 		const rows = documents.map(document => {
 			const original = snapshotObject(document.originalSnapshot)
 			const adjustment = snapshotObject(document.adjustmentSnapshot)
 			const customer = snapshotObject(original.customer)
-			const breakdown = snapshotObject(adjustment.taxBreakdown)
+			const storedBreakdown = snapshotObject(adjustment.taxBreakdown)
+			const lineSplit =
+				document.documentType === "sales_return"
+					? returnSplit.get(Number(document.sourceRecordId))
+					: undefined
+			const breakdown = lineSplit ?? storedBreakdown
 			const invoice = invoiceMap.get(document.originalInvoiceId)
 			const series = adjustmentSeriesFor(document.documentType)
-			const total = money(breakdown.total ?? adjustment.adjustmentAmount ?? invoice?.netAmount)
+			const total = money(
+				lineSplit?.total ?? storedBreakdown.total ?? adjustment.adjustmentAmount ?? invoice?.netAmount
+			)
 			const net = Number(invoice?.netAmount ?? 0)
 			const share = net ? Number(total) / net : 1
 			const portion = (stored: unknown, fallback: string | number | null | undefined) =>
-				stored !== undefined && stored !== null ? money(stored) : money(Number(fallback ?? 0) * share)
+				lineSplit
+					? money(stored)
+					: stored !== undefined && stored !== null
+						? money(stored)
+						: money(Number(fallback ?? 0) * share)
 			return {
 				adjustmentSn: document.documentNo,
 				date: formatAdjustmentInvoiceDate(document.issuedAt),

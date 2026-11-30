@@ -9,6 +9,7 @@ import {
 	glJournalEntryLines,
 	looseleafSourceDocuments,
 	salesInvoices,
+	salesPayments,
 	users,
 	voidTransactions,
 } from "@repo/db/schema"
@@ -20,7 +21,9 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
+import { PaymentsService } from "@/modules/v1/payments/payments.service"
 
+import { decideVoidPayments, type VoidPaymentFact } from "./void-cash-sale"
 import { voidBranchScope, voidInvoiceMatchesWorkspace } from "./void-workspace"
 
 type VoidOutput = V1Outputs["voidTransactions"]["list"][number]
@@ -35,6 +38,16 @@ type VoidRow = typeof voidTransactions.$inferSelect
 
 type ApprovalStatus = VoidOutput["approvalStatus"]
 const REJECTED_PREFIX = "[REJECTED]"
+
+function paymentNotes(value: string | null) {
+	if (!value) return null
+	try {
+		const parsed = JSON.parse(value) as { notes?: unknown }
+		return typeof parsed.notes === "string" ? parsed.notes : null
+	} catch {
+		return null
+	}
+}
 
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
@@ -71,7 +84,8 @@ export class VoidTransactionsService {
 	private readonly db = createDBClient()
 	constructor(
 		private readonly canonicalPosting: CanonicalPostingService,
-		private readonly documentArchive: DocumentArchiveService
+		private readonly documentArchive: DocumentArchiveService,
+		private readonly payments: PaymentsService
 	) {}
 
 	async list(input: VoidListInput, actorId: string): Promise<VoidOutput[]> {
@@ -133,7 +147,7 @@ export class VoidTransactionsService {
 		if (!input.voidReason.trim()) throw new BadRequestException("Void reason is required.")
 		const invoice = await this.getInvoice(input.salesInvoiceId)
 		await this.assertCompany(invoice.companyId, invoice.branchId, actorId)
-		this.assertInvoiceCanBeVoided(invoice)
+		await this.assertInvoiceCanBeVoided(invoice)
 		await this.assertNoExistingVoid(invoice)
 
 		const [created] = await this.db
@@ -272,7 +286,7 @@ export class VoidTransactionsService {
 			throw new BadRequestException("Rejected void requests cannot be posted.")
 		}
 
-		this.assertInvoiceCanBeVoided(invoice)
+		await this.assertInvoiceCanBeVoided(invoice)
 
 		const reversalEntryId = await this.db.transaction(async tx => {
 			const current = await this.getVoidRow(input.id, tx, true)
@@ -290,7 +304,17 @@ export class VoidTransactionsService {
 			existing = current
 			// Match the payment workflow: lock the invoice before acquiring journal/account locks.
 			invoice = await this.getInvoice(invoice.id, tx, true)
-			this.assertInvoiceCanBeVoided(invoice)
+			const cashReceiptIds = await this.assertInvoiceCanBeVoided(invoice, tx)
+			for (const paymentId of cashReceiptIds) {
+				await this.payments.reverseWithinTransaction(
+					tx,
+					{
+						id: paymentId,
+						reason: `Reversed with void of cash sale ${invoiceDocumentNo(invoice)}`,
+					},
+					actorId
+				)
+			}
 
 			const entryId = await this.createVoidReversalEntry(tx, invoice, existing, actorId)
 
@@ -534,16 +558,42 @@ export class VoidTransactionsService {
 		return canonical.journalEntryId
 	}
 
-	private assertInvoiceCanBeVoided(invoice: typeof salesInvoices.$inferSelect) {
+	private async assertInvoiceCanBeVoided(
+		invoice: typeof salesInvoices.$inferSelect,
+		client: any = this.db
+	) {
 		if (!invoice) throw new NotFoundException("Original transaction is required.")
-		if (invoice.status !== "posted") {
+		if (!["posted", "paid", "partially_paid"].includes(invoice.status)) {
 			throw new BadRequestException(
-				"Only posted unpaid transactions can be voided. Reverse customer payments first."
+				invoice.status === "voided"
+					? "This invoice is already voided."
+					: "Only a posted invoice can be voided."
 			)
 		}
-		if (toNumber(invoice.amountPaid) > 0.009) {
-			throw new BadRequestException("Reverse customer payments before voiding the invoice.")
-		}
+		const rows = await client
+			.select({
+				id: salesPayments.id,
+				amount: salesPayments.amount,
+				paymentMethod: salesPayments.paymentMethod,
+				referenceNo: salesPayments.referenceNo,
+				status: salesPayments.status,
+				reversalJournalEntryId: salesPayments.reversalJournalEntryId,
+				ewalletProvider: salesPayments.ewalletProvider,
+			})
+			.from(salesPayments)
+			.where(eq(salesPayments.salesInvoiceId, invoice.id))
+		const payments: VoidPaymentFact[] = rows.map((row: typeof rows[number]) => ({
+			id: row.id,
+			amount: row.amount,
+			paymentMethod: row.paymentMethod,
+			referenceNo: row.referenceNo,
+			status: row.status,
+			reversalJournalEntryId: row.reversalJournalEntryId,
+			notes: paymentNotes(row.ewalletProvider),
+		}))
+		const decision = decideVoidPayments(invoice, payments)
+		if (decision.message) throw new BadRequestException(decision.message)
+		return decision.cashReceiptIds
 	}
 
 	private async assertNoExistingVoid(invoice: typeof salesInvoices.$inferSelect) {

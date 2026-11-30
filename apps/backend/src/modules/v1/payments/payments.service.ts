@@ -718,9 +718,17 @@ export class PaymentsService {
 
 	async reverse(input: ReversePaymentInput, actorId: string): Promise<PaymentOutput> {
 		// Read only the invoice identity here. Balance and reversal checks run under its lock.
-		const source = await this.getPaymentRow(input.id)
-		const created = await this.db.transaction(async tx => {
-			const invoice = await this.getInvoice(source.salesInvoiceId, tx, true)
+		await this.getPaymentRow(input.id)
+		const created = await this.db.transaction(tx =>
+			this.reverseWithinTransaction(tx, input, actorId)
+		)
+		return this.get(created.id, actorId)
+	}
+
+	/** Reverses one posted receipt inside the caller's transaction. */
+	async reverseWithinTransaction(tx: any, input: ReversePaymentInput, actorId: string) {
+		const source = await this.getPaymentRow(input.id, tx, true)
+		const invoice = await this.getInvoice(source.salesInvoiceId, tx, true)
 			await this.assertCompany(invoice.companyId, actorId, tx)
 			const original = await this.getPaymentRow(input.id, tx, true)
 			const metadata = decodeMeta(original.ewalletProvider)
@@ -859,8 +867,6 @@ export class PaymentsService {
 			await this.documentArchive.captureInvoice(tx, invoice.id, "payment_reversed", actorId)
 			await this.documentArchive.capturePayment(tx, refund.id, "payment_reversed", actorId)
 			return refund
-		})
-		return this.get(created.id, actorId)
 	}
 
 	private async hydrate(

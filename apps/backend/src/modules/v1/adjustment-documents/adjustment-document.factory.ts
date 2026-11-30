@@ -38,6 +38,23 @@ export type PostedAdjustmentDocumentInput = {
 	quantityAdjusted?: string | number | null
 	creditMemoRef?: string | null
 	notes?: string | null
+	taxBreakdown?: {
+		vatable: string
+		vat: string
+		exempt: string
+		zeroRated: string
+		total: string
+	}
+	creditedLines?: Array<{
+		lineNo: number
+		description: string
+		unit: string
+		quantity: string
+		unitPrice: string
+		discountAmount: string
+		outputVatAmount: string
+		netAmount: string
+	}>
 }
 
 const asText = (value: string | number | null | undefined) => String(value ?? "0")
@@ -188,11 +205,12 @@ export async function createPostedAdjustmentDocument(
 		reason: input.reason,
 		postingDateTime: issuedAt.toISOString(),
 		approvedById: input.approvedById,
-		adjustedLines: invoiceLines.map((line: any) => ({
+		adjustedLines: (input.creditedLines ?? invoiceLines).map((line: any) => ({
 			lineNo: line.lineNo,
 			description: line.description,
-			quantityAdjusted: input.quantityAdjusted ?? asText(line.quantity),
+			quantityAdjusted: input.creditedLines ? line.quantity : (input.quantityAdjusted ?? asText(line.quantity)),
 		})),
+		creditedLines: input.creditedLines ?? null,
 		adjustmentAmount: asText(input.adjustmentAmount),
 		vatReversal: asText(input.outputVatAmount),
 		discountReversal: "0.00",
@@ -201,7 +219,7 @@ export async function createPostedAdjustmentDocument(
 		resultingBalance: asText(input.resultingBalance),
 		journalReference: journal?.referenceNo ?? null,
 		notes: input.notes ?? null,
-		taxBreakdown: taxBreakdown(input),
+		taxBreakdown: input.taxBreakdown ?? taxBreakdown(input),
 	}
 
 	// The serial is allocated in this transaction, before insert, so the immutable

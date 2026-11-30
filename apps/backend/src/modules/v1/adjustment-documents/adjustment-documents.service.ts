@@ -1,8 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
-import { adjustmentDocuments, auditLogs } from "@repo/db/schema"
+import { adjustmentDocuments, auditLogs, salesInvoiceLines, salesReturns } from "@repo/db/schema"
 
 import { assertCompanyAccess } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -21,7 +21,7 @@ export class AdjustmentDocumentsService {
 			.where(eq(adjustmentDocuments.id, id))
 		if (!document) throw new NotFoundException(`Adjustment document #${id} not found.`)
 		await assertCompanyAccess(actorId, document.companyId)
-		return this.serialize(document)
+		return this.serialize(await this.withCreditedLines(document))
 	}
 
 	async recordOutput(
@@ -65,7 +65,62 @@ export class AdjustmentDocumentsService {
 			return [row]
 		})
 		if (!updated) throw new NotFoundException(`Adjustment document #${input.id} not found.`)
-		return this.serialize(updated)
+		return this.serialize(await this.withCreditedLines(updated))
+	}
+
+	/** Existing credit memos stored every invoice line. Resolve the credited line at read time. */
+	private async withCreditedLines(document: typeof adjustmentDocuments.$inferSelect) {
+		const snapshot = { ...(document.adjustmentSnapshot as Record<string, unknown>) }
+		const credited = snapshot.creditedLines
+		if (document.documentType !== "sales_return" || (Array.isArray(credited) && credited.length > 0))
+			return document
+		const returnId = Number(document.sourceRecordId)
+		if (!Number.isInteger(returnId) || returnId <= 0) return document
+		const [salesReturn] = await this.db
+			.select({
+				lineId: salesReturns.salesInvoiceLineId,
+				quantityReturned: salesReturns.quantityReturned,
+				returnAmount: salesReturns.returnAmount,
+				outputVatAmount: salesReturns.outputVatAmount,
+			})
+			.from(salesReturns)
+			.where(
+				and(
+					eq(salesReturns.id, returnId),
+					eq(salesReturns.salesInvoiceId, document.originalSalesInvoiceId)
+				)
+			)
+			.limit(1)
+		if (!salesReturn?.lineId) return document
+		const [line] = await this.db
+			.select({
+				lineNo: salesInvoiceLines.lineNo,
+				description: salesInvoiceLines.description,
+				unit: salesInvoiceLines.unit,
+				unitPrice: salesInvoiceLines.unitPrice,
+			})
+			.from(salesInvoiceLines)
+			.where(eq(salesInvoiceLines.id, salesReturn.lineId))
+			.limit(1)
+		if (!line) return document
+		return {
+			...document,
+			adjustmentSnapshot: {
+				...snapshot,
+				creditedLines: [
+					{
+						lineNo: line.lineNo,
+						description: line.description,
+						unit: line.unit,
+						quantity: String(salesReturn.quantityReturned),
+						unitPrice: String(line.unitPrice),
+						discountAmount: "0.00",
+						outputVatAmount: String(salesReturn.outputVatAmount),
+						netAmount: String(salesReturn.returnAmount),
+					},
+				],
+			},
+		}
 	}
 
 	private serialize(document: typeof adjustmentDocuments.$inferSelect): AdjustmentDocumentOutput {
