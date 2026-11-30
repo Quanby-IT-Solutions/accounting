@@ -49,6 +49,7 @@ import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accou
 import { birFormPath, getCompanyBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
 import { ClientWorkspaceSwitcher } from "@/features/client-workspaces/components/client-workspaces-provider"
 import { useNotificationsQuery } from "@/features/notifications/api/use-notifications"
+import { STATUTORY_SALES_BOOKS } from "@/features/statutory-sales-books/statutory-books"
 import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 
 import { NavMain, type NavMainItem } from "./nav-main"
@@ -173,11 +174,18 @@ function getQuanbySections(
 			"/accounting/sales-book-journal",
 			"Review vatable, tax-exempt, and zero-rated sales."
 		),
-		routeItem(
-			"Statutory Sales Books",
-			"/accounting/statutory-sales-books",
-			"Senior Citizen, PWD, NAAC, Solo Parent, and MOV sales books."
-		),
+		...STATUTORY_SALES_BOOKS.flatMap(book => {
+			if (!canAccessRouteForUser(role, "/accounting/statutory-sales-books", allowedRoutes))
+				return []
+			return [
+				{
+					title: book.title,
+					url: `/accounting/statutory-sales-books/${book.slug}`,
+					icon: Award,
+					description: book.description,
+				} satisfies NavMainItem,
+			]
+		}),
 		routeItem(
 			"Manual Invoices During Downtime",
 			"/accounting/manual-invoices",
@@ -208,6 +216,8 @@ function getQuanbySections(
 			"/accounting/cash-disbursements-journal",
 			"Review VAT-exclusive disbursements and input VAT."
 		),
+		takeModule("x-reading", "X Reading"),
+		takeModule("z-reading", "Z Reading"),
 		takeModule("general-journal", "General Journal"),
 		takeModule("general-ledger", "General Ledger"),
 	].filter(item => item !== null)

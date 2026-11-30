@@ -131,4 +131,8 @@ export const CorrectZReadingSchema = z.object({
 	actorById: z.string().optional(),
 })
 
+export const ZReadingSummaryQuerySchema = z.object({
+	businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+})
+
 export type ZReading = z.infer<typeof ZReadingSchema>

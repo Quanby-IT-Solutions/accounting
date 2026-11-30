@@ -30,6 +30,7 @@ import {
 	type AccountingModuleCategory,
 	type AccountingModuleRecord,
 } from "@/features/accounting-fmis/accounting-modules"
+import { STATUTORY_SALES_BOOKS } from "@/features/statutory-sales-books/statutory-books"
 
 const OPEN_EVENT = "psms-open-global-search"
 
@@ -73,7 +74,7 @@ const LIVE_DATA_SOURCES: DataSource[] = [
 	},
 ]
 
-const HIDDEN_POS_MODULES = new Set(["pos-terminals", "x-reading", "z-reading"])
+const HIDDEN_POS_MODULES = new Set(["pos-terminals"])
 
 const sidebarGroupLabels = new Set<AccountingModuleCategory>([
 	"Setup",
@@ -147,6 +148,19 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 			capabilities: ["reports.bir"] as AppCapability[],
 		})),
 	]
+
+	for (const book of STATUTORY_SALES_BOOKS) {
+		items.push({
+			id: `sidebar-page-${book.slug}-sales-book`,
+			type: "page",
+			title: book.title,
+			subtitle: "Books",
+			description: book.description,
+			href: `/accounting/statutory-sales-books/${book.slug}`,
+			searchText: `${book.title} statutory sales book ${book.description}`.toLowerCase(),
+			capabilities: ["accounting.general_journal"],
+		})
+	}
 
 	for (const [category, modules] of getAccountingModulesByCategory()) {
 		if (!sidebarGroupLabels.has(category)) continue
@@ -431,7 +445,7 @@ export function HeaderSearch() {
 					onClick={() => setOpen(true)}
 					aria-label="Search pages and data"
 					aria-keyshortcuts="Meta+K Control+K"
-					className="border-border bg-muted/45 text-muted-foreground hover:border-primary/30 hover:text-primary focus-visible:ring-ring flex h-10 w-full items-center gap-2.5 rounded-full border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+					className="border-border bg-muted/45 text-muted-foreground hover:border-primary/30 hover:text-primary focus-visible:ring-ring flex h-10 w-full items-center gap-2.5 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2"
 				>
 					<span className="inline-flex items-center justify-center">
 						<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4 shrink-0" />

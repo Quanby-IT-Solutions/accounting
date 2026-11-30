@@ -52,6 +52,15 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/source-documents": { capabilities: ["accounting.general_journal"] },
 	"/accounting/sales-book-journal": { capabilities: ["accounting.general_journal"] },
 	"/accounting/statutory-sales-books": { capabilities: ["accounting.general_journal"] },
+	"/accounting/statutory-sales-books/senior-citizen": {
+		capabilities: ["accounting.general_journal"],
+	},
+	"/accounting/statutory-sales-books/pwd": { capabilities: ["accounting.general_journal"] },
+	"/accounting/statutory-sales-books/national-athletes": {
+		capabilities: ["accounting.general_journal"],
+	},
+	"/accounting/statutory-sales-books/solo-parent": { capabilities: ["accounting.general_journal"] },
+	"/accounting/statutory-sales-books/mov": { capabilities: ["accounting.general_journal"] },
 	"/accounting/manual-invoices": { capabilities: ["sales.invoice_receipt"] },
 	"/accounting/offline-official-numbers": { capabilities: ["sales.invoice_receipt"] },
 	"/accounting/offline-reconciliation": { capabilities: ["sales.invoice_receipt"] },

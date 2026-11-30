@@ -123,4 +123,42 @@ export const ExportXReadingSchema = z.object({
 	actorById: z.string().optional(),
 })
 
+const BusinessDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+export const SalesSummaryQuerySchema = z.object({
+	from: BusinessDateSchema,
+	to: BusinessDateSchema,
+})
+
+export const SalesSummaryReadingSchema = z.object({
+	periodStart: BusinessDateSchema,
+	periodEnd: BusinessDateSchema,
+	beginningSiNo: z.string().nullable(),
+	endingSiNo: z.string().nullable(),
+	grossSales: z.string(),
+	vatableSales: z.string(),
+	outputVat: z.string(),
+	vatExemptSales: z.string(),
+	zeroRatedSales: z.string(),
+	seniorCitizenDiscount: z.string(),
+	pwdDiscount: z.string(),
+	naacDiscount: z.string(),
+	soloParentDiscount: z.string(),
+	movDiscount: z.string(),
+	returns: z.string(),
+	voids: z.string(),
+	refunds: z.string(),
+	netSales: z.string(),
+	accumulatedGrandTotal: z.string(),
+	transactionCount: z.number().int().nonnegative(),
+	companyName: z.string(),
+	latestBusinessDate: BusinessDateSchema.nullable(),
+})
+
+export const SalesSummaryPdfSchema = z.object({
+	fileName: z.string(),
+	contentBase64: z.string(),
+})
+
 export type XReading = z.infer<typeof XReadingSchema>
+export type SalesSummaryReading = z.infer<typeof SalesSummaryReadingSchema>

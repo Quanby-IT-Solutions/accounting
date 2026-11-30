@@ -7,14 +7,10 @@ import {
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm"
 
 import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
-import {
-	normalizeSellerBranchCode,
-	statutoryBookForClassification,
-} from "@repo/contracts/bir-functional"
+import { normalizeSellerBranchCode } from "@repo/contracts/bir-functional"
 import { createDBClient } from "@repo/db/client"
 import {
 	branchDocumentSeries,
-	customers,
 	documentSeries,
 	offlineNumberBlocks,
 	offlineNumberUsage,
@@ -23,76 +19,19 @@ import {
 import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
-import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import type { V1Inputs } from "@/config/contract-types"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
+import { SalesSummaryService } from "@/modules/v1/sales-summary/sales-summary.service"
 
 @Injectable()
 export class EinvoiceFunctionalService {
 	private readonly db = createDBClient()
+	private readonly salesSummary = new SalesSummaryService()
 
 	constructor(private readonly invoices: SalesInvoiceOfficialReceiptService) {}
 
-	async statutoryBook(input: V1Inputs["einvoiceFunctional"]["statutoryBook"], actorId: string) {
-		if (input.from > input.to) throw new BadRequestException("The period end is before the start.")
-		const companyId = (await requireCompanyActor(actorId)).companyId
-		const ready = (await schemaCapability(this.db)).birFunctional
-		const rows = await this.db
-			.select({
-				invoice: salesInvoices,
-				customerTin: customers.tin,
-			})
-			.from(salesInvoices)
-			.leftJoin(customers, eq(customers.id, salesInvoices.customerId))
-			.where(
-				and(
-					eq(salesInvoices.companyId, companyId),
-					inArray(salesInvoices.status, ["posted", "paid", "partially_paid"]),
-					gte(salesInvoices.transactionDate, new Date(`${input.from}T00:00:00+08:00`)),
-					lte(salesInvoices.transactionDate, new Date(`${input.to}T23:59:59+08:00`))
-				)
-			)
-			.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
-		const report: V1Outputs["einvoiceFunctional"]["statutoryBook"] = []
-		for (const row of rows) {
-			const invoice = row.invoice
-			const rawDate = invoice.transactionDate
-			const date =
-				rawDate instanceof Date
-					? rawDate.toISOString().slice(0, 10)
-					: String(rawDate ?? "").slice(0, 10)
-			const invoiceNo = invoice.invoiceNo || invoice.receiptNo
-			const allocation = ready ? await this.groupAllocation(invoice.id) : null
-			if (allocation?.allocations.length) {
-				for (const beneficiary of allocation.allocations) {
-					if (statutoryBookForClassification(beneficiary.classification) !== input.book) continue
-					report.push({
-						transactionDate: date,
-						beneficiaryName: beneficiary.name,
-						idNo: beneficiary.idNo,
-						tin: beneficiary.tin,
-						invoiceNo,
-						grossSales: beneficiary.shareInclusive,
-						vatExemptAmount: beneficiary.vatExemptAmount,
-						discount: beneficiary.discount,
-						net: beneficiary.net,
-					})
-				}
-				continue
-			}
-			if (statutoryBookForClassification(invoice.beneficiaryIdType ?? "") !== input.book) continue
-			report.push({
-				transactionDate: date,
-				beneficiaryName: invoice.discountBeneficiaryName || "Beneficiary",
-				idNo: invoice.beneficiaryIdNo || invoice.oscaPwdIdNo || "",
-				tin: row.customerTin,
-				invoiceNo,
-				grossSales: invoice.grossAmount,
-				vatExemptAmount: invoice.vatExemptAmount,
-				discount: invoice.scPwdDiscount,
-				net: invoice.netAmount,
-			})
-		}
-		return report
+	statutoryBook(input: V1Inputs["einvoiceFunctional"]["statutoryBook"], actorId: string) {
+		return this.salesSummary.statutoryBook(actorId, input)
 	}
 
 	async manualInvoices(input: V1Inputs["einvoiceFunctional"]["manualInvoices"], actorId: string) {
@@ -321,29 +260,6 @@ export class EinvoiceFunctionalService {
 			nextNo: Number(row.nextNo),
 			endNo: Number(row.endNo),
 		}))
-	}
-
-	private async groupAllocation(invoiceId: number) {
-		const row = rowsOf<{
-			allocation: {
-				allocations: {
-					name: string
-					idNo: string
-					tin: string | null
-					signature: string | null
-					classification: string
-					shareInclusive: string
-					vatExemptAmount: string
-					discount: string
-					net: string
-				}[]
-			} | null
-		}>(
-			await this.db.execute(sql`
-				SELECT group_discount_allocation AS allocation FROM sales_invoice WHERE id = ${invoiceId} LIMIT 1
-			`)
-		)[0]
-		return row?.allocation ?? null
 	}
 
 	private async manualDetails(ids: number[]) {

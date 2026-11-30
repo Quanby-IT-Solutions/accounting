@@ -8,6 +8,9 @@ import {
 	PrintXReadingSchema,
 	ReadingAutomationHealthSchema,
 	ReviewXReadingSchema,
+	SalesSummaryPdfSchema,
+	SalesSummaryQuerySchema,
+	SalesSummaryReadingSchema,
 	UpdateXReadingSchema,
 	XReadingIdSchema,
 	XReadingSchema,
@@ -94,6 +97,36 @@ export const xReadingsContract = {
 		})
 		.input(ExportXReadingSchema)
 		.output(XReadingSchema),
+
+	summary: oc
+		.route({
+			method: "GET",
+			path: "/x-readings/sales-summary",
+			summary: "X reading sales summary for the workspace",
+			tags: [X_READINGS_TAG],
+		})
+		.input(SalesSummaryQuerySchema)
+		.output(SalesSummaryReadingSchema),
+
+	generateSummary: oc
+		.route({
+			method: "POST",
+			path: "/x-readings/sales-summary",
+			summary: "Generate an X reading sales summary for the workspace",
+			tags: [X_READINGS_TAG],
+		})
+		.input(SalesSummaryQuerySchema)
+		.output(SalesSummaryReadingSchema),
+
+	summaryPdf: oc
+		.route({
+			method: "GET",
+			path: "/x-readings/sales-summary/pdf",
+			summary: "Download the X reading sales summary PDF",
+			tags: [X_READINGS_TAG],
+		})
+		.input(SalesSummaryQuerySchema)
+		.output(SalesSummaryPdfSchema),
 } as const
 
 export type XReadingsContract = typeof xReadingsContract
