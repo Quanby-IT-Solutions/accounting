@@ -33,7 +33,30 @@ const draftSchema = z
 		customerName: text,
 		transactionDate: text,
 		salesType: z.enum(["cash", "credit"]),
-		documentLabel: z.enum(["Sales Invoice", "Service Invoice"]),
+		documentLabel: z.enum([
+			"Sales Invoice",
+			"Service Invoice",
+			"Commercial Invoice",
+			"Official Receipt",
+			"Acknowledgement Receipt",
+			"Collection Receipt",
+			"Payment Receipt",
+			"Refund Receipt",
+		]),
+		isDraft: z.boolean().optional(),
+		paymentDetails: z
+			.object({
+				kind: z.enum(["payment", "refund"]),
+				invoiceReference: text,
+				method: text,
+				reference: text,
+				amountApplied: amount,
+				amountTendered: amount,
+				change: amount,
+				balanceBefore: amount,
+				balanceAfter: amount,
+			})
+			.optional(),
 		taxTreatment: z
 			.enum(["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope", "mixed"])
 			.optional(),
@@ -114,34 +137,40 @@ export class InvoicePdfController {
 					signal.throwIfAborted()
 					receipt = qlegalReceiptPreview(invoice, preview)
 				} else {
+					const paymentReceipt = input.receipt.paymentDetails !== undefined
 					receipt = {
 						...input.receipt,
-						isDraft: true,
-						paymentRecorded: false,
+						isDraft: paymentReceipt ? input.receipt.isDraft === true : true,
+						paymentRecorded: paymentReceipt,
 					} as ReceiptPreviewData
 					if (
-						receipt.calculationComplete === false ||
-						receipt.lineItems?.some(line => line.calculationComplete === false)
+						!paymentReceipt &&
+						(receipt.calculationComplete === false ||
+							receipt.lineItems?.some(line => line.calculationComplete === false))
 					)
 						throw new BadRequestException(
 							"Complete the invoice quantities, prices and tax treatments before downloading its calculated PDF."
 						)
 					// Authorization occurs before reading any company template or rendering.
-					await this.service.getTemplate(receipt.companyId, "vat_invoice", session.user.id)
+					const templateType = paymentReceipt ? "payment_receipt" : "vat_invoice"
+					await this.service.getTemplate(receipt.companyId, templateType, session.user.id)
 					signal.throwIfAborted()
-					await this.service.assertInvoiceScope(
-						receipt.companyId,
-						receipt.documentLabel === "Service Invoice"
-							? "service_invoice"
-							: receipt.documentLabel === "Commercial Invoice"
-								? "commercial_invoice"
-								: "sales_invoice"
-					)
+					if (!paymentReceipt)
+						await this.service.assertInvoiceScope(
+							receipt.companyId,
+							receipt.documentLabel === "Service Invoice"
+								? "service_invoice"
+								: receipt.documentLabel === "Commercial Invoice"
+									? "commercial_invoice"
+									: "sales_invoice"
+						)
 					signal.throwIfAborted()
 				}
+				const templateType =
+					!("id" in input) && input.receipt.paymentDetails ? "payment_receipt" : "vat_invoice"
 				const template = await this.service.getTemplate(
 					receipt.companyId,
-					"vat_invoice",
+					templateType,
 					session.user.id
 				)
 				signal.throwIfAborted()
@@ -164,7 +193,11 @@ export class InvoicePdfController {
 						sellerAddress: template.sellerAddress,
 					}
 				}
-				const pdf = await renderInvoicePdf(receipt, { ...template, showDraftBadge: false }, signal)
+				const pdf = await renderInvoicePdf(
+					receipt,
+					{ ...template, templateType, showDraftBadge: false },
+					signal
+				)
 				signal.throwIfAborted()
 				const name = receipt.documentNo.replace(/[^a-zA-Z0-9_-]/g, "-")
 				return new StreamableFile(pdf, {

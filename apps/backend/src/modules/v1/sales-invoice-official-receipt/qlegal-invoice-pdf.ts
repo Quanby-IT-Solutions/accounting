@@ -172,16 +172,15 @@ export async function buildInvoicePdfHtml(
 ) {
 	signal?.throwIfAborted()
 	const assets = resolve(__dirname, "../../../assets")
-	const [regular, bold, defaultLogo] = await Promise.all([
+	const [regular, bold] = await Promise.all([
 		readFile(resolve(assets, "fonts/LiberationSans-Regular.ttf"), { signal }),
 		readFile(resolve(assets, "fonts/LiberationSans-Bold.ttf"), { signal }),
-		readFile(resolve(assets, "quanby.png"), { signal }),
 	])
 	signal?.throwIfAborted()
 	const settings = {
 		...template,
 		documentTitle: receipt.documentLabel || template.documentTitle,
-		logoUrl: template.logoUrl || "/quanby.png",
+		logoUrl: template.logoUrl || "",
 	}
 	let protectedLogo: string | undefined
 	if (settings.logoUrl.startsWith("/upload/file?")) {
@@ -206,7 +205,6 @@ export async function buildInvoicePdfHtml(
 			? `${receipt.documentStatus!.toUpperCase()} - NOT VALID FOR COLLECTION`
 			: ""
 	return buildReceiptExportHtml(receipt, settings)
-		.replace('src="/quanby.png"', `src="data:image/png;base64,${defaultLogo.toString("base64")}"`)
 		.replace('src="/protected-company-logo"', `src="${protectedLogo ?? ""}"`)
 		.replace(
 			"</style>",
