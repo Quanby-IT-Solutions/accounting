@@ -37,46 +37,36 @@ export class EmailService {
 		return readFileSync(path)
 	}
 
-	private getLogoPath(): string {
-		if (process.env.LOGO_PATH) {
-			return process.env.LOGO_PATH
-		}
-
-		const candidates = [
-			resolve(process.cwd(), "apps/web/public/bcs.png"),
-			resolve(process.cwd(), "../../apps/web/public/bcs.png"),
-		]
-
-		return (
-			candidates.find(candidate => existsSync(candidate)) ??
-			resolve(process.cwd(), "apps/web/public/bcs.png")
-		)
-	}
-
 	private async sendMail(params: {
 		to: string
 		subject: string
 		html: string
+		text: string
 		errorMessage: string
+		fromName?: string
 	}) {
-		const { to, subject, html, errorMessage } = params
+		const { to, subject, html, text, errorMessage } = params
 		if (!this.mail || !this.transporter) {
 			console.error(MAIL_UNAVAILABLE_MESSAGE)
 			return { success: false }
 		}
-
+		const logo = this.readQcasLogo()
 		const mailOptions = {
-			from: `"BCS" <${this.mail.sender}>`,
+			from: `"${params.fromName?.trim() || "QCAS"}" <${this.mail.sender}>`,
 			to,
 			subject,
 			html,
-			attachments: [
-				{
-					filename: "HSI-logo.png",
-					path: this.getLogoPath(),
-					cid: "HSI-logo",
-				},
-			],
+			text,
+			attachments: logo
+				? [
+						{
+							filename: "qcas-logo.jpg",
+							content: logo,
+							cid: "qcas-logo",
+							contentType: "image/jpeg",
+						},
+					]
+				: [],
 		}
 
 		try {
@@ -96,7 +86,7 @@ export class EmailService {
 		name: string,
 		initiatedBy: string = "System Administrator"
 	) {
-		const html = buildResetPasswordEmailTemplate({
+		const message = buildResetPasswordEmailTemplate({
 			name,
 			initiatedBy,
 			frontendUrl: this.getFrontendUrl(),
@@ -104,14 +94,15 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "BCS - Password Reset Notification",
-			html,
+			subject: message.subject,
+			html: message.html,
+			text: message.text,
 			errorMessage: "Failed to send password reset email:",
 		})
 	}
 
 	async sendForgotPasswordLinkEmail(to: string, name: string, resetUrl: string, expiresAt: Date) {
-		const html = buildForgotPasswordLinkEmailTemplate({
+		const message = buildForgotPasswordLinkEmailTemplate({
 			name,
 			resetUrl,
 			expiresAt,
@@ -119,8 +110,9 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "BCS - Reset Password Link",
-			html,
+			subject: message.subject,
+			html: message.html,
+			text: message.text,
 			errorMessage: "Failed to send forgot password email:",
 		})
 	}
@@ -136,7 +128,7 @@ export class EmailService {
 		if (!this.mail || !this.transporter) return { success: false }
 		try {
 			await this.transporter.sendMail({
-				from: `"${params.fromName?.trim() || "BCS"}" <${this.mail.sender}>`,
+				from: `"${params.fromName?.trim() || "QCAS"}" <${this.mail.sender}>`,
 				to: params.to,
 				subject: params.subject,
 				html: params.html,
@@ -161,22 +153,17 @@ export class EmailService {
 		code: string,
 		purpose: TwoFactorEmailPurpose = "login"
 	) {
-		const html = buildTwoFactorCodeEmailTemplate({
+		const message = buildTwoFactorCodeEmailTemplate({
 			name,
 			code,
 			purpose,
 		})
 
-		const subjectMap: Record<TwoFactorEmailPurpose, string> = {
-			login: "BCS - Login Verification Code",
-			enable: "BCS - Enable Two-Factor Authentication",
-			disable: "BCS - Disable Two-Factor Authentication",
-		}
-
 		return this.sendMail({
 			to,
-			subject: subjectMap[purpose],
-			html,
+			subject: message.subject,
+			html: message.html,
+			text: message.text,
 			errorMessage: "Failed to send two-factor email:",
 		})
 	}

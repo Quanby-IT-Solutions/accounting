@@ -7,37 +7,34 @@ type ResetPasswordEmailTemplateParams = {
 	resetAt?: Date
 }
 
-export function buildResetPasswordEmailTemplate(
-	params: ResetPasswordEmailTemplateParams
-): string {
+export function buildResetPasswordEmailTemplate(params: ResetPasswordEmailTemplateParams) {
 	const { name, frontendUrl, initiatedBy = "System Administrator", resetAt = new Date() } = params
-	const initiatedByOwner = initiatedBy.toLowerCase() === "you" || initiatedBy.toLowerCase() === "account owner"
+	const initiatedByOwner =
+		initiatedBy.toLowerCase() === "you" || initiatedBy.toLowerCase() === "account owner"
 	const actionLine = initiatedByOwner
 		? "Your password was changed from your account settings."
 		: `Your password was reset by ${initiatedBy}.`
-
-	return buildEmailLayout({
-		title: "BCS Password Reset Notification",
-		subtitle: "Account security notice",
-			content: `
-				<p>Hello <strong>${name}</strong>,</p>
-				<p>${actionLine}</p>
-				<p class="italic-note">If this reset was unexpected, treat this email as urgent and secure your account immediately.</p>
-
+	const when = resetAt.toLocaleString("en-US", {
+		year: "numeric",
+		month: "long",
+		day: "numeric",
+		hour: "2-digit",
+		minute: "2-digit",
+		timeZoneName: "short",
+	})
+	const message = buildEmailLayout({
+		title: "Password reset notification",
+		subtitle: "QCAS account security",
+		content: `
+			<p>Hello <strong>${name}</strong>,</p>
+			<p>${actionLine}</p>
+			<p class="italic-note">If this reset was unexpected, treat this email as urgent and secure your account immediately.</p>
 			<div class="card">
 				<h3>Reset details</h3>
 				<div class="row"><span class="label">Action: </span><span class="value">Password reset</span></div>
-				<div class="row"><span class="label">Date: </span><span class="value">${resetAt.toLocaleString("en-US", {
-					year: "numeric",
-					month: "long",
-					day: "numeric",
-					hour: "2-digit",
-					minute: "2-digit",
-					timeZoneName: "short",
-				})}</span></div>
-					<div class="row"><span class="label">Initiated by: </span><span class="value">${initiatedBy}</span></div>
-				</div>
-
+				<div class="row"><span class="label">Date: </span><span class="value">${when}</span></div>
+				<div class="row"><span class="label">Initiated by: </span><span class="value">${initiatedBy}</span></div>
+			</div>
 			<div class="card">
 				<h3>Security recommendations</h3>
 				<ul>
@@ -46,7 +43,7 @@ export function buildResetPasswordEmailTemplate(
 					<li>Contact support immediately if this was not expected.</li>
 				</ul>
 			</div>
-			<p class="italic-note">Security reminder: never share your password with support staff or other users.</p>
+			<p class="italic-note">Never share your password with support staff or other users.</p>
 		`,
 		notice: "If you did not expect this reset, report it immediately.",
 		primaryActionLabel: "Sign in",
@@ -54,4 +51,5 @@ export function buildResetPasswordEmailTemplate(
 		secondaryActionLabel: "Contact support",
 		secondaryActionHref: "mailto:support@quanbyit.com",
 	})
+	return { subject: "QCAS - Password reset notification", ...message }
 }

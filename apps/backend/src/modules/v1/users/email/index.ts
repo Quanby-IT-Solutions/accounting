@@ -1,5 +1,6 @@
 export { buildEmailLayout } from "./layout"
 export { EMAIL_THEME } from "./theme"
+export { buildPaymentReceiptEmail } from "./templates/payment-receipt-email.template"
 export { buildWelcomeEmailTemplate } from "./templates/welcome-email.template"
 export { buildResetPasswordEmailTemplate } from "./templates/reset-password-email.template"
 export { buildForgotPasswordLinkEmailTemplate } from "./templates/forgot-password-link-email.template"

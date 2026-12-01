@@ -1,11 +1,15 @@
+/**
+ * Inline email colors copied from the light theme in
+ * apps/web/core/styles/globals.css. Mail clients cannot read those variables.
+ */
 export const EMAIL_THEME = {
-	background: "rgb(255, 255, 255)",
-	foreground: "rgb(15, 20, 25)",
-	card: "rgb(247, 248, 248)",
-	border: "rgb(225, 234, 239)",
-	primary: "rgb(255, 139, 31)",
-	primaryForeground: "rgb(255, 255, 255)",
-	mutedForeground: "rgb(15, 20, 25)",
-	destructive: "rgb(244, 33, 46)",
-	font: "'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+	brandNavy: "#214984", // --brand-navy, --primary
+	brandGold: "#ffc038", // --brand-gold
+	background: "#ffffff", // --background, --card
+	foreground: "#171717", // --foreground
+	muted: "#f7f7f7", // --muted
+	mutedForeground: "#666666", // --muted-foreground
+	border: "#e5e5e5", // --border
+	primaryForeground: "#ffffff", // --primary-foreground
+	font: "Arial, Helvetica, sans-serif",
 } as const

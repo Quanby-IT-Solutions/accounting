@@ -1,5 +1,10 @@
 import { EmailService } from "./email.service"
+import { buildForgotPasswordLinkEmailTemplate } from "./email/templates/forgot-password-link-email.template"
 import { buildInvoiceDeliveryEmail } from "./email/templates/invoice-delivery-email.template"
+import { buildPaymentReceiptEmail } from "./email/templates/payment-receipt-email.template"
+import { buildResetPasswordEmailTemplate } from "./email/templates/reset-password-email.template"
+import { buildTwoFactorCodeEmailTemplate } from "./email/templates/two-factor-code-email.template"
+import { buildWelcomeEmailTemplate } from "./email/templates/welcome-email.template"
 
 const sendMail = jest.fn().mockResolvedValue({ messageId: "test" })
 
@@ -28,7 +33,8 @@ describe("buyer invoice email", () => {
 		})
 		expect(result).toEqual({ success: true })
 		expect(sendMail).toHaveBeenCalledTimes(1)
-		expect(sendMail.mock.calls[0][0].from).toContain("BCS")
+		expect(sendMail.mock.calls[0][0].from).toContain("QCAS")
+		expect(sendMail.mock.calls[0][0].from).not.toContain("BCS")
 		const logged = error.mock.calls.flat().join(" ")
 		expect(logged).not.toContain("buyer@example.com")
 		error.mockRestore()
@@ -59,5 +65,49 @@ describe("buyer invoice email", () => {
 		expect(message.html).not.toContain("Quanby IT")
 		expect(message.text).toContain("https://app.example/i/sample-token")
 		expect(message.text).not.toContain("BCS")
+	})
+
+	it("builds every other system email as QCAS", () => {
+		const messages = [
+			buildResetPasswordEmailTemplate({
+				name: "Ana Dela Cruz",
+				frontendUrl: "https://app.example",
+			}),
+			buildForgotPasswordLinkEmailTemplate({
+				name: "Ana Dela Cruz",
+				resetUrl: "https://app.example/reset",
+				expiresAt: new Date("2026-12-02T00:00:00Z"),
+			}),
+			buildTwoFactorCodeEmailTemplate({ name: "Ana Dela Cruz", code: "482193", purpose: "login" }),
+			buildTwoFactorCodeEmailTemplate({ name: "Ana Dela Cruz", code: "482193", purpose: "enable" }),
+			buildTwoFactorCodeEmailTemplate({
+				name: "Ana Dela Cruz",
+				code: "482193",
+				purpose: "disable",
+			}),
+			buildWelcomeEmailTemplate({
+				name: "Ana Dela Cruz",
+				email: "ana@example.com",
+				temporaryPassword: "Temp-pass-123",
+				frontendUrl: "https://app.example",
+			}),
+			buildPaymentReceiptEmail({
+				customerName: "Dela Cruz General Merchandise",
+				sellerName: "Quanby Solutions Inc.",
+				receiptNo: "OR-000044",
+				amount: "5000",
+				invoiceReference: "SI-000128",
+			}),
+		]
+		for (const message of messages) {
+			expect(message.subject.includes("BCS")).toBe(false)
+			expect(message.html).toContain("Sent via QCAS by Quanby Solutions Inc.")
+			expect(message.html).toContain("cid:qcas-logo")
+			expect(message.html).not.toContain("BCS")
+			expect(message.html).not.toContain("HSI")
+			expect(message.html).not.toContain("Quanby IT")
+			expect(message.text).not.toContain("BCS")
+		}
+		expect(messages[6]?.fromName).toBe("Quanby Solutions Inc. via QCAS")
 	})
 })

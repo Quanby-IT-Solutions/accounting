@@ -118,6 +118,7 @@ import { paymentCode } from "@/modules/v1/payments/payment-code"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import { EmailService } from "@/modules/v1/users/email.service"
 import { buildInvoiceDeliveryEmail } from "@/modules/v1/users/email/templates/invoice-delivery-email.template"
+import { buildPaymentReceiptEmail } from "@/modules/v1/users/email/templates/payment-receipt-email.template"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
 import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline.model"
 
@@ -4600,11 +4601,34 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 		const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
 		const pdf = await renderInvoicePdf(receipt, template)
+		const sellerName = template.sellerRegisteredName?.trim() || template.brandName || "QCAS"
+		const receiptMessage = buildPaymentReceiptEmail({
+			customerName: customer?.name || "Customer",
+			sellerName,
+			receiptNo: code,
+			amount: String(applied),
+			invoiceReference,
+		})
+		const logo = this.email?.readQcasLogo()
 		const sent = await this.email?.sendBuyerDocument({
 			to: email,
-			subject: `Receipt ${code}`,
-			html: `<p>Your payment receipt ${code} is attached.</p>`,
-			attachments: [{ filename: `receipt-${code}.pdf`, content: pdf }],
+			fromName: receiptMessage.fromName,
+			subject: receiptMessage.subject,
+			html: receiptMessage.html,
+			text: receiptMessage.text,
+			attachments: [
+				{ filename: `receipt-${code}.pdf`, content: pdf },
+				...(logo
+					? [
+							{
+								filename: "qcas-logo.jpg",
+								content: logo,
+								cid: "qcas-logo",
+								contentType: "image/jpeg",
+							},
+						]
+					: []),
+			],
 		})
 		const status: "sent" | "failed" = sent?.success ? "sent" : "failed"
 		const occurredAt = new Date()
