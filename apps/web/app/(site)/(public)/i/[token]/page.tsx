@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useState } from "react"
+import { use, useEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { Button } from "@/core/components/ui/button"
@@ -8,6 +8,7 @@ import { orpc } from "@/services/orpc/client"
 
 export default function CustomerInvoicePage({ params }: { params: Promise<{ token: string }> }) {
 	const { token } = use(params)
+	const downloadStarted = useRef(false)
 	const invoice = useQuery(orpc.einvoiceFunctional.publicInvoice.queryOptions({ input: { token } }))
 	const pdf = useQuery({
 		...orpc.einvoiceFunctional.publicInvoicePdf.queryOptions({ input: { token } }),
@@ -34,6 +35,13 @@ export default function CustomerInvoicePage({ params }: { params: Promise<{ toke
 		link.click()
 		URL.revokeObjectURL(url)
 	}
+
+	useEffect(() => {
+		if (!invoice.data || downloadStarted.current) return
+		if (!window.location.search.includes("download=1")) return
+		downloadStarted.current = true
+		void download()
+	}, [invoice.data])
 
 	return (
 		<main className="bg-background text-foreground mx-auto min-h-screen max-w-4xl space-y-4 p-4">

@@ -117,6 +117,7 @@ import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonica
 import { paymentCode } from "@/modules/v1/payments/payment-code"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import { EmailService } from "@/modules/v1/users/email.service"
+import { buildInvoiceDeliveryEmail } from "@/modules/v1/users/email/templates/invoice-delivery-email.template"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
 import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline.model"
 
@@ -4373,11 +4374,12 @@ export class SalesInvoiceOfficialReceiptService {
 			const invoice = await this.get(invoiceId, actorId)
 			const [customer] = invoice.customerId
 				? await this.db
-						.select({ email: customers.email })
+						.select({ email: customers.email, name: customers.name })
 						.from(customers)
 						.where(eq(customers.id, invoice.customerId))
 						.limit(1)
 				: [undefined]
+			const seller = await this.getCompany(invoice.companyId)
 			const email =
 				invoice.deliveryEmail?.trim() || invoice.buyerEmail?.trim() || customer?.email?.trim() || ""
 			const emailError = buyerEmailError(email)
@@ -4391,11 +4393,42 @@ export class SalesInvoiceOfficialReceiptService {
 				await this.templateForInvoice(invoice.companyId, receipt)
 			)
 			const link = issued.url
+			const sellerName = seller.tradeName?.trim() || seller.legalName
+			const logo = this.email?.readQcasLogo()
+			const message = buildInvoiceDeliveryEmail({
+				customerName: customer?.name?.trim() || "Customer",
+				sellerName,
+				sellerAddress: [seller.businessAddress, seller.zipCode].filter(Boolean).join(", "),
+				sellerEmail: seller.registeredEmail,
+				sellerPhone: seller.registeredPhone,
+				invoiceNo: invoice.primaryDocumentNo,
+				invoiceDate: invoice.transactionDate,
+				dueDate: invoice.dueDate,
+				totalAmountDue: invoice.totalAmountDue,
+				status: invoice.status,
+				viewUrl: link,
+				downloadUrl: `${link}?download=1`,
+				logoSrc: logo ? "cid:qcas-logo" : `${issued.url.split("/i/")[0]}/QAS.jpeg`,
+			})
 			const sent = await this.email?.sendBuyerDocument({
 				to: email,
-				subject: `Invoice ${invoice.primaryDocumentNo}`,
-				html: `<p>Your invoice ${invoice.primaryDocumentNo} is attached.</p><p><a href="${link}">View or download the invoice</a>. This link expires in 7 days.</p>`,
-				attachments: [{ filename: `invoice-${invoice.primaryDocumentNo}.pdf`, content: pdf }],
+				fromName: `${sellerName} via QCAS`,
+				subject: message.subject,
+				html: message.html,
+				text: message.text,
+				attachments: [
+					{ filename: `invoice-${invoice.primaryDocumentNo}.pdf`, content: pdf },
+					...(logo
+						? [
+								{
+									filename: "qcas-logo.jpg",
+									content: logo,
+									cid: "qcas-logo",
+									contentType: "image/jpeg",
+								},
+							]
+						: []),
+				],
 			})
 			const status: "sent" | "failed" = sent?.success ? "sent" : "failed"
 			const occurredAt = new Date()

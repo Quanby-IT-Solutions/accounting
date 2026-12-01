@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import nodemailer from "nodemailer"
 
@@ -24,6 +24,17 @@ export class EmailService {
 
 	private getFrontendUrl(): string {
 		return process.env.FRONTEND_URL || "http://localhost:3001"
+	}
+
+	readQcasLogo() {
+		const candidates = [
+			resolve(process.cwd(), "apps/web/public/QAS.jpeg"),
+			resolve(process.cwd(), "../../apps/web/public/QAS.jpeg"),
+			resolve(process.cwd(), "public/QAS.jpeg"),
+		]
+		const path = candidates.find(candidate => existsSync(candidate))
+		if (!path) return null
+		return readFileSync(path)
 	}
 
 	private getLogoPath(): string {
@@ -118,19 +129,23 @@ export class EmailService {
 		to: string
 		subject: string
 		html: string
-		attachments: { filename: string; content: Buffer }[]
+		text?: string
+		fromName?: string
+		attachments: { filename: string; content: Buffer; cid?: string; contentType?: string }[]
 	}) {
 		if (!this.mail || !this.transporter) return { success: false }
 		try {
 			await this.transporter.sendMail({
-				from: `"BCS" <${this.mail.sender}>`,
+				from: `"${params.fromName?.trim() || "BCS"}" <${this.mail.sender}>`,
 				to: params.to,
 				subject: params.subject,
 				html: params.html,
+				text: params.text,
 				attachments: params.attachments.map(file => ({
 					filename: file.filename,
 					content: file.content,
-					contentType: "application/pdf",
+					contentType: file.contentType ?? "application/pdf",
+					cid: file.cid,
 				})),
 			})
 			return { success: true }
