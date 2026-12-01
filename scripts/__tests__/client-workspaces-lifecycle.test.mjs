@@ -27,6 +27,7 @@ function load(path, globals = {}) {
 			Error,
 			require: name => {
 				if (name === "@repo/contracts/offline-invoice") return webRequire(name)
+				if (name === "@/core/lib/return-path") return load("apps/web/core/lib/return-path.ts")
 				throw new Error(`Unexpected workspace lifecycle import: ${name}`)
 			},
 			...globals,
@@ -445,6 +446,12 @@ test("server redirect data cannot navigate outside approved workspace destinatio
 	})
 	await f.run()
 	assert.deepEqual(f.actions.at(-1), ["navigate", "/dashboard"])
+	const invoice = switching({
+		preferredPath: "?redirect=%2Faccounting%2Fsales-invoice%3Finvoice%3D42",
+		request: async companyId => ({ companyId, redirectTo: "/dashboard" }),
+	})
+	await invoice.run()
+	assert.deepEqual(invoice.actions.at(-1), ["navigate", "/accounting/sales-invoice?invoice=42"])
 	for (const redirectTo of ["/accounting/company-profile", "/accounting/company-profile?setup=1"]) {
 		const setup = switching({ request: async companyId => ({ companyId, redirectTo }) })
 		await setup.run()

@@ -12,6 +12,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { env } from "@/env"
 
 import { invoiceQrUrl, parseInvoiceQr } from "../lib/invoice-qr-link"
 
@@ -45,7 +46,7 @@ export function InvoiceQrCode({
 }) {
 	const [value, setValue] = useState<string | null>(null)
 	useEffect(() => {
-		setValue(invoiceQrUrl(window.location.origin, invoiceId))
+		setValue(invoiceQrUrl(window.location.origin, invoiceId, env.NEXT_PUBLIC_APP_URL))
 	}, [invoiceId])
 	return (
 		<Button
@@ -87,7 +88,11 @@ export function InvoiceQrEnlargeDialog({
 }) {
 	const [value, setValue] = useState("")
 	useEffect(() => {
-		setValue(invoiceId === null ? "" : invoiceQrUrl(window.location.origin, invoiceId))
+		setValue(
+			invoiceId === null
+				? ""
+				: invoiceQrUrl(window.location.origin, invoiceId, env.NEXT_PUBLIC_APP_URL)
+		)
 	}, [invoiceId])
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>

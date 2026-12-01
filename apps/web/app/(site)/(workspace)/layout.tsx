@@ -14,6 +14,12 @@ import { WorkspaceBreadcrumbs } from "@/core/components/header/workspace-breadcr
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
 import { Separator } from "@/core/components/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
+import {
+	loginRedirectPath,
+	passwordChangeRedirectPath,
+	safeReturnPath,
+	withReturnQuery,
+} from "@/core/lib/return-path"
 import { requiresPasswordChange } from "@/core/lib/security-policy"
 import {
 	getSetupCompletionState,
@@ -52,16 +58,16 @@ export default async function RootLayout({
 		throw error
 	}
 
+	const requestHeaders = await headers()
+	const pathname = requestHeaders.get("x-pathname") ?? ""
+	const returnTo = safeReturnPath(`${pathname}${requestHeaders.get("x-search") ?? ""}`)
 	if (!session) {
-		redirect("/login")
+		redirect(loginRedirectPath(returnTo) as Route)
 	}
 
 	if (requiresPasswordChange(session.user)) {
-		redirect("/force-password-change")
+		redirect(passwordChangeRedirectPath(returnTo) as Route)
 	}
-
-	const requestHeaders = await headers()
-	const pathname = requestHeaders.get("x-pathname") ?? ""
 	const user = session.user as typeof session.user & {
 		companyId?: string | null
 		workspaceAccessUnavailable?: boolean
@@ -72,9 +78,11 @@ export default async function RootLayout({
 	const workspaceBindingMismatch =
 		(expectedCompanyId && expectedCompanyId !== user.companyId) ||
 		(expectedUserId && expectedUserId !== user.id)
-	if (!isClientDirectory && workspaceBindingMismatch) redirect("/accounting/client-workspaces")
+	const resumeWorkspace = (path: string) => redirect(withReturnQuery(path, returnTo) as Route)
+	if (!isClientDirectory && workspaceBindingMismatch)
+		resumeWorkspace("/accounting/client-workspaces")
 	if (user.workspaceAccessUnavailable && !isClientDirectory)
-		redirect("/accounting/client-workspaces")
+		resumeWorkspace("/accounting/client-workspaces")
 	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
 	if (isClientDirectory) {
 		// Keep the account-level directory available without entering an unavailable
@@ -152,7 +160,8 @@ export default async function RootLayout({
 		getSetupCompletionState({ userId: user.id, companyId: user.companyId ?? null }),
 		getUserRouteAccess(session.user.id, isCompanyAdmin, user.companyId ?? null),
 	])
-	if ((user.companyId ?? null) !== setupState.companyId) redirect("/accounting/client-workspaces")
+	if ((user.companyId ?? null) !== setupState.companyId)
+		resumeWorkspace("/accounting/client-workspaces")
 	if (
 		pathname === "/accounting/users-roles" &&
 		userRouteAccess.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)

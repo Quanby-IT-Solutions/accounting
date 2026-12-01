@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
+import type { Route } from "next"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -26,7 +27,7 @@ import { useResetPasswordMutation, useUserQuery } from "@/features/users/api/use
 
 import styles from "./force-password-change-form.module.css"
 
-export function ForcePasswordChangeForm() {
+export function ForcePasswordChangeForm({ redirectTo = "/dashboard" }: { redirectTo?: string }) {
 	const router = useRouter()
 	const queryClient = useQueryClient()
 	const { data: session } = authClient.useSession()
@@ -70,7 +71,7 @@ export function ForcePasswordChangeForm() {
 			setCurrentPassword("")
 			setNewPassword("")
 			setConfirmPassword("")
-			router.push("/dashboard")
+			router.push(redirectTo as Route)
 			router.refresh()
 		} catch (error: any) {
 			toast.error(error?.message || "Failed to update password")

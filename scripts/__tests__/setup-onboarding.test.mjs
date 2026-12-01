@@ -891,6 +891,7 @@ async function workspaceFixture({
 	companyId = "company-a",
 	onboardingFinished = false,
 	pathname = "/dashboard",
+	search = "",
 	allowedRoutes = ["/dashboard"],
 	sessionError,
 	sessionNull = false,
@@ -909,11 +910,13 @@ async function workspaceFixture({
 				get: key =>
 					key === "x-pathname"
 						? pathname
-						: key === "x-workspace-company-id"
-							? expectedCompanyId
-							: key === "x-workspace-user-id"
-								? expectedUserId
-								: null,
+						: key === "x-search"
+							? search
+							: key === "x-workspace-company-id"
+								? expectedCompanyId
+								: key === "x-workspace-user-id"
+									? expectedUserId
+									: null,
 			}),
 		},
 		"next/navigation": {
@@ -925,6 +928,7 @@ async function workspaceFixture({
 			USER_MANAGEMENT_ROUTE: "/accounting/user-management",
 			isRouteAllowedByUser: (path, grants) => grants.includes(path),
 		},
+		"@/core/lib/return-path": load("apps/web/core/lib/return-path.ts"),
 		"@/core/lib/security-policy": { requiresPasswordChange: () => mustChangePassword },
 		"@/core/lib/setup-completion": {
 			getSetupCompletionState: async () => {
@@ -960,6 +964,10 @@ async function workspaceFixture({
 		"@/services/realtime/realtime-provider": { RealtimeProvider: "RealtimeProvider" },
 		"@/features/auth/components/session-activity": { SessionActivity: "SessionActivity" },
 		"@/features/auth/components/session-recovery": { SessionRecovery: "SessionRecovery" },
+		"@/features/bir-technical/panels": {
+			AppVersionFooter: "AppVersionFooter",
+			PlatformNoticeBanner: "PlatformNoticeBanner",
+		},
 		"@/features/offline/components/offline-provider": { OfflineProvider: "OfflineProvider" },
 		"@/features/client-workspaces/components/client-workspaces-provider": {
 			ClientWorkspacesProvider: "ClientWorkspacesProvider",
@@ -1016,8 +1024,44 @@ test("unexpected workspace authentication errors still propagate", async () => {
 
 test("confirmed missing sessions still redirect to login before protected checks", async () => {
 	const fixture = await workspaceFixture({ sessionNull: true })
-	await assert.rejects(fixture.render(), /REDIRECT:\/login/)
+	await assert.rejects(fixture.render(), /REDIRECT:\/login\?redirect=%2Fdashboard/)
 	assert.deepEqual(fixture.calls, [])
+})
+
+test("a signed-out invoice link keeps its query through the login redirect", async () => {
+	const fixture = await workspaceFixture({
+		sessionNull: true,
+		pathname: "/accounting/sales-invoice",
+		search: "?invoice=42",
+	})
+	await assert.rejects(
+		fixture.render(),
+		/REDIRECT:\/login\?redirect=%2Faccounting%2Fsales-invoice%3Finvoice%3D42/
+	)
+	assert.deepEqual(fixture.calls, [])
+})
+
+test("a signed-out invoice scan path is preserved through login", async () => {
+	const fixture = await workspaceFixture({
+		sessionNull: true,
+		pathname: "/accounting/sales-invoice/scan/42",
+	})
+	await assert.rejects(
+		fixture.render(),
+		/REDIRECT:\/login\?redirect=%2Faccounting%2Fsales-invoice%2Fscan%2F42/
+	)
+})
+
+test("a company switch required by an invoice link keeps that link", async () => {
+	const fixture = await workspaceFixture({
+		companyId: "company-a",
+		setupCompanyId: "company-b",
+		pathname: "/accounting/sales-invoice/scan/42",
+	})
+	await assert.rejects(
+		fixture.render(),
+		/REDIRECT:\/accounting\/client-workspaces\?redirect=%2Faccounting%2Fsales-invoice%2Fscan%2F42/
+	)
 })
 
 test("assigned Accountant enters granted workspace while company setup is unfinished", async () => {

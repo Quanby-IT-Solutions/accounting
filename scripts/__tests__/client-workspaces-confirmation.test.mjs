@@ -35,8 +35,10 @@ function load(path, modules = {}, globals = {}) {
 	)
 	return module.exports
 }
+const returnPath = load("apps/web/core/lib/return-path.ts")
 const { switchClientWorkspace } = load(
-	"apps/web/features/client-workspaces/lib/workspace-session.ts"
+	"apps/web/features/client-workspaces/lib/workspace-session.ts",
+	{ "@/core/lib/return-path": returnPath }
 )
 const identity = { userId: "test-user", sessionId: "test-session", companyId: "company-a" }
 const workspace = (id, changes = {}) => ({

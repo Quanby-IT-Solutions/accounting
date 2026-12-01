@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 
+import { redirectQueryValue, safeReturnPath } from "@/core/lib/return-path"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
 import { getAuthErrorMessage } from "@/features/auth/api/auth-error"
@@ -11,6 +12,11 @@ import type { Login } from "./login.schema"
 
 function asRecord(value: unknown): Record<string, unknown> | null {
 	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null
+}
+
+function returnPathFromLocation() {
+	const search = typeof window.location?.search === "string" ? window.location.search : ""
+	return safeReturnPath(redirectQueryValue(search))
 }
 
 export function useLoginMutation() {
@@ -26,7 +32,11 @@ export function useLoginMutation() {
 			},
 		},
 		mutationFn: async (data: Login) => {
-			const result = await authClient.signIn.email({ ...data, rememberMe: true })
+			const result = await authClient.signIn.email({
+				...data,
+				rememberMe: true,
+				callbackURL: returnPathFromLocation(),
+			})
 			if (result.error) {
 				const message = getAuthErrorMessage(result.error, "Failed to sign in")
 				throw new Error(message)
@@ -41,7 +51,7 @@ export function useLoginMutation() {
 
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
 
-			window.location.assign("/dashboard")
+			window.location.assign(returnPathFromLocation())
 		},
 	})
 }

@@ -1269,7 +1269,10 @@ export default function SalesInvoicePage() {
 	const [dateTo, setDateTo] = useState("")
 	const [formMode, setFormMode] = useState<FormMode>("create")
 	const [editingId, setEditingId] = useState<number | null>(null)
-	const [detailId, setDetailId] = useState<number | null>(null)
+	const linkedInvoice = searchParams.get("invoice")
+	const [detailId, setDetailId] = useState<number | null>(() =>
+		parseInvoiceQr(linkedInvoice ? `/accounting/sales-invoice?invoice=${linkedInvoice}` : "")
+	)
 	const [enlargedQr, setEnlargedQr] = useState<{ id: number; label: string } | null>(null)
 	const [scanOpen, setScanOpen] = useState(false)
 	const [isFormOpen, setIsFormOpen] = useState(false)
@@ -1383,7 +1386,6 @@ export default function SalesInvoicePage() {
 		}
 	}, [router, searchParams])
 
-	const linkedInvoice = searchParams.get("invoice")
 	useEffect(() => {
 		if (!linkedInvoice) return
 		const id = parseInvoiceQr(`/accounting/sales-invoice?invoice=${linkedInvoice}`)

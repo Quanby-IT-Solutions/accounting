@@ -117,6 +117,12 @@ test("invoice aliases accept only an invoice grant and preserve canonical-only b
 		"/accounting/sales-invoice-official-receipt",
 	]) {
 		assert.equal(routes.isRouteAllowedByUser(pathname, ["/accounting/sales-invoice"]), true)
+		assert.equal(
+			routes.isRouteAllowedByUser("/accounting/sales-invoice/scan/42", [
+				"/accounting/sales-invoice-official-receipt",
+			]),
+			true
+		)
 		for (const grants of [
 			[],
 			["/dashboard"],
@@ -126,6 +132,10 @@ test("invoice aliases accept only an invoice grant and preserve canonical-only b
 		])
 			assert.equal(routes.isRouteAllowedByUser(pathname, grants), false)
 	}
+	assert.equal(
+		routes.isRouteAllowedByUser("/accounting/sales-invoice/scan/42", ["/dashboard"]),
+		false
+	)
 })
 
 test("a failed route lookup never turns a legacy role label or truthy value into authority", async () => {

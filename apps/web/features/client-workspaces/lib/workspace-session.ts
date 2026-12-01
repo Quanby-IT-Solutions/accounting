@@ -1,3 +1,4 @@
+import { redirectQueryValue, safeReturnPath } from "@/core/lib/return-path"
 import type { OfflineRuntime } from "@/features/offline/lib/types"
 
 export type WorkspaceIdentity = { userId: string; sessionId: string; companyId: string | null }
@@ -132,6 +133,7 @@ type SwitchDependencies = {
 		| Pick<OfflineRuntime, "getState" | "suspend" | "activate">
 		| (() => Pick<OfflineRuntime, "getState" | "suspend" | "activate"> | undefined)
 	request: (companyId: string) => Promise<{ companyId: string; redirectTo: string }>
+	preferredPath?: string | null
 	broadcast: (companyId: string) => void
 	pause: () => void
 	navigate: (path: string) => void
@@ -167,13 +169,16 @@ export async function switchClientWorkspace(
 		switched = true
 		dependencies.broadcast(companyId)
 		dependencies.pause()
-		const redirect = [
+		const approved = [
 			"/accounting/company-profile",
 			"/accounting/company-profile?setup=1",
 		].includes(response.redirectTo)
 			? response.redirectTo
 			: "/dashboard"
-		dependencies.navigate(redirect)
+		const preferred = safeReturnPath(redirectQueryValue(dependencies.preferredPath))
+		dependencies.navigate(
+			approved === "/dashboard" && preferred !== "/dashboard" ? preferred : approved
+		)
 		return true
 	} catch (cause) {
 		if (!switched && state?.context) {
