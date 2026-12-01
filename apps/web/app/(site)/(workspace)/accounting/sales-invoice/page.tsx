@@ -103,6 +103,7 @@ import {
 	type SalesInvoice,
 	type SalesInvoiceListInput,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
+import { InvoiceDeliveryPanel } from "@/features/sales-invoice-official-receipt/components/invoice-delivery-panel"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import {
 	InvoiceQrCode,
@@ -368,6 +369,9 @@ type InvoiceFormState = {
 	customerTin: string
 	customerAddress: string
 	buyerEmail: string
+	deliveryMethod: "email" | "qr" | "link"
+	deliveryEmail: string
+	deliveryChosen: boolean
 	sendToBuyerOnPost: boolean
 	groupHeadCount: string
 	groupDiscountMode: GroupDiscountMode
@@ -568,6 +572,9 @@ const EMPTY_FORM: InvoiceFormState = {
 	customerTin: "",
 	customerAddress: "",
 	buyerEmail: "",
+	deliveryMethod: "link",
+	deliveryEmail: "",
+	deliveryChosen: false,
 	sendToBuyerOnPost: false,
 	groupHeadCount: "",
 	groupDiscountMode: "per_person",
@@ -1143,6 +1150,9 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		customerTin: "",
 		customerAddress: "",
 		buyerEmail: invoice.buyerEmail ?? "",
+		deliveryMethod: invoice.deliveryMethod ?? (invoice.buyerEmail ? "email" : "link"),
+		deliveryEmail: invoice.deliveryEmail ?? invoice.buyerEmail ?? "",
+		deliveryChosen: Boolean(invoice.deliveryMethod),
 		sendToBuyerOnPost: invoice.sendToBuyerOnPost === true,
 		groupHeadCount: invoice.groupDiscountAllocation
 			? String(invoice.groupDiscountAllocation.headCount)
@@ -3410,8 +3420,19 @@ export default function SalesInvoicePage() {
 				isRecordedBenefitMode || (!formState.recordedBenefitInvoice && !formState.oscaPwdIdNo)
 					? undefined
 					: "",
-			buyerEmail: formState.buyerEmail.trim() || selectedCustomer?.email || undefined,
-			sendToBuyerOnPost: formState.sendToBuyerOnPost,
+			deliveryMethod: formState.deliveryMethod,
+			deliveryEmail:
+				formState.deliveryMethod === "email"
+					? formState.deliveryEmail.trim() || selectedCustomer?.email || undefined
+					: undefined,
+			buyerEmail:
+				formState.deliveryMethod === "email"
+					? formState.deliveryEmail.trim() ||
+						formState.buyerEmail.trim() ||
+						selectedCustomer?.email ||
+						undefined
+					: formState.buyerEmail.trim() || undefined,
+			sendToBuyerOnPost: formState.deliveryMethod === "email",
 			groupHeadCount:
 				hasFoodLine && completeGroupBeneficiaries.length
 					? Number(formState.groupHeadCount)
@@ -3457,6 +3478,11 @@ export default function SalesInvoicePage() {
 		setFormError(null)
 		setActionError(null)
 		try {
+			if (!isHistoricalRecord && formState.deliveryMethod === "email") {
+				const recipient = formState.deliveryEmail.trim() || selectedCustomer?.email?.trim() || ""
+				if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))
+					throw new Error("Enter the email address that should receive this invoice.")
+			}
 			if (incompleteGroupBeneficiary)
 				throw new Error(
 					"Remove the unfinished beneficiary row, or enter its category, name and ID number."
@@ -3994,6 +4020,15 @@ export default function SalesInvoicePage() {
 															<span className="text-muted-foreground text-xs">
 																{invoice.transactionNo}
 															</span>
+															{invoice.deliveryMethod ? (
+																<Badge variant="outline">
+																	{invoice.deliveryMethod === "email"
+																		? "Email"
+																		: invoice.deliveryMethod === "qr"
+																			? "QR"
+																			: "Link"}
+																</Badge>
+															) : null}
 															{isQlegalPlatformFeeInvoice(invoice) ? (
 																<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
 																	Quanby platform fee
@@ -4742,7 +4777,20 @@ export default function SalesInvoicePage() {
 																			key={customer.id}
 																			value={`${customer.id} ${customer.name} ${customer.customerNo} ${customer.tin}`}
 																			onSelect={() => {
-																				updateForm("customerId", customer.id)
+																				const email = customer.email?.trim() ?? ""
+																				setFormState(current => ({
+																					...current,
+																					customerId: customer.id,
+																					...(current.deliveryChosen
+																						? {}
+																						: email
+																							? {
+																									deliveryMethod: "email" as const,
+																									deliveryEmail: current.deliveryEmail || email,
+																									buyerEmail: current.buyerEmail || email,
+																								}
+																							: { deliveryMethod: "link" as const }),
+																				}))
 																				setOpenCustomerPicker(false)
 																			}}
 																		>
@@ -5983,6 +6031,83 @@ export default function SalesInvoicePage() {
 											onChange={event => updateForm("notes", event.target.value)}
 											placeholder="Internal notes"
 										/>
+										{isHistoricalRecord ? null : (
+											<fieldset className="space-y-3 rounded-md border p-4">
+												<legend className="px-1 text-sm font-semibold">Invoice delivery</legend>
+												<p id="invoice-delivery-help" className="text-muted-foreground text-xs">
+													How will the customer receive this invoice?
+												</p>
+												<div
+													className="flex flex-wrap gap-4"
+													role="radiogroup"
+													aria-describedby="invoice-delivery-help"
+												>
+													{(
+														[
+															["email", "Email"],
+															["qr", "QR code"],
+															["link", "Link"],
+														] as const
+													).map(([value, label]) => (
+														<label key={value} className="flex items-center gap-2 text-sm">
+															<input
+																type="radio"
+																name="invoice-delivery"
+																value={value}
+																checked={formState.deliveryMethod === value}
+																onChange={() =>
+																	setFormState(current => ({
+																		...current,
+																		deliveryMethod: value,
+																		deliveryChosen: true,
+																		deliveryEmail:
+																			value === "email"
+																				? current.deliveryEmail ||
+																					selectedCustomer?.email?.trim() ||
+																					""
+																				: current.deliveryEmail,
+																	}))
+																}
+															/>
+															{label}
+														</label>
+													))}
+												</div>
+												{formState.deliveryMethod === "email" ? (
+													<div className="space-y-1.5">
+														<Label htmlFor="invoice-delivery-email">Recipient email</Label>
+														<Input
+															id="invoice-delivery-email"
+															type="email"
+															autoComplete="email"
+															required
+															value={formState.deliveryEmail}
+															placeholder={selectedCustomer?.email || "customer@example.com"}
+															aria-invalid={
+																formState.deliveryEmail.trim().length > 0 &&
+																!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formState.deliveryEmail.trim())
+															}
+															onChange={event =>
+																setFormState(current => ({
+																	...current,
+																	deliveryEmail: event.target.value,
+																	deliveryChosen: true,
+																}))
+															}
+														/>
+														<p className="text-muted-foreground text-xs">
+															Prefilled from the customer when an email is saved.
+														</p>
+													</div>
+												) : (
+													<p className="text-muted-foreground text-xs">
+														{formState.deliveryMethod === "qr"
+															? "After posting, show a QR code the customer can scan."
+															: "After posting, copy a private link for the customer."}
+													</p>
+												)}
+											</fieldset>
+										)}
 									</section>
 								</div>
 
@@ -6683,6 +6808,26 @@ export default function SalesInvoicePage() {
 							) : null}
 						</div>
 
+						{detailInvoice ? (
+							<div className="shrink-0 border-t px-4 py-3 sm:px-6">
+								<p className="text-muted-foreground mb-2 text-sm">
+									Customer delivery:{" "}
+									{detailInvoice.deliveryMethod === "email"
+										? `Email${detailInvoice.deliveryEmail ? ` to ${detailInvoice.deliveryEmail}` : ""}`
+										: detailInvoice.deliveryMethod === "qr"
+											? "QR code"
+											: detailInvoice.deliveryMethod === "link"
+												? "Link"
+												: "Not chosen"}
+								</p>
+								<InvoiceDeliveryPanel
+									invoiceId={detailInvoice.id}
+									method={detailInvoice.deliveryMethod ?? null}
+									posted={detailInvoice.status !== "draft"}
+									status={detailInvoice.status}
+								/>
+							</div>
+						) : null}
 						<DialogFooter className="mx-0 mb-0 shrink-0 flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:justify-between sm:px-6 sm:py-4">
 							<Button type="button" variant="outline" onClick={closeInvoicePreview}>
 								Close

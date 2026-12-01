@@ -2,6 +2,8 @@ import {
 	BadRequestException,
 	ConflictException,
 	ForbiddenException,
+	HttpException,
+	HttpStatus,
 	Inject,
 	Injectable,
 	NotFoundException,
@@ -29,7 +31,11 @@ import {
 	takeNextSerial,
 	type StoredGroupDiscountAllocation,
 } from "@repo/contracts/bir-functional"
-import { hashBuyerAccessToken, newBuyerAccessToken } from "@repo/contracts/buyer-access-token"
+import {
+	customerInvoiceUrl,
+	hashBuyerAccessToken,
+	newBuyerAccessToken,
+} from "@repo/contracts/buyer-access-token"
 import {
 	calculateInvoiceAmounts,
 	invoiceMoney,
@@ -234,6 +240,8 @@ function emptyInvoiceExtras() {
 		buyerDeliveryStatus: null as "sent" | "failed" | null,
 		buyerDeliveryAt: null as string | null,
 		sendToBuyerOnPost: false,
+		deliveryMethod: null as "email" | "qr" | "link" | null,
+		deliveryEmail: null as string | null,
 		manualSerial: null as string | null,
 		downtimeReason: null as string | null,
 		downtimeFrom: null as string | null,
@@ -614,6 +622,17 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 	}
 }
 
+const publicInvoiceLookups: number[] = []
+
+function allowPublicInvoiceLookup() {
+	const now = Date.now()
+	while (publicInvoiceLookups.length && (publicInvoiceLookups[0] ?? 0) < now - 60_000)
+		publicInvoiceLookups.shift()
+	if (publicInvoiceLookups.length >= 60) return false
+	publicInvoiceLookups.push(now)
+	return true
+}
+
 @Injectable()
 export class SalesInvoiceOfficialReceiptService {
 	private readonly db = createDBClient()
@@ -945,6 +964,7 @@ export class SalesInvoiceOfficialReceiptService {
 					`)
 				}
 				if (ready.birFunctional) {
+					await this.persistDeliveryPreference(tx, invoice.id, input)
 					await tx.execute(sql`
 						UPDATE sales_invoice
 						SET buyer_email = ${input.buyerEmail?.trim() || null},
@@ -1257,6 +1277,7 @@ export class SalesInvoiceOfficialReceiptService {
 				if (!updated) throw new NotFoundException(`Sales invoice #${input.id} not found.`)
 				await this.persistTechnicalInvoiceFields(tx, input.id, input.companyId, input)
 				if ((await schemaCapability(tx)).birFunctional && !preserveRecorded) {
+					await this.persistDeliveryPreference(tx, input.id, input)
 					const manualInvoice = manualDowntimeInvoice(input)
 					if (manualInvoice && "error" in manualInvoice)
 						throw new BadRequestException(manualInvoice.error)
@@ -1273,6 +1294,7 @@ export class SalesInvoiceOfficialReceiptService {
 					`)
 				} else if (
 					input.buyerEmail?.trim() ||
+					input.deliveryMethod ||
 					input.sendToBuyerOnPost ||
 					input.groupBeneficiaries?.length ||
 					input.manualSerial
@@ -4271,8 +4293,13 @@ export class SalesInvoiceOfficialReceiptService {
 				)})
 			`)
 		)
+		const delivery = await this.deliveryPreferences(result.map(row => row.id))
 		for (const row of result) {
 			extras.set(row.id, {
+				...(delivery.get(row.id) ?? {
+					deliveryMethod: null,
+					deliveryEmail: null,
+				}),
 				buyerEmail: row.buyerEmail,
 				buyerDeliveryStatus:
 					row.buyerDeliveryStatus === "sent" || row.buyerDeliveryStatus === "failed"
@@ -4351,17 +4378,11 @@ export class SalesInvoiceOfficialReceiptService {
 						.where(eq(customers.id, invoice.customerId))
 						.limit(1)
 				: [undefined]
-			const email = invoice.buyerEmail?.trim() || customer?.email?.trim() || ""
+			const email =
+				invoice.deliveryEmail?.trim() || invoice.buyerEmail?.trim() || customer?.email?.trim() || ""
 			const emailError = buyerEmailError(email)
 			if (emailError) throw new BadRequestException(emailError)
-			const token = newBuyerAccessToken()
-			const expiresAt = new Date(Date.now() + BUYER_LINK_TTL_MS)
-			await this.db.insert(buyerInvoiceLinks).values({
-				companyId: invoice.companyId,
-				salesInvoiceId: invoice.id,
-				tokenHash: hashBuyerAccessToken(token),
-				expiresAt,
-			})
+			const issued = await this.mintCustomerLink(invoice)
 			const preview = await this.preview(invoiceId, actorId)
 			const { renderInvoicePdf, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
 			const receipt = qlegalReceiptPreview(invoice, preview)
@@ -4369,7 +4390,7 @@ export class SalesInvoiceOfficialReceiptService {
 				receipt,
 				await this.templateForInvoice(invoice.companyId, receipt)
 			)
-			const link = `${process.env.FRONTEND_URL || "http://localhost:3001"}/buyer-invoice/${token}`
+			const link = issued.url
 			const sent = await this.email?.sendBuyerDocument({
 				to: email,
 				subject: `Invoice ${invoice.primaryDocumentNo}`,
@@ -4401,13 +4422,18 @@ export class SalesInvoiceOfficialReceiptService {
 				entityName: "sales_invoice",
 				entityId: String(invoice.id),
 				activity: `Buyer e-invoice delivery ${status} for ${invoice.primaryDocumentNo}`,
-				newValues: { status, occurredAt: occurredAt.toISOString() },
+				newValues: {
+					method: "email",
+					recipient: email,
+					status,
+					occurredAt: occurredAt.toISOString(),
+				},
 			})
 			if (!quiet && status === "failed")
 				throw new BadRequestException(
-					"The invoice was not emailed. Check mail delivery and try again."
+					"The invoice was not emailed. Email is not configured or the message could not be sent. Set EMAIL_USER, EMAIL_PASS, and SMTP_HOST, then try again."
 				)
-			return { status, expiresAt: expiresAt.toISOString() }
+			return { status, expiresAt: issued.expiresAt.toISOString() }
 		} catch (error) {
 			if (quiet) return { status: "failed" as const, expiresAt: null }
 			throw error
@@ -4575,18 +4601,82 @@ export class SalesInvoiceOfficialReceiptService {
 		return { status, expiresAt: null as string | null }
 	}
 
+	async issueCustomerLink(invoiceId: number, actorId: string) {
+		const invoice = await this.get(invoiceId, actorId)
+		if (invoice.status === "draft")
+			throw new BadRequestException("Post the invoice before creating a customer link.")
+		const issued = await this.mintCustomerLink(invoice)
+		await recordWorkspaceAudit(this.db, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			userId: actorId,
+			action: "export",
+			module: "sales-invoice",
+			entityName: "sales_invoice",
+			entityId: String(invoice.id),
+			activity: `Customer invoice link issued for ${invoice.primaryDocumentNo}`,
+			newValues: {
+				method: invoice.deliveryMethod ?? "link",
+				recipient: invoice.deliveryEmail ?? invoice.buyerEmail ?? null,
+				occurredAt: new Date().toISOString(),
+			},
+		})
+		return { url: issued.url, expiresAt: issued.expiresAt.toISOString() }
+	}
+
+	async revokeCustomerLinks(invoiceId: number, actorId: string) {
+		const invoice = await this.get(invoiceId, actorId)
+		await this.db
+			.update(buyerInvoiceLinks)
+			.set({ expiresAt: new Date() })
+			.where(
+				and(
+					eq(buyerInvoiceLinks.salesInvoiceId, invoice.id),
+					eq(buyerInvoiceLinks.companyId, invoice.companyId)
+				)
+			)
+		await recordWorkspaceAudit(this.db, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			userId: actorId,
+			action: "update",
+			module: "sales-invoice",
+			entityName: "sales_invoice",
+			entityId: String(invoice.id),
+			activity: `Customer invoice links revoked for ${invoice.primaryDocumentNo}`,
+			newValues: { method: "revoke", occurredAt: new Date().toISOString() },
+		})
+		return { revoked: true as const }
+	}
+
 	async publicBuyerInvoice(token: string) {
 		const link = await this.buyerLink(token)
 		const invoice = await this.get(link.salesInvoiceId)
-		if (invoice.companyId !== link.companyId)
+		if (invoice.companyId !== link.companyId || invoice.status === "draft")
 			throw new NotFoundException("This invoice link is invalid or has expired.")
 		const preview = await this.preview(link.salesInvoiceId)
 		const { buildInvoicePdfHtml, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
 		const receipt = qlegalReceiptPreview(invoice, preview)
 		const template = await this.templateForInvoice(invoice.companyId, receipt)
 		const html = await buildInvoicePdfHtml(receipt, template)
+		try {
+			await recordWorkspaceAudit(this.db, {
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				userId: null,
+				action: "read",
+				module: "sales-invoice",
+				entityName: "sales_invoice",
+				entityId: String(invoice.id),
+				activity: `Customer viewed invoice ${invoice.primaryDocumentNo}`,
+				newValues: { method: "view", occurredAt: new Date().toISOString() },
+			})
+		} catch {
+			/* A view log must not block the customer. */
+		}
 		return {
 			invoiceNo: invoice.primaryDocumentNo,
+			status: invoice.status,
 			expiresAt: link.expiresAt.toISOString(),
 			html,
 		}
@@ -4595,7 +4685,7 @@ export class SalesInvoiceOfficialReceiptService {
 	async publicBuyerInvoicePdf(token: string) {
 		const link = await this.buyerLink(token)
 		const invoice = await this.get(link.salesInvoiceId)
-		if (invoice.companyId !== link.companyId)
+		if (invoice.companyId !== link.companyId || invoice.status === "draft")
 			throw new NotFoundException("This invoice link is invalid or has expired.")
 		const preview = await this.preview(link.salesInvoiceId)
 		const { renderInvoicePdf, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
@@ -4610,7 +4700,94 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
+	private async persistDeliveryPreference(
+		tx: Pick<DBClient, "execute">,
+		invoiceId: number,
+		input: { deliveryMethod?: "email" | "qr" | "link"; deliveryEmail?: string; buyerEmail?: string }
+	) {
+		const method = input.deliveryMethod ?? null
+		const email =
+			method === "email" ? input.deliveryEmail?.trim() || input.buyerEmail?.trim() || null : null
+		if (method === "email") {
+			const error = buyerEmailError(email)
+			if (error) throw new BadRequestException(error)
+		}
+		try {
+			await tx.execute(sql`
+				UPDATE sales_invoice
+				SET delivery_method = ${method},
+					delivery_email = ${email}
+				WHERE id = ${invoiceId}
+			`)
+		} catch (error) {
+			if (!isMissingSchemaError(error)) throw error
+			if (method)
+				throw new BadRequestException(
+					"Invoice delivery cannot be saved until the delivery columns are added."
+				)
+		}
+	}
+
+	private async deliveryPreferences(ids: number[]) {
+		const found = new Map<
+			number,
+			{ deliveryMethod: "email" | "qr" | "link" | null; deliveryEmail: string | null }
+		>()
+		if (!ids.length) return found
+		try {
+			const result = rowsFromExecuteResult<{
+				id: number
+				deliveryMethod: string | null
+				deliveryEmail: string | null
+			}>(
+				await this.db.execute(sql`
+					SELECT id,
+						delivery_method AS "deliveryMethod",
+						delivery_email AS "deliveryEmail"
+					FROM sales_invoice
+					WHERE id IN (${sql.join(
+						ids.map(id => sql`${id}`),
+						sql`, `
+					)})
+				`)
+			)
+			for (const row of result) {
+				found.set(row.id, {
+					deliveryMethod:
+						row.deliveryMethod === "email" ||
+						row.deliveryMethod === "qr" ||
+						row.deliveryMethod === "link"
+							? row.deliveryMethod
+							: null,
+					deliveryEmail: row.deliveryEmail,
+				})
+			}
+		} catch (error) {
+			if (!isMissingSchemaError(error)) throw error
+		}
+		return found
+	}
+
+	private async mintCustomerLink(invoice: { id: number; companyId: string }) {
+		const token = newBuyerAccessToken()
+		const expiresAt = new Date(Date.now() + BUYER_LINK_TTL_MS)
+		await this.db.insert(buyerInvoiceLinks).values({
+			companyId: invoice.companyId,
+			salesInvoiceId: invoice.id,
+			tokenHash: hashBuyerAccessToken(token),
+			expiresAt,
+		})
+		const origin =
+			process.env.NEXT_PUBLIC_APP_URL ||
+			process.env.APP_URL ||
+			process.env.FRONTEND_URL ||
+			"http://localhost:3001"
+		return { url: customerInvoiceUrl(origin, token), expiresAt }
+	}
+
 	private async buyerLink(token: string) {
+		if (!allowPublicInvoiceLookup())
+			throw new HttpException("Try again shortly.", HttpStatus.TOO_MANY_REQUESTS)
 		if (!/^[A-Za-z0-9_-]{20,128}$/.test(token))
 			throw new NotFoundException("This invoice link is invalid or has expired.")
 		const [link] = await this.db

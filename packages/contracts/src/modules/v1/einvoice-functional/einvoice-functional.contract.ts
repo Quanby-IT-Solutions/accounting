@@ -7,14 +7,15 @@ import {
 	BranchSeriesSchema,
 	BuyerDeliveryResultSchema,
 	BuyerTokenSchema,
-	ManualInvoiceQuerySchema,
-	ManualInvoiceRowSchema,
-	OfflineBlockSchema,
+	CustomerInvoiceLinkSchema,
 	DowntimeExportResultSchema,
 	DowntimeExportSchema,
 	DowntimeReportQuerySchema,
 	DowntimeReportSchema,
+	ManualInvoiceQuerySchema,
+	ManualInvoiceRowSchema,
 	NoticePdfSchema,
+	OfflineBlockSchema,
 	OfflineReconciliationSchema,
 	PublicBuyerInvoiceSchema,
 	PublicBuyerPdfSchema,
@@ -23,12 +24,12 @@ import {
 	ReserveOfflineBlockSchema,
 	SaveBranchSchema,
 	SaveBranchSeriesSchema,
-	SyncOfflineSerialResultSchema,
-	SyncOfflineSerialSchema,
 	SchemaStatusSchema,
 	SendBuyerInvoiceSchema,
 	StatutoryBookQuerySchema,
 	StatutoryBookRowSchema,
+	SyncOfflineSerialResultSchema,
+	SyncOfflineSerialSchema,
 } from "./einvoice-functional.schema.js"
 
 const TAG = "E-invoice"
@@ -139,6 +140,26 @@ export const einvoiceFunctionalContract = {
 		})
 		.input(SendBuyerInvoiceSchema)
 		.output(BuyerDeliveryResultSchema),
+
+	customerLink: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/customer-link",
+			summary: "Issue a customer invoice link",
+			tags: [TAG],
+		})
+		.input(SendBuyerInvoiceSchema)
+		.output(CustomerInvoiceLinkSchema),
+
+	revokeCustomerLinks: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/customer-link/revoke",
+			summary: "Revoke customer invoice links",
+			tags: [TAG],
+		})
+		.input(SendBuyerInvoiceSchema)
+		.output(z.object({ revoked: z.literal(true) })),
 
 	publicInvoice: oc
 		.route({

@@ -57,6 +57,7 @@ function load(path, imports = {}, globals = {}) {
 					name.endsWith("/source-document-ocr-dialog") ||
 					name.endsWith("/invoice-series-setup") ||
 					name.endsWith("/invoice-qr") ||
+					name.endsWith("/invoice-delivery-panel") ||
 					name === "qrcode.react"
 				)
 					return names

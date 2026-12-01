@@ -194,8 +194,14 @@ export const BuyerTokenSchema = z.object({
 
 export const PublicBuyerInvoiceSchema = z.object({
 	invoiceNo: z.string(),
+	status: z.string(),
 	expiresAt: z.string(),
 	html: z.string(),
+})
+
+export const CustomerInvoiceLinkSchema = z.object({
+	url: z.string(),
+	expiresAt: z.string(),
 })
 
 export const PublicBuyerPdfSchema = z.object({

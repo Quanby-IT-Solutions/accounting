@@ -78,11 +78,7 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.branchSeries)
-	@RequireAnyPage(
-		"/accounting/sales-invoice",
-		"/accounting/company-profile",
-		"/settings"
-	)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile", "/settings")
 	async branchSeries(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.branchSeries).handler(async () =>
 			this.service.branchSeries(session.user.id)
@@ -90,11 +86,7 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.branchDirectory)
-	@RequireAnyPage(
-		"/accounting/sales-invoice",
-		"/accounting/company-profile",
-		"/settings"
-	)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile", "/settings")
 	async branchDirectory(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.branchDirectory).handler(async () =>
 			this.service.branchDirectory(session.user.id)
@@ -122,6 +114,22 @@ export class EinvoiceFunctionalController {
 	async sendToBuyer(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.sendToBuyer).handler(async ({ input }) =>
 			this.service.sendToBuyer(input.id, session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.customerLink)
+	@RequireAnyPage("/accounting/sales-invoice")
+	async customerLink(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.customerLink).handler(async ({ input }) =>
+			this.service.customerLink(input.id, session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.revokeCustomerLinks)
+	@RequireAnyPage("/accounting/sales-invoice")
+	async revokeCustomerLinks(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.revokeCustomerLinks).handler(async ({ input }) =>
+			this.service.revokeCustomerLinks(input.id, session.user.id)
 		)
 	}
 
@@ -158,7 +166,11 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.offlineSyncNoticePdf)
-	@RequireAnyPage("/accounting/sales-invoice", "/accounting/offline-reconciliation", ...REPORT_PAGES)
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/offline-reconciliation",
+		...REPORT_PAGES
+	)
 	async offlineSyncNoticePdf(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.offlineSyncNoticePdf).handler(async ({ input }) =>
 			this.offlineSerial.noticePdf(input.id, session.user.id)

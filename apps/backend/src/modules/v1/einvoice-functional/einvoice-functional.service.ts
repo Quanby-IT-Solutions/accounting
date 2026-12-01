@@ -7,7 +7,6 @@ import {
 } from "@nestjs/common"
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm"
 
-import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
 import {
 	fiveDigitBranchCode,
 	HEAD_OFFICE_SERIES_CODE,
@@ -17,6 +16,7 @@ import {
 	seriesBranchCode,
 	takeNextSerial,
 } from "@repo/contracts/bir-functional"
+import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
 import { createDBClient } from "@repo/db/client"
 import {
 	branchDocumentSeries,
@@ -92,7 +92,9 @@ export class EinvoiceFunctionalService {
 			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const actor = await requireCompanyActor(actorId)
 		if (!canWriteCompanyAccounting(actor))
-			throw new ForbiddenException("Accounting write access is required to reserve invoice numbers.")
+			throw new ForbiddenException(
+				"Accounting write access is required to reserve invoice numbers."
+			)
 		const companyId = actor.companyId
 		const branchCode = normalizeSellerBranchCode(input.branchCode)
 		if (!branchCode) throw new BadRequestException("Branch code must be exactly five digits.")
@@ -106,7 +108,10 @@ export class EinvoiceFunctionalService {
 					.where(
 						and(
 							eq(branchDocumentSeries.companyId, companyId),
-							inArray(branchDocumentSeries.branchCode, [seriesCode, fiveDigitBranchCode(seriesCode)]),
+							inArray(branchDocumentSeries.branchCode, [
+								seriesCode,
+								fiveDigitBranchCode(seriesCode),
+							]),
 							eq(branchDocumentSeries.documentType, input.documentType),
 							eq(branchDocumentSeries.isActive, true)
 						)
@@ -120,7 +125,9 @@ export class EinvoiceFunctionalService {
 						endNo: Number(branchSeries.endNo),
 					})
 					if ("error" in taken)
-						throw new BadRequestException("The branch invoice series does not have enough unused numbers.")
+						throw new BadRequestException(
+							"The branch invoice series does not have enough unused numbers."
+						)
 					const start = taken.number
 					const end = start + input.size - 1
 					if (end > Number(branchSeries.endNo))
@@ -271,7 +278,9 @@ export class EinvoiceFunctionalService {
 		const companyId = actor.companyId
 		const seriesCode = seriesBranchCode(input.branchCode)
 		if (!seriesCode)
-			throw new BadRequestException("Branch code must be 000 for the head office or 001, 002, and so on.")
+			throw new BadRequestException(
+				"Branch code must be 000 for the head office or 001, 002, and so on."
+			)
 		if (seriesCode === HEAD_OFFICE_SERIES_CODE)
 			throw new BadRequestException(
 				"Head office 000 keeps the existing company series. Its next number is not reset."
@@ -369,7 +378,9 @@ export class EinvoiceFunctionalService {
 		if (!ready.birFunctional) return []
 		const companyId = (await requireCompanyActor(actorId)).companyId
 		const directory = await this.branchNames(companyId, ready.branchSeries)
-		const issued = ready.branchSeries ? await this.issuedNumbers(companyId) : new Map<string, number>()
+		const issued = ready.branchSeries
+			? await this.issuedNumbers(companyId)
+			: new Map<string, number>()
 		const companyRows = await this.db
 			.select()
 			.from(documentSeries)
@@ -473,7 +484,9 @@ export class EinvoiceFunctionalService {
 		const companyId = actor.companyId
 		const seriesCode = seriesBranchCode(input.code)
 		if (!seriesCode)
-			throw new BadRequestException("Branch code must be 000 for the head office or 001, 002, and so on.")
+			throw new BadRequestException(
+				"Branch code must be 000 for the head office or 001, 002, and so on."
+			)
 		const storedCode = fiveDigitBranchCode(seriesCode)
 		const suffix = (input.tinBranchSuffix?.trim() || storedCode).padStart(
 			Math.max(3, (input.tinBranchSuffix?.trim() || storedCode).length),
@@ -517,7 +530,9 @@ export class EinvoiceFunctionalService {
 				throw new ConflictException("That branch code is already used in this workspace.")
 			throw error
 		}
-		const saved = (await this.branchNames(companyId, true)).find(branch => branch.code === seriesCode)
+		const saved = (await this.branchNames(companyId, true)).find(
+			branch => branch.code === seriesCode
+		)
 		if (!saved) throw new BadRequestException("The branch was not saved.")
 		return saved
 	}
@@ -582,7 +597,9 @@ export class EinvoiceFunctionalService {
 				GROUP BY 1, 2
 			`)
 		)
-		return new Map(rows.map(row => [`${row.branchCode}:${row.documentType}`, Number(row.lastIssued)]))
+		return new Map(
+			rows.map(row => [`${row.branchCode}:${row.documentType}`, Number(row.lastIssued)])
+		)
 	}
 
 	private async branchPermits(companyId: string) {
@@ -637,6 +654,14 @@ export class EinvoiceFunctionalService {
 
 	sendToBuyer(id: number, actorId: string) {
 		return this.invoices.deliverBuyerCopy(id, actorId, false)
+	}
+
+	customerLink(id: number, actorId: string) {
+		return this.invoices.issueCustomerLink(id, actorId)
+	}
+
+	revokeCustomerLinks(id: number, actorId: string) {
+		return this.invoices.revokeCustomerLinks(id, actorId)
 	}
 
 	publicInvoice(token: string) {
