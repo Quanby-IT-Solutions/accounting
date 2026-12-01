@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from "@nestjs/common"
+import { ForbiddenException, Inject, Injectable, Optional } from "@nestjs/common"
 import { sql } from "drizzle-orm"
 import PDFDocument from "pdfkit"
 
@@ -39,7 +39,12 @@ function deadline(startedAt: string) {
 
 @Injectable()
 export class BirTechnicalService {
-	constructor(private readonly db = createDBClient()) {}
+	private readonly db: ReturnType<typeof createDBClient>
+
+	// Optional injection keeps Nest from resolving the db argument; tests pass a mock.
+	constructor(@Optional() @Inject("BIR_TECHNICAL_DB") db?: ReturnType<typeof createDBClient>) {
+		this.db = db ?? createDBClient()
+	}
 
 	async version(actorId: string) {
 		await requireCurrentActor(actorId)

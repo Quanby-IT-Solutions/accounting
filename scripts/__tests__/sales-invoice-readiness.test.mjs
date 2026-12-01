@@ -55,7 +55,9 @@ function load(path, imports = {}, globals = {}) {
 					name.endsWith("/bir-eis-status-panel") ||
 					name.endsWith("/receipt-document") ||
 					name.endsWith("/source-document-ocr-dialog") ||
-					name.endsWith("/invoice-series-setup")
+					name.endsWith("/invoice-series-setup") ||
+					name.endsWith("/invoice-qr") ||
+					name === "qrcode.react"
 				)
 					return names
 				throw new Error(`Unexpected sales invoice import: ${name}`)
@@ -337,6 +339,9 @@ async function mount({
 			},
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": api,
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": template,
+			"@/features/sales-invoice-official-receipt/lib/invoice-qr-link": load(
+				"apps/web/features/sales-invoice-official-receipt/lib/invoice-qr-link.ts"
+			),
 			"@/features/sales-invoice-official-receipt/lib/invoice-numbering": numbering,
 			"@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model": formModel,
 			"@/features/sales-invoice-official-receipt/lib/statutory-benefit-form": benefitForm,

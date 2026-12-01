@@ -104,12 +104,18 @@ import {
 	type SalesInvoiceListInput,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
+import {
+	InvoiceQrCode,
+	InvoiceQrEnlargeDialog,
+	InvoiceQrScanDialog,
+} from "@/features/sales-invoice-official-receipt/components/invoice-qr"
 import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
 import { StatutoryBenefitVerificationFields } from "@/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields"
 import {
 	normalizeInvoiceNumbering,
 	type InvoiceNumbering,
 } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
+import { parseInvoiceQr } from "@/features/sales-invoice-official-receipt/lib/invoice-qr-link"
 import {
 	BENEFICIARY_ID_TYPES,
 	DEFAULT_RECEIPT_TEMPLATE,
@@ -1264,6 +1270,8 @@ export default function SalesInvoicePage() {
 	const [formMode, setFormMode] = useState<FormMode>("create")
 	const [editingId, setEditingId] = useState<number | null>(null)
 	const [detailId, setDetailId] = useState<number | null>(null)
+	const [enlargedQr, setEnlargedQr] = useState<{ id: number; label: string } | null>(null)
+	const [scanOpen, setScanOpen] = useState(false)
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
 	const [openCustomerPicker, setOpenCustomerPicker] = useState(false)
@@ -1374,6 +1382,52 @@ export default function SalesInvoicePage() {
 			router.replace("/accounting/sales-invoice", { scroll: false })
 		}
 	}, [router, searchParams])
+
+	const linkedInvoice = searchParams.get("invoice")
+	useEffect(() => {
+		if (!linkedInvoice) return
+		const id = parseInvoiceQr(`/accounting/sales-invoice?invoice=${linkedInvoice}`)
+		if (!id) {
+			setActionError("That QR code is not a sales invoice link.")
+			return
+		}
+		setActionError(null)
+		setDetailId(id)
+	}, [linkedInvoice])
+
+	useEffect(() => {
+		let buffer = ""
+		let last = 0
+		const onKeyDown = (event: KeyboardEvent) => {
+			const now = Date.now()
+			if (now - last > 80) buffer = ""
+			last = now
+			if (event.key === "Enter") {
+				const id = parseInvoiceQr(buffer)
+				buffer = ""
+				if (!id) return
+				event.preventDefault()
+				setActionError(null)
+				setDetailId(id)
+				const target = event.target
+				if (
+					(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
+					parseInvoiceQr(target.value)
+				)
+					target.value = ""
+				return
+			}
+			if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey)
+				buffer += event.key
+		}
+		window.addEventListener("keydown", onKeyDown)
+		return () => window.removeEventListener("keydown", onKeyDown)
+	}, [])
+
+	function closeInvoicePreview() {
+		setDetailId(null)
+		if (searchParams.get("invoice")) router.replace("/accounting/sales-invoice", { scroll: false })
+	}
 
 	function openInvoiceOcr() {
 		if (formState.benefitMode === "recorded") {
@@ -2518,8 +2572,7 @@ export default function SalesInvoicePage() {
 					groupAllocation,
 					Math.max(
 						foodInvoiceLines.reduce(
-							(sum, line) =>
-								sum + Number(line.quantity || 0) * Number(line.unitPrice || 0),
+							(sum, line) => sum + Number(line.quantity || 0) * Number(line.unitPrice || 0),
 							0
 						),
 						0
@@ -3360,22 +3413,20 @@ export default function SalesInvoicePage() {
 					? Number(formState.groupHeadCount)
 					: undefined,
 			groupDiscountMode:
-				hasFoodLine && completeGroupBeneficiaries.length
-					? formState.groupDiscountMode
-					: undefined,
+				hasFoodLine && completeGroupBeneficiaries.length ? formState.groupDiscountMode : undefined,
 			groupBeneficiaries:
 				hasFoodLine && completeGroupBeneficiaries.length
 					? completeGroupBeneficiaries.map(row => ({
-						classification: row.classification as BeneficiaryIdType,
-						name: row.name.trim(),
-						idNo: row.idNo.trim(),
-						signature: row.signature.trim() || undefined,
-						exclusiveShare:
-							formState.groupDiscountMode === "exclusive_items" && row.exclusiveShare.trim()
-								? Number(row.exclusiveShare)
-								: undefined,
-					}))
-				: undefined,
+							classification: row.classification as BeneficiaryIdType,
+							name: row.name.trim(),
+							idNo: row.idNo.trim(),
+							signature: row.signature.trim() || undefined,
+							exclusiveShare:
+								formState.groupDiscountMode === "exclusive_items" && row.exclusiveShare.trim()
+									? Number(row.exclusiveShare)
+									: undefined,
+						}))
+					: undefined,
 			...(reserved
 				? {
 						reservedOfficialNumber: reserved.number,
@@ -3812,9 +3863,16 @@ export default function SalesInvoicePage() {
 							/>
 						</div>
 					</SourceDocumentToolbar>
+					<div className="flex justify-end">
+						<Button type="button" variant="outline" onClick={() => setScanOpen(true)}>
+							Scan QR
+						</Button>
+					</div>
 
 					{actionError ? (
-						<div className="text-destructive border-b px-4 py-3 text-sm">{actionError}</div>
+						<div role="alert" className="text-destructive border-b px-4 py-3 text-sm">
+							{actionError}
+						</div>
 					) : null}
 
 					<Table
@@ -3824,34 +3882,37 @@ export default function SalesInvoicePage() {
 						className="w-full text-sm"
 					>
 						<colgroup>
-							{[22, 12, 12, 16, 11, 11, 8, 8].map((width, index) => (
+							{[8, 18, 11, 11, 14, 10, 10, 8, 10].map((width, index) => (
 								<col key={index} style={{ width: `${width}%` }} />
 							))}
 						</colgroup>
 						<TableHeader className="dark:bg-muted/35 bg-gray-50">
 							<TableRow className="hover:bg-transparent">
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="text-muted-foreground px-4 py-3 text-xs font-semibold tracking-wide uppercase">
+									QR
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									{documentTitle} No.
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									{documentTitle} Date
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Type
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Customer
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Net
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Balance
 								</TableHead>
-								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -3860,6 +3921,9 @@ export default function SalesInvoicePage() {
 							{isInvoiceDataLoading
 								? Array.from({ length: invoicePagination.pageSize }).map((_, index) => (
 										<TableRow key={`invoice-skeleton-${index}`}>
+											<TableCell>
+												<Skeleton className="size-12" />
+											</TableCell>
 											<TableCell>
 												<Skeleton className="h-4 w-36" />
 												<Skeleton className="mt-2 h-3 w-44" />
@@ -3906,6 +3970,18 @@ export default function SalesInvoicePage() {
 
 										return (
 											<TableRow key={invoice.id}>
+												<TableCell data-label="QR">
+													<InvoiceQrCode
+														invoiceId={invoice.id}
+														label={`invoice ${invoiceNumber(invoice)}`}
+														onEnlarge={() =>
+															setEnlargedQr({
+																id: invoice.id,
+																label: `invoice ${invoiceNumber(invoice)}`,
+															})
+														}
+													/>
+												</TableCell>
 												<TableCell data-label="Invoice No.">
 													<div>
 														<div className="font-medium">{invoiceNumber(invoice)}</div>
@@ -3936,7 +4012,7 @@ export default function SalesInvoicePage() {
 													<div>
 														<Badge
 															variant="outline"
-															className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
+															className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
 														>
 															{invoice.recordOrigin === "historical" &&
 															invoice.evidenceType === "client_ledger_extract"
@@ -3977,7 +4053,7 @@ export default function SalesInvoicePage() {
 												<TableCell className="min-w-32" data-label="Status">
 													<div>
 														<span
-															className={`wrap-normal inline-flex max-w-full whitespace-normal rounded-full px-2 py-1 text-xs font-medium capitalize leading-snug ${statusClass(visibleStatus)}`}
+															className={`inline-flex max-w-full rounded-full px-2 py-1 text-xs leading-snug font-medium wrap-normal whitespace-normal capitalize ${statusClass(visibleStatus)}`}
 														>
 															{invoice.recordOrigin === "historical" &&
 															!invoice.historicalFactsConfirmed
@@ -4075,14 +4151,14 @@ export default function SalesInvoicePage() {
 									})}
 							{invoiceListUnavailable ? (
 								<TableRow>
-									<TableCell colSpan={8} className="text-muted-foreground h-24 text-center">
+									<TableCell colSpan={9} className="text-muted-foreground h-24 text-center">
 										Invoice records are currently unavailable. Use Retry invoices to load them.
 									</TableCell>
 								</TableRow>
 							) : null}
 							{!isInvoiceDataLoading && !invoiceListUnavailable && invoices.length === 0 ? (
 								<TableRow>
-									<TableCell colSpan={8} className="text-muted-foreground h-24 text-center">
+									<TableCell colSpan={9} className="text-muted-foreground h-24 text-center">
 										No {documentTitle.toLowerCase()} records found.
 									</TableCell>
 								</TableRow>
@@ -5880,15 +5956,18 @@ export default function SalesInvoicePage() {
 											placeholder="Original invoice number, if this sale replaces one"
 										/>
 										<p className="text-muted-foreground text-xs">
-											Use this when a price or amount increase needs a new sales invoice instead of a
-											debit memo.
+											Use this when a price or amount increase needs a new sales invoice instead of
+											a debit memo.
 										</p>
 										<label className="flex items-center gap-2 text-sm">
 											<input
 												type="checkbox"
 												checked={formState.ownBilling}
 												onChange={event =>
-													setFormState(current => ({ ...current, ownBilling: event.target.checked }))
+													setFormState(current => ({
+														...current,
+														ownBilling: event.target.checked,
+													}))
 												}
 											/>
 											Quanby own billing (subscription or service invoice)
@@ -6182,7 +6261,29 @@ export default function SalesInvoicePage() {
 					</DialogContent>
 				</Dialog>
 
-				<Dialog open={detailId !== null} onOpenChange={open => !open && setDetailId(null)}>
+				<InvoiceQrEnlargeDialog
+					invoiceId={enlargedQr?.id ?? null}
+					label={enlargedQr?.label ?? "invoice"}
+					open={enlargedQr !== null}
+					onOpenChange={open => {
+						if (!open) setEnlargedQr(null)
+					}}
+					onOpenInvoice={() => {
+						if (!enlargedQr) return
+						setDetailId(enlargedQr.id)
+						setEnlargedQr(null)
+					}}
+				/>
+				<InvoiceQrScanDialog
+					open={scanOpen}
+					onOpenChange={setScanOpen}
+					onScan={invoiceId => {
+						setActionError(null)
+						setDetailId(invoiceId)
+						setScanOpen(false)
+					}}
+				/>
+				<Dialog open={detailId !== null} onOpenChange={open => !open && closeInvoicePreview()}>
 					<DialogContent className="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
 						<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
 							<DialogTitle>
@@ -6208,8 +6309,9 @@ export default function SalesInvoicePage() {
 								</div>
 							) : null}
 							{(detailQuery.isError || previewQuery.isError) && !modalInvoicePreview ? (
-								<div className="text-destructive rounded-lg border p-6 text-sm">
-									Failed to load the invoice preview.
+								<div role="alert" className="text-destructive rounded-lg border p-6 text-sm">
+									This invoice could not be opened. It may not exist, or you may not be allowed to
+									view it.
 								</div>
 							) : null}
 							{detailInvoice ? (
@@ -6257,7 +6359,7 @@ export default function SalesInvoicePage() {
 										].map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="break-words font-medium">{value}</dd>
+												<dd className="font-medium break-words">{value}</dd>
 											</div>
 										))}
 									</dl>
@@ -6578,7 +6680,7 @@ export default function SalesInvoicePage() {
 						</div>
 
 						<DialogFooter className="mx-0 mb-0 shrink-0 flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:justify-between sm:px-6 sm:py-4">
-							<Button type="button" variant="outline" onClick={() => setDetailId(null)}>
+							<Button type="button" variant="outline" onClick={closeInvoicePreview}>
 								Close
 							</Button>
 						</DialogFooter>
