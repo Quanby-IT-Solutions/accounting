@@ -135,12 +135,15 @@ function offlineWorkerBrowser(routes?: string[]) {
 						(await cache.match(request.url)) ??
 						(await cache.match(new URL(url.pathname, worker.location.origin).href))
 					if (cached) return cached
+					const invoiceDeepLink =
+						(url.pathname === "/accounting/sales-invoice" && url.searchParams.has("invoice")) ||
+						/^\/accounting\/sales-invoice\/scan\/[1-9]\d*$/.test(url.pathname)
 					if (appData) {
 						const flight = await cache.match(
 							new URL(`${url.pathname}?__qacctg_rsc=1`, worker.location.origin).href
 						)
 						if (flight) return flight
-					} else {
+					} else if (!invoiceDeepLink) {
 						const dashboard = await cache.match(new URL("/dashboard", worker.location.origin).href)
 						if (dashboard) return dashboard
 					}

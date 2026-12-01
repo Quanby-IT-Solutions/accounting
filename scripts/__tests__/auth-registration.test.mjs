@@ -49,6 +49,7 @@ const input = {
 function hooks({
 	response = new Response(JSON.stringify({ id: "new-owner" }), { status: 201 }),
 	signIn = async () => ({ data: { user: { id: "new-owner" } } }),
+	search = "",
 } = {}) {
 	const requests = [],
 		logins = [],
@@ -63,6 +64,7 @@ function hooks({
 		},
 	}
 	const imports = {
+		"@/core/lib/return-path": load("apps/web/core/lib/return-path.ts"),
 		"@tanstack/react-query": {
 			useMutation: options => options,
 			useQueryClient: () => ({ invalidateQueries() {} }),
@@ -77,7 +79,7 @@ function hooks({
 			requests.push({ url, ...options })
 			return response
 		},
-		window: { location: { assign: path => destinations.push(path) } },
+		window: { location: { search, assign: path => destinations.push(path) } },
 		console: { error: (...args) => errors.push(args) },
 	}
 	const registration = load(
@@ -124,6 +126,25 @@ test("email login requests a persistent session and still redirects only after c
 	assert.deepEqual(f.destinations, [])
 	await f.login.onSuccess(result)
 	assert.deepEqual(f.destinations, ["/dashboard"])
+	assert.equal(f.logins[0].callbackURL, "/dashboard")
+})
+
+test("email login returns to the invoice that was scanned before sign-in", async () => {
+	const invoice = "/accounting/sales-invoice?invoice=42"
+	const f = hooks({ search: `?redirect=${encodeURIComponent(invoice)}` })
+	const result = await f.login.mutationFn({ email: input.email, password: input.password })
+	assert.equal(f.logins[0].callbackURL, invoice)
+	assert.deepEqual(f.destinations, [])
+	await f.login.onSuccess(result)
+	assert.deepEqual(f.destinations, [invoice])
+})
+
+test("email login ignores an external return address", async () => {
+	const f = hooks({ search: "?redirect=https%3A%2F%2Fevil.example%2Fphish" })
+	const result = await f.login.mutationFn({ email: input.email, password: input.password })
+	await f.login.onSuccess(result)
+	assert.deepEqual(f.destinations, ["/dashboard"])
+	assert.equal(f.logins[0].callbackURL, "/dashboard")
 })
 
 test("duplicate registration shows the server reason and never attempts sign-in", async () => {

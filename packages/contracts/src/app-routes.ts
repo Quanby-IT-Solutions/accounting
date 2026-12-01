@@ -499,7 +499,8 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 	// Preserve invoice access when following bookmarks to the retired editor URL.
 	if (
 		pathname === "/accounting/sales-invoice" ||
-		pathname === "/accounting/sales-invoice-official-receipt"
+		pathname === "/accounting/sales-invoice-official-receipt" ||
+		/^\/accounting\/sales-invoice\/scan\/[1-9]\d*$/.test(pathname)
 	) {
 		return (
 			allowedRoutes.includes("/accounting/sales-invoice") ||

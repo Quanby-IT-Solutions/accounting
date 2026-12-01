@@ -141,6 +141,14 @@ export function ClientWorkspacesProvider({
 						awaitingNavigation.current = true
 						guard.current?.pause()
 					},
+					preferredPath: (() => {
+						const search = typeof window.location.search === "string" ? window.location.search : ""
+						if (search.includes("redirect=")) return search
+						const pathname =
+							typeof window.location.pathname === "string" ? window.location.pathname : ""
+						if (!pathname) return search
+						return `?redirect=${encodeURIComponent(`${pathname}${search}`)}`
+					})(),
 					navigate: path => window.location.assign(path),
 				})
 				if (!changed && guard.current) setIsSwitching(false)

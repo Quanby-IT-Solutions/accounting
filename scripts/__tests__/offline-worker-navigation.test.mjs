@@ -235,6 +235,14 @@ test("an offline visit to a page that was not opened still stays in the cached w
 	assert.equal(response.status, 200)
 	assert.match(await response.text(), /Dashboard/)
 	assert.equal(response.headers.get("Location"), null)
+	for (const path of [
+		"/accounting/sales-invoice?invoice=42",
+		"/accounting/sales-invoice/scan/42",
+	]) {
+		const invoice = await worker.navigate(path)
+		assert.equal(invoice.status, 503, path)
+		assert.doesNotMatch(await invoice.text(), /Dashboard/)
+	}
 })
 
 test("a network failure without a prepared public shell returns an actionable unavailable response", async () => {
