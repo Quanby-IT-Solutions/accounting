@@ -177,7 +177,7 @@ test("a stored Payment Receipt title prints as Official Receipt without dropping
 	assert.ok(html.includes(notice))
 })
 
-test("notes render as text and a named branch prints the five-digit TIN suffix", () => {
+test("invoice headers omit separate branch lines and internal notes", () => {
 	const html = buildReceiptDocumentMarkup(
 		{
 			...receipt,
@@ -196,9 +196,10 @@ test("notes render as text and a named branch prints the five-digit TIN suffix",
 	assert.ok(!html.includes("<p>INTERNAL QA TEST"))
 	assert.ok(!html.includes("synthetic transactions only"))
 	assert.ok(!html.includes("&lt;p&gt;"))
-	assert.ok(html.includes("TIN branch code: 00000"))
-	assert.ok(!html.includes("TIN branch code: QA-HO"))
-	assert.ok(!html.includes("TIN branch code: HO"))
+	assert.ok(!html.includes("Branch 000"))
+	assert.ok(!html.includes("Head Office"))
+	assert.ok(!html.includes("TIN branch code:"))
+	assert.ok(html.includes("123-456-789-00000"))
 })
 
 test("a group bill prints the form VAT lines and the statutory rate", () => {

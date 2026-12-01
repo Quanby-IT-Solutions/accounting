@@ -4399,8 +4399,7 @@ export default function SalesInvoicePage() {
 													</Select>
 												)}
 												<p className="text-muted-foreground text-xs">
-													Defaults to your branch. The branch name, address, and TIN branch code
-													print on the invoice.
+													Defaults to your branch and selects its invoice numbering series.
 												</p>
 												{branchSeriesQuery.isError ? (
 													<p role="alert" className="text-destructive text-xs">

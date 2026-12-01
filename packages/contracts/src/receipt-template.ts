@@ -1526,7 +1526,6 @@ export function buildReceiptDocumentMarkup(
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(invoiceRegistration)}${taxTreatmentHeaderMarkup}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
-							${branchIdentityMarkup}
 						</div>
 					</div>
 					<div class="qb-receipt-title-block">
