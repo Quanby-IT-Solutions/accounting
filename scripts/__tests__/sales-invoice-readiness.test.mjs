@@ -340,7 +340,9 @@ async function mount({
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": api,
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": template,
 			"@/features/sales-invoice-official-receipt/lib/invoice-qr-link": load(
-				"apps/web/features/sales-invoice-official-receipt/lib/invoice-qr-link.ts"
+				"packages/contracts/src/invoice-qr-link.ts",
+				{},
+				{ URL }
 			),
 			"@/features/sales-invoice-official-receipt/lib/invoice-numbering": numbering,
 			"@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model": formModel,

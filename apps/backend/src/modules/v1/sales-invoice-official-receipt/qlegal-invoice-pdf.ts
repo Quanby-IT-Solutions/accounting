@@ -14,6 +14,8 @@ import {
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@repo/contracts/receipt-template"
+import { documentInvoiceQrUrl } from "@repo/contracts/src/invoice-qr-link"
+import { invoiceQrSvg } from "@repo/contracts/src/invoice-qr-svg"
 
 import type { V1Outputs } from "@/config/contract-types"
 import { S3Service } from "@/modules/s3/s3.service"
@@ -73,6 +75,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		vatAndPercentageTaxExempt: preview.vatAndPercentageTaxExempt,
 		isDraft: invoice.status === "draft",
 		documentStatus: invoice.status,
+		invoiceId: invoice.id,
 		companyId: invoice.companyId,
 		sellerRegisteredName: preview.taxpayerName,
 		sellerTradeName: preview.tradeName,
@@ -212,7 +215,11 @@ export async function buildInvoicePdfHtml(
 			  ["voided", "refunded", "cancelled"].includes(receipt.documentStatus || "")
 			? `${receipt.documentStatus!.toUpperCase()} - NOT VALID FOR COLLECTION`
 			: ""
-	return buildReceiptExportHtml(receipt, settings)
+	const appUrl =
+		process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || process.env.FRONTEND_URL || ""
+	const scanUrl =
+		typeof receipt.invoiceId === "number" ? documentInvoiceQrUrl(receipt.invoiceId, appUrl) : ""
+	return buildReceiptExportHtml(receipt, settings, scanUrl ? invoiceQrSvg(scanUrl) : undefined)
 		.replace('src="/protected-company-logo"', `src="${protectedLogo ?? ""}"`)
 		.replace(
 			"</style>",
@@ -248,6 +255,9 @@ export async function buildInvoicePdfHtml(
 		.qb-receipt-preview-fit .qb-receipt-compliance {
 			margin-top: auto; flex-shrink: 0; break-inside: avoid;
 		}
+		/* 56px before the A4 zoom is about 20mm, inside the 18–22mm invoice mark. */
+		.qb-receipt-preview-fit .qb-receipt-scan { flex-shrink: 0; }
+		.qb-receipt-preview-fit .qb-receipt-scan-code { width: 56px; height: 56px; }
 		</style>`
 		)
 		.replace(

@@ -222,6 +222,7 @@ export function buildDocumentSnapshot(
 	})
 	const receipt: ReceiptPreviewData = {
 		...recordedSummary,
+		invoiceId: Number.isSafeInteger(Number(i.id)) && Number(i.id) > 0 ? Number(i.id) : undefined,
 		companyId: i.company_id,
 		documentNo: invoiceNo,
 		offlineReference: text(i.offline_reference) || null,

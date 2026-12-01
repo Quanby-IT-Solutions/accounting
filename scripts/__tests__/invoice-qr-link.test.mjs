@@ -31,7 +31,7 @@ function load(path, imports = {}) {
 	return module.exports
 }
 
-const link = load("apps/web/features/sales-invoice-official-receipt/lib/invoice-qr-link.ts")
+const link = load("packages/contracts/src/invoice-qr-link.ts")
 const { invoiceQrUrl, parseInvoiceQr } = link
 
 test("an invoice QR is a scan route for that id", () => {
@@ -43,6 +43,10 @@ test("an invoice QR is a scan route for that id", () => {
 	assert.equal(parseInvoiceQr("/accounting/sales-invoice/scan/7"), 7)
 	assert.equal(parseInvoiceQr("https://other.example/accounting/sales-invoice?invoice=42"), 42)
 	assert.equal(parseInvoiceQr("/accounting/sales-invoice?invoice=7"), 7)
+	assert.equal(
+		link.documentInvoiceQrUrl(42, "https://app.example"),
+		"https://app.example/accounting/sales-invoice/scan/42"
+	)
 })
 
 test("a localhost invoice uses the public app address, including a base path", () => {

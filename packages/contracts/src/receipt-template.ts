@@ -335,6 +335,8 @@ export type ReceiptTemplateSettings = {
 
 export type ReceiptPreviewData = {
 	documentNo: string
+	/** Saved invoice id. Present for drafts and posted invoices; absent before the first save. */
+	invoiceId?: number
 	/** Provisional device capture provenance; never the official invoice serial. */
 	offlineReference?: string | null
 	offlineCreatedAt?: string | null
@@ -942,9 +944,16 @@ function visibleReceiptLines(receipt: ReceiptPreviewData): ReceiptLine[] {
 	]
 }
 
+function invoiceQrBlock(svg: string | undefined) {
+	if (!svg || !svg.startsWith("<svg ") || svg.includes("<script") || /on[a-z]+=/i.test(svg))
+		return ""
+	return `<aside class="qb-receipt-scan"><div class="qb-receipt-scan-code">${svg}</div><p>Scan to open this invoice</p></aside>`
+}
+
 export function buildReceiptDocumentMarkup(
 	receipt: ReceiptPreviewData,
-	template: ReceiptTemplateSettings
+	template: ReceiptTemplateSettings,
+	invoiceQrSvg?: string
 ) {
 	const settings = sanitizeReceiptTemplate(template)
 	const isNonVat = settings.templateType === "non_vat_invoice"
@@ -1599,6 +1608,7 @@ export function buildReceiptDocumentMarkup(
 				${chargeMarkup}
 
 				${looseLeafComplianceMarkup}
+				${invoiceQrBlock(invoiceQrSvg)}
 			</section>
 
 			${footerHtml}
@@ -2226,6 +2236,32 @@ export const RECEIPT_DOCUMENT_CSS = `
 		text-align: center;
 		width: 460px;
 	}
+	.qb-receipt-scan {
+		align-items: center;
+		break-inside: avoid;
+		display: flex;
+		gap: 8px;
+		justify-content: flex-start;
+		margin: 8px 12px 0;
+	}
+	.qb-receipt-scan-code {
+		background: var(--background);
+		color: var(--foreground);
+		flex: 0 0 auto;
+		height: 72px;
+		width: 72px;
+	}
+	.qb-receipt-scan-code svg {
+		display: block;
+		height: 100%;
+		width: 100%;
+	}
+	.qb-receipt-scan p {
+		font-size: 7px;
+		line-height: 1.2;
+		margin: 0;
+		max-width: 120px;
+	}
 	.qb-receipt-footer-note {
 		color: #111827;
 		font-size: 10px;
@@ -2270,7 +2306,8 @@ export const RECEIPT_DOCUMENT_CSS = `
 
 export function buildReceiptExportHtml(
 	receipt: ReceiptPreviewData,
-	template: ReceiptTemplateSettings
+	template: ReceiptTemplateSettings,
+	invoiceQrSvg?: string
 ) {
 	return `<!doctype html>
 <html>
@@ -2298,7 +2335,7 @@ export function buildReceiptExportHtml(
 	</style>
 </head>
 <body>
-${buildReceiptDocumentMarkup(receipt, template)}
+${buildReceiptDocumentMarkup(receipt, template, invoiceQrSvg)}
 </body>
 </html>`
 }
