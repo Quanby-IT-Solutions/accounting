@@ -51,6 +51,65 @@ const receipt = {
 	netAmount: 112,
 }
 
+for (const templateType of types.filter(type => type !== "payment_receipt")) {
+	test(`${templateType} omits paper ATP only for an explicit new electronic invoice and retains its series and permits`, () => {
+		const source = Object.freeze({
+			...receipt,
+			isElectronicInvoice: true,
+			atpNo: "PAPER-ATP-ONLY",
+			atpIssuedAt: "2024-02-23",
+			atpValidUntil: "2028-02-23",
+			approvedInclusiveSeries: "5000001 to 5000500",
+			looseLeafPermitNo: "LL-PERMIT-RETAINED",
+			eInvoicePermitNo: "E-PERMIT-RETAINED",
+		})
+		const template = Object.freeze({ ...DEFAULT_RECEIPT_TEMPLATE, templateType })
+		const before = JSON.stringify({ source, template })
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const html = render(source, template)
+			assert.doesNotMatch(html, /AUTHORITY TO PRINT|PAPER-ATP-ONLY|02\/23\/2024|02\/23\/2028/)
+			assert.match(html, /APPROVED SERIES: 5000001 to 5000500/)
+			assert.match(html, /LL-PERMIT-RETAINED/)
+			assert.match(html, /E-PERMIT-RETAINED/)
+		}
+		assert.equal(JSON.stringify({ source, template }), before)
+	})
+
+	test(`${templateType} preserves the exact legacy ATP rendering when the electronic marker is absent or false`, () => {
+		const source = {
+			...receipt,
+			atpNo: "LEGACY-PAPER-ATP",
+			atpIssuedAt: "2024-02-23",
+			approvedInclusiveSeries: "1 to 100",
+		}
+		const template = { ...DEFAULT_RECEIPT_TEMPLATE, templateType }
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const legacy = render(source, template)
+			assert.match(legacy, /BIR AUTHORITY TO PRINT: LEGACY-PAPER-ATP/)
+			assert.equal(render({ ...source, isElectronicInvoice: false }, template), legacy)
+			assert.equal(render({ ...source, isElectronicInvoice: undefined }, template), legacy)
+		}
+	})
+}
+
+test("an electronic marker on a payment receipt never suppresses its legacy paper footer", () => {
+	const source = {
+		...receipt,
+		atpNo: "PAYMENT-ATP",
+		atpIssuedAt: "2024-02-23",
+		approvedInclusiveSeries: "1 to 100",
+	}
+	const template = { ...DEFAULT_RECEIPT_TEMPLATE, templateType: "payment_receipt" }
+	assert.equal(
+		buildReceiptDocumentMarkup({ ...source, isElectronicInvoice: true }, template),
+		buildReceiptDocumentMarkup(source, template)
+	)
+	assert.equal(
+		buildReceiptExportHtml({ ...source, isElectronicInvoice: true }, template),
+		buildReceiptExportHtml(source, template)
+	)
+})
+
 for (const [companyTin, suffix, expected] of [
 	["123-456-789-00000", "09876", "123-456-789-09876"],
 	["123456789000", "987", "123-456-789-00987"],

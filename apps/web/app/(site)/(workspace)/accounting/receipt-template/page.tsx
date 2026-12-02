@@ -51,6 +51,7 @@ const emptyTemplate: ReceiptTemplateSettings = {
 	sellerAddress: "",
 }
 const sampleReceipt: ReceiptPreviewData = {
+	isElectronicInvoice: true,
 	documentNo: "000001",
 	documentLabel: "INVOICE",
 	companyId: "",
@@ -67,7 +68,6 @@ const sampleReceipt: ReceiptPreviewData = {
 	terminalCode: "",
 	min: "",
 	serialNo: "",
-	atpNo: "",
 	ptuNo: "",
 	dateIssued: "",
 	approvedInclusiveSeries: "",
@@ -105,13 +105,12 @@ function sampleReceiptForTitle(
 		series?.companyId === companyId && series.documentType === documentType ? series : null
 	return {
 		...sampleReceipt,
+		isElectronicInvoice: templateType !== "payment_receipt",
 		sellerRegisteredName: template.sellerRegisteredName,
 		sellerTradeName: template.brandName,
 		sellerTin: template.sellerTin,
 		sellerVatRegistrationType: template.sellerVatRegistrationType,
 		sellerAddress: template.sellerAddress,
-		atpNo: matchingSeries?.atpNo ?? "",
-		atpIssuedAt: matchingSeries?.atpNo ? (matchingSeries.atpIssuedAt ?? "") : "",
 		looseLeafPermitNo: matchingSeries?.looseLeafPermitNo ?? "",
 		looseLeafPermitIssuedAt: matchingSeries?.looseLeafPermitNo
 			? (matchingSeries.looseLeafPermitIssuedAt ?? "")

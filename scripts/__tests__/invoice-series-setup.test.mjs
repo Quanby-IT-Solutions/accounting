@@ -228,7 +228,6 @@ function fixture(
 				startNo: "000101",
 				nextNo: "000105",
 				endNo: "000200",
-				atpNo: " ATP-REAL ",
 				ptuNo: " PTU-REAL ",
 			}))
 				result.set(key, value)
@@ -352,7 +351,6 @@ for (const component of ["settings", "embedded"]) {
 			fixture.set("branch-name", "Test branch")
 			fixture.set("branch-address", "Test address")
 			fixture.set("series-prefix", "BR1-")
-			fixture.set("atp-no", "ATP-TEST")
 			fixture.set("ptu-no", "PTU-TEST")
 		}
 		fixture.set(ids.start, "000101")
@@ -401,7 +399,6 @@ for (const component of ["settings", "embedded"]) {
 					"branch-name": "Test branch",
 					"branch-address": "Test address",
 					"series-prefix": "BR1-",
-					"atp-no": "ATP-TEST",
 					"ptu-no": "PTU-TEST",
 					"tin-suffix": "00001",
 				}))
@@ -423,6 +420,9 @@ for (const component of ["settings", "embedded"]) {
 		assert.equal(saved.payload.startNo, 999_999_999_999)
 		assert.equal(saved.payload.nextNo, 999_999_999_999)
 		assert.equal(saved.payload.endNo, 999_999_999_999)
+		assert.equal(f.input("atp-no"), undefined)
+		assert.doesNotMatch(f.text(), /\bATP\b|Authority to Print/i)
+		assert.equal(Object.hasOwn(saved.payload, "atpNo"), false)
 	})
 }
 
@@ -505,9 +505,7 @@ test("footer references normalize separate dates without copying legacy POS data
 	assert.equal(normalized.dateIssued, "2025-12-01")
 	for (const overrides of [
 		{ looseLeafPermitNo: "LLSM", looseLeafPermitIssuedAt: "2024-02-30" },
-		{ atpNo: "ATP", atpIssuedAt: "2024-02-30" },
 		{ looseLeafPermitIssuedAt: "2024-02-06" },
-		{ atpIssuedAt: "2024-02-23" },
 	])
 		assert.equal(
 			normalizeInvoiceNumbering(rawSeries(overrides), "company-a", "sales_invoice"),
@@ -515,34 +513,34 @@ test("footer references normalize separate dates without copying legacy POS data
 		)
 })
 
-test("new series saves the two footer authorizations with their own issue dates", async () => {
+test("new electronic series saves applicable permit dates and omits every ATP field", async () => {
 	const f = fixture(async (_url, options) => successResponse(JSON.parse(options.body)))
 	f.fill()
 	f.set("looseLeafPermitNo", " LLSM-REAL ")
 	f.set("looseLeafPermitIssuedAt", "2024-02-06")
-	f.set("atpIssuedAt", "2024-02-23")
 	f.set("dateIssued", "2025-12-01")
 	f.submit()
 	await settle()
 	assert.equal(f.requests.length, 1)
 	assert.equal(f.requests[0].payload.looseLeafPermitNo, "LLSM-REAL")
 	assert.equal(f.requests[0].payload.looseLeafPermitIssuedAt, "2024-02-06")
-	assert.equal(f.requests[0].payload.atpIssuedAt, "2024-02-23")
+	for (const key of ["atpNo", "atpIssuedAt", "atpValidUntil"]) {
+		assert.equal(f.input(key), undefined)
+		assert.equal(Object.hasOwn(f.requests[0].payload, key), false)
+	}
+	assert.doesNotMatch(f.text(), /\bATP\b|Authority to Print/i)
 	assert.equal(f.requests[0].payload.dateIssued, "2025-12-01")
 	assert.equal(f.savedSeries[0].looseLeafPermitIssuedAt, "2024-02-06")
-	assert.equal(f.savedSeries[0].atpIssuedAt, "2024-02-23")
 })
 
 test("footer issue dates require real calendar dates and their own authorization number", () => {
 	for (const [key, value, clearNumber] of [
 		["looseLeafPermitIssuedAt", "2024-02-30", false],
-		["atpIssuedAt", "not-a-date", false],
 		["looseLeafPermitIssuedAt", "2024-02-06", true],
-		["atpIssuedAt", "2024-02-23", true],
 	]) {
 		const f = fixture()
 		f.fill()
-		if (clearNumber) f.set(key === "atpIssuedAt" ? "atpNo" : "looseLeafPermitNo", "")
+		if (clearNumber) f.set("looseLeafPermitNo", "")
 		f.set(key, value)
 		f.submit()
 		assert.equal(f.requests.length, 0)
@@ -550,10 +548,11 @@ test("footer issue dates require real calendar dates and their own authorization
 	}
 })
 
-test("editing an existing footer PATCHes only footer references and preserves its numbering", async () => {
+test("electronic footer edits omit hidden ATP fields and ignore their invalid legacy dates", async () => {
 	const existing = {
 		atpNo: "ATP-OLD",
-		atpIssuedAt: "2024-02-23",
+		atpIssuedAt: "not-a-date",
+		atpValidUntil: "2024-02-30",
 		looseLeafPermitNo: "LLSM-OLD",
 		looseLeafPermitIssuedAt: "2024-02-06",
 		ptuNo: "POS-ONLY",
@@ -568,7 +567,8 @@ test("editing an existing footer PATCHes only footer references and preserves it
 	await settle()
 	f.render()
 	assert.equal(f.input("looseLeafPermitIssuedAt").props.value, "2024-02-06")
-	assert.equal(f.input("atpIssuedAt").props.value, "2024-02-23")
+	for (const key of ["atpNo", "atpIssuedAt", "atpValidUntil"]) assert.equal(f.input(key), undefined)
+	assert.doesNotMatch(f.text(), /\bATP\b|Authority to Print/i)
 	f.set("looseLeafPermitNo", " LLSM-UPDATED ")
 	f.set("looseLeafPermitIssuedAt", "2024-02-07")
 	f.submit()
@@ -577,15 +577,15 @@ test("editing an existing footer PATCHes only footer references and preserves it
 	assert.equal(f.requests[1].method, "PATCH")
 	assert.deepEqual(f.requests[1].payload, {
 		id: 1,
-		atpNo: "ATP-OLD",
-		atpIssuedAt: "2024-02-23",
-		atpValidUntil: "",
 		looseLeafPermitNo: "LLSM-UPDATED",
 		looseLeafPermitIssuedAt: "2024-02-07",
 		looseLeafPermitValidUntil: "",
 	})
 	assert.equal(f.seriesChanges.at(-1).nextNo, 105)
 	assert.equal(f.seriesChanges.at(-1).dateIssued, "2025-12-01")
+	assert.equal(f.seriesChanges.at(-1).atpNo, "ATP-OLD")
+	assert.equal(f.seriesChanges.at(-1).atpIssuedAt, "not-a-date")
+	assert.equal(f.seriesChanges.at(-1).atpValidUntil, "2024-02-30")
 	assert.match(f.text(), /footer details saved/)
 })
 
@@ -607,16 +607,12 @@ test("existing footer fields can be cleared explicitly without touching cursor o
 	)
 	await settle()
 	f.render()
-	for (const key of ["atpNo", "atpIssuedAt", "looseLeafPermitNo", "looseLeafPermitIssuedAt"])
-		f.set(key, "")
+	for (const key of ["looseLeafPermitNo", "looseLeafPermitIssuedAt"]) f.set(key, "")
 	f.submit()
 	await settle()
 	f.render()
 	assert.deepEqual(f.requests[1].payload, {
 		id: 1,
-		atpNo: "",
-		atpIssuedAt: "",
-		atpValidUntil: "",
 		looseLeafPermitNo: "",
 		looseLeafPermitIssuedAt: "",
 		looseLeafPermitValidUntil: "",
@@ -626,7 +622,7 @@ test("existing footer fields can be cleared explicitly without touching cursor o
 
 test("numbering is blank and never saved automatically; non-admins see a useful instruction", () => {
 	const f = fixture()
-	for (const key of ["startNo", "nextNo", "endNo", "atpNo", "ptuNo", "dateIssued", "prefix"])
+	for (const key of ["startNo", "nextNo", "endNo", "ptuNo", "dateIssued", "prefix"])
 		assert.equal(f.input(key).props.value, "")
 	assert.equal(f.requests.length, 0)
 	f.render({ canConfigure: false })
@@ -655,7 +651,6 @@ test("explicit save sends the actual company series without assigning branch, te
 		startNo: 101,
 		nextNo: 105,
 		endNo: 200,
-		atpNo: "ATP-REAL",
 		ptuNo: "PTU-REAL",
 		dateIssued: "2026-10-27",
 		prefix: "INV",
@@ -786,25 +781,19 @@ test("range validation distinguishes reversed boundaries from an already-used ne
 	}
 })
 
-test("ATP and client PTU details are optional, independent, and omitted when blank", async () => {
-	for (const [atpNo, ptuNo] of [
-		["", ""],
-		[" ATP-REAL ", ""],
-		["", " PTU-REAL "],
-		[" ATP-REAL ", " PTU-REAL "],
-	]) {
+test("client PTU details are optional and electronic setup never sends ATP fields", async () => {
+	for (const ptuNo of ["", " PTU-REAL "]) {
 		const f = fixture()
 		f.fill()
-		f.set("atpNo", atpNo)
 		f.set("ptuNo", ptuNo)
 		f.submit()
 		await settle()
 		assert.equal(f.requests.length, 1)
 		assert.equal(f.saved, 1)
 		const payload = f.requests[0].payload
-		assert.equal(Object.hasOwn(payload, "atpNo"), Boolean(atpNo.trim()))
+		for (const key of ["atpNo", "atpIssuedAt", "atpValidUntil"])
+			assert.equal(Object.hasOwn(payload, key), false)
 		assert.equal(Object.hasOwn(payload, "ptuNo"), Boolean(ptuNo.trim()))
-		if (atpNo.trim()) assert.equal(payload.atpNo, atpNo.trim())
 		if (ptuNo.trim()) assert.equal(payload.ptuNo, ptuNo.trim())
 		assert.equal(Object.hasOwn(payload, "dateIssued"), false)
 	}
@@ -814,7 +803,7 @@ test("registration help separates provider accreditation, client-specific permit
 	const f = fixture()
 	const optional = nodes(f.tree).find(node => node.type === "details")
 	assert.ok(optional, "optional registration details should be disclosed separately")
-	for (const key of ["atpNo", "ptuNo", "dateIssued"])
+	for (const key of ["ptuNo", "dateIssued"])
 		assert.ok(
 			nodes(optional).some(node => node.type === "Input" && node.props.id.endsWith(`-${key}`))
 		)
@@ -822,6 +811,7 @@ test("registration help separates provider accreditation, client-specific permit
 	assert.match(f.text(), /client.*PTU|PTU.*client/i)
 	assert.match(f.text(), /CAS/)
 	assert.match(f.text(), /Acknowledg|\bAC\b/i)
+	assert.doesNotMatch(f.text(), /\bATP\b|Authority to Print/i)
 })
 
 test("an invalid client PTU issue date does not send a mutation", () => {

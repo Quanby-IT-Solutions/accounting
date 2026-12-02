@@ -71,6 +71,41 @@ test("VAT-registered previews retain VAT and NON-VAT layouts suppress it", () =>
 		)
 })
 
+test("current electronic template samples omit saved ATP references while preserving approved series", () => {
+	const template = { ...receipt.DEFAULT_RECEIPT_TEMPLATE, invoiceNumberDigits: 6 }
+	const series = {
+		companyId: "company-a",
+		documentType: "sales_invoice",
+		prefix: "",
+		startNo: 1,
+		nextNo: 2,
+		endNo: 100,
+		atpNo: "OLD-PAPER-ATP",
+		atpIssuedAt: "not-a-date",
+		atpValidUntil: "2024-02-30",
+		looseLeafPermitNo: "LLSM-REGISTERED",
+		looseLeafPermitIssuedAt: "2024-02-06",
+	}
+	const before = JSON.stringify(series)
+	for (const type of [
+		"vat_invoice",
+		"non_vat_invoice",
+		"vat_exempt_invoice",
+		"vat_zero_rated_invoice",
+		"non_vat_mixed_invoice",
+	]) {
+		const sample = sampleReceiptForTitle("Sales Invoice", "company-a", type, template, series)
+		assert.equal(sample.isElectronicInvoice, true)
+		for (const key of ["atpNo", "atpIssuedAt", "atpValidUntil"])
+			assert.equal(Object.hasOwn(sample, key), false)
+		const html = receipt.buildReceiptDocumentMarkup(sample, { ...template, templateType: type })
+		assert.doesNotMatch(html, /AUTHORITY TO PRINT|OLD-PAPER-ATP|not-a-date/)
+		assert.ok(html.includes("APPROVED SERIES: 000001 to 000100"))
+		assert.ok(html.includes("LLSM-REGISTERED"))
+	}
+	assert.equal(JSON.stringify(series), before)
+})
+
 test("template choices use the separate VAT invoice labels without relabeling NON-VAT layouts", () => {
 	const path = resolve(
 		root,

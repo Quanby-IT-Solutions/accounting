@@ -347,6 +347,8 @@ export type ReceiptPreviewData = {
 	/** Confirmed exemption from both VAT and Percentage Tax, captured from source facts. */
 	vatAndPercentageTaxExempt?: boolean
 	isDraft?: boolean
+	/** New electronic invoice presentation only; omitted values preserve captured legacy rendering. */
+	isElectronicInvoice?: boolean
 	documentStatus?: string
 	companyId: string
 	sellerRegisteredName?: string
@@ -963,6 +965,7 @@ export function buildReceiptDocumentMarkup(
 	const isZeroRated = settings.templateType === "vat_zero_rated_invoice"
 	const isMixedNonVat = settings.templateType === "non_vat_mixed_invoice"
 	const isPaymentReceipt = settings.templateType === "payment_receipt"
+	const isElectronicInvoice = receipt.isElectronicInvoice === true && !isPaymentReceipt
 	// Seller registration comes from the company profile, independently of this
 	// transaction's VAT treatment or the chosen layout. Omitted status is legacy.
 	const sellerVatRegistrationType =
@@ -1210,11 +1213,14 @@ export function buildReceiptDocumentMarkup(
 					""
 				)}<div>Head count: ${receipt.groupDiscountAllocation?.headCount ?? groupAllocation.length} · Statutory discount (${escapeReceiptHtml(groupRate)}): ${escapeReceiptHtml(receipt.groupDiscountAllocation?.totalDiscount || "")} · VAT exemption: ${escapeReceiptHtml(receipt.groupDiscountAllocation?.totalVatExemption || "0.00")}</div></section>`
 		: ""
+	const invoiceAtpMarkup = isElectronicInvoice
+		? `<div>APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>`
+		: `<div>BIR AUTHORITY TO PRINT: ${escapeReceiptHtml(receipt.atpNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.atpIssuedAt || ""))}${validUntilLine(receipt.atpValidUntil)}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>`
 	const looseLeafComplianceMarkup = `
 		<section class="qb-receipt-compliance qb-receipt-invoice-compliance qb-receipt-loose-leaf-compliance">
 			${eInvoicePermitMarkup}
 			<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.looseLeafPermitNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.looseLeafPermitIssuedAt || ""))}${validUntilLine(receipt.looseLeafPermitValidUntil)}</div>
-			<div>BIR AUTHORITY TO PRINT: ${escapeReceiptHtml(receipt.atpNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.atpIssuedAt || ""))}${validUntilLine(receipt.atpValidUntil)}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>
+			${invoiceAtpMarkup}
 		</section>`
 	const showInputTaxLegend =
 		!isPaymentReceipt &&

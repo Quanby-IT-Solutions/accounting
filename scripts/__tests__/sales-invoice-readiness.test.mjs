@@ -682,7 +682,7 @@ test("saving a company-level series displays its client references and PTU date 
 	assert.equal(page.writes.length, 0, "reloading saved references cannot create an invoice")
 })
 
-test("draft footer uses independent loose-leaf and ATP dates from the matching invoice series", async () => {
+test("electronic draft footer keeps its permit and approved series without rendering stored ATP references", async () => {
 	const page = await mount()
 	await page.create()
 	await page.numberingSaved({
@@ -703,6 +703,11 @@ test("draft footer uses independent loose-leaf and ATP dates from the matching i
 	assert.equal(receipt.atpNo, "CLIENT-ATP")
 	assert.equal(receipt.atpIssuedAt, "2024-02-23")
 	assert.equal(receipt.dateIssued, "2025-12-01")
+	assert.equal(receipt.isElectronicInvoice, true)
+	const html = template.buildReceiptDocumentMarkup(receipt, page.preview().props.template)
+	assert.doesNotMatch(html, /AUTHORITY TO PRINT|CLIENT-ATP|23 Feb 2024/)
+	assert.ok(html.includes("CLIENT-LLSM"))
+	assert.ok(html.includes("APPROVED SERIES: 000001 to 000100"))
 	assert.equal(page.writes.length, 0)
 })
 
@@ -5384,4 +5389,41 @@ test("reopening a draft with an unavailable issuing branch blocks its preview an
 	await page.flush()
 	assert.equal(page.writes.length, 0)
 	assert.equal(page.editorOpen(), true)
+})
+
+test("invalid saved ATP dates do not block current electronic invoice setup or appear in its preview", async () => {
+	const page = await mount({
+		series: {
+			...salesSeries,
+			atpNo: "OLD-ATP",
+			atpIssuedAt: "not-a-date",
+			atpValidUntil: "2024-02-30",
+		},
+	})
+	await page.create()
+	const preview = page.preview()
+	assert.equal(preview.props.receipt.isElectronicInvoice, true)
+	const save = page
+		.nodes()
+		.find(node => node.type === "Button" && text(node) === "Create & Post Invoice")
+	assert.equal(save.props.disabled, false)
+	const html = template.buildReceiptDocumentMarkup(preview.props.receipt, preview.props.template)
+	assert.doesNotMatch(html, /AUTHORITY TO PRINT|OLD-ATP|not-a-date/)
+	assert.ok(html.includes("APPROVED SERIES: 000001 to 000100"))
+	assert.equal(page.writes.length, 0)
+})
+
+test("a recorded manual paper invoice preview keeps legacy ATP metadata and has no electronic suppression marker", async () => {
+	const page = await mount({
+		series: { ...salesSeries, atpNo: "PAPER-ATP", atpIssuedAt: "2024-02-23" },
+		invoices: [{ ...mixedVatInvoice(), manualSerial: "PAPER-042" }],
+	})
+	await page.edit()
+	const preview = page.preview()
+	assert.equal(preview.props.receipt.isElectronicInvoice, undefined)
+	assert.equal(preview.props.receipt.atpNo, "PAPER-ATP")
+	assert.equal(preview.props.receipt.atpIssuedAt, "2024-02-23")
+	const html = template.buildReceiptDocumentMarkup(preview.props.receipt, preview.props.template)
+	assert.ok(html.includes("BIR AUTHORITY TO PRINT: PAPER-ATP"))
+	assert.equal(page.writes.length, 0)
 })

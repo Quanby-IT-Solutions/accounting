@@ -498,9 +498,12 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 			if (!current) {
 				return Response.json({ message: "Series not found in your company." }, { status: 404 })
 			}
+			const updatesAtp =
+				footer.values.atpNo !== undefined ||
+				footer.values.atpIssuedAt !== undefined ||
+				footer.values.atpValidUntil !== undefined
 			const footerError = footerDateError({
-				atpNo: current.atpNo,
-				atpIssuedAt: current.atpIssuedAt,
+				...(updatesAtp ? { atpNo: current.atpNo, atpIssuedAt: current.atpIssuedAt } : {}),
 				looseLeafPermitNo: current.looseLeafPermitNo,
 				looseLeafPermitIssuedAt: current.looseLeafPermitIssuedAt,
 				...footer.values,

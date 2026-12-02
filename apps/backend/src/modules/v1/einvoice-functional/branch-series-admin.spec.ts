@@ -66,6 +66,8 @@ function fixture() {
 		issued: 0,
 		reserved: 0,
 		failPermit: false,
+		atpNo: "PAPER-ATP-EXISTING" as string | null,
+		ptuNo: "PTU-EXISTING" as string | null,
 		blocks: [] as Row[],
 		usage: [] as Row[],
 	}
@@ -112,8 +114,16 @@ function fixture() {
 						}
 					if (query.sql.includes("UPDATE branch_document_series")) {
 						if (state.failPermit) throw new Error("Permit update failed")
-						pending.push(() => committed.push("permits"))
-						return { rows: [] }
+						const [hasAtp, atpNo, ptuNo] = query.params
+						const permits = {
+							atpNo: hasAtp ? (atpNo as string | null) : state.atpNo,
+							ptuNo: ptuNo as string | null,
+						}
+						pending.push(() => {
+							Object.assign(state, permits)
+							committed.push("permits")
+						})
+						return { rows: [permits] }
 					}
 					if (query.sql.includes("UPDATE offline_number_blocks")) {
 						pending.push(() => committed.push("scope"))
@@ -268,6 +278,30 @@ describe("transactional branch-series administration", () => {
 		expect(result).toMatchObject({ branchCode: "001", prefix: "BR001-", nextNo: 1 })
 		expect(f.state.series[0]!.branchCode).toBe("00001")
 		expect(f.committed).toEqual(["insert", "permits"])
+	})
+
+	it("preserves stored paper ATP when electronic series settings omit the ATP field", async () => {
+		const f = fixture()
+		const electronicSettings: Partial<typeof input> = { ...input }
+		delete electronicSettings.atpNo
+		const result = await f.service.saveBranchSeries(electronicSettings as never, "admin")
+		expect(f.state.atpNo).toBe("PAPER-ATP-EXISTING")
+		expect(result.atpNo).toBe("PAPER-ATP-EXISTING")
+		expect(f.state.ptuNo).toBe("PTU")
+		expect(
+			f.queries.find(query => query.sql.includes("UPDATE branch_document_series"))!.params[0]
+		).toBe(false)
+	})
+
+	it.each([
+		{ value: " MANUAL-ATP-NEW ", expected: "MANUAL-ATP-NEW" },
+		{ value: "", expected: null },
+		{ value: null, expected: null },
+	])("retains explicit manual ATP updates/clear with $value", async ({ value, expected }) => {
+		const f = fixture()
+		const result = await f.service.saveBranchSeries({ ...input, atpNo: value } as never, "admin")
+		expect(f.state.atpNo).toBe(expected)
+		expect(result.atpNo).toBe(expected)
 	})
 
 	it("rolls back the counter edit when its permit update fails", async () => {

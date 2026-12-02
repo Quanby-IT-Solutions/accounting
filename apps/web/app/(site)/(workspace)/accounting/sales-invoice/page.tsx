@@ -2798,6 +2798,7 @@ export default function SalesInvoicePage() {
 	const draftReceiptPreview: ReceiptPreviewData = usesCurrentDraftBranchIdentity
 		? {
 				...draftReceiptData,
+				isElectronicInvoice: true,
 				sellerRegisteredName: receiptTemplate.sellerRegisteredName,
 				sellerTradeName: receiptTemplate.brandName,
 				sellerTin: registeredSellerTin(

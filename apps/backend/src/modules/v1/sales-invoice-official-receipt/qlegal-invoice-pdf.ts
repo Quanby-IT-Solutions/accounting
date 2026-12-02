@@ -72,6 +72,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		taxTreatment: preview.taxTreatment,
 		vatAndPercentageTaxExempt: preview.vatAndPercentageTaxExempt,
 		isDraft: invoice.status === "draft",
+		isElectronicInvoice: invoice.recordOrigin !== "historical" && !invoice.manualSerial?.trim(),
 		documentStatus: invoice.status,
 		companyId: invoice.companyId,
 		sellerRegisteredName: preview.taxpayerName,

@@ -20,7 +20,7 @@ Work proceeds in ticket order. Each completed implementation has its own commit 
 | QEI-002 | Preserve issued invoice numbers | Implemented | Late/offline synchronization and retries never renumber an issued document or reuse a final number. Unresolved offline issuance claims remain gated. |
 | QEI-003 | Safe branch numbering | Implemented | Counter administration and allocation serialize; stale edits cannot rewind counters; branch ranges/prefixes cannot collide. |
 | QEI-004 | Consistent branch identity | Implemented | New previews, PDFs, buyer copies and archive captures use the issuing branch's registered identity; existing archived evidence stays unchanged. |
-| QEI-005 | Electronic ATP presentation | Pending | Electronic invoice inputs/rendering omit ATP; existing schema and manual-paper records remain intact. |
+| QEI-005 | Electronic ATP presentation | Implemented | Electronic invoice inputs/rendering omit ATP; existing schema and manual-paper records remain intact. |
 | QEI-006 | Independent buyer sharing | Pending | Buyer link creation is independent of email; copy-link and public QR allow authenticated-by-token viewing/download without a buyer account. |
 | QEI-007 | Invoice-only onboarding | Pending | Customer-facing accounting mappings are removed while internal posting behavior, custom mappings and VAT/benefit validation remain correct. |
 | QEI-008 | Consistent Version 1 identity | Pending | One product/release identity is used throughout current UI, previews, mail and documentation; historical evidence and API version identities remain distinct. |
@@ -73,3 +73,11 @@ Incomplete or missing non-head branch identity blocks new invoice capture, inclu
 Buyer HTML, generated PDF copies and invoice email reuse a company-scoped issued snapshot when available, keeping captured identity and document labels through later directory edits. This freezes source fields; it does not claim a regenerated PDF is byte-identical to the retained original. Existing snapshots/PDF bytes are not rewritten or repaired. Legacy records without an issued snapshot use validated live data. Payment and historical-source behavior remains compatible.
 
 Database-free verification: 293 backend tests, 92 receipt identity tests and 15 focused branch UI tests passed; contracts build, typechecks, formatting and targeted lint passed. One refund-title assertion and four broader PDF assertions were reproduced against pre-ticket sources. The two previously documented invoice-readiness failures remain. No database, email or BIR operation was performed.
+
+### QEI-005
+
+Current electronic invoice setup and previews omit paper-only ATP controls and printed ATP details. New electronic PDF inputs/captures carry an explicit presentation marker; missing markers preserve historical rendering. Manual-paper/historical invoice inputs and payment receipts retain their presentation. Approved series and existing permit information remain visible.
+
+Electronic setup requests omit ATP fields rather than blanking them. Branch configuration preserves stored ATP when omitted, while explicit legacy/manual API updates remain supported. Head-office numbering changes do not validate or clear untouched paper-only ATP metadata. Hidden ATP dates do not block electronic setup. Database columns and saved archive snapshots remain intact.
+
+Database-free verification passed: 74 head-series tests, 27 capture/admin tests, 123 provider/preview regression tests, 103 receipt identity tests, 39 setup/sample tests and three focused ATP UI tests. Contracts build, backend/web typechecks, lint and formatting passed. Full invoice-readiness retains its two documented baseline failures. No database operation was performed.

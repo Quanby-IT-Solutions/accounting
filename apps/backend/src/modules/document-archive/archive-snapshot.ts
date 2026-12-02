@@ -282,6 +282,8 @@ export function buildDocumentSnapshot(
 	const receipt: ReceiptPreviewData = {
 		...recordedSummary,
 		companyId: i.company_id,
+		isElectronicInvoice:
+			!isPayment && i.record_origin !== "historical" && !text(i.manual_serial).trim(),
 		documentNo: invoiceNo,
 		offlineReference: text(i.offline_reference) || null,
 		offlineCreatedAt: i.offline_created_at ? new Date(i.offline_created_at).toISOString() : null,

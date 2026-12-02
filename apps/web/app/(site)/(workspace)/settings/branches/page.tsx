@@ -29,7 +29,6 @@ export default function BranchSettingsPage() {
 	const [prefix, setPrefix] = useState("")
 	const [startNo, setStartNo] = useState("1")
 	const [endNo, setEndNo] = useState("999999")
-	const [atpNo, setAtpNo] = useState("")
 	const [ptuNo, setPtuNo] = useState("")
 	const [formError, setFormError] = useState<string | null>(null)
 	const [savedMessage, setSavedMessage] = useState<string | null>(null)
@@ -60,7 +59,7 @@ export default function BranchSettingsPage() {
 					value => Number.isSafeInteger(value) && value >= 1 && value <= MAX_INVOICE_SERIAL
 				))
 		) {
-			setFormError("Enter whole numbers from 1 to 999,999,999,999 for the ATP/PTU range.")
+			setFormError("Enter whole numbers from 1 to 999,999,999,999 for the invoice range.")
 			return
 		}
 		if (withSeries && end < start) {
@@ -82,7 +81,6 @@ export default function BranchSettingsPage() {
 					startNo: start,
 					nextNo: start,
 					endNo: end,
-					atpNo: atpNo.trim() || undefined,
 					ptuNo: ptuNo.trim() || undefined,
 				})
 			}
@@ -105,7 +103,7 @@ export default function BranchSettingsPage() {
 				<h1 className="text-2xl font-semibold tracking-tight">Branches</h1>
 				<p className="text-muted-foreground text-sm leading-relaxed">
 					Each workspace keeps its own sales invoice series. Branch 000 is the head office. Every
-					other branch has its own counter, optional prefix, and ATP/PTU range.
+					other branch has its own counter, optional prefix, and invoice range.
 				</p>
 			</header>
 
@@ -190,7 +188,6 @@ export default function BranchSettingsPage() {
 													<td className="px-4 py-3">
 														{row.documentType.replaceAll("_", " ")}
 														{row.prefix ? ` · ${row.prefix}` : ""}
-														{row.atpNo ? ` · ATP ${row.atpNo}` : ""}
 														{row.ptuNo ? ` · PTU ${row.ptuNo}` : ""}
 													</td>
 													<td className="px-4 py-3">{row.lastIssued ?? "None"}</td>
@@ -311,14 +308,6 @@ export default function BranchSettingsPage() {
 										inputMode="numeric"
 										value={endNo}
 										onChange={event => setEndNo(event.target.value)}
-									/>
-								</div>
-								<div className="space-y-1.5">
-									<Label htmlFor="atp-no">ATP number</Label>
-									<Input
-										id="atp-no"
-										value={atpNo}
-										onChange={event => setAtpNo(event.target.value)}
 									/>
 								</div>
 								<div className="space-y-1.5">

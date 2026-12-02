@@ -82,8 +82,6 @@ export function normalizeInvoiceNumbering(
 		series[key] = typeof reference === "string" ? reference.trim() : null
 	}
 	for (const [dateKey, numberKey] of [
-		["atpIssuedAt", "atpNo"],
-		["atpValidUntil", "atpNo"],
 		["looseLeafPermitIssuedAt", "looseLeafPermitNo"],
 		["looseLeafPermitValidUntil", "looseLeafPermitNo"],
 	] as const) {

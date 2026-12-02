@@ -550,14 +550,12 @@ describe("company and branch invoice namespace admission", () => {
 	it.each(["", "0"])(
 		"rejects a branch number collision with prefix %j before saving",
 		async prefix => {
-			jest
-				.spyOn(capabilities, "schemaCapability")
-				.mockResolvedValue({
-					birFunctional: true,
-					branchSeries: true,
-					commercialInvoice: true,
-					unappliedReceipts: true,
-				})
+			jest.spyOn(capabilities, "schemaCapability").mockResolvedValue({
+				birFunctional: true,
+				branchSeries: true,
+				commercialInvoice: true,
+				unappliedReceipts: true,
+			})
 			const db = fixture([], [{ prefix, startNo: 1, endNo: 5 }])
 			const response = await POST(session, request(range))
 			expect(response.status).toBe(400)
@@ -573,14 +571,12 @@ describe("company and branch invoice namespace admission", () => {
 	)
 
 	it("allows the same numeric range when the branch prints a distinct prefix", async () => {
-		jest
-			.spyOn(capabilities, "schemaCapability")
-			.mockResolvedValue({
-				birFunctional: true,
-				branchSeries: true,
-				commercialInvoice: true,
-				unappliedReceipts: true,
-			})
+		jest.spyOn(capabilities, "schemaCapability").mockResolvedValue({
+			birFunctional: true,
+			branchSeries: true,
+			commercialInvoice: true,
+			unappliedReceipts: true,
+		})
 		const db = fixture([], [{ prefix: "BR001-", startNo: 1, endNo: 5 }])
 		expect((await POST(session, request(range))).status).toBe(201)
 		expect(db.insert).toHaveBeenCalledTimes(1)
@@ -605,6 +601,16 @@ describe("company and branch invoice namespace admission", () => {
 		expect(db.state).toEqual(initial)
 		expect(db.update).not.toHaveBeenCalled()
 	})
+})
+
+it("updates electronic numbering without validating or clearing unchanged paper-only ATP metadata", async () => {
+	const db = mutationFixture([savedSeries({ nextNo: 3, atpNo: null, atpIssuedAt: "2026-01-01" })])
+	const response = await PATCH(session, request({ id: 1, nextNo: 4 }))
+	expect(response.status).toBe(200)
+	expect(db.state[0]).toMatchObject({ nextNo: 4, atpNo: null, atpIssuedAt: "2026-01-01" })
+	const changes = db.set.mock.calls[0]![0]
+	for (const key of ["atpNo", "atpIssuedAt", "atpValidUntil"])
+		expect(Object.hasOwn(changes, key)).toBe(false)
 })
 
 const deleteRequest = (id: string) =>

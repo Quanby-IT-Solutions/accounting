@@ -212,6 +212,57 @@ describe("issuing branch identity on new invoice snapshots", () => {
 	})
 })
 
+describe("electronic invoice authority marker on new captures", () => {
+	it.each(["draft", "posted"])(
+		"marks a new %s system invoice electronic while preserving stored paper authority facts",
+		status => {
+			const row = source()
+			row.invoice.status = status
+			row.invoice.record_origin = "system_issued"
+			row.series = { atp_no: "PAPER-ATP-RETAINED", atp_issued_at: "2025-01-01" }
+			const snapshot = buildDocumentSnapshot(row, "invoice")
+			expect(snapshot.receipt.isElectronicInvoice).toBe(true)
+			expect(snapshot.receipt.atpNo).toBe("PAPER-ATP-RETAINED")
+			expect(snapshot.receipt.atpIssuedAt).toBe("2025-01-01")
+			expect(row.series.atp_no).toBe("PAPER-ATP-RETAINED")
+		}
+	)
+
+	it("keeps manual downtime paper invoices outside the electronic marker", () => {
+		const row = source()
+		row.invoice.manual_serial = "PAPER-00019"
+		row.series = { atp_no: "MANUAL-PAPER-ATP" }
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.receipt.isElectronicInvoice).toBe(false)
+		expect(snapshot.receipt.atpNo).toBe("MANUAL-PAPER-ATP")
+	})
+
+	it("keeps historical original invoices outside the electronic marker", () => {
+		const row = source()
+		row.invoice.record_origin = "historical"
+		expect(buildDocumentSnapshot(row, "invoice").receipt.isElectronicInvoice).toBe(false)
+	})
+
+	it.each(["payment-receipt", "refund-receipt"] as const)(
+		"keeps %s outside the electronic invoice marker",
+		kind => {
+			const row = source()
+			if (kind === "refund-receipt")
+				row.payment = { ...row.payment, status: "refund", amount: "-300.00" }
+			expect(buildDocumentSnapshot(row, kind).receipt.isElectronicInvoice).toBe(false)
+		}
+	)
+
+	it("does not add the new marker to an existing stored snapshot", () => {
+		const oldSnapshot = JSON.parse(JSON.stringify(buildDocumentSnapshot(source(), "invoice")))
+		delete oldSnapshot.receipt.isElectronicInvoice
+		const original = JSON.stringify(oldSnapshot)
+		buildDocumentSnapshot(source(), "invoice")
+		expect(JSON.stringify(oldSnapshot)).toBe(original)
+		expect(oldSnapshot.receipt.isElectronicInvoice).toBeUndefined()
+	})
+})
+
 it("keeps the provisional reference and device capture time alongside the server invoice number in archived snapshots", () => {
 	const row = source()
 	row.invoice.offline_reference = "OFF-20261128-153045123-B8D1B910CCF741CD926F52A376388E11"

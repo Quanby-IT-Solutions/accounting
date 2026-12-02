@@ -25,9 +25,6 @@ const EMPTY_FIELDS = {
 	startNo: "",
 	nextNo: "",
 	endNo: "",
-	atpNo: "",
-	atpIssuedAt: "",
-	atpValidUntil: "",
 	looseLeafPermitNo: "",
 	looseLeafPermitIssuedAt: "",
 	looseLeafPermitValidUntil: "",
@@ -84,23 +81,6 @@ const REGISTRATION_FIELDS: Field[] = [
 		type: "date",
 	},
 	{
-		key: "atpNo",
-		label: "BIR Authority to Print no. (optional)",
-		help: "Authority to Print for the client's manual or loose-leaf invoices. Leave blank if it does not apply to this series.",
-	},
-	{
-		key: "atpIssuedAt",
-		label: "ATP date issued (optional)",
-		help: "Use the date printed on the Authority to Print. It can differ from the loose-leaf permit date.",
-		type: "date",
-	},
-	{
-		key: "atpValidUntil",
-		label: "ATP valid until (optional)",
-		help: "Printed with the ATP date issued. Leave blank when the ATP has no validity date.",
-		type: "date",
-	},
-	{
 		key: "ptuNo",
 		label: "Client POS PTU no. (if applicable)",
 		help: "Permit to Use for the client's POS installation. The supplier applies on the client's behalf.",
@@ -115,12 +95,7 @@ const REGISTRATION_FIELDS: Field[] = [
 
 type FooterFields = Pick<
 	typeof EMPTY_FIELDS,
-	| "atpNo"
-	| "atpIssuedAt"
-	| "atpValidUntil"
-	| "looseLeafPermitNo"
-	| "looseLeafPermitIssuedAt"
-	| "looseLeafPermitValidUntil"
+	"looseLeafPermitNo" | "looseLeafPermitIssuedAt" | "looseLeafPermitValidUntil"
 >
 
 function footerReferenceError(
@@ -129,8 +104,6 @@ function footerReferenceError(
 	for (const [dateKey, numberKey, label] of [
 		["looseLeafPermitIssuedAt", "looseLeafPermitNo", "loose-leaf permit"],
 		["looseLeafPermitValidUntil", "looseLeafPermitNo", "loose-leaf permit"],
-		["atpIssuedAt", "atpNo", "ATP"],
-		["atpValidUntil", "atpNo", "ATP"],
 	] as const) {
 		const date = fields[dateKey]
 		if (!date) continue
@@ -155,40 +128,20 @@ function footerReferenceError(
 			field: "looseLeafPermitValidUntil",
 			message: "Loose-leaf permit Valid Until cannot be earlier than the date issued.",
 		}
-	if (fields.atpValidUntil && fields.atpIssuedAt && fields.atpValidUntil < fields.atpIssuedAt)
-		return {
-			field: "atpValidUntil",
-			message: "ATP Valid Until cannot be earlier than the date issued.",
-		}
 	if (fields.looseLeafPermitValidUntil && !fields.looseLeafPermitIssuedAt)
 		return {
 			field: "looseLeafPermitIssuedAt",
 			message: "Enter the loose-leaf permit date issued with its Valid Until date.",
 		}
-	if (fields.atpValidUntil && !fields.atpIssuedAt)
-		return {
-			field: "atpIssuedAt",
-			message: "Enter the ATP date issued with its Valid Until date.",
-		}
 	return null
 }
 
 const FOOTER_FIELDS = REGISTRATION_FIELDS.filter(field =>
-	[
-		"atpNo",
-		"atpIssuedAt",
-		"atpValidUntil",
-		"looseLeafPermitNo",
-		"looseLeafPermitIssuedAt",
-		"looseLeafPermitValidUntil",
-	].includes(field.key)
+	["looseLeafPermitNo", "looseLeafPermitIssuedAt", "looseLeafPermitValidUntil"].includes(field.key)
 )
 
 function footerFieldsForSeries(series: InvoiceNumbering): FooterFields {
 	return {
-		atpNo: series.atpNo ?? "",
-		atpIssuedAt: series.atpIssuedAt ?? "",
-		atpValidUntil: series.atpValidUntil ?? "",
 		looseLeafPermitNo: series.looseLeafPermitNo ?? "",
 		looseLeafPermitIssuedAt: series.looseLeafPermitIssuedAt ?? "",
 		looseLeafPermitValidUntil: series.looseLeafPermitValidUntil ?? "",
@@ -209,9 +162,6 @@ export function InvoiceFooterSettings({
 }) {
 	const [current, setCurrent] = useState<{ id: number; series: InvoiceNumbering } | null>(null)
 	const [fields, setFields] = useState<FooterFields>({
-		atpNo: "",
-		atpIssuedAt: "",
-		atpValidUntil: "",
 		looseLeafPermitNo: "",
 		looseLeafPermitIssuedAt: "",
 		looseLeafPermitValidUntil: "",
@@ -297,9 +247,6 @@ export function InvoiceFooterSettings({
 				signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
 				body: JSON.stringify({
 					id: current.id,
-					atpNo: fields.atpNo.trim(),
-					atpIssuedAt: fields.atpIssuedAt,
-					atpValidUntil: fields.atpValidUntil,
 					looseLeafPermitNo: fields.looseLeafPermitNo.trim(),
 					looseLeafPermitIssuedAt: fields.looseLeafPermitIssuedAt,
 					looseLeafPermitValidUntil: fields.looseLeafPermitValidUntil,
@@ -339,9 +286,8 @@ export function InvoiceFooterSettings({
 					Invoice footer details
 				</h2>
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					Enter the loose-leaf permit and BIR Authority to Print for this invoice series. Each
-					authorization has its own issue date. The approved series comes from the saved numbering
-					range.
+					Enter the loose-leaf permit for this invoice series, if applicable. The approved series
+					comes from the saved numbering range.
 				</p>
 			</div>
 			{loading ? (
@@ -558,9 +504,6 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 					startNo,
 					nextNo,
 					endNo,
-					atpNo: fields.atpNo.trim() || undefined,
-					atpIssuedAt: fields.atpIssuedAt || undefined,
-					atpValidUntil: fields.atpValidUntil || undefined,
 					looseLeafPermitNo: fields.looseLeafPermitNo.trim() || undefined,
 					looseLeafPermitIssuedAt: fields.looseLeafPermitIssuedAt || undefined,
 					looseLeafPermitValidUntil: fields.looseLeafPermitValidUntil || undefined,
@@ -689,15 +632,14 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 					<div className="mt-3 space-y-4">
 						<p className="text-muted-foreground text-xs leading-relaxed">
 							These references belong to the client. Supplier accreditation is managed separately by
-							the system provider. ATP and POS PTU are different authorizations; both are not
-							required for every series.
+							the system provider. Enter only the client permits that apply to this series.
 						</p>
 						<div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
 							{REGISTRATION_FIELDS.map(renderField)}
 						</div>
 						<p className="text-muted-foreground text-xs leading-relaxed">
 							CAS registration uses an Acknowledgment Certificate (AC) instead of a new PTU. Leave
-							ATP/PTU blank when they do not apply; do not put an AC number in these fields.
+							the POS PTU blank when it does not apply; do not put an AC number in that field.
 						</p>
 					</div>
 				</details>

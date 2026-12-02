@@ -399,12 +399,17 @@ export class EinvoiceFunctionalService {
 							})
 							.returning()
 				if (!row) throw new BadRequestException("The branch series was not saved.")
-				await tx.execute(sql`
+				const [permits] = rowsOf<{ atpNo: string | null; ptuNo: string | null }>(
+					await tx.execute(sql`
 					UPDATE branch_document_series
-					SET atp_no = ${input.atpNo?.trim() || null}, ptu_no = ${input.ptuNo?.trim() || null}, branch_id = ${branch.id}
+					SET atp_no = CASE WHEN ${input.atpNo !== undefined} THEN ${input.atpNo?.trim() || null} ELSE atp_no END,
+						ptu_no = ${input.ptuNo?.trim() || null}, branch_id = ${branch.id}
 					WHERE id = ${row.id} AND company_id = ${companyId}
+					RETURNING atp_no AS "atpNo", ptu_no AS "ptuNo"
 				`)
-				return row
+				)
+				if (!permits) throw new BadRequestException("The branch series permits were not saved.")
+				return { ...row, ...permits }
 			})
 			const listed = await this.branchSeries(actorId)
 			const match = listed.find(row => row.id === saved.id && row.source === "branch")
@@ -419,8 +424,8 @@ export class EinvoiceFunctionalService {
 				nextNo: Number(saved.nextNo),
 				endNo: Number(saved.endNo),
 				lastIssued: lastIssuedSerial(Number(saved.nextNo), Number(saved.startNo)),
-				atpNo: input.atpNo?.trim() || null,
-				ptuNo: input.ptuNo?.trim() || null,
+				atpNo: saved.atpNo,
+				ptuNo: saved.ptuNo,
 				source: "branch" as const,
 			}
 		} catch (error) {

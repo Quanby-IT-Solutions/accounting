@@ -79,6 +79,32 @@ function fixture(
 }
 
 it.each([
+	[{ recordOrigin: "system_issued" }, true],
+	[{}, true],
+	[{ recordOrigin: "system_issued", manualSerial: "PAPER-042" }, false],
+])(
+	"marks only a current electronic invoice for ATP-free PDF presentation: %j",
+	async (fields, expected) => {
+		const { service } = fixture([savedSeries({ atpNo: "SAVED-ATP" })], fields)
+		const invoice = await service.get(1)
+		const preview = await service.preview(1)
+		const mapped = qlegalReceiptPreview(invoice, preview)
+		expect(mapped.isElectronicInvoice).toBe(expected)
+		expect(mapped.atpNo).toBe("SAVED-ATP")
+	}
+)
+
+it("keeps original-source presentation when mapping a historical source record", async () => {
+	const { service } = fixture([savedSeries({ atpNo: "SOURCE-ATP" })])
+	const invoice = await service.get(1)
+	const preview = await service.preview(1)
+	expect(qlegalReceiptPreview({ ...invoice, recordOrigin: "historical" }, preview)).toMatchObject({
+		isElectronicInvoice: false,
+		atpNo: "SOURCE-ATP",
+	})
+})
+
+it.each([
 	{
 		offlineReference: "OFF-20261128-153045123-B8D1B910CCF741CD926F52A376388E11",
 		offlineCreatedAt: "2026-11-28T07:30:45.123Z",
