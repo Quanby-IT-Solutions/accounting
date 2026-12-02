@@ -1,5 +1,11 @@
 export const INVOICE_NAVIGATION = [
 	{
+		title: "Dashboard",
+		href: "/dashboard",
+		description: "Review invoice totals, statuses, and reports.",
+		section: "invoice",
+	},
+	{
 		title: "Invoice",
 		href: "/accounting/sales-invoice",
 		description: "Create, review, print, and download customer invoices.",

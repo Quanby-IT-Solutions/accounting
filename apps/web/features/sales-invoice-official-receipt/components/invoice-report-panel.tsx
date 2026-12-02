@@ -12,6 +12,8 @@ import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
 
+import styles from "./invoice-report-panel.module.css"
+
 type ReportInput = V1Inputs["invoiceReports"]["overview"]
 type BranchOption = { id: string | number; name: string; code?: string; seriesCode?: string }
 type FilterForm = {
@@ -253,21 +255,15 @@ export function InvoiceReportPanel({
 	}
 	return (
 		<section
-			className="space-y-4 rounded-xl border p-4"
+			className={styles.dashboard}
 			data-testid="invoice-report-panel"
 			aria-labelledby="invoice-report-title"
 		>
-			<div className="flex flex-wrap items-start justify-between gap-3">
+			<div className={styles.heading}>
 				<div>
-					<h2 id="invoice-report-title" className="text-base font-semibold">
-						Invoice report
+					<h2 id="invoice-report-title" className={styles.title}>
+						Invoice performance
 					</h2>
-					<p className="text-muted-foreground mt-1 max-w-3xl text-xs">
-						Report filters are separate from the invoice register below. Historical source records
-						and manual paper invoices are excluded. Draft, voided and cancelled records are excluded
-						from original, credit, net and outstanding invoice totals. Verified tender refunds are
-						reported across all matching records.
-					</p>
 				</div>
 				<Button
 					type="button"
@@ -279,109 +275,201 @@ export function InvoiceReportPanel({
 					{exporting ? "Exporting CSV…" : "Export applied report CSV"}
 				</Button>
 			</div>
-			<form
-				className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4"
-				onSubmit={apply}
-				data-testid="invoice-report-filters"
-			>
-				<div className="space-y-1.5">
-					<Label htmlFor="invoice-report-from">Report from (Philippine date)</Label>
-					<Input
-						id="invoice-report-from"
-						type="date"
-						value={form.from}
-						onChange={event => setForm(current => ({ ...current, from: event.target.value }))}
-					/>
-				</div>
-				<div className="space-y-1.5">
-					<Label htmlFor="invoice-report-to">Report to (Philippine date)</Label>
-					<Input
-						id="invoice-report-to"
-						type="date"
-						value={form.to}
-						onChange={event => setForm(current => ({ ...current, to: event.target.value }))}
-					/>
-				</div>
-				<div className="space-y-1.5">
-					<Label htmlFor="invoice-report-branch">Report branch</Label>
-					<select
-						id="invoice-report-branch"
-						className={selectClass}
-						value={form.branch}
-						disabled={!branchesReady}
-						onChange={event => setForm(current => ({ ...current, branch: event.target.value }))}
-					>
-						<option value="">All available branches</option>
-						{branches.map(branch => (
-							<option key={branch.id} value={String(branch.id)}>
-								{branch.seriesCode || branch.code ? `${branch.seriesCode || branch.code} · ` : ""}
-								{branch.name}
-							</option>
+			{ready && data ? (
+				<>
+					<div className={styles.sectionHeading}>
+						<h3>Financial overview</h3>
+						<div>
+							<p>
+								{applied.from} to {applied.to} · {branchName}
+							</p>
+							<p>Generated {generatedTime(data.generatedAt)}</p>
+						</div>
+					</div>
+					<dl className={styles.metrics} data-testid="invoice-report-financial-totals">
+						{[
+							{
+								key: "net",
+								label: "Net invoiced",
+								value: data.totals.netInvoiced,
+								note: "Original invoiced less posted credits.",
+								featured: true,
+							},
+							{
+								key: "original",
+								label: "Original invoiced",
+								value: data.totals.originalInvoiced,
+								note: "Confirmed issued invoice amounts.",
+							},
+							{
+								key: "credits",
+								label: "Posted credits",
+								value: data.totals.credits,
+								note: "Credits linked to the original invoices.",
+							},
+							{
+								key: "outstanding",
+								label: "Outstanding",
+								value: data.totals.outstanding,
+								note: "Remaining charges after applied settlement.",
+							},
+							{
+								key: "refunds",
+								label: "Recorded tender refunds",
+								value: data.totals.tenderRefunds,
+								note: "Recorded movement across all matching records.",
+							},
+						].map(metric => (
+							<div
+								key={metric.key}
+								className={`${styles.metric} ${metric.featured ? styles.featuredMetric : ""}`}
+								data-testid={`invoice-dashboard-${metric.key}`}
+							>
+								<dt>{metric.label}</dt>
+								<dd>
+									<strong>{formatInvoiceReportMoney(metric.value)}</strong>
+									<span>{metric.note}</span>
+								</dd>
+							</div>
 						))}
-					</select>
-				</div>
-				<div className="space-y-1.5">
-					<Label htmlFor="invoice-report-status">Report invoice status</Label>
-					<select
-						id="invoice-report-status"
-						className={selectClass}
-						value={form.status}
-						onChange={event => setForm(current => ({ ...current, status: event.target.value }))}
+					</dl>
+					<section
+						className={styles.activity}
+						data-testid="invoice-report-counts"
+						aria-labelledby="invoice-dashboard-activity-title"
 					>
-						<option value="">All invoice statuses</option>
-						{statuses.map(status => (
-							<option key={status} value={status}>
-								{status.replaceAll("_", " ")}
-							</option>
-						))}
-					</select>
-				</div>
-				<div className="space-y-1.5">
-					<Label htmlFor="invoice-report-delivery">Report email status</Label>
-					<select
-						id="invoice-report-delivery"
-						className={selectClass}
-						value={form.delivery}
-						onChange={event => setForm(current => ({ ...current, delivery: event.target.value }))}
-					>
-						<option value="">All email statuses</option>
-						{Object.entries(deliveryLabels).map(([value, label]) => (
-							<option key={value} value={value}>
-								{label}
-							</option>
-						))}
-					</select>
-				</div>
-				<div className="space-y-1.5 sm:col-span-2">
-					<Label htmlFor="invoice-report-search">Report search</Label>
-					<Input
-						id="invoice-report-search"
-						value={form.search}
-						maxLength={100}
-						placeholder="Invoice number or customer"
-						onChange={event => setForm(current => ({ ...current, search: event.target.value }))}
-					/>
-				</div>
-				<Button type="submit" variant="outline" disabled={!online || !companyId || !userId}>
-					Apply report filters
-				</Button>
-			</form>
-			{filterError ? (
-				<p role="alert" className="text-destructive text-sm">
-					{filterError}
-				</p>
+						<div className={styles.sectionHeading}>
+							<h3 id="invoice-dashboard-activity-title">Record overview</h3>
+							<p>Counts cover the full applied selection</p>
+						</div>
+						<dl className={styles.counts}>
+							{[
+								{ key: "records", label: "Matching records", count: data.totals.recordCount },
+								{ key: "issued", label: "Issued", count: data.totals.issuedCount },
+								{ key: "drafts", label: "Drafts", count: data.totals.draftCount },
+								{ key: "voided", label: "Voided", count: data.totals.voidedCount },
+								{ key: "cancelled", label: "Cancelled", count: data.totals.cancelledCount },
+							].map(item => (
+								<div key={item.key} data-testid={`invoice-dashboard-count-${item.key}`}>
+									<dt>{item.label}</dt>
+									<dd>{item.count}</dd>
+								</div>
+							))}
+						</dl>
+						<p className={styles.scopeNote}>
+							Historical source records and manual paper invoices are excluded. Draft, voided and
+							cancelled records are excluded from original, credit, net and outstanding invoice
+							totals. Verified tender refunds are reported across all matching records and are not
+							subtracted again. SMTP acceptance does not confirm inbox delivery.
+						</p>
+					</section>
+				</>
 			) : null}
-			<p className="text-muted-foreground text-xs" data-testid="invoice-report-applied">
-				Applied report: {applied.from} to {applied.to} · {branchName} ·{" "}
-				{applied.status?.replaceAll("_", " ") || "All invoice statuses"} ·{" "}
-				{applied.deliveryStatus ? deliveryLabels[applied.deliveryStatus] : "All email statuses"}
-				{applied.search ? ` · Search: ${applied.search}` : ""}.
-			</p>
-			{unapplied ? (
-				<p className="text-muted-foreground text-xs">
-					Unapplied changes. Totals, preview and CSV still use the applied report filters above.
+			<section className={styles.filterPanel} aria-labelledby="invoice-dashboard-filter-title">
+				<div className={styles.filterHeading}>
+					<h3 id="invoice-dashboard-filter-title">Dashboard filters</h3>
+					<span>Philippine dates · up to 366 days</span>
+				</div>
+				<form className={styles.filters} onSubmit={apply} data-testid="invoice-report-filters">
+					<div className="space-y-1.5">
+						<Label htmlFor="invoice-report-from">Report from (Philippine date)</Label>
+						<Input
+							id="invoice-report-from"
+							type="date"
+							value={form.from}
+							onChange={event => setForm(current => ({ ...current, from: event.target.value }))}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="invoice-report-to">Report to (Philippine date)</Label>
+						<Input
+							id="invoice-report-to"
+							type="date"
+							value={form.to}
+							onChange={event => setForm(current => ({ ...current, to: event.target.value }))}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="invoice-report-branch">Report branch</Label>
+						<select
+							id="invoice-report-branch"
+							className={selectClass}
+							value={form.branch}
+							disabled={!branchesReady}
+							onChange={event => setForm(current => ({ ...current, branch: event.target.value }))}
+						>
+							<option value="">All available branches</option>
+							{branches.map(branch => (
+								<option key={branch.id} value={String(branch.id)}>
+									{branch.seriesCode || branch.code ? `${branch.seriesCode || branch.code} · ` : ""}
+									{branch.name}
+								</option>
+							))}
+						</select>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="invoice-report-status">Report invoice status</Label>
+						<select
+							id="invoice-report-status"
+							className={selectClass}
+							value={form.status}
+							onChange={event => setForm(current => ({ ...current, status: event.target.value }))}
+						>
+							<option value="">All invoice statuses</option>
+							{statuses.map(status => (
+								<option key={status} value={status}>
+									{status.replaceAll("_", " ")}
+								</option>
+							))}
+						</select>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="invoice-report-delivery">Report email status</Label>
+						<select
+							id="invoice-report-delivery"
+							className={selectClass}
+							value={form.delivery}
+							onChange={event => setForm(current => ({ ...current, delivery: event.target.value }))}
+						>
+							<option value="">All email statuses</option>
+							{Object.entries(deliveryLabels).map(([value, label]) => (
+								<option key={value} value={value}>
+									{label}
+								</option>
+							))}
+						</select>
+					</div>
+					<div className={`${styles.searchField} space-y-1.5`}>
+						<Label htmlFor="invoice-report-search">Report search</Label>
+						<Input
+							id="invoice-report-search"
+							value={form.search}
+							maxLength={100}
+							placeholder="Invoice number or customer"
+							onChange={event => setForm(current => ({ ...current, search: event.target.value }))}
+						/>
+					</div>
+					<Button type="submit" variant="outline" disabled={!online || !companyId || !userId}>
+						Apply report filters
+					</Button>
+				</form>
+				{filterError ? (
+					<p role="alert" className="text-destructive text-sm">
+						{filterError}
+					</p>
+				) : null}
+				<p className={styles.applied} data-testid="invoice-report-applied">
+					Applied report: {applied.from} to {applied.to} · {branchName} ·{" "}
+					{applied.status?.replaceAll("_", " ") || "All invoice statuses"} ·{" "}
+					{applied.deliveryStatus ? deliveryLabels[applied.deliveryStatus] : "All email statuses"}
+					{applied.search ? ` · Search: ${applied.search}` : ""}.
 				</p>
-			) : null}
+				{unapplied ? (
+					<p className="text-muted-foreground text-xs">
+						Unapplied changes. Totals, preview and CSV still use the applied report filters above.
+					</p>
+				) : null}
+			</section>
 			{!companyId || !userId ? (
 				<p role="status" className="text-muted-foreground text-sm">
 					Loading the active company for reports…
@@ -414,39 +502,14 @@ export function InvoiceReportPanel({
 			) : null}
 			{ready && data ? (
 				<>
-					<p className="text-muted-foreground text-xs">
-						Generated {generatedTime(data.generatedAt)}. SMTP acceptance does not confirm inbox
-						delivery.
-					</p>
-					<dl
-						className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
-						data-testid="invoice-report-financial-totals"
-					>
-						{[
-							["Original invoiced", data.totals.originalInvoiced],
-							["Posted credits", data.totals.credits],
-							["Net invoiced", data.totals.netInvoiced],
-							["Outstanding", data.totals.outstanding],
-							["Recorded tender refunds", data.totals.tenderRefunds],
-						].map(([label, value]) => (
-							<div key={label} className="rounded-lg border p-3">
-								<dt className="text-muted-foreground text-xs">{label}</dt>
-								<dd className="mt-1 text-lg font-semibold break-words tabular-nums">
-									{formatInvoiceReportMoney(value!)}
-								</dd>
+					<section className={styles.records} aria-labelledby="invoice-dashboard-records-title">
+						<div className={styles.recordsHeading}>
+							<div>
+								<h3 id="invoice-dashboard-records-title">Matching invoice records</h3>
+								<p>Preview of the applied selection</p>
 							</div>
-						))}
-					</dl>
-					<p className="text-muted-foreground text-xs" data-testid="invoice-report-counts">
-						{data.totals.recordCount} matching records · {data.totals.issuedCount} issued ·{" "}
-						{data.totals.draftCount} drafts · {data.totals.voidedCount} voided ·{" "}
-						{data.totals.cancelledCount} cancelled. Credits reduce net invoiced; verified tender
-						refunds are shown separately across all matching records and are not subtracted again.
-					</p>
-					<details className="rounded-lg border">
-						<summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-							Preview matching invoice records ({data.rows.length})
-						</summary>
+							<span className={styles.previewCount}>{data.rows.length} preview rows</span>
+						</div>
 						<div className="space-y-3 border-t p-3">
 							<p className="text-muted-foreground text-xs">
 								{data.truncated
@@ -455,8 +518,8 @@ export function InvoiceReportPanel({
 								Totals cover all matched records. CSV includes all matching records or fails if the
 								export limit is exceeded; it never silently exports a partial report.
 							</p>
-							<div className="max-h-[28rem] overflow-auto">
-								<table className="w-full text-left text-xs">
+							<div className={styles.tableViewport}>
+								<table className={styles.table}>
 									<thead className="bg-muted/40">
 										<tr>
 											{[
@@ -473,7 +536,7 @@ export function InvoiceReportPanel({
 												"Recorded tender refunds",
 												"Sales totals",
 											].map(label => (
-												<th key={label} className="px-3 py-2 whitespace-nowrap">
+												<th key={label} scope="col" className="px-3 py-2 whitespace-nowrap">
 													{label}
 												</th>
 											))}
@@ -486,13 +549,19 @@ export function InvoiceReportPanel({
 												className="border-t"
 												data-testid={`invoice-report-row-${row.id}`}
 											>
-												<td className="px-3 py-2">{row.invoiceNo || "Not assigned"}</td>
+												<td className="px-3 py-2 whitespace-nowrap">
+													{row.invoiceNo || "Not assigned"}
+												</td>
 												<td className="px-3 py-2 whitespace-nowrap">
 													{row.issueDate || "Not recorded"}
 												</td>
 												<td className="px-3 py-2">{row.branchName || "Not recorded"}</td>
 												<td className="px-3 py-2">{row.customerName || "Not recorded"}</td>
-												<td className="px-3 py-2">{row.status.replaceAll("_", " ")}</td>
+												<td className="px-3 py-2">
+													<span className={styles.invoiceStatus} data-status={row.status}>
+														{row.status.replaceAll("_", " ")}
+													</span>
+												</td>
 												<td className="px-3 py-2">{deliveryLabels[row.deliveryStatus]}</td>
 												{[
 													row.originalAmount,
@@ -521,7 +590,7 @@ export function InvoiceReportPanel({
 								) : null}
 							</div>
 						</div>
-					</details>
+					</section>
 				</>
 			) : null}
 			{exportError ? (

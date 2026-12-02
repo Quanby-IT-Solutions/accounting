@@ -2,7 +2,12 @@
 
 import { type ReactNode } from "react"
 import Link from "next/link"
-import { Invoice01Icon, PlusSignIcon, Settings02Icon } from "@hugeicons/core-free-icons"
+import {
+	DashboardSquare01Icon,
+	Invoice01Icon,
+	PlusSignIcon,
+	Settings02Icon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import type { AuthSession } from "@repo/auth"
@@ -51,7 +56,12 @@ export function AppSidebar({
 		title: item.title,
 		url: item.href,
 		description: item.description,
-		icon: item.section === "invoice" ? Invoice01Icon : Settings02Icon,
+		icon:
+			item.href === "/dashboard"
+				? DashboardSquare01Icon
+				: item.section === "invoice"
+					? Invoice01Icon
+					: Settings02Icon,
 		needsSetup: pendingRoutes.includes(item.href),
 	}))
 	const invoiceItems = visibleItems.filter(item =>

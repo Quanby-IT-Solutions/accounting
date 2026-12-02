@@ -27,6 +27,7 @@ function load(path, imports = {}, globals = {}) {
 			require(name) {
 				if (Object.hasOwn(imports, name)) return imports[name]
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+				if (name.endsWith(".module.css")) return { default: names }
 				if (name.startsWith("@/core/components/ui/")) return names
 				throw new Error(`Unexpected invoice report import: ${name}`)
 			},
@@ -299,13 +300,73 @@ test("report defaults to the Philippine month-to-date and displays server totals
 	assert.equal(page.queries.at(-1).input.to, "2026-12-02")
 	assert.match(text(page.part("invoice-report-financial-totals")), /9,007,199,254,740,999\.99/)
 	assert.match(text(page.part("invoice-report-financial-totals")), /9,007,199,254,739,999\.98/)
-	assert.match(
-		text(page.part("invoice-report-counts")).replace(/\s+/g, " "),
-		/5 matching records.*2 issued.*1 drafts.*1 voided.*1 cancelled/
-	)
+	for (const [key, label, count] of [
+		["records", "Matching records", 5],
+		["issued", "Issued", 2],
+		["drafts", "Drafts", 1],
+		["voided", "Voided", 1],
+		["cancelled", "Cancelled", 1],
+	]) {
+		const card = page.part(`invoice-dashboard-count-${key}`)
+		assert.equal(text(nodes(card).find(node => node.type === "dt")), label)
+		assert.equal(text(nodes(card).find(node => node.type === "dd")), String(count))
+	}
 	assert.equal(page.format("9007199254740999.01"), "₱9,007,199,254,740,999.01")
 	assert.equal(page.format("-0.05"), "-₱0.05")
 	assert.equal(page.format("invalid"), "—")
+})
+
+test("dashboard presents distinct financial cards and an open record overview without invented trends", async () => {
+	const page = await fixture()
+	assert.equal(page.nodes().filter(node => node.type === "h1").length, 0)
+	assert.ok(page.nodes().some(node => node.type === "h2" && text(node) === "Invoice performance"))
+	assert.match(text(page.part("invoice-dashboard-net")), /Net invoiced.*9,007,199,254,739,999\.98/)
+	assert.match(
+		text(page.part("invoice-dashboard-original")),
+		/Original invoiced.*9,007,199,254,740,999\.99/
+	)
+	assert.match(text(page.part("invoice-dashboard-credits")), /Posted credits.*1,000\.01/)
+	assert.match(text(page.part("invoice-dashboard-outstanding")), /Outstanding.*90\.00/)
+	assert.match(text(page.part("invoice-dashboard-refunds")), /Recorded tender refunds.*20\.00/)
+	assert.ok(
+		page.nodes().some(node => node.type === "h3" && text(node) === "Matching invoice records")
+	)
+	assert.equal(
+		page.nodes().some(node => node.type === "details"),
+		false
+	)
+	assert.doesNotMatch(
+		page.text(),
+		/register below|previous period|growth|trend|conversion|bank balance|cash collected/i
+	)
+	assert.equal(page.exports.length, 0)
+})
+
+test("dashboard status counts use full server totals rather than counting preview rows", async () => {
+	const data = structuredClone(baseReport)
+	data.truncated = true
+	data.totals.recordCount = 412
+	data.totals.issuedCount = 287
+	data.totals.draftCount = 83
+	data.totals.voidedCount = 28
+	data.totals.cancelledCount = 14
+	const page = await fixture({ data })
+	for (const [key, count] of [
+		["records", 412],
+		["issued", 287],
+		["drafts", 83],
+		["voided", 28],
+		["cancelled", 14],
+	])
+		assert.equal(
+			text(nodes(page.part(`invoice-dashboard-count-${key}`)).find(node => node.type === "dd")),
+			String(count)
+		)
+	assert.equal(
+		page.nodes().filter(node => node.props["data-testid"]?.startsWith("invoice-report-row-"))
+			.length,
+		1
+	)
 })
 
 test("applying all report filters changes the server query and scopes its cache by current user and company", async () => {
@@ -396,6 +457,7 @@ for (const queryState of [
 	test(`cached totals and rows are hidden when report freshness is uncertain: ${JSON.stringify(queryState)}`, async () => {
 		const page = await fixture({ queryState })
 		assert.equal(page.part("invoice-report-financial-totals"), undefined)
+		assert.equal(page.part("invoice-report-counts"), undefined)
 		assert.equal(page.part("invoice-report-row-42"), undefined)
 		assert.equal(page.button("Export applied report CSV").props.disabled, true)
 		page.button("Export applied report CSV").props.onClick()
@@ -409,6 +471,7 @@ test("offline reports never present cached totals as fresh or export CSV, includ
 	const click = page.button("Export applied report CSV").props.onClick
 	page.setOnline(false)
 	assert.equal(page.part("invoice-report-financial-totals"), undefined)
+	assert.equal(page.part("invoice-report-counts"), undefined)
 	assert.equal(page.part("invoice-report-row-42"), undefined)
 	assert.match(page.text(), /Last-loaded totals and rows are hidden while offline/)
 	click()

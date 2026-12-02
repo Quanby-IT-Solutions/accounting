@@ -89,11 +89,22 @@ function routeAccess(grants) {
 	)
 }
 
-function dashboard(grants, session = { user: { id: "invoice-user", companyId: "same-company" } }) {
+function dashboard(
+	grants,
+	session = { user: { id: "invoice-user", companyId: "same-company" } },
+	onAccess
+) {
+	const access = routeAccess(grants)
 	return load(`${workspace}/dashboard/page.tsx`, {
 		"next/navigation": { redirect },
 		"@repo/contracts": routes,
-		"@/core/lib/user-route-access": routeAccess(grants),
+		"@/core/lib/user-route-access": {
+			getUserRouteAccess: (...args) => {
+				onAccess?.(...args)
+				return access.getUserRouteAccess(...args)
+			},
+		},
+		"@/features/dashboard/components/invoice-dashboard": { InvoiceDashboard: "InvoiceDashboard" },
 		"@/services/better-auth/auth-server": { getSession: async () => session },
 	}).default
 }
@@ -198,13 +209,43 @@ test("home and accounting open invoices directly", () => {
 	}
 })
 
-test("dashboard sends existing canonical and legacy invoice grants to invoices", async () => {
-	for (const grant of [invoice, legacyInvoice])
-		await assert.rejects(dashboard([grant])(), redirectTo(invoice))
+test("dashboard renders scoped reports for existing canonical and legacy invoice grants", async () => {
+	for (const grant of [invoice, legacyInvoice]) {
+		const page = await dashboard([grant])()
+		assert.equal(page.type, "InvoiceDashboard")
+		assert.deepEqual(asJSON(page.props), { companyId: "same-company", userId: "invoice-user" })
+	}
+})
+
+test("dashboard fails closed before tenant reads when a company assignment is missing", async () => {
+	for (const companyId of [undefined, null, "", "   "]) {
+		let reads = 0
+		const page = await dashboard(
+			[invoice],
+			{ user: { id: "invoice-user", companyId } },
+			() => reads++
+		)()
+		assert.match(text(page), /Company workspace required/)
+		assert.equal(reads, 0)
+		assert.notEqual(page.type, "InvoiceDashboard")
+	}
+})
+
+test("Dashboard is the first invoice navigation item while the Invoice destination stays unchanged", () => {
+	const { INVOICE_NAVIGATION: items } = load(
+		"apps/web/core/components/sidebar/invoice-navigation.ts"
+	)
+	assert.deepEqual(asJSON(items[0]), {
+		title: "Dashboard",
+		href: "/dashboard",
+		description: "Review invoice totals, statuses, and reports.",
+		section: "invoice",
+	})
+	assert.equal(items[1].href, invoice)
 })
 
 test("a user without invoice access reaches an access notice without a redirect loop", async () => {
-	for (const grants of [[], removedRoutes]) {
+	for (const grants of [[], ["/dashboard"], removedRoutes]) {
 		const access = await routeAccess(grants).getUserRouteAccess("invoice-user")
 		assert.deepEqual(asJSON(access.allowedRoutes), ["/dashboard"])
 		assert.equal(routes.isRouteAllowedByUser(invoice, access.allowedRoutes), false)

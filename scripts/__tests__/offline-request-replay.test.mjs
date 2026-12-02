@@ -540,6 +540,69 @@ test("a lost online paper-register response never becomes an electronic invoice 
 	)
 })
 
+for (const path of [
+	"/api/v1/einvoice/branches",
+	"/api/v1/einvoice/branches/?scope=current",
+	"/api/v1/einvoice/branches/42",
+]) {
+	test(`dashboard branch directory ${path} requires a live read despite an old snapshot`, async () => {
+		let fail = false
+		const { runtime, context, navigator, window, database } = fixture({
+			failRequest: url => fail && url.includes("/einvoice/branches"),
+		})
+		await runtime.activate(context)
+		navigator.onLine = true
+		const url = `${origin}${path}`
+		await window.fetch(url)
+		await new Promise(resolve => setImmediate(resolve))
+		assert.equal(
+			[...database.stores.get("snapshots").values()].some(row => row.url === path),
+			false
+		)
+		database.stores.get("snapshots").set(path, {
+			key: path,
+			scope: `${context.userId}:${context.companyId}`,
+			url: path,
+			data: [{ id: 42, name: "Old branch label" }],
+			savedAt: "2026-11-30T00:00:00.000Z",
+			label: "Old branch directory",
+		})
+		fail = true
+		await assert.rejects(window.fetch(url), /Response lost/)
+		navigator.onLine = false
+		await assert.rejects(window.fetch(url), /Failed to fetch/)
+		assert.equal(
+			(await runtime.listSnapshots()).some(row => row.url === path),
+			false
+		)
+	})
+}
+
+test("prepared invoice branches retain saved-data fallback after a failed online read", async () => {
+	const { runtime, context, navigator, window, database } = fixture({
+		failRequest: url => url.endsWith("/api/v1/branches"),
+	})
+	await runtime.activate(context)
+	const path = "/api/v1/branches",
+		branches = [{ id: 21, name: "Prepared invoice branch" }]
+	database.stores.get("snapshots").set(path, {
+		key: path,
+		scope: `${context.userId}:${context.companyId}`,
+		url: path,
+		data: branches,
+		savedAt: "2026-11-30T00:00:00.000Z",
+		label: "Branches",
+	})
+	for (const online of [true, false]) {
+		navigator.onLine = online
+		const response = await window.fetch(`${origin}${path}`)
+		assert.equal(response.status, 200)
+		assert.equal(response.headers.get("X-QAcctg-Offline-Data"), "1")
+		assert.deepEqual(await response.json(), branches)
+	}
+	assert.equal((await runtime.listMutations()).length, 0)
+})
+
 for (const path of ["/invoice-reports", "/invoice-reports/csv"]) {
 	test(`invoice report ${path} is never snapshotted or substituted after a read failure`, async () => {
 		let fail = false
@@ -627,16 +690,14 @@ test("archive metadata and verified bytes require live reads without saved-data 
 			[...database.stores.get("snapshots").values()].some(row => row.url === path),
 			false
 		)
-		database.stores
-			.get("snapshots")
-			.set(path, {
-				key: path,
-				scope: `${context.userId}:${context.companyId}`,
-				url: path,
-				data: { documents: [{ id: "old-foreign" }] },
-				savedAt: "2026-11-30T00:00:00Z",
-				route: "/accounting/sales-invoice",
-			})
+		database.stores.get("snapshots").set(path, {
+			key: path,
+			scope: `${context.userId}:${context.companyId}`,
+			url: path,
+			data: { documents: [{ id: "old-foreign" }] },
+			savedAt: "2026-11-30T00:00:00Z",
+			route: "/accounting/sales-invoice",
+		})
 		fail = true
 		await assert.rejects(window.fetch(`${origin}${path}`), /Response lost/)
 		navigator.onLine = false

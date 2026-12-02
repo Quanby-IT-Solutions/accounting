@@ -4,6 +4,7 @@ import { isRouteAllowedByUser } from "@repo/contracts"
 
 import { getUserRouteAccess } from "@/core/lib/user-route-access"
 import { getSession } from "@/services/better-auth/auth-server"
+import { InvoiceDashboard } from "@/features/dashboard/components/invoice-dashboard"
 
 export default async function DashboardPage() {
 	const session = await getSession()
@@ -12,9 +13,20 @@ export default async function DashboardPage() {
 		companyId?: string | null
 		isAdmin?: boolean
 	}
-	const access = await getUserRouteAccess(user.id, user.isAdmin === true, user.companyId)
+	const companyId = user.companyId
+	if (typeof companyId !== "string" || !companyId.trim())
+		return (
+			<div className="mx-auto max-w-xl p-6">
+				<h1 className="text-xl font-semibold">Company workspace required</h1>
+				<p className="text-muted-foreground mt-2">
+					Ask your company administrator to assign or select a company workspace before viewing
+					invoice reports.
+				</p>
+			</div>
+		)
+	const access = await getUserRouteAccess(user.id, user.isAdmin === true, companyId)
 	if (isRouteAllowedByUser("/accounting/sales-invoice", access.allowedRoutes))
-		redirect("/accounting/sales-invoice")
+		return <InvoiceDashboard companyId={companyId} userId={user.id} />
 	return (
 		<div className="mx-auto max-w-xl p-6">
 			<h1 className="text-xl font-semibold">Invoice access required</h1>

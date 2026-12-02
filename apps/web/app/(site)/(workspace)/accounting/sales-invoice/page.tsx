@@ -111,7 +111,6 @@ import {
 	InvoiceQrEnlargeDialog,
 	InvoiceQrScanDialog,
 } from "@/features/sales-invoice-official-receipt/components/invoice-qr"
-import { InvoiceReportPanel } from "@/features/sales-invoice-official-receipt/components/invoice-report-panel"
 import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
 import { StatutoryBenefitVerificationFields } from "@/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields"
 import {
@@ -3947,26 +3946,11 @@ export default function SalesInvoicePage() {
 						</Button>
 					</div>
 				) : null}
-				<InvoiceReportPanel
-					key={`${workspaceUserId}:${session?.user && "companyId" in session.user ? session.user.companyId : formState.companyId}`}
-					companyId={
-						session?.user &&
-						"companyId" in session.user &&
-						typeof session.user.companyId === "string"
-							? session.user.companyId
-							: formState.companyId
-					}
-					userId={workspaceUserId ?? ""}
-					branches={setupOptionsLoading || setupOptionsError ? [] : setupOptions.branches}
-					branchesReady={!setupOptionsLoading && !setupOptionsError}
-				/>
-
 				<div className="space-y-4">
 					<div>
 						<h2 className="text-base font-semibold">Invoice register</h2>
 						<p className="text-muted-foreground mt-1 text-xs">
-							The filters below apply to this register. Invoice report totals and CSV use their
-							separate applied filters above.
+							The filters below apply to this invoice register.
 						</p>
 					</div>
 					<SourceDocumentToolbar

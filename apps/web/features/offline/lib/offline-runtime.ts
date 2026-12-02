@@ -377,6 +377,9 @@ export function offlineRuntimeFactory(
 		// Financial reports and CSV must always be live; old snapshots are never evidence of current totals.
 		if (path === "/api/v1/invoice-reports" || path.startsWith("/api/v1/invoice-reports/"))
 			return null
+		// Dashboard branch choices must reflect the live directory, not saved setup labels.
+		if (path === "/api/v1/einvoice/branches" || path.startsWith("/api/v1/einvoice/branches/"))
+			return null
 		if (
 			(path === "/api/setup/issuing-scope" && !url.search) ||
 			(path === "/api/setup/document-series/resolve" &&
