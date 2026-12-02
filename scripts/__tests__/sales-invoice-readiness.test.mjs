@@ -420,6 +420,9 @@ async function mount({
 				InvoiceCreditPanel: "InvoiceCreditPanel",
 				isCreditEligibleInvoice: creditEligibility,
 			},
+			"@/features/sales-invoice-official-receipt/components/invoice-report-panel": {
+				InvoiceReportPanel: "InvoiceReportPanel",
+			},
 			"@/services/realtime/use-realtime-refresh": {
 				useRealtimeRefresh(callback) {
 					revision = callback
@@ -1342,7 +1345,7 @@ test("a failed initial invoice read shows a safe retry state instead of zero tot
 	assert.equal(page.invoiceRefetches, 1)
 	assert.match(page.text(), /000128/)
 	assert.doesNotMatch(page.text(), /Invoice records could not be loaded/)
-	assert.ok(page.nodes().some(node => node.type === "FinanceSummaryStrip"))
+	assert.ok(page.nodes().some(node => node.type === "InvoiceReportPanel"))
 	assert.equal(page.writes.length, 0, "retrying a read cannot create or replace invoices")
 })
 
@@ -1427,20 +1430,22 @@ test("an invoice server-upgrade failure preserves cached records and their stale
 	assert.match(page.text(), /Showing the last loaded records/)
 	assert.match(page.text(), /000128/)
 	assert.doesNotMatch(page.text(), /Check your connection|No invoice records found/)
-	assert.ok(page.nodes().some(node => node.type === "FinanceSummaryStrip"))
+	assert.ok(page.nodes().some(node => node.type === "InvoiceReportPanel"))
 	assert.equal(page.writes.length, 0)
 })
 
-test("a failed invoice refresh keeps cached records and totals visible with a stale-data notice", async () => {
+test("a failed invoice refresh keeps cached register records visible without deriving report totals", async () => {
 	const query = { isError: true, isFetching: false }
 	const page = await mount({ invoices: [numberedInvoice], invoicesQueryState: query })
 	assert.match(page.text(), /Invoice records could not be refreshed/)
 	assert.match(page.text(), /Showing the last loaded records/)
 	assert.match(page.text(), /000128/)
 	assert.doesNotMatch(page.text(), /No invoice records found/)
-	const summary = page.nodes().find(node => node.type === "FinanceSummaryStrip")
-	assert.ok(summary)
-	assert.match(String(summary.props.items[0].value), /100\.00/)
+	assert.ok(page.nodes().some(node => node.type === "InvoiceReportPanel"))
+	assert.equal(
+		page.nodes().some(node => node.type === "FinanceSummaryStrip"),
+		false
+	)
 	assert.equal(
 		page.nodes().find(node => node.type === "SourceDocumentToolbar").props.countLabel,
 		"1 invoices"
@@ -2390,7 +2395,7 @@ test("saved historical drafts reopen their original reference and source registr
 	)
 })
 
-test("unconfirmed historical face amounts do not become outstanding balances or financial-summary sales", async () => {
+test("unconfirmed historical face amounts stay out of register balances and report totals are server-owned", async () => {
 	const historical = {
 		...numberedInvoice,
 		recordOrigin: "historical",
@@ -2408,12 +2413,17 @@ test("unconfirmed historical face amounts do not become outstanding balances or 
 			{ ...numberedInvoice, id: 129, netAmount: "50.00", balanceDue: "20.00" },
 		],
 	})
-	const summary = page.nodes().find(node => node.type === "FinanceSummaryStrip")
-	assert.ok(summary)
-	const rendered = JSON.stringify(summary.props)
-	assert.match(rendered, /50\.00/)
-	assert.match(rendered, /20\.00/)
-	assert.doesNotMatch(rendered, /950\.00|920\.00|900\.00/)
+	const report = page.nodes().find(node => node.type === "InvoiceReportPanel")
+	assert.ok(report)
+	assert.equal(
+		page.nodes().some(node => node.type === "FinanceSummaryStrip"),
+		false
+	)
+	assert.equal(
+		Object.hasOwn(report.props, "invoices"),
+		false,
+		"reports do not aggregate cached register rows"
+	)
 	const balanceCells = page
 		.nodes()
 		.filter(node => node.type === "TableCell" && node.props["data-label"] === "Balance")
@@ -4990,12 +5000,7 @@ test("posted unpaid invoices are labeled Posted while paid invoices retain Paid 
 		.nodes()
 		.filter(node => node.type === "TableCell" && node.props["data-label"] === "Status")
 	assert.deepEqual(statuses.map(text), ["posted", "paid"])
-	assert.ok(
-		page
-			.nodes()
-			.find(node => node.type === "FinanceSummaryStrip")
-			.props.items.some(item => item.label === "Posted")
-	)
+	assert.ok(page.nodes().some(node => node.type === "InvoiceReportPanel"))
 	assert.equal(
 		text(page.nodes().find(node => node.type === "SelectItem" && node.props.value === "submitted")),
 		"posted"
@@ -5954,5 +5959,33 @@ test("a viewer workspace keeps the embedded credit panel read-only even when the
 	const panel = page.nodes().find(node => node.type === "InvoiceCreditPanel")
 	assert.equal(panel.props.readOnly, true)
 	assert.equal(panel.props.userId, "test-user")
+	assert.equal(page.writes.length, 0)
+})
+
+test("server invoice reports remain separate from register filters and use only loaded company branch choices", async () => {
+	const page = await mount({
+		branches: registeredInvoiceBranches,
+		invoices: [mixedVatInvoice({ status: "paid", postingStatus: "posted" })],
+	})
+	const before = page.nodes().find(node => node.type === "InvoiceReportPanel")
+	assert.equal(before.props.userId, "test-user")
+	assert.deepEqual(
+		Array.from(before.props.branches, branch => branch.id),
+		["21", "22"]
+	)
+	assert.equal(before.props.branchesReady, true)
+	assert.equal(Object.hasOwn(before.props, "invoices"), false)
+	await page.select("sales-invoice-status", "draft")
+	page.input("sales-invoice-date-from", "2026-01-01")
+	page.input("sales-invoice-date-to", "2026-01-31")
+	const after = page.nodes().find(node => node.type === "InvoiceReportPanel")
+	assert.equal(after.props.companyId, before.props.companyId)
+	assert.equal(Object.hasOwn(after.props, "status"), false)
+	assert.equal(Object.hasOwn(after.props, "from"), false)
+	assert.match(page.text(), /Invoice report totals and CSV use their separate applied filters/)
+	assert.equal(
+		page.nodes().some(node => node.type === "FinanceSummaryStrip"),
+		false
+	)
 	assert.equal(page.writes.length, 0)
 })

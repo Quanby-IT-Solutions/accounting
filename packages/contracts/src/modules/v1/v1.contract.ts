@@ -48,6 +48,7 @@ import {
 } from "./integration-capabilities/integration-capabilities.contract.js"
 import { inventoryBatchesContract } from "./inventory-batches/inventory-batches.contract.js"
 import { invoiceCreditsContract } from "./invoice-credits/invoice-credits.contract.js"
+import { invoiceReportsContract } from "./invoice-reports/invoice-reports.contract.js"
 import { itemsContract } from "./items/items.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
 import { looseleafBooksContract } from "./looseleaf-books/looseleaf-books.contract.js"
@@ -121,6 +122,7 @@ type V1FeatureContracts = {
 	voidTransactions: typeof voidTransactionsContract
 	refundTransactions: typeof refundTransactionsContract
 	salesReturns: typeof salesReturnsContract
+	invoiceReports: typeof invoiceReportsContract
 	invoiceCredits: typeof invoiceCreditsContract
 	xReadings: typeof xReadingsContract
 	zReadings: typeof zReadingsContract
@@ -215,6 +217,7 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		voidTransactions: voidTransactionsContract,
 		refundTransactions: refundTransactionsContract,
 		salesReturns: salesReturnsContract,
+		invoiceReports: invoiceReportsContract,
 		invoiceCredits: invoiceCreditsContract,
 		xReadings: xReadingsContract,
 		zReadings: zReadingsContract,

@@ -83,7 +83,6 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
-import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { BirEisStatusPanel } from "@/features/bir-eis/components/bir-eis-status-panel"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -112,6 +111,7 @@ import {
 	InvoiceQrEnlargeDialog,
 	InvoiceQrScanDialog,
 } from "@/features/sales-invoice-official-receipt/components/invoice-qr"
+import { InvoiceReportPanel } from "@/features/sales-invoice-official-receipt/components/invoice-report-panel"
 import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
 import { StatutoryBenefitVerificationFields } from "@/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields"
 import {
@@ -2389,16 +2389,6 @@ export default function SalesInvoicePage() {
 	const invoiceServerUpgradeRequired =
 		invoicesQuery.isError &&
 		Boolean(invoiceListApiMessage?.includes("The database is missing required application setup."))
-	const financialInvoices = rawInvoices.filter(invoice => !isUnconfirmedHistoricalInvoice(invoice))
-	const totalSales = financialInvoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
-	const totalBalance = financialInvoices.reduce(
-		(sum, invoice) => sum + Number(invoice.balanceDue),
-		0
-	)
-	const draftCount = rawInvoices.filter(invoice => invoice.status === "draft").length
-	const submittedCount = rawInvoices.filter(
-		invoice => displayInvoiceStatus(invoice) === "submitted"
-	).length
 	const selectedCustomer = lookupById(setupOptions.customers, formState.customerId)
 	const selectableCustomers = setupOptions.customers.filter(
 		customer => customer.status === "Active" && customer.arStatus !== "Blocked"
@@ -3934,7 +3924,7 @@ export default function SalesInvoicePage() {
 									? invoiceListApiMessage
 										? "Invoice records remain unavailable until the reported issue is resolved."
 										: "Check your connection and retry loading your records."
-									: "Showing the last loaded records. Totals and statuses may be out of date."}
+									: "Showing the last loaded records. Register statuses may be out of date."}
 							</p>
 						</div>
 						<Button
@@ -3948,39 +3938,28 @@ export default function SalesInvoicePage() {
 						</Button>
 					</div>
 				) : null}
-				{!invoiceListUnavailable ? (
-					<FinanceSummaryStrip
-						variant="cards"
-						items={[
-							{
-								label: "Total Invoiced",
-								value: isInvoiceDataLoading ? (
-									<Skeleton className="h-6 w-28" />
-								) : (
-									formatCurrency(totalSales)
-								),
-							},
-							{
-								label: "Outstanding",
-								value: isInvoiceDataLoading ? (
-									<Skeleton className="h-6 w-28" />
-								) : (
-									formatCurrency(totalBalance)
-								),
-							},
-							{
-								label: "Posted",
-								value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : submittedCount,
-							},
-							{
-								label: "Drafts",
-								value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : draftCount,
-							},
-						]}
-					/>
-				) : null}
+				<InvoiceReportPanel
+					key={`${workspaceUserId}:${session?.user && "companyId" in session.user ? session.user.companyId : formState.companyId}`}
+					companyId={
+						session?.user &&
+						"companyId" in session.user &&
+						typeof session.user.companyId === "string"
+							? session.user.companyId
+							: formState.companyId
+					}
+					userId={workspaceUserId ?? ""}
+					branches={setupOptionsLoading || setupOptionsError ? [] : setupOptions.branches}
+					branchesReady={!setupOptionsLoading && !setupOptionsError}
+				/>
 
 				<div className="space-y-4">
+					<div>
+						<h2 className="text-base font-semibold">Invoice register</h2>
+						<p className="text-muted-foreground mt-1 text-xs">
+							The filters below apply to this register. Invoice report totals and CSV use their
+							separate applied filters above.
+						</p>
+					</div>
 					<SourceDocumentToolbar
 						id="sales-invoice-search"
 						search={search}

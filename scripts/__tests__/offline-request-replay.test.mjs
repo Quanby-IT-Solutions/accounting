@@ -539,3 +539,41 @@ test("a lost online paper-register response never becomes an electronic invoice 
 		false
 	)
 })
+
+for (const path of ["/invoice-reports", "/invoice-reports/csv"]) {
+	test(`invoice report ${path} is never snapshotted or substituted after a read failure`, async () => {
+		let fail = false
+		const { runtime, context, navigator, window, database } = fixture({
+			failRequest: url => fail && url.includes(path),
+		})
+		await runtime.activate(context)
+		navigator.onLine = true
+		const url = `${origin}/api/v1${path}?from=2026-11-01&to=2026-11-30`
+		await window.fetch(url)
+		await new Promise(resolve => setImmediate(resolve))
+		assert.equal(
+			[...database.stores.get("snapshots").values()].some(row => row.url?.includes(path)),
+			false
+		)
+		// Old runtimes may have retained a successful report; it is not a live result.
+		database.stores
+			.get("snapshots")
+			.set(`old-${path}`, {
+				key: `old-${path}`,
+				scope: `${context.userId}:${context.companyId}`,
+				url: `/api/v1${path}?from=2026-11-01&to=2026-11-30`,
+				data: { netInvoiced: "999.00" },
+				savedAt: "2026-11-30T00:00:00.000Z",
+				label: "Old report",
+				route: "/accounting/sales-invoice",
+			})
+		fail = true
+		await assert.rejects(window.fetch(url), /Response lost/)
+		navigator.onLine = false
+		await assert.rejects(window.fetch(url), /Failed to fetch/)
+		assert.equal(
+			(await runtime.listSnapshots()).some(row => row.url?.includes(path)),
+			false
+		)
+	})
+}

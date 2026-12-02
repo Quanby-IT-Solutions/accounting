@@ -361,6 +361,9 @@ export function offlineRuntimeFactory(
 	// never enter the snapshot cache, and a denied response never falls back to data.
 	function source(url: URL): { label: string; route: string } | null {
 		const path = url.pathname
+		// Financial reports and CSV must always be live; old snapshots are never evidence of current totals.
+		if (path === "/api/v1/invoice-reports" || path.startsWith("/api/v1/invoice-reports/"))
+			return null
 		if (
 			(path === "/api/setup/issuing-scope" && !url.search) ||
 			(path === "/api/setup/document-series/resolve" &&

@@ -15,3 +15,5 @@ export * from "./product-identity.js"
 
 // Re-export useful types from @orpc packages for convenience
 export type { ContractRouter } from "@orpc/contract"
+
+export * from "./invoice-report.js"

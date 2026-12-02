@@ -104,6 +104,10 @@
 		"./withholding-amount": {
 			"types": "./dist/withholding-amount.d.ts",
 			"default": "./dist/withholding-amount.js"
+		},
+		"./invoice-report": {
+			"types": "./dist/invoice-report.d.ts",
+			"default": "./dist/invoice-report.js"
 		}
 	},
 	"scripts": {

@@ -142,7 +142,8 @@
 			"^@repo/contracts/statutory-benefits$": "<rootDir>/../../../packages/contracts/src/statutory-benefits.ts",
 			"^@repo/contracts/expanding-withholding-tax$": "<rootDir>/../../../packages/contracts/src/expanding-withholding-tax.ts",
 			"^@repo/contracts/withholding-amount$": "<rootDir>/../../../packages/contracts/src/withholding-amount.ts",
-			"^\\./expanding-withholding-tax\\.js$": "<rootDir>/../../../packages/contracts/src/expanding-withholding-tax.ts"
+			"^\\./expanding-withholding-tax\\.js$": "<rootDir>/../../../packages/contracts/src/expanding-withholding-tax.ts",
+			"^@repo/contracts/invoice-report$": "<rootDir>/../../../packages/contracts/src/invoice-report.ts"
 		}
 	}
 }
