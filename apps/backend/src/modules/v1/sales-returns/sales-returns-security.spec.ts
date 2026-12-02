@@ -34,9 +34,9 @@ import { SalesReturnsService } from "./sales-returns.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
 jest.mock("@repo/contracts", () => ({
-	ACCOUNTANT_APP_ROUTE_PATHS: ["/accounting/sales-return"],
-	COMPANY_ADMIN_APP_ROUTE_PATHS: ["/accounting/sales-return"],
-	CORE_APP_ROUTE_PATHS: ["/accounting/sales-return"],
+	ACCOUNTANT_APP_ROUTE_PATHS: ["/accounting/sales-invoice"],
+	COMPANY_ADMIN_APP_ROUTE_PATHS: ["/accounting/sales-invoice"],
+	CORE_APP_ROUTE_PATHS: ["/accounting/sales-invoice"],
 	isRouteAllowedByUser: (route: string, grants: string[]) => grants.includes(route),
 }))
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
@@ -46,6 +46,9 @@ jest.mock("@/modules/v1/adjustment-documents/adjustment-document.factory", () =>
 	createPostedAdjustmentDocument: jest.fn(),
 }))
 
+// LEGACY OPTIONAL SUITE: NOT RUN for QEI-010. Original VAT/cost posting evidence
+// fixtures need modernization before this suite can validate the current credit workflow.
+// Current QEI-010 coverage uses the DB-free invoice-credit policy and lifecycle tests.
 // Explicit opt-in, private Unix socket only. No application connection or records.
 const postgresBin = process.env.RETURN_SECURITY_TEST_POSTGRES_BIN
 const integration = postgresBin ? describe : describe.skip
@@ -220,7 +223,7 @@ integration("sales return tenant authorization with real PostgreSQL predicates",
 		await db.insert(userPageAccess).values(
 			["actor-a", "reader", "legacy-admin"].map(userId => ({
 				userId,
-				routePath: "/accounting/sales-return",
+				routePath: "/accounting/sales-invoice",
 			}))
 		)
 		await db.insert(branches).values([
@@ -360,7 +363,7 @@ integration("sales return tenant authorization with real PostgreSQL predicates",
 		await expect(service.list({}, "actor-a")).rejects.toBeInstanceOf(ForbiddenException)
 		await db
 			.insert(userPageAccess)
-			.values({ userId: "actor-a", routePath: "/accounting/sales-return" })
+			.values({ userId: "actor-a", routePath: "/accounting/sales-invoice" })
 		const original = db.transaction.bind(db)
 		const transaction = jest.spyOn(db, "transaction").mockImplementationOnce(async operation => {
 			await db

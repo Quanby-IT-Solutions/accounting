@@ -107,6 +107,7 @@ import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/securit
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { BIR_EIS_CAPTURE, type EisInvoiceCapture } from "@/modules/bir-eis/eis-capture-token"
+import type { InvoicePostingCostLine } from "@/modules/document-archive/archive-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import {
@@ -1697,8 +1698,76 @@ export class SalesInvoiceOfficialReceiptService {
 			createdById: invoice.cashierId ?? actorId ?? null,
 		})
 		// Preserve the issued invoice before an automatic cash collection creates its receipt.
-		if (!historical)
-			await this.documentArchive.captureInvoice(tx, invoice.id, "invoice_posted", actorId)
+		if (!historical) {
+			const postingCosts: InvoicePostingCostLine[] = []
+			let defaultInventoryAccountId: number | undefined
+			let defaultCogsAccountId: number | undefined
+			for (const line of totals.lines) {
+				const costAmount = line.cogsAmount
+				if (costAmount !== line.inventoryReduction)
+					throw new BadRequestException(
+						"The invoice's original inventory and cost posting must agree."
+					)
+				const hasCost = (parseInvoiceMoneyCents(costAmount) ?? -1n) > 0n
+				if (hasCost && !line.inventoryAccountId && defaultInventoryAccountId === undefined)
+					defaultInventoryAccountId = await this.getPostingAccountId(
+						tx,
+						invoice.companyId,
+						"1300",
+						"original inventory cost evidence"
+					)
+				if (hasCost && !line.cogsAccountId && defaultCogsAccountId === undefined)
+					defaultCogsAccountId = await this.getPostingAccountId(
+						tx,
+						invoice.companyId,
+						"5000",
+						"original cost evidence"
+					)
+				postingCosts.push({
+					lineNo: line.lineNo,
+					quantity: line.quantity,
+					costAmount,
+					inventoryAccountId: hasCost
+						? (line.inventoryAccountId ?? defaultInventoryAccountId!)
+						: null,
+					cogsAccountId: hasCost ? (line.cogsAccountId ?? defaultCogsAccountId!) : null,
+					inventoryAccountCode: null,
+					cogsAccountCode: null,
+				})
+			}
+			const accountIds = [
+				...new Set(
+					postingCosts
+						.flatMap(line => [line.inventoryAccountId, line.cogsAccountId])
+						.filter((id): id is number => id !== null)
+				),
+			]
+			if (accountIds.length) {
+				const accounts: Array<{ id: number; accountCode: string }> = await tx
+					.select({ id: chartOfAccounts.id, accountCode: chartOfAccounts.accountCode })
+					.from(chartOfAccounts)
+					.where(
+						and(
+							eq(chartOfAccounts.companyId, invoice.companyId),
+							inArray(chartOfAccounts.id, accountIds)
+						)
+					)
+				const codes = new Map(accounts.map(account => [account.id, account.accountCode]))
+				for (const line of postingCosts) {
+					line.inventoryAccountCode =
+						line.inventoryAccountId === null ? null : (codes.get(line.inventoryAccountId) ?? null)
+					line.cogsAccountCode =
+						line.cogsAccountId === null ? null : (codes.get(line.cogsAccountId) ?? null)
+				}
+			}
+			await this.documentArchive.captureInvoice(
+				tx,
+				invoice.id,
+				"invoice_posted",
+				actorId,
+				postingCosts
+			)
+		}
 		if (!historical && this.birEis) await this.birEis.capture(tx, invoice.id, totals.lines)
 		const netCents = parseInvoiceMoneyCents(totals.netAmount)
 		const paidCents = parseInvoiceMoneyCents(invoice.amountPaid ?? "0") ?? 0n

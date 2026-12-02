@@ -12,9 +12,12 @@ export const SalesReturnPostingStatusSchema = z.enum(salesReturnPostingStatuses)
 export const salesReturnConditions = ["good", "damaged", "defective", "expired"] as const
 export const SalesReturnConditionSchema = z.enum(salesReturnConditions)
 
+export const CreditMemoKindSchema = z.enum(["quantity_return", "price_reduction"])
+
 export const SalesReturnSchema = z.object({
 	id: z.number().int().positive(),
 	returnNo: z.string(),
+	memoKind: CreditMemoKindSchema,
 	salesInvoiceId: z.number().int().positive(),
 	salesInvoiceLineId: z.number().int().positive().nullable(),
 	originalReceiptNo: z.string(),
@@ -67,8 +70,10 @@ export const SalesReturnIdSchema = z.object({
 export const RequestSalesReturnSchema = z.object({
 	salesInvoiceId: z.number().int().positive(),
 	salesInvoiceLineId: z.number().int().positive().optional(),
-	returnReason: z.string().min(1),
-	quantityReturned: z.number().positive(),
+	returnReason: z.string().trim().min(1),
+	memoKind: CreditMemoKindSchema.optional(),
+	requestId: z.string().uuid().optional(),
+	quantityReturned: z.number().min(0),
 	itemCondition: SalesReturnConditionSchema,
 	restock: z.boolean().optional(),
 	returnAmount: z.number().positive(),
@@ -82,7 +87,8 @@ export const RequestSalesReturnSchema = z.object({
 export const UpdateSalesReturnSchema = z.object({
 	id: z.number().int().positive(),
 	returnReason: z.string().min(1).optional(),
-	quantityReturned: z.number().positive().optional(),
+	memoKind: CreditMemoKindSchema.optional(),
+	quantityReturned: z.number().min(0).optional(),
 	itemCondition: SalesReturnConditionSchema.optional(),
 	restock: z.boolean().optional(),
 	returnAmount: z.number().positive().optional(),

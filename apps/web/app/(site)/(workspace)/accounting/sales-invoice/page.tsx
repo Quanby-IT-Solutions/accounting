@@ -102,6 +102,10 @@ import {
 	type SalesInvoice,
 	type SalesInvoiceListInput,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
+import {
+	InvoiceCreditPanel,
+	isCreditEligibleInvoice,
+} from "@/features/sales-invoice-official-receipt/components/invoice-credit-panel"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import {
 	InvoiceQrCode,
@@ -6692,6 +6696,28 @@ export default function SalesInvoicePage() {
 										Delivery history
 									</Button>
 								</section>
+							) : null}
+							{detailInvoice && isCreditEligibleInvoice(detailInvoice) ? (
+								<InvoiceCreditPanel
+									key={`${workspaceUserId}:${detailInvoice.companyId}:${detailInvoice.id}`}
+									invoice={detailInvoice}
+									userId={workspaceUserId ?? ""}
+									online={deviceOnline}
+									readOnly={
+										!workspaceUserId ||
+										Boolean(
+											session?.user &&
+											"isReadOnlyWorkspace" in session.user &&
+											session.user.isReadOnlyWorkspace === true
+										) ||
+										!(
+											currentRole === "accountant" ||
+											Boolean(
+												session?.user && "isAdmin" in session.user && session.user.isAdmin === true
+											)
+										)
+									}
+								/>
 							) : null}
 							{detailInvoice ? (
 								<BirEisStatusPanel

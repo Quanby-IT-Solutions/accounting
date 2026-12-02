@@ -147,7 +147,16 @@ function fixture() {
 	jest.spyOn(service as any, "getPostingAccountId").mockResolvedValue(1010)
 	jest.spyOn(service as any, "computeTotals").mockResolvedValue({
 		grossAmount: "100.00",
-		lines: [{ ...line, lineNo: 1, taxType: "non_vat" }],
+		lines: [
+			{
+				...line,
+				quantity: "1.0000",
+				lineNo: 1,
+				taxType: "non_vat",
+				cogsAmount: "0.00",
+				inventoryReduction: "0.00",
+			},
+		],
 		sellerVatRegistrationType: "non_vat",
 		netAmount: "100.00",
 		discountAmount: "0.00",
@@ -262,7 +271,14 @@ describe("creating and posting an invoice atomically", () => {
 			expect(state.journals).toHaveLength(1)
 			expect(state.collections).toHaveLength(Number(paymentCount))
 			expect(archive.captureInvoice).toHaveBeenNthCalledWith(1, tx, 5, "draft_created", "actor")
-			expect(archive.captureInvoice).toHaveBeenNthCalledWith(2, tx, 5, "invoice_posted", "actor")
+			expect(archive.captureInvoice).toHaveBeenNthCalledWith(
+				2,
+				tx,
+				5,
+				"invoice_posted",
+				"actor",
+				expect.arrayContaining([expect.objectContaining({ lineNo: 1, costAmount: "0.00" })])
+			)
 		}
 	)
 
@@ -478,11 +494,59 @@ describe("invoice to journal posting transaction", () => {
 		)
 	})
 
+	it("captures computed original per-line posting cost and custom account identities before catalog changes", async () => {
+		const { service, tx, archive } = fixture()
+		const totals = await (service as any).computeTotals([], "company-a")
+		jest.mocked((service as any).computeTotals).mockResolvedValue({
+			...totals,
+			lines: [
+				{
+					...totals.lines[0],
+					quantity: "2.0000",
+					cogsAmount: "25.00",
+					inventoryReduction: "25.00",
+					inventoryAccountId: 13,
+					cogsAccountId: 50,
+				},
+			],
+		})
+		const select = tx.select
+		;(tx as any).select = (selection: any) =>
+			selection?.accountCode
+				? {
+						from: () => ({
+							where: async () => [
+								{ id: 13, accountCode: "1305" },
+								{ id: 50, accountCode: "5005" },
+							],
+						}),
+					}
+				: select()
+		await service.post(5, "actor")
+		expect(archive.captureInvoice).toHaveBeenCalledWith(tx, 5, "invoice_posted", "actor", [
+			{
+				lineNo: 1,
+				quantity: "2.0000",
+				costAmount: "25.00",
+				inventoryAccountId: 13,
+				cogsAccountId: 50,
+				inventoryAccountCode: "1305",
+				cogsAccountCode: "5005",
+			},
+		])
+	})
+
 	it("commits a cash invoice, sales book, and cash collection together", async () => {
 		const { service, state, payments, archive, transaction, locks, tx } = fixture()
 		const result = await service.post(5, "actor")
 		expect(result.status).toBe("paid")
-		expect(archive.captureInvoice).toHaveBeenCalledWith(tx, 5, "invoice_posted", "actor")
+		expect(archive.captureInvoice).toHaveBeenCalledWith(
+			tx,
+			5,
+			"invoice_posted",
+			"actor",
+			expect.arrayContaining([expect.objectContaining({ lineNo: 1, costAmount: "0.00" })])
+		)
 		expect(state.audits).toEqual([
 			expect.objectContaining({
 				action: "post",

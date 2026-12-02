@@ -1,0 +1,132 @@
+import { Controller, HttpException } from "@nestjs/common"
+import { Implement } from "@orpc/nest"
+import { implement, ORPCError } from "@orpc/server"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
+
+import { RequireAnyPage } from "@/common/security/require-any-page"
+import { v1 } from "@/config/api-versions.config"
+
+import { RefundTransactionsService } from "../refund-transactions/refund-transactions.service"
+import { SalesReturnsService } from "../sales-returns/sales-returns.service"
+import { InvoiceCreditsService } from "./invoice-credits.service"
+
+@Controller()
+@RequireAnyPage("/accounting/sales-invoice")
+export class InvoiceCreditsController {
+	constructor(
+		private readonly credits: SalesReturnsService,
+		private readonly refunds: RefundTransactionsService,
+		private readonly documents: InvoiceCreditsService
+	) {}
+	private async run<T>(operation: () => Promise<T>): Promise<T> {
+		try {
+			return await operation()
+		} catch (error) {
+			if (error instanceof HttpException && error.getStatus() < 500) {
+				const status = error.getStatus()
+				throw new ORPCError(
+					status === 401
+						? "UNAUTHORIZED"
+						: status === 403
+							? "FORBIDDEN"
+							: status === 404
+								? "NOT_FOUND"
+								: status === 409
+									? "CONFLICT"
+									: "BAD_REQUEST",
+					{ message: error.message }
+				)
+			}
+			throw error
+		}
+	}
+
+	@Implement(v1.invoiceCredits.listCreditMemos)
+	async listCreditMemos(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.listCreditMemos).handler(async ({ input }) =>
+			this.run(() => this.credits.list(input, session.user.id))
+		)
+	}
+
+	@Implement(v1.invoiceCredits.requestCreditMemo)
+	async requestCreditMemo(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.requestCreditMemo).handler(async ({ input }) =>
+			this.run(() =>
+				this.credits.request({ ...input, requestedById: session.user.id }, session.user.id)
+			)
+		)
+	}
+
+	@Implement(v1.invoiceCredits.approveCreditMemo)
+	async approveCreditMemo(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.approveCreditMemo).handler(async ({ input }) =>
+			this.run(() =>
+				this.credits.approve({ ...input, approvedById: session.user.id }, session.user.id)
+			)
+		)
+	}
+
+	@Implement(v1.invoiceCredits.rejectCreditMemo)
+	async rejectCreditMemo(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.rejectCreditMemo).handler(async ({ input }) =>
+			this.run(() =>
+				this.credits.reject({ ...input, rejectedById: session.user.id }, session.user.id)
+			)
+		)
+	}
+
+	@Implement(v1.invoiceCredits.postCreditMemo)
+	async postCreditMemo(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.postCreditMemo).handler(async ({ input }) =>
+			this.run(() => this.credits.post({ ...input, postedById: session.user.id }, session.user.id))
+		)
+	}
+
+	@Implement(v1.invoiceCredits.creditMemoPdf)
+	async creditMemoPdf(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.creditMemoPdf).handler(async ({ input }) =>
+			this.run(() => this.documents.creditMemoPdf(input.id, session.user.id))
+		)
+	}
+
+	@Implement(v1.invoiceCredits.listRefunds)
+	async listRefunds(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.listRefunds).handler(async ({ input }) =>
+			this.run(() => this.refunds.list(input, session.user.id))
+		)
+	}
+
+	@Implement(v1.invoiceCredits.requestRefund)
+	async requestRefund(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.requestRefund).handler(async ({ input }) =>
+			this.run(() =>
+				this.refunds.request({ ...input, requestedById: session.user.id }, session.user.id)
+			)
+		)
+	}
+
+	@Implement(v1.invoiceCredits.approveRefund)
+	async approveRefund(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.approveRefund).handler(async ({ input }) =>
+			this.run(() =>
+				this.refunds.approve({ ...input, approvedById: session.user.id }, session.user.id)
+			)
+		)
+	}
+
+	@Implement(v1.invoiceCredits.rejectRefund)
+	async rejectRefund(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.rejectRefund).handler(async ({ input }) =>
+			this.run(() =>
+				this.refunds.reject({ ...input, rejectedById: session.user.id }, session.user.id)
+			)
+		)
+	}
+
+	@Implement(v1.invoiceCredits.postRefund)
+	async postRefund(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.postRefund).handler(async ({ input }) =>
+			this.run(() => this.refunds.post({ ...input, postedById: session.user.id }, session.user.id))
+		)
+	}
+}

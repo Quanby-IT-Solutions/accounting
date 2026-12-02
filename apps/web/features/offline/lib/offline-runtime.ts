@@ -79,6 +79,15 @@ export function offlineRuntimeFactory(
 			return false
 		}
 	}
+	function liveCreditRequest(value: string) {
+		try {
+			return /^\/api\/v1\/invoice-credits(?:\/|$)/.test(new URL(value, location.origin).pathname)
+		} catch {
+			return false
+		}
+	}
+	const creditOnlineMessage =
+		"Connect to the internet to manage credit memos and recorded refunds. Review invoice history before retrying; these actions are not queued offline."
 	function rewriteStoredIds(value: unknown, ids: ReadonlyMap<string, string>): unknown {
 		if (typeof value === "string") {
 			let next = ids.get(value) ?? value
@@ -552,6 +561,8 @@ export function offlineRuntimeFactory(
 	window.fetch = async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input), location.href)
 		const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
+		if (!navigator.onLine && writeMethods.includes(method) && liveCreditRequest(url.href))
+			throw new Error(creditOnlineMessage)
 		if (!navigator.onLine && writeMethods.includes(method) && liveEmailRequest(url.href))
 			throw new Error(
 				"Connect to the internet to send invoice email. Direct email requests are not queued offline."
@@ -784,9 +795,11 @@ export function offlineRuntimeFactory(
 								}
 								// An SMTP send can have succeeded before its response was lost.
 								// Old queued email needs an explicit, reviewed send instead of replay.
-								if (liveEmailRequest(payload.url ?? "")) {
+								if (liveEmailRequest(payload.url ?? "") || liveCreditRequest(payload.url ?? "")) {
 									mutation.status = "failed"
-									mutation.error = emailOnlineMessage
+									mutation.error = liveCreditRequest(payload.url ?? "")
+										? creditOnlineMessage
+										: emailOnlineMessage
 									await store("mutations", "readwrite", store =>
 										store.put({ ...mutation, key: mutation.id })
 									)
@@ -1089,6 +1102,7 @@ export function offlineRuntimeFactory(
 			title: string
 		}) {
 			await initialized
+			if (liveCreditRequest(input.url)) throw new Error(creditOnlineMessage)
 			if (liveEmailRequest(input.url))
 				throw new Error(
 					"Connect to the internet to send invoice email. Direct email requests are not queued offline."
@@ -1187,7 +1201,7 @@ export function offlineRuntimeFactory(
 	queueWrite = async (url, method, rawBody) => {
 		if (url.origin !== location.origin || !url.pathname.startsWith("/api/v1/")) return null
 		if (url.pathname.startsWith("/api/v1/offline/")) return null
-		if (liveEmailRequest(url.href)) return null
+		if (liveEmailRequest(url.href) || liveCreditRequest(url.href)) return null
 		let payload: Record<string, unknown> = {}
 		if (rawBody) {
 			try {

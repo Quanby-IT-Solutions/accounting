@@ -5,7 +5,7 @@ import {
 	NotFoundException,
 } from "@nestjs/common"
 import { randomUUID } from "node:crypto"
-import { and, desc, eq, inArray, isNull } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -19,6 +19,7 @@ import {
 	refundTransactions,
 	salesInvoiceLines,
 	salesInvoices,
+	salesPayments,
 	salesReturns,
 	users,
 } from "@repo/db/schema"
@@ -32,6 +33,14 @@ import { DocumentArchiveService } from "@/modules/document-archive/document-arch
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
 import { buildRefundPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
+
+import {
+	assertSameCreditRequest,
+	creditRequestHash,
+	encodeRefundMetadata,
+	humanRefundReason,
+	refundMetadata,
+} from "../sales-returns/invoice-credit-metadata"
 
 type RefundOutput = V1Outputs["refundTransactions"]["list"][number]
 type RefundListInput = NonNullable<V1Inputs["refundTransactions"]["list"]>
@@ -78,8 +87,7 @@ function isRejectedReason(reason: string) {
 }
 
 function stripRejectedPrefix(reason: string) {
-	if (!isRejectedReason(reason)) return reason
-	return reason.replace(/^\[REJECTED\]\s*/i, "").trim()
+	return humanRefundReason(reason)
 }
 
 @Injectable()
@@ -143,16 +151,64 @@ export class RefundTransactionsService {
 	async request(input: RefundRequestInput, actorId: string): Promise<RefundOutput> {
 		await this.requireWorkspace(actorId, true)
 		if (!input.refundReason.trim()) throw new BadRequestException("Refund reason is required.")
+		if (!input.linkedReturnRef?.trim())
+			throw new BadRequestException(
+				"Select a posted invoice credit memo before recording its refund."
+			)
+		if (input.refundMethod === "credit")
+			throw new BadRequestException("Credit stays on account; it is not a cash or bank refund.")
+		this.moneyCents(input.refundAmount)
+		const requestHash = creditRequestHash({
+			companyActor: actorId,
+			invoiceId: input.salesInvoiceId,
+			linkedReturnRef: input.linkedReturnRef.trim(),
+			amount: toMoney(input.refundAmount),
+			method: input.refundMethod,
+			reason: input.refundReason.trim(),
+			notes: input.notes ?? null,
+		})
 		if (toNumber(input.refundAmount) <= 0)
 			throw new BadRequestException("Refund amount must be positive.")
 		const id = await this.db.transaction(async tx => {
 			const workspace = await this.requireWorkspace(actorId, true, tx)
 			const invoice = await this.getInvoice(input.salesInvoiceId, workspace, tx, true)
+			if (input.requestId) {
+				const previous: RefundRow[] = await tx
+					.select()
+					.from(refundTransactions)
+					.where(eq(refundTransactions.salesInvoiceId, invoice.id))
+				const matching = previous.filter(
+					row => refundMetadata(row.reason)?.requestId === input.requestId
+				)
+				if (matching.length > 1)
+					throw new BadRequestException(
+						"This refund request ID matches multiple saved records and needs review."
+					)
+				const existing = matching[0]
+				if (existing) {
+					assertSameCreditRequest(refundMetadata(existing.reason)!.requestHash, requestHash)
+					return existing.id
+				}
+			}
 			this.assertInvoiceCanBeRefunded(invoice)
 			await this.validateInvoiceReferences(invoice, workspace, tx)
 			const selectedReturn = input.linkedReturnRef?.trim()
 				? await this.selectLinkedReturn(input.linkedReturnRef, invoice.id, workspace, tx)
 				: null
+			if (
+				!selectedReturn ||
+				selectedReturn.returnedAt.getTime() <= 0 ||
+				!selectedReturn.reversalJournalEntryId
+			)
+				throw new BadRequestException("Post the linked credit memo before recording its refund.")
+			await this.getOwnedJournal(
+				selectedReturn.reversalJournalEntryId,
+				invoice,
+				workspace,
+				tx,
+				"sales-returns",
+				selectedReturn.id
+			)
 			const balance = await this.getRefundableBalance(
 				invoice.id,
 				workspace,
@@ -180,7 +236,14 @@ export class RefundTransactionsService {
 					salesInvoiceId: invoice.id,
 					refundNo: `RF-REQ-${randomUUID()}`,
 					refundMethod: input.refundMethod,
-					reason: input.refundReason.trim(),
+					reason: encodeRefundMetadata({
+						protocol: "invoice-refund-v1",
+						linkedReturnRef: input.linkedReturnRef?.trim() ?? null,
+						requestId: input.requestId ?? null,
+						requestHash: input.requestId ? requestHash : null,
+						reason: input.refundReason.trim(),
+						humanNotes: input.notes ?? null,
+					}),
 					refundAmount: toMoney(input.refundAmount),
 					outputVatAmount: toMoney(outputVat),
 					processedById: actorId,
@@ -220,6 +283,11 @@ export class RefundTransactionsService {
 			const source = await this.getRefundRow(input.id, workspace, tx)
 			const invoice = await this.getInvoice(source.salesInvoiceId, workspace, tx, true)
 			const existing = await this.getRefundRow(input.id, workspace, tx, true)
+			if (refundMetadata(existing.reason)?.requestId)
+				throw new BadRequestException(
+					"Review and reject this request, then use a new request ID to change refund details."
+				)
+
 			if (existing.salesInvoiceId !== invoice.id)
 				throw new BadRequestException("The refund invoice changed. Reload before continuing.")
 			if (
@@ -354,6 +422,7 @@ export class RefundTransactionsService {
 			const existing = await this.getRefundRow(input.id, workspace, tx, true)
 			if (existing.salesInvoiceId !== invoice.id)
 				throw new BadRequestException("The refund invoice changed. Reload before continuing.")
+			if (isRejectedReason(existing.reason)) return
 			if (existing.refundedAt.getTime() > 0)
 				throw new BadRequestException("Posted refund cannot be rejected.")
 			await this.validateInvoiceReferences(invoice, workspace, tx)
@@ -374,7 +443,20 @@ export class RefundTransactionsService {
 					)
 			await tx
 				.update(refundTransactions)
-				.set({ approvedById: null, reason: `${REJECTED_PREFIX} ${reason}` })
+				.set({
+					approvedById: null,
+					reason: refundMetadata(existing.reason)
+						? encodeRefundMetadata(
+								{
+									...refundMetadata(existing.reason)!,
+									humanNotes: [refundMetadata(existing.reason)!.humanNotes, `Rejection: ${reason}`]
+										.filter(Boolean)
+										.join("\n"),
+								},
+								true
+							)
+						: `${REJECTED_PREFIX} ${reason}`,
+				})
 				.where(and(eq(refundTransactions.id, input.id), this.refundScope(workspace, tx)))
 			await this.writeAudit(
 				{
@@ -412,8 +494,12 @@ export class RefundTransactionsService {
 			)
 				throw new BadRequestException("Approval is required for this refund amount threshold.")
 			this.assertInvoiceCanBeRefunded(invoice)
+			if (existing.refundMethod === "credit")
+				throw new BadRequestException("Credit stays on account; it is not a tender refund.")
 			const linkedReturn = await this.getLinkedReturn(existing.id, invoice.id, workspace, tx)
-			if (linkedReturn && linkedReturn.returnedAt.getTime() <= 0)
+			if (!linkedReturn)
+				throw new BadRequestException("Select a posted credit memo before recording a refund.")
+			if (linkedReturn.returnedAt.getTime() <= 0)
 				throw new BadRequestException(
 					"Post the linked sales return before settling its customer credit."
 				)
@@ -460,7 +546,7 @@ export class RefundTransactionsService {
 			)
 			const newBalance = Math.max(effectiveTotal - newPaid, 0)
 			const status =
-				effectiveTotal <= 0.009
+				effectiveTotal <= 0.009 && newPaid <= 0.009
 					? "refunded"
 					: newBalance <= 0.009
 						? "paid"
@@ -490,7 +576,7 @@ export class RefundTransactionsService {
 				originalInvoice: invoice,
 				journalEntryId: entryId,
 				issuedById: actorId,
-				reason: existing.reason,
+				reason: humanRefundReason(existing.reason),
 				adjustmentAmount: existing.refundAmount,
 				outputVatAmount: existing.outputVatAmount,
 				resultingBalance: toMoney(newBalance),
@@ -654,12 +740,13 @@ export class RefundTransactionsService {
 					customerName: invoice.customerId ? (customerMap.get(invoice.customerId) ?? null) : null,
 					terminalId: invoice.terminalId,
 					branchId: invoice.branchId,
-					refundReason: stripRejectedPrefix(row.reason),
+					refundReason: humanRefundReason(row.reason),
 					refundMethod: row.refundMethod,
 					refundAmount: toMoney(row.refundAmount),
 					outputVatAmount: toMoney(row.outputVatAmount),
 					tenderReversalAmount: toMoney(row.refundAmount),
-					linkedReturnRef: returnMap.get(row.id) ?? null,
+					linkedReturnRef:
+						returnMap.get(row.id) ?? refundMetadata(row.reason)?.linkedReturnRef ?? null,
 					requestedById: row.processedById,
 					approvedById: row.approvedById,
 					approvalStatus,
@@ -672,7 +759,9 @@ export class RefundTransactionsService {
 					adjustmentDocumentNo: documentMap.get(String(row.id))?.documentNo ?? null,
 					originalNetAmount: toMoney(invoice.netAmount),
 					refundableBalance: toMoney(refundableBalance),
-					notes: approvalStatus === "rejected" ? stripRejectedPrefix(row.reason) : null,
+					notes:
+						refundMetadata(row.reason)?.humanNotes ??
+						(approvalStatus === "rejected" ? humanRefundReason(row.reason) : null),
 					createdAt: toTimestamp(row.createdAt),
 					refundedAt: toTimestamp(row.refundedAt),
 				}
@@ -697,10 +786,7 @@ export class RefundTransactionsService {
 						memo: "Settle sales return customer credit",
 					},
 					{
-						accountCode:
-							refundRow.refundMethod === "cash" || refundRow.refundMethod === "credit"
-								? "1010"
-								: "1020",
+						accountCode: refundRow.refundMethod === "cash" ? "1010" : "1020",
 						debit: 0,
 						credit: toNumber(refundRow.refundAmount),
 						memo: "Cash / bank refund settlement",
@@ -880,39 +966,76 @@ export class RefundTransactionsService {
 				: undefined)
 		if (linked) {
 			if (isRejectedReason(linked.reason))
-				throw new BadRequestException("The linked sales return was rejected.")
-			if (linked.returnedAt.getTime() <= 0) return 0
-			const credit = Math.max(
-				toNumber(invoice.amountPaid) -
-					Math.max(
-						toNumber(invoice.netAmount) - state.postedReturns - state.postedStandaloneRefunds,
-						0
-					),
-				0
-			)
-			const alreadySettled = state.activeRefunds.find(
-				row =>
-					row.id === linked.linkedRefundId &&
-					row.refundedAt.getTime() > 0 &&
-					row.reversalJournalEntryId !== null
-			)
-			const reserved = posting
-				? 0
-				: state.activeRefunds
-						.filter(
-							row =>
-								row.id !== excludeRefundId &&
-								row.refundedAt.getTime() <= 0 &&
-								state.pairedIds.has(row.id)
+				throw new BadRequestException("The linked credit memo was rejected.")
+			if (linked.returnedAt.getTime() <= 0 || !linked.reversalJournalEntryId) return 0
+			const payments: (typeof salesPayments.$inferSelect)[] = await client
+				.select()
+				.from(salesPayments)
+				.where(
+					and(
+						eq(salesPayments.salesInvoiceId, invoice.id),
+						eq(salesPayments.status, "posted"),
+						isNull(salesPayments.reversalJournalEntryId),
+						isNotNull(salesPayments.canonicalJournalEntryId)
+					)
+				)
+			let tender = 0n,
+				withholding = 0n
+			for (const payment of payments) {
+				if (!payment.canonicalJournalEntryId)
+					throw new BadRequestException("The original payment has no verified posting evidence.")
+				await this.getOwnedJournal(
+					payment.canonicalJournalEntryId,
+					invoice,
+					workspace,
+					client,
+					"payments",
+					payment.id
+				)
+				if (payment.paymentMethod !== "credit") tender += this.moneyCents(payment.amount)
+				if (payment.ewalletProvider?.trim().startsWith("{")) {
+					let meta: { withholdingApplied?: unknown }
+					try {
+						meta = JSON.parse(payment.ewalletProvider)
+					} catch {
+						throw new BadRequestException(
+							"The original payment evidence needs review before refunding tender."
 						)
-						.reduce((total, row) => total + toNumber(row.refundAmount), 0)
-			return Math.max(
-				Math.min(
-					toNumber(linked.returnAmount) - toNumber(alreadySettled?.refundAmount),
-					credit - reserved
-				),
-				0
+					}
+					if (meta.withholdingApplied !== undefined)
+						withholding += this.moneyCents(String(meta.withholdingApplied))
+				}
+			}
+			const postedRefunds = state.activeRefunds.filter(
+				row => row.refundedAt.getTime() > 0 && row.reversalJournalEntryId !== null
 			)
+			const settled = postedRefunds.reduce(
+				(sum, row) => sum + this.moneyCents(row.refundAmount),
+				0n
+			)
+			const pending = state.activeRefunds
+				.filter(row => row.id !== excludeRefundId && row.refundedAt.getTime() <= 0)
+				.reduce((sum, row) => sum + this.moneyCents(row.refundAmount), 0n)
+			const postedReturns = state.activeReturns.filter(
+				row => row.returnedAt.getTime() > 0 && row.reversalJournalEntryId !== null
+			)
+			const postedLinkedIds = new Set(
+				postedReturns.map(row => row.linkedRefundId).filter((id): id is number => id !== null)
+			)
+			const effective =
+				this.moneyCents(invoice.netAmount) -
+				postedReturns.reduce((sum, row) => sum + this.moneyCents(row.returnAmount), 0n) -
+				postedRefunds
+					.filter(row => !postedLinkedIds.has(row.id))
+					.reduce((sum, row) => sum + this.moneyCents(row.refundAmount), 0n)
+			const charge = effective > withholding ? effective - withholding : 0n
+			const overpayment = tender - settled - charge - pending
+			const alreadySettled = postedRefunds.find(row => row.id === linked.linkedRefundId)
+			const memoRemaining =
+				this.moneyCents(linked.returnAmount) -
+				(alreadySettled ? this.moneyCents(alreadySettled.refundAmount) : 0n)
+			const available = overpayment < memoRemaining ? overpayment : memoRemaining
+			return Number(available > 0n ? available : 0n) / 100
 		}
 		// A cash return must explicitly settle its posted customer credit. It must
 		// never generate another revenue/VAT reversal through an unlinked refund.
@@ -1028,14 +1151,41 @@ export class RefundTransactionsService {
 		})
 	}
 
+	private moneyCents(value: string | number): bigint {
+		const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value))
+		if (!match)
+			throw new BadRequestException(
+				"Refund evidence must contain nonnegative amounts with at most two decimal places."
+			)
+		return BigInt(match[1]!) * 100n + BigInt((match[2] ?? "").padEnd(2, "0"))
+	}
+
 	private async getPostingAccountId(
 		tx: any,
 		companyId: string,
 		accountCode: string,
 		purpose: string
 	) {
+		if (accountCode === "1020") {
+			await tx
+				.insert(chartOfAccounts)
+				.values({
+					companyId,
+					accountCode: "1020",
+					accountName: "Cash in Bank",
+					accountType: "asset",
+					normalBalance: "debit",
+					isActive: true,
+					isPostingAccount: true,
+				})
+				.onConflictDoNothing()
+		}
 		const [account] = await tx
-			.select({ id: chartOfAccounts.id })
+			.select({
+				id: chartOfAccounts.id,
+				accountType: chartOfAccounts.accountType,
+				normalBalance: chartOfAccounts.normalBalance,
+			})
 			.from(chartOfAccounts)
 			.where(
 				and(
@@ -1046,7 +1196,11 @@ export class RefundTransactionsService {
 				)
 			)
 			.limit(1)
-		if (!account) {
+		if (
+			!account ||
+			(accountCode === "1020" &&
+				(account.accountType !== "asset" || account.normalBalance !== "debit"))
+		) {
 			throw new BadRequestException(
 				`Refund posting blocked: active account ${accountCode} is required for ${purpose}.`
 			)
@@ -1086,7 +1240,7 @@ export class RefundTransactionsService {
 			throw new ForbiddenException("The account's company assignment is unavailable.")
 		await assertActionPageAccess(
 			{ ...actor, ...current },
-			{ routes: ["/accounting/refund-transactions"] },
+			{ routes: ["/accounting/sales-invoice"] },
 			{}
 		)
 		return {

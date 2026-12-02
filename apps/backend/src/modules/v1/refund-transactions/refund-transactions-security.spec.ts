@@ -33,9 +33,9 @@ import { RefundTransactionsService } from "./refund-transactions.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
 jest.mock("@repo/contracts", () => ({
-	ACCOUNTANT_APP_ROUTE_PATHS: ["/accounting/refund-transactions", "/accounting/sales-return"],
-	COMPANY_ADMIN_APP_ROUTE_PATHS: ["/accounting/refund-transactions", "/accounting/sales-return"],
-	CORE_APP_ROUTE_PATHS: ["/accounting/refund-transactions", "/accounting/sales-return"],
+	ACCOUNTANT_APP_ROUTE_PATHS: ["/accounting/sales-invoice"],
+	COMPANY_ADMIN_APP_ROUTE_PATHS: ["/accounting/sales-invoice"],
+	CORE_APP_ROUTE_PATHS: ["/accounting/sales-invoice"],
 	isRouteAllowedByUser: (route: string, grants: string[]) => grants.includes(route),
 }))
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
@@ -45,6 +45,9 @@ jest.mock("@/modules/v1/adjustment-documents/adjustment-document.factory", () =>
 	createPostedAdjustmentDocument: jest.fn(),
 }))
 
+// LEGACY OPTIONAL SUITE: NOT RUN for QEI-010. Standalone-refund success fixtures
+// still need modernization with posted linked credit memos and posted tender evidence.
+// Use the DB-free invoice-credit/refund settlement tests for current QEI-010 validation.
 // Explicit opt-in, private Unix socket only. No application connection or records.
 const postgresBin = process.env.REFUND_SECURITY_TEST_POSTGRES_BIN
 const integration = postgresBin ? describe : describe.skip
@@ -209,7 +212,7 @@ integration("refund tenant authorization with real PostgreSQL predicates", () =>
 		await db.insert(userPageAccess).values(
 			["actor-a", "reader", "legacy-admin"].map(userId => ({
 				userId,
-				routePath: "/accounting/refund-transactions",
+				routePath: "/accounting/sales-invoice",
 			}))
 		)
 		await db.insert(branches).values([
@@ -300,12 +303,12 @@ integration("refund tenant authorization with real PostgreSQL predicates", () =>
 			noFinancialSideEffects()
 		}
 	)
-	it("requires the refund page grant and reevaluates the current company assignment inside transactions", async () => {
+	it("requires the invoice page grant and reevaluates the current company assignment inside transactions", async () => {
 		await db.delete(userPageAccess).where(eq(userPageAccess.userId, "actor-a"))
 		await expect(service.request(request(), "actor-a")).rejects.toBeInstanceOf(ForbiddenException)
 		await db
 			.insert(userPageAccess)
-			.values({ userId: "actor-a", routePath: "/accounting/refund-transactions" })
+			.values({ userId: "actor-a", routePath: "/accounting/sales-invoice" })
 		const original = db.transaction.bind(db)
 		const transaction = jest.spyOn(db, "transaction").mockImplementationOnce(async operation => {
 			await db
@@ -594,7 +597,8 @@ integration("refund tenant authorization with real PostgreSQL predicates", () =>
 		await pool.query("SELECT setval('refund_transactions_id_seq', 10)")
 		await db
 			.insert(userPageAccess)
-			.values({ userId: "actor-a", routePath: "/accounting/sales-return" })
+			.values({ userId: "actor-a", routePath: "/accounting/sales-invoice" })
+			.onConflictDoNothing()
 		await db.insert(chartOfAccounts).values({
 			id: 3,
 			companyId: "company-a",

@@ -10,11 +10,13 @@ import {
 	adjustmentDocuments,
 	auditLogs,
 	branches,
+	companies,
 	customers,
 	glJournalEntries,
 	looseleafSourceDocuments,
 	posTerminals,
 	salesInvoiceLines,
+	transactionDocuments,
 } from "@repo/db/schema"
 
 import {
@@ -102,11 +104,13 @@ integration("adjustment evidence with PostgreSQL tenant predicates", () => {
 			adjustmentDocuments,
 			auditLogs,
 			branches,
+			companies,
 			customers,
 			glJournalEntries,
 			looseleafSourceDocuments,
 			posTerminals,
 			salesInvoiceLines,
+			transactionDocuments,
 		]) {
 			const config = getTableConfig(table)
 			// Use production column types, without external FKs or required unrelated fixture fields.
@@ -118,9 +122,10 @@ integration("adjustment evidence with PostgreSQL tenant predicates", () => {
 	}, 30000)
 	beforeEach(async () => {
 		await pool.query(`
-			TRUNCATE adjustment_documents, audit_logs, branches, customers, gl_journal_entries, looseleaf_source_documents, pos_terminals, sales_invoice_line RESTART IDENTITY;
+			TRUNCATE adjustment_documents, audit_logs, branches, companies, customers, gl_journal_entries, looseleaf_source_documents, pos_terminals, sales_invoice_line, transaction_documents RESTART IDENTITY;
+			INSERT INTO companies(id,legal_name,trade_name,tin,branch_code,business_address,invoice_number_digits) VALUES ('company-a','Local seller','Local seller','123456789','00000','Local head office',6),('company-b','Foreign seller','Foreign seller','987654321','00000','Secret head office',6);
 			INSERT INTO customers(id,company_id,name,tin,address) VALUES (1,'company-a','Local customer','local','Local address'),(2,'company-b','Foreign customer','secret','Secret address');
-			INSERT INTO branches(id,company_id,code,name,address) VALUES (1,'company-a','A','Local branch','Local address'),(2,'company-b','B','Foreign branch','Secret address'),(3,'company-a','C','Other branch','Other address');
+			INSERT INTO branches(id,company_id,code,name,address) VALUES (1,'company-a','00001','Local branch','Local address'),(2,'company-b','00002','Foreign branch','Secret address'),(3,'company-a','00003','Other branch','Other address');
 			INSERT INTO pos_terminals(id,branch_id,terminal_code,machine_identification_no) VALUES (1,1,'A','A'),(2,2,'B','B');
 			INSERT INTO gl_journal_entries(id,company_id,branch_id,reference_no,source_reference) VALUES (10,'company-a',1,'JE-10','Owned journal'),(20,'company-b',2,'SECRET-JE','Foreign journal'),(30,'company-a',3,'OTHER-JE','Other branch journal');
 			INSERT INTO sales_invoice_line(id,sales_invoice_id,line_no,description,quantity,unit_price,gross_amount,discount_amount,output_vat_amount,net_amount) VALUES (1,5,1,'Local service',1,100,100,0,0,100);

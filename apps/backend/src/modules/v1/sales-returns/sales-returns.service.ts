@@ -16,7 +16,6 @@ import {
 	glJournalEntries,
 	looseleafSourceDocuments,
 	posTerminals,
-	productsServices,
 	refundTransactions,
 	salesInvoiceLines,
 	salesInvoices,
@@ -37,7 +36,23 @@ import {
 	returnJournalClass,
 	taxSplitForReturnedLine,
 } from "@/modules/v1/adjustment-documents/adjustment-tax-split"
+import { resolveOriginalReturnCost } from "@/modules/v1/sales-controls/original-return-cost"
 import { buildSalesReturnPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
+
+import {
+	assertSameCreditRequest,
+	creditMetadata,
+	creditRequestHash,
+	encodeCreditMetadata,
+	type InvoiceMemoKind,
+} from "./invoice-credit-metadata"
+import {
+	assertCreditMode,
+	creditAllocation,
+	creditMoney,
+	invoiceLineGross,
+} from "./invoice-credit-policy"
+import { originalVatAccount } from "./original-vat-account"
 
 type SalesReturnOutput = V1Outputs["salesReturns"]["list"][number]
 type SalesReturnListInput = NonNullable<V1Inputs["salesReturns"]["list"]>
@@ -163,13 +178,53 @@ export class SalesReturnsService {
 	async request(input: SalesReturnRequestInput, actorId: string): Promise<SalesReturnOutput> {
 		await this.requireWorkspace(actorId, true)
 		if (!input.returnReason.trim()) throw new BadRequestException("Return reason is required.")
-		if (toNumber(input.quantityReturned) <= 0)
-			throw new BadRequestException("Returned quantity must be positive.")
-		if (toNumber(input.returnAmount) <= 0)
+		const memoKind = input.memoKind ?? "quantity_return"
+		const restock =
+			input.restock ?? (memoKind === "quantity_return" && input.itemCondition === "good")
+		assertCreditMode(memoKind, input.quantityReturned, restock)
+		if (creditMoney(input.returnAmount) <= 0n)
 			throw new BadRequestException("Return amount must be positive.")
+		if (input.outputVatAmount !== undefined && creditMoney(input.outputVatAmount) < 0n)
+			throw new BadRequestException("Credit VAT cannot be negative.")
 		const id = await this.db.transaction(async tx => {
 			const workspace = await this.requireWorkspace(actorId, true, tx)
 			const invoice = await this.getInvoice(input.salesInvoiceId, workspace, true)
+			const requestHash = input.requestId
+				? creditRequestHash({
+						protocol: "invoice-credit-request-v1",
+						companyId: workspace.companyId,
+						branchId: invoice.branchId,
+						actorId: workspace.actor.id,
+						payload: {
+							salesInvoiceId: input.salesInvoiceId,
+							salesInvoiceLineId: input.salesInvoiceLineId ?? null,
+							memoKind,
+							quantityReturned: toQuantity(input.quantityReturned),
+							returnAmount: toMoney(input.returnAmount),
+							outputVatAmount:
+								input.outputVatAmount === undefined ? null : toMoney(input.outputVatAmount),
+							restock,
+							itemCondition: input.itemCondition,
+							returnReason: input.returnReason.trim(),
+							linkedRefundId: input.linkedRefundId ?? null,
+							creditMemoRef: input.creditMemoRef?.trim() || null,
+							notes: input.notes?.trim() || null,
+						},
+					})
+				: null
+			if (input.requestId) {
+				const matching = (await this.getInvoiceReturns(invoice.id, workspace)).filter(
+					row => creditMetadata(row.notes).requestId === input.requestId
+				)
+				if (matching.length > 1)
+					throw new BadRequestException(
+						"This credit request ID needs review because multiple saved records match."
+					)
+				if (matching[0]) {
+					assertSameCreditRequest(creditMetadata(matching[0].notes).requestHash, requestHash!)
+					return matching[0].id
+				}
+			}
 			this.assertInvoiceCanBeReturned(invoice)
 			await this.validateInvoiceReferences(invoice, workspace)
 			const line = await this.resolveLine(invoice.id, workspace, input.salesInvoiceLineId)
@@ -180,22 +235,16 @@ export class SalesReturnsService {
 					input.returnAmount,
 					workspace
 				)
-			const outputVat =
-				input.outputVatAmount ??
-				this.computeProportionalVat({
-					invoiceNet: this.lineTotal(line),
-					invoiceVat: toNumber(line.outputVatAmount),
-					returnAmount: toNumber(input.returnAmount),
-				})
-			await this.assertReturnAllocation(
+			const allocation = await this.assertReturnAllocation(
 				invoice,
 				line,
 				input.quantityReturned,
 				input.returnAmount,
-				outputVat,
+				input.outputVatAmount,
 				workspace,
 				undefined,
-				input.linkedRefundId
+				input.linkedRefundId,
+				memoKind
 			)
 			const [created] = await tx
 				.insert(salesReturns)
@@ -207,12 +256,19 @@ export class SalesReturnsService {
 					quantitySold: toQuantity(line.quantity),
 					quantityReturned: toQuantity(input.quantityReturned),
 					itemCondition: input.itemCondition,
-					restock: input.restock ?? input.itemCondition === "good",
-					returnAmount: toMoney(input.returnAmount),
-					outputVatAmount: toMoney(outputVat),
+					restock,
+					returnAmount: allocation.amount,
+					outputVatAmount: allocation.outputVatAmount,
 					linkedRefundId: input.linkedRefundId ?? null,
 					creditMemoRef: input.creditMemoRef?.trim() || null,
-					notes: input.notes?.trim() || null,
+					notes: encodeCreditMetadata({
+						protocol: "invoice-credit-v1",
+						requestReason: input.returnReason.trim(),
+						memoKind,
+						requestId: input.requestId ?? null,
+						requestHash,
+						humanNotes: input.notes?.trim() || null,
+					}),
 					processedById: workspace.actor.id,
 					approvedById: null,
 					returnedAt: new Date(0),
@@ -260,7 +316,10 @@ export class SalesReturnsService {
 				throw new BadRequestException("Only pending sales return requests can be edited.")
 			const nextQuantity = input.quantityReturned ?? toNumber(existing.quantityReturned)
 			const nextAmount = input.returnAmount ?? toNumber(existing.returnAmount)
-			if (nextQuantity <= 0) throw new BadRequestException("Returned quantity must be positive.")
+			const metadata = creditMetadata(existing.notes)
+			const memoKind = input.memoKind ?? metadata.memoKind
+			const restock = input.restock ?? existing.restock
+			assertCreditMode(memoKind, nextQuantity, restock)
 			if (nextAmount <= 0) throw new BadRequestException("Return amount must be positive.")
 			if (existing.salesInvoiceLineId === null)
 				throw new BadRequestException("A returnable invoice line is required.")
@@ -275,24 +334,20 @@ export class SalesReturnsService {
 					workspace,
 					existing.id
 				)
-			const outputVat =
-				input.outputVatAmount ??
-				(Math.abs(nextAmount - toNumber(existing.returnAmount)) > 0.009
-					? this.computeProportionalVat({
-							invoiceNet: toNumber(existing.returnAmount),
-							invoiceVat: toNumber(existing.outputVatAmount),
-							returnAmount: nextAmount,
-						})
-					: toNumber(existing.outputVatAmount))
-			await this.assertReturnAllocation(
+			const unchanged =
+				nextAmount === toNumber(existing.returnAmount) &&
+				nextQuantity === toNumber(existing.quantityReturned) &&
+				memoKind === metadata.memoKind
+			const allocation = await this.assertReturnAllocation(
 				invoice,
 				line,
 				nextQuantity,
 				nextAmount,
-				outputVat,
+				input.outputVatAmount ?? (unchanged ? existing.outputVatAmount : undefined),
 				workspace,
 				existing.id,
-				linkedRefundId
+				linkedRefundId,
+				memoKind
 			)
 			await tx
 				.update(salesReturns)
@@ -300,9 +355,9 @@ export class SalesReturnsService {
 					reason: input.returnReason?.trim() || existing.reason,
 					quantityReturned: toQuantity(nextQuantity),
 					itemCondition: input.itemCondition ?? existing.itemCondition,
-					restock: input.restock ?? existing.restock,
-					returnAmount: toMoney(nextAmount),
-					outputVatAmount: toMoney(outputVat),
+					restock,
+					returnAmount: allocation.amount,
+					outputVatAmount: allocation.outputVatAmount,
 					linkedRefundId:
 						input.linkedRefundId === undefined
 							? existing.linkedRefundId
@@ -311,7 +366,12 @@ export class SalesReturnsService {
 						input.creditMemoRef !== undefined
 							? input.creditMemoRef.trim() || null
 							: existing.creditMemoRef,
-					notes: input.notes !== undefined ? input.notes.trim() || null : existing.notes,
+					notes: encodeCreditMetadata({
+						...metadata,
+						memoKind,
+						humanNotes:
+							input.notes !== undefined ? input.notes.trim() || null : metadata.humanNotes,
+					}),
 				})
 				.where(and(eq(salesReturns.id, input.id), this.returnScope(workspace)))
 		})
@@ -347,7 +407,8 @@ export class SalesReturnsService {
 				existing.outputVatAmount,
 				workspace,
 				existing.id,
-				existing.linkedRefundId
+				existing.linkedRefundId,
+				creditMetadata(existing.notes).memoKind
 			)
 			await tx
 				.update(salesReturns)
@@ -385,6 +446,8 @@ export class SalesReturnsService {
 			await this.validateReturnReferences(existing, invoice, workspace)
 			if (existing.returnedAt.getTime() > 0)
 				throw new BadRequestException("Posted sales return cannot be rejected.")
+			if (isRejectedReason(existing.reason)) return
+			const metadata = creditMetadata(existing.notes)
 			const reason =
 				input.reason?.trim() || stripRejectedPrefix(existing.reason) || "Rejected by approver"
 			await tx
@@ -393,6 +456,11 @@ export class SalesReturnsService {
 					approvedById: null,
 					originalJournalEntryId: null,
 					reason: `${REJECTED_PREFIX} ${reason}`,
+					notes: encodeCreditMetadata({
+						...metadata,
+						requestReason: metadata.requestReason ?? stripRejectedPrefix(existing.reason),
+						humanNotes: [metadata.humanNotes, `Rejected: ${reason}`].filter(Boolean).join("\n"),
+					}),
 					linkedRefundId: null,
 				})
 				.where(and(eq(salesReturns.id, input.id), this.returnScope(workspace)))
@@ -439,7 +507,8 @@ export class SalesReturnsService {
 				existing.outputVatAmount,
 				workspace,
 				existing.id,
-				existing.linkedRefundId
+				existing.linkedRefundId,
+				creditMetadata(existing.notes).memoKind
 			)
 			const returnedLine = await this.getLine(existing.salesInvoiceLineId, invoice.id, workspace)
 			const taxSplit = taxSplitForReturnedLine({
@@ -448,12 +517,11 @@ export class SalesReturnsService {
 				returnAmount: existing.returnAmount,
 				outputVat: existing.outputVatAmount,
 			})
-			const entryId = await this.createReturnReversalEntry(
+			const { entryId, costAllocation } = await this.createReturnReversalEntry(
 				tx,
 				invoice,
 				existing,
 				workspace.actor.id,
-				workspace,
 				returnedLine.taxType
 			)
 			await tx
@@ -468,13 +536,13 @@ export class SalesReturnsService {
 			)
 			const resultingBalance = Math.max(round2(effectiveTotal - toNumber(invoice.amountPaid)), 0)
 			const status =
-				effectiveTotal <= 0.009
-					? "refunded"
-					: resultingBalance <= 0.009
+				resultingBalance <= 0.009
+					? toNumber(invoice.amountPaid) > 0.009
 						? "paid"
-						: toNumber(invoice.amountPaid) > 0.009
-							? "partially_paid"
-							: "posted"
+						: "posted"
+					: toNumber(invoice.amountPaid) > 0.009
+						? "partially_paid"
+						: "posted"
 			await tx
 				.update(salesInvoices)
 				.set({ balanceDue: toMoney(resultingBalance), status, updatedAt: new Date() })
@@ -509,7 +577,9 @@ export class SalesReturnsService {
 				approvedById: existing.approvedById,
 				quantityAdjusted: existing.quantityReturned,
 				creditMemoRef: existing.creditMemoRef,
-				notes: existing.notes ?? input.notes,
+				memoKind: creditMetadata(existing.notes).memoKind,
+				costAllocation,
+				notes: creditMetadata(existing.notes).humanNotes ?? input.notes,
 			})
 			await this.documentArchive.captureInvoice(tx, invoice.id, "sales_return", workspace.actor.id)
 			await this.writeAudit(
@@ -705,7 +775,15 @@ export class SalesReturnsService {
 				else if (isRejectedReason(row.reason)) approvalStatus = "rejected"
 
 				const eligibleQuantity = Math.max(
-					toNumber(row.quantitySold) - toNumber(row.quantityReturned),
+					toNumber(row.quantitySold) -
+						activeRows
+							.filter(
+								item =>
+									item.salesInvoiceLineId === row.salesInvoiceLineId &&
+									!isRejectedReason(item.reason) &&
+									creditMetadata(item.notes).memoKind === "quantity_return"
+							)
+							.reduce((sum, item) => sum + toNumber(item.quantityReturned), 0),
 					0
 				)
 				const returnableAmount = Math.max(
@@ -715,6 +793,7 @@ export class SalesReturnsService {
 
 				output.push({
 					id: row.id,
+					memoKind: creditMetadata(row.notes).memoKind,
 					returnNo: row.returnNo,
 					salesInvoiceId: row.salesInvoiceId,
 					salesInvoiceLineId: row.salesInvoiceLineId,
@@ -734,7 +813,9 @@ export class SalesReturnsService {
 					eligibleQuantity: toQuantity(eligibleQuantity),
 					itemCondition: row.itemCondition,
 					restock: row.restock,
-					returnReason: stripRejectedPrefix(row.reason),
+					returnReason: isRejectedReason(row.reason)
+						? (creditMetadata(row.notes).requestReason ?? stripRejectedPrefix(row.reason))
+						: row.reason,
 					returnAmount: toMoney(row.returnAmount),
 					outputVatAmount: toMoney(row.outputVatAmount),
 					linkedRefundId: row.linkedRefundId,
@@ -767,7 +848,7 @@ export class SalesReturnsService {
 							: null,
 					originalNetAmount: toMoney(invoice.netAmount),
 					returnableAmount: toMoney(returnableAmount),
-					notes: row.notes,
+					notes: creditMetadata(row.notes).humanNotes,
 					createdAt: toTimestamp(row.createdAt),
 					returnedAt: toTimestamp(row.returnedAt),
 				})
@@ -784,17 +865,30 @@ export class SalesReturnsService {
 		invoice: typeof salesInvoices.$inferSelect,
 		returnRow: SalesReturnRow,
 		postedById: string,
-		workspace: ReturnWorkspace,
 		lineTaxType: string | null = null
 	) {
 		const now = new Date()
-		const cogsAmount = returnRow.restock ? await this.estimateReturnCost(returnRow, workspace) : 0
+		const memoKind = creditMetadata(returnRow.notes).memoKind
+		assertCreditMode(memoKind, returnRow.quantityReturned, returnRow.restock)
+		const costAllocation =
+			memoKind === "quantity_return" && returnRow.restock
+				? await resolveOriginalReturnCost(tx, {
+						companyId: invoice.companyId,
+						invoiceId: invoice.id,
+						invoiceLineId: returnRow.salesInvoiceLineId!,
+						originalJournalEntryId: invoice.canonicalJournalEntryId!,
+						quantityReturned: returnRow.quantityReturned,
+						excludeReturnId: returnRow.id,
+					})
+				: undefined
+		const vatAccount =
+			toNumber(returnRow.outputVatAmount) > 0 ? await originalVatAccount(tx, invoice) : null
 		const lines = buildSalesReturnPostingLines({
 			amount: returnRow.returnAmount,
 			outputVat: returnRow.outputVatAmount,
-			restockCost: cogsAmount,
+			restockCost: 0,
 			classification: returnJournalClass(lineTaxType),
-		})
+		}).filter(line => line.debit > 0 || line.credit > 0)
 		const [originalBook] = await tx
 			.select()
 			.from(looseleafSourceDocuments)
@@ -829,19 +923,45 @@ export class SalesReturnsService {
 			description: `Sales return reversal for ${invoiceDocumentNo(invoice)}`,
 			postedById,
 			reversesJournalEntryId: invoice.canonicalJournalEntryId,
-			lines: await Promise.all(
-				lines.map(async line => ({
-					primaryAccountId: await this.getPostingAccountId(
-						tx,
-						invoice.companyId,
-						line.accountCode,
-						line.memo
-					),
-					debit: line.debit,
-					credit: line.credit,
-					memo: line.memo,
-				}))
-			),
+			lines: [
+				...(await Promise.all(
+					lines.map(async line => ({
+						primaryAccountId:
+							line.accountCode === "2100" && vatAccount
+								? vatAccount.primaryAccountId
+								: await this.getPostingAccountId(
+										tx,
+										invoice.companyId,
+										line.accountCode,
+										line.memo
+									),
+						...(line.accountCode === "2100" && vatAccount
+							? { accountCode: vatAccount.accountCode }
+							: {}),
+						debit: line.debit,
+						credit: line.credit,
+						memo: line.memo,
+					}))
+				)),
+				...(costAllocation && toNumber(costAllocation.costAmount) > 0
+					? [
+							{
+								primaryAccountId: costAllocation.inventoryAccountId!,
+								accountCode: costAllocation.inventoryAccountCode!,
+								debit: toNumber(costAllocation.costAmount),
+								credit: 0,
+								memo: "Restore original inventory cost",
+							},
+							{
+								primaryAccountId: costAllocation.cogsAccountId!,
+								accountCode: costAllocation.cogsAccountCode!,
+								debit: 0,
+								credit: toNumber(costAllocation.costAmount),
+								memo: "Reverse original cost of sales",
+							},
+						]
+					: []),
+			],
 		})
 
 		await tx.insert(looseleafSourceDocuments).values({
@@ -864,7 +984,8 @@ export class SalesReturnsService {
 			taxTreatment: returnBookTaxTreatment(lineTaxType),
 			grossAmount: toMoney(-Math.abs(toNumber(returnRow.returnAmount))),
 			vatRate:
-				lineTaxType === "vatable" && toNumber(returnRow.returnAmount) > toNumber(returnRow.outputVatAmount)
+				lineTaxType === "vatable" &&
+				toNumber(returnRow.returnAmount) > toNumber(returnRow.outputVatAmount)
 					? (
 							toNumber(returnRow.outputVatAmount) /
 							(toNumber(returnRow.returnAmount) - toNumber(returnRow.outputVatAmount))
@@ -873,29 +994,7 @@ export class SalesReturnsService {
 			createdById: postedById,
 		})
 
-		return canonical.journalEntryId
-	}
-
-	private async estimateReturnCost(returnRow: SalesReturnRow, workspace: ReturnWorkspace) {
-		if (!returnRow.salesInvoiceLineId) return 0
-		const line = await this.getLine(
-			returnRow.salesInvoiceLineId,
-			returnRow.salesInvoiceId,
-			workspace
-		)
-		if (!line.productServiceId) return 0
-		const [product] = await workspace.client
-			.select({ cost: productsServices.cost })
-			.from(productsServices)
-			.where(
-				and(
-					eq(productsServices.id, line.productServiceId),
-					eq(productsServices.companyId, workspace.companyId)
-				)
-			)
-			.limit(1)
-		if (!product) throw new NotFoundException("Returned product is unavailable in this workspace.")
-		return round2(toNumber(product.cost) * toNumber(returnRow.quantityReturned))
+		return { entryId: canonical.journalEntryId, costAllocation }
 	}
 
 	private assertInvoiceCanBeReturned(invoice: typeof salesInvoices.$inferSelect) {
@@ -951,13 +1050,6 @@ export class SalesReturnsService {
 			.limit(1)
 		if (!line) throw new NotFoundException("Returned item is unavailable for this invoice.")
 		return line as typeof salesInvoiceLines.$inferSelect
-	}
-
-	private lineTotal(line: typeof salesInvoiceLines.$inferSelect) {
-		// Saved line.netAmount excludes added VAT only for an exclusive price basis.
-		return round2(
-			toNumber(line.netAmount) + (line.vatInclusive === false ? toNumber(line.outputVatAmount) : 0)
-		)
 	}
 
 	private async getInvoiceReturns(
@@ -1034,71 +1126,72 @@ export class SalesReturnsService {
 		line: typeof salesInvoiceLines.$inferSelect,
 		quantityInput: string | number,
 		amountInput: string | number,
-		vatInput: string | number,
+		vatInput: string | number | undefined,
 		workspace: ReturnWorkspace,
 		excludeReturnId?: number,
-		linkedRefundId?: number | null
+		linkedRefundId?: number | null,
+		memoKind: InvoiceMemoKind = "quantity_return"
 	) {
-		const amount = round2(Number(amountInput)),
-			quantity = Number(toQuantity(quantityInput)),
-			vat = round2(Number(vatInput))
-		if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(quantity) || quantity <= 0)
-			throw new BadRequestException("A positive return amount and quantity are required.")
-		if (!Number.isFinite(vat) || vat < 0 || vat > amount + 0.009)
-			throw new BadRequestException("Return VAT must be between zero and the return amount.")
-		const lineTotal = this.lineTotal(line),
-			quantitySold = toNumber(line.quantity)
-		if (lineTotal <= 0 || quantitySold <= 0 || toNumber(invoice.netAmount) <= 0)
-			throw new BadRequestException("The original invoice line has no verifiable returnable value.")
-		const otherReturns = (await this.getInvoiceReturns(invoice.id, workspace)).filter(
+		const savedLines: Array<typeof salesInvoiceLines.$inferSelect> = await workspace.client
+			.select()
+			.from(salesInvoiceLines)
+			.where(eq(salesInvoiceLines.salesInvoiceId, invoice.id))
+		if (
+			savedLines.reduce((total, item) => total + invoiceLineGross(item), 0n) !==
+				creditMoney(invoice.netAmount) ||
+			savedLines.reduce((total, item) => total + creditMoney(item.outputVatAmount || "0"), 0n) !==
+				creditMoney(invoice.outputVatAmount)
+		)
+			throw new BadRequestException(
+				"The original invoice's line-level amounts or VAT allocation need evidence review before a credit memo can be issued."
+			)
+		const others = (await this.getInvoiceReturns(invoice.id, workspace)).filter(
 			row => row.id !== excludeReturnId && !isRejectedReason(row.reason)
 		)
-		const lineReturns = otherReturns.filter(row => row.salesInvoiceLineId === line.id)
-		const reservedQuantity = lineReturns.reduce(
-			(sum, row) => sum + toNumber(row.quantityReturned),
-			0
+		if (
+			others.some(
+				row =>
+					creditMoney(row.returnAmount) <= 0n ||
+					creditMoney(row.outputVatAmount) < 0n ||
+					toNumber(row.quantityReturned) < 0
+			)
 		)
-		if (quantity > quantitySold - reservedQuantity + 0.0001)
-			throw new BadRequestException("Returned quantity exceeds remaining eligible quantity.")
-		const standaloneRefunds = await this.getStandaloneRefunds(
+			throw new BadRequestException(
+				"Existing credit amounts need evidence review before another credit can be issued."
+			)
+		const lineReturns = others.filter(row => row.salesInvoiceLineId === line.id)
+		const standalone = await this.getStandaloneRefunds(
 			invoice.id,
 			workspace,
 			linkedRefundId,
 			excludeReturnId
 		)
-		const reservedAmount =
-			otherReturns.reduce((sum, row) => sum + toNumber(row.returnAmount), 0) +
-			standaloneRefunds.reduce((sum, row) => sum + toNumber(row.refundAmount), 0)
-		const remainingInvoice = Math.max(round2(toNumber(invoice.netAmount) - reservedAmount), 0)
-		const remainingLine = Math.max(
-			round2(lineTotal - lineReturns.reduce((sum, row) => sum + toNumber(row.returnAmount), 0)),
-			0
-		)
-		const quantityValue = round2((lineTotal * quantity) / quantitySold)
-		if (amount > Math.min(remainingInvoice, remainingLine, quantityValue) + 0.009)
-			throw new BadRequestException(
-				"Return amount exceeds the original invoice or selected line's remaining value for this quantity."
-			)
-		const reservedVat =
-			otherReturns.reduce((sum, row) => sum + toNumber(row.outputVatAmount), 0) +
-			standaloneRefunds.reduce((sum, row) => sum + toNumber(row.outputVatAmount), 0)
-		const remainingInvoiceVat = Math.max(round2(toNumber(invoice.outputVatAmount) - reservedVat), 0)
-		const remainingLineVat = Math.max(
-			round2(
-				toNumber(line.outputVatAmount) -
-					lineReturns.reduce((sum, row) => sum + toNumber(row.outputVatAmount), 0)
-			),
-			0
-		)
-		const allocatedLineVat = this.computeProportionalVat({
-			invoiceNet: lineTotal,
-			invoiceVat: toNumber(line.outputVatAmount),
-			returnAmount: amount,
+		return creditAllocation({
+			kind: memoKind,
+			quantitySold: line.quantity,
+			quantityReturned: quantityInput,
+			originalGross: invoiceLineGross(line),
+			originalVat: creditMoney(line.outputVatAmount || "0"),
+			reservedQuantity: lineReturns
+				.filter(row => creditMetadata(row.notes).memoKind === "quantity_return")
+				.reduce((total, row) => total + toNumber(row.quantityReturned), 0),
+			reservedGross: lineReturns.reduce((total, row) => total + creditMoney(row.returnAmount), 0n),
+			reservedVat: lineReturns.reduce((total, row) => total + creditMoney(row.outputVatAmount), 0n),
+			invoiceRemainingGross:
+				creditMoney(invoice.netAmount) -
+				[...others.map(row => row.returnAmount), ...standalone.map(row => row.refundAmount)].reduce(
+					(total, value) => total + creditMoney(value),
+					0n
+				),
+			invoiceRemainingVat:
+				creditMoney(invoice.outputVatAmount) -
+				[
+					...others.map(row => row.outputVatAmount),
+					...standalone.map(row => row.outputVatAmount),
+				].reduce((total, value) => total + creditMoney(value), 0n),
+			amount: amountInput,
+			vat: vatInput,
 		})
-		if (vat > Math.min(remainingInvoiceVat, remainingLineVat, allocatedLineVat) + 0.009)
-			throw new BadRequestException(
-				"Return VAT exceeds the original invoice or selected line's remaining recorded VAT."
-			)
 	}
 
 	private async prepareLinkedRefund(
@@ -1143,15 +1236,6 @@ export class SalesReturnsService {
 					: sum + toNumber(row.returnAmount),
 			0
 		)
-	}
-
-	private computeProportionalVat(input: {
-		invoiceNet: number
-		invoiceVat: number
-		returnAmount: number
-	}) {
-		if (input.invoiceNet <= 0 || input.invoiceVat <= 0 || input.returnAmount <= 0) return 0
-		return round2((input.returnAmount / input.invoiceNet) * input.invoiceVat)
 	}
 
 	private async assertRefundBelongsToInvoice(
@@ -1217,23 +1301,53 @@ export class SalesReturnsService {
 		accountCode: string,
 		purpose: string
 	) {
-		const [account] = await tx
-			.select({ id: chartOfAccounts.id })
-			.from(chartOfAccounts)
-			.where(
-				and(
-					eq(chartOfAccounts.companyId, companyId),
-					eq(chartOfAccounts.accountCode, accountCode),
-					eq(chartOfAccounts.isActive, true),
-					eq(chartOfAccounts.isPostingAccount, true)
+		const accountQuery = () =>
+			tx
+				.select({
+					id: chartOfAccounts.id,
+					accountType: chartOfAccounts.accountType,
+					normalBalance: chartOfAccounts.normalBalance,
+				})
+				.from(chartOfAccounts)
+				.where(
+					and(
+						eq(chartOfAccounts.companyId, companyId),
+						eq(chartOfAccounts.accountCode, accountCode),
+						eq(chartOfAccounts.isActive, true),
+						eq(chartOfAccounts.isPostingAccount, true)
+					)
 				)
-			)
-			.limit(1)
+				.limit(1)
+		let [account] = await accountQuery()
+		if (!account && accountCode === "4020") {
+			await tx
+				.insert(chartOfAccounts)
+				.values({
+					companyId,
+					accountCode,
+					accountName: "Sales Returns and Allowances",
+					accountType: "contra_income",
+					normalBalance: "debit",
+					isActive: true,
+					isPostingAccount: true,
+					status: "active",
+				})
+				.onConflictDoNothing({ target: [chartOfAccounts.companyId, chartOfAccounts.accountCode] })
+			;[account] = await accountQuery()
+		}
+
 		if (!account) {
 			throw new BadRequestException(
 				`Sales return posting blocked: active account ${accountCode} is required for ${purpose}.`
 			)
 		}
+		if (
+			accountCode === "4020" &&
+			(account.accountType !== "contra_income" || account.normalBalance !== "debit")
+		)
+			throw new BadRequestException(
+				"Account 4020 must be a debit-normal contra-income posting account. Review the existing account before posting the credit memo."
+			)
 		return account.id
 	}
 
@@ -1266,7 +1380,7 @@ export class SalesReturnsService {
 		)
 			throw new ForbiddenException("The account's company assignment is unavailable.")
 		const verifiedActor = { ...actor, ...current }
-		await assertActionPageAccess(verifiedActor, { routes: ["/accounting/sales-return"] }, {})
+		await assertActionPageAccess(verifiedActor, { routes: ["/accounting/sales-invoice"] }, {})
 		const branchId = current.isAdmin ? null : current.branchId
 		if (branchId !== null) {
 			const [branch] = await client

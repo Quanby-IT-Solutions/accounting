@@ -213,6 +213,61 @@ describe("issuing branch identity on new invoice snapshots", () => {
 	})
 })
 
+describe("original posting cost capture", () => {
+	function costSource() {
+		const row = source()
+		row.invoice.canonical_journal_entry_id = 99
+		Object.assign(row.lines[0]!, { id: 11, line_no: 1, quantity: "1.0000" })
+		row.postingCostLines = [
+			{
+				lineNo: 1,
+				quantity: "1.0000",
+				costAmount: "12.50",
+				inventoryAccountId: 13,
+				cogsAccountId: 50,
+				inventoryAccountCode: "1300",
+				cogsAccountCode: "5000",
+			},
+		]
+		return row
+	}
+	it("captures supplied posting values against persisted line identities without catalog reconstruction", () => {
+		const row = costSource(),
+			before = JSON.stringify(row)
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.postingCosts).toEqual({
+			protocol: "invoice-posting-cost-v1",
+			companyId: "company-1",
+			invoiceId: 1,
+			journalEntryId: 99,
+			lines: [{ ...row.postingCostLines![0], invoiceLineId: 11 }],
+		})
+		row.postingCostLines![0]!.costAmount = "999.00"
+		expect(snapshot.postingCosts!.lines[0]!.costAmount).toBe("12.50")
+		expect(
+			JSON.stringify({
+				...row,
+				postingCostLines: [{ ...row.postingCostLines![0], costAmount: "12.50" }],
+			})
+		).toBe(before)
+	})
+	it.each(["missing journal", "missing line", "different quantity", "missing account"])(
+		"rejects incomplete %s cost evidence",
+		failure => {
+			const row = costSource()
+			if (failure === "missing journal") row.invoice.canonical_journal_entry_id = null
+			if (failure === "missing line") row.lines[0]!.id = null
+			if (failure === "different quantity") row.postingCostLines![0]!.quantity = "2.0000"
+			if (failure === "missing account") row.postingCostLines![0]!.cogsAccountId = null
+			expect(() => buildDocumentSnapshot(row, "invoice")).toThrow("DOCUMENT_POSTING_COST")
+		}
+	)
+	it("does not backfill cost evidence when rebuilding legacy presentation or payment documents", () => {
+		expect(buildDocumentSnapshot(source(), "invoice").postingCosts).toBeUndefined()
+		expect(buildDocumentSnapshot(costSource(), "payment-receipt").postingCosts).toBeUndefined()
+	})
+})
+
 describe("captured software identity on new documents", () => {
 	it.each(["draft", "posted"])(
 		"captures Version 1 on a new %s electronic invoice without changing stored provider metadata",

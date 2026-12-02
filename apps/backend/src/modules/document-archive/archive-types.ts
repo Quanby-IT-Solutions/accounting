@@ -1,10 +1,28 @@
 import type { ReceiptPreviewData, ReceiptTemplateSettings } from "@repo/contracts/receipt-template"
 
 export type DocumentKind = "invoice" | "payment-receipt" | "refund-receipt"
+export type InvoicePostingCostLine = {
+	lineNo: number
+	quantity: string
+	costAmount: string
+	inventoryAccountId: number | null
+	cogsAccountId: number | null
+	inventoryAccountCode: string | null
+	cogsAccountCode: string | null
+}
+export type InvoicePostingCosts = {
+	protocol: "invoice-posting-cost-v1"
+	companyId: string
+	invoiceId: number
+	journalEntryId: number
+	lines: Array<InvoicePostingCostLine & { invoiceLineId: number }>
+}
 export interface DocumentSnapshot {
 	version: 1
 	receipt: ReceiptPreviewData
 	template: ReceiptTemplateSettings
+	/** Original posting facts, captured only during first issuance; never rebuilt from catalog costs. */
+	postingCosts?: InvoicePostingCosts
 	payment?: {
 		id: number
 		amount: string

@@ -70,6 +70,10 @@ function load(path, imports = {}, globals = {}) {
 }
 
 const ocr = load("apps/web/features/source-document-ocr/lib/invoice-ocr-mapping.ts")
+const creditEligibility = load(
+	"apps/web/features/sales-invoice-official-receipt/components/invoice-credit-panel.tsx",
+	{ "react": {}, "@tanstack/react-query": {}, "@/services/orpc/client": {} }
+).isCreditEligibleInvoice
 const calculation = load("packages/contracts/src/invoice-calculation.ts")
 const benefits = load("packages/contracts/src/statutory-benefits.ts")
 const benefitForm = load(
@@ -125,6 +129,7 @@ async function mount({
 	series = null,
 	seriesStatus = series ? 200 : 404,
 	isAdmin = true,
+	workspaceReadOnly = false,
 	invoices = [],
 	invoicesQueryState = {},
 	invoicePreview,
@@ -405,8 +410,15 @@ async function mount({
 			},
 			"@/services/better-auth/auth-client": {
 				authClient: {
-					useSession: () => ({ data: { user: { id: "test-user", isAdmin } }, isPending: false }),
+					useSession: () => ({
+						data: { user: { id: "test-user", isAdmin, isReadOnlyWorkspace: workspaceReadOnly } },
+						isPending: false,
+					}),
 				},
+			},
+			"@/features/sales-invoice-official-receipt/components/invoice-credit-panel": {
+				InvoiceCreditPanel: "InvoiceCreditPanel",
+				isCreditEligibleInvoice: creditEligibility,
 			},
 			"@/services/realtime/use-realtime-refresh": {
 				useRealtimeRefresh(callback) {
@@ -5909,5 +5921,36 @@ test("offline email is disabled and its handler never invokes a send mutation or
 	send.props.onClick()
 	await page.flush()
 	assert.match(page.text(), /Connect to the internet.*Direct email requests are not queued offline/)
+	assert.equal(page.writes.length, 0)
+})
+
+for (const [changes, expected] of [
+	[{ status: "paid", postingStatus: "posted" }, true],
+	[{ status: "refunded", postingStatus: "posted" }, true],
+	[{ status: "paid", postingStatus: "posted", invoiceNo: "", primaryDocumentNo: "" }, false],
+	[{ status: "draft", postingStatus: "not_posted" }, false],
+	[{ status: "posted", postingStatus: "posted", recordOrigin: "historical" }, false],
+	[{ status: "posted", postingStatus: "posted", pendingSync: true }, false],
+]) {
+	test(`embedded invoice credits follow confirmed issuance eligibility: ${JSON.stringify(changes)}`, async () => {
+		const page = await mount({ invoices: [mixedVatInvoice(changes)] })
+		await openSavedInvoice(page)
+		assert.equal(
+			page.nodes().some(node => node.type === "InvoiceCreditPanel"),
+			expected
+		)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("a viewer workspace keeps the embedded credit panel read-only even when the home user is an administrator", async () => {
+	const page = await mount({
+		workspaceReadOnly: true,
+		invoices: [mixedVatInvoice({ status: "paid", postingStatus: "posted" })],
+	})
+	await openSavedInvoice(page)
+	const panel = page.nodes().find(node => node.type === "InvoiceCreditPanel")
+	assert.equal(panel.props.readOnly, true)
+	assert.equal(panel.props.userId, "test-user")
 	assert.equal(page.writes.length, 0)
 })

@@ -18,7 +18,13 @@ import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { S3Service } from "../s3/s3.service"
 import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
 import { buildDocumentSnapshot, type SnapshotSource } from "./archive-snapshot"
-import type { ArchiveJob, ArchiveRepository, DocumentKind, DocumentMetadata } from "./archive-types"
+import type {
+	ArchiveJob,
+	ArchiveRepository,
+	DocumentKind,
+	DocumentMetadata,
+	InvoicePostingCostLine,
+} from "./archive-types"
 import { ArchiveWorker } from "./archive-worker"
 
 type Transaction = { execute(query: any): Promise<any> }
@@ -216,8 +222,14 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		}
 	}
 
-	async captureInvoice(tx: Transaction, invoiceId: number, event: string, actorId?: string) {
-		return this.capture(tx, invoiceId, null, "invoice", event, actorId)
+	async captureInvoice(
+		tx: Transaction,
+		invoiceId: number,
+		event: string,
+		actorId?: string,
+		postingCostLines?: InvoicePostingCostLine[]
+	) {
+		return this.capture(tx, invoiceId, null, "invoice", event, actorId, postingCostLines)
 	}
 	async capturePayment(
 		tx: Transaction,
@@ -246,7 +258,8 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		paymentId: number | null,
 		kind: DocumentKind,
 		event: string,
-		actorId?: string
+		actorId?: string,
+		postingCostLines?: InvoicePostingCostLine[]
 	) {
 		if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 || !event || event.length > 100)
 			throw new Error("DOCUMENT_SOURCE_INVALID")
@@ -272,7 +285,10 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)[0] as SnapshotSource | undefined
 		if (!source) throw new Error("DOCUMENT_INVOICE_SOURCE_MISSING")
 		if (kind === "invoice" && source.invoice.record_origin === "historical") return null
-		const snapshot = buildDocumentSnapshot(source, kind)
+		const snapshot = buildDocumentSnapshot(
+			{ ...source, ...(postingCostLines ? { postingCostLines } : {}) },
+			kind
+		)
 		const id = randomUUID(),
 			storageKey = `documents/${source.invoice.company_id}/${invoiceId}/${kind}/${id}.pdf`
 		const inserted = rows(

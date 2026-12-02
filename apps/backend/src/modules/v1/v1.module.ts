@@ -3,6 +3,7 @@ import { Module } from "@nestjs/common"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { EinvoiceFunctionalModule } from "./einvoice-functional/einvoice-functional.module"
 import { HealthModule } from "./health/health.module"
+import { InvoiceCreditsModule } from "./invoice-credits/invoice-credits.module"
 import { SalesInvoiceOfficialReceiptModule } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.module"
 import { SecurityEventsModule } from "./security-events/security-events.module"
 import { SetupModule } from "./setup/setup.module"
@@ -18,6 +19,7 @@ import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 		SetupModule,
 		SalesInvoiceOfficialReceiptModule,
 		EinvoiceFunctionalModule,
+		InvoiceCreditsModule,
 		UsersModule,
 	],
 })

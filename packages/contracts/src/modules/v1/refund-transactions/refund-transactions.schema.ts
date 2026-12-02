@@ -55,6 +55,7 @@ export const RefundTransactionIdSchema = z.object({
 })
 
 export const RequestRefundTransactionSchema = z.object({
+	requestId: z.string().uuid().optional(),
 	salesInvoiceId: z.number().int().positive(),
 	refundReason: z.string().min(1),
 	refundMethod: z.enum(["cash", "card", "ewallet", "bank_transfer", "check", "credit"]),

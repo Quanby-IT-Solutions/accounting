@@ -1,7 +1,9 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 
 import { DEBIT_MEMO_INCREASE_MESSAGE } from "@repo/contracts/bir-functional"
+import { PRODUCT_IDENTITY } from "@repo/contracts/product-identity"
+import { registeredSellerTin } from "@repo/contracts/receipt-template"
 import type { AdjustmentDocumentKind } from "@repo/contracts/src/adjustment-series"
 import {
 	adjustmentDocuments,
@@ -14,6 +16,9 @@ import {
 	type salesInvoices,
 } from "@repo/db/schema"
 
+import { invoiceSellerLocation } from "@/modules/document-archive/archive-snapshot"
+
+import type { OriginalReturnCostAllocation } from "../sales-controls/original-return-cost"
 import { allocateAdjustmentSerial } from "./adjustment-serial"
 import { resolveAdjustmentTerminal } from "./adjustment-terminal"
 
@@ -38,6 +43,8 @@ export type PostedAdjustmentDocumentInput = {
 	quantityAdjusted?: string | number | null
 	creditMemoRef?: string | null
 	notes?: string | null
+	memoKind?: "quantity_return" | "price_reduction"
+	costAllocation?: OriginalReturnCostAllocation | null
 	taxBreakdown?: {
 		vatable: string
 		vat: string
@@ -74,6 +81,15 @@ export async function createPostedAdjustmentDocument(
 ) {
 	if (input.documentType === "debit_memo")
 		throw new BadRequestException(DEBIT_MEMO_INCREASE_MESSAGE)
+	if (
+		input.memoKind === "price_reduction" &&
+		(!input.creditedLines?.length ||
+			input.creditedLines.some(line => Number(line.quantity) !== 0) ||
+			(input.costAllocation && Number(input.costAllocation.costAmount) !== 0))
+	)
+		throw new BadRequestException(
+			"An amount-only credit memo must have zero returned quantity and no inventory cost reversal."
+		)
 	if (
 		!input.companyId ||
 		input.originalInvoice.companyId !== input.companyId ||
@@ -162,20 +178,80 @@ export async function createPostedAdjustmentDocument(
 			"The adjustment evidence references an unavailable workspace record."
 		)
 
-	const originalNo = originalDocumentNo(input.originalInvoice)
+	const companyResult = await tx.execute(sql`
+		SELECT to_jsonb(c) AS company,to_jsonb(b) AS branch,
+		 (SELECT d.snapshot FROM transaction_documents d WHERE d.company_id=c.id AND d.invoice_id=${input.originalInvoice.id}
+		 AND d.kind='invoice' AND d.event='invoice_posted' ORDER BY d.created_at,d.id LIMIT 1) AS archived
+		FROM companies c LEFT JOIN branches b ON b.id=${input.branchId} AND b.company_id=c.id
+		WHERE c.id=${input.companyId} LIMIT 1
+	`)
+	const evidence = (Array.isArray(companyResult) ? companyResult : (companyResult?.rows ?? []))[0]
+	const frozen = evidence?.archived?.receipt
+	const frozenTemplate = evidence?.archived?.template
+	if (
+		evidence?.archived &&
+		(!frozen?.documentNo?.trim() || frozen.companyId !== input.companyId || frozen.isDraft === true)
+	)
+		throw new BadRequestException(
+			"The original issued invoice copy needs archive review before creating a credit memo."
+		)
+	let seller: Record<string, unknown> | null = null
+	if (frozen)
+		seller = {
+			registeredName: frozen.sellerRegisteredName || frozenTemplate?.sellerRegisteredName,
+			tradeName: frozen.sellerTradeName || frozenTemplate?.brandName,
+			tin: frozen.sellerTin || frozenTemplate?.sellerTin,
+			address: frozen.sellerAddress || frozenTemplate?.sellerAddress,
+			branchCode: frozen.sellerBranchCode,
+		}
+	else if (evidence?.company) {
+		const location = invoiceSellerLocation(
+			{ branch_id: input.branchId, record_origin: input.originalInvoice.recordOrigin },
+			evidence.company,
+			evidence.branch ?? {}
+		)
+		seller = {
+			registeredName: evidence.company.legal_name,
+			tradeName: evidence.company.trade_name,
+			tin: registeredSellerTin(String(evidence.company.tin ?? ""), location.sellerBranchCode),
+			address: location.sellerAddress,
+			branchCode: location.sellerBranchCode,
+		}
+	}
+	const originalNo = frozen?.documentNo?.trim() || originalDocumentNo(input.originalInvoice)
 	const issuedAt = new Date()
 	const originalSnapshot = {
+		...(seller
+			? {
+					seller: {
+						registeredName: seller.registeredName,
+						tradeName: seller.tradeName,
+						tin: seller.tin,
+						address: seller.address,
+						branchCode: seller.branchCode,
+					},
+				}
+			: {}),
 		originalDocumentType: input.originalInvoice.documentType,
 		originalDocumentNo: originalNo,
 		transactionNo: input.originalInvoice.transactionNo,
-		transactionDate: input.originalInvoice.transactionDate.toISOString(),
-		customer: customer
-			? { name: customer.name, tin: customer.tin, address: customer.address }
-			: { name: "Walk-in customer", tin: null, address: null },
-		terminal: terminal
-			? { code: terminal.code, machineIdentificationNo: terminal.machineIdentificationNo }
-			: { code: null, machineIdentificationNo: null },
-		branch: branch ? { code: branch.code, name: branch.name, address: branch.address } : null,
+		sourceReference: input.originalInvoice.sourceReference ?? null,
+		transactionDate: frozen?.transactionDate || input.originalInvoice.transactionDate.toISOString(),
+		customer: frozen
+			? { name: frozen.customerName, tin: frozen.customerTin, address: frozen.customerAddress }
+			: customer
+				? { name: customer.name, tin: customer.tin, address: customer.address }
+				: { name: "Walk-in customer", tin: null, address: null },
+		terminal: frozen
+			? { code: frozen.terminalCode, machineIdentificationNo: frozen.min }
+			: terminal
+				? { code: terminal.code, machineIdentificationNo: terminal.machineIdentificationNo }
+				: { code: null, machineIdentificationNo: null },
+		branch: frozen
+			? { code: frozen.sellerBranchCode, name: frozen.branchName, address: frozen.sellerAddress }
+			: branch
+				? { code: branch.code, name: branch.name, address: branch.address }
+				: null,
 		totals: {
 			grossAmount: asText(input.originalInvoice.grossAmount),
 			discountAmount: asText(input.originalInvoice.discountAmount),
@@ -194,6 +270,11 @@ export async function createPostedAdjustmentDocument(
 		sourceJournalReference: journal?.referenceNo ?? null,
 	}
 	const adjustmentSnapshot = {
+		softwareIdentity: PRODUCT_IDENTITY,
+		...(input.memoKind ? { memoKind: input.memoKind, protocol: "invoice-credit-v1" } : {}),
+		...(input.costAllocation
+			? { costAllocation: JSON.parse(JSON.stringify(input.costAllocation)) }
+			: {}),
 		sourceReference: input.sourceModule,
 		reason: input.reason,
 		postingDateTime: issuedAt.toISOString(),
@@ -205,7 +286,7 @@ export async function createPostedAdjustmentDocument(
 				? line.quantity
 				: (input.quantityAdjusted ?? asText(line.quantity)),
 		})),
-		creditedLines: input.creditedLines ?? null,
+		creditedLines: input.creditedLines ? JSON.parse(JSON.stringify(input.creditedLines)) : null,
 		adjustmentAmount: asText(input.adjustmentAmount),
 		vatReversal: asText(input.outputVatAmount),
 		discountReversal: "0.00",

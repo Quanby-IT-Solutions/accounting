@@ -429,3 +429,35 @@ test("a rejected replay stays queued with the server reason", async () => {
 	assert.equal(failed.status, "failed")
 	assert.match(failed.error, /missing a customer/)
 })
+
+for (const path of [
+	"/invoice-credits",
+	"/invoice-credits/17/post",
+	"/invoice-credits/refunds",
+	"/invoice-credits/refunds/18/approve",
+]) {
+	test(`credit action ${path} stays online and never queues`, async () => {
+		const { runtime, context, navigator, calls, window } = fixture({
+			failRequest: url => url.includes("/invoice-credits"),
+		})
+		await runtime.activate(context)
+		const url = `${origin}/api/v1${path}`
+		await assert.rejects(
+			window.fetch(url, { method: "POST", body: JSON.stringify({ id: 17 }) }),
+			/not queued offline/
+		)
+		await assert.rejects(
+			runtime.enqueueRequest({ method: "POST", url, body: { id: 17 }, title: "Credit" }),
+			/not queued offline/
+		)
+		assert.equal((await runtime.listMutations()).length, 0)
+		navigator.onLine = true
+		await assert.rejects(
+			window.fetch(url, { method: "POST", body: JSON.stringify({ id: 17 }) }),
+			/response was lost|outcome|Review|Verify|Refresh|already|before retrying/i
+		)
+		assert.equal((await runtime.listMutations()).length, 0)
+		await runtime.sync(true)
+		assert.equal(calls.filter(call => call.url.includes(path)).length, 1)
+	})
+}

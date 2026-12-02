@@ -19,7 +19,7 @@ import {
 } from "@repo/contracts/receipt-template"
 
 import { paymentCode } from "../v1/payments/payment-code"
-import type { DocumentKind, DocumentSnapshot } from "./archive-types"
+import type { DocumentKind, DocumentSnapshot, InvoicePostingCostLine } from "./archive-types"
 
 type Row = Record<string, any>
 export interface SnapshotSource {
@@ -36,6 +36,7 @@ export interface SnapshotSource {
 	/** Legacy joined directory metadata; saved snapshots do not classify from it. */
 	taxTypes?: string[]
 	payment?: Row | null
+	postingCostLines?: InvoicePostingCostLine[]
 }
 const text = (value: unknown) => (typeof value === "string" ? value : "")
 function savedReceiptTitle(payment: Row | null | undefined, templateTitle: unknown) {
@@ -114,7 +115,7 @@ export function addMoney(left: unknown, right: unknown) {
 }
 
 /** Resolve only new capture facts; archived snapshots are rendered without rebuilding them. */
-function invoiceSellerLocation(invoice: Row, company: Row, branch: Row) {
+export function invoiceSellerLocation(invoice: Row, company: Row, branch: Row) {
 	const branchAddress = address(branch.address).trim()
 	const explicitSeries = text(branch.series_code).trim()
 	const legacyCode = text(branch.code).trim()
@@ -188,6 +189,47 @@ export function buildDocumentSnapshot(
 		provider = p || {},
 		series = d || {}
 	const isPayment = kind !== "invoice"
+	let postingCosts: DocumentSnapshot["postingCosts"]
+	if (!isPayment && source.postingCostLines) {
+		const journalEntryId = Number(i.canonical_journal_entry_id)
+		if (!Number.isSafeInteger(journalEntryId) || journalEntryId <= 0)
+			throw new Error("DOCUMENT_POSTING_COST_JOURNAL_INVALID")
+		const seen = new Set<number>()
+		const lines = source.postingCostLines.map(cost => {
+			const matches = source.lines.filter(line => Number(line.line_no) === cost.lineNo)
+			const line = matches[0]
+			if (
+				!line ||
+				matches.length !== 1 ||
+				!Number.isSafeInteger(Number(line?.id)) ||
+				Number(line?.id) <= 0 ||
+				seen.has(cost.lineNo) ||
+				!/^\d+\.\d{4}$/.test(cost.quantity) ||
+				Number(cost.quantity) <= 0 ||
+				Number(line.quantity) !== Number(cost.quantity) ||
+				!/^\d+\.\d{2}$/.test(cost.costAmount) ||
+				(Number(cost.costAmount) > 0 &&
+					(!Number.isSafeInteger(cost.inventoryAccountId) ||
+						Number(cost.inventoryAccountId) <= 0 ||
+						!Number.isSafeInteger(cost.cogsAccountId) ||
+						Number(cost.cogsAccountId) <= 0 ||
+						!cost.inventoryAccountCode?.trim() ||
+						!cost.cogsAccountCode?.trim()))
+			)
+				throw new Error("DOCUMENT_POSTING_COST_LINE_INVALID")
+			seen.add(cost.lineNo)
+			return { ...cost, invoiceLineId: Number(line.id) }
+		})
+		if (lines.length !== source.lines.length)
+			throw new Error("DOCUMENT_POSTING_COST_LINES_INCOMPLETE")
+		postingCosts = {
+			protocol: "invoice-posting-cost-v1",
+			companyId: String(i.company_id),
+			invoiceId: Number(i.id),
+			journalEntryId,
+			lines,
+		}
+	}
 	const sellerLocation = isPayment
 		? {
 				sellerAddress: address(c.business_address),
@@ -396,7 +438,8 @@ export function buildDocumentSnapshot(
 		additionalVat: amount(i.additional_vat) + amount(i.output_vat_amount),
 		totalAmountDue: Number(totalAmountDueCents > 0n ? totalAmountDueCents : 0n) / 100,
 	}
-	if (!isPayment) return { version: 1, receipt, template }
+	if (!isPayment)
+		return { version: 1, receipt, template, ...(postingCosts ? { postingCosts } : {}) }
 	const payment = source.payment
 	if (!payment || (kind === "refund-receipt") !== (payment.status === "refund"))
 		throw new Error("DOCUMENT_PAYMENT_KIND_INVALID")

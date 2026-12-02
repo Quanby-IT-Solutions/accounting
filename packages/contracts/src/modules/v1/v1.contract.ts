@@ -20,8 +20,8 @@ import {
 	billingRecordsContract,
 } from "./billing-collections/billing-collections.contract.js"
 import { birFormsContract, birReportsContract } from "./bir-compliance/bir-compliance.contract.js"
-import { birTechnicalContract } from "./bir-technical/bir-technical.contract.js"
 import { birEisContract } from "./bir-eis/bir-eis.contract.js"
+import { birTechnicalContract } from "./bir-technical/bir-technical.contract.js"
 import { budgetAllocationsContract } from "./budget-allocations/budget-allocations.contract.js"
 import { budgetProposalsContract } from "./budget-proposals/budget-proposals.contract.js"
 import { dashboardContract } from "./dashboard/dashboard.contract.js"
@@ -47,6 +47,7 @@ import {
 	integrationConfigsContract,
 } from "./integration-capabilities/integration-capabilities.contract.js"
 import { inventoryBatchesContract } from "./inventory-batches/inventory-batches.contract.js"
+import { invoiceCreditsContract } from "./invoice-credits/invoice-credits.contract.js"
 import { itemsContract } from "./items/items.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
 import { looseleafBooksContract } from "./looseleaf-books/looseleaf-books.contract.js"
@@ -120,6 +121,7 @@ type V1FeatureContracts = {
 	voidTransactions: typeof voidTransactionsContract
 	refundTransactions: typeof refundTransactionsContract
 	salesReturns: typeof salesReturnsContract
+	invoiceCredits: typeof invoiceCreditsContract
 	xReadings: typeof xReadingsContract
 	zReadings: typeof zReadingsContract
 	accountsPayable: typeof accountsPayableContract
@@ -213,6 +215,7 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		voidTransactions: voidTransactionsContract,
 		refundTransactions: refundTransactionsContract,
 		salesReturns: salesReturnsContract,
+		invoiceCredits: invoiceCreditsContract,
 		xReadings: xReadingsContract,
 		zReadings: zReadingsContract,
 		accountsPayable: accountsPayableContract,
