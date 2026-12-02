@@ -22,7 +22,7 @@ Work proceeds in ticket order. Each completed implementation has its own commit 
 | QEI-004 | Consistent branch identity | Implemented | New previews, PDFs, buyer copies and archive captures use the issuing branch's registered identity; existing archived evidence stays unchanged. |
 | QEI-005 | Electronic ATP presentation | Implemented | Electronic invoice inputs/rendering omit ATP; existing schema and manual-paper records remain intact. |
 | QEI-006 | Independent buyer sharing | Implemented | Buyer link creation is independent of email; copy-link and public QR allow authenticated-by-token viewing/download without a buyer account. |
-| QEI-007 | Invoice-only onboarding | Pending | Customer-facing accounting mappings are removed while internal posting behavior, custom mappings and VAT/benefit validation remain correct. |
+| QEI-007 | Invoice-only onboarding | Implemented | Customer-facing accounting mappings are removed while internal posting behavior, custom mappings and VAT/benefit validation remain correct. |
 | QEI-008 | Consistent Version 1 identity | Pending | One product/release identity is used throughout current UI, previews, mail and documentation; historical evidence and API version identities remain distinct. |
 | QEI-009 | Delivery lifecycle and bounces | Pending: existing SMTP basic tracking | User selected existing SMTP and basic tracking first. Track submission lifecycle separately from payment; actual delivery/bounces remain unavailable without provider events. Preserve the existing schema. |
 | QEI-010 | Invoice-linked credit memos | Pending design review | Partial returns/refunds and amount reductions reference the original invoice; duplicate/excess credits are rejected; original records stay intact. Reuse existing adjustment structures where sufficient. |
@@ -91,3 +91,11 @@ The invoice QR and Copy buyer link actions open one shared dialog, generating a 
 The buyer page remains outside workspace authentication, requests no indexing/referrer disclosure, and embeds invoice HTML in a sandbox. Frozen invoice identity/labels remain the source when available. QR sharing is presented in the sharing dialog; existing archived PDFs are not stamped, rewritten or repaired. Public link expiry is separate from taxpayer retention.
 
 Database-free verification: 49 backend sharing/identity tests, 34 QR helper/component tests and nine focused register tests passed. Contracts build, backend/web typechecks, lint and formatting passed. The broader register suite retains its two documented baseline failures. No actual email or database operation was performed.
+
+### QEI-007
+
+Invoice catalog/company/tax screens omit chart mappings and chart lookups. Tax onboarding no longer asks for output VAT accounts or filing/payment mappings. Tax treatments, rates, dates, registered seller regime and statutory-benefit classification remain validated. Actual onboarding/checklist readiness no longer requires output VAT mappings, chart setup or opening journals for the invoice workspace.
+
+Create/edit/status payloads omit hidden mapping fields. Product and tax handlers preserve existing custom IDs and tax-payment references when omitted, including product-to-service edits; explicitly supplied legacy mappings remain validated. Company discount mappings stay preserved. Existing invoice posting already supplies standard accounts transactionally when mappings are absent and validates configured custom IDs; that behavior was not broadened or repaired.
+
+Database-free verification: 167 backend tests and 45 setup UI tests passed; backend/web typechecks, targeted lint and formatting passed. The optional PostgreSQL readiness fixture was adapted for the new projection and is explicitly **unrun**. No database connection, schema change, preset application or other database operation was performed.

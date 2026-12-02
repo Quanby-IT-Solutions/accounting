@@ -68,23 +68,7 @@ async function queryAllSteps(userId: string) {
 					)
 				)
 			) AS company_profile,
-			-- 2. Chart of Accounts: common accounts plus output VAT only for VAT sellers
-			EXISTS (
-				SELECT 1 FROM chart_of_accounts coa
-				WHERE coa.company_id = t.company_id
-				  AND c.business_tax_regime IN ('vat', 'non_vat')
-				  AND coa.is_active = true
-				  AND (coa.account_code IN (
-				    '1010','1020','1100','1300',
-				    '2000',
-				    '3100',
-				    '4000','4010','4020','4030','5000'
-				  ) OR (c.business_tax_regime = 'vat' AND coa.account_code = '2100'))
-				GROUP BY coa.company_id
-				HAVING COUNT(DISTINCT coa.account_code) >=
-				  CASE WHEN c.business_tax_regime = 'vat' THEN 12 ELSE 11 END
-			) AS chart_of_accounts,
-			-- 3. Tax Configuration: invoice treatments for the company's registration
+			-- 2. Tax Configuration: invoice treatments for the company's registration
 			CASE WHEN c.business_tax_regime = 'non_vat' THEN
 				EXISTS (
 					SELECT 1 FROM tax_configurations tc_nonvat
@@ -99,7 +83,6 @@ async function queryAllSteps(userId: string) {
 					WHERE tc_vat.company_id = t.company_id
 					  AND tc_vat.is_active = true
 					  AND tc_vat.tax_type = 'vatable'
-					  AND tc_vat.output_vat_account_id IS NOT NULL
 				)
 				AND EXISTS (
 					SELECT 1 FROM tax_configurations tc_other
@@ -108,7 +91,7 @@ async function queryAllSteps(userId: string) {
 					  AND tc_other.tax_type IN ('vat_exempt', 'zero_rated', 'non_vat', 'out_of_scope')
 				)
 			) ELSE false END AS tax_configuration,
-			-- 4. Document Series: company-level primary invoice series
+			-- 3. Document Series: company-level primary invoice series
 			EXISTS (
 				SELECT 1 FROM document_series ds
 				WHERE ds.company_id = t.company_id
@@ -117,39 +100,19 @@ async function queryAllSteps(userId: string) {
 				  AND ds.is_primary = true
 				  AND ds.next_no <= ds.end_no
 			) AS document_series,
-			-- 5. Opening Trial Balance: posted, balanced opening entry
-			EXISTS (
-				SELECT 1
-				FROM gl_journal_entries je
-				JOIN gl_journal_entry_lines line ON line.entry_id = je.id
-				LEFT JOIN users opening_actor ON opening_actor.id = je.created_by_id
-				WHERE je.description = 'Opening trial balance'
-				  AND je.status = 'Posted'
-				  AND (
-				    je.company_id = t.company_id
-				    OR (je.company_id IS NULL AND opening_actor.company_id = t.company_id)
-				  )
-				GROUP BY je.id
-				HAVING
-					ABS(
-						COALESCE(SUM(line.debit_amount::numeric), 0)
-						- COALESCE(SUM(line.credit_amount::numeric), 0)
-					) < 0.01
-					AND COALESCE(SUM(line.debit_amount::numeric), 0) > 0
-			) AS opening_trial_balance,
-			-- 6. Products & Services: one active sellable item
+			-- 4. Products & Services: one active sellable item
 			EXISTS (
 				SELECT 1 FROM products_services ps
 				WHERE ps.company_id = t.company_id
 				  AND LOWER(ps.status::text) = 'active'
 			) AS products_services,
-			-- 7. Customers: one active customer record
+			-- 5. Customers: one active customer record
 			EXISTS (
 				SELECT 1 FROM customers cust
 				WHERE cust.company_id = t.company_id
 				  AND cust.is_active = true
 			) AS customers,
-			-- 8. Users & Roles: one active company administrator
+			-- 6. Users & Roles: one active company administrator
 			(EXISTS (
 				SELECT 1 FROM users u
 				WHERE u.company_id = t.company_id
@@ -172,10 +135,8 @@ async function queryAllSteps(userId: string) {
 
 export type ChecklistStepId =
 	| "company-profile"
-	| "chart-of-accounts"
 	| "tax-configuration"
 	| "document-series"
-	| "opening-trial-balance"
 	| "products-services"
 	| "customers"
 	| "users-roles"
@@ -207,8 +168,7 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 	{
 		id: "tax-configuration",
 		label: "Tax Configuration",
-		description:
-			"Active sales treatments and tax mappings appropriate to the business registration.",
+		description: "Active sales tax treatments appropriate to the business registration.",
 		href: "/accounting/tax-configuration",
 		isRequired: true,
 	},
@@ -222,7 +182,7 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 	{
 		id: "products-services",
 		label: "Products & Services",
-		description: "One active sellable item with account and tax configuration mappings.",
+		description: "One active sellable item for invoice entry.",
 		href: "/accounting/products-services",
 		isRequired: true,
 	},
@@ -244,10 +204,8 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 
 const STEP_DB_KEYS: Record<ChecklistStepId, string> = {
 	"company-profile": "company_profile",
-	"chart-of-accounts": "chart_of_accounts",
 	"tax-configuration": "tax_configuration",
 	"document-series": "document_series",
-	"opening-trial-balance": "opening_trial_balance",
 	"products-services": "products_services",
 	"customers": "customers",
 	"users-roles": "users_roles",

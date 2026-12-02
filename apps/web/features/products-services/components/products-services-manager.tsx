@@ -28,7 +28,6 @@ type ItemsResponse = {
 	records?: Array<
 		SetupRecord & { statutoryDiscountClassification?: StatutoryDiscountClassification | null }
 	>
-	accounts?: string[]
 	issuingScope?: IssuingScope
 	allowedItemTypes?: ItemTypeLabel[]
 }
@@ -37,6 +36,14 @@ type IssuingScope = "goods_only" | "services_only" | "goods_and_services"
 type ItemTypeLabel = "Product" | "Service" | "Fee"
 
 const ALL_ITEM_TYPES: ItemTypeLabel[] = ["Product", "Service", "Fee"]
+const HIDDEN_ACCOUNT_FIELDS = new Set([
+	"salesAccount",
+	"inventoryAccount",
+	"cogsAccount",
+	"salesAccountId",
+	"inventoryAccountId",
+	"cogsAccountId",
+])
 
 function isItemType(value: string): value is ItemTypeLabel {
 	return ALL_ITEM_TYPES.includes(value as ItemTypeLabel)
@@ -76,7 +83,11 @@ async function saveItem(
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
-			...withoutClassificationFormFields(draft),
+			...Object.fromEntries(
+				Object.entries(withoutClassificationFormFields(draft)).filter(
+					([key]) => !HIDDEN_ACCOUNT_FIELDS.has(key)
+				)
+			),
 			mode,
 			quickCreate: Boolean(onSaved),
 			...(!onSaved && !preserveClassification
@@ -92,15 +103,6 @@ async function saveItem(
 
 async function archiveItem(record: SetupRecord): Promise<string | null> {
 	return saveItem({ ...record, status: "Archived" }, "edit", undefined, true)
-}
-
-function hasMappings(row: SetupRecord) {
-	const baseMapped = ["description", "salesAccount"].every(key => row[key]?.trim())
-	if (row.type !== "Product" || Number(row.cost) === 0) return baseMapped
-	return (
-		baseMapped &&
-		["sku", "barcode", "inventoryAccount", "cogsAccount"].every(key => row[key]?.trim())
-	)
 }
 
 function isCompatibleType(row: SetupRecord, allowedItemTypes: ItemTypeLabel[]) {
@@ -119,12 +121,6 @@ function buildRequirements(
 			label: "Active sellable item",
 			detail: "At least one active item matches the company issuing scope.",
 			met: active.some(row => isCompatibleType(row, allowedItemTypes)),
-		},
-		{
-			label: "Account mappings",
-			detail:
-				"Active items include a sales account; Products with a recorded cost also include inventory and COGS.",
-			met: active.every(hasMappings),
 		},
 		{
 			label: "Issuing scope compatible",
@@ -165,7 +161,6 @@ export function ProductsServicesManager({
 		onCreated: (id: string) => Promise<void>
 	}
 }) {
-	const [accountOptions, setAccountOptions] = useState<string[]>([])
 	const [issuingScope, setIssuingScope] = useState<IssuingScope>("goods_and_services")
 	const [allowedItemTypes, setAllowedItemTypes] = useState<ItemTypeLabel[]>(ALL_ITEM_TYPES)
 
@@ -176,10 +171,9 @@ export function ProductsServicesManager({
 			throw new Error(
 				getApiErrorMessage(
 					data,
-					"Unable to load your company catalog and accounts. Please reopen the form to retry."
+					"Unable to load your company catalog. Please reopen the form to retry."
 				)
 			)
-		setAccountOptions(data.accounts ?? [])
 		setIssuingScope(data.issuingScope ?? "goods_and_services")
 		setAllowedItemTypes(data.allowedItemTypes?.filter(isItemType) ?? ALL_ITEM_TYPES)
 		return (data.records ?? []).map(({ statutoryDiscountClassification, ...record }) => ({
@@ -193,7 +187,7 @@ export function ProductsServicesManager({
 			embeddedCreate={inlineCreate}
 			title="Products and Services"
 			shortTitle="Item"
-			description="Manage item details, selling prices, and posting accounts."
+			description="Manage invoice item details, selling prices, and classification."
 			category="Optional"
 			beforeContent={inlineCreate ? undefined : <CatalogInventoryNav active="catalog" />}
 			accessCapability="setup.products_services"
@@ -201,7 +195,7 @@ export function ProductsServicesManager({
 			formDescription={
 				inlineCreate
 					? "Add the item details below. It will be saved to your catalog and selected on this invoice. Statutory benefit eligibility remains Unclassified until reviewed in Products and Services."
-					: "Choose Product or Service first. Product-only fields such as SKU, barcode, inventory, and COGS appear automatically."
+					: "Choose Product or Service first. Product-only fields such as SKU and barcode appear automatically."
 			}
 			records={[]}
 			columns={[
@@ -285,19 +279,6 @@ export function ProductsServicesManager({
 							{ key: "unit", label: "Billing Unit (Optional)" },
 							{ key: "unitPrice", label: "Unit Price", type: "number", required: true },
 							{ key: "cost", label: "Cost", type: "number", required: true },
-							{ key: "salesAccount", label: "Sales Account", type: "select" },
-							{
-								key: "inventoryAccount",
-								label: "Inventory Account",
-								type: "select",
-								visibleWhen: isProductDraft,
-							},
-							{
-								key: "cogsAccount",
-								label: "COGS Account",
-								type: "select",
-								visibleWhen: isProductDraft,
-							},
 							{
 								key: "discountable",
 								label: "Discountable",
@@ -373,14 +354,9 @@ export function ProductsServicesManager({
 					detail: "Items available for sales invoices.",
 				},
 				{
-					label: "Mapped",
-					value: String(rows.filter(row => hasMappings(row)).length),
-					detail: "Items with required tax and account mappings for their type.",
-				},
-				{
 					label: "Review Items",
 					value: String(rows.filter(row => row.status === "For Review").length),
-					detail: "Items waiting for setup/accounting review.",
+					detail: "Items waiting for catalog review.",
 				},
 			]}
 			requirements={rows => buildRequirements(rows, allowedItemTypes)}
@@ -403,25 +379,24 @@ export function ProductsServicesManager({
 					],
 				},
 				{
-					title: "Mappings",
-					fields: ["salesAccount", "inventoryAccount", "cogsAccount", "notes"],
+					title: "Notes",
+					fields: ["notes"],
 				},
 			]}
 			validationNotes={[
 				"Active items must match the company issuing scope.",
-				"Active items require a sales account; Products with a recorded cost also require inventory and COGS mappings.",
 				"Price and cost cannot be negative.",
 				"SKU and barcode must be unique.",
 			]}
 			auditEvents={[
 				"Create, edit, activate, archive, and restore item records.",
-				"Price and account mapping changes.",
+				"Price and classification changes.",
 				"Blocked archive attempts for items referenced by open transactions.",
 			]}
 			seedNotes={[
 				"Seed includes active product and service items ready for invoice selection.",
 				"Tax treatment is selected on each invoice and is not stored on catalog items.",
-				"Billing Unit is optional because recurring schedules depend on the client agreement.",
+				"Billing Unit is optional.",
 			]}
 			initialLoad={loadItems}
 			onSave={async (draft, mode) => {
@@ -436,11 +411,6 @@ export function ProductsServicesManager({
 				)
 			}}
 			onArchive={archiveItem}
-			fieldOptions={{
-				salesAccount: accountOptions,
-				inventoryAccount: accountOptions,
-				cogsAccount: accountOptions,
-			}}
 			defaultDraft={{
 				status: inlineCreate ? "Active" : "Draft",
 				type: inlineCreate?.type ?? defaultTypeForScope(issuingScope),
@@ -456,8 +426,6 @@ export function ProductsServicesManager({
 					return {
 						...draft,
 						barcode: "",
-						inventoryAccount: "",
-						cogsAccount: "",
 					}
 				}
 
@@ -484,17 +452,6 @@ export function ProductsServicesManager({
 				if (draft.status === "Active") {
 					if (!isCompatibleType(draft, allowedItemTypes)) {
 						return `${draft.type || "This item type"} cannot be active for the company issuing scope.`
-					}
-					if (!inlineCreate && !draft.salesAccount?.trim()) {
-						return "Sales account is required before an item can be active."
-					}
-					if (!inlineCreate && draft.type === "Product" && Number(draft.cost) > 0) {
-						if (!draft.inventoryAccount?.trim()) {
-							return "Inventory account is required before a Product can be active."
-						}
-						if (!draft.cogsAccount?.trim()) {
-							return "COGS account is required before a Product can be active."
-						}
 					}
 				}
 				return null

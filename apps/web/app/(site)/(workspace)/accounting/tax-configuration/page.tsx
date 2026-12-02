@@ -18,7 +18,6 @@ const NON_VAT_TREATMENTS = new Set([
 	"Non-VAT",
 	"Out of Scope",
 ])
-const PAYMENT_MAPPED_TREATMENTS = new Set(["VATable", "Non-VAT"])
 
 const TAX_PRESET_ROWS = [
 	{ code: "VAT12", name: "VAT 12%", detail: "VATable · 12%" },
@@ -55,13 +54,21 @@ function parseDate(value: unknown): Date | null {
 	return Number.isNaN(d.getTime()) ? null : d
 }
 
+function invoiceTaxDraft(draft: SetupRecord): SetupRecord {
+	const result = { ...draft }
+	for (const key of [
+		"outputVatAccount",
+		"outputVatAccountId",
+		"birPaymentTaxTypeCode",
+		"birPaymentAtc",
+	])
+		delete result[key]
+	return result
+}
+
 function buildRequirements(rows: SetupRecord[], nonVat = false): SetupRequirement[] {
 	const active = rows.filter(row => row.status === "Active")
-	const hasActiveVat = active.some(
-		row =>
-			VAT_TREATMENTS.has(String(row.taxType)) &&
-			String(row.outputVatAccount ?? "").trim().length > 0
-	)
+	const hasActiveVat = active.some(row => VAT_TREATMENTS.has(String(row.taxType)))
 	const hasActiveNonVat = active.some(row => NON_VAT_TREATMENTS.has(String(row.taxType)))
 	const allHaveEffectiveDates = active.every(row => Boolean(String(row.effectiveFrom ?? "").trim()))
 	const noInvalidPeriods = active.every(row => {
@@ -71,19 +78,12 @@ function buildRequirements(rows: SetupRecord[], nonVat = false): SetupRequiremen
 		if (to && to <= from) return false
 		return true
 	})
-	const reportableRulesHavePaymentMappings = active
-		.filter(row => PAYMENT_MAPPED_TREATMENTS.has(String(row.taxType)))
-		.every(
-			row =>
-				Boolean(String(row.birPaymentTaxTypeCode ?? "").trim()) &&
-				Boolean(String(row.birPaymentAtc ?? "").trim())
-		)
 	return [
 		{
-			label: nonVat ? "NON-VAT sales classification" : "Active VAT code with output account",
+			label: nonVat ? "NON-VAT sales classification" : "Active VAT code",
 			detail: nonVat
 				? "At least one active Non-VAT, exempt, or out-of-scope code has a zero invoice tax rate."
-				: "At least one active VATable code maps to an output VAT account.",
+				: "At least one active VATable invoice tax code is available.",
 			met: nonVat
 				? active.some(
 						row =>
@@ -115,12 +115,6 @@ function buildRequirements(rows: SetupRecord[], nonVat = false): SetupRequiremen
 			detail: "Effective-to dates, when set, are after effective-from dates.",
 			met: noInvalidPeriods,
 		},
-		{
-			label: "0605 payment mappings verified",
-			detail:
-				"Each active VATable or Non-VAT rule has a BIR payment tax-type code and ATC for linked 0605 drafts.",
-			met: reportableRulesHavePaymentMappings,
-		},
 	]
 }
 
@@ -141,8 +135,8 @@ export default function TaxConfigurationPage() {
 			shortTitle="Tax Code"
 			description={
 				nonVat
-					? "Classify NON-VAT and exempt sales without charging VAT. Percentage tax, if applicable, is the seller's liability and is recorded separately; a valid 8% election can replace Section 116 percentage tax. Withholding can still apply."
-					: "Configure VAT, non-VAT, exempt, zero-rated, and out-of-scope tax rules used by products, sales, BIR returns, and verified 0605 payment mappings."
+					? "Classify NON-VAT, exempt and out-of-scope invoice sales without charging VAT."
+					: "Configure tax treatments, rates and effective dates used by invoice items."
 			}
 			category="Setup"
 			accessCapability="setup.tax_configuration"
@@ -189,8 +183,8 @@ export default function TaxConfigurationPage() {
 							title={nonVat ? "NON-VAT sales classifications" : "Standard tax configurations"}
 							description={
 								nonVat
-									? "Add three zero-tax sales classifications. No Output VAT account is required. Use Non-VAT for sales subject to percentage tax when applicable, or Exempt sales for transactions subject to neither VAT nor percentage tax. Confirm exemptions and any valid 8% election before use."
-									: "Add five common tax treatments. The preset adds Output VAT Payable (2100) if missing and maps these codes to that company account. Review applicability and BIR payment mappings before use."
+									? "Add three zero-tax invoice sales classifications. Choose treatments that match your registered business."
+									: "Add five common invoice tax treatments. Review which treatments apply to your registered business."
 							}
 							rows={nonVat ? NON_VAT_PRESET_ROWS : TAX_PRESET_ROWS}
 						/>
@@ -202,8 +196,6 @@ export default function TaxConfigurationPage() {
 			columns={[
 				{ key: "code", label: "Tax Code", subKey: "name" },
 				{ key: "taxType", label: "Treatment", subKey: "rate" },
-				...(!nonVat ? [{ key: "outputVatAccount", label: "Output VAT Account" }] : []),
-				{ key: "birPaymentTaxTypeCode", label: "0605 Tax Type", subKey: "birPaymentAtc" },
 				{ key: "effectiveFrom", label: "Effective From", subKey: "effectiveTo" },
 				{ key: "isDefault", label: "Default" },
 			]}
@@ -227,24 +219,6 @@ export default function TaxConfigurationPage() {
 					helpText: nonVat
 						? "Use 0. Percentage tax, if applicable, is recorded separately from the invoice."
 						: undefined,
-				},
-				{
-					key: "outputVatAccount",
-					label: "Output VAT Account",
-					required: true,
-					visibleWhen: draft => !nonVat && VAT_TREATMENTS.has(String(draft.taxType)),
-				},
-				{
-					key: "birPaymentTaxTypeCode",
-					label: "BIR 0605 Tax Type Code",
-					placeholder: "e.g. VAT or PT",
-					visibleWhen: draft => PAYMENT_MAPPED_TREATMENTS.has(String(draft.taxType)),
-				},
-				{
-					key: "birPaymentAtc",
-					label: "BIR 0605 ATC",
-					placeholder: "Verified ATC",
-					visibleWhen: draft => PAYMENT_MAPPED_TREATMENTS.has(String(draft.taxType)),
 				},
 				{ key: "effectiveFrom", label: "Effective From", type: "date", required: true },
 				{ key: "effectiveTo", label: "Effective To (expiry)", type: "date" },
@@ -285,11 +259,11 @@ export default function TaxConfigurationPage() {
 					),
 					detail: nonVat
 						? "Active sales classifications without VAT."
-						: "Active VATable codes with output VAT mapping.",
+						: "Active VATable invoice tax codes.",
 				},
 				{
 					label: "Required Checks",
-					value: `${requirements(rows).filter(item => item.met).length}/5`,
+					value: `${requirements(rows).filter(item => item.met).length}/${requirements(rows).length}`,
 					detail: "Tax setup completion checks.",
 				},
 			]}
@@ -300,33 +274,26 @@ export default function TaxConfigurationPage() {
 					fields: ["code", "name", "taxType", "rate", "isDefault"],
 				},
 				{
-					title: "Accounting and Dates",
-					fields: ["outputVatAccount", "effectiveFrom", "effectiveTo"],
+					title: "Effective Dates",
+					fields: ["effectiveFrom", "effectiveTo"],
 				},
 				{
 					title: nonVat ? "Sales Classification" : "VAT Treatment",
 					fields: ["discountVatRule", "taxNotes"],
 				},
-				{
-					title: "BIR Payment Mapping",
-					fields: ["birPaymentTaxTypeCode", "birPaymentAtc"],
-				},
 			]}
 			validationNotes={[
 				"Tax code, treatment, rate, and effective-from date are required.",
-				nonVat
-					? "NON-VAT sales classifications use zero invoice tax and do not need an output VAT account."
-					: "VATable codes require an output VAT account (2100).",
+				"NON-VAT sales classifications use zero invoice tax.",
 				"Rate must be numeric and not negative.",
 				"Effective-to date, if set, must be after effective-from date.",
-				"VATable and Non-VAT rules require verified BIR 0605 tax-type and ATC values before a linked payment form can be generated.",
 				"Tax code must be unique for the company.",
 			]}
 			auditEvents={[
 				"Create, edit, activate, deactivate, archive, and restore tax codes.",
 				"Default-tax and effective-date changes.",
 				"Blocked archive attempts on default or sole active VATable codes.",
-				"Product mapping and sales tax calculation changes.",
+				"Invoice tax treatment and calculation changes.",
 			]}
 			seedNotes={[
 				nonVat
@@ -334,7 +301,7 @@ export default function TaxConfigurationPage() {
 					: "The optional preset contains VAT12, VATEX, ZERO, NONVAT and OOS.",
 				"A new company starts empty. Apply a preset explicitly or add your own tax codes.",
 				"Existing codes, archived statuses and default-tax choices are preserved.",
-				"Confirm the tax treatments and enter verified BIR 0605 payment mappings for your taxpayer.",
+				"Confirm the tax treatments that apply to your registered business.",
 			]}
 			linkedActions={[
 				{
@@ -350,7 +317,7 @@ export default function TaxConfigurationPage() {
 				isDefault: "No",
 				effectiveFrom: new Date().toISOString().slice(0, 10),
 			}}
-
+			deriveDraft={invoiceTaxDraft}
 			validateDraft={(draft, rows) => {
 				const code = String(draft.code ?? "").trim()
 				if (code) {
@@ -367,9 +334,6 @@ export default function TaxConfigurationPage() {
 					(!["Non-VAT", EXEMPT_SALES, "Out of Scope"].includes(treatment) || rate !== 0)
 				) {
 					return "NON-VAT companies must use a zero-tax Non-VAT, exempt, or out-of-scope sales classification."
-				}
-				if (VAT_TREATMENTS.has(treatment) && !String(draft.outputVatAccount ?? "").trim()) {
-					return "Choose an output VAT account for this tax configuration."
 				}
 
 				const from = parseDate(draft.effectiveFrom)

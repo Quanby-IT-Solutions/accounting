@@ -151,7 +151,6 @@ export async function loadSetupCompletionState(
 						WHERE tax.company_id = tc.id
 							AND tax.is_active = true
 							AND tax.tax_type = 'vatable'
-							AND tax.output_vat_account_id IS NOT NULL
 					)
 					AND EXISTS (
 						SELECT 1 FROM "tax_configurations" tax

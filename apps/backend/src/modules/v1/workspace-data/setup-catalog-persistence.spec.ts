@@ -6,6 +6,9 @@ import { GET as getTerminals, POST as saveTerminal } from "./pos-terminals"
 import { GET as getItems, POST as saveItem } from "./products-services"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({
+	recordWorkspaceAudit: jest.fn(async () => undefined),
+}))
 
 const session = { user: { id: "actor-a" } }
 const request = (body: Record<string, unknown>) =>
@@ -41,6 +44,27 @@ function fixture(initial: Record<string, unknown>, table: "products_services" | 
 				)
 				state[field] = query.params[Number(match[2]) - 1]
 			}
+			for (const match of set.matchAll(/(\w+)\s*=\s*CASE WHEN \$(\d+) THEN \$(\d+) ELSE \1 END/g)) {
+				const field = match[1]!.replace(/_([a-z])/g, (_segment, letter: string) =>
+					letter.toUpperCase()
+				)
+				if (query.params[Number(match[2]) - 1]) state[field] = query.params[Number(match[3]) - 1]
+			}
+			return [{ id: 42 }]
+		}
+		if (query.sql.includes("INSERT INTO products_services")) {
+			const insert = query.sql.match(
+				/INSERT INTO products_services\s*\(([\s\S]*?)\)\s*VALUES\s*\(([\s\S]*?)\)\s*RETURNING/
+			)
+			if (!insert) throw new Error("Unexpected product insert")
+			const values = insert[2]!.split(",")
+			insert[1]!.split(",").forEach((column, index) => {
+				const field = column
+					.trim()
+					.replace(/_([a-z])/g, (_segment, letter: string) => letter.toUpperCase())
+				const parameter = values[index]?.match(/\$(\d+)/)
+				if (parameter) state[field] = query.params[Number(parameter[1]) - 1]
+			})
 			return [{ id: 42 }]
 		}
 		if (query.sql.includes("WITH updated AS")) return []
@@ -82,6 +106,102 @@ const terminal = {
 }
 
 describe("catalog fields and status persistence", () => {
+	it.each([
+		{ type: "Product", sku: "NEW-PRODUCT", cost: "45.00" },
+		{ type: "Service", sku: "NEW-SERVICE", cost: "0.00" },
+	])("creates an active $type without any account mappings", async details => {
+		const { state, queries } = fixture({}, "products_services")
+		const response = await saveItem(
+			session,
+			request({
+				mode: "create",
+				name: "Invoice catalog item",
+				status: "Active",
+				unitPrice: "100.00",
+				...details,
+			})
+		)
+		expect(response.status).toBe(200)
+		expect(state).toMatchObject({
+			status: "active",
+			salesAccountId: null,
+			inventoryAccountId: null,
+			cogsAccountId: null,
+			cost: details.cost,
+		})
+		expect(queries.some(query => query.sql.includes("FROM chart_of_accounts"))).toBe(false)
+	})
+
+	it.each(["Product", "Service", "Fee"])(
+		"preserves all omitted custom account IDs when editing to %s",
+		async type => {
+			const mappings = { salesAccountId: 41, inventoryAccountId: 42, cogsAccountId: 43 }
+			const { state, queries } = fixture({ ...mappings }, "products_services")
+			const response = await saveItem(
+				session,
+				request({
+					id: "42",
+					name: "Edited invoice item",
+					sku: "EDIT-42",
+					type,
+					status: "Active",
+					unitPrice: "100",
+					cost: "45",
+				})
+			)
+			expect(response.status).toBe(200)
+			expect(state).toMatchObject(mappings)
+			expect(queries.some(query => query.sql.includes("SELECT id FROM chart_of_accounts"))).toBe(
+				false
+			)
+		}
+	)
+
+	it("retains explicit account clearing without requiring replacement mappings for active goods", async () => {
+		const { state } = fixture(
+			{ salesAccountId: 41, inventoryAccountId: 42, cogsAccountId: 43 },
+			"products_services"
+		)
+		const response = await saveItem(
+			session,
+			request({
+				...item,
+				type: "Product",
+				cost: "45",
+				status: "Active",
+				salesAccount: "",
+				inventoryAccount: "",
+				cogsAccount: "",
+			})
+		)
+		expect(response.status).toBe(200)
+		expect(state).toMatchObject({
+			salesAccountId: null,
+			inventoryAccountId: null,
+			cogsAccountId: null,
+		})
+	})
+
+	it.each([{ unitPrice: "-1" }, { cost: "-1" }, { cost: "invalid" }])(
+		"still rejects invalid price/cost %j with omitted account mappings",
+		async amount => {
+			const { queries } = fixture({}, "products_services")
+			const response = await saveItem(
+				session,
+				request({
+					mode: "create",
+					name: "Invalid item",
+					type: "Product",
+					sku: "INVALID",
+					status: "Active",
+					...amount,
+				})
+			)
+			expect(response.status).toBe(400)
+			expect(queries.some(query => /INSERT|UPDATE/.test(query.sql))).toBe(false)
+		}
+	)
+
 	it("records reviewed statutory classifications without enabling commercial discounts", async () => {
 		const { queries } = fixture({}, "products_services")
 		const response = await saveItem(
@@ -135,7 +255,9 @@ describe("catalog fields and status persistence", () => {
 				)
 			).status
 		).toBe(200)
-		const writes = queries.filter(query => query.sql.includes("UPDATE products_services"))
+		const writes = queries.filter(query =>
+			query.sql.includes("statutory_discount_classification = CASE WHEN")
+		)
 		for (const [index, write] of writes.entries()) {
 			const match =
 				/statutory_discount_classification = CASE WHEN \$(\d+) THEN \$(\d+)::jsonb/.exec(write.sql)!

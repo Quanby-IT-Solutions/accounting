@@ -1,6 +1,13 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import { SetupService } from "../../modules/v1/setup/setup.service"
 import { INVOICE_SETUP_REQUIREMENTS, loadSetupCompletionState } from "./setup-completion"
+
+jest.mock("@repo/db/client", () => ({
+	createDBClient: jest.fn(() => {
+		throw new Error("Readiness tests must use their mocked executor.")
+	}),
+}))
 
 const incompleteRequirements = {
 	companyProfile: false,
@@ -56,7 +63,7 @@ describe("shared setup completion", () => {
 		expect(nonVatBranch).not.toContain("output_vat_account_id")
 	})
 
-	it("retains the mapped VATable requirement for VAT setup and rejects unconfigured registration", async () => {
+	it("requires owned active VAT treatments without an output mapping and rejects unconfigured registration", async () => {
 		const { db, execute } = fixture(company(completeRequirements))
 		await loadSetupCompletionState(db, { companyId: "company-a" })
 		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0])
@@ -64,8 +71,35 @@ describe("shared setup completion", () => {
 			.split("WHEN tc.business_tax_regime = 'vat' THEN")[1]
 			?.split('AS "taxConfiguration"')[0]
 		expect(vatBranch).toContain("tax.tax_type = 'vatable'")
-		expect(vatBranch).toContain("tax.output_vat_account_id IS NOT NULL")
+		expect(vatBranch).toContain("tax.company_id = tc.id")
+		expect(vatBranch).toContain("tax.is_active = true")
+		expect(vatBranch).toContain("('vat_exempt', 'zero_rated', 'non_vat', 'out_of_scope')")
+		expect(vatBranch).not.toContain("output_vat_account_id")
 		expect(vatBranch).toContain("ELSE false END")
+	})
+
+	it("exposes the tax onboarding step as ready without account mappings or legacy accounting completion", async () => {
+		const requirements = {
+			...completeRequirements,
+			chartOfAccounts: false,
+			openingTrialBalance: false,
+		}
+		const execute = jest
+			.fn()
+			.mockResolvedValueOnce({ rows: [company(requirements)] })
+			.mockResolvedValueOnce({ rows: [{ templateSaved: true, skippedSteps: ["tax"] }] })
+		const service = Object.create(SetupService.prototype) as SetupService
+		Object.defineProperty(service, "db", { value: { execute } })
+		await expect(service.getState("invoice-owner")).resolves.toMatchObject({
+			companyId: "company-a",
+			isComplete: true,
+			setupSteps: { company: true, tax: true, template: true, accounts: false, opening: false },
+			skippedSteps: [],
+		})
+		expect(execute).toHaveBeenCalledTimes(2)
+		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0])
+		expect(query.sql).not.toContain("output_vat_account_id")
+		expect(query.params).toContain("invoice-owner")
 	})
 
 	it("checks certificate facts instead of requiring separate COR and PTU numbers", async () => {

@@ -292,6 +292,9 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		if (!company) return Response.json({ message: "No company found for user." }, { status: 409 })
 
 		const body = (await request.json()) as Record<string, unknown>
+		const hasSalesAccount = Object.prototype.hasOwnProperty.call(body, "salesAccount")
+		const hasInventoryAccount = Object.prototype.hasOwnProperty.call(body, "inventoryAccount")
+		const hasCogsAccount = Object.prototype.hasOwnProperty.call(body, "cogsAccount")
 		const id = body.id as string | undefined
 		const mode = body.mode as string | undefined
 		if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
@@ -423,12 +426,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					`)
 				)[0]
 			: null
-		if ((salesCode && !salesAccount?.id) || (isActive && !salesAccount?.id && !quickCreate))
+		if (salesCode && !salesAccount?.id)
 			return Response.json(
 				{
-					message: salesCode
-						? `A valid ${isActive ? "active " : ""}sales posting account "${salesCode}" was not found in Chart of Accounts.`
-						: "Sales account is required before an item can be active.",
+					message: `A valid ${isActive ? "active " : ""}sales posting account "${salesCode}" was not found in Chart of Accounts.`,
 				},
 				{ status: 409 }
 			)
@@ -445,16 +446,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					`)
 				)[0]
 			: null
-		if (
-			itemType === "product" &&
-			!inventoryAccount?.id &&
-			(inventoryCode || (isActive && Number(body.cost ?? 0) > 0))
-		)
+		if (itemType === "product" && inventoryCode && !inventoryAccount?.id)
 			return Response.json(
 				{
-					message: inventoryCode
-						? `A valid ${isActive ? "active " : ""}inventory posting account "${inventoryCode}" was not found in Chart of Accounts.`
-						: "Inventory account is required before a Product can be active.",
+					message: `A valid ${isActive ? "active " : ""}inventory posting account "${inventoryCode}" was not found in Chart of Accounts.`,
 				},
 				{ status: 409 }
 			)
@@ -471,16 +466,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					`)
 				)[0]
 			: null
-		if (
-			itemType === "product" &&
-			!cogsAccount?.id &&
-			(cogsCode || (isActive && Number(body.cost ?? 0) > 0))
-		)
+		if (itemType === "product" && cogsCode && !cogsAccount?.id)
 			return Response.json(
 				{
-					message: cogsCode
-						? `A valid ${isActive ? "active " : ""}COGS posting account "${cogsCode}" was not found in Chart of Accounts.`
-						: "COGS account is required before a Product can be active.",
+					message: `A valid ${isActive ? "active " : ""}COGS posting account "${cogsCode}" was not found in Chart of Accounts.`,
 				},
 				{ status: 409 }
 			)
@@ -508,9 +497,9 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					unit_price          = ${unitPrice},
 					cost                = ${cost},
 					tax_config_id       = ${taxConfigId},
-					sales_account_id    = ${salesAccountId},
-					inventory_account_id = ${inventoryAccountId},
-					cogs_account_id     = ${cogsAccountId},
+					sales_account_id    = CASE WHEN ${hasSalesAccount} THEN ${salesAccountId} ELSE sales_account_id END,
+					inventory_account_id = CASE WHEN ${hasInventoryAccount} THEN ${inventoryAccountId} ELSE inventory_account_id END,
+					cogs_account_id     = CASE WHEN ${hasCogsAccount} THEN ${cogsAccountId} ELSE cogs_account_id END,
 					discountable        = ${discountable},
 					statutory_discount_classification = CASE WHEN ${hasClassification} THEN ${classification === null ? null : JSON.stringify(classification)}::jsonb ELSE statutory_discount_classification END,
 					notes               = ${body.notes ? String(body.notes) : null},

@@ -554,8 +554,6 @@ export class SetupService {
 				const values = taxDraftValues(draft)
 				await this.validateTaxRegistration(companyId, values.type, values.rate)
 				const accountCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
-				if (!accountCode && values.type === "vatable")
-					throw new BadRequestException("Choose an Output VAT account in your company.")
 				const [account] = accountCode
 					? rowsFromExecuteResult<{ id: number }>(
 							await this.db.execute(
@@ -567,10 +565,11 @@ export class SetupService {
 					throw new BadRequestException("Choose an Output VAT account in your company.")
 				result = await this.db.execute(sql`UPDATE tax_configurations SET
      code = ${code}, name = ${name}, tax_type = ${values.type}::tax_type, rate = ${values.rate},
-     output_vat_account_id = ${account?.id ?? null}, is_default = ${values.isDefault}, is_active = ${values.status === "active"}, status = ${values.status},
+     output_vat_account_id = CASE WHEN ${Object.prototype.hasOwnProperty.call(draft, "outputVatAccount")} THEN ${account?.id ?? null} ELSE output_vat_account_id END, is_default = ${values.isDefault}, is_active = ${values.status === "active"}, status = ${values.status},
      effective_from = ${values.effectiveFrom}, effective_to = ${values.effectiveTo},
      discount_vat_rule = ${nullableStringValue(draft, "discountVatRule")}, tax_notes = ${nullableStringValue(draft, "taxNotes")},
-     bir_payment_tax_type_code = ${nullableStringValue(draft, "birPaymentTaxTypeCode")}, bir_payment_atc = ${nullableStringValue(draft, "birPaymentAtc")}, updated_at = now()
+     bir_payment_tax_type_code = CASE WHEN ${Object.prototype.hasOwnProperty.call(draft, "birPaymentTaxTypeCode")} THEN ${nullableStringValue(draft, "birPaymentTaxTypeCode")} ELSE bir_payment_tax_type_code END,
+     bir_payment_atc = CASE WHEN ${Object.prototype.hasOwnProperty.call(draft, "birPaymentAtc")} THEN ${nullableStringValue(draft, "birPaymentAtc")} ELSE bir_payment_atc END, updated_at = now()
      WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
 			}
 			if (!rowsFromExecuteResult(result).length)
@@ -1949,7 +1948,7 @@ export class SetupService {
 
 	private async upsertTaxCode(
 		companyId: string,
-		outputVatAccountId: number | null,
+		outputVatAccountId: number | null | undefined,
 		code: string,
 		name: string,
 		type: string,
@@ -1990,7 +1989,7 @@ export class SetupService {
 				${name},
 				${type}::tax_type,
 				${rate},
-				${outputVatAccountId},
+				${outputVatAccountId ?? null},
 				${isDefault},
 				${status === "active"},
 				${status},
@@ -2012,7 +2011,10 @@ export class SetupService {
 				"name" = EXCLUDED."name",
 				"tax_type" = EXCLUDED."tax_type",
 				"rate" = EXCLUDED."rate",
-				"output_vat_account_id" = EXCLUDED."output_vat_account_id",
+				"output_vat_account_id" = CASE
+					WHEN ${outputVatAccountId === undefined} THEN "tax_configurations"."output_vat_account_id"
+					ELSE EXCLUDED."output_vat_account_id"
+				END,
 				"is_default" = EXCLUDED."is_default",
 				"is_active" = EXCLUDED."is_active",
 				"status" = EXCLUDED."status",
@@ -2042,8 +2044,6 @@ export class SetupService {
 		const draftName = stringValue(draft, "name", "")
 		const values = draftCode && draftName ? taxDraftValues(draft) : undefined
 		const outputCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
-		if (values && !outputCode && values.type === "vatable")
-			throw new BadRequestException("Choose an Output VAT account in your company.")
 		const effectiveFrom = values?.effectiveFrom ?? new Date()
 
 		if (draftCode && draftName && values) {
@@ -2057,7 +2057,9 @@ export class SetupService {
 				: []
 			if (outputCode && !outputAccount)
 				throw new BadRequestException("Choose an Output VAT account in your company.")
-			const outputVatAccountId = outputAccount?.id ?? null
+			const outputVatAccountId = Object.prototype.hasOwnProperty.call(draft, "outputVatAccount")
+				? (outputAccount?.id ?? null)
+				: undefined
 			await this.upsertTaxCode(
 				companyId,
 				outputVatAccountId,
@@ -2067,8 +2069,12 @@ export class SetupService {
 				values.rate,
 				values.isDefault,
 				effectiveFrom,
-				nullableStringValue(draft, "birPaymentTaxTypeCode"),
-				nullableStringValue(draft, "birPaymentAtc"),
+				Object.prototype.hasOwnProperty.call(draft, "birPaymentTaxTypeCode")
+					? nullableStringValue(draft, "birPaymentTaxTypeCode")
+					: undefined,
+				Object.prototype.hasOwnProperty.call(draft, "birPaymentAtc")
+					? nullableStringValue(draft, "birPaymentAtc")
+					: undefined,
 				this.db,
 				draft,
 				true

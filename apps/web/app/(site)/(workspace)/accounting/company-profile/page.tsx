@@ -1,7 +1,5 @@
 "use client"
 
-import { useEffect, useState } from "react"
-
 import { getCompanyReadinessIssues } from "@repo/contracts/company-readiness"
 
 import { getApiErrorMessage } from "@/core/lib/api-error"
@@ -83,8 +81,7 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 	{
 		id: "tax-settings",
 		title: "Tax Settings",
-		description:
-			"Business registration used for account templates, invoice taxes, and tax returns.",
+		description: "Business registration used for invoice tax treatment.",
 		fields: ["businessTaxRegime", "vatTaxpayerClassification", "taxRelief", "taxReliefDetails"],
 	},
 	{
@@ -100,14 +97,13 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 			"eInvoicePermitNo",
 			"eInvoicePermitIssuedAt",
 			"eInvoicePermitValidUntil",
-			"statutoryDiscountAccountCode",
 			"posSupplierAccreditationNo",
 		],
 	},
 	{
 		id: "software",
 		title: "System software",
-		description: "The accounting software used by your company.",
+		description: "The invoicing software used by your company.",
 		fields: ["softwareName", "softwareVersion"],
 	},
 ]
@@ -141,7 +137,7 @@ async function loadCompanyProfile(): Promise<SetupLoadResult> {
 }
 
 async function saveCompanyProfile(draft: SetupRecord) {
-	const companyDraft = { ...draft }
+	const companyDraft = invoiceCompanyDraft(draft)
 	delete companyDraft.softwareName
 	delete companyDraft.softwareVersion
 	delete companyDraft.posSupplierAccreditationNo
@@ -153,6 +149,13 @@ async function saveCompanyProfile(draft: SetupRecord) {
 	if (response.ok) return null
 	const payload = (await response.json().catch(() => null)) as { message?: string } | null
 	return getApiErrorMessage(payload, "Unable to save the company profile.")
+}
+
+function invoiceCompanyDraft(draft: SetupRecord): SetupRecord {
+	const result = { ...draft }
+	delete result.statutoryDiscountAccountCode
+	delete result.statutoryDiscountAccountId
+	return result
 }
 
 function hasValue(record: SetupRecord, key: string) {
@@ -236,7 +239,7 @@ function formatTin(value: unknown) {
 
 function deriveBirDraft(draft: SetupRecord): SetupRecord {
 	return {
-		...draft,
+		...invoiceCompanyDraft(draft),
 		logoAlt: `${draft.tradeName || draft.legalName || "Company"} logo`,
 		tin: formatTin(draft.tin),
 		issuingScope: issuingScopeLabel(String(draft.issuingScope ?? "")),
@@ -323,8 +326,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		},
 		{
 			label: "Business tax regime configured",
-			detail:
-				"Choose VAT registered or Non-VAT before the system can prepare the matching quarterly return.",
+			detail: "Choose VAT registered or Non-VAT before preparing invoice tax treatments.",
 			met: Boolean(
 				active && ["VAT registered", "Non-VAT"].includes(String(active.businessTaxRegime))
 			),
@@ -349,44 +351,6 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 }
 
 export default function CompanyProfilePage() {
-	const [discountAccounts, setDiscountAccounts] = useState<string[]>([])
-	const [discountAccountsLoaded, setDiscountAccountsLoaded] = useState(false)
-	const [discountAccountError, setDiscountAccountError] = useState<string | null>(null)
-	useEffect(() => {
-		const controller = new AbortController()
-		fetch("/api/setup/module-records?module=chart-of-accounts", {
-			cache: "no-store",
-			signal: controller.signal,
-		})
-			.then(async response => {
-				if (!response.ok) throw new Error("Unable to load the chart of accounts.")
-				return response.json()
-			})
-			.then((data: { records?: Record<string, unknown>[] }) => {
-				const options = (data.records ?? [])
-					.filter(row => {
-						const type = String(row.accountType ?? "")
-							.toLowerCase()
-							.replaceAll(" ", "_")
-						const posting = row.isPostingAccount === true || row.isPostingAccount === "Yes"
-						const status = String(row.status ?? "").toLowerCase()
-						const active = status === "active"
-						return active && posting && type === "contra_income"
-					})
-					.map(row => `${row.accountCode} ${row.accountName}`.trim())
-				setDiscountAccounts(options)
-			})
-			.catch(error => {
-				if (!controller.signal.aborted)
-					setDiscountAccountError(
-						error instanceof Error ? error.message : "Unable to load discount accounts."
-					)
-			})
-			.finally(() => {
-				if (!controller.signal.aborted) setDiscountAccountsLoaded(true)
-			})
-		return () => controller.abort()
-	}, [])
 	return (
 		<SetupModulePage
 			title="Company Profile"
@@ -487,19 +451,6 @@ export default function CompanyProfilePage() {
 					label: "E-invoice permit valid until (optional)",
 					type: "date",
 					helpText: "Printed with the date issued. It cannot be earlier than the date issued.",
-				},
-				{
-					key: "statutoryDiscountAccountCode",
-					label: "Statutory sales discount account",
-					type: "select",
-					options: discountAccounts.map(option => option.split(" ")[0]!).filter(Boolean),
-					helpText: discountAccountError
-						? discountAccountError
-						: !discountAccountsLoaded
-							? "Loading discount accounts…"
-							: discountAccounts.length
-								? `Choose an active posting contra-income account. ${discountAccounts.join("; ")}. Leave blank to use 4030 only when that account is already a sales discount account.`
-								: "No active posting contra-income account is on the chart. Leave blank to use 4030 only when that account is already a sales discount account.",
 				},
 				{
 					key: "ptuAccreditationNo",
@@ -616,7 +567,7 @@ export default function CompanyProfilePage() {
 					required: true,
 					options: BUSINESS_TAX_REGIME_OPTIONS,
 					helpText:
-						"Controls account and tax templates and invoice tax options. Non-VAT uses the selling price without VAT; keep the applicable non-VAT or exempt sales treatment. COR entries do not change this setting automatically.",
+						"Controls invoice tax options for your business registration. Non-VAT uses the selling price without VAT; keep the applicable non-VAT or exempt sales treatment. COR entries do not change this setting automatically.",
 				},
 				{
 					key: "vatTaxpayerClassification",
@@ -691,7 +642,7 @@ export default function CompanyProfilePage() {
 				{
 					label: "Tax Configuration",
 					href: "/accounting/tax-configuration",
-					note: "Sales treatments and posting mappings for your business tax registration.",
+					note: "Invoice sales treatments for your business tax registration.",
 				},
 				{
 					label: "Invoice Template",

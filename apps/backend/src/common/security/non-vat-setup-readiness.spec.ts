@@ -49,8 +49,7 @@ integration("NON-VAT setup readiness with real PostgreSQL predicates", () => {
 		const checklistQuery = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).sql
 		readinessSql = `SELECT
 			${projection(completionQuery, '"chartOfAccounts"', '"taxConfiguration"')} AS setup_tax,
-			${projection(checklistQuery, "chart_of_accounts", "tax_configuration")} AS checklist_tax,
-			${projection(checklistQuery, "company_profile", "chart_of_accounts")} AS checklist_accounts
+			${projection(checklistQuery, "company_profile", "tax_configuration")} AS checklist_tax
 			FROM companies c
 			CROSS JOIN LATERAL (SELECT c.*) tc
 			CROSS JOIN LATERAL (SELECT c.id AS company_id) t
@@ -76,13 +75,12 @@ integration("NON-VAT setup readiness with real PostgreSQL predicates", () => {
 				company_id text, tax_type text, rate numeric, is_active boolean,
 				output_vat_account_id integer
 			);
-			CREATE TABLE chart_of_accounts(company_id text, account_code text, is_active boolean);
 		`)
 	}, 30000)
 
 	beforeEach(async () => {
 		await pool.query(`
-			TRUNCATE companies, tax_configurations, chart_of_accounts;
+			TRUNCATE companies, tax_configurations;
 			INSERT INTO companies VALUES ('company-a', 'non_vat'), ('company-b', 'vat');
 		`)
 	})
@@ -98,7 +96,6 @@ integration("NON-VAT setup readiness with real PostgreSQL predicates", () => {
 			await pool.query<{
 				setup_tax: boolean
 				checklist_tax: boolean
-				checklist_accounts: boolean
 			}>(readinessSql, ["company-a"])
 		).rows[0]!
 	}
@@ -130,13 +127,11 @@ integration("NON-VAT setup readiness with real PostgreSQL predicates", () => {
 		expect(await readiness()).toMatchObject({ setup_tax: false, checklist_tax: false })
 	})
 
-	it("keeps VAT setup dependent on an owned mapped VATable code and another active treatment", async () => {
+	it("requires owned active VAT sales treatments without an output account mapping", async () => {
 		await pool.query("UPDATE companies SET business_tax_regime = 'vat' WHERE id = 'company-a'")
 		await pool.query(
 			"INSERT INTO tax_configurations VALUES ('company-a', 'vatable', 0.12, true, null)"
 		)
-		expect(await readiness()).toMatchObject({ setup_tax: false, checklist_tax: false })
-		await pool.query("UPDATE tax_configurations SET output_vat_account_id = 1")
 		expect(await readiness()).toMatchObject({ setup_tax: false, checklist_tax: false })
 		await pool.query(
 			"INSERT INTO tax_configurations VALUES ('company-b', 'vat_exempt', 0, true, null)"
@@ -159,47 +154,5 @@ integration("NON-VAT setup readiness with real PostgreSQL predicates", () => {
 		await pool.query(`INSERT INTO tax_configurations VALUES
 			('company-a', 'non_vat', 0, true, null), ('company-a', 'vatable', 0.12, true, 1)`)
 		expect(await readiness()).toMatchObject({ setup_tax: false, checklist_tax: false })
-	})
-
-	const commonAccounts = [
-		"1010",
-		"1020",
-		"1100",
-		"1300",
-		"2000",
-		"3100",
-		"4000",
-		"4010",
-		"4020",
-		"4030",
-		"5000",
-	]
-	async function addCommonAccounts() {
-		await pool.query(
-			`INSERT INTO chart_of_accounts
-			SELECT 'company-a', code, true FROM unnest($1::text[]) code`,
-			[commonAccounts]
-		)
-	}
-
-	it("accepts the common eleven accounts for NON-VAT and requires active Output VAT for VAT", async () => {
-		await addCommonAccounts()
-		expect((await readiness()).checklist_accounts).toBe(true)
-		await pool.query("UPDATE companies SET business_tax_regime = 'vat' WHERE id = 'company-a'")
-		expect((await readiness()).checklist_accounts).toBe(false)
-		await pool.query("INSERT INTO chart_of_accounts VALUES ('company-a', '2100', false)")
-		expect((await readiness()).checklist_accounts).toBe(false)
-		await pool.query("UPDATE chart_of_accounts SET is_active = true WHERE account_code = '2100'")
-		expect((await readiness()).checklist_accounts).toBe(true)
-	})
-
-	it("cannot replace a missing common account with a foreign, inactive, duplicate, or unrelated account", async () => {
-		await addCommonAccounts()
-		await pool.query(`
-			UPDATE chart_of_accounts SET is_active = false WHERE account_code = '5000';
-			INSERT INTO chart_of_accounts VALUES
-				('company-b', '5000', true), ('company-a', '9999', true), ('company-a', '1010', true);
-		`)
-		expect((await readiness()).checklist_accounts).toBe(false)
 	})
 })

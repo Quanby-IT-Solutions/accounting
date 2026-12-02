@@ -88,6 +88,11 @@ function page(path, exportName, fetch, user = {}, componentProps = {}) {
 						useState: initial => [initial, () => undefined],
 					}
 				if (name.endsWith("/setup-module-page")) return { SetupModulePage: "SetupModulePage" }
+				if (name.endsWith("/setup-preset-panel")) return { SetupPresetPanel: "SetupPresetPanel" }
+				if (name === "@/features/company-profile/api/use-company-tax-registration")
+					return {
+						useCompanyTaxRegistration: () => ({ regime: user.regime ?? "vat", error: null }),
+					}
 				if (name.endsWith("/auth-client"))
 					return { authClient: { useSession: () => ({ data: { user } }) } }
 				if (name === "./catalog-inventory-nav")
@@ -844,3 +849,265 @@ test("quick-created catalog items remain unclassified and cannot submit review a
 	)
 	assert.equal(selected, "7")
 })
+
+for (const type of ["Product", "Service"]) {
+	test(`an active invoice ${type.toLowerCase()} can be created without account mappings`, async () => {
+		const consumer = consumers.find(consumer => consumer.name === "catalog")
+		let saved
+		const props = page(consumer.path, consumer.exportName, async (_url, options) => {
+			saved = JSON.parse(options.body)
+			return { ok: true, json: async () => ({ id: 42 }) }
+		})
+		const draft = props.deriveDraft({
+			...props.defaultDraft,
+			id: "",
+			referenceNo: "",
+			status: "Active",
+			type,
+			name: "Invoice catalog item",
+			description: "Reviewed invoice description",
+			sku: type === "Product" ? "ITEM-42" : "",
+			unit: "unit",
+			unitPrice: "112.00",
+			cost: "40.00",
+			isFood: "Yes",
+		})
+		assert.equal(props.validateDraft(draft, []), null)
+		assert.ok(props.requirements([draft]).every(requirement => requirement.met))
+		assert.equal(await props.onSave(draft, "create"), null)
+		assert.equal(saved.status, "Active")
+		assert.equal(saved.type, type)
+		assert.equal(saved.unitPrice, "112.00")
+		assert.equal(saved.cost, "40.00")
+		assert.equal(saved.isFood, "Yes")
+		assert.equal(saved.statutoryDiscountClassification, null)
+		for (const key of [
+			"salesAccount",
+			"inventoryAccount",
+			"cogsAccount",
+			"salesAccountId",
+			"inventoryAccountId",
+			"cogsAccountId",
+		])
+			assert.equal(Object.hasOwn(saved, key), false)
+	})
+}
+
+test("invoice catalog hides mapping fields, columns and readiness prompts while retaining classification and costs", () => {
+	const consumer = consumers.find(consumer => consumer.name === "catalog")
+	const props = page(consumer.path, consumer.exportName, async () => ({ ok: true }))
+	const hidden = [
+		"salesAccount",
+		"inventoryAccount",
+		"cogsAccount",
+		"salesAccountId",
+		"inventoryAccountId",
+		"cogsAccountId",
+	]
+	const columns = [...props.columns, ...Object.values(props.columnsByTab).flat()]
+	for (const key of hidden) {
+		assert.equal(
+			props.fields.some(field => field.key === key),
+			false
+		)
+		assert.equal(
+			columns.some(column => column.key === key || column.subKey === key),
+			false
+		)
+		assert.equal(
+			props.previewSections.some(section => section.fields.includes(key)),
+			false
+		)
+		assert.equal(Object.hasOwn(props.defaultDraft, key), false)
+	}
+	for (const key of [
+		"cost",
+		"unitPrice",
+		"discountable",
+		"isFood",
+		"statutoryClassificationReview",
+		"statutoryClassificationEvidence",
+	])
+		assert.ok(props.fields.some(field => field.key === key))
+	assert.equal(props.fieldOptions, undefined)
+	assert.doesNotMatch(
+		JSON.stringify([
+			props.description,
+			props.formDescription,
+			props.requirements([]),
+			props.metrics([]),
+			props.validationNotes,
+			props.auditEvents,
+		]),
+		/account mappings?|posting accounts?|sales account|inventory account|COGS|Mapped/i
+	)
+})
+
+test("invoice catalog does not consume account options or request chart-of-accounts data", async () => {
+	const consumer = consumers.find(consumer => consumer.name === "catalog")
+	const requests = []
+	const props = page(consumer.path, consumer.exportName, async (url, options) => {
+		requests.push({ url, options })
+		return {
+			ok: true,
+			json: async () => ({
+				records: [],
+				get accounts() {
+					throw new Error("Account choices must not be read by invoice catalog setup.")
+				},
+			}),
+		}
+	})
+	assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), [])
+	assert.deepEqual(
+		requests.map(request => request.url),
+		["/api/v1/products-services"]
+	)
+	assert.equal(requests[0].options.cache, "no-store")
+})
+
+test("catalog create, edit and archive payloads omit loaded mapping labels and IDs without clearing their saved values", async () => {
+	const consumer = consumers.find(consumer => consumer.name === "catalog")
+	const stored = {
+		id: "42",
+		referenceNo: "PS-42",
+		status: "Active",
+		type: "Product",
+		name: "Saved catalog item",
+		description: "Saved description",
+		sku: "SKU-42",
+		barcode: "1234567890128",
+		unit: "box",
+		unitPrice: "112.00",
+		cost: "40.00",
+		salesAccount: "4000 - Saved sales",
+		inventoryAccount: "1200 - Saved inventory",
+		cogsAccount: "5000 - Saved cost",
+		salesAccountId: "11",
+		inventoryAccountId: "12",
+		cogsAccountId: "13",
+	}
+	const before = JSON.stringify(stored)
+	const bodies = []
+	const props = page(consumer.path, consumer.exportName, async (_url, options = {}) => {
+		if (options.method === "POST") {
+			bodies.push(JSON.parse(options.body))
+			return { ok: true, json: async () => ({ id: 42 }) }
+		}
+		return { ok: true, json: async () => ({ records: [stored] }) }
+	})
+	const [record] = await props.initialLoad()
+	const service = props.deriveDraft({ ...record, type: "Service" })
+	assert.equal(
+		service.inventoryAccount,
+		stored.inventoryAccount,
+		"hiding a mapping does not blank the draft"
+	)
+	assert.equal(service.cogsAccountId, "13")
+	assert.equal(await props.onSave({ ...record, id: "" }, "create"), null)
+	assert.equal(await props.onSave(service, "edit"), null)
+	assert.equal(await props.onArchive(record), null)
+	assert.equal(bodies.length, 3)
+	for (const body of bodies) {
+		for (const key of [
+			"salesAccount",
+			"inventoryAccount",
+			"cogsAccount",
+			"salesAccountId",
+			"inventoryAccountId",
+			"cogsAccountId",
+		])
+			assert.equal(Object.hasOwn(body, key), false, `${body.mode} must omit ${key}`)
+		assert.equal(body.unitPrice, "112.00")
+		assert.equal(body.cost, "40.00")
+	}
+	assert.equal(bodies[2].status, "Archived")
+	assert.equal(JSON.stringify(stored), before)
+})
+
+test("invoice company setup omits hidden discount mappings on normal and onboarding saves", async () => {
+	const stored = {
+		id: "1",
+		tradeName: "Registered seller",
+		statutoryDiscountAccountCode: "CUSTOM4030",
+		statutoryDiscountAccountId: "77",
+	}
+	const before = JSON.stringify(stored)
+	const requests = []
+	const props = page(
+		`${accounting}/company-profile/page.tsx`,
+		"default",
+		async (url, options = {}) => {
+			requests.push({ url, options })
+			return { ok: true, json: async () => ({ records: [stored] }) }
+		}
+	)
+	assert.ok(props.fields.every(field => !field.key.startsWith("statutoryDiscountAccount")))
+	await props.initialLoad()
+	assert.ok(requests.every(request => !request.url.includes("chart-of-accounts")))
+	const derived = props.deriveDraft(stored)
+	for (const key of ["statutoryDiscountAccountCode", "statutoryDiscountAccountId"])
+		assert.equal(Object.hasOwn(derived, key), false)
+	assert.equal(await props.onSave(stored, "edit"), null)
+	const body = JSON.parse(requests.find(request => request.options.method === "POST").options.body)
+	for (const key of ["statutoryDiscountAccountCode", "statutoryDiscountAccountId"])
+		assert.equal(Object.hasOwn(body.draft, key), false)
+	assert.equal(JSON.stringify(stored), before)
+})
+
+for (const regime of ["vat", "non_vat"]) {
+	test(`invoice ${regime} tax setup needs classifications and dates without account or payment mappings`, () => {
+		const props = page(
+			`${accounting}/tax-configuration/page.tsx`,
+			"default",
+			async () => ({ ok: true, json: async () => ({ records: [] }) }),
+			{ regime }
+		)
+		const hidden = [
+			"outputVatAccount",
+			"outputVatAccountId",
+			"birPaymentTaxTypeCode",
+			"birPaymentAtc",
+		]
+		assert.ok(props.fields.every(field => !hidden.includes(field.key)))
+		assert.ok(props.columns.every(field => !hidden.includes(field.key)))
+		assert.ok(
+			props.previewSections.every(section => section.fields.every(key => !hidden.includes(key)))
+		)
+		const base = {
+			id: "1",
+			code: "SALE",
+			name: "Invoice sales",
+			status: "Active",
+			taxType: regime === "vat" ? "VATable" : "Non-VAT",
+			rate: regime === "vat" ? "12" : "0",
+			effectiveFrom: "2026-12-01",
+			isDefault: "Yes",
+		}
+		const rows =
+			regime === "vat"
+				? [
+						base,
+						{ ...base, id: "2", code: "EXEMPT", taxType: "VAT Exempt", rate: "0", isDefault: "No" },
+					]
+				: [base]
+		assert.ok(props.requirements(rows).every(item => item.met))
+		assert.doesNotMatch(JSON.stringify(props.requirements(rows)), /output account|0605|mapping/i)
+		assert.equal(props.validateDraft(base, []), null)
+		assert.match(props.validateDraft({ ...base, rate: "-1" }, []), /non-negative/)
+		const stored = {
+			...base,
+			outputVatAccount: "CUSTOM2100",
+			outputVatAccountId: "88",
+			birPaymentTaxTypeCode: "SAVED",
+			birPaymentAtc: "SAVED-ATC",
+		}
+		const before = JSON.stringify(stored)
+		const draft = props.deriveDraft(stored)
+		for (const key of hidden) assert.equal(Object.hasOwn(draft, key), false)
+		assert.equal(draft.taxType, base.taxType)
+		assert.equal(JSON.stringify(stored), before)
+		if (regime === "non_vat")
+			assert.match(props.validateDraft({ ...base, taxType: "VATable", rate: "12" }, []), /NON-VAT/)
+	})
+}

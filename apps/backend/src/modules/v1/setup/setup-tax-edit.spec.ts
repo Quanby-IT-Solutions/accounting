@@ -88,6 +88,13 @@ function fixture(overrides: Record<string, unknown> = {}, businessTaxRegime = "v
 				const key = storedColumns[match[1]!]
 				if (key) record[key] = query.params[Number(match[2]) - 1]
 			}
+			for (const match of query.sql
+				.split("WHERE")[0]!
+				.matchAll(/(\w+) = CASE WHEN \$(\d+) THEN \$(\d+) ELSE \1 END/g)) {
+				const key = storedColumns[match[1]!]
+				if (key && query.params[Number(match[2]) - 1])
+					record[key] = query.params[Number(match[3]) - 1]
+			}
 			return { rows: query.sql.includes("RETURNING") ? [{ id: record.id }] : [] }
 		}
 		if (query.sql.includes("FOR UPDATE")) {
@@ -139,6 +146,90 @@ function fixture(overrides: Record<string, unknown> = {}, businessTaxRegime = "v
 }
 
 describe("persisted tax configuration edits", () => {
+	it("preserves custom output VAT and payment mappings when the invoice settings omit hidden fields", async () => {
+		const mappings = {
+			outputVatAccountId: 25,
+			birPaymentTaxTypeCode: "CUSTOM-TYPE",
+			birPaymentAtc: "CUSTOM-ATC",
+		}
+		const { service, record, queries } = fixture(mappings)
+		const draft: Partial<typeof editedDraft> = { ...editedDraft, taxType: "VATable", rate: "12" }
+		delete draft.outputVatAccount
+		delete draft.birPaymentTaxTypeCode
+		delete draft.birPaymentAtc
+		await service.updateRecord("tax", 4, { ...draft, status: "Active" }, "actor")
+		expect(record).toMatchObject({ ...mappings, rate: "0.1200", taxType: "vatable" })
+		expect(queries.some(query => query.sql.includes("FROM chart_of_accounts"))).toBe(false)
+	})
+
+	it.each(["", null])(
+		"allows explicit %j output VAT mapping on an active VAT rule",
+		async outputVatAccount => {
+			const { service, record } = fixture()
+			await service.updateRecord(
+				"tax",
+				4,
+				{ ...editedDraft, taxType: "VATable", rate: "12", status: "Active", outputVatAccount },
+				"actor"
+			)
+			expect(record).toMatchObject({
+				outputVatAccountId: null,
+				taxType: "vatable",
+				rate: "0.1200",
+				status: "active",
+			})
+		}
+	)
+
+	it.each([undefined, null, ""])(
+		"creates an active VAT rule with optional mapping %j and no account repair",
+		async outputVatAccount => {
+			const { service, record, queries } = fixture()
+			const draft: Record<string, unknown> = {
+				code: "INVOICE-VAT",
+				name: "Invoice VAT",
+				taxType: "VATable",
+				rate: "12",
+				status: "Active",
+				isDefault: "Yes",
+				effectiveFrom: "2026-12-01",
+			}
+			if (outputVatAccount !== undefined) draft.outputVatAccount = outputVatAccount
+			await (service as any).ensureTaxConfigurations("own-company", draft)
+			expect(record).toMatchObject({
+				outputVatAccountId: null,
+				taxType: "vatable",
+				rate: "0.1200",
+				isActive: true,
+				isDefault: true,
+				effectiveFrom: new Date("2026-12-01T00:00:00.000Z"),
+			})
+			expect(queries.some(query => query.sql.includes("chart_of_accounts"))).toBe(false)
+		}
+	)
+
+	it("preserves hidden mapping values on a generic tax upsert when the mapping argument is omitted", async () => {
+		const { service, record } = fixture({
+			outputVatAccountId: 25,
+			birPaymentTaxTypeCode: "CUSTOM-TYPE",
+			birPaymentAtc: "CUSTOM-ATC",
+		})
+		await (service as any).upsertTaxCode(
+			"own-company",
+			undefined,
+			"VAT12",
+			"VAT 12%",
+			"vatable",
+			"0.1200",
+			true
+		)
+		expect(record).toMatchObject({
+			outputVatAccountId: 25,
+			birPaymentTaxTypeCode: "CUSTOM-TYPE",
+			birPaymentAtc: "CUSTOM-ATC",
+		})
+	})
+
 	it.each(["Non-VAT", "Exempt sales (no VAT / percentage tax)", "Out of Scope"])(
 		"saves %s with no output VAT mapping for NON-VAT companies",
 		async taxType => {
@@ -360,7 +451,7 @@ describe("persisted tax configuration edits", () => {
 		expect(execute).not.toHaveBeenCalled()
 	})
 
-	it.each(["", "2999 - Other company's account", "missing"])(
+	it.each(["2999 - Other company's account", "missing"])(
 		"never substitutes an account for invalid mapping %p",
 		async outputVatAccount => {
 			const { service, record, queries } = fixture()
