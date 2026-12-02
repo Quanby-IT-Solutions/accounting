@@ -123,6 +123,7 @@ function postingFixture(
 		customerId: 1,
 		invoiceNo: "000005",
 		transactionNo: "TXN-5",
+		transactionDate: new Date(),
 		documentType,
 		status: "draft",
 		salesType: "credit",

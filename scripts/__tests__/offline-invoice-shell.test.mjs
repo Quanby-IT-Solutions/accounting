@@ -53,7 +53,7 @@ class Node {
 	reset() {}
 }
 
-function fixture({ path = "/offline", snapshots = [], allowedRoutes, runtime = true } = {}) {
+function fixture({ path = "/offline", snapshots = [], allowedRoutes, runtime = true, now } = {}) {
 	const nodes = new Map()
 	const node = id => {
 		if (!nodes.has(id)) nodes.set(id, new Node("div"))
@@ -120,6 +120,18 @@ function fixture({ path = "/offline", snapshots = [], allowedRoutes, runtime = t
 		},
 		URL,
 		Blob,
+		...(now
+			? {
+					Date: class extends Date {
+						constructor(...args) {
+							super(...(args.length ? args : [now]))
+						}
+						static now() {
+							return Date.parse(now)
+						}
+					},
+				}
+			: {}),
 		setTimeout() {},
 	})
 	return { ...module.exports, node, enqueued }
@@ -237,3 +249,19 @@ test("offline markup offers invoice forms and contains no removed planning help"
 		/schedule-fields|backup-plan-fields|Accounting schedule|Backup plan|installOfflineTour/
 	)
 })
+
+for (const [now, expected] of [
+	["2026-12-01T15:59:59.000Z", "2026-12-01"],
+	["2026-12-01T16:00:00.000Z", "2026-12-02"],
+]) {
+	test(`offline electronic draft previews Philippine day ${expected} without an editable date`, async () => {
+		const f = fixture({ now })
+		await f.offlineShellBrowser()
+		assert.equal(f.node("sale-date").value, expected)
+		const html = f.offlineShellHtml()
+		assert.match(html, /<input id="sale-date"[^>]*aria-describedby="sale-date-help"[^>]*readonly/)
+		assert.match(html, /server sets the final invoice date on issuance after synchronization/)
+		assert.match(html, /original device capture time remains in the draft queue/)
+		assert.equal(f.enqueued.length, 0)
+	})
+}

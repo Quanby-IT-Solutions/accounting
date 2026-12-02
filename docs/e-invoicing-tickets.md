@@ -1,0 +1,45 @@
+# Quanby E-Invoicing implementation tickets
+
+Source: the December 1, 2026 TWG meeting minutes and the invoice-only branch review.
+
+Work proceeds in ticket order. Each completed implementation has its own commit and GitHub push, identified by its QEI ticket number. A ticket with unresolved external requirements stays blocked or partial; documentation and scaffolding do not establish production readiness.
+
+## Constraints
+
+- Preserve the shared database schema and existing business records.
+- Do not run database push, seed, reset, migration, repair, or live database test commands.
+- Preserve unrelated working changes in `apps/web/next.config.ts`, `pnpm-lock.yaml`, and `pnpm-workspace.yaml`.
+- Use mocked or isolated, database-free verification for application behavior. Do not send real buyer email or transmit to BIR during implementation.
+- Preserve immutable issued document/archive evidence. Keep manual-paper facts and offline capture provenance distinct from electronic issuance.
+
+## Backlog
+
+| Ticket | Scope | Status | Acceptance / dependencies |
+| --- | --- | --- | --- |
+| QEI-001 | Server-controlled issuance date | Implemented | Philippine issuance date is server-controlled; issued records are immutable; original paper/history dates remain separate. |
+| QEI-002 | Preserve issued invoice numbers | Pending | Late/offline synchronization and retries never renumber an issued document or reuse a final number. Unresolved offline issuance claims remain gated. |
+| QEI-003 | Safe branch numbering | Pending | Counter administration and allocation serialize; stale edits cannot rewind counters; branch ranges/prefixes cannot collide. |
+| QEI-004 | Consistent branch identity | Pending | New previews, PDFs, buyer copies and archive captures use the issuing branch's registered identity; existing archived evidence stays unchanged. |
+| QEI-005 | Electronic ATP presentation | Pending | Electronic invoice inputs/rendering omit ATP; existing schema and manual-paper records remain intact. |
+| QEI-006 | Independent buyer sharing | Pending | Buyer link creation is independent of email; copy-link and public QR allow authenticated-by-token viewing/download without a buyer account. |
+| QEI-007 | Invoice-only onboarding | Pending | Customer-facing accounting mappings are removed while internal posting behavior, custom mappings and VAT/benefit validation remain correct. |
+| QEI-008 | Consistent Version 1 identity | Pending | One product/release identity is used throughout current UI, previews, mail and documentation; historical evidence and API version identities remain distinct. |
+| QEI-009 | Delivery lifecycle and bounces | Pending provider decision | Delivery method/status/history is distinct from payment; provider events are authenticated, correlated and idempotent. Extra storage requirements must be reviewed before any schema change. |
+| QEI-010 | Invoice-linked credit memos | Pending design review | Partial returns/refunds and amount reductions reference the original invoice; duplicate/excess credits are rejected; original records stay intact. Reuse existing adjustment structures where sufficient. |
+| QEI-011 | Validated BIR JSON | Blocked on current specification | Obtain current standalone BIR schema and approved fixtures before claiming validated output; authorized sandbox credentials/permission are separate from code readiness. |
+| QEI-012 | Manual-paper recovery | Pending policy | Original paper number/date links to the subsequent electronic record without duplicate recording; agreed downtime numbering rules and reconciliation evidence are required. |
+| QEI-013 | Invoice dashboard/reports | Pending | Invoice totals, period/branch/status/delivery filters, focused exports and downtime reporting; no general accounting workspace. |
+| QEI-014 | Retention and archive access | Pending policy | Five-year taxpayer retention/retrieval is distinct from public-link expiry; subscriber/termination access terms must be confirmed. |
+| QEI-015 | Encrypted backups/recovery proof | Pending operational requirements | Daily encrypted joint database/attachment backups, key recovery and a measured restore drill against presented 8-hour RTO / 24-hour RPO targets. Tooling alone is not proof of deployment. |
+| QEI-016 | Demonstration evidence pack | Pending preceding tickets | Current standalone architecture/process, capability matrix, checklist references, Version 1/IP alignment evidence and a reproducible demo script. |
+| QEI-017 | Pricing/offboarding terms | Blocked on business confirmation | Confirm low-volume pricing, buyer access and termination/BIR notification rules before activating billing or offboarding automation. |
+
+## Implementation notes
+
+### QEI-001
+
+Electronic create/update/post boundaries select the Philippine calendar day from the server clock after numbering locks. The existing transaction-date field keeps its civil-day encoding; creation/posting timestamps retain the actual instant. Posted retries preserve the original issue date. Historical and manual-paper original dates remain validated source facts, and an existing electronic draft cannot switch to manual mode to bypass the date control.
+
+Previous-day statutory/group discount drafts require fresh review. The current UI and offline draft shell show read-only electronic date previews; the server controls the final issue day.
+
+Database-free verification: 94 backend tests across issuance, save, atomic posting, beneficiary identity and adjustment capture passed; seven focused current-UI tests and seven offline-shell tests passed; web typecheck passed. Two existing failures in the broader invoice-readiness suite were reproduced against the previous commit (registry message and historical payload expectation). No database schema or live records have been modified.

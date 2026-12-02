@@ -85,6 +85,9 @@ const formModel = load(
 	}
 )
 const template = load("packages/contracts/src/receipt-template.ts")
+const birFunctional = load("packages/contracts/src/bir-functional.ts", {
+	"./receipt-template.js": template,
+})
 const birLabels = load("apps/web/core/lib/bir-document-labels.ts")
 const numbering = load(
 	"apps/web/features/sales-invoice-official-receipt/lib/invoice-numbering.ts",
@@ -138,6 +141,7 @@ async function mount({
 	onPost,
 	onCustomerCreate,
 	initialSearch = "",
+	now,
 } = {}) {
 	const states = [],
 		dependencies = [],
@@ -295,9 +299,7 @@ async function mount({
 					mutateAsync: async () => ({ status: "sent" }),
 				}),
 			},
-			"@repo/contracts/bir-functional": {
-				allocateGroupStatutoryDiscount: () => ({ error: "Not used in this fixture." }),
-			},
+			"@repo/contracts/bir-functional": birFunctional,
 			"@repo/contracts/invoice-calculation": calculation,
 			"next/navigation": { useRouter: () => router, useSearchParams: () => searchParams },
 			"@/core/lib/app-access": {
@@ -367,6 +369,18 @@ async function mount({
 		},
 		{
 			fetch,
+			...(now
+				? {
+						Date: class extends Date {
+							constructor(...args) {
+								super(...(args.length ? args : [now]))
+							}
+							static now() {
+								return Date.parse(now)
+							}
+						},
+					}
+				: {}),
 			navigator: { onLine: true },
 			window: {
 				sessionStorage: {
@@ -1074,7 +1088,9 @@ for (const [label, customers, expectedId] of [
 		})
 		assert.equal(page.draft().customerId, "", "setup has not returned a matching customer yet")
 		page.input("invoice-customer-address", "Reviewed address")
-		page.input("invoice-date", "2026-10-23")
+		const preparationDate = page.nodes().find(node => node.props.id === "invoice-date")
+		assert.equal(preparationDate.props.readOnly, true)
+		assert.equal(preparationDate.props.onChange, undefined)
 		page.input("invoice-notes", "Manual draft notes")
 		delay.resolve()
 		await page.flush()
@@ -1083,7 +1099,7 @@ for (const [label, customers, expectedId] of [
 		assert.equal(draft.customerName, "Scanned customer")
 		assert.equal(draft.customerTin, "123-456-789-000")
 		assert.equal(draft.customerAddress, "Reviewed address")
-		assert.equal(draft.transactionDate, "2026-10-23")
+		assert.equal(draft.transactionDate, preparationDate.props.value)
 		assert.equal(draft.notes, "Manual draft notes")
 		assert.equal(draft.lineItems[0].description, "Scanned inspection")
 		assert.equal(draft.lineItems[0].quantity, "2")
@@ -1120,7 +1136,11 @@ test("clear OCR can auto-fill a new invoice while existing draft values require 
 		"cash",
 		"selected payment field takes precedence over unselected labels"
 	)
-	assert.equal(page.draft().transactionDate, "", "ambiguous numeric dates remain for review")
+	assert.match(
+		page.draft().transactionDate,
+		/^\d{4}-\d{2}-\d{2}$/,
+		"an ambiguous source date cannot replace the system-managed electronic date preview"
+	)
 	assert.equal(page.draft().lineItems[0].description, "Inspection")
 	assert.equal(page.draft().lineItems[0].quantity, "2")
 	assert.equal(page.draft().lineItems[0].unitPrice, "350.00")
@@ -4967,4 +4987,138 @@ test("a new invoice starts blank and prices inclusive VAT only after the user en
 	assert.match(lines, /Entered item/)
 	assert.equal((lines.match(/<tr>/g) ?? []).length, 2)
 	assert.doesNotMatch(lines, /Sample Widget|Product \/ Service|No items entered|<td>&nbsp;<\/td>/)
+})
+
+for (const [now, expected] of [
+	["2026-12-01T15:59:59.000Z", "2026-12-01"],
+	["2026-12-01T16:00:00.000Z", "2026-12-02"],
+]) {
+	test(`electronic invoice date previews Philippine day ${expected} and cannot be edited`, async () => {
+		const page = await mount({ series: salesSeries, now })
+		await page.create()
+		const field = page.nodes().find(node => node.props.id === "invoice-date")
+		assert.equal(field.props.value, expected)
+		assert.equal(field.props.readOnly, true)
+		assert.equal(field.props.onChange, undefined)
+		assert.equal(field.props["aria-describedby"], "invoice-date-help")
+		assert.equal(page.preview().props.receipt.transactionDate, expected)
+		assert.match(page.text(), /server sets the final date when the electronic invoice is issued/)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("reopening an electronic draft refreshes only its date preview, leaving the issued date to the server", async () => {
+	const page = await mount({
+		series: salesSeries,
+		invoices: [{ ...numberedInvoice, transactionDate: "2025-03-31" }],
+		now: "2026-12-01T17:30:00.000Z",
+	})
+	await page.edit()
+	const field = page.nodes().find(node => node.props.id === "invoice-date")
+	assert.equal(field.props.readOnly, true)
+	assert.equal(field.props.onChange, undefined)
+	assert.equal(field.props.value, "2026-12-02")
+	assert.equal(page.writes.length, 0)
+})
+
+for (const source of ["historical", "paper"]) {
+	test(`${source} invoice date preserves the editable original source date`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			invoices: [
+				source === "historical"
+					? historicalDraft
+					: { ...numberedInvoice, transactionDate: "2025-03-31", manualSerial: "PAPER-042" },
+			],
+			now: "2026-12-01T17:30:00.000Z",
+		})
+		await page.edit()
+		const field = page.nodes().find(node => node.props.id === "invoice-date")
+		assert.equal(field.props.value, "2025-03-31")
+		assert.equal(field.props.readOnly, false)
+		assert.equal(typeof field.props.onChange, "function")
+		page.input("invoice-date", "2025-04-01")
+		assert.equal(page.draft().transactionDate, "2025-04-01")
+		assert.doesNotMatch(
+			page.text(),
+			/server sets the final date when the electronic invoice is issued/
+		)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+async function previousDayGroupDraft() {
+	const allocation = birFunctional.allocateGroupStatutoryDiscount({
+		grossVatInclusive: 112,
+		vatRate: 0.12,
+		headCount: 2,
+		mode: "per_person",
+		beneficiaries: [{ classification: "pwd", name: "Qualified diner", idNo: "PWD-001" }],
+	}).allocation
+	assert.ok(allocation)
+	const invoice = {
+		...numberedInvoice,
+		transactionDate: "2026-12-01",
+		customerId: 41,
+		groupDiscountAllocation: allocation,
+		lineItems: [
+			{
+				...numberedInvoice.lineItems[0],
+				productServiceId: 1,
+				unitPrice: "112.00",
+				netAmount: "112.00",
+				vatAmount: "12.00",
+			},
+		],
+	}
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		customers: [directoryCustomerA],
+		items: [{ id: "1", name: "Meal", type: "Product", status: "Active", isFood: true }],
+		taxes: mixedVatTaxes,
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		now: "2026-12-01T17:30:00.000Z",
+		onUpdate: async payload => ({ ...invoice, ...payload, postingStatus: "posted" }),
+	})
+	await page.edit()
+	return page
+}
+
+async function reverifyGroupDate(page) {
+	const button = page
+		.nodes()
+		.find(node => node.type === "Button" && text(node) === "Reverify group discount for today")
+	assert.ok(button, "an old group draft has a reachable explicit review action")
+	assert.equal(button.props.disabled, false)
+	button.props.onClick()
+	page.render()
+	await page.flush()
+}
+
+test("a previous-day group draft needs explicit date review before saved beneficiary rows can post", async () => {
+	const page = await previousDayGroupDraft()
+	assert.equal(page.nodes().find(node => node.props.id === "invoice-date").props.readOnly, true)
+	await page.submit("Save & Post")
+	assert.equal(page.writes.length, 0, "resending saved rows does not imply fresh group review")
+	assert.match(page.text(), /Reverify the shared-bill discount for today's Philippine date/)
+	await reverifyGroupDate(page)
+	await page.submit("Save & Post")
+	const saved = page.writes.find(write => write.kind === "update")
+	assert.ok(saved, page.text())
+	assert.equal(saved.payload.transactionDate, "2026-12-02")
+	assert.equal(saved.payload.groupDiscountReviewedForDate, "2026-12-02")
+	assert.equal(saved.payload.groupBeneficiaries[0].idNo, "PWD-001")
+})
+
+test("editing reviewed group inputs requires a fresh explicit review for the issuance day", async () => {
+	const page = await previousDayGroupDraft()
+	await reverifyGroupDate(page)
+	assert.match(page.text(), /Group review confirmed for 2026-12-02/)
+	page.input("group-head-count", "3")
+	await page.flush()
+	assert.doesNotMatch(page.text(), /Group review confirmed for/)
+	await page.submit("Save & Post")
+	assert.equal(page.writes.length, 0)
+	assert.match(page.text(), /Reverify the shared-bill discount for today's Philippine date/)
 })

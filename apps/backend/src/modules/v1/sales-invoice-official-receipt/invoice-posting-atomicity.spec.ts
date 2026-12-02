@@ -1,3 +1,5 @@
+import { PgDialect } from "drizzle-orm/pg-core"
+
 import { auditLogs, documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
@@ -17,6 +19,7 @@ function fixture() {
 			companyId: "company-a",
 			invoiceNo: "SI-5",
 			transactionNo: "TXN-5",
+			transactionDate: new Date(),
 			documentType: "sales_invoice",
 			status: "draft",
 			salesType: "cash",
@@ -122,7 +125,11 @@ function fixture() {
 		capture: jest.fn(async (client: unknown, invoiceId: number, lines: unknown[]) => {
 			expect(client).toBe(tx)
 			expect(insideTransaction).toBe(true)
-			state.eisSubmissions.push({ invoiceId, lines: structuredClone(lines) })
+			state.eisSubmissions.push({
+				invoiceId,
+				transactionDate: state.invoice.transactionDate,
+				lines: structuredClone(lines),
+			})
 			return "synthetic-eis-submission"
 		}),
 	}
@@ -409,14 +416,22 @@ describe("invoice to journal posting transaction", () => {
 			rows: [{ id: 1, nextNo: "123456789012", endNo: "123456789099", invoiceNumberDigits: 12 }],
 		})
 		expect(await service.post(5)).toMatchObject({ invoiceNo: "123456789012" })
-		expect(tx.execute).toHaveBeenCalledTimes(2)
+		expect(
+			tx.execute.mock.calls.filter(([statement]) =>
+				new PgDialect().sqlToQuery(statement).sql.includes("FROM document_series")
+			)
+		).toHaveLength(1)
 	})
 
 	it("preserves a draft's assigned number without allocating or reformatting it", async () => {
 		const { service, state, tx } = fixture()
 		state.invoice.invoiceNo = "000005"
 		expect(await service.post(5)).toMatchObject({ invoiceNo: "000005" })
-		expect(tx.execute).toHaveBeenCalledTimes(1)
+		expect(
+			tx.execute.mock.calls.some(([statement]) =>
+				new PgDialect().sqlToQuery(statement).sql.includes("FROM document_series")
+			)
+		).toBe(false)
 	})
 
 	it("locks a blank-number draft's series before resolving posting accounts", async () => {
@@ -539,5 +554,91 @@ describe("invoice to journal posting transaction", () => {
 		expect(state.books).toHaveLength(1)
 		expect(state.collections).toHaveLength(0)
 		expect(payments.createWithinTransaction).not.toHaveBeenCalled()
+	})
+})
+
+describe("server-controlled Philippine invoice issuance", () => {
+	beforeEach(() => jest.useFakeTimers({ now: new Date("2026-12-01T15:59:59.900Z") }))
+	afterEach(() => jest.useRealTimers())
+
+	it("reads the official day after a held numbering lock crosses Manila midnight", async () => {
+		const { service, state, input, tx } = creationFixture()
+		const waiting = Promise.withResolvers<void>()
+		const released = Promise.withResolvers<void>()
+		tx.execute.mockImplementation(async statement => {
+			const query = new PgDialect().sqlToQuery(statement)
+			if (query.sql.includes("FROM document_series") && query.sql.includes("FOR UPDATE")) {
+				waiting.resolve()
+				await released.promise
+			}
+			return { rows: [{ id: 1, nextNo: state.nextNo, endNo: 100, invoiceNumberDigits: 6 }] }
+		})
+		const prepare = jest.spyOn(service as any, "prepareStatutoryBenefitContext")
+		const group = jest.spyOn(service as any, "applyGroupAllocation")
+		const request = { ...input, transactionDate: "1900-01-01" }
+		const pending = service.create(request, {}, "actor")
+		await waiting.promise
+		expect(prepare).not.toHaveBeenCalled()
+		jest.setSystemTime(new Date("2026-12-01T16:00:00.125Z"))
+		released.resolve()
+		await pending
+		const businessDate = new Date("2026-12-02T00:00:00Z")
+		expect(request.transactionDate).toBe("1900-01-01")
+		expect(prepare.mock.calls[0]![0]).toMatchObject({ transactionDate: "2026-12-02" })
+		expect(group.mock.calls[0]![1]).toMatchObject({ transactionDate: "2026-12-02" })
+		expect(state.invoice.transactionDate).toEqual(businessDate)
+		expect(state.invoice.createdAt).toEqual(new Date("2026-12-01T16:00:00.125Z"))
+		expect(state.invoice.postedAt).toEqual(new Date("2026-12-01T16:00:00.125Z"))
+		expect(state.journals[0].entryDate).toEqual(businessDate)
+		expect(state.books[0].documentDate).toEqual(businessDate)
+		expect(state.documents.at(-1).invoice.transactionDate).toEqual(businessDate)
+		expect(state.eisSubmissions[0].transactionDate).toEqual(businessDate)
+	})
+
+	it("dates an ordinary older draft on issue and preserves that date on an idempotent retry", async () => {
+		const { service, state } = fixture()
+		state.invoice.transactionDate = new Date("2026-11-28T00:00:00Z")
+		await service.post(5, "actor")
+		expect(state.invoice.transactionDate).toEqual(new Date("2026-12-01T00:00:00Z"))
+		jest.setSystemTime(new Date("2026-12-05T16:00:00Z"))
+		await service.post(5, "actor")
+		expect(state.invoice.transactionDate).toEqual(new Date("2026-12-01T00:00:00Z"))
+		expect(state.journals).toHaveLength(1)
+	})
+
+	it.each(["statutory", "group"])(
+		"rolls back posting an older draft with stale %s evidence",
+		async kind => {
+			const { service, state, tx } = fixture()
+			state.invoice.transactionDate = new Date("2026-11-28T00:00:00Z")
+			if (kind === "statutory") {
+				state.invoice.statutoryBenefitVerification = { identityVerified: true }
+				jest
+					.spyOn(service as any, "computeRecordedInvoiceTotals")
+					.mockResolvedValue(await (service as any).computeTotals())
+			} else {
+				jest
+					.spyOn(service as any, "reapplyStoredGroupAllocation")
+					.mockImplementation(async (_tx, _id, _company, totals) => totals)
+				tx.execute.mockResolvedValue({
+					rows: [{ allocation: { allocations: [{ idNo: "SAVED" }] } }],
+				})
+			}
+			const before = structuredClone(state)
+			await expect(service.post(5, "actor")).rejects.toThrow("Reverify")
+			expect(state).toEqual(before)
+		}
+	)
+
+	it("keeps an original paper invoice day separate from electronic server issuance", async () => {
+		const { service, state, tx } = fixture()
+		const original = new Date("2026-11-28T00:00:00Z")
+		state.invoice.transactionDate = original
+		tx.execute.mockResolvedValue({ rows: [{ manualSerial: "PAPER-28" }] })
+		await service.post(5, "actor")
+		expect(state.invoice.transactionDate).toEqual(original)
+		expect(state.journals[0].entryDate).toEqual(original)
+		expect(state.books[0].documentDate).toEqual(original)
+		expect(state.invoice.postedAt).toEqual(new Date("2026-12-01T15:59:59.900Z"))
 	})
 })

@@ -116,6 +116,7 @@ import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline
 
 import { computeHistoricalInvoiceTotals, historicalInvoiceFacts } from "./historical-invoice.rules"
 import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-create-options"
+import { assertBenefitIssuanceDate, invoiceDateAtBoundary } from "./invoice-issuance-date"
 import { ensureInvoicePostingAccount } from "./invoice-posting-accounts"
 import { resolveInvoicePostingTaxLines } from "./invoice-posting-tax"
 import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
@@ -735,27 +736,10 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Review item classifications and verify the statutory benefit before applying an automatic discount."
 			)
-		const now = new Date()
-
 		const created = await this.db
 			.transaction(async tx => {
 				if (historical) await this.assertHistoricalActor(input.companyId, actorId, tx)
-				const benefitContext = await this.prepareStatutoryBenefitContext(input, actorId, tx)
-				const computed: ComputedTotals = historical
-					? computeHistoricalInvoiceTotals(input)
-					: await this.computeTotals(
-							input.lineItems,
-							input.companyId,
-							false,
-							Boolean(actorId && shouldAutoPostInvoice(options)),
-							input.additionalVat,
-							tx,
-							benefitContext
-						)
-				const totals = historical
-					? computed
-					: await this.applyGroupAllocation(tx, input, computed, Boolean(benefitContext))
-				const adjustments = normalizedInvoiceAdjustments(input, totals)
+				const counterUpdatedAt = new Date()
 				const facts = historical ? historicalInvoiceFacts(input) : null
 				const documentType = normalizedInvoiceDocumentType(input.documentType)
 				const documentLabel = documentLabelForType(documentType)
@@ -823,7 +807,7 @@ export class SalesInvoiceOfficialReceiptService {
 						tx,
 						input,
 						documentType,
-						now,
+						counterUpdatedAt,
 						issuingBranchId
 					)
 					if (branchNumber) {
@@ -869,13 +853,39 @@ export class SalesInvoiceOfficialReceiptService {
 						)
 						await tx
 							.update(documentSeries)
-							.set({ nextNo: nextNo + 1, updatedAt: now })
+							.set({ nextNo: nextNo + 1, updatedAt: counterUpdatedAt })
 							.where(eq(documentSeries.id, invoiceSequence.id))
 					}
 				}
 				if (ready.branchSeries && !historical) {
 					await tx.execute(sql`SELECT set_config('app.series_branch_code', ${seriesCode}, true)`)
 				}
+
+				// Number allocation can wait across midnight. Only the clock read after
+				// those locks controls electronic dates and date-dependent calculations.
+				const now = new Date()
+				const effectiveDate = invoiceDateAtBoundary(
+					historical ? "historical" : manualInvoice ? "manual" : "electronic",
+					input.transactionDate,
+					now
+				)
+				input = { ...input, transactionDate: effectiveDate.businessDate }
+				const benefitContext = await this.prepareStatutoryBenefitContext(input, actorId, tx)
+				const computed: ComputedTotals = historical
+					? computeHistoricalInvoiceTotals(input)
+					: await this.computeTotals(
+							input.lineItems,
+							input.companyId,
+							false,
+							Boolean(actorId && shouldAutoPostInvoice(options)),
+							input.additionalVat,
+							tx,
+							benefitContext
+						)
+				const totals = historical
+					? computed
+					: await this.applyGroupAllocation(tx, input, computed, Boolean(benefitContext))
+				const adjustments = normalizedInvoiceAdjustments(input, totals)
 
 				const [invoice] = await tx
 					.insert(salesInvoices)
@@ -901,7 +911,7 @@ export class SalesInvoiceOfficialReceiptService {
 						offlineReference: offlineMetadata?.offlineReference ?? null,
 						offlineCreatedAt: offlineMetadata ? new Date(offlineMetadata.offlineCreatedAt) : null,
 						qlegalRequestHash: options.qlegalRequestHash,
-						transactionDate: facts?.transactionDate ?? toDateInput(input.transactionDate) ?? now,
+						transactionDate: effectiveDate.transactionDate,
 						dueDate:
 							historical && input.dueDate !== undefined
 								? parsePhilippineBusinessDate(input.dueDate, "Original due date", new Date(), true)
@@ -1075,8 +1085,6 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Capture historical discounts and VAT in the original source line amounts; do not apply current invoice adjustments."
 			)
-		const now = new Date()
-
 		await this.db
 			.transaction(async tx => {
 				const [locked] = await tx
@@ -1095,6 +1103,39 @@ export class SalesInvoiceOfficialReceiptService {
 				}
 				if (locked.status !== "draft")
 					throw new BadRequestException("Only draft invoices can be edited directly.")
+				const manual = historical ? null : await this.invoiceDateMetadata(tx, locked.id)
+				if (
+					input.manualSerial !== undefined &&
+					Boolean(input.manualSerial.trim()) !== Boolean(manual?.manualSerial)
+				)
+					throw new BadRequestException(
+						"An existing invoice cannot change between electronic and manual paper records."
+					)
+				if (manual?.manualSerial)
+					input = {
+						...input,
+						manualSerial: input.manualSerial ?? manual.manualSerial,
+						downtimeReason: input.downtimeReason ?? manual.downtimeReason ?? undefined,
+						downtimeFrom: input.downtimeFrom ?? manual.downtimeFrom ?? undefined,
+						downtimeTo: input.downtimeTo ?? manual.downtimeTo ?? undefined,
+					}
+				const now = new Date()
+				const effectiveDate = invoiceDateAtBoundary(
+					historical ? "historical" : manual?.manualSerial ? "manual" : "electronic",
+					input.transactionDate,
+					now
+				)
+				input = { ...input, transactionDate: effectiveDate.businessDate }
+				if (!historical && !manual?.manualSerial) {
+					const savedGroup = manual?.allocation
+					assertBenefitIssuanceDate(
+						locked.transactionDate,
+						effectiveDate.transactionDate,
+						Boolean(savedGroup?.allocations?.length) &&
+							(input.groupDiscountReviewedForDate !== effectiveDate.businessDate ||
+								input.groupBeneficiaries === undefined)
+					)
+				}
 				const beneficiaryIdentity = normalizedBeneficiaryIdentity(input, locked)
 				const hasRecordedBenefit = Boolean(
 					locked.statutoryBenefitVerification ||
@@ -1205,9 +1246,7 @@ export class SalesInvoiceOfficialReceiptService {
 									historicalReceivableConfirmed: input.historicalReceivableConfirmed ?? false,
 								}
 							: {}),
-						transactionDate: historical
-							? parsePhilippineBusinessDate(input.transactionDate, "Original invoice date")
-							: (toDateInput(input.transactionDate) ?? undefined),
+						transactionDate: effectiveDate.transactionDate,
 						dueDate:
 							historical && input.dueDate !== undefined
 								? parsePhilippineBusinessDate(input.dueDate, "Original due date", new Date(), true)
@@ -1366,6 +1405,16 @@ export class SalesInvoiceOfficialReceiptService {
 					"Historical records remain unconfirmed drafts until original invoice, VAT and outstanding-balance facts are reviewed."
 				)
 		} else await this.assertInvoiceScope(invoice.companyId, invoice.documentType, tx)
+
+		const recordedBenefit =
+			!historical &&
+			Boolean(
+				invoice.statutoryBenefitVerification ||
+				invoice.oscaPwdIdNo?.trim() ||
+				invoice.statutoryDiscountBreakdown?.length ||
+				Number(invoice.scPwdDiscount) > 0
+			)
+
 		await this.assertPostingPreconditions(invoice, tx)
 
 		const lineRows: SalesInvoiceLineRow[] = await tx
@@ -1377,14 +1426,7 @@ export class SalesInvoiceOfficialReceiptService {
 		if (lineRows.length === 0) {
 			throw new BadRequestException("Cannot post invoice without at least one line item.")
 		}
-		const recordedBenefit =
-			!historical &&
-			Boolean(
-				invoice.statutoryBenefitVerification ||
-				invoice.oscaPwdIdNo?.trim() ||
-				invoice.statutoryDiscountBreakdown?.length ||
-				Number(invoice.scPwdDiscount) > 0
-			)
+
 		const postingLines =
 			historical || recordedBenefit
 				? lineRows
@@ -1449,7 +1491,7 @@ export class SalesInvoiceOfficialReceiptService {
 		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
 		const documentLabel = documentLabelForType(documentType)
 		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId, tx) : null
-		const now = new Date()
+		const counterUpdatedAt = new Date()
 		let invoiceNo = invoice.invoiceNo?.trim() || ""
 		if (!invoiceNo) {
 			const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
@@ -1489,8 +1531,23 @@ export class SalesInvoiceOfficialReceiptService {
 
 			await tx
 				.update(documentSeries)
-				.set({ nextNo: nextNo + 1, updatedAt: now })
+				.set({ nextNo: nextNo + 1, updatedAt: counterUpdatedAt })
 				.where(eq(documentSeries.id, invoiceSequence.id))
+		}
+
+		const manual = historical ? null : await this.invoiceDateMetadata(tx, invoice.id)
+		// An already-numbered draft still receives its official day only on issuance.
+		// This read follows every number allocation lock above, including midnight waits.
+		const now = new Date()
+		if (!historical && !manual?.manualSerial) {
+			const allocation = manual?.allocation
+			const effectiveDate = invoiceDateAtBoundary("electronic", "", now)
+			assertBenefitIssuanceDate(
+				invoice.transactionDate,
+				effectiveDate.transactionDate,
+				recordedBenefit || Boolean(allocation?.allocations?.length)
+			)
+			invoice.transactionDate = effectiveDate.transactionDate
 		}
 
 		// Make every required primary account visible before canonical posting takes
@@ -1511,6 +1568,7 @@ export class SalesInvoiceOfficialReceiptService {
 			.update(salesInvoices)
 			.set({
 				receiptNo: historical ? invoice.receiptNo : invoiceNo,
+				transactionDate: invoice.transactionDate,
 				invoiceNo,
 				sellerVatRegistrationType: totals.sellerVatRegistrationType,
 				grossAmount: totals.grossAmount,
@@ -4177,6 +4235,28 @@ export class SalesInvoiceOfficialReceiptService {
 		)
 			return null
 		return fallback.id
+	}
+
+	private async invoiceDateMetadata(tx: DBClient, invoiceId: number) {
+		// JSON lookup supports existing databases where manual-paper columns are absent.
+		return (
+			rowsFromExecuteResult<{
+				allocation: StoredGroupDiscountAllocation | null
+				manualSerial: string | null
+				downtimeReason: string | null
+				downtimeFrom: string | null
+				downtimeTo: string | null
+			}>(
+				await tx.execute(sql`
+				SELECT to_jsonb(invoice)->'group_discount_allocation' AS allocation,
+					to_jsonb(invoice)->>'manual_serial' AS "manualSerial",
+					to_jsonb(invoice)->>'downtime_reason' AS "downtimeReason",
+					to_jsonb(invoice)->>'downtime_from' AS "downtimeFrom",
+					to_jsonb(invoice)->>'downtime_to' AS "downtimeTo"
+				FROM sales_invoice invoice WHERE invoice.id = ${invoiceId}
+			`)
+			)[0] ?? null
+		)
 	}
 
 	private manualInvoiceNumber(input: {

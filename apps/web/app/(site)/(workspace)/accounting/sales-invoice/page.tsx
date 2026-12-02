@@ -572,7 +572,7 @@ const EMPTY_FORM: InvoiceFormState = {
 	offlineDeviceId: "",
 	offlineBranchCode: "",
 	businessStyle: "",
-	transactionDate: new Date().toISOString().slice(0, 10),
+	transactionDate: philippineDatePreview(),
 	dueDate: "",
 	invoiceNo: "",
 	documentType: "sales_invoice",
@@ -964,6 +964,18 @@ function parseMoney(value: string | number | null | undefined) {
 	return Number.isFinite(amount) ? amount : 0
 }
 
+/** Preparation preview only; the server assigns the official date at electronic issuance. */
+function philippineDatePreview(now = new Date()) {
+	const parts = new Intl.DateTimeFormat("en-CA", {
+		timeZone: "Asia/Manila",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).formatToParts(now)
+	const value = (type: "year" | "month" | "day") => parts.find(part => part.type === type)!.value
+	return `${value("year")}-${value("month")}-${value("day")}`
+}
+
 function formatDate(value: string | null) {
 	if (!value) return "-"
 	return value
@@ -1144,7 +1156,12 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		offlineDeviceId: "",
 		offlineBranchCode: "",
 		businessStyle: invoice.businessStyle ?? "",
-		transactionDate: invoice.transactionDate ?? new Date().toISOString().slice(0, 10),
+		transactionDate:
+			invoice.recordOrigin === "historical" ||
+			invoice.manualSerial?.trim() ||
+			invoice.status !== "draft"
+				? (invoice.transactionDate ?? "")
+				: philippineDatePreview(),
 		dueDate: invoice.dueDate ?? "",
 		invoiceNo:
 			invoice.recordOrigin === "historical"
@@ -1295,6 +1312,7 @@ export default function SalesInvoicePage() {
 	const [ocrNeedsSalesTypeReview, setOcrNeedsSalesTypeReview] = useState(false)
 	const [ocrNeedsDocumentTypeReview, setOcrNeedsDocumentTypeReview] = useState(false)
 	const [formState, setFormState] = useState<InvoiceFormState>(EMPTY_FORM)
+	const [groupDiscountReviewedForDate, setGroupDiscountReviewedForDate] = useState("")
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [setupOptions, setSetupOptions] = useState<InvoiceSetupOptions>({
@@ -1305,6 +1323,24 @@ export default function SalesInvoicePage() {
 		items: [],
 		taxes: [],
 	})
+	const groupReviewInputs = JSON.stringify({
+		invoiceId: editingId,
+		formMode,
+		companyId: formState.companyId,
+		branchId: formState.branchId,
+		terminalId: formState.terminalId,
+		customerId: formState.customerId,
+		headCount: formState.groupHeadCount,
+		mode: formState.groupDiscountMode,
+		beneficiaries: formState.groupBeneficiaries,
+		lines: formState.lineItems,
+		taxConfigId: formState.taxConfigId,
+		priceBasis: formState.priceBasis,
+		withholdingTax: formState.withholdingTax,
+		additionalVat: formState.additionalVat,
+		taxes: setupOptions.taxes,
+	})
+	useEffect(() => setGroupDiscountReviewedForDate(""), [groupReviewInputs])
 	const [setupOptionsError, setSetupOptionsError] = useState<string | null>(null)
 	useEffect(() => {
 		const hasFood = formState.lineItems.some(line =>
@@ -1368,7 +1404,7 @@ export default function SalesInvoicePage() {
 				terminalId: prev.terminalId,
 				documentType: prev.documentType,
 				priceBasis: prev.priceBasis,
-				transactionDate: prev.transactionDate || EMPTY_FORM.transactionDate,
+				transactionDate: philippineDatePreview(),
 				lineItems: [createSalesInvoiceEditorLine({ id: "initial-line" })],
 				recordOrigin: "system_issued",
 				invoiceNo: "",
@@ -1518,7 +1554,7 @@ export default function SalesInvoicePage() {
 				!extracted.salesType
 					? "Select Cash Sales or Charge Sales; the payment terms were not clearly recognized."
 					: "",
-				!extracted.transactionDate
+				keepCurrent && isSourceDatedRecord && !extracted.transactionDate
 					? "Check the invoice date against the source; it was missing or ambiguous."
 					: "",
 				extracted.dueDateNeedsReview
@@ -1594,9 +1630,12 @@ export default function SalesInvoicePage() {
 						? customer?.address || ""
 						: base.customerAddress),
 				businessStyle: extracted.businessStyle || base.businessStyle,
-				transactionDate: extracted.dateNeedsReview
-					? ""
-					: extracted.transactionDate || base.transactionDate,
+				transactionDate:
+					base.recordOrigin === "historical" || (keepCurrent && isManualPaperRecord)
+						? extracted.dateNeedsReview
+							? ""
+							: extracted.transactionDate || base.transactionDate
+						: philippineDatePreview(),
 				dueDate: extracted.dueDateNeedsReview ? "" : extracted.dueDate || base.dueDate,
 				terms: extracted.terms || base.terms,
 				oscaPwdIdNo: extracted.oscaPwdIdNo || base.oscaPwdIdNo,
@@ -1664,6 +1703,15 @@ export default function SalesInvoicePage() {
 			? templateQuery.data
 			: undefined
 	const isHistoricalRecord = formState.recordOrigin === "historical"
+	const editingSourceInvoice =
+		formMode === "edit" ? invoicesQuery.data?.find(invoice => invoice.id === editingId) : undefined
+	const isManualPaperRecord = Boolean(editingSourceInvoice?.manualSerial?.trim())
+	const isSourceDatedRecord = isHistoricalRecord || isManualPaperRecord
+	const needsGroupDiscountDateReview = () =>
+		!isSourceDatedRecord &&
+		Boolean(editingSourceInvoice?.groupDiscountAllocation) &&
+		editingSourceInvoice?.transactionDate !== philippineDatePreview()
+	const groupDiscountDateReviewRequired = needsGroupDiscountDateReview()
 	const isLedgerExtract = isHistoricalRecord && formState.evidenceType === "client_ledger_extract"
 	const sellerIsNonVat = isHistoricalRecord
 		? formState.historicalSellerVatRegistrationType === "non_vat"
@@ -2778,7 +2826,7 @@ export default function SalesInvoicePage() {
 			businessStyle: "",
 			productServiceId: "",
 			productServiceName: "",
-			transactionDate: new Date().toISOString().slice(0, 10),
+			transactionDate: philippineDatePreview(),
 			dueDate: "",
 			terms: "Cash",
 			beneficiaryIdType: "",
@@ -2878,7 +2926,10 @@ export default function SalesInvoicePage() {
 
 	function beginStatutoryBenefitReview(apply: boolean) {
 		setFormError(null)
-		setFormState(current => {
+		setFormState(previous => {
+			const current = isSourceDatedRecord
+				? previous
+				: { ...previous, transactionDate: philippineDatePreview() }
 			if (current.benefitMode !== "recorded")
 				return { ...current, benefitMode: apply ? "apply" : "none", discountEnabled: false }
 			return {
@@ -3403,6 +3454,9 @@ export default function SalesInvoicePage() {
 					: "",
 			buyerEmail: formState.buyerEmail.trim() || selectedCustomer?.email || undefined,
 			sendToBuyerOnPost: formState.sendToBuyerOnPost,
+			...(needsGroupDiscountDateReview() && groupDiscountReviewedForDate === philippineDatePreview()
+				? { groupDiscountReviewedForDate }
+				: {}),
 			groupHeadCount:
 				hasFoodLine && completeGroupBeneficiaries.length
 					? Number(formState.groupHeadCount)
@@ -3448,6 +3502,13 @@ export default function SalesInvoicePage() {
 		setFormError(null)
 		setActionError(null)
 		try {
+			if (
+				needsGroupDiscountDateReview() &&
+				groupDiscountReviewedForDate !== philippineDatePreview()
+			)
+				throw new Error(
+					"Reverify the shared-bill discount for today's Philippine date before saving."
+				)
 			if (incompleteGroupBeneficiary)
 				throw new Error(
 					"Remove the unfinished beneficiary row, or enter its category, name and ID number."
@@ -4452,15 +4513,30 @@ export default function SalesInvoicePage() {
 														? "Source Record Date"
 														: isHistoricalRecord
 															? "Original Invoice Date"
-															: "Date"}
+															: isManualPaperRecord
+																? "Original Paper Invoice Date"
+																: "Invoice Date (system-managed)"}
 												</Label>
 												<Input
 													id="invoice-date"
 													disabled={isRecordedBenefitMode}
 													type="date"
 													value={formState.transactionDate}
-													onChange={event => updateForm("transactionDate", event.target.value)}
+													readOnly={!isSourceDatedRecord}
+													aria-describedby="invoice-date-help"
+													onChange={
+														isSourceDatedRecord
+															? event => updateForm("transactionDate", event.target.value)
+															: undefined
+													}
 												/>
+												<p id="invoice-date-help" className="text-muted-foreground text-xs">
+													{isSourceDatedRecord
+														? isLedgerExtract
+															? "Enter the date recorded in the source ledger."
+															: "Enter the date printed on the original invoice."
+														: "Philippine date preview only. The server sets the final date when the electronic invoice is issued."}
+												</p>
 											</div>
 
 											<div className="min-w-0 space-y-2">
@@ -5437,7 +5513,7 @@ export default function SalesInvoicePage() {
 										</fieldset>
 									)}
 
-									{!isLedgerExtract && hasFoodLine ? (
+									{!isLedgerExtract && (hasFoodLine || groupDiscountDateReviewRequired) ? (
 										<section
 											className="space-y-3 rounded-md border p-4"
 											aria-labelledby="group-discount-title"
@@ -5620,6 +5696,44 @@ export default function SalesInvoicePage() {
 											>
 												Add beneficiary
 											</Button>
+											{groupDiscountDateReviewRequired ? (
+												<div
+													className="space-y-2 rounded-md border p-3"
+													data-testid="group-discount-date-review"
+												>
+													<p className="text-sm">
+														This group discount was prepared for{" "}
+														{editingSourceInvoice?.transactionDate || "an unrecorded date"}. Review
+														beneficiary IDs, head count, item prices, discounts and tax treatments
+														for today’s Philippine date before confirming.
+													</p>
+													{!hasFoodLine ? (
+														<p className="text-muted-foreground text-xs">
+															Review the food item classification and tax setup to recalculate this
+															saved group discount.
+														</p>
+													) : null}
+													<Button
+														type="button"
+														variant="outline"
+														disabled={!groupAllocation || !editorTotals.isComplete}
+														onClick={() => {
+															const today = philippineDatePreview()
+															setGroupDiscountReviewedForDate(today)
+															setFormState(current => ({ ...current, transactionDate: today }))
+															setFormError(null)
+														}}
+													>
+														Reverify group discount for today
+													</Button>
+													{groupDiscountReviewedForDate === philippineDatePreview() ? (
+														<p role="status" className="text-muted-foreground text-xs">
+															Group review confirmed for {groupDiscountReviewedForDate}. The server
+															determines the final issuance date.
+														</p>
+													) : null}
+												</div>
+											) : null}
 											{groupAllocation ? (
 												<p role="status" className="text-sm">
 													{groupAllocation.remarks} Statutory discount{" "}

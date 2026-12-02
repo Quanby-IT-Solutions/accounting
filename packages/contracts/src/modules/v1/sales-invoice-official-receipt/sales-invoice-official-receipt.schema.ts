@@ -426,7 +426,9 @@ export const CreateSalesInvoiceSchema = z
 		terminalId: z.number().int().positive().optional(),
 		customerId: z.number().int().positive().optional(),
 		cashierId: z.string().optional(),
-		transactionDate: DateStringSchema,
+		transactionDate: DateStringSchema.describe(
+			"Electronic date preview; the server sets the Philippine issuance date. Manual paper and historical records retain their original invoice date."
+		),
 		dueDate: DateStringSchema.optional(),
 		documentType: InvoiceDocumentTypeSchema.default("sales_invoice"),
 		salesType: SalesTypeSchema.default("cash"),
@@ -459,6 +461,7 @@ export const CreateSalesInvoiceSchema = z
 			.trim()
 			.regex(/^[A-Za-z0-9_-]{4,64}$/)
 			.optional(),
+		groupDiscountReviewedForDate: DateStringSchema.optional(),
 		groupHeadCount: z.number().int().positive().max(100).optional(),
 		groupDiscountMode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
 		groupBeneficiaries: z
@@ -495,7 +498,9 @@ export const UpdateSalesInvoiceSchema = z
 		terminalId: z.number().int().positive().optional(),
 		customerId: z.number().int().positive().optional(),
 		cashierId: z.string().optional(),
-		transactionDate: DateStringSchema,
+		transactionDate: DateStringSchema.describe(
+			"Electronic date preview; a draft cannot set its own issuance date. Manual paper and historical records retain their original invoice date."
+		),
 		dueDate: DateStringSchema.optional(),
 		documentType: InvoiceDocumentTypeSchema.default("sales_invoice"),
 		salesType: SalesTypeSchema.default("cash"),
@@ -522,6 +527,7 @@ export const UpdateSalesInvoiceSchema = z
 			.string()
 			.regex(/^\d{5}$/)
 			.optional(),
+		groupDiscountReviewedForDate: DateStringSchema.optional(),
 		groupHeadCount: z.number().int().positive().max(100).optional(),
 		groupDiscountMode: z.enum(["per_person", "exclusive_items", "separate_invoice"]).optional(),
 		groupBeneficiaries: z

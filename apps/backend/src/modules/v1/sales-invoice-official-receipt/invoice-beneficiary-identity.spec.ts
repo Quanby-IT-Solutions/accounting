@@ -3,6 +3,9 @@ import { auditLogs, documentSeries, salesInvoiceLines, salesInvoices } from "@re
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+beforeEach(() => jest.useFakeTimers({ now: new Date("2026-11-28T00:00:00Z") }))
+afterEach(() => jest.useRealTimers())
+
 const input = {
 	companyId: "company-a",
 	transactionDate: "2026-11-28",
@@ -85,6 +88,7 @@ function fixture(existing: Record<string, unknown> | null = null) {
 		delete: () => ({ where: async () => undefined }),
 	}
 	service.db = {
+		execute: jest.fn(async () => ({ rows: [] })),
 		transaction: jest.fn(async operation => {
 			const before = structuredClone(state)
 			try {
@@ -118,11 +122,51 @@ function fixture(existing: Record<string, unknown> | null = null) {
 }
 
 describe("invoice beneficiary identity metadata", () => {
+	it.each(["1900-01-01", "2099-12-31"])(
+		"ignores forged electronic draft date %s before benefit calculations",
+		async transactionDate => {
+			const { service, state } = fixture({ transactionDate: new Date("2026-11-28T00:00:00Z") })
+			const request = { ...input, id: 42, transactionDate }
+			await service.update(request, "actor")
+			expect(state.invoice.transactionDate).toEqual(new Date("2026-11-28T00:00:00Z"))
+			expect(request.transactionDate).toBe(transactionDate)
+		}
+	)
+
+	it("does not let an existing electronic draft claim a paper serial to bypass its date", async () => {
+		const { service, state } = fixture({ transactionDate: new Date("2026-11-28T00:00:00Z") })
+		const before = structuredClone(state)
+		await expect(
+			service.update({ ...input, id: 42, manualSerial: "PAPER-OLD" }, "actor")
+		).rejects.toThrow("cannot change between electronic and manual")
+		expect(state).toEqual(before)
+	})
+
+	it("requires deliberate current-day group review even when the saved beneficiaries are resubmitted", async () => {
+		const { service, state } = fixture({ transactionDate: new Date("2026-11-27T00:00:00Z") })
+		service.invoiceDateMetadata = jest.fn().mockResolvedValue({
+			manualSerial: null,
+			allocation: { allocations: [{ idNo: "SAVED-ID" }] },
+		})
+		const request = { ...input, id: 42, groupBeneficiaries: [{ idNo: "SAVED-ID" }] }
+		for (const groupDiscountReviewedForDate of [undefined, "2026-11-27"])
+			await expect(
+				service.update({ ...request, groupDiscountReviewedForDate }, "actor")
+			).rejects.toThrow("Reverify")
+		expect(service.computeTotals).not.toHaveBeenCalled()
+		const before = structuredClone(state)
+		service.computeTotals.mockRejectedValue(new Error("Reviewed group must be recalculated"))
+		await expect(
+			service.update({ ...request, groupDiscountReviewedForDate: "2026-11-28" }, "actor")
+		).rejects.toThrow("Reviewed group must be recalculated")
+		expect(service.computeTotals).toHaveBeenCalledTimes(1)
+		expect(state).toEqual(before)
+	})
+
 	it.each([
 		{ beneficiaryIdType: "senior_citizen", beneficiaryIdNo: "TEST-ID" },
 		{ beneficiaryIdType: "pwd", beneficiaryIdNo: "OTHER-ID" },
 		{ discountBeneficiaryName: "Another beneficiary" },
-		{ transactionDate: "2026-11-29" },
 	])(
 		"requires explicit re-verification when omitted saved context would move: %j",
 		async changed => {
@@ -170,7 +214,7 @@ describe("invoice beneficiary identity metadata", () => {
 		expect(service.computeRecordedInvoiceTotals).toHaveBeenCalledTimes(1)
 		expect(state.invoice.statutoryBenefitVerification.verifiedById).toBe("original-verifier")
 	})
-	it("allows changed identity and date only with explicit fresh verification", async () => {
+	it("uses the server day when identity is explicitly reverified", async () => {
 		const { service } = fixture({
 			...verifiedInput,
 			statutoryBenefitVerification: recordedVerification,
@@ -189,7 +233,7 @@ describe("invoice beneficiary identity metadata", () => {
 		)
 		expect(service.computeTotals.mock.calls[0][6]).toMatchObject({
 			beneficiaryIdNo: "NEW-ID",
-			transactionDate: "2026-11-29",
+			transactionDate: "2026-11-28",
 			verification: { verifiedById: "actor" },
 		})
 	})
