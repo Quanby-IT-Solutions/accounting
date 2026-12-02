@@ -8,6 +8,8 @@ import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { orpc } from "@/services/orpc/client"
 
+import { MAX_INVOICE_SERIAL } from "../lib/invoice-numbering"
+
 type BranchSeriesSetupProps = {
 	documentType: "sales_invoice" | "service_invoice" | "commercial_invoice"
 	canConfigure: boolean
@@ -34,8 +36,17 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 		}
 		const start = Number(startNo)
 		const end = Number(endNo)
-		if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) {
-			setError("Enter a whole-number range that starts at 1 or higher.")
+		if (
+			![startNo, endNo].every(value => /^\d+$/.test(value.trim())) ||
+			![start, end].every(
+				value => Number.isSafeInteger(value) && value >= 1 && value <= MAX_INVOICE_SERIAL
+			)
+		) {
+			setError("Enter whole numbers from 1 to 999,999,999,999 for the branch range.")
+			return
+		}
+		if (end < start) {
+			setError("Range end cannot be lower than range start.")
 			return
 		}
 		try {
@@ -48,7 +59,11 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 			})
 			await series.refetch()
 		} catch (failure) {
-			setError(failure instanceof Error ? failure.message : "Unable to save the branch series.")
+			const message =
+				failure instanceof Error ? failure.message : "Unable to save the branch series."
+			setError(
+				`${message} Your entries are kept. Review the current series and next unused number before retrying.`
+			)
 		}
 	}
 
@@ -59,8 +74,8 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 					Branch invoice series
 				</h3>
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					Head office 000 keeps the company series. Other branches use their own series. Manage
-					branches and last-issued numbers in{" "}
+					Head office 000 keeps the company series. Use a range that does not overlap another series
+					with the same prefix. Manage distinct branch prefixes and last-issued numbers in{" "}
 					<a className="text-primary underline" href="/settings/branches">
 						Settings
 					</a>
@@ -86,8 +101,8 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 					{rows.map(row => (
 						<li key={row.id}>
 							Branch {row.branchCode}
-							{row.branchName ? ` · ${row.branchName}` : ""}: last issued{" "}
-							{row.lastIssued ?? "none"}, next {row.nextNo} through {row.endNo}
+							{row.branchName ? ` · ${row.branchName}` : ""}: last issued {row.lastIssued ?? "none"}
+							, next {row.nextNo} through {row.endNo}
 						</li>
 					))}
 				</ul>

@@ -434,6 +434,30 @@ describe("invoice to journal posting transaction", () => {
 		).toBe(false)
 	})
 
+	it("uses the selected branch allocator for a blank-number legacy draft", async () => {
+		const { service, state, tx } = fixture()
+		state.invoice.invoiceNo = ""
+		state.invoice.branchId = 12
+		const branch = jest.spyOn(service as any, "issueBranchSeriesNumber").mockResolvedValue({
+			invoiceNo: "BR-000007",
+			seriesCode: "012",
+			seriesNumber: 7,
+		})
+		await expect(service.post(5)).resolves.toMatchObject({ invoiceNo: "BR-000007" })
+		expect(branch).toHaveBeenCalledWith(
+			tx,
+			{ companyId: "company-a", branchId: 12 },
+			"sales_invoice",
+			expect.any(Date),
+			12
+		)
+		expect(
+			tx.execute.mock.calls.some(([statement]) =>
+				new PgDialect().sqlToQuery(statement).sql.includes("FROM document_series")
+			)
+		).toBe(false)
+	})
+
 	it("locks a blank-number draft's series before resolving posting accounts", async () => {
 		const { service, state, tx, canonical } = fixture()
 		state.invoice.invoiceNo = ""

@@ -7,16 +7,16 @@ import {
 } from "@nestjs/common"
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm"
 
-import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
 import {
 	fiveDigitBranchCode,
 	HEAD_OFFICE_SERIES_CODE,
 	isHeadOfficeSeriesCode,
 	lastIssuedSerial,
-	normalizeSellerBranchCode,
 	seriesBranchCode,
 	takeNextSerial,
 } from "@repo/contracts/bir-functional"
+import { normalizeInvoiceNumberDigits } from "@repo/contracts/receipt-template"
+import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
 import { createDBClient } from "@repo/db/client"
 import {
 	branchDocumentSeries,
@@ -31,6 +31,14 @@ import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/securit
 import type { V1Inputs } from "@/config/contract-types"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 import { SalesSummaryService } from "@/modules/v1/sales-summary/sales-summary.service"
+
+import {
+	assertNoPrintedSeriesCollision,
+	assertValidPrintedSeriesNamespace,
+} from "./branch-series-policy"
+
+type SeriesTransaction = Pick<ReturnType<typeof createDBClient>, "execute">
+type LockedBranchSeries = typeof branchDocumentSeries.$inferSelect
 
 @Injectable()
 export class EinvoiceFunctionalService {
@@ -92,82 +100,96 @@ export class EinvoiceFunctionalService {
 			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const actor = await requireCompanyActor(actorId)
 		if (!canWriteCompanyAccounting(actor))
-			throw new ForbiddenException("Accounting write access is required to reserve invoice numbers.")
+			throw new ForbiddenException(
+				"Accounting write access is required to reserve invoice numbers."
+			)
 		const companyId = actor.companyId
-		const branchCode = normalizeSellerBranchCode(input.branchCode)
-		if (!branchCode) throw new BadRequestException("Branch code must be exactly five digits.")
-		const seriesCode = seriesBranchCode(branchCode) ?? HEAD_OFFICE_SERIES_CODE
+		const seriesCode = seriesBranchCode(input.branchCode)
+		if (!seriesCode) throw new BadRequestException("Branch code must contain three or five digits.")
+		const branchCode = fiveDigitBranchCode(seriesCode)
 		return this.db.transaction(async tx => {
 			const ready = await schemaCapability(tx)
-			if (ready.branchSeries && seriesCode !== HEAD_OFFICE_SERIES_CODE) {
-				const [branchSeries] = await tx
-					.select()
-					.from(branchDocumentSeries)
-					.where(
-						and(
-							eq(branchDocumentSeries.companyId, companyId),
-							inArray(branchDocumentSeries.branchCode, [seriesCode, fiveDigitBranchCode(seriesCode)]),
-							eq(branchDocumentSeries.documentType, input.documentType),
-							eq(branchDocumentSeries.isActive, true)
-						)
+			await this.lockSeriesConfiguration(tx, companyId)
+			if (seriesCode !== HEAD_OFFICE_SERIES_CODE) {
+				if (!ready.branchSeries) throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+				await this.lockSeriesBranch(tx, companyId, seriesCode)
+				const branchSeries = await this.lockBranchSeries(
+					tx,
+					companyId,
+					seriesCode,
+					input.documentType
+				)
+				if (!branchSeries)
+					throw new BadRequestException("This branch has no active invoice series to reserve.")
+				const digits = await this.assertSeriesNamespace(
+					tx,
+					companyId,
+					branchSeries,
+					"branch",
+					branchSeries.id
+				)
+
+				const taken = takeNextSerial({
+					startNo: Number(branchSeries.startNo),
+					nextNo: Number(branchSeries.nextNo),
+					endNo: Number(branchSeries.endNo),
+				})
+				if ("error" in taken)
+					throw new BadRequestException(
+						"The branch invoice series does not have enough unused numbers."
 					)
-					.limit(1)
-					.for("update")
-				if (branchSeries) {
-					const taken = takeNextSerial({
-						startNo: Number(branchSeries.startNo),
-						nextNo: Number(branchSeries.nextNo),
-						endNo: Number(branchSeries.endNo),
-					})
-					if ("error" in taken)
-						throw new BadRequestException("The branch invoice series does not have enough unused numbers.")
-					const start = taken.number
-					const end = start + input.size - 1
-					if (end > Number(branchSeries.endNo))
-						throw new BadRequestException(
-							"The branch invoice series does not have enough unused numbers."
-						)
-					await tx
-						.update(branchDocumentSeries)
-						.set({ nextNo: end + 1, updatedAt: new Date() })
-						.where(eq(branchDocumentSeries.id, branchSeries.id))
-					const [block] = await tx
-						.insert(offlineNumberBlocks)
-						.values({
-							companyId,
-							branchCode,
-							deviceId: input.deviceId,
-							documentType: input.documentType,
-							prefix: branchSeries.prefix,
-							startNo: start,
-							endNo: end,
-							nextNo: start,
-						})
-						.returning()
-					if (!block) throw new BadRequestException("The number block was not reserved.")
-					await tx.execute(sql`
-						UPDATE offline_number_blocks SET counter_scope = 'branch' WHERE id = ${block.id}
-					`)
-					await tx.insert(offlineNumberUsage).values(
-						Array.from({ length: input.size }, (_unused, index) => ({
-							blockId: block.id,
-							numberValue: start + index,
-							status: "unused",
-						}))
+				const start = taken.number
+				const end = start + input.size - 1
+				assertValidPrintedSeriesNamespace({
+					prefix: branchSeries.prefix,
+					startNo: start,
+					endNo: end,
+					digits,
+				})
+				if (end > Number(branchSeries.endNo))
+					throw new BadRequestException(
+						"The branch invoice series does not have enough unused numbers."
 					)
-					return {
-						id: block.id,
-						deviceId: block.deviceId,
-						branchCode: block.branchCode,
-						documentType: block.documentType,
+				await tx
+					.update(branchDocumentSeries)
+					.set({ nextNo: end + 1, updatedAt: new Date() })
+					.where(eq(branchDocumentSeries.id, branchSeries.id))
+				const [block] = await tx
+					.insert(offlineNumberBlocks)
+					.values({
+						companyId,
+						branchCode,
+						deviceId: input.deviceId,
+						documentType: input.documentType,
+						prefix: branchSeries.prefix,
 						startNo: start,
 						endNo: end,
 						nextNo: start,
-						unused: input.size,
-					}
+					})
+					.returning()
+				if (!block) throw new BadRequestException("The number block was not reserved.")
+				await tx.execute(sql`
+					UPDATE offline_number_blocks SET counter_scope = 'branch' WHERE id = ${block.id}
+				`)
+				await tx.insert(offlineNumberUsage).values(
+					Array.from({ length: input.size }, (_unused, index) => ({
+						blockId: block.id,
+						numberValue: start + index,
+						status: "unused",
+					}))
+				)
+				return {
+					id: block.id,
+					deviceId: block.deviceId,
+					branchCode: block.branchCode,
+					documentType: block.documentType,
+					startNo: start,
+					endNo: end,
+					nextNo: start,
+					unused: input.size,
 				}
 			}
-			const [series] = await tx
+			const companySeries = await tx
 				.select()
 				.from(documentSeries)
 				.where(
@@ -178,11 +200,31 @@ export class EinvoiceFunctionalService {
 						eq(documentSeries.isActive, true)
 					)
 				)
-				.limit(1)
+				.orderBy(documentSeries.id)
 				.for("update")
+			if (companySeries.length > 1)
+				throw new ConflictException(
+					"The company has ambiguous active invoice series. Review its configuration."
+				)
+			const [series] = companySeries
 			if (!series) throw new NotFoundException("No active company series is available to reserve.")
-			const start = Number(series.nextNo)
+			const digits = await this.assertSeriesNamespace(
+				tx,
+				companyId,
+				{ ...series, prefix: "" },
+				"company",
+				series.id
+			)
+			const taken = takeNextSerial({
+				startNo: Number(series.startNo),
+				nextNo: Number(series.nextNo),
+				endNo: Number(series.endNo),
+			})
+			if ("error" in taken)
+				throw new BadRequestException("The company series does not have enough unused numbers.")
+			const start = taken.number
 			const end = start + input.size - 1
+			assertValidPrintedSeriesNamespace({ prefix: "", startNo: start, endNo: end, digits })
 			if (end > Number(series.endNo))
 				throw new BadRequestException("The company series does not have enough unused numbers.")
 			await tx
@@ -264,80 +306,106 @@ export class EinvoiceFunctionalService {
 		actorId: string
 	) {
 		const ready = await schemaCapability(this.db)
-		if (!ready.birFunctional) throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+		if (!ready.birFunctional || !ready.branchSeries)
+			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const actor = await requireCompanyActor(actorId)
 		if (!canWriteCompanyAccounting(actor))
 			throw new ForbiddenException("Accounting write access is required to change a branch series.")
 		const companyId = actor.companyId
 		const seriesCode = seriesBranchCode(input.branchCode)
 		if (!seriesCode)
-			throw new BadRequestException("Branch code must be 000 for the head office or 001, 002, and so on.")
+			throw new BadRequestException(
+				"Branch code must be 000 for the head office or 001, 002, and so on."
+			)
 		if (seriesCode === HEAD_OFFICE_SERIES_CODE)
 			throw new BadRequestException(
 				"Head office 000 keeps the existing company series. Its next number is not reset."
 			)
-		if (input.startNo > input.nextNo || input.nextNo > input.endNo)
-			throw new BadRequestException("The next number must sit inside the branch range.")
-		const storedCode = fiveDigitBranchCode(seriesCode)
-		if (ready.branchSeries) {
-			const branch = rowsOf<{ id: number }>(
-				await this.db.execute(sql`
-					SELECT id FROM branches
-					WHERE company_id = ${companyId}
-						AND (series_code = ${seriesCode} OR code IN (${seriesCode}, ${storedCode}))
-					LIMIT 1
-				`)
-			)[0]
-			if (!branch)
-				throw new BadRequestException("Create the branch before saving its invoice series.")
-		}
-		const [current] = await this.db
-			.select()
-			.from(branchDocumentSeries)
-			.where(
-				and(
-					eq(branchDocumentSeries.companyId, companyId),
-					inArray(branchDocumentSeries.branchCode, [seriesCode, storedCode]),
-					eq(branchDocumentSeries.documentType, input.documentType),
-					eq(branchDocumentSeries.isActive, true)
-				)
+		if (
+			!Number.isSafeInteger(input.nextNo) ||
+			input.startNo > input.nextNo ||
+			input.nextNo > input.endNo + 1
+		)
+			throw new BadRequestException(
+				"The next number must sit inside the branch range or immediately after its end."
 			)
-			.limit(1)
-		if (current && input.nextNo < Number(current.nextNo))
-			throw new BadRequestException("The next branch number cannot go backwards.")
-		const adjustmentSeries = adjustmentSeriesByType(input.documentType)
-		const values = {
-			prefix: adjustmentSeries?.prefix ?? input.prefix?.trim() ?? "",
-			startNo: current ? Number(current.startNo) : input.startNo,
-			nextNo: input.nextNo,
-			endNo: input.endNo,
-			updatedAt: new Date(),
-		}
+		const prefix = adjustmentSeriesByType(input.documentType)?.prefix ?? input.prefix?.trim() ?? ""
 		try {
-			const [saved] = current
-				? await this.db
-						.update(branchDocumentSeries)
-						.set(values)
-						.where(eq(branchDocumentSeries.id, current.id))
-						.returning()
-				: await this.db
-						.insert(branchDocumentSeries)
-						.values({
-							companyId,
-							branchCode: storedCode,
-							documentType: input.documentType,
-							...values,
-						})
-						.returning()
-			if (!saved) throw new BadRequestException("The branch series was not saved.")
-			if (ready.branchSeries) {
-				await this.db.execute(sql`
-					UPDATE branch_document_series
-					SET atp_no = ${input.atpNo?.trim() || null},
-						ptu_no = ${input.ptuNo?.trim() || null}
-					WHERE id = ${saved.id} AND company_id = ${companyId}
+			const saved = await this.db.transaction(async tx => {
+				// Serialize configuration admission, then re-read the allocator's counter under its row lock.
+				await this.lockSeriesConfiguration(tx, companyId)
+				const branch = await this.lockSeriesBranch(tx, companyId, seriesCode)
+				const current = await this.lockBranchSeries(tx, companyId, seriesCode, input.documentType)
+				const highWater = rowsOf<{ issued: number | null; reserved: number | null }>(
+					await tx.execute(sql`
+					SELECT
+						(SELECT max(series_number) FROM sales_invoice
+						 WHERE company_id = ${companyId} AND series_branch_code IN (${seriesCode}, ${fiveDigitBranchCode(seriesCode)})
+						 AND document_type::text = ${input.documentType}) AS issued,
+						(SELECT max(end_no) FROM offline_number_blocks
+						 WHERE company_id = ${companyId} AND branch_code IN (${seriesCode}, ${fiveDigitBranchCode(seriesCode)})
+						 AND document_type = ${input.documentType} AND counter_scope = 'branch') AS reserved
 				`)
-			}
+				)[0]
+				const consumed = Math.max(
+					current ? Number(current.nextNo) - 1 : 0,
+					Number(highWater?.issued ?? 0),
+					Number(highWater?.reserved ?? 0)
+				)
+				if (current && input.nextNo < Number(current.nextNo))
+					throw new BadRequestException(
+						"The next branch number cannot go backwards. Refresh branch settings and use the current next number."
+					)
+				if (consumed > 0 && (!current || consumed >= Number(current.startNo))) {
+					if (
+						!current ||
+						prefix !== current.prefix.trim() ||
+						input.startNo !== Number(current.startNo)
+					)
+						throw new BadRequestException(
+							"The branch prefix and start number cannot change after numbers have been issued or reserved."
+						)
+				}
+				if (input.nextNo <= consumed || input.endNo < consumed)
+					throw new BadRequestException(
+						"The branch range must preserve all issued and reserved numbers."
+					)
+				const values = {
+					prefix,
+					startNo: input.startNo,
+					nextNo: input.nextNo,
+					endNo: input.endNo,
+					updatedAt: new Date(),
+				}
+				await this.assertSeriesNamespace(tx, companyId, values, "branch", current?.id, true)
+				const [row] = current
+					? await tx
+							.update(branchDocumentSeries)
+							.set(values)
+							.where(
+								and(
+									eq(branchDocumentSeries.id, current.id),
+									eq(branchDocumentSeries.companyId, companyId)
+								)
+							)
+							.returning()
+					: await tx
+							.insert(branchDocumentSeries)
+							.values({
+								companyId,
+								branchCode: fiveDigitBranchCode(seriesCode),
+								documentType: input.documentType,
+								...values,
+							})
+							.returning()
+				if (!row) throw new BadRequestException("The branch series was not saved.")
+				await tx.execute(sql`
+					UPDATE branch_document_series
+					SET atp_no = ${input.atpNo?.trim() || null}, ptu_no = ${input.ptuNo?.trim() || null}, branch_id = ${branch.id}
+					WHERE id = ${row.id} AND company_id = ${companyId}
+				`)
+				return row
+			})
 			const listed = await this.branchSeries(actorId)
 			const match = listed.find(row => row.id === saved.id && row.source === "branch")
 			if (match) return match
@@ -364,12 +432,131 @@ export class EinvoiceFunctionalService {
 		}
 	}
 
+	private async lockSeriesConfiguration(tx: SeriesTransaction, companyId: string) {
+		await tx.execute(
+			sql`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-series-config:${companyId}`}, 0))`
+		)
+	}
+
+	private async lockSeriesBranch(tx: SeriesTransaction, companyId: string, seriesCode: string) {
+		const matches = rowsOf<{ id: number }>(
+			await tx.execute(sql`
+			SELECT id FROM branches WHERE company_id = ${companyId}
+			AND (series_code = ${seriesCode} OR code IN (${seriesCode}, ${fiveDigitBranchCode(seriesCode)}))
+			ORDER BY id FOR UPDATE
+		`)
+		)
+		if (matches.length > 1)
+			throw new ConflictException(
+				"This branch has ambiguous branch aliases. Review its configuration."
+			)
+		if (!matches[0])
+			throw new BadRequestException(
+				"Create the branch before saving or reserving its invoice series."
+			)
+		return matches[0]
+	}
+
+	private async lockBranchSeries(
+		tx: SeriesTransaction,
+		companyId: string,
+		seriesCode: string,
+		documentType: string
+	) {
+		const matches = rowsOf<LockedBranchSeries>(
+			await tx.execute(sql`
+			SELECT id, company_id AS "companyId", branch_code AS "branchCode", document_type AS "documentType",
+			prefix, start_no AS "startNo", next_no AS "nextNo", end_no AS "endNo"
+			FROM branch_document_series WHERE company_id = ${companyId}
+			AND branch_code IN (${seriesCode}, ${fiveDigitBranchCode(seriesCode)})
+			AND document_type = ${documentType} AND is_active = true ORDER BY id FOR UPDATE
+		`)
+		)
+		if (matches.length > 1)
+			throw new ConflictException(
+				"This branch has ambiguous active series aliases. Review its configuration."
+			)
+		return matches[0]
+	}
+
+	private async assertSeriesNamespace(
+		tx: SeriesTransaction,
+		companyId: string,
+		candidate: { prefix: string; startNo: number; endNo: number },
+		scope: "branch" | "company",
+		currentId?: number,
+		requirePrintableRange = false
+	) {
+		const [company] = rowsOf<{ digits: number }>(
+			await tx.execute(sql`
+			SELECT invoice_number_digits AS digits FROM companies WHERE id = ${companyId}
+		`)
+		)
+		const digits = normalizeInvoiceNumberDigits(company?.digits)
+		const max = 10 ** digits - 1
+		const printable = (row: { prefix: string; startNo: number; endNo: number }) => ({
+			prefix: row.prefix,
+			startNo: Number(row.startNo),
+			endNo: Math.min(Number(row.endNo), max),
+			digits,
+		})
+		const proposed = requirePrintableRange ? { ...candidate, digits } : printable(candidate)
+		assertValidPrintedSeriesNamespace(proposed)
+		const peers = rowsOf<{
+			scope: string
+			id: number
+			documentType: string
+			prefix: string
+			startNo: number
+			endNo: number
+		}>(
+			await tx.execute(sql`
+			SELECT 'company' AS scope, id, document_type::text AS "documentType", prefix, start_no AS "startNo", end_no AS "endNo"
+			FROM document_series WHERE company_id = ${companyId}
+			UNION ALL
+			SELECT 'branch' AS scope, id, document_type AS "documentType", prefix, start_no AS "startNo", end_no AS "endNo"
+			FROM branch_document_series WHERE company_id = ${companyId}
+		`)
+		)
+		// Keep retired ranges reserved too: prior issued numbers retain their printed identity.
+		assertNoPrintedSeriesCollision(
+			proposed,
+			peers
+				.filter(row => !(row.scope === scope && row.id === currentId))
+				.filter(
+					row =>
+						row.scope === "branch" ||
+						[
+							"invoice",
+							"sales_invoice",
+							"service_invoice",
+							"billing_invoice",
+							"commercial_invoice",
+						].includes(row.documentType) ||
+						adjustmentSeriesByType(row.documentType)
+				)
+				.map(row =>
+					printable({
+						...row,
+						prefix:
+							row.scope === "company"
+								? (adjustmentSeriesByType(row.documentType)?.prefix ?? "")
+								: row.prefix,
+					})
+				)
+				.filter(row => row.startNo <= row.endNo)
+		)
+		return digits
+	}
+
 	async branchSeries(actorId: string) {
 		const ready = await schemaCapability(this.db)
 		if (!ready.birFunctional) return []
 		const companyId = (await requireCompanyActor(actorId)).companyId
 		const directory = await this.branchNames(companyId, ready.branchSeries)
-		const issued = ready.branchSeries ? await this.issuedNumbers(companyId) : new Map<string, number>()
+		const issued = ready.branchSeries
+			? await this.issuedNumbers(companyId)
+			: new Map<string, number>()
 		const companyRows = await this.db
 			.select()
 			.from(documentSeries)
@@ -473,7 +660,9 @@ export class EinvoiceFunctionalService {
 		const companyId = actor.companyId
 		const seriesCode = seriesBranchCode(input.code)
 		if (!seriesCode)
-			throw new BadRequestException("Branch code must be 000 for the head office or 001, 002, and so on.")
+			throw new BadRequestException(
+				"Branch code must be 000 for the head office or 001, 002, and so on."
+			)
 		const storedCode = fiveDigitBranchCode(seriesCode)
 		const suffix = (input.tinBranchSuffix?.trim() || storedCode).padStart(
 			Math.max(3, (input.tinBranchSuffix?.trim() || storedCode).length),
@@ -517,7 +706,9 @@ export class EinvoiceFunctionalService {
 				throw new ConflictException("That branch code is already used in this workspace.")
 			throw error
 		}
-		const saved = (await this.branchNames(companyId, true)).find(branch => branch.code === seriesCode)
+		const saved = (await this.branchNames(companyId, true)).find(
+			branch => branch.code === seriesCode
+		)
 		if (!saved) throw new BadRequestException("The branch was not saved.")
 		return saved
 	}
@@ -582,7 +773,9 @@ export class EinvoiceFunctionalService {
 				GROUP BY 1, 2
 			`)
 		)
-		return new Map(rows.map(row => [`${row.branchCode}:${row.documentType}`, Number(row.lastIssued)]))
+		return new Map(
+			rows.map(row => [`${row.branchCode}:${row.documentType}`, Number(row.lastIssued)])
+		)
 	}
 
 	private async branchPermits(companyId: string) {

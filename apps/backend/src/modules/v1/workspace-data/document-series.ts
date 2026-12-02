@@ -1,17 +1,80 @@
+import { BadRequestException } from "@nestjs/common"
 import { and, eq, inArray, sql } from "drizzle-orm"
 
+import { MAX_INVOICE_SERIAL, normalizeInvoiceNumberDigits } from "@repo/contracts/receipt-template"
 import { adjustmentSeriesByType } from "@repo/contracts/src/adjustment-series"
-import { MAX_INVOICE_SERIAL } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
 import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
 import { getWorkspaceActor } from "@/common/security/workspace-context"
+import { assertNoPrintedSeriesCollision } from "@/modules/v1/einvoice-functional/branch-series-policy"
 
 import { SERIES_DOC_TYPES, type SeriesDocType } from "./series-doc-types"
 import type { DataSession } from "./types"
 
 type RawRow = Record<string, unknown>
+
+const INVOICE_SERIES_TYPES = [
+	"invoice",
+	"sales_invoice",
+	"service_invoice",
+	"billing_invoice",
+	"commercial_invoice",
+]
+function rowsOf(result: unknown): RawRow[] {
+	if (Array.isArray(result)) return result
+	return (result as { rows?: RawRow[] } | null)?.rows ?? []
+}
+
+async function assertCompanyInvoiceNamespace(
+	tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> },
+	companyId: string,
+	range: { startNo: number; endNo: number },
+	excludeId?: number
+) {
+	const ready = await schemaCapability(tx)
+	const [company] = rowsOf(
+		await tx.execute(sql`
+		SELECT invoice_number_digits AS digits FROM companies WHERE id = ${companyId}
+	`)
+	)
+	const digits = normalizeInvoiceNumberDigits(Number(company?.digits))
+	const peers = rowsOf(
+		await tx.execute(sql`
+		SELECT '' AS prefix, start_no AS "startNo", end_no AS "endNo"
+		FROM document_series
+		WHERE company_id = ${companyId} AND document_type::text IN ('invoice', 'sales_invoice', 'service_invoice', 'billing_invoice', 'commercial_invoice')
+			AND is_primary = true AND (${excludeId ?? null}::integer IS NULL OR id <> ${excludeId ?? null})
+		${
+			ready.birFunctional
+				? sql`
+		UNION ALL
+		SELECT prefix, start_no AS "startNo", end_no AS "endNo"
+		FROM branch_document_series WHERE company_id = ${companyId}
+		`
+				: sql``
+		}
+	`)
+	).flatMap(row => {
+		const startNo = Number(row.startNo)
+		const storedEnd = Number(row.endNo)
+		if (
+			!Number.isSafeInteger(startNo) ||
+			!Number.isSafeInteger(storedEnd) ||
+			startNo < 1 ||
+			storedEnd < startNo
+		)
+			throw new BadRequestException(
+				"A saved invoice series range requires review before changing numbering."
+			)
+		const endNo = Math.min(storedEnd, 10 ** digits - 1)
+		return startNo <= endNo ? [{ prefix: String(row.prefix ?? ""), startNo, endNo, digits }] : []
+	})
+	// Company invoice allocation prints the numeric body, ignoring document_series.prefix.
+	// Retired ranges remain peers because their already-issued numbers cannot be reused.
+	assertNoPrintedSeriesCollision({ prefix: "", ...range, digits }, peers)
+}
 
 function seriesId(value: unknown): number | null {
 	const id = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value
@@ -235,6 +298,9 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		// interchangeable supplier accreditation details or universal prerequisites.
 
 		return await db.transaction(async tx => {
+			await tx.execute(
+				sql`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-series-config:${companyId}`}, 0))`
+			)
 			if (isPrimary) {
 				const current = await tx
 					.select()
@@ -270,6 +336,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 							{ status: 400 }
 						)
 					}
+				}
+				if (INVOICE_SERIES_TYPES.includes(documentType))
+					await assertCompanyInvoiceNamespace(tx, companyId, { startNo, endNo })
+				if (exhausted.length) {
 					// Issuing the final number can leave the old row active with nextNo
 					// beyond its range. Retire it only as part of this explicit new save.
 					await tx
@@ -356,6 +426,8 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			return Response.json({ series: created }, { status: 201 })
 		})
 	} catch (error: unknown) {
+		if (error instanceof BadRequestException)
+			return Response.json({ message: error.message }, { status: 400 })
 		// Neon HTTP driver wraps PG errors: top-level is a query error, PG code is in .cause
 		const pgError = error as { code?: string; cause?: { code?: string } }
 		const causeStr = String((pgError.cause as Error | undefined)?.message ?? "")
@@ -419,6 +491,9 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 		const ownedSeries = and(eq(documentSeries.id, id), eq(documentSeries.companyId, companyId))
 
 		return await db.transaction(async tx => {
+			await tx.execute(
+				sql`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-series-config:${companyId}`}, 0))`
+			)
 			const [current] = await tx.select().from(documentSeries).where(ownedSeries).for("update")
 			if (!current) {
 				return Response.json({ message: "Series not found in your company." }, { status: 404 })
@@ -485,6 +560,17 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 					)
 				}
 				updates.endNo = endNo
+				if (
+					endNo !== current.endNo &&
+					current.isPrimary &&
+					INVOICE_SERIES_TYPES.includes(current.documentType)
+				)
+					await assertCompanyInvoiceNamespace(
+						tx,
+						companyId,
+						{ startNo: current.startNo, endNo },
+						current.id
+					)
 			}
 			if (notes !== undefined) updates.notes = notes.trim()
 
@@ -507,6 +593,8 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 			return Response.json({ series: updated })
 		})
 	} catch (error) {
+		if (error instanceof BadRequestException)
+			return Response.json({ message: error.message }, { status: 400 })
 		console.error("[setup/document-series PATCH]", error)
 		return Response.json({ message: "Failed to update document series." }, { status: 500 })
 	}

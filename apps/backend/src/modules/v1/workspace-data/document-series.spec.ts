@@ -1,6 +1,7 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { createDBClient } from "@repo/db/client"
+import * as capabilities from "@repo/db/schema-capability"
 
 import { DELETE, PATCH, POST } from "./document-series"
 
@@ -33,7 +34,43 @@ function savedSeries(overrides: Record<string, unknown> = {}) {
 	}
 }
 
-function fixture(initial: Record<string, unknown>[] = []) {
+function seriesReads(
+	state: Record<string, unknown>[],
+	companyId: string | null,
+	branches: Record<string, unknown>[] = []
+) {
+	return jest.fn(async statement => {
+		const { sql, params } = new PgDialect().sqlToQuery(statement)
+		if (sql.includes("FROM users")) return [{ company_id: companyId }]
+		if (sql.includes("SELECT invoice_number_digits AS digits")) return [{ digits: 12 }]
+		if (sql.includes("SELECT '' AS prefix")) {
+			return [
+				...state
+					.filter(
+						row =>
+							row.companyId === companyId &&
+							row.isPrimary === true &&
+							[
+								"invoice",
+								"sales_invoice",
+								"service_invoice",
+								"billing_invoice",
+								"commercial_invoice",
+							].includes(String(row.documentType)) &&
+							(params[1] === null || row.id !== params[1])
+					)
+					.map(row => ({ prefix: "", startNo: row.startNo, endNo: row.endNo })),
+				...(sql.includes("branch_document_series") ? branches : []),
+			]
+		}
+		return []
+	})
+}
+
+function fixture(
+	initial: Record<string, unknown>[] = [],
+	branches: Record<string, unknown>[] = []
+) {
 	const state = initial.map(series => ({ ...series }))
 	let pending: Record<string, unknown>
 	let lockedQuery: { sql: string; params: unknown[] }
@@ -47,7 +84,7 @@ function fixture(initial: Record<string, unknown>[] = []) {
 		return { returning }
 	})
 	const insert = jest.fn().mockReturnValue({ values })
-	const execute = jest.fn().mockResolvedValue([{ company_id: "client-company" }])
+	const execute = seriesReads(state, "client-company", branches)
 	const lock = jest.fn(async () =>
 		state.filter(
 			series =>
@@ -82,7 +119,7 @@ function fixture(initial: Record<string, unknown>[] = []) {
 	const transaction = jest.fn(async work => {
 		const before = state.map(series => ({ ...series }))
 		try {
-			return await work({ select, insert, update })
+			return await work({ select, insert, update, execute })
 		} catch (error) {
 			state.splice(0, state.length, ...before)
 			throw error
@@ -463,15 +500,15 @@ function mutationFixture(
 			if (belongs(state[index]!, statement)) state.splice(index, 1)
 	})
 	const remove = jest.fn(() => ({ where: deleteWhere }))
-	const execute = jest
-		.fn()
-		.mockResolvedValue([
-			{ company_id: options.companyId === undefined ? "client-company" : options.companyId },
-		])
+	const execute = seriesReads(
+		state,
+		options.companyId === undefined ? "client-company" : options.companyId
+	)
 	const transaction = jest.fn(async work => {
 		const before = state.map(row => ({ ...row }))
 		try {
 			return await work({
+				execute,
 				select: () => ({ from: () => ({ where: selectWhere }) }),
 				update,
 				delete: remove,
@@ -495,6 +532,80 @@ function mutationFixture(
 		deleteWhere,
 	}
 }
+
+describe("company and branch invoice namespace admission", () => {
+	afterEach(() => jest.restoreAllMocks())
+
+	it("keeps retired company invoice ranges protected across invoice types", async () => {
+		const retired = savedSeries({ documentType: "service_invoice", isActive: false })
+		const db = fixture([retired])
+		const response = await POST(session, request(range))
+		expect(response.status).toBe(400)
+		expect(await response.json()).toMatchObject({ message: expect.stringMatching(/overlap/) })
+		expect(db.state).toEqual([retired])
+		expect(db.insert).not.toHaveBeenCalled()
+		expect(db.update).not.toHaveBeenCalled()
+	})
+
+	it.each(["", "0"])(
+		"rejects a branch number collision with prefix %j before saving",
+		async prefix => {
+			jest
+				.spyOn(capabilities, "schemaCapability")
+				.mockResolvedValue({
+					birFunctional: true,
+					branchSeries: true,
+					commercialInvoice: true,
+					unappliedReceipts: true,
+				})
+			const db = fixture([], [{ prefix, startNo: 1, endNo: 5 }])
+			const response = await POST(session, request(range))
+			expect(response.status).toBe(400)
+			expect(db.insert).not.toHaveBeenCalled()
+			const lockCall = db.execute.mock.calls.findIndex(([statement]) =>
+				new PgDialect().sqlToQuery(statement).sql.includes("pg_advisory_xact_lock")
+			)
+			expect(lockCall).toBeGreaterThanOrEqual(0)
+			expect(db.execute.mock.invocationCallOrder[lockCall]).toBeLessThan(
+				db.lock.mock.invocationCallOrder[0]!
+			)
+		}
+	)
+
+	it("allows the same numeric range when the branch prints a distinct prefix", async () => {
+		jest
+			.spyOn(capabilities, "schemaCapability")
+			.mockResolvedValue({
+				birFunctional: true,
+				branchSeries: true,
+				commercialInvoice: true,
+				unappliedReceipts: true,
+			})
+		const db = fixture([], [{ prefix: "BR001-", startNo: 1, endNo: 5 }])
+		expect((await POST(session, request(range))).status).toBe(201)
+		expect(db.insert).toHaveBeenCalledTimes(1)
+	})
+
+	it("rejects a head-office expansion into a retired peer range without modifying either record", async () => {
+		const initial = [
+			savedSeries({ nextNo: 3 }),
+			savedSeries({
+				id: 2,
+				documentType: "service_invoice",
+				startNo: 10,
+				nextNo: 21,
+				endNo: 20,
+				isActive: false,
+			}),
+		]
+		const db = mutationFixture(initial)
+		const response = await PATCH(session, request({ id: 1, endNo: 20 }))
+		expect(response.status).toBe(400)
+		expect(await response.json()).toMatchObject({ message: expect.stringMatching(/overlap/) })
+		expect(db.state).toEqual(initial)
+		expect(db.update).not.toHaveBeenCalled()
+	})
+})
 
 const deleteRequest = (id: string) =>
 	new Request(`http://backend/setup/document-series?id=${encodeURIComponent(id)}`, {

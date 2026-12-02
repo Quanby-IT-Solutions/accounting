@@ -8,6 +8,7 @@ import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
+import { MAX_INVOICE_SERIAL } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
 
 const DOCUMENT_TYPES = [
 	{ value: "sales_invoice", label: "Sales invoice" },
@@ -52,8 +53,18 @@ export default function BranchSettingsPage() {
 		const start = Number(startNo)
 		const end = Number(endNo)
 		const withSeries = code !== "000"
-		if (withSeries && (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start)) {
-			setFormError("Enter a whole-number ATP/PTU range. The end must be at least the start.")
+		if (
+			withSeries &&
+			(![startNo, endNo].every(value => /^\d+$/.test(value.trim())) ||
+				![start, end].every(
+					value => Number.isSafeInteger(value) && value >= 1 && value <= MAX_INVOICE_SERIAL
+				))
+		) {
+			setFormError("Enter whole numbers from 1 to 999,999,999,999 for the ATP/PTU range.")
+			return
+		}
+		if (withSeries && end < start) {
+			setFormError("Range end cannot be lower than range start.")
 			return
 		}
 		try {
@@ -82,7 +93,9 @@ export default function BranchSettingsPage() {
 			)
 			await directory.refetch()
 		} catch (error) {
-			setFormError(getApiErrorMessage(error, "Unable to save the branch."))
+			setFormError(
+				`${getApiErrorMessage(error, "Unable to save the branch.")} Your entries are kept. Review the current series and next unused number before retrying.`
+			)
 		}
 	}
 
@@ -105,7 +118,12 @@ export default function BranchSettingsPage() {
 					<p className="text-destructive text-sm">
 						{getApiErrorMessage(directory.error, "Branches could not be loaded.")}
 					</p>
-					<Button className="mt-3" type="button" variant="outline" onClick={() => void directory.refetch()}>
+					<Button
+						className="mt-3"
+						type="button"
+						variant="outline"
+						onClick={() => void directory.refetch()}
+					>
 						Try again
 					</Button>
 				</div>
@@ -122,7 +140,8 @@ export default function BranchSettingsPage() {
 								Invoice series
 							</h2>
 							<p className="text-muted-foreground text-sm">
-								Last issued number for each branch. Head office 000 continues from the company series.
+								Last issued number for each branch. Head office 000 continues from the company
+								series.
 							</p>
 						</div>
 						{branches.length === 0 ? (
@@ -159,7 +178,10 @@ export default function BranchSettingsPage() {
 												)
 											}
 											return rows.map(row => (
-												<tr key={`${branch.id}-${row.source}-${row.documentType}`} className="border-t">
+												<tr
+													key={`${branch.id}-${row.source}-${row.documentType}`}
+													className="border-t"
+												>
 													<td className="px-4 py-3">
 														{branch.code} · {branch.name}
 													</td>
@@ -186,12 +208,16 @@ export default function BranchSettingsPage() {
 					</section>
 
 					{data?.canWrite ? (
-						<form className="bg-card space-y-4 rounded-lg border p-4" onSubmit={event => void save(event)}>
+						<form
+							className="bg-card space-y-4 rounded-lg border p-4"
+							onSubmit={event => void save(event)}
+						>
 							<div className="space-y-1">
 								<h2 className="text-base font-semibold">Add or update a branch</h2>
 								<p className="text-muted-foreground text-sm">
-									000 is reserved for the head office. A new branch needs its own range so it does not
-									share the head-office counter.
+									000 is reserved for the head office. Use a distinct branch prefix or a range that
+									does not overlap another series with the same prefix. The server checks for
+									duplicate invoice numbers before saving.
 								</p>
 							</div>
 							{formError ? (
@@ -217,7 +243,11 @@ export default function BranchSettingsPage() {
 								</div>
 								<div className="space-y-1.5">
 									<Label htmlFor="branch-name">Name</Label>
-									<Input id="branch-name" value={name} onChange={event => setName(event.target.value)} />
+									<Input
+										id="branch-name"
+										value={name}
+										onChange={event => setName(event.target.value)}
+									/>
 								</div>
 								<div className="space-y-1.5 sm:col-span-2">
 									<Label htmlFor="branch-address">Address</Label>
@@ -244,7 +274,9 @@ export default function BranchSettingsPage() {
 										className="border-input bg-background h-9 w-full rounded-md border px-2 text-sm"
 										value={documentType}
 										onChange={event =>
-											setDocumentType(event.target.value as (typeof DOCUMENT_TYPES)[number]["value"])
+											setDocumentType(
+												event.target.value as (typeof DOCUMENT_TYPES)[number]["value"]
+											)
 										}
 									>
 										{DOCUMENT_TYPES.map(option => (
@@ -283,11 +315,19 @@ export default function BranchSettingsPage() {
 								</div>
 								<div className="space-y-1.5">
 									<Label htmlFor="atp-no">ATP number</Label>
-									<Input id="atp-no" value={atpNo} onChange={event => setAtpNo(event.target.value)} />
+									<Input
+										id="atp-no"
+										value={atpNo}
+										onChange={event => setAtpNo(event.target.value)}
+									/>
 								</div>
 								<div className="space-y-1.5">
 									<Label htmlFor="ptu-no">PTU number</Label>
-									<Input id="ptu-no" value={ptuNo} onChange={event => setPtuNo(event.target.value)} />
+									<Input
+										id="ptu-no"
+										value={ptuNo}
+										onChange={event => setPtuNo(event.target.value)}
+									/>
 								</div>
 							</div>
 							<Button type="submit" disabled={saveBranch.isPending || saveSeries.isPending}>

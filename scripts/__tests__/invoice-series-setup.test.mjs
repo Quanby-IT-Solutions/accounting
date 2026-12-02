@@ -164,6 +164,7 @@ function fixture(
 			if (name === "@/core/lib/api-error")
 				return { getApiErrorMessage: (value, fallback) => value?.message ?? fallback }
 			if (name === "../lib/invoice-numbering") return numberingModule.exports
+			if (name === "./branch-series-setup") return { BranchSeriesSetup: "BranchSeriesSetup" }
 			throw new Error(`Unexpected import: ${name}`)
 		},
 	})
@@ -235,6 +236,194 @@ function fixture(
 	}
 	render()
 	return result
+}
+
+function branchFixture(component, saveFailure) {
+	const writes = []
+	const states = []
+	let index = 0
+	let tree
+	const functions = Object.fromEntries(
+		["schemaStatus", "branchSeries", "branchDirectory", "saveBranch", "saveBranchSeries"].map(
+			key => [key, { queryOptions: () => ({ key }), mutationOptions: () => ({ key }) }]
+		)
+	)
+	const module = { exports: {} }
+	const path =
+		component === "settings"
+			? "apps/web/app/(site)/(workspace)/settings/branches/page.tsx"
+			: "apps/web/features/sales-invoice-official-receipt/components/branch-series-setup.tsx"
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			Error,
+			require(name) {
+				if (name === "react")
+					return {
+						useState(initial) {
+							const slot = index++
+							if (!Object.hasOwn(states, slot)) states[slot] = initial
+							return [
+								states[slot],
+								value => {
+									states[slot] = value
+								},
+							]
+						},
+					}
+				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
+				if (name === "@tanstack/react-query")
+					return {
+						useQuery: ({ key }) => ({
+							data:
+								key === "schemaStatus"
+									? { birFunctional: true }
+									: key === "branchDirectory"
+										? { ready: true, canWrite: true, branches: [], series: [] }
+										: [],
+							refetch: async () => {},
+						}),
+						useMutation: ({ key }) => ({
+							async mutateAsync(payload) {
+								writes.push({ kind: key, payload: clone(payload) })
+								if (key === "saveBranchSeries" && saveFailure) throw new Error(saveFailure)
+							},
+						}),
+					}
+				if (name.startsWith("@/core/components/ui/"))
+					return new Proxy({}, { get: (_, key) => String(key) })
+				if (name === "@/core/lib/api-error")
+					return { getApiErrorMessage: (value, fallback) => value?.message ?? fallback }
+				if (name === "@/services/orpc/client") return { orpc: { einvoiceFunctional: functions } }
+				if (name.endsWith("/lib/invoice-numbering")) return numberingModule.exports
+				throw new Error(`Unexpected branch fixture import: ${name}`)
+			},
+		}
+	)
+	function render() {
+		index = 0
+		tree =
+			component === "settings"
+				? module.exports.default()
+				: module.exports.BranchSeriesSetup({ documentType: "sales_invoice", canConfigure: true })
+	}
+	render()
+	return {
+		writes,
+		input: id => nodes(tree).find(node => node.type === "Input" && node.props.id === id),
+		text: () => text(tree),
+		set(id, value) {
+			nodes(tree)
+				.find(node => node.type === "Input" && node.props.id === id)
+				.props.onChange({ target: { value } })
+			render()
+		},
+		async submit() {
+			if (component === "settings")
+				nodes(tree)
+					.find(node => node.type === "form")
+					.props.onSubmit({ preventDefault() {} })
+			else
+				nodes(tree)
+					.find(node => node.type === "Button")
+					.props.onClick()
+			await settle()
+			render()
+		},
+	}
+}
+
+for (const component of ["settings", "embedded"]) {
+	const ids =
+		component === "settings"
+			? { code: "branch-code", start: "range-start", end: "range-end" }
+			: { code: "branch-series-code", start: "branch-series-start", end: "branch-series-end" }
+	function fillBranch(fixture) {
+		fixture.set(ids.code, component === "settings" ? "001" : "00001")
+		if (component === "settings") {
+			fixture.set("branch-name", "Test branch")
+			fixture.set("branch-address", "Test address")
+			fixture.set("series-prefix", "BR1-")
+			fixture.set("atp-no", "ATP-TEST")
+			fixture.set("ptu-no", "PTU-TEST")
+		}
+		fixture.set(ids.start, "000101")
+		fixture.set(ids.end, "000200")
+	}
+
+	test(`${component} branch ranges reject invalid and reversed serials before either RPC`, async () => {
+		for (const [field, value] of [
+			[ids.start, ""],
+			[ids.start, "0"],
+			[ids.start, "-1"],
+			[ids.start, "1.5"],
+			[ids.start, "1e3"],
+			[ids.end, "1000000000000"],
+			[ids.end, "9007199254740992"],
+			[ids.end, "000100"],
+		]) {
+			const f = branchFixture(component)
+			fillBranch(f)
+			f.set(field, value)
+			await f.submit()
+			assert.equal(f.writes.length, 0, `${field}: ${value}`)
+			assert.equal(f.input(field).props.value, value)
+			assert.match(
+				f.text(),
+				value === "000100" ? /Range end cannot be lower/ : /whole numbers from 1 to 999,999,999,999/
+			)
+		}
+	})
+
+	test(`${component} branch ranges retain all entered fields after stale or collision rejection`, async () => {
+		for (const message of [
+			"This series changed while you were editing. Reload its current range.",
+			"This range would duplicate an existing invoice number. Choose a distinct prefix or range.",
+		]) {
+			const f = branchFixture(component, message)
+			fillBranch(f)
+			await f.submit()
+			assert.ok(f.text().includes(message))
+			assert.match(f.text(), /Your entries are kept.*next unused number before retrying/)
+			assert.equal(f.input(ids.code).props.value, component === "settings" ? "001" : "00001")
+			assert.equal(f.input(ids.start).props.value, "000101")
+			assert.equal(f.input(ids.end).props.value, "000200")
+			if (component === "settings") {
+				for (const [id, value] of Object.entries({
+					"branch-name": "Test branch",
+					"branch-address": "Test address",
+					"series-prefix": "BR1-",
+					"atp-no": "ATP-TEST",
+					"ptu-no": "PTU-TEST",
+					"tin-suffix": "00001",
+				}))
+					assert.equal(f.input(id).props.value, value)
+			}
+			assert.equal(f.writes.at(-1).kind, "saveBranchSeries")
+			assert.equal(f.writes.at(-1).payload.nextNo, 101)
+		}
+	})
+
+	test(`${component} branch ranges accept the exact twelve-digit maximum without truncation`, async () => {
+		const f = branchFixture(component)
+		fillBranch(f)
+		f.set(ids.start, "999999999999")
+		f.set(ids.end, "999999999999")
+		await f.submit()
+		const saved = f.writes.at(-1)
+		assert.equal(saved.kind, "saveBranchSeries")
+		assert.equal(saved.payload.startNo, 999_999_999_999)
+		assert.equal(saved.payload.nextNo, 999_999_999_999)
+		assert.equal(saved.payload.endNo, 999_999_999_999)
+	})
 }
 
 test("normalizing a usable series binds context and preserves missing versus null references", () => {
@@ -390,8 +579,10 @@ test("editing an existing footer PATCHes only footer references and preserves it
 		id: 1,
 		atpNo: "ATP-OLD",
 		atpIssuedAt: "2024-02-23",
+		atpValidUntil: "",
 		looseLeafPermitNo: "LLSM-UPDATED",
 		looseLeafPermitIssuedAt: "2024-02-07",
+		looseLeafPermitValidUntil: "",
 	})
 	assert.equal(f.seriesChanges.at(-1).nextNo, 105)
 	assert.equal(f.seriesChanges.at(-1).dateIssued, "2025-12-01")
@@ -425,8 +616,10 @@ test("existing footer fields can be cleared explicitly without touching cursor o
 		id: 1,
 		atpNo: "",
 		atpIssuedAt: "",
+		atpValidUntil: "",
 		looseLeafPermitNo: "",
 		looseLeafPermitIssuedAt: "",
+		looseLeafPermitValidUntil: "",
 	})
 	assert.equal(f.seriesChanges.at(-1).looseLeafPermitNo, "")
 })

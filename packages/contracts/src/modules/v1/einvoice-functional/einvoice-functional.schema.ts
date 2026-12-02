@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { MAX_INVOICE_SERIAL } from "../../../receipt-template.js"
+
 export const SchemaStatusSchema = z.object({
 	birFunctional: z.boolean(),
 	unappliedReceipts: z.boolean(),
@@ -128,9 +130,13 @@ export const SaveBranchSeriesSchema = z.object({
 		"offline_sync_adjustment",
 	]),
 	prefix: z.string().trim().max(12).optional(),
-	startNo: z.number().int().positive(),
-	nextNo: z.number().int().positive(),
-	endNo: z.number().int().positive(),
+	startNo: z.number().int().positive().max(MAX_INVOICE_SERIAL),
+	nextNo: z
+		.number()
+		.int()
+		.positive()
+		.max(MAX_INVOICE_SERIAL + 1),
+	endNo: z.number().int().positive().max(MAX_INVOICE_SERIAL),
 	atpNo: z.string().trim().max(60).optional(),
 	ptuNo: z.string().trim().max(60).optional(),
 })

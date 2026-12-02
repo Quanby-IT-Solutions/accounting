@@ -18,7 +18,7 @@ Work proceeds in ticket order. Each completed implementation has its own commit 
 | --- | --- | --- | --- |
 | QEI-001 | Server-controlled issuance date | Implemented | Philippine issuance date is server-controlled; issued records are immutable; original paper/history dates remain separate. |
 | QEI-002 | Preserve issued invoice numbers | Implemented | Late/offline synchronization and retries never renumber an issued document or reuse a final number. Unresolved offline issuance claims remain gated. |
-| QEI-003 | Safe branch numbering | Pending | Counter administration and allocation serialize; stale edits cannot rewind counters; branch ranges/prefixes cannot collide. |
+| QEI-003 | Safe branch numbering | Implemented | Counter administration and allocation serialize; stale edits cannot rewind counters; branch ranges/prefixes cannot collide. |
 | QEI-004 | Consistent branch identity | Pending | New previews, PDFs, buyer copies and archive captures use the issuing branch's registered identity; existing archived evidence stays unchanged. |
 | QEI-005 | Electronic ATP presentation | Pending | Electronic invoice inputs/rendering omit ATP; existing schema and manual-paper records remain intact. |
 | QEI-006 | Independent buyer sharing | Pending | Buyer link creation is independent of email; copy-link and public QR allow authenticated-by-token viewing/download without a buyer account. |
@@ -53,3 +53,13 @@ New requests bind actor/company, normalized payload, device, operation key and c
 The browser displays offline draft references and verifies the server's identity/number acknowledgement before mapping temporary IDs or releasing dependent requests. Unconfirmed responses stay queued. Original queued payloads and numeric compatibility metadata are preserved.
 
 Database-free verification: 15 backend sync regression tests, 40 focused offline/invoice UI tests, one opt-in browser test against local mock endpoints, and web typecheck passed. Focused lint checks passed. No live database, email, or BIR operation was performed.
+
+### QEI-003
+
+Branch configuration and reservations now serialize with company configuration admission and re-read the same counter rows locked by invoice allocation. Counter changes cannot go backwards. Prefix/start identities remain fixed after consumption or reservation, and recorded issued/reserved high-water marks constrain changes. Permit metadata saves atomically with the configuration. Exhausted cursors can remain immediately after the last number without resetting them.
+
+Configuration checks compare actual printed namespaces, including numeric-prefix/leading-zero aliases, selected serial width and retired ranges. The existing head-office invoice formatter ignores its configured prefix; its numeric ranges are compared accordingly. New head-office ranges and expansions use the same admission lock so they cannot bypass branch collision checks. Existing data is neither repaired nor renumbered.
+
+The selected registered branch controls allocation. Conflicting branch overrides, ambiguous three/five-digit aliases, and missing non-head series are rejected. Reserved claims must belong to the selected branch. A legacy draft without a number uses its branch allocator when posted. Branch forms reject invalid or excessive serials before sending and retain inputs on failed saves.
+
+Database-free verification: 163 backend tests and 34 setup UI tests passed, covering configuration/allocator interleaving, stale cursors, retired overlaps, distinct prefixes, reserved high-water marks, atomic rollback, aliases and branch binding. Contracts build, backend/web typechecks and targeted lint passed. No schema changes or live database operations were performed.

@@ -180,7 +180,10 @@ describe("offline sales drafts", () => {
 
 	it("returns saved capture time independently of server creation time without renumbering issued invoices", async () => {
 		const target = Object.create(SalesInvoiceOfficialReceiptService.prototype) as any
-		target.db = { select: () => ({ from: () => ({ where: () => ({ orderBy: async () => [] }) }) }) }
+		target.db = {
+			execute: jest.fn(async () => ({ rows: [] })),
+			select: () => ({ from: () => ({ where: () => ({ orderBy: async () => [] }) }) }),
+		}
 		const captured = new Date("2026-11-28T07:30:45.123Z")
 		const accepted = new Date("2026-11-29T01:00:00.000Z")
 		const invoice = {
