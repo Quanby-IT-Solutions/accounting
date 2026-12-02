@@ -331,7 +331,7 @@ export const SalesInvoiceSchema = z.object({
 	discountBeneficiaryAddress: z.string().nullable(),
 	cardholderSignature: z.string().nullable(),
 	buyerEmail: z.string().nullable().optional(),
-	buyerDeliveryStatus: z.enum(["sent", "failed"]).nullable().optional(),
+	buyerDeliveryStatus: z.enum(["pending", "sent", "failed", "unknown"]).nullable().optional(),
 	buyerDeliveryAt: DateTimeStringSchema.nullable().optional(),
 	sendToBuyerOnPost: z.boolean().nullable().optional(),
 	manualSerial: z.string().nullable().optional(),

@@ -144,6 +144,10 @@ async function mount({
 	onPost,
 	onCustomerCreate,
 	onBuyerLink,
+	onSendBuyer,
+	deliveryHistoryById = {},
+	deliveryHistoryQueryState = {},
+	online = true,
 	initialSearch = "",
 	now,
 } = {}) {
@@ -191,6 +195,10 @@ async function mount({
 		writes = []
 	let templateRefetches = 0
 	let invoiceRefetches = 0
+	const deliveryHistoryReads = []
+	const invalidations = []
+	const loadedHistory = new Set()
+	let activeHistoryId = null
 	async function fetch(url, options = {}) {
 		if (options.method && options.method !== "GET") writes.push({ url, options })
 		if (url === "/api/v1/customers" && options.method === "POST" && onCustomerCreate) {
@@ -299,12 +307,48 @@ async function mount({
 		refresh() {},
 	}
 	const sessionValues = new Map()
+	const queryClient = {
+		async invalidateQueries({ queryKey }) {
+			invalidations.push(queryKey)
+			if (queryKey[0] === "invoiceList") {
+				invoiceRefetches++
+				await invoicesQueryState.refetch?.()
+			}
+			if (queryKey[0] === "deliveryHistory") {
+				loadedHistory.delete(queryKey[1])
+				if (activeHistoryId === queryKey[1]) {
+					deliveryHistoryReads.push(queryKey[1])
+					loadedHistory.add(queryKey[1])
+					await deliveryHistoryQueryState.refetch?.(queryKey[1])
+				}
+			}
+		},
+	}
 	const Page = load(
 		pagePath,
 		{
 			"react": hooks,
 			"@tanstack/react-query": {
-				useQuery: emptyQuery,
+				useQuery: options => {
+					if (options?.action !== "deliveryHistory") return emptyQuery()
+					const id = options.input.id
+					activeHistoryId = options.enabled ? id : null
+					if (options.enabled && !loadedHistory.has(id)) {
+						deliveryHistoryReads.push(id)
+						loadedHistory.add(id)
+					}
+					return {
+						...emptyQuery(),
+						isFetching: false,
+						...deliveryHistoryQueryState,
+						data: options.enabled ? (deliveryHistoryById[id] ?? []) : undefined,
+						refetch: async () => {
+							deliveryHistoryReads.push(id)
+							await deliveryHistoryQueryState.refetch?.(id)
+						},
+					}
+				},
+				useQueryClient: () => queryClient,
 				useMutation: options => ({
 					isPending: false,
 					mutateAsync: async payload => {
@@ -317,6 +361,10 @@ async function mount({
 									invoiceNo: "BR-000128",
 								}
 							)
+						}
+						if (options?.action === "sendBuyer") {
+							writes.push({ kind: "email", payload })
+							return onSendBuyer?.(payload) ?? { status: "sent" }
 						}
 						return { status: "sent" }
 					},
@@ -334,8 +382,19 @@ async function mount({
 				orpc: {
 					einvoiceFunctional: {
 						branchSeries: { queryOptions: () => ({}) },
-						sendToBuyer: { mutationOptions: () => ({}) },
+						sendToBuyer: { mutationOptions: () => ({ action: "sendBuyer" }) },
 						createBuyerLink: { mutationOptions: () => ({ action: "buyerLink" }) },
+						buyerDeliveryHistory: {
+							queryOptions: ({ input }) => ({
+								action: "deliveryHistory",
+								input,
+								queryKey: ["deliveryHistory", input.id],
+							}),
+						},
+					},
+					salesInvoices: {
+						list: { key: () => ["invoiceList"] },
+						get: { key: () => ["invoiceGet"] },
 					},
 				},
 			},
@@ -405,7 +464,7 @@ async function mount({
 						},
 					}
 				: {}),
-			navigator: { onLine: true },
+			navigator: { onLine: online },
 			window: {
 				sessionStorage: {
 					getItem: key => sessionValues.get(key) ?? null,
@@ -448,6 +507,8 @@ async function mount({
 		navigations,
 		invoiceListInputs,
 		writes,
+		deliveryHistoryReads,
+		invalidations,
 		get templateRefetches() {
 			return templateRefetches
 		},
@@ -5565,5 +5626,239 @@ test("the staff scanner keeps numeric invoice opening and routes public buyer QR
 				)
 		)
 	assert.equal(preview.props.open, true)
+	assert.equal(page.writes.length, 0)
+})
+
+function deliveryAction(page, label) {
+	const button = page.nodes().find(node => node.type === "Button" && text(node) === label)
+	assert.ok(button, `${label} is available`)
+	return button
+}
+
+for (const [status, label] of [
+	[null, "Not sent"],
+	["pending", "Sending"],
+	["sent", "Sent to SMTP"],
+	["failed", "Failed"],
+	["unknown", "Unknown (legacy)"],
+]) {
+	test(`buyer delivery ${status ?? "unset"} is separate from the paid invoice in register and detail`, async () => {
+		const invoice = mixedVatInvoice({
+			status: "paid",
+			postingStatus: "posted",
+			buyerDeliveryStatus: status,
+		})
+		const original = JSON.stringify(invoice)
+		const page = await mount({ invoices: [invoice] })
+		assert.equal(
+			text(
+				page
+					.nodes()
+					.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
+			),
+			label
+		)
+		assert.match(
+			text(
+				page
+					.nodes()
+					.find(node => node.type === "TableCell" && node.props["data-label"] === "Status")
+			),
+			/Paid/i
+		)
+		assert.equal(
+			page.deliveryHistoryReads.length,
+			0,
+			"viewing the register does not request history"
+		)
+		await openSavedInvoice(page)
+		const detail = page
+			.nodes()
+			.find(node => node.props["data-testid"] === "invoice-detail-buyer-delivery")
+		assert.ok(text(detail).includes(label))
+		assert.match(text(detail), /does not confirm buyer receipt or payment/)
+		assert.equal(
+			JSON.stringify(invoice),
+			original,
+			"delivery presentation leaves recorded financial facts unchanged"
+		)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("delivery history is requested only on opening and shows SMTP evidence and unknown legacy methods", async () => {
+	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
+	const common = {
+		occurredAt: "2026-12-02T04:00:00.000Z",
+		attemptId: 7,
+		recipient: "buyer@example.test",
+		channel: "smtp",
+		messageId: null,
+		errorCategory: null,
+	}
+	const page = await mount({
+		invoices: [invoice],
+		deliveryHistoryById: {
+			[invoice.id]: [
+				{ ...common, id: 1, status: "pending" },
+				{ ...common, id: 2, status: "sent", messageId: "<smtp-message@example.test>" },
+				{ ...common, id: 3, status: "failed", errorCategory: "configuration" },
+				{ ...common, id: 4, status: "sent", channel: "unknown", recipient: null, attemptId: null },
+			],
+		},
+	})
+	assert.equal(page.deliveryHistoryReads.length, 0)
+	deliveryAction(page, "Delivery history").props.onClick()
+	await page.flush()
+	assert.deepEqual(page.deliveryHistoryReads, [invoice.id])
+	const history = page.nodes().find(node => node.props["data-testid"] === "buyer-delivery-history")
+	assert.match(text(history), /Sending/)
+	assert.match(text(history), /Sent to SMTP/)
+	assert.match(text(history), /buyer@example.test/)
+	assert.match(text(history), /<smtp-message@example.test>/)
+	assert.match(text(history), /Email configuration/)
+	const legacy = page.nodes().find(node => node.props["data-testid"] === "buyer-delivery-event-4")
+	assert.match(text(legacy), /Recorded delivery event.*Unknown \(legacy\)/)
+	assert.doesNotMatch(text(legacy), /Sent to SMTP|SMTP send attempt/)
+	deliveryAction(page, "Refresh delivery history").props.onClick()
+	await page.flush()
+	assert.deepEqual(page.deliveryHistoryReads, [invoice.id, invoice.id])
+	assert.equal(page.writes.length, 0, "opening and refreshing history cannot send email")
+})
+
+test("a pending email disables repeated sends, refreshes records on settlement and never auto resends", async () => {
+	const invoice = mixedVatInvoice({
+		status: "paid",
+		postingStatus: "posted",
+		buyerDeliveryStatus: null,
+	})
+	let finish
+	const result = new Promise(resolve => {
+		finish = resolve
+	})
+	const page = await mount({ invoices: [invoice], onSendBuyer: () => result })
+	const send = deliveryAction(page, "Send to buyer")
+	send.props.onClick()
+	send.props.onClick()
+	await page.flush()
+	assert.equal(page.writes.filter(row => row.kind === "email").length, 1)
+	assert.equal(deliveryAction(page, "Sending…").props.disabled, true)
+	assert.equal(
+		text(
+			page
+				.nodes()
+				.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
+		),
+		"Sending"
+	)
+	assert.equal(invoice.status, "paid")
+	invoice.buyerDeliveryStatus = "sent"
+	finish({ status: "sent" })
+	await page.flush()
+	assert.deepEqual(
+		page.invalidations.map(key => Array.from(key)),
+		[["invoiceList"], ["invoiceGet"], ["deliveryHistory", invoice.id]]
+	)
+	assert.equal(
+		text(
+			page
+				.nodes()
+				.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
+		),
+		"Sent to SMTP"
+	)
+	assert.match(page.text(), /accepted by SMTP.*does not confirm receipt by the buyer/)
+	await page.flush()
+	assert.equal(page.writes.filter(row => row.kind === "email").length, 1)
+})
+
+test("failed email refreshes invoice and open history, with a second send only on explicit retry", async () => {
+	const invoice = mixedVatInvoice({
+		status: "paid",
+		postingStatus: "posted",
+		buyerDeliveryStatus: null,
+	})
+	let attempts = 0
+	const page = await mount({
+		invoices: [invoice],
+		onSendBuyer: () => {
+			attempts++
+			invoice.buyerDeliveryStatus = "failed"
+			throw new Error("Email configuration unavailable")
+		},
+	})
+	deliveryAction(page, "Delivery history").props.onClick()
+	await page.flush()
+	deliveryAction(page, "Send to buyer").props.onClick()
+	await page.flush()
+	assert.equal(page.invoiceRefetches, 1)
+	assert.deepEqual(page.deliveryHistoryReads, [invoice.id, invoice.id])
+	assert.match(
+		page.text(),
+		/Email configuration unavailable.*Review delivery history before retrying/
+	)
+	assert.equal(deliveryAction(page, "Retry email").props.disabled, false)
+	assert.equal(invoice.status, "paid")
+	deliveryAction(page, "Refresh delivery history").props.onClick()
+	await page.flush()
+	assert.equal(attempts, 1)
+	deliveryAction(page, "Retry email").props.onClick()
+	await page.flush()
+	assert.equal(attempts, 2)
+})
+
+test("an unconfirmed SMTP outcome stays pending and directs review without another send", async () => {
+	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
+	const page = await mount({
+		invoices: [invoice],
+		onSendBuyer: () => {
+			invoice.buyerDeliveryStatus = "pending"
+			return { status: "pending" }
+		},
+	})
+	deliveryAction(page, "Send to buyer").props.onClick()
+	await page.flush()
+	assert.match(page.text(), /send outcome.*unconfirmed.*Review delivery history before retrying/)
+	assert.equal(
+		text(
+			page
+				.nodes()
+				.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
+		),
+		"Sending"
+	)
+	await page.flush()
+	assert.equal(page.writes.filter(row => row.kind === "email").length, 1)
+})
+
+test("a failed delivery history read can refresh without sending email", async () => {
+	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
+	const query = {
+		isError: true,
+		refetch() {
+			query.isError = false
+		},
+	}
+	const page = await mount({ invoices: [invoice], deliveryHistoryQueryState: query })
+	deliveryAction(page, "Delivery history").props.onClick()
+	await page.flush()
+	assert.match(page.text(), /Delivery history could not be loaded/)
+	deliveryAction(page, "Refresh delivery history").props.onClick()
+	await page.flush()
+	assert.doesNotMatch(page.text(), /Delivery history could not be loaded/)
+	assert.match(page.text(), /No recorded delivery events/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("offline email is disabled and its handler never invokes a send mutation or queued retry", async () => {
+	const page = await mount({
+		online: false,
+		invoices: [mixedVatInvoice({ status: "posted", postingStatus: "posted" })],
+	})
+	const send = deliveryAction(page, "Send to buyer")
+	assert.equal(send.props.disabled, true)
+	send.props.onClick()
+	await page.flush()
+	assert.match(page.text(), /Connect to the internet.*Direct email requests are not queued offline/)
 	assert.equal(page.writes.length, 0)
 })

@@ -27,7 +27,7 @@ describe("buyer invoice email", () => {
 			html: "<p>Invoice attached</p>",
 			attachments: [{ filename: "invoice-000001.pdf", content: Buffer.from("pdf") }],
 		})
-		expect(result).toEqual({ success: true })
+		expect(result).toEqual({ success: true, messageId: "test", errorCategory: null })
 		expect(sendMail).toHaveBeenCalledTimes(1)
 		expect(sendMail.mock.calls[0]![0].from).toBe(`"${PRODUCT_NAME}" <billing@example.com>`)
 		expect(sendMail.mock.calls[0]![0].subject).toBe("Invoice 000001")
@@ -36,6 +36,62 @@ describe("buyer invoice email", () => {
 		const logged = error.mock.calls.flat().join(" ")
 		expect(logged).not.toContain("buyer@example.com")
 		error.mockRestore()
+	})
+	it("categorizes unconfigured delivery without creating a real send", async () => {
+		const service = new EmailService()
+		Object.defineProperty(service, "transporter", { value: null })
+		await expect(
+			service.sendBuyerDocument({
+				to: "buyer@example.test",
+				subject: "Invoice 1",
+				html: "Invoice",
+				attachments: [],
+			})
+		).resolves.toEqual({ success: false, messageId: null, errorCategory: "configuration" })
+	})
+
+	it("never exposes transport credentials, response text, or recipient details on failure", async () => {
+		const error = jest.spyOn(console, "error").mockImplementation(() => undefined)
+		sendMail.mockRejectedValueOnce(
+			new Error("SMTP password=private transportsecret buyer@example.test")
+		)
+		const result = await new EmailService().sendBuyerDocument({
+			to: "buyer@example.test",
+			subject: "Invoice 1",
+			html: "Invoice",
+			attachments: [],
+		})
+		expect(result).toEqual({ success: false, messageId: null, errorCategory: "transport" })
+		expect(error).not.toHaveBeenCalled()
+		error.mockRestore()
+	})
+
+	it("does not call a rejected SMTP message sent and rejects unsafe message identifiers", async () => {
+		sendMail.mockResolvedValueOnce({
+			accepted: [],
+			rejected: ["buyer@example.test"],
+			messageId: "not-accepted",
+		})
+		const params = {
+			to: "buyer@example.test",
+			subject: "Invoice 1",
+			html: "Invoice",
+			attachments: [],
+		}
+		await expect(new EmailService().sendBuyerDocument(params)).resolves.toEqual({
+			success: false,
+			messageId: null,
+			errorCategory: "transport",
+		})
+		sendMail.mockResolvedValueOnce({
+			accepted: ["buyer@example.test"],
+			messageId: "unsafe\nidentifier",
+		})
+		await expect(new EmailService().sendBuyerDocument(params)).resolves.toEqual({
+			success: true,
+			messageId: null,
+			errorCategory: null,
+		})
 	})
 })
 

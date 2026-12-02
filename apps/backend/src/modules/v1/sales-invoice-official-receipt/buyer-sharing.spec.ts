@@ -98,14 +98,26 @@ function fixture() {
 		execute: jest.fn(async (statement: any) => {
 			const query = new PgDialect().sqlToQuery(statement)
 			queries.push(query)
+			if (query.sql.includes("FROM sales_invoice WHERE") && query.sql.includes("FOR UPDATE"))
+				return { rows: [invoice] }
+			if (query.sql.includes("INSERT INTO invoice_delivery_events")) {
+				const [companyId, salesInvoiceId, status, occurredAt] = query.params
+				const event = { id: deliveries.length + 1, companyId, salesInvoiceId, status, occurredAt }
+				deliveries.push(event)
+				return { rows: [{ id: event.id }] }
+			}
 			if (query.sql.includes("SELECT snapshot"))
 				return { rows: [{ snapshot: { receipt, template } }] }
 			if (query.sql.includes("UPDATE sales_invoice")) return { rows: [] }
 			throw new Error(`Unexpected query: ${query.sql}`)
 		}),
 	}
+	const database = {
+		...db,
+		transaction: async (work: (tx: typeof db) => Promise<unknown>) => work(db),
+	}
 	const service: any = Object.create(SalesInvoiceOfficialReceiptService.prototype)
-	Object.defineProperty(service, "db", { value: db })
+	Object.defineProperty(service, "db", { value: database })
 	Object.defineProperty(service, "email", { value: { sendBuyerDocument } })
 	service.getInvoiceRow = jest.fn(async () => invoice)
 	service.hydrateInvoices = jest.fn(async () => [invoice])

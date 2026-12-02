@@ -237,7 +237,7 @@ function dateOnlyValue(value: string | null | undefined) {
 function emptyInvoiceExtras() {
 	return {
 		buyerEmail: null as string | null,
-		buyerDeliveryStatus: null as "sent" | "failed" | null,
+		buyerDeliveryStatus: null as "pending" | "sent" | "failed" | "unknown" | null,
 		buyerDeliveryAt: null as string | null,
 		sendToBuyerOnPost: false,
 		manualSerial: null as string | null,
@@ -1377,11 +1377,11 @@ export class SalesInvoiceOfficialReceiptService {
 	async post(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
 		const source = await this.getInvoiceRow(id)
 		if (actorId) await this.assertCompany(source.companyId, actorId)
-		await this.db.transaction(tx => this.postWithinTransaction(tx, id, actorId))
+		const issued = await this.db.transaction(tx => this.postWithinTransaction(tx, id, actorId))
 		if (source.recordOrigin !== "historical")
 			await this.documentArchive.ensurePostedInvoicePdf?.(source.companyId, id, actorId)
 		const posted = await this.get(id, actorId)
-		if (posted.sendToBuyerOnPost) await this.deliverBuyerCopy(posted.id, actorId, true)
+		if (issued && posted.sendToBuyerOnPost) await this.deliverBuyerCopy(posted.id, actorId, true)
 		return posted
 	}
 
@@ -1398,7 +1398,7 @@ export class SalesInvoiceOfficialReceiptService {
 				invoice.canonicalJournalEntryId &&
 				["posted", "paid", "partially_paid"].includes(invoice.status)
 			)
-				return
+				return false
 			throw new BadRequestException("Only draft invoices can be posted.")
 		}
 		const historical = invoice.recordOrigin === "historical"
@@ -1747,6 +1747,7 @@ export class SalesInvoiceOfficialReceiptService {
 				before: salesInvoiceAuditValues(invoice),
 			})
 		)
+		return true
 	}
 
 	async recordPayment(_input: SalesPaymentInput): Promise<SalesInvoiceOutput> {
@@ -4500,18 +4501,18 @@ export class SalesInvoiceOfficialReceiptService {
 			groupDiscountAllocation: StoredGroupDiscountAllocation | null
 		}>(
 			await this.db.execute(sql`
-				SELECT id,
+				SELECT i.id,
 					buyer_email AS "buyerEmail",
 					buyer_delivery_status AS "buyerDeliveryStatus",
-					buyer_delivery_at AS "buyerDeliveryAt",
+					buyer_delivery_at AT TIME ZONE 'UTC' AS "buyerDeliveryAt",
 					send_to_buyer_on_post AS "sendToBuyerOnPost",
 					manual_serial AS "manualSerial",
 					downtime_reason AS "downtimeReason",
 					downtime_from::text AS "downtimeFrom",
 					downtime_to::text AS "downtimeTo",
 					group_discount_allocation AS "groupDiscountAllocation"
-				FROM sales_invoice
-				WHERE id IN (${sql.join(
+				FROM sales_invoice i
+				WHERE i.id IN (${sql.join(
 					ids.map(id => sql`${id}`),
 					sql`, `
 				)})
@@ -4520,10 +4521,11 @@ export class SalesInvoiceOfficialReceiptService {
 		for (const row of result) {
 			extras.set(row.id, {
 				buyerEmail: row.buyerEmail,
-				buyerDeliveryStatus:
-					row.buyerDeliveryStatus === "sent" || row.buyerDeliveryStatus === "failed"
-						? row.buyerDeliveryStatus
-						: null,
+				buyerDeliveryStatus: !row.buyerDeliveryStatus
+					? null
+					: ["pending", "sent", "failed"].includes(row.buyerDeliveryStatus)
+						? (row.buyerDeliveryStatus as "pending" | "sent" | "failed")
+						: "unknown",
 				buyerDeliveryAt: row.buyerDeliveryAt
 					? toTimestamp(
 							row.buyerDeliveryAt instanceof Date
@@ -4655,73 +4657,234 @@ export class SalesInvoiceOfficialReceiptService {
 		return { buyerUrl, expiresAt, invoiceNo, document }
 	}
 
-	async deliverBuyerCopy(
-		invoiceId: number,
-		actorId?: string,
-		quiet = false
-	): Promise<{ status: "sent" | "failed"; expiresAt: string | null }> {
-		try {
-			if (!(await schemaCapability(this.db)).birFunctional)
-				throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
-			if (actorId)
-				await this.assertCompany((await this.getInvoiceRow(invoiceId)).companyId, actorId)
-			const invoice = await this.get(invoiceId, actorId)
-			const [customer] = invoice.customerId
-				? await this.db
-						.select({ email: customers.email })
-						.from(customers)
-						.where(eq(customers.id, invoice.customerId))
-						.limit(1)
-				: [undefined]
-			const email = invoice.buyerEmail?.trim() || customer?.email?.trim() || ""
-			const emailError = buyerEmailError(email)
-			if (emailError) throw new BadRequestException(emailError)
-			const { buyerUrl: link, expiresAt, document } = await this.issueBuyerLink(invoice, actorId)
-			const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
-			const documentNo = document.receipt.documentNo
-			const pdf = await renderInvoicePdf(document.receipt, document.template)
-			const sent = await this.email?.sendBuyerDocument({
-				to: email,
-				subject: `Invoice ${documentNo}`,
-				html: `<p>Your invoice ${documentNo} is attached.</p><p><a href="${link}">View or download the invoice</a>. This link expires in 7 days.</p>`,
-				attachments: [{ filename: `invoice-${documentNo}.pdf`, content: pdf }],
-			})
-			const status: "sent" | "failed" = sent?.success ? "sent" : "failed"
-			const occurredAt = new Date()
-			await this.db.execute(sql`
-				UPDATE sales_invoice
-				SET buyer_email = ${email},
-					buyer_delivery_status = ${status},
-					buyer_delivery_at = ${occurredAt},
-					updated_at = ${occurredAt}
-				WHERE id = ${invoice.id}
+	private async recordBuyerDelivery(
+		invoice: SalesInvoiceOutput,
+		actorId: string | undefined,
+		status: "pending" | "sent" | "failed",
+		recipient: string | null,
+		attemptId?: number,
+		messageId: string | null = null,
+		errorCategory:
+			| "validation"
+			| "configuration"
+			| "preparation"
+			| "render"
+			| "transport"
+			| "unknown"
+			| null = null
+	) {
+		return this.db.transaction(async tx => {
+			const [locked] = rowsFromExecuteResult<{ id: number; status: string; recordOrigin: string }>(
+				await tx.execute(sql`
+				SELECT id, status::text AS status, record_origin AS "recordOrigin"
+				FROM sales_invoice WHERE id = ${invoice.id} AND company_id = ${invoice.companyId} FOR UPDATE
 			`)
-			await this.db.insert(invoiceDeliveryEvents).values({
-				companyId: invoice.companyId,
-				salesInvoiceId: invoice.id,
-				status,
-				occurredAt,
-			})
-			await recordWorkspaceAudit(this.db, {
+			)
+			if (!locked) throw new NotFoundException("Sales invoice not found in this company workspace.")
+			if (
+				status === "pending" &&
+				(!["posted", "paid", "partially_paid"].includes(locked.status) ||
+					locked.recordOrigin === "historical")
+			)
+				throw new BadRequestException(
+					"Only issued, confirmed system invoices can be emailed to a buyer."
+				)
+			const occurredAt = new Date()
+			const [event] = rowsFromExecuteResult<{ id: number }>(
+				await tx.execute(sql`
+				INSERT INTO invoice_delivery_events (company_id, sales_invoice_id, status, occurred_at)
+				VALUES (${invoice.companyId}, ${invoice.id}, ${status}, ${occurredAt}) RETURNING id
+			`)
+			)
+			if (!event) throw new BadRequestException("The buyer email attempt could not be recorded.")
+			const anchor = attemptId ?? event.id
+			await recordWorkspaceAudit(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
 				userId: actorId ?? null,
 				action: "export",
 				module: "sales-invoice",
-				entityName: "sales_invoice",
-				entityId: String(invoice.id),
-				activity: `Buyer e-invoice delivery ${status} for ${documentNo}`,
-				newValues: { status, occurredAt: occurredAt.toISOString() },
+				entityName: "invoice_delivery_events",
+				entityId: String(event.id),
+				activity: `Buyer invoice SMTP attempt ${status}`,
+				newValues: {
+					protocol: "buyer-invoice-delivery-v1",
+					eventId: event.id,
+					attemptId: anchor,
+					channel: "smtp",
+					recipient,
+					messageId,
+					errorCategory,
+					status,
+					occurredAt: occurredAt.toISOString(),
+				},
 			})
-			if (!quiet && status === "failed")
+			// Pending starts are immutable, including after completion. Compare start IDs,
+			// so an older send cannot overwrite a newer completed or still-pending attempt.
+			await tx.execute(sql`
+				UPDATE sales_invoice SET buyer_delivery_status = ${status}, buyer_delivery_at = ${occurredAt}, updated_at = ${occurredAt}
+				WHERE id = ${invoice.id} AND company_id = ${invoice.companyId}
+				AND NOT EXISTS (SELECT 1 FROM invoice_delivery_events newer
+					WHERE newer.company_id = ${invoice.companyId} AND newer.sales_invoice_id = ${invoice.id}
+					AND newer.status = 'pending' AND newer.id > ${anchor})
+			`)
+			return event.id
+		})
+	}
+
+	async deliverBuyerCopy(
+		invoiceId: number,
+		actorId?: string,
+		quiet = false
+	): Promise<{ status: "pending" | "sent" | "failed"; expiresAt: string | null }> {
+		let invoice: SalesInvoiceOutput
+		let attemptId: number
+		try {
+			if (!(await schemaCapability(this.db)).birFunctional)
+				throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+			invoice = await this.get(invoiceId, actorId)
+			if (!this.buyerInvoiceIsShareable(invoice))
 				throw new BadRequestException(
-					"The invoice was not emailed. Check mail delivery and try again."
+					"Only issued, confirmed system invoices can be emailed to a buyer."
 				)
-			return { status, expiresAt: expiresAt.toISOString() }
+			attemptId = await this.recordBuyerDelivery(
+				invoice,
+				actorId,
+				"pending",
+				invoice.buyerEmail?.trim() || null
+			)
 		} catch (error) {
-			if (quiet) return { status: "failed" as const, expiresAt: null }
+			if (quiet) return { status: "failed", expiresAt: null }
 			throw error
 		}
+		let recipient = invoice.buyerEmail?.trim() || null
+		let expiresAt: string | null = null
+		let status: "sent" | "failed" = "failed"
+		let messageId: string | null = null
+		let category:
+			"validation" | "configuration" | "preparation" | "render" | "transport" | "unknown" | null =
+			"preparation"
+		let failureMessage =
+			"The invoice was not emailed. Check email settings and the buyer address before trying again."
+		try {
+			const [customer] = invoice.customerId
+				? await this.db
+						.select({ email: customers.email })
+						.from(customers)
+						.where(
+							and(eq(customers.id, invoice.customerId), eq(customers.companyId, invoice.companyId))
+						)
+						.limit(1)
+				: [undefined]
+			recipient = recipient || customer?.email?.trim() || null
+			category = "validation"
+			const validation = buyerEmailError(recipient)
+			if (validation) {
+				failureMessage = validation
+				throw new Error("BUYER_EMAIL_VALIDATION")
+			}
+			category = "preparation"
+			const share = await this.issueBuyerLink(invoice, actorId)
+			expiresAt = share.expiresAt.toISOString()
+			category = "render"
+			const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
+			const documentNo = share.document.receipt.documentNo
+			const pdf = await renderInvoicePdf(share.document.receipt, share.document.template)
+			category = "transport"
+			const escape = (value: string) =>
+				value.replace(
+					/[&<>"']/g,
+					character =>
+						({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!
+				)
+			const sent = this.email
+				? await this.email.sendBuyerDocument({
+						to: recipient!,
+						subject: `Invoice ${documentNo}`,
+						html: `<p>Your invoice ${escape(documentNo)} is attached.</p><p><a href="${escape(share.buyerUrl)}">View or download the invoice</a>. This link expires in 7 days.</p>`,
+						attachments: [{ filename: `invoice-${documentNo}.pdf`, content: pdf }],
+					})
+				: { success: false as const, messageId: null, errorCategory: "configuration" as const }
+			status = sent.success ? "sent" : "failed"
+			messageId = sent.success && typeof sent.messageId === "string" ? sent.messageId : null
+			category = sent.success ? null : sent.errorCategory
+		} catch (error) {
+			if (
+				category === "preparation" &&
+				error instanceof BadRequestException &&
+				/FRONTEND_URL/.test(error.message)
+			)
+				category = "configuration"
+		}
+		try {
+			await this.recordBuyerDelivery(
+				invoice,
+				actorId,
+				status,
+				recipient,
+				attemptId,
+				messageId,
+				category
+			)
+		} catch {
+			// The external outcome must not be mislabeled or automatically retried when
+			// the final tracking transaction could not be confirmed.
+			return { status: "pending", expiresAt }
+		}
+		if (status === "failed" && !quiet) throw new BadRequestException(failureMessage)
+		return { status, expiresAt }
+	}
+
+	async buyerDeliveryHistory(invoiceId: number, actorId: string) {
+		if (!actorId?.trim()) throw new ForbiddenException("An authenticated account is required.")
+		if (!(await schemaCapability(this.db)).birFunctional)
+			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+		const invoice = await this.get(invoiceId, actorId)
+		const events = rowsFromExecuteResult<{
+			id: number
+			status: string
+			occurredAt: Date | string
+			evidence: Record<string, unknown> | null
+		}>(
+			await this.db.execute(sql`
+			SELECT e.id, e.status, e.occurred_at AT TIME ZONE 'UTC' AS "occurredAt", proof.new_values AS evidence
+			FROM invoice_delivery_events e LEFT JOIN LATERAL (
+				SELECT a.new_values FROM audit_logs a WHERE a.company_id = e.company_id
+				AND a.module = 'sales-invoice' AND a.entity_name = 'invoice_delivery_events' AND a.entity_id = e.id::text
+				AND a.new_values->>'protocol' = 'buyer-invoice-delivery-v1' AND a.new_values->>'eventId' = e.id::text
+				ORDER BY a.id ASC LIMIT 1
+			) proof ON true WHERE e.company_id = ${invoice.companyId} AND e.sales_invoice_id = ${invoice.id}
+			ORDER BY e.id DESC LIMIT 100
+		`)
+		)
+		return events.map(event => {
+			const proof = event.evidence
+			const attributed =
+				proof?.protocol === "buyer-invoice-delivery-v1" &&
+				proof.eventId === event.id &&
+				proof.channel === "smtp" &&
+				Number.isSafeInteger(proof.attemptId) &&
+				Number(proof.attemptId) > 0
+			return {
+				id: event.id,
+				status: ["pending", "sent", "failed"].includes(event.status)
+					? (event.status as "pending" | "sent" | "failed")
+					: ("unknown" as const),
+				occurredAt: new Date(event.occurredAt).toISOString(),
+				attemptId: attributed ? Number(proof.attemptId) : null,
+				channel: attributed ? ("smtp" as const) : ("unknown" as const),
+				recipient: attributed && typeof proof.recipient === "string" ? proof.recipient : null,
+				messageId: attributed && typeof proof.messageId === "string" ? proof.messageId : null,
+				errorCategory:
+					attributed &&
+					["validation", "configuration", "preparation", "render", "transport", "unknown"].includes(
+						String(proof.errorCategory)
+					)
+						? (proof.errorCategory as
+								"validation" | "configuration" | "preparation" | "render" | "transport" | "unknown")
+						: null,
+			}
+		})
 	}
 
 	async deliverPaymentReceipt(paymentId: number, actorId: string) {

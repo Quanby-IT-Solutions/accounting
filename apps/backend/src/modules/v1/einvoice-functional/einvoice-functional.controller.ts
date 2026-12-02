@@ -98,6 +98,14 @@ export class EinvoiceFunctionalController {
 		)
 	}
 
+	@Implement(v1.einvoiceFunctional.buyerDeliveryHistory)
+	@RequireAnyPage("/accounting/sales-invoice")
+	async buyerDeliveryHistory(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.buyerDeliveryHistory).handler(async ({ input }) =>
+			this.service.buyerDeliveryHistory(input.id, session.user.id)
+		)
+	}
+
 	@Implement(v1.einvoiceFunctional.createBuyerLink)
 	@RequireAnyPage("/accounting/sales-invoice")
 	async createBuyerLink(@Session() session: UserSession) {

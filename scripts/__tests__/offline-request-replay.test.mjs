@@ -73,7 +73,7 @@ function memoryIndexedDb() {
 	}
 }
 
-function fixture({ serialAcknowledgment } = {}) {
+function fixture({ serialAcknowledgment, failRequest } = {}) {
 	const helper = load("packages/contracts/src/offline-invoice.ts")
 	const database = memoryIndexedDb()
 	const context = {
@@ -94,6 +94,7 @@ function fixture({ serialAcknowledgment } = {}) {
 			const url = String(input instanceof Request ? input.url : input)
 			const body = typeof init?.body === "string" ? JSON.parse(init.body) : null
 			calls.push({ url, body, key: init?.headers?.["Idempotency-Key"] ?? null })
+			if (failRequest?.(url)) throw new TypeError("Response lost after sending")
 			if (url.endsWith("/api/v1/offline/context")) return Response.json(context)
 			if (url.includes("/payments"))
 				return Response.json({ id: "pay-1", invoiceId: body?.invoiceId })
@@ -146,6 +147,77 @@ function fixture({ serialAcknowledgment } = {}) {
 		globals
 	).offlineRuntimeFactory()
 	return { runtime, context, navigator, calls, window, database }
+}
+
+for (const endpoint of ["send", "send-receipt"]) {
+	test(`offline ${endpoint} email is rejected without queueing or reconnect replay`, async () => {
+		const { runtime, context, navigator, calls, window } = fixture()
+		await runtime.activate(context)
+		const url = `${origin}/api/v1/einvoice/${endpoint}/?source=invoice`
+		await assert.rejects(
+			window.fetch(url, { method: "POST", body: JSON.stringify({ id: 42 }) }),
+			/Direct email requests are not queued offline/
+		)
+		await assert.rejects(
+			runtime.enqueueRequest({ method: "POST", url, body: { id: 42 }, title: "Email" }),
+			/Direct email requests are not queued offline/
+		)
+		assert.equal((await runtime.listMutations()).length, 0)
+		navigator.onLine = true
+		await runtime.sync(true)
+		assert.equal(calls.filter(call => !call.url.endsWith("/offline/context")).length, 0)
+	})
+
+	test(`a lost online ${endpoint} response never becomes an automatically replayed email`, async () => {
+		const { runtime, context, navigator, calls, window } = fixture({
+			failRequest: url => url.includes(`/einvoice/${endpoint}`),
+		})
+		await runtime.activate(context)
+		navigator.onLine = true
+		await assert.rejects(
+			window.fetch(`${origin}/api/v1/einvoice/${endpoint}?source=invoice`, {
+				method: "POST",
+				body: JSON.stringify({ id: 42 }),
+			}),
+			/Response lost after sending/
+		)
+		assert.equal((await runtime.listMutations()).length, 0)
+		await runtime.sync(true)
+		assert.equal(calls.filter(call => call.url.includes(`/einvoice/${endpoint}`)).length, 1)
+	})
+
+	test(`old queued ${endpoint} email is retained for review without any replay, including retry failed`, async () => {
+		const { runtime, context, navigator, calls, database } = fixture()
+		await runtime.activate(context)
+		const mutation = await runtime.enqueueRequest({
+			method: "POST",
+			url: "/api/v1/payments",
+			body: { id: 42 },
+			title: "Previously queued email",
+		})
+		const saved = database.stores.get("mutations").get(mutation.id)
+		saved.payload.url = `${origin}/api/v1/einvoice/${endpoint}?source=old-app`
+		saved.payload.body = { id: 42, invoiceNo: "Old literal", nested: { preserve: true } }
+		// Older runtimes could misclassify an email endpoint as an invoice creation.
+		saved.provisionalNumber = 12
+		const originalPayload = JSON.stringify(saved.payload)
+		const originalCreatedAt = saved.createdAt
+		database.stores.get("mutations").set(saved.key, saved)
+		navigator.onLine = true
+		await runtime.sync()
+		await runtime.sync(true)
+		const [retained] = await runtime.listMutations()
+		assert.equal(retained.status, "failed")
+		assert.match(retained.error, /Email delivery must be retried online.*Review delivery history/)
+		assert.equal(JSON.stringify(retained.payload), originalPayload)
+		assert.equal(retained.createdAt, originalCreatedAt)
+		assert.equal(retained.provisionalNumber, 12)
+		assert.equal(calls.filter(call => !call.url.endsWith("/offline/context")).length, 0)
+		assert.equal(
+			[...database.stores.get("meta").keys()].some(key => key.startsWith("ids:")),
+			false
+		)
+	})
 }
 
 test("an offline invoice, post, and payment replay in order with server ids", async () => {
@@ -280,14 +352,20 @@ for (const [name, change] of [
 		navigator.onLine = true
 		await runtime.sync()
 		const sent = calls.filter(call => !call.url.endsWith("/api/v1/offline/context"))
-		assert.deepEqual(sent.map(call => call.url), ["/api/v1/einvoice/offline-serial-sync"])
+		assert.deepEqual(
+			sent.map(call => call.url),
+			["/api/v1/einvoice/offline-serial-sync"]
+		)
 		const [draft, post] = await runtime.listMutations()
 		assert.equal(draft.status, "pending")
 		assert.match(draft.error, /did not confirm.*identity and official number/)
 		assert.equal(draft.result, undefined)
 		assert.equal(post.status, "pending")
 		assert.equal(JSON.stringify(draft.payload), originalPayload)
-		assert.equal([...database.stores.get("meta").keys()].some(key => key.startsWith("ids:")), false)
+		assert.equal(
+			[...database.stores.get("meta").keys()].some(key => key.startsWith("ids:")),
+			false
+		)
 	})
 }
 

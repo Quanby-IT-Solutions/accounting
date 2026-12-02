@@ -5,6 +5,7 @@ import {
 	BranchDirectorySchema,
 	BranchRecordSchema,
 	BranchSeriesSchema,
+	BuyerDeliveryEventSchema,
 	BuyerDeliveryResultSchema,
 	BuyerShareLinkSchema,
 	BuyerTokenSchema,
@@ -150,6 +151,16 @@ export const einvoiceFunctionalContract = {
 		})
 		.input(SendBuyerInvoiceSchema)
 		.output(BuyerShareLinkSchema),
+
+	buyerDeliveryHistory: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/buyer-delivery-history/{id}",
+			summary: "Read recorded buyer invoice delivery attempts",
+			tags: [TAG],
+		})
+		.input(SendBuyerInvoiceSchema)
+		.output(z.array(BuyerDeliveryEventSchema)),
 
 	publicInvoice: oc
 		.route({

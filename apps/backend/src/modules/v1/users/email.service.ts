@@ -13,6 +13,10 @@ import {
 	type TwoFactorEmailPurpose,
 } from "./email"
 
+export type BuyerDocumentSendResult =
+	| { success: true; messageId: string | null; errorCategory: null }
+	| { success: false; messageId: null; errorCategory: "configuration" | "transport" }
+
 @Injectable()
 export class EmailService {
 	private transporter: ReturnType<typeof nodemailer.createTransport> | null
@@ -124,10 +128,11 @@ export class EmailService {
 		subject: string
 		html: string
 		attachments: { filename: string; content: Buffer }[]
-	}) {
-		if (!this.mail || !this.transporter) return { success: false }
+	}): Promise<BuyerDocumentSendResult> {
+		if (!this.mail || !this.transporter)
+			return { success: false, messageId: null, errorCategory: "configuration" }
 		try {
-			await this.transporter.sendMail({
+			const info = await this.transporter.sendMail({
 				from: `"${PRODUCT_NAME}" <${this.mail.sender}>`,
 				to: params.to,
 				subject: params.subject,
@@ -138,10 +143,16 @@ export class EmailService {
 					contentType: "application/pdf",
 				})),
 			})
-			return { success: true }
+			if (Array.isArray(info?.accepted) && info.accepted.length === 0)
+				return { success: false, messageId: null, errorCategory: "transport" }
+			const messageId =
+				typeof info?.messageId === "string" && /^[\x21-\x7e]{1,512}$/.test(info.messageId)
+					? info.messageId
+					: null
+			return { success: true, messageId, errorCategory: null }
 		} catch {
-			console.error("Buyer invoice mail delivery failed")
-			return { success: false }
+			// SMTP diagnostics can contain credentials or recipient data; expose only a safe category.
+			return { success: false, messageId: null, errorCategory: "transport" }
 		}
 	}
 

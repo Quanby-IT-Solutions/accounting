@@ -837,6 +837,10 @@ export class EinvoiceFunctionalService {
 		return this.invoices.deliverBuyerCopy(id, actorId, false)
 	}
 
+	buyerDeliveryHistory(id: number, actorId: string) {
+		return this.invoices.buyerDeliveryHistory(id, actorId)
+	}
+
 	createBuyerLink(id: number, actorId: string) {
 		return this.invoices.createBuyerLink(id, actorId)
 	}

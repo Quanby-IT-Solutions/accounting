@@ -13,7 +13,7 @@ import {
 	TaskDone01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
 	allocateGroupStatutoryDiscount,
@@ -996,6 +996,32 @@ function formatDate(value: string | null) {
 	return value
 }
 
+function buyerDeliveryLabel(status: string | null | undefined) {
+	if (status === "pending") return "Sending"
+	if (status === "sent") return "Sent to SMTP"
+	if (status === "failed") return "Failed"
+	if (status === "unknown") return "Unknown (legacy)"
+	return "Not sent"
+}
+
+function deliveryTime(value: string | null | undefined) {
+	if (!value || !Number.isFinite(Date.parse(value))) return "Not recorded"
+	return new Intl.DateTimeFormat("en-PH", {
+		timeZone: "Asia/Manila",
+		dateStyle: "medium",
+		timeStyle: "medium",
+	}).format(new Date(value))
+}
+
+const DELIVERY_ERROR_LABELS = {
+	validation: "Invoice or recipient validation",
+	configuration: "Email configuration",
+	preparation: "Invoice preparation",
+	render: "PDF generation",
+	transport: "SMTP connection or sending",
+	unknown: "Unclassified failure",
+} as const
+
 function usableInvoiceNumber(value: string | null | undefined) {
 	const normalized = value?.trim() || ""
 	if (!normalized || /^draft-/i.test(normalized)) return ""
@@ -1270,6 +1296,7 @@ function canShareBuyerInvoice(invoice: SalesInvoiceRow) {
 }
 
 export default function SalesInvoicePage() {
+	const queryClient = useQueryClient()
 	const { data: session, isPending: isSessionPending } = authClient.useSession()
 	const offline = useOfflineWorkspace()
 	const router = useRouter()
@@ -1315,6 +1342,12 @@ export default function SalesInvoicePage() {
 		copyOnReady: boolean
 	} | null>(null)
 	const [scanOpen, setScanOpen] = useState(false)
+	const [deliveryHistoryInvoice, setDeliveryHistoryInvoice] = useState<{
+		id: number
+		label: string
+	} | null>(null)
+	const [sendingInvoiceId, setSendingInvoiceId] = useState<number | null>(null)
+	const sendingInvoiceRequest = useRef<number | null>(null)
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
 	const [openCustomerPicker, setOpenCustomerPicker] = useState(false)
@@ -2176,8 +2209,21 @@ export default function SalesInvoicePage() {
 		invoices,
 		`${search}|${statusFilter}|${dateFrom}|${dateTo}`
 	)
-	const sendBuyer = useMutation(orpc.einvoiceFunctional.sendToBuyer.mutationOptions())
+	const sendBuyer = useMutation({
+		...orpc.einvoiceFunctional.sendToBuyer.mutationOptions(),
+		retry: false,
+		// A connection change must fail this explicit send, never pause it for replay.
+		networkMode: "always",
+	})
 	const createBuyerLink = useMutation(orpc.einvoiceFunctional.createBuyerLink.mutationOptions())
+	const deliveryHistory = useQuery({
+		...orpc.einvoiceFunctional.buyerDeliveryHistory.queryOptions({
+			input: { id: deliveryHistoryInvoice?.id ?? 0 },
+		}),
+		enabled: !isPending && deliveryHistoryInvoice !== null,
+		retry: false,
+		refetchOnWindowFocus: false,
+	})
 
 	if (isPending) {
 		return (
@@ -3670,15 +3716,53 @@ export default function SalesInvoicePage() {
 	}
 
 	async function sendInvoiceToBuyer(invoice: SalesInvoiceRow) {
+		if (sendingInvoiceRequest.current !== null) return
+		if (!navigator.onLine) {
+			setActionError(
+				"Connect to the internet to send invoice email. Direct email requests are not queued offline."
+			)
+			return
+		}
+		if (!canShareBuyerInvoice(invoice)) {
+			setActionError("Only confirmed issued invoices can be emailed to the buyer.")
+			return
+		}
+		sendingInvoiceRequest.current = invoice.id
+		setSendingInvoiceId(invoice.id)
 		setActionError(null)
 		try {
 			const result = await sendBuyer.mutateAsync({ id: invoice.id })
-			if (result.status !== "sent")
-				throw new Error("The invoice was not emailed. Check the buyer email and mail delivery.")
-			setActionError(`Invoice ${invoiceNumber(invoice)} was emailed to the buyer.`)
+			if (result.status === "pending")
+				setActionError(
+					`The send outcome for invoice ${invoiceNumber(invoice)} is unconfirmed. Review delivery history before retrying.`
+				)
+			else if (result.status === "sent")
+				setActionError(
+					`Invoice ${invoiceNumber(invoice)} was accepted by SMTP. This does not confirm receipt by the buyer.`
+				)
+			else throw new Error("The invoice email failed.")
 		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to email the invoice.")
+			setActionError(
+				`${getApiErrorMessage(error, "The send outcome could not be confirmed.")} Review delivery history before retrying.`
+			)
+		} finally {
+			await Promise.allSettled([
+				queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.list.key() }),
+				queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.get.key() }),
+				queryClient.invalidateQueries({
+					queryKey: orpc.einvoiceFunctional.buyerDeliveryHistory.queryOptions({
+						input: { id: invoice.id },
+					}).queryKey,
+				}),
+			])
+			sendingInvoiceRequest.current = null
+			setSendingInvoiceId(null)
 		}
+	}
+
+	function openDeliveryHistory(invoice: SalesInvoiceRow) {
+		if (!Number.isSafeInteger(invoice.id) || invoice.id <= 0) return
+		setDeliveryHistoryInvoice({ id: invoice.id, label: invoiceNumber(invoice) })
 	}
 
 	function openBuyerSharing(invoice: SalesInvoiceRow, copyOnReady = false) {
@@ -3987,7 +4071,7 @@ export default function SalesInvoicePage() {
 						className="w-full text-sm"
 					>
 						<colgroup>
-							{[8, 18, 11, 11, 14, 10, 10, 8, 10].map((width, index) => (
+							{[6, 14, 10, 10, 13, 9, 9, 9, 11, 9].map((width, index) => (
 								<col key={index} style={{ width: `${width}%` }} />
 							))}
 						</colgroup>
@@ -4016,6 +4100,9 @@ export default function SalesInvoicePage() {
 								</TableHead>
 								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Status
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Buyer delivery
 								</TableHead>
 								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Actions
@@ -4050,6 +4137,9 @@ export default function SalesInvoicePage() {
 											</TableCell>
 											<TableCell>
 												<Skeleton className="h-6 w-20 rounded-full" />
+											</TableCell>
+											<TableCell className="text-right">
+												<Skeleton className="h-6 w-24 rounded-full" />
 											</TableCell>
 											<TableCell className="text-right">
 												<Skeleton className="ml-auto h-8 w-8 rounded-full" />
@@ -4158,6 +4248,18 @@ export default function SalesInvoicePage() {
 														</span>
 													</div>
 												</TableCell>
+												<TableCell
+													data-label="Buyer delivery"
+													data-testid={`invoice-${invoice.id}-buyer-delivery`}
+												>
+													<span className="text-sm">
+														{buyerDeliveryLabel(
+															sendingInvoiceId === invoice.id
+																? "pending"
+																: invoice.buyerDeliveryStatus
+														)}
+													</span>
+												</TableCell>
 												<TableCell className="text-right" data-label="Actions">
 													<div>
 														<RowActionsMenu label={`Actions for ${invoiceNumber(invoice)}`}>
@@ -4203,10 +4305,28 @@ export default function SalesInvoicePage() {
 																type="button"
 																size="sm"
 																variant="ghost"
-																disabled={!canShare || sendBuyer.isPending}
+																disabled={!Number.isSafeInteger(invoice.id) || invoice.id <= 0}
+																onClick={() => openDeliveryHistory(invoice)}
+															>
+																Delivery history
+															</Button>
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																disabled={
+																	!canShare ||
+																	!deviceOnline ||
+																	sendBuyer.isPending ||
+																	sendingInvoiceId !== null
+																}
 																onClick={() => void sendInvoiceToBuyer(invoice)}
 															>
-																Send to buyer
+																{sendingInvoiceId === invoice.id
+																	? "Sending…"
+																	: invoice.buyerDeliveryStatus === "failed"
+																		? "Retry email"
+																		: "Send to buyer"}
 															</Button>
 														</RowActionsMenu>
 													</div>
@@ -4216,14 +4336,14 @@ export default function SalesInvoicePage() {
 									})}
 							{invoiceListUnavailable ? (
 								<TableRow>
-									<TableCell colSpan={9} className="text-muted-foreground h-24 text-center">
+									<TableCell colSpan={10} className="text-muted-foreground h-24 text-center">
 										Invoice records are currently unavailable. Use Retry invoices to load them.
 									</TableCell>
 								</TableRow>
 							) : null}
 							{!isInvoiceDataLoading && !invoiceListUnavailable && invoices.length === 0 ? (
 								<TableRow>
-									<TableCell colSpan={9} className="text-muted-foreground h-24 text-center">
+									<TableCell colSpan={10} className="text-muted-foreground h-24 text-center">
 										No {documentTitle.toLowerCase()} records found.
 									</TableCell>
 								</TableRow>
@@ -4915,7 +5035,7 @@ export default function SalesInvoicePage() {
 																}))
 															}
 														/>
-														Email the invoice when it is posted
+														Email the buyer when this invoice is first issued online
 													</label>
 												</div>
 												<h3 className="text-sm font-semibold">Beneficiary identification</h3>
@@ -6394,6 +6514,91 @@ export default function SalesInvoicePage() {
 					</DialogContent>
 				</Dialog>
 
+				<Dialog
+					open={deliveryHistoryInvoice !== null}
+					onOpenChange={open => !open && setDeliveryHistoryInvoice(null)}
+				>
+					<DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
+						<DialogHeader>
+							<DialogTitle>Delivery history — {deliveryHistoryInvoice?.label}</DialogTitle>
+							<DialogDescription>
+								SMTP acceptance does not confirm buyer receipt. Email sending and payment status are
+								tracked separately. Older events may have an unknown method.
+							</DialogDescription>
+						</DialogHeader>
+						{deliveryHistory.isLoading ? (
+							<p role="status" className="text-sm">
+								Loading delivery history…
+							</p>
+						) : null}
+						{deliveryHistory.isError ? (
+							<p role="alert" className="text-destructive text-sm">
+								Delivery history could not be loaded. Try refreshing it.
+							</p>
+						) : null}
+						<div className="space-y-3" data-testid="buyer-delivery-history">
+							{(deliveryHistory.data ?? []).map(event => (
+								<section
+									key={event.id}
+									className="rounded-md border p-3"
+									data-testid={`buyer-delivery-event-${event.id}`}
+								>
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<h3 className="text-sm font-semibold">
+											{event.channel === "smtp" ? "SMTP send attempt" : "Recorded delivery event"}
+										</h3>
+										<Badge variant="outline">
+											{buyerDeliveryLabel(
+												event.status === "sent" && event.channel !== "smtp"
+													? "unknown"
+													: event.status
+											)}
+										</Badge>
+									</div>
+									<dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+										{[
+											["Recorded", deliveryTime(event.occurredAt)],
+											["Method", event.channel === "smtp" ? "SMTP" : "Unknown (legacy)"],
+											["Recipient", event.recipient || "Not recorded"],
+											[
+												"Attempt",
+												event.attemptId === null ? "Not recorded" : String(event.attemptId),
+											],
+											...(event.messageId ? [["Message ID", event.messageId]] : []),
+											...(event.errorCategory
+												? [["Failure category", DELIVERY_ERROR_LABELS[event.errorCategory]]]
+												: []),
+										].map(([label, value]) => (
+											<div key={label}>
+												<dt className="text-muted-foreground text-xs">{label}</dt>
+												<dd className="break-words">{value}</dd>
+											</div>
+										))}
+									</dl>
+								</section>
+							))}
+							{!deliveryHistory.isLoading &&
+							!deliveryHistory.isError &&
+							deliveryHistory.data?.length === 0 ? (
+								<p className="text-muted-foreground text-sm">No recorded delivery events.</p>
+							) : null}
+						</div>
+						<DialogFooter>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={deliveryHistory.isFetching}
+								onClick={() => void deliveryHistory.refetch()}
+							>
+								Refresh delivery history
+							</Button>
+							<Button type="button" onClick={() => setDeliveryHistoryInvoice(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+
 				<InvoiceQrEnlargeDialog
 					invoiceId={enlargedQr?.id ?? null}
 					label={enlargedQr?.label ?? "invoice"}
@@ -6454,6 +6659,39 @@ export default function SalesInvoicePage() {
 									This invoice could not be opened. It may not exist, or you may not be allowed to
 									view it.
 								</div>
+							) : null}
+							{detailInvoice ? (
+								<section
+									className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-lg border p-4"
+									data-testid="invoice-detail-buyer-delivery"
+								>
+									<div>
+										<h3 className="text-sm font-semibold">Buyer delivery</h3>
+										<p className="mt-1 text-sm">
+											{buyerDeliveryLabel(
+												sendingInvoiceId === detailInvoice.id
+													? "pending"
+													: detailInvoice.buyerDeliveryStatus
+											)}
+										</p>
+										{detailInvoice.buyerDeliveryAt ? (
+											<p className="text-muted-foreground mt-1 text-xs">
+												Last recorded {deliveryTime(detailInvoice.buyerDeliveryAt)} Philippine time
+											</p>
+										) : null}
+										<p className="text-muted-foreground mt-1 text-xs">
+											SMTP acceptance does not confirm buyer receipt or payment.
+										</p>
+									</div>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => openDeliveryHistory(detailInvoice)}
+									>
+										Delivery history
+									</Button>
+								</section>
 							) : null}
 							{detailInvoice ? (
 								<BirEisStatusPanel

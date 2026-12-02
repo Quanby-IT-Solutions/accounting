@@ -196,8 +196,21 @@ export const BuyerShareLinkSchema = z.object({
 })
 
 export const BuyerDeliveryResultSchema = z.object({
-	status: z.enum(["sent", "failed"]),
+	status: z.enum(["pending", "sent", "failed"]),
 	expiresAt: z.string().nullable(),
+})
+
+export const BuyerDeliveryEventSchema = z.object({
+	id: z.number().int().positive(),
+	status: z.enum(["pending", "sent", "failed", "unknown"]),
+	occurredAt: z.string(),
+	attemptId: z.number().int().positive().nullable(),
+	channel: z.enum(["smtp", "unknown"]),
+	recipient: z.string().nullable(),
+	messageId: z.string().nullable(),
+	errorCategory: z
+		.enum(["validation", "configuration", "preparation", "render", "transport", "unknown"])
+		.nullable(),
 })
 
 export const BuyerTokenSchema = z.object({

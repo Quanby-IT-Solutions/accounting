@@ -68,6 +68,17 @@ export function offlineRuntimeFactory(
 			Date.parse(value.expiresAt) > Date.now()
 		)
 	}
+	const emailOnlineMessage =
+		"Email delivery must be retried online. Review delivery history, remove this queued email request, and send from the invoice when connected."
+	function liveEmailRequest(value: string) {
+		try {
+			return /^\/api\/v1\/einvoice\/(?:send|send-receipt)\/?$/.test(
+				new URL(value, location.origin).pathname
+			)
+		} catch {
+			return false
+		}
+	}
 	function rewriteStoredIds(value: unknown, ids: ReadonlyMap<string, string>): unknown {
 		if (typeof value === "string") {
 			let next = ids.get(value) ?? value
@@ -541,6 +552,10 @@ export function offlineRuntimeFactory(
 	window.fetch = async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input), location.href)
 		const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
+		if (!navigator.onLine && writeMethods.includes(method) && liveEmailRequest(url.href))
+			throw new Error(
+				"Connect to the internet to send invoice email. Direct email requests are not queued offline."
+			)
 		const watched = method === "GET" && url.origin === location.origin && source(url) !== null
 		const currentScope = scope(),
 			currentGeneration = generation
@@ -753,6 +768,17 @@ export function offlineRuntimeFactory(
 									url?: string
 									body?: unknown
 									tempId?: string
+								}
+								// An SMTP send can have succeeded before its response was lost.
+								// Old queued email needs an explicit, reviewed send instead of replay.
+								if (liveEmailRequest(payload.url ?? "")) {
+									mutation.status = "failed"
+									mutation.error = emailOnlineMessage
+									await store("mutations", "readwrite", store =>
+										store.put({ ...mutation, key: mutation.id })
+									)
+									await notify()
+									continue
 								}
 								const map = new Map<string, string>()
 								const savedIds = await store<
@@ -1050,6 +1076,10 @@ export function offlineRuntimeFactory(
 			title: string
 		}) {
 			await initialized
+			if (liveEmailRequest(input.url))
+				throw new Error(
+					"Connect to the internet to send invoice email. Direct email requests are not queued offline."
+				)
 			if (!valid(context))
 				throw new Error("Open the accounting app online first to enable offline changes.")
 			const rows = await all<OfflineMutation>("mutations")
@@ -1144,6 +1174,7 @@ export function offlineRuntimeFactory(
 	queueWrite = async (url, method, rawBody) => {
 		if (url.origin !== location.origin || !url.pathname.startsWith("/api/v1/")) return null
 		if (url.pathname.startsWith("/api/v1/offline/")) return null
+		if (liveEmailRequest(url.href)) return null
 		let payload: Record<string, unknown> = {}
 		if (rawBody) {
 			try {
