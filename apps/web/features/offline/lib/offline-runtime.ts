@@ -283,6 +283,18 @@ export function offlineRuntimeFactory(
 	// never enter the snapshot cache, and a denied response never falls back to data.
 	function source(url: URL): { label: string; route: string } | null {
 		const path = url.pathname
+		if (
+			(path === "/api/setup/issuing-scope" && !url.search) ||
+			(path === "/api/setup/document-series/resolve" &&
+				["sales_invoice", "service_invoice", "commercial_invoice"].includes(
+					url.searchParams.get("documentType") ?? ""
+				) &&
+				[...url.searchParams.keys()].every(key => key === "documentType")) ||
+			(path === "/api/setup/module-records" &&
+				url.searchParams.get("module") === "company-profile" &&
+				[...url.searchParams.keys()].every(key => key === "module"))
+		)
+			return { label: "Invoice setup", route: "/accounting/sales-invoice" }
 		if (path === "/api/v1/general-ledger/journal-entries")
 			return ["general", "manual"].includes(url.searchParams.get("journalScope") ?? "")
 				? { label: "General Journal", route: "/accounting/general-journal" }
@@ -295,6 +307,9 @@ export function offlineRuntimeFactory(
 			],
 			["/api/v1/products-services", "Products and Services", "/accounting/products-services"],
 			["/api/v1/customers", "Customers", "/accounting/customers"],
+			["/api/v1/branches", "Branches", "/accounting/branch-setup"],
+			["/api/v1/pos-terminals", "POS Terminals", "/accounting/pos-terminals"],
+			["/api/v1/einvoice/branch-series", "Invoice numbering", "/accounting/sales-invoice"],
 			[
 				"/api/v1/sales-invoice-official-receipt/invoices",
 				"Sales Invoices",
@@ -338,6 +353,13 @@ export function offlineRuntimeFactory(
 		return (
 			valid(context) &&
 			(context.allowedRoutes.includes(route) ||
+				([
+					"/accounting/customers",
+					"/accounting/products-services",
+					"/accounting/branch-setup",
+					"/accounting/pos-terminals",
+				].includes(route) &&
+					context.allowedRoutes.includes("/accounting/sales-invoice")) ||
 				(route.startsWith("/accounting/bir-forms/") &&
 					context.allowedRoutes.includes("/accounting/bir-forms")) ||
 				(route === "/accounting/inventory-listing" &&
@@ -382,8 +404,10 @@ export function offlineRuntimeFactory(
 			if (typeof record[key] === "string" && /^\d+$/.test(record[key]))
 				max = Math.max(max, Number(record[key]))
 		}
-		if (Array.isArray(record.invoices)) max = Math.max(max, highestInvoiceSerial(record.invoices, max))
-		if (Array.isArray(record.records)) max = Math.max(max, highestInvoiceSerial(record.records, max))
+		if (Array.isArray(record.invoices))
+			max = Math.max(max, highestInvoiceSerial(record.invoices, max))
+		if (Array.isArray(record.records))
+			max = Math.max(max, highestInvoiceSerial(record.records, max))
 		return max
 	}
 	async function snapshot(
@@ -428,7 +452,8 @@ export function offlineRuntimeFactory(
 
 	const writeMethods = ["POST", "PUT", "PATCH", "DELETE"]
 	async function offlineDocument(url: URL) {
-		if (!valid(context) || source(url) === null) return null
+		const descriptor = source(url)
+		if (!valid(context) || !descriptor || !allowed(descriptor.route)) return null
 		const localUrl = `${url.pathname}${url.search}`
 		const saved = (await all<OfflineSnapshot>("snapshots")).find(row => row.url === localUrl)
 		const queued = (await all<OfflineMutation>("mutations"))
@@ -495,7 +520,7 @@ export function offlineRuntimeFactory(
 			const saved = await offlineDocument(url)
 			if (saved) return saved
 			const last = url.pathname.split("/").filter(Boolean).at(-1) ?? ""
-			if (!/^\d+$/.test(last) && !tempIdPattern.test(last))
+			if (url.pathname.startsWith("/api/v1/") && !/^\d+$/.test(last) && !tempIdPattern.test(last))
 				return new Response("[]", {
 					status: 200,
 					headers: { "Content-Type": "application/json", "X-QAcctg-Offline-Data": "1" },
@@ -728,15 +753,18 @@ export function offlineRuntimeFactory(
 												}),
 											})
 										: await fetchOnline(requestUrl, {
-									method: payload.method ?? "POST",
-									headers: {
-										"Content-Type": "application/json",
-										"Idempotency-Key": mutation.id,
-									},
-									credentials: "include",
-									cache: "no-store",
-									body: (payload.method ?? "POST") === "DELETE" ? undefined : JSON.stringify(body),
-								})
+												method: payload.method ?? "POST",
+												headers: {
+													"Content-Type": "application/json",
+													"Idempotency-Key": mutation.id,
+												},
+												credentials: "include",
+												cache: "no-store",
+												body:
+													(payload.method ?? "POST") === "DELETE"
+														? undefined
+														: JSON.stringify(body),
+											})
 								if (response.ok) {
 									const result = (await response
 										.clone()
@@ -869,6 +897,21 @@ export function offlineRuntimeFactory(
 				"/accounting-records/backup-disaster-recovery",
 				`/products-services/inventory-listing?asOf=${asOf}`,
 			].map(path => `/api/v1${path}`)
+			if (allowed("/accounting/sales-invoice")) {
+				paths.push(
+					"/api/setup/issuing-scope",
+					"/api/setup/module-records?module=company-profile",
+					"/api/v1/branches",
+					"/api/v1/pos-terminals",
+					"/api/v1/einvoice/branch-series"
+				)
+				for (const documentType of ["sales_invoice", "service_invoice", "commercial_invoice"])
+					paths.push(`/api/setup/document-series/resolve?documentType=${documentType}`)
+				for (const templateType of ["vat_invoice", "non_vat_invoice", "non_vat_mixed_invoice"])
+					paths.push(
+						`/api/v1/sales-invoice-official-receipt/receipt-template/${encodeURIComponent(context!.companyId)}?templateType=${templateType}`
+					)
+			}
 			// The broad list returns only registered forms. Limited grants refresh
 			// their explicit pages, allowing the server to recheck registration.
 			if (context!.allowedRoutes.includes("/accounting/bir-forms")) paths.push("/api/v1/bir-forms")
@@ -976,7 +1019,8 @@ export function offlineRuntimeFactory(
 			const offlineReference = invoiceCreate ? formatReference(createdAt, id) : undefined
 			const lastCommonNumber = invoiceCreate ? await readLastInvoiceNumber() : 0
 			const alreadyIssued = invoiceCreate
-				? rows.filter(row => row.status !== "synced" && typeof row.provisionalNumber === "number").length
+				? rows.filter(row => row.status !== "synced" && typeof row.provisionalNumber === "number")
+						.length
 				: 0
 			const provisionalNumber = invoiceCreate ? lastCommonNumber + alreadyIssued + 1 : undefined
 			if (offlineReference) {
@@ -991,9 +1035,7 @@ export function offlineRuntimeFactory(
 				payload: { method: input.method, url: input.url, body, tempId },
 				createdAt,
 				...(offlineReference ? { offlineReference } : {}),
-				...(provisionalNumber
-					? { provisionalNumber, deviceId: deviceId(), lastCommonNumber }
-					: {}),
+				...(provisionalNumber ? { provisionalNumber, deviceId: deviceId(), lastCommonNumber } : {}),
 				status: "pending",
 			}
 			await store("mutations", "readwrite", store => store.add({ ...mutation, key: mutation.id }))

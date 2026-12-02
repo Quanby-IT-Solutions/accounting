@@ -689,11 +689,6 @@ export default function CompanyProfilePage() {
 			]}
 			linkedActions={[
 				{
-					label: "Chart of Accounts",
-					href: "/accounting/chart-of-accounts",
-					note: "Next required setup step for posting accounts.",
-				},
-				{
 					label: "Tax Configuration",
 					href: "/accounting/tax-configuration",
 					note: "Sales treatments and posting mappings for your business tax registration.",

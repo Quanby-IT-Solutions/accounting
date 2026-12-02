@@ -24,7 +24,7 @@ export function QAccountingBrand({
 			>
 				<Image
 					src="/QAS.jpeg"
-					alt={compact ? "Quanby Computerized Accounting System" : ""}
+					alt={compact ? "Quanby Electronic Invoicing" : ""}
 					width={48}
 					height={48}
 					className="size-full object-contain"
@@ -37,7 +37,7 @@ export function QAccountingBrand({
 						data-slot="brand-name"
 						className="text-lg leading-tight font-semibold tracking-[-0.035em] whitespace-normal"
 					>
-						Quanby Computerized Accounting System
+						Quanby Electronic Invoicing
 					</strong>
 					<span
 						data-slot="brand-tagline"

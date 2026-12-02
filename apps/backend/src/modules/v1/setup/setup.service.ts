@@ -21,6 +21,7 @@ import {
 } from "@/common/provider/system-provider-profile"
 import { isPlatformAdministrator, requireCurrentActor } from "@/common/security/actor-policy"
 import {
+	INVOICE_SETUP_REQUIREMENTS,
 	loadSetupCompletionState,
 	type SetupCompletionState,
 	type SetupRequirementKey,
@@ -36,7 +37,7 @@ import { validateCompanyProfileDraft } from "./company-profile-validation"
 
 type SetupStep = "company" | "accounts" | "tax"
 type OnboardingStep = SetupStep | "template" | "opening"
-const ONBOARDING_STEPS: OnboardingStep[] = ["company", "accounts", "tax", "template", "opening"]
+const ONBOARDING_STEPS: OnboardingStep[] = ["company", "tax", "template"]
 type SetupDraft = Record<string, unknown>
 
 export type SaveSetupStepInput = {
@@ -765,7 +766,7 @@ export class SetupService {
 			})
 		}
 
-		return { ok: true, redirectTo: "/dashboard" }
+		return { ok: true, redirectTo: "/accounting/sales-invoice" }
 	}
 
 	async getState(userId: string) {
@@ -808,7 +809,9 @@ export class SetupService {
 								return typeof code === "string" && code.trim() ? [code.trim()] : []
 							})
 						: [],
-			skippedSteps: (progress?.skippedSteps ?? []).filter(step => !setupSteps[step]),
+			skippedSteps: (progress?.skippedSteps ?? []).filter(
+				step => ONBOARDING_STEPS.includes(step) && !setupSteps[step]
+			),
 			setupSteps,
 		}
 	}
@@ -836,7 +839,7 @@ export class SetupService {
 				finished_at = COALESCE(company_onboarding_progress.finished_at, EXCLUDED.finished_at),
 				updated_by_id = ${userId}, updated_at = now()
 		`)
-		return { ok: true, redirectTo: "/dashboard", ...(await this.getState(userId)) }
+		return { ok: true, redirectTo: "/accounting/sales-invoice", ...(await this.getState(userId)) }
 	}
 
 	async listModuleRecords(userId: string, moduleKey: string | undefined) {
@@ -1444,9 +1447,9 @@ export class SetupService {
 	}
 
 	private getMissingRequirements(state: SetupCompletionState) {
-		return Object.entries(state.requirements)
-			.filter(([, met]) => !met)
-			.map(([key]) => REQUIREMENT_LABELS[key as SetupRequirementKey])
+		return INVOICE_SETUP_REQUIREMENTS.filter(key => !state.requirements[key]).map(
+			key => REQUIREMENT_LABELS[key]
+		)
 	}
 
 	private async getTableColumns(tableName: string) {
@@ -2147,7 +2150,6 @@ export class SetupService {
 		const values = {
 			company_id: companyId,
 			company_profile_completed: true,
-			chart_of_accounts_completed: true,
 			tax_configuration_completed: true,
 			products_services_completed: true,
 			customers_completed: true,

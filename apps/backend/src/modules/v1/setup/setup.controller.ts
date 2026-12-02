@@ -1,4 +1,5 @@
 import {
+	BadRequestException,
 	Body,
 	Controller,
 	Delete,
@@ -14,6 +15,10 @@ import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import { RequireAnyPage, RequireSetupPage } from "@/common/security/require-any-page"
 
 import { SetupService, type SaveSetupStepInput } from "./setup.service"
+
+function requireInvoiceTaxModule(moduleKey: unknown) {
+	if (moduleKey !== "tax") throw new BadRequestException("Invalid invoice setup module.")
+}
 
 @Controller({ path: "setup", version: "1" })
 export class SetupController {
@@ -35,14 +40,20 @@ export class SetupController {
 		session: UserSession
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		if (body?.step !== "company" && body?.step !== "tax")
+			throw new BadRequestException("Invalid invoice setup step.")
 		return this.service.saveStep(body, session.user.id)
 	}
 
 	@Post("initialize-records")
 	@RequireSetupPage("module")
-	async initializeRecords(@Body() body: { module: string }, @Session() session: UserSession) {
+	async initializeRecords(
+		@Body() body: { module: string } | null,
+		@Session() session: UserSession
+	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
-		return this.service.initializeRecords(body.module, session.user.id)
+		requireInvoiceTaxModule(body?.module)
+		return this.service.initializeRecords("tax", session.user.id)
 	}
 
 	@Patch("records/:module/:id")
@@ -54,6 +65,7 @@ export class SetupController {
 		@Session() session: UserSession
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		requireInvoiceTaxModule(moduleKey)
 		return this.service.updateRecord(moduleKey, Number(id), draft, session.user.id)
 	}
 
@@ -65,6 +77,7 @@ export class SetupController {
 		@Session() session: UserSession
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		requireInvoiceTaxModule(moduleKey)
 		return this.service.deleteRecord(moduleKey, Number(id), session.user.id)
 	}
 
@@ -77,6 +90,7 @@ export class SetupController {
 		@Session() session: UserSession
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		requireInvoiceTaxModule(moduleKey)
 		return this.service.updateRecordStatus(moduleKey, Number(id), body?.status, session.user.id)
 	}
 
@@ -112,6 +126,14 @@ export class SetupController {
 		session: UserSession
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		// Invoice company and tax setup still read existing posting account options.
+		// Chart records are never accepted by the mutation endpoints above.
+		if (
+			moduleKey !== "company-profile" &&
+			moduleKey !== "tax-configuration" &&
+			moduleKey !== "chart-of-accounts"
+		)
+			throw new BadRequestException("Invalid invoice setup module.")
 		return this.service.listModuleRecords(session.user.id, moduleKey)
 	}
 

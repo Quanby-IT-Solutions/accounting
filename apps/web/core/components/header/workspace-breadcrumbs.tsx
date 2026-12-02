@@ -19,10 +19,17 @@ export function WorkspaceBreadcrumbs() {
 		<Breadcrumb className="min-w-0">
 			<BreadcrumbList className="flex-nowrap text-xs">
 				{segments.map((segment, index) => {
-					const label = segment
-						.split("-")
-						.map(word => word.charAt(0).toUpperCase() + word.slice(1))
-						.join(" ")
+					const label =
+						segment === "accounting"
+							? "Invoicing"
+							: segment === "sales-invoice"
+								? "Invoice"
+								: segment === "receipt-template"
+									? "Invoice Template"
+									: segment
+											.split("-")
+											.map(word => word.charAt(0).toUpperCase() + word.slice(1))
+											.join(" ")
 					const last = index === segments.length - 1
 					return (
 						<Fragment key={`${index}-${segment}`}>

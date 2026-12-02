@@ -84,11 +84,13 @@ function fixture() {
 		expiresAt: "2030-01-01T00:00:00.000Z",
 	}
 	const calls = []
+	const localValues = new Map()
 	const navigator = { onLine: false }
 	const window = {
 		indexedDB: database,
 		addEventListener() {},
 		async fetch(input, init) {
+			if (!navigator.onLine) throw new TypeError("Failed to fetch")
 			const url = String(input instanceof Request ? input.url : input)
 			const body = typeof init?.body === "string" ? JSON.parse(init.body) : null
 			calls.push({ url, body, key: init?.headers?.["Idempotency-Key"] ?? null })
@@ -96,12 +98,14 @@ function fixture() {
 			if (url.includes("/payments"))
 				return Response.json({ id: "pay-1", invoiceId: body?.invoiceId })
 			if (url.includes("/post")) return Response.json({ id: "42", status: "posted" })
-			if (init?.body && JSON.parse(init.body).reject) {
+			if (body?.reject || body?.payload?.reject) {
 				return new Response(JSON.stringify({ message: "Invoice is missing a customer." }), {
 					status: 422,
 					headers: { "Content-Type": "application/json" },
 				})
 			}
+			if (url.endsWith("/einvoice/offline-serial-sync"))
+				return Response.json({ id: "42", referenceNo: "SI-000042", invoiceNo: "000042" })
 			return Response.json({ id: "42", referenceNo: "SI-000042" })
 		},
 	}
@@ -117,6 +121,10 @@ function fixture() {
 		AbortSignal,
 		BroadcastChannel: undefined,
 		crypto,
+		localStorage: {
+			getItem: key => localValues.get(key) ?? null,
+			setItem: (key, value) => localValues.set(key, value),
+		},
 		structuredClone,
 		setInterval() {},
 	}
@@ -137,7 +145,8 @@ test("an offline invoice, post, and payment replay in order with server ids", as
 	})
 	const invoice = await created.json()
 	assert.equal(invoice.pendingSync, true)
-	assert.match(invoice.invoiceNo, /^OFF-\d{8}-\d{9}-[0-9A-F]{32}$/)
+	assert.equal(invoice.invoiceNo, "000001")
+	assert.match(invoice.offlineReference, /^OFF-\d{8}-\d{9}-[0-9A-F]{32}$/)
 	assert.match(invoice.id, /^tmp_/)
 	const posted = await window.fetch(`${origin}/api/v1/sales-invoices/${invoice.id}/post`, {
 		method: "POST",
@@ -159,8 +168,11 @@ test("an offline invoice, post, and payment replay in order with server ids", as
 	const sent = calls.filter(call => !call.url.endsWith("/api/v1/offline/context"))
 	assert.deepEqual(
 		sent.map(call => call.url),
-		["/api/v1/sales-invoices", "/api/v1/sales-invoices/42/post", "/api/v1/payments"]
+		["/api/v1/einvoice/offline-serial-sync", "/api/v1/sales-invoices/42/post", "/api/v1/payments"]
 	)
+	assert.equal(sent[0].body.payload.customerId, 1)
+	assert.equal(sent[0].body.provisionalNumber, 1)
+	assert.equal(sent[0].body.offlineReference, invoice.offlineReference)
 	assert.equal(sent[1].body.id, "42")
 	assert.equal(sent[2].body.invoiceId, "42")
 	assert.match(sent[0].key, /^[0-9a-f-]{36}$/i)

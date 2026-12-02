@@ -4146,11 +4146,17 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 				.limit(1)
 			if (!account) return null
-			if (account.accountType !== "contra_income") return null
+			if (account.accountType !== "contra_income" || account.normalBalance !== "debit") return null
 			if (account.status && account.status !== "active") return null
 			return account.id
 		}
 		if (configured?.accountId) return usable(configured.accountId)
+		// New invoice workspaces have no chart setup. Create only the missing
+		// standard discount account within this invoice's transaction; existing
+		// inactive or differently classified accounts remain unchanged.
+		await ensureInvoicePostingAccount(db, companyId, "4030", "statutory sales discounts", {
+			restoreAvailability: false,
+		})
 		const [fallback] = await db
 			.select()
 			.from(chartOfAccounts)

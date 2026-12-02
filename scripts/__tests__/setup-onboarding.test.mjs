@@ -137,7 +137,7 @@ function navigationFixture({
 	return { ...runtime, ...modules, calls }
 }
 
-test("skipping and finishing onboarding never counts missing financial setup as saved", () => {
+test("invoice onboarding retains legacy progress without requiring financial setup", () => {
 	const state = progress.normalizeSetupProgress({
 		companyId: "my-company",
 		isComplete: false,
@@ -154,7 +154,6 @@ test("skipping and finishing onboarding never counts missing financial setup as 
 		"/accounting/company-profile",
 		"/accounting/tax-configuration",
 		"/accounting/receipt-template",
-		"/accounting/opening-trial-balance",
 	])
 	state.setupSteps.tax = true
 	assert.equal(progress.setupStepStatus(state, "tax"), "Saved")
@@ -200,10 +199,10 @@ test("saved wizard steps navigate without being marked skipped", async () => {
 	state.setupSteps.company = true
 	const fixture = navigationFixture({ state })
 	nodes(fixture.render(fixture.SetupStepNavigation, {}))
-		.find(node => node.props?.href === "/accounting/opening-trial-balance")
+		.find(node => node.props?.href === "/accounting/receipt-template")
 		.props.onClick({ preventDefault() {} })
 	await settle()
-	assert.deepEqual(fixture.calls, [["push", "/accounting/opening-trial-balance"], ["refresh"]])
+	assert.deepEqual(fixture.calls, [["push", "/accounting/receipt-template"], ["refresh"]])
 })
 
 for (const [index, step] of progress.SETUP_FLOW_STEPS.entries())
@@ -215,7 +214,7 @@ for (const [index, step] of progress.SETUP_FLOW_STEPS.entries())
 			.props.onClick()
 		assert.deepEqual(fixture.calls, [
 			["skip", step.key],
-			...(step.key === "opening" ? [["finish"]] : []),
+			...(step.key === "template" ? [["finish"]] : []),
 			["push", progress.SETUP_FLOW_STEPS[index + 1]?.href ?? "/dashboard"],
 			["refresh"],
 		])
@@ -268,6 +267,7 @@ async function templateFixture(
 ) {
 	const runtime = hooks(),
 		requests = [],
+		requestedTemplateTypes = [],
 		logoUploads = [],
 		mutations = [],
 		skipped = [],
@@ -346,22 +346,10 @@ async function templateFixture(
 			},
 			"@/services/realtime/use-realtime-refresh": { useRealtimeRefresh() {} },
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": {
-				useReceiptTemplateQuery: (_companyId, _enabled, requestedType = "vat_invoice") =>
-					requestedType === "payment_receipt"
-						? {
-								isSuccess: true,
-								isFetching: false,
-								isError: false,
-								data: {
-									...defaults,
-									id: 8,
-									companyId: "company-a",
-									templateType: "payment_receipt",
-									documentTitle: storedTemplate?.paymentDocumentTitle ?? "Acknowledgement Receipt",
-									brandName: storedTemplate?.brandName ?? defaults.brandName,
-								},
-							}
-						: query,
+				useReceiptTemplateQuery: (_companyId, _enabled, requestedType = "vat_invoice") => {
+					requestedTemplateTypes.push(requestedType)
+					return query
+				},
 				useUpdateReceiptTemplateMutation: () => ({
 					isPending: false,
 					mutateAsync: async input => {
@@ -402,6 +390,7 @@ async function templateFixture(
 						return { companyId: "new-company" }
 					},
 					refresh: async () => null,
+					finishOnboarding: async () => undefined,
 				}),
 			},
 		},
@@ -423,6 +412,7 @@ async function templateFixture(
 	tree = renderUi(runtime.render(Page))
 	return {
 		requests,
+		requestedTemplateTypes,
 		logoUploads,
 		mutations,
 		skipped,
@@ -602,7 +592,7 @@ test("saving a template after skipping company creates only the selected company
 	const fixture = await templateFixture()
 	fixture.field("receipt-brand").props.onChange({ target: { value: "My Company" } })
 	fixture.render()
-	const button = fixture.button("Save and Continue")
+	const button = fixture.button("Save and Open Invoices")
 	assert.equal(button.props.disabled, false)
 	await button.props.onClick()
 	assert.deepEqual(fixture.skipped, ["company"])
@@ -610,8 +600,12 @@ test("saving a template after skipping company creates only the selected company
 	assert.equal(fixture.mutations[0].companyId, "new-company")
 	assert.equal(fixture.mutations[0].brandName, "My Company")
 	assert.equal(fixture.mutations[0].accentColor, "#000000")
-	assert.deepEqual(fixture.routed, ["/accounting/opening-trial-balance"])
-	assert.deepEqual(fixture.refreshes, [], "successful save advances once without racing a refresh")
+	assert.deepEqual(fixture.routed, ["/accounting/sales-invoice"])
+	assert.deepEqual(
+		fixture.refreshes,
+		["refresh"],
+		"finishing onboarding refreshes the invoice workspace"
+	)
 })
 
 test("an existing colored template loads and saves in black while retaining its company branding", async () => {
@@ -685,14 +679,17 @@ test("discarding template edits preserves the company registration in the immedi
 	assert.deepEqual(fixture.mutations, [])
 })
 
-test("invoice and payment receipt templates are separate tabs and the receipt tab lists the three titles", async () => {
+test("invoice setup offers invoice variants without querying or editing payment receipt templates", async () => {
 	const fixture = await templateFixture(undefined, {
 		brandName: "Saved business",
 		documentTitle: "Service Invoice",
 		templateType: "vat_invoice",
 	})
-	assert.match(text(fixture.render()), /Invoice Templates/)
-	assert.match(text(fixture.render()), /Payment Receipt Templates/)
+	assert.doesNotMatch(text(fixture.render()), /Payment Receipt Templates/)
+	assert.equal(
+		nodes(fixture.render()).some(node => node.type === "Tabs"),
+		false
+	)
 	const invoiceOptions = nodes(fixture.render())
 		.filter(node => node.type === "SelectItem")
 		.map(node => node.props.value)
@@ -704,52 +701,14 @@ test("invoice and payment receipt templates are separate tabs and the receipt ta
 		"non_vat_mixed_invoice",
 	])
 	assert.equal(fixture.field("receipt-title").props.value, "Service Invoice")
-	const tabs = nodes(fixture.render()).find(node => node.type === "Tabs")
-	tabs.props.onValueChange("payment")
-	fixture.render()
-	const paymentTree = fixture.render()
-	assert.deepEqual(
-		nodes(paymentTree)
-			.filter(node => node.type === "SelectItem")
-			.map(node => node.props.value),
-		["Official Receipt", "Collection Receipt"]
+	const select = nodes(fixture.render()).find(
+		node => node.type === "Select" && node.props.value === "vat_invoice"
 	)
-	assert.equal(
-		nodes(paymentTree).find(node => node.type === "ReceiptDocument").props.template.templateType,
-		"payment_receipt"
-	)
-	assert.equal(
-		nodes(paymentTree).find(node => node.type === "ReceiptDocument").props.template.documentTitle,
-		"Official Receipt"
-	)
-	nodes(paymentTree)
-		.find(node => node.type === "Select" && node.props.value === "Official Receipt")
-		.props.onValueChange("Collection Receipt")
-	const selected = fixture.render()
-	assert.equal(
-		nodes(selected).find(node => node.type === "ReceiptDocument").props.template.documentTitle,
-		"Collection Receipt"
-	)
-	assert.match(
-		nodes(selected).find(node => node.type === "ReceiptDocument").props.receipt.documentLabel,
-		/COLLECTION RECEIPT|Collection Receipt/
-	)
-	assert.deepEqual(fixture.mutations, [])
-	nodes(selected)
-		.find(node => node.type === "Tabs")
-		.props.onValueChange("invoice")
-	fixture.render()
-	const restored = fixture.render()
-	assert.equal(
-		nodes(restored).find(node => node.props?.id === "receipt-title").props.value,
-		"Service Invoice"
-	)
-	assert.deepEqual(
-		nodes(restored)
-			.filter(node => node.type === "SelectItem")
-			.map(node => node.props.value),
-		invoiceOptions
-	)
+	select.props.onValueChange("payment_receipt")
+	const preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.templateType, "vat_invoice")
+	assert.equal(preview.props.template.documentTitle, "Service Invoice")
+	assert.ok(fixture.requestedTemplateTypes.every(type => type !== "payment_receipt"))
 	assert.deepEqual(fixture.mutations, [])
 })
 
@@ -762,7 +721,8 @@ test("changing an unsaved template layout cannot change the known company VAT re
 		"vat_invoice",
 		"vat_exempt_invoice",
 		"vat_zero_rated_invoice",
-		"payment_receipt",
+		"non_vat_invoice",
+		"non_vat_mixed_invoice",
 	]) {
 		const tree = fixture.render()
 		const select = nodes(tree).find(
@@ -805,7 +765,7 @@ test("template settings hide the brand subtitle while retaining separate brand a
 
 test("blank template names preserve the draft and keep onboarding on Template", async () => {
 	const fixture = await templateFixture()
-	await fixture.button("Save and Continue").props.onClick()
+	await fixture.button("Save and Open Invoices").props.onClick()
 	assert.deepEqual(fixture.skipped, [])
 	assert.deepEqual(fixture.mutations, [])
 	assert.deepEqual(fixture.routed, [])

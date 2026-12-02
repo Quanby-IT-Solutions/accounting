@@ -20,6 +20,15 @@ export type SetupCompletionState = {
 	requirements: Record<SetupRequirementKey, boolean>
 }
 
+export const INVOICE_SETUP_REQUIREMENTS: readonly SetupRequirementKey[] = [
+	"companyProfile",
+	"taxConfiguration",
+	"documentSeries",
+	"productsServices",
+	"customers",
+	"usersRoles",
+]
+
 type SetupCompletionTarget = { userId: string } | { companyId: string }
 
 function rowsFromExecuteResult<T>(result: unknown): T[] {
@@ -225,7 +234,7 @@ export async function loadSetupCompletionState(
 	return {
 		companyId: row.companyId,
 		isComplete:
-			Object.values(requirements).every(Boolean) ||
+			INVOICE_SETUP_REQUIREMENTS.every(requirement => requirements[requirement]) ||
 			Boolean(row.companyMarkedComplete) ||
 			Boolean(row.checklistComplete),
 		requirements,

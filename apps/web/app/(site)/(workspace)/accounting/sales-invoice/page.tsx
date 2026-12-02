@@ -5,13 +5,10 @@ import { useRouter, useSearchParams } from "next/navigation"
 import {
 	Add01Icon,
 	ArrowDown01Icon,
-	Cancel01Icon,
 	Delete02Icon,
 	Edit,
 	Eye,
 	PlusSignIcon,
-	ReceiptDollarIcon,
-	ReturnRequestIcon,
 	TaskDone01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -31,7 +28,6 @@ import type {
 	StatutoryDiscountClassification,
 } from "@repo/contracts/statutory-benefits"
 
-import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -89,8 +85,9 @@ import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finan
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { BirEisStatusPanel } from "@/features/bir-eis/components/bir-eis-status-panel"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
+import { preparedOfflineInvoiceContext } from "@/features/offline/lib/offline-invoice-context"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
-import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
 import {
 	useCreateSalesInvoiceMutation,
 	usePostSalesInvoiceMutation,
@@ -159,7 +156,6 @@ import {
 	invoiceOcrSummaryDifferences,
 	matchInvoiceOcrParty,
 } from "@/features/source-document-ocr/lib/invoice-ocr-mapping"
-import { useRequestVoidTransactionMutation } from "@/features/void-transactions/api/use-void-transactions"
 
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 
@@ -1028,18 +1024,6 @@ function isUnconfirmedHistoricalInvoice(invoice: SalesInvoiceRow) {
 	)
 }
 
-function canVoidInvoice(invoice: SalesInvoiceRow) {
-	return invoice.status === "posted" && invoice.paymentStatus === "unpaid"
-}
-
-function canRefundInvoice(invoice: SalesInvoiceRow) {
-	return ["paid", "partially_paid"].includes(invoice.status)
-}
-
-function canReturnInvoice(invoice: SalesInvoiceRow) {
-	return invoice.status === "paid" && parseMoney(invoice.netAmount) > 0
-}
-
 function isQlegalItem(item: ProductServiceOption | null | undefined) {
 	return item?.sku === "QUANBY-PLATFORM-FEE" || item?.name.toLowerCase().includes("quanby")
 }
@@ -1242,13 +1226,21 @@ function toPositiveNumber(value: string, label: string) {
 }
 
 export default function SalesInvoicePage() {
-	const { data: session, isPending } = authClient.useSession()
+	const { data: session, isPending: isSessionPending } = authClient.useSession()
+	const offline = useOfflineWorkspace()
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const sourceSearch = searchParams.get("search") ?? ""
 	const [search, setSearch] = useState(sourceSearch)
 	const [deviceOnline, setDeviceOnline] = useState(true)
+	const offlineInvoiceContext = preparedOfflineInvoiceContext(
+		offline?.state,
+		deviceOnline,
+		session?.user?.id
+	)
+	const workspaceUserId = session?.user?.id ?? offlineInvoiceContext?.userId
+	const isPending = isSessionPending && !offlineInvoiceContext
 	const [numberingOpen, setNumberingOpen] = useState(false)
 	useEffect(() => {
 		setNumberingOpen(window.sessionStorage.getItem("qacctg.invoice-numbering-open") === "1")
@@ -1778,8 +1770,6 @@ export default function SalesInvoicePage() {
 	const updateMutation = useUpdateSalesInvoiceMutation()
 	const postMutation = usePostSalesInvoiceMutation()
 	const recordPrintMutation = useRecordSalesInvoicePrintMutation()
-	const requestVoidMutation = useRequestVoidTransactionMutation()
-	const requestRefundMutation = useRequestRefundTransactionMutation()
 
 	useEffect(() => {
 		if (isPending || !issuingScope) return
@@ -1862,7 +1852,7 @@ export default function SalesInvoicePage() {
 			cancelled = true
 			controller.abort()
 		}
-	}, [isPending, issuingScope, session?.user?.id, realtimeRevision, settingsAttempt])
+	}, [isPending, issuingScope, workspaceUserId, realtimeRevision, settingsAttempt])
 
 	useEffect(() => {
 		if (!previewTemplate) return
@@ -1888,7 +1878,7 @@ export default function SalesInvoicePage() {
 
 	useEffect(() => {
 		let cancelled = false
-		if (isPending || !session?.user?.id) return
+		if (isPending || !workspaceUserId) return
 		const controller = new AbortController()
 		setIssuingScopeLoading(true)
 		setIssuingScopeError(null)
@@ -1943,7 +1933,7 @@ export default function SalesInvoicePage() {
 			cancelled = true
 			controller.abort()
 		}
-	}, [isPending, session?.user?.id, realtimeRevision, settingsAttempt])
+	}, [isPending, workspaceUserId, realtimeRevision, settingsAttempt])
 
 	useEffect(() => {
 		fetch("/api/setup/module-records?module=company-profile", { cache: "no-store" })
@@ -2122,7 +2112,10 @@ export default function SalesInvoicePage() {
 		)
 	}
 
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+	if (
+		!offlineInvoiceContext &&
+		!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])
+	) {
 		return (
 			<PsmsModulePage
 				title={documentTitle}
@@ -3565,48 +3558,6 @@ export default function SalesInvoicePage() {
 		}
 	}
 
-	async function requestVoid(invoice: SalesInvoiceRow) {
-		setActionError(null)
-		try {
-			if (!canVoidInvoice(invoice)) {
-				throw new Error("Only posted unpaid invoices can be voided.")
-			}
-			await requestVoidMutation.mutateAsync({
-				salesInvoiceId: invoice.id,
-				voidReason: "Requested from sales invoice action menu.",
-				notes: `Void requested for ${invoiceNumber(invoice)}.`,
-			})
-			setActionError(`Void request created for ${invoiceNumber(invoice)}.`)
-		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to request void.")
-		}
-	}
-
-	async function requestRefund(invoice: SalesInvoiceRow) {
-		setActionError(null)
-		try {
-			const refundAmount =
-				Number(invoice.balanceDue) > 0 ? Number(invoice.balanceDue) : Number(invoice.netAmount)
-			if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
-				throw new Error("No refundable amount is available for this invoice.")
-			}
-			await requestRefundMutation.mutateAsync({
-				salesInvoiceId: invoice.id,
-				refundReason: "Requested from sales invoice action menu.",
-				refundMethod: "cash",
-				refundAmount,
-				notes: `Refund requested for ${invoiceNumber(invoice)}.`,
-			})
-			setActionError(`Refund request created for ${invoiceNumber(invoice)}.`)
-		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to request refund.")
-		}
-	}
-
-	function openSalesReturn(invoice: SalesInvoiceRow) {
-		router.push(`/accounting/sales-return?invoiceId=${invoice.id}`)
-	}
-
 	function buildInvoicePreviewFromInvoice(invoice: SalesInvoiceRow): ReceiptPreviewData {
 		const firstLine = invoice.lineItems[0]
 		const nonVatBreakdown = recordedNonVatSalesBreakdown(invoice)
@@ -3955,9 +3906,6 @@ export default function SalesInvoicePage() {
 									))
 								: invoicePagination.pageItems.map(invoice => {
 										const visibleStatus = displayInvoiceStatus(invoice)
-										const isFinalStatus = ["voided", "refunded", "cancelled"].includes(
-											invoice.status
-										)
 										const canEdit = invoice.status === "draft"
 										const canPost =
 											canEdit &&
@@ -3966,9 +3914,6 @@ export default function SalesInvoicePage() {
 													invoice.historicalReceivableConfirmed === true &&
 													invoice.evidenceType === "original_invoice" &&
 													Boolean(invoice.originalInvoiceNo)))
-										const canVoid = canVoidInvoice(invoice)
-										const canRefund = !isFinalStatus && canRefundInvoice(invoice)
-										const canReturn = !isFinalStatus && canReturnInvoice(invoice)
 
 										return (
 											<TableRow key={invoice.id}>
@@ -4104,47 +4049,6 @@ export default function SalesInvoicePage() {
 															>
 																Send to buyer
 															</Button>
-
-															{canVoid ? (
-																<Button
-																	type="button"
-																	size="sm"
-																	variant="ghost"
-																	disabled={requestVoidMutation.isPending}
-																	className="text-destructive hover:bg-destructive/10"
-																	onClick={() => void requestVoid(invoice)}
-																>
-																	<HugeiconsIcon icon={Cancel01Icon} className="mr-2 h-4 w-4" />
-																	Void
-																</Button>
-															) : null}
-															<Button
-																type="button"
-																size="sm"
-																variant="ghost"
-																disabled={!canRefund || requestRefundMutation.isPending}
-																onClick={() => void requestRefund(invoice)}
-															>
-																<HugeiconsIcon icon={ReceiptDollarIcon} className="mr-2 h-4 w-4" />
-																Refund
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="ghost"
-																disabled={!canReturn}
-																onClick={() => openSalesReturn(invoice)}
-															>
-																<HugeiconsIcon icon={ReturnRequestIcon} className="mr-2 h-4 w-4" />
-																Return
-															</Button>
-
-															<OverrideDeleteButton
-																kind="sales-invoice"
-																id={invoice.id}
-																reference={invoiceNumber(invoice)}
-																onDeleted={() => setDetailId(null)}
-															/>
 														</RowActionsMenu>
 													</div>
 												</TableCell>

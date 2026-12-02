@@ -13,10 +13,8 @@ export const SETUP_START_PATH = "/accounting/company-profile"
 
 const SETUP_ROUTE_PREFIXES = [
 	SETUP_START_PATH,
-	"/accounting/chart-of-accounts",
 	"/accounting/tax-configuration",
 	"/accounting/receipt-template",
-	"/accounting/opening-trial-balance",
 	"/accounting/products-services",
 	"/accounting/customers",
 	"/accounting/user-management",

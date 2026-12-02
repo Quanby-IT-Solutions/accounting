@@ -19,6 +19,11 @@ const STANDARD_INVOICE_ACCOUNTS = {
 	},
 	"4000": { accountName: "Sales Revenue", accountType: "income", normalBalance: "credit" },
 	"4010": { accountName: "Service Revenue", accountType: "income", normalBalance: "credit" },
+	"4030": {
+		accountName: "Sales Discounts",
+		accountType: "contra_income",
+		normalBalance: "debit",
+	},
 	"5000": { accountName: "Cost of Sales", accountType: "expense", normalBalance: "debit" },
 } as const
 
@@ -27,7 +32,8 @@ export async function ensureInvoicePostingAccount(
 	db: any,
 	companyId: string,
 	code: string,
-	purpose: string
+	purpose: string,
+	options: { restoreAvailability?: boolean } = {}
 ): Promise<number> {
 	if (!companyId.trim() || !code.trim())
 		throw new BadRequestException("A company and account code are required for invoice posting.")
@@ -87,6 +93,7 @@ export async function ensureInvoicePostingAccount(
 		account = await findAccount()
 	}
 	if (
+		options.restoreAvailability !== false &&
 		standard &&
 		account?.companyId === companyId &&
 		account.accountCode === code &&

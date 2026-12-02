@@ -42,7 +42,7 @@ export function SetupStepNavigation({ disabled = false }: { disabled?: boolean }
 				aria-label="Setup steps"
 				className="bg-background/95 dark:border-border overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur"
 			>
-				<div className="grid min-w-220 grid-cols-5 gap-2">
+				<div className="min-w-120 grid grid-cols-3 gap-2">
 					{SETUP_FLOW_STEPS.map((step, index) => {
 						const isActive = current?.key === step.key
 						const isDone = state.setupSteps[step.key]
@@ -131,7 +131,7 @@ export function SkipSetupStepButton({
 				onClick={skip}
 				className="text-muted-foreground hover:text-foreground"
 			>
-				{pending ? "Skipping..." : step === "opening" ? "Skip and open workspace" : "Skip for now"}
+				{pending ? "Skipping..." : step === "template" ? "Skip and open invoices" : "Skip for now"}
 			</Button>
 			{error ? (
 				<p role="alert" className="text-destructive max-w-sm text-xs">

@@ -234,7 +234,13 @@ export class UsersService {
 		allowedRoutes: readonly AppRoutePath[],
 		grantedById?: string | null
 	) {
-		await tx.delete(userPageAccess).where(eq(userPageAccess.userId, userId))
+		// This application shares its database with the full accounting system.
+		// Replace invoice-app grants without removing access owned by other modules.
+		await tx
+			.delete(userPageAccess)
+			.where(
+				and(eq(userPageAccess.userId, userId), inArray(userPageAccess.routePath, APP_ROUTE_PATHS))
+			)
 
 		if (allowedRoutes.length === 0) return
 

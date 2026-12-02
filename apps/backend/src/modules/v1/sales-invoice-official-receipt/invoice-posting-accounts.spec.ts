@@ -3,6 +3,20 @@ import { PgDialect } from "drizzle-orm/pg-core"
 import { chartOfAccounts } from "@repo/db/schema"
 
 import { ensureInvoicePostingAccount } from "./invoice-posting-accounts"
+import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@repo/db/schema-capability", () => ({
+	schemaCapability: jest.fn(async () => ({ birFunctional: true })),
+}))
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
+jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
+	CanonicalPostingService: class {},
+}))
+jest.mock("@/modules/v1/payments/payments.service", () => ({ PaymentsService: class {} }))
+jest.mock("@/modules/v1/users/email.service", () => ({ EmailService: class {} }))
 
 type Account = {
 	id: number
@@ -16,12 +30,14 @@ type Account = {
 	[key: string]: unknown
 }
 
-function fixture(initial: Account[] = [], competing?: Partial<Account>) {
+function fixture(
+	initial: Account[] = [],
+	competing?: Partial<Account>,
+	configuredDiscountAccountId: number | null = null
+) {
 	const rows = initial.map(row => ({ ...row }))
 	const filters: unknown[] = []
 	const updateFilters: unknown[] = []
-	let queryCompany: unknown
-	let queryCode: unknown
 	const conflict = jest.fn(async (options: unknown) => options)
 	const values = jest.fn((value: Record<string, unknown>) => ({
 		onConflictDoNothing: async (options: unknown) => {
@@ -53,16 +69,35 @@ function fixture(initial: Account[] = [], competing?: Partial<Account>) {
 		},
 	}))
 	const db = {
+		execute: jest.fn(async (statement: unknown) => {
+			const query = new PgDialect().sqlToQuery(statement as any)
+			if (query.sql.includes("statutory_discount_account_id"))
+				return [{ accountId: configuredDiscountAccountId }]
+			throw new Error(`Unexpected posting statement: ${query.sql}`)
+		}),
 		select: jest.fn(() => ({
 			from: jest.fn(() => ({
 				where: (filter: unknown) => {
 					filters.push(filter)
 					const query = new PgDialect().sqlToQuery(filter as any)
-					;[queryCompany, queryCode] = query.params
+					const fields: Record<string, keyof Account> = {
+						id: "id",
+						company_id: "companyId",
+						account_code: "accountCode",
+						account_type: "accountType",
+						normal_balance: "normalBalance",
+						is_active: "isActive",
+						is_posting_account: "isPostingAccount",
+					}
+					const conditions = [...query.sql.matchAll(/"chart_of_accounts"\."([^"]+)" = \$(\d+)/g)]
 					return {
 						limit: async () =>
 							rows
-								.filter(row => row.companyId === queryCompany && row.accountCode === queryCode)
+								.filter(row =>
+									conditions.every(
+										match => row[fields[match[1]!]!] === query.params[Number(match[2]) - 1]
+									)
+								)
 								.slice(0, 1),
 					}
 				},
@@ -107,6 +142,7 @@ describe("invoice posting accounts", () => {
 		["2100", "liability", "credit"],
 		["4000", "income", "credit"],
 		["4010", "income", "credit"],
+		["4030", "contra_income", "debit"],
 		["5000", "expense", "debit"],
 	])(
 		"creates only the missing standard %s with its accounting classification",
@@ -269,6 +305,109 @@ describe("invoice posting accounts", () => {
 		await expect(
 			ensureInvoicePostingAccount(db, "company-a", "1100", "receivables")
 		).rejects.toThrow("active company posting account")
+		expect(db.update).not.toHaveBeenCalled()
+	})
+
+	it("builds a balanced statutory-discount invoice with no existing discount account", async () => {
+		const foreign = active({
+			companyId: "company-b",
+			accountCode: "4030",
+			accountName: "Other company discounts",
+			accountType: "contra_income",
+		})
+		const { db, rows } = fixture([foreign])
+		const service = Object.create(SalesInvoiceOfficialReceiptService.prototype) as any
+		service.db = {
+			select: () => {
+				throw new Error("Posting must use the supplied invoice transaction")
+			},
+		}
+		const posting = await service.buildPostingAggregates(
+			"company-a",
+			{
+				netAmount: "80.00",
+				statutoryDiscountAmount: "20.00",
+				lines: [
+					{
+						salesAccountId: null,
+						taxConfigId: null,
+						revenueAmount: "80.00",
+						outputVatAmount: "0.00",
+						cogsAmount: "0.00",
+						inventoryReduction: "0.00",
+					},
+				],
+			},
+			"sales_invoice",
+			db
+		)
+		const accountId = (code: string) =>
+			rows.find(row => row.companyId === "company-a" && row.accountCode === code)!.id
+		expect(posting).toEqual([
+			{ accountId: accountId("1100"), debit: 80, credit: 0 },
+			{ accountId: accountId("4000"), debit: 0, credit: 100 },
+			{ accountId: accountId("4030"), debit: 20, credit: 0 },
+		])
+		expect(rows.find(row => row.id === accountId("4030"))).toMatchObject({
+			accountName: "Sales Discounts",
+			accountType: "contra_income",
+			normalBalance: "debit",
+			isActive: true,
+			isPostingAccount: true,
+		})
+		expect(rows[0]).toEqual(foreign)
+		expect(db.update).not.toHaveBeenCalled()
+	})
+
+	it("retains an existing customized discount account and ID without rewriting it", async () => {
+		const account = active({
+			id: 403,
+			accountCode: "4030",
+			accountName: "SC and PWD Discounts",
+			accountType: "contra_income",
+		})
+		const { db, rows } = fixture([account])
+		const service = Object.create(SalesInvoiceOfficialReceiptService.prototype) as any
+		await expect(service.resolveStatutoryDiscountAccount(db, "company-a")).resolves.toBe(403)
+		expect(rows).toEqual([account])
+		expect(db.insert).not.toHaveBeenCalled()
+		expect(db.update).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ accountType: "income" },
+		{ normalBalance: "credit" },
+		{ isActive: false, status: "draft" },
+		{ isPostingAccount: false },
+	])("never overwrites or activates an invalid existing discount account: %j", async invalid => {
+		const account = active({
+			accountCode: "4030",
+			accountName: "Existing Discounts",
+			accountType: "contra_income",
+			...invalid,
+		})
+		const { db, rows } = fixture([account])
+		const service = Object.create(SalesInvoiceOfficialReceiptService.prototype) as any
+		await expect(service.resolveStatutoryDiscountAccount(db, "company-a")).rejects.toThrow(
+			"active company posting account"
+		)
+		expect(rows).toEqual([account])
+		expect(db.insert).not.toHaveBeenCalled()
+		expect(db.update).not.toHaveBeenCalled()
+	})
+
+	it("honors the configured company discount mapping without creating standard4030", async () => {
+		const account = active({
+			id: 777,
+			accountCode: "DISCOUNT-CUSTOM",
+			accountName: "Benefits",
+			accountType: "contra_income",
+		})
+		const { db, rows } = fixture([account], undefined, account.id)
+		const service = Object.create(SalesInvoiceOfficialReceiptService.prototype) as any
+		await expect(service.resolveStatutoryDiscountAccount(db, "company-a")).resolves.toBe(777)
+		expect(rows).toEqual([account])
+		expect(db.insert).not.toHaveBeenCalled()
 		expect(db.update).not.toHaveBeenCalled()
 	})
 })

@@ -5,6 +5,7 @@ import { dehydrate, hydrate } from "@tanstack/react-query"
 
 import { getQueryClient } from "@/services/tanstack-query/query-client"
 
+import { hasSavedOfflinePage, prepareOfflineShell } from "../lib/offline-preparation"
 import { startOfflineRuntime } from "../lib/offline-runtime"
 import type { OfflineContext, OfflineMutation, OfflineRuntime } from "../lib/types"
 
@@ -22,51 +23,6 @@ type OfflineWorkspace = {
 }
 
 const OfflineWorkspaceContext = createContext<OfflineWorkspace | null>(null)
-
-async function prepareOfflineShell() {
-	if (!window.isSecureContext || !("serviceWorker" in navigator) || !("indexedDB" in window)) {
-		throw new Error("Offline mode requires a secure connection and browser storage support.")
-	}
-	const registration = await navigator.serviceWorker.register("/offline-worker.js", {
-		scope: "/",
-		updateViaCache: "none",
-	})
-	const candidate = registration.active ?? registration.waiting ?? registration.installing
-	if (!candidate) throw new Error("The offline workspace could not be prepared. Please retry.")
-	const worker = candidate
-	if (worker.state !== "activated") {
-		await new Promise<void>((resolve, reject) => {
-			const timeout = window.setTimeout(() => {
-				worker.removeEventListener("statechange", onChange)
-				reject(new Error("The offline workspace is still preparing. Please retry."))
-			}, 20_000)
-			function onChange() {
-				if (worker.state === "activated" || worker.state === "redundant") {
-					window.clearTimeout(timeout)
-					worker.removeEventListener("statechange", onChange)
-					if (worker.state === "activated") resolve()
-					else reject(new Error("The offline workspace could not be prepared. Please retry."))
-				}
-			}
-			worker.addEventListener("statechange", onChange)
-			onChange()
-		})
-	}
-	await new Promise<void>((resolve, reject) => {
-		const channel = new MessageChannel()
-		const timeout = window.setTimeout(() => {
-			channel.port1.close()
-			reject(new Error("The offline workspace is not saved on this device yet. Please retry."))
-		}, 20_000)
-		channel.port1.onmessage = event => {
-			window.clearTimeout(timeout)
-			channel.port1.close()
-			if (event.data?.ok === true) resolve()
-			else reject(new Error("The offline workspace could not be saved on this device."))
-		}
-		worker.postMessage({ type: "QACCTG_CACHE_OFFLINE_SHELL" }, [channel.port2])
-	})
-}
 
 function errorMessage(error: unknown) {
 	return error instanceof Error
@@ -91,49 +47,89 @@ export function OfflineProvider({
 
 	useEffect(() => {
 		if (!companyId) return
+		let cancelled = false
+		let unsubscribe: (() => void) | undefined
+		let unsubscribeCache: (() => void) | undefined
+		let timer = 0
+		let restored = false
+		const controller = new AbortController()
+		const runtime = startOfflineRuntime()
 		const client = getQueryClient()
 		const key = `query:${userId}:${companyId}`
-		let cancelled = false
-		let timer = 0
+		const matches = (next: RuntimeState) =>
+			next.context?.userId === userId && next.context.companyId === companyId
+		setShellReady(false)
+		setError(null)
+		setBusy(true)
+
 		const persist = () => {
 			window.clearTimeout(timer)
 			timer = window.setTimeout(() => {
-				const runtime = window.qacctgOffline
-				if (!runtime?.writeQueryCache) return
-				const state = dehydrate(client, {
+				if (cancelled) return
+				const saved = dehydrate(client, {
 					shouldDehydrateQuery: query =>
 						query.state.status === "success" &&
 						!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
 				})
-				void runtime.writeQueryCache(key, state)
+				void runtime.writeQueryCache(key, saved).catch(() => undefined)
 			}, 500)
 		}
-		void window.qacctgOffline?.readQueryCache(key).then(saved => {
-			if (!cancelled && saved && typeof saved === "object") hydrate(client, saved)
-		})
-		const unsubscribeCache = client.getQueryCache().subscribe(persist)
-		return () => {
-			cancelled = true
-			window.clearTimeout(timer)
-			unsubscribeCache()
+		const restoreQueries = async () => {
+			if (restored) return
+			const saved = await runtime.readQueryCache(key)
+			if (cancelled) return
+			if (saved && typeof saved === "object") hydrate(client, saved)
+			// Restore first so a failed cold-load query cannot overwrite the saved copy.
+			restored = true
+			unsubscribeCache = client.getQueryCache().subscribe(persist)
+			persist()
 		}
-	}, [companyId, userId])
-
-	useEffect(() => {
-		let cancelled = false
-		let unsubscribe: (() => void) | undefined
-		const controller = new AbortController()
-		if (!companyId) return
+		let previousPending = -1
+		const update = async () => {
+			const next = await runtime.getState()
+			const queued = matches(next)
+				? (await runtime.listMutations()).filter(row => row.status !== "synced")
+				: []
+			if (cancelled) return
+			setState(matches(next) ? next : null)
+			setDrafts(queued)
+			if (matches(next) && next.online && previousPending > next.pending) {
+				void client.invalidateQueries({
+					predicate: query =>
+						!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
+				})
+			}
+			previousPending = next.pending
+		}
 
 		async function initialize() {
-			setBusy(true)
 			try {
+				// IndexedDB and the fetch shim must start before any online-only session request.
+				const saved = await runtime.getState()
+				if (cancelled) return
+				if (matches(saved)) await restoreQueries()
+				unsubscribe = runtime.onChange(() => void update())
+				await update()
+				if (cancelled) return
+				if (!navigator.onLine) {
+					if (!matches(saved))
+						throw new Error("Open this company online first to prepare its offline workspace.")
+					const pageSaved = await hasSavedOfflinePage()
+					if (!cancelled) setShellReady(pageSaved)
+					return
+				}
 				const response = await fetch("/api/v1/offline/context", {
 					credentials: "include",
 					cache: "no-store",
-					signal: controller.signal,
+					signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
 				})
-				if (!response.ok) throw new Error("Connect and sign in again to enable offline mode.")
+				if (!response.ok) {
+					if (response.status === 401 || response.status === 403) {
+						await runtime.suspend()
+						await update()
+					}
+					throw new Error("Connect and sign in again to enable offline mode.")
+				}
 				const payload: unknown = await response.json()
 				const context = (
 					payload && typeof payload === "object" && "context" in payload ? payload.context : payload
@@ -142,32 +138,31 @@ export function OfflineProvider({
 					throw new Error("Offline access could not be verified for this workspace.")
 				}
 				if (cancelled) return
-				const runtime = startOfflineRuntime()
 				await runtime.activate(context)
 				if (cancelled) return
-				let previousPending = -1
-				const update = async () => {
-					const next = await runtime.getState()
-					if (!cancelled) setState(next)
-					const queued = (await runtime.listMutations()).filter(row => row.status !== "synced")
-					if (!cancelled) setDrafts(queued)
-					if (next.online && previousPending > next.pending) {
-						await getQueryClient().invalidateQueries({
-							predicate: query =>
-								!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
-						})
-					}
-					previousPending = next.pending
-				}
-				unsubscribe = runtime.onChange(() => void update())
+				await restoreQueries()
 				await update()
+				if (cancelled) return
 				await prepareOfflineShell()
+				if (cancelled) return
+				setShellReady(true)
 				await runtime.sync()
+				if (cancelled) return
 				await runtime.refresh()
 				await update()
-				if (!cancelled) setShellReady(true)
 			} catch (cause) {
-				if (!cancelled) setError(errorMessage(cause))
+				if (cancelled) return
+				const saved = await runtime.getState()
+				if (cancelled) return
+				const connectionFailed =
+					cause instanceof TypeError ||
+					(cause instanceof Error && ["TimeoutError", "NetworkError"].includes(cause.name))
+				if (matches(saved) && connectionFailed && !controller.signal.aborted) {
+					await restoreQueries()
+					if (cancelled) return
+					const pageSaved = await hasSavedOfflinePage()
+					if (!cancelled) setShellReady(pageSaved)
+				} else setError(errorMessage(cause))
 			} finally {
 				if (!cancelled) setBusy(false)
 			}
@@ -176,7 +171,9 @@ export function OfflineProvider({
 		return () => {
 			cancelled = true
 			controller.abort()
+			window.clearTimeout(timer)
 			unsubscribe?.()
+			unsubscribeCache?.()
 		}
 	}, [companyId, userId])
 

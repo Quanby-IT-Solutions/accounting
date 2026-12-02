@@ -289,6 +289,7 @@ async function mount({
 		{
 			"react": hooks,
 			"@tanstack/react-query": {
+				useQuery: emptyQuery,
 				useMutation: () => ({
 					isPending: false,
 					mutateAsync: async () => ({ status: "sent" }),
@@ -307,6 +308,7 @@ async function mount({
 			"@/services/orpc/client": {
 				orpc: {
 					einvoiceFunctional: {
+						branchSeries: { queryOptions: () => ({}) },
 						sendToBuyer: { mutationOptions: () => ({}) },
 					},
 				},
@@ -338,6 +340,10 @@ async function mount({
 				getAccountingCategorySlug: () => "sales",
 			},
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": api,
+			"@/features/offline/components/offline-provider": { useOfflineWorkspace: () => null },
+			"@/features/offline/lib/offline-invoice-context": load(
+				"apps/web/features/offline/lib/offline-invoice-context.ts"
+			),
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": template,
 			"@/features/sales-invoice-official-receipt/lib/invoice-qr-link": load(
 				"apps/web/features/sales-invoice-official-receipt/lib/invoice-qr-link.ts"

@@ -1,0 +1,223 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const workspace = "apps/web/app/(site)/(workspace)"
+const invoice = "/accounting/sales-invoice"
+const legacyInvoice = "/accounting/sales-invoice-official-receipt"
+const asJSON = value => JSON.parse(JSON.stringify(value))
+const jsx = (type, props) => ({ type, props })
+
+function load(path, imports = {}, globals = {}) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			...globals,
+			require(name) {
+				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
+				assert.ok(Object.hasOwn(imports, name), `Unexpected scope-test import: ${name}`)
+				return imports[name]
+			},
+		}
+	)
+	return module.exports
+}
+
+const routes = load("packages/contracts/src/app-routes.ts")
+const progress = load("apps/web/core/lib/setup-progress.ts")
+const removedRoutes = [
+	"/accounting/chart-of-accounts",
+	"/accounting/opening-trial-balance",
+	"/accounting/accounts-payable",
+	"/accounting/purchase-orders",
+	"/accounting/payments",
+	"/accounting/receipts",
+	"/accounting/discounts",
+	"/accounting/void-transactions",
+	"/accounting/refund-transactions",
+	"/accounting/sales-return",
+	"/accounting/general-ledger",
+	"/accounting/trial-balance",
+	"/accounting/bir-forms",
+	"/accounting/bir-forms/2550q",
+	"/accounting/payroll",
+	"/accounting/bi-analytics",
+	"/shared/suppliers-directory",
+	"/reports/iar",
+	"/supply/inventory-item",
+	"/superadmin/audit-trails",
+]
+
+function redirect(destination) {
+	const error = new Error("NEXT_REDIRECT")
+	error.destination = destination
+	throw error
+}
+
+function redirectTo(destination) {
+	return error => error.message === "NEXT_REDIRECT" && error.destination === destination
+}
+
+function routeAccess(grants) {
+	return load(
+		"apps/web/core/lib/user-route-access.ts",
+		{
+			"react": { cache: fn => fn },
+			"@repo/contracts": routes,
+			"./cookie-utils": { getCookieHeader: async () => "test-cookie" },
+			"./utils": { getApiUrl: () => "https://backend.invalid/api/v1" },
+		},
+		{
+			fetch: async () =>
+				new Response(JSON.stringify({ userId: "invoice-user", allowedRoutes: grants })),
+			console: { error() {} },
+		}
+	)
+}
+
+function dashboard(grants, session = { user: { id: "invoice-user", companyId: "same-company" } }) {
+	return load(`${workspace}/dashboard/page.tsx`, {
+		"next/navigation": { redirect },
+		"@repo/contracts": routes,
+		"@/core/lib/user-route-access": routeAccess(grants),
+		"@/services/better-auth/auth-server": { getSession: async () => session },
+	}).default
+}
+
+function text(value) {
+	if (Array.isArray(value)) return value.map(text).join("")
+	if (value === null || value === undefined || typeof value === "boolean") return ""
+	if (typeof value !== "object") return String(value)
+	return text(value.props?.children)
+}
+
+test("stored grants for removed modules cannot reactivate their routes or children", () => {
+	const oldDatabaseGrants = ["/accounting", invoice, ...removedRoutes]
+	const normalized = routes.normalizeAllowedRoutes(oldDatabaseGrants)
+	for (const pathname of removedRoutes) {
+		assert.equal(routes.isAppRoutePath(pathname), false, pathname)
+		assert.equal(normalized.includes(pathname), false, pathname)
+		assert.equal(routes.isRouteAllowedByUser(pathname, oldDatabaseGrants), false, pathname)
+		assert.equal(routes.isRouteAllowedByUser(`${pathname}/details`, oldDatabaseGrants), false)
+	}
+	assert.equal(normalized.includes(invoice), true)
+})
+
+test("invoice and valid scan bookmarks accept either existing invoice grant", () => {
+	for (const grant of [invoice, legacyInvoice]) {
+		for (const pathname of [invoice, legacyInvoice, `${invoice}/scan/42`]) {
+			assert.equal(routes.isRouteAllowedByUser(pathname, [grant]), true)
+			assert.equal(routes.isRouteAllowedByUser(pathname, ["/dashboard"]), false)
+		}
+		for (const pathname of [
+			`${invoice}/scan/0`,
+			`${invoice}/scan/other`,
+			`${invoice}/scan/42/edit`,
+		])
+			assert.equal(routes.isRouteAllowedByUser(pathname, [grant]), false)
+	}
+})
+
+test("offline invoice work and branch setup remain available to existing invoice users", () => {
+	const offlineRoutes = [
+		"/accounting/manual-invoices",
+		"/accounting/offline-official-numbers",
+		"/accounting/offline-reconciliation",
+		"/accounting/reports/invoices-issued-during-downtime",
+	]
+	for (const pathname of offlineRoutes) {
+		assert.equal(routes.isAppRoutePath(pathname), true)
+		assert.equal(routes.isRouteAllowedByUser(pathname, [invoice]), true)
+		assert.equal(routes.isRouteAllowedByUser(pathname, [legacyInvoice]), true)
+		assert.equal(routes.isRouteAllowedByUser(pathname, [pathname]), true)
+		assert.equal(routes.isRouteAllowedByUser(pathname, ["/accounting"]), false)
+	}
+	assert.equal(routes.isRouteAllowedByUser("/settings/branches", [legacyInvoice]), true)
+	assert.equal(
+		routes.isRouteAllowedByUser("/settings/branches", ["/accounting/company-profile"]),
+		true
+	)
+	assert.equal(routes.isRouteAllowedByUser("/accounting/client-workspaces", []), true)
+})
+
+test("invoice onboarding asks for company, tax, and template without accounting setup", () => {
+	assert.deepEqual(asJSON(progress.SETUP_FLOW_STEPS.map(step => step.key)), [
+		"company",
+		"tax",
+		"template",
+	])
+	assert.deepEqual(asJSON(progress.pendingSetupRoutes(progress.EMPTY_SETUP_PROGRESS)), [
+		"/accounting/company-profile",
+		"/accounting/tax-configuration",
+		"/accounting/receipt-template",
+	])
+	const ready = progress.normalizeSetupProgress({
+		companyId: "same-company",
+		setupSteps: { company: true, tax: true, template: true, accounts: false, opening: false },
+	})
+	assert.deepEqual(asJSON(progress.pendingSetupRoutes(ready)), [])
+})
+
+test("legacy company progress keeps saved history and completed onboarding", () => {
+	const legacy = progress.normalizeSetupProgress({
+		companyId: "same-company",
+		isComplete: true,
+		onboardingFinished: false,
+		setupSteps: { company: true, tax: false, template: true, accounts: true, opening: true },
+		skippedSteps: ["accounts", "opening", "tax", "unknown"],
+	})
+	assert.equal(legacy.companyId, "same-company")
+	assert.equal(legacy.onboardingFinished, true)
+	assert.equal(legacy.setupSteps.accounts, true)
+	assert.equal(legacy.setupSteps.opening, true)
+	assert.deepEqual(asJSON(legacy.skippedSteps), ["tax"])
+	assert.deepEqual(asJSON(progress.pendingSetupRoutes(legacy)), ["/accounting/tax-configuration"])
+})
+
+test("home and accounting open invoices directly", () => {
+	for (const pathname of [
+		"apps/web/app/(site)/(public)/page.tsx",
+		`${workspace}/accounting/page.tsx`,
+	]) {
+		const page = load(pathname, { "next/navigation": { redirect } }).default
+		assert.throws(() => page(), redirectTo(invoice))
+	}
+})
+
+test("dashboard sends existing canonical and legacy invoice grants to invoices", async () => {
+	for (const grant of [invoice, legacyInvoice])
+		await assert.rejects(dashboard([grant])(), redirectTo(invoice))
+})
+
+test("a user without invoice access reaches an access notice without a redirect loop", async () => {
+	for (const grants of [[], removedRoutes]) {
+		const access = await routeAccess(grants).getUserRouteAccess("invoice-user")
+		assert.deepEqual(asJSON(access.allowedRoutes), ["/dashboard"])
+		assert.equal(routes.isRouteAllowedByUser(invoice, access.allowedRoutes), false)
+		assert.equal(
+			routes.isRouteAllowedByUser(access.restrictedRedirectPath, access.allowedRoutes),
+			true
+		)
+		const page = await dashboard(grants)()
+		assert.match(text(page), /Invoice access required/)
+		assert.match(text(page), /company administrator/)
+	}
+})
+
+test("dashboard still requires authentication", async () => {
+	await assert.rejects(dashboard([invoice], null)(), redirectTo("/login"))
+})

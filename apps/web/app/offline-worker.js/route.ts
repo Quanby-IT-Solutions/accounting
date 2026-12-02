@@ -1,10 +1,4 @@
-import { APP_ROUTE_PATHS, DASHBOARD_ROUTE } from "@repo/contracts"
-
-const workspaceRoutes = [
-	...new Set([DASHBOARD_ROUTE, "/accounting", "/account", ...APP_ROUTE_PATHS]),
-]
-
-function offlineWorkerBrowser(routes?: string[]) {
+function offlineWorkerBrowser() {
 	type WorkerEvent = { waitUntil(promise: Promise<unknown>): void }
 	type FetchEvent = { request: Request; respondWith(promise: Promise<Response>): void }
 	type MessageEvent = {
@@ -22,57 +16,122 @@ function offlineWorkerBrowser(routes?: string[]) {
 	}
 	const worker = self as unknown as Worker
 	const prefix = "qacctg-public-offline-"
-	const cacheName = `${prefix}v4`
-	const pages = Array.isArray(routes) ? routes : []
+	const cacheName = `${prefix}electronic-invoicing-v1`
 	const appMarker = "data-qacctg-workspace"
-	const cacheAssets = async (cache: Cache, source: string) => {
-		for (const match of source.matchAll(/\/_next\/static\/[^"'\\\s)]+/g)) {
-			const assetUrl = new URL(match[0], worker.location.origin).href
-			if (await cache.match(assetUrl)) continue
-			const asset = await fetch(assetUrl)
-			if (asset.ok) await cache.put(assetUrl, asset)
+	const workspaceRoutes = new Set([
+		"/dashboard",
+		"/account",
+		"/accounting",
+		"/settings/branches",
+		"/accounting/sales-invoice",
+		"/accounting/sales-invoice-official-receipt",
+		"/accounting/company-profile",
+		"/accounting/client-workspaces",
+		"/accounting/branch-setup",
+		"/accounting/tax-configuration",
+		"/accounting/products-services",
+		"/accounting/customers",
+		"/accounting/pos-terminals",
+		"/accounting/user-management",
+		"/accounting/users-roles",
+		"/accounting/receipt-template",
+		"/accounting/manual-invoices",
+		"/accounting/offline-official-numbers",
+		"/accounting/offline-reconciliation",
+		"/accounting/reports/invoices-issued-during-downtime",
+	])
+	const workspacePath = (pathname: string) =>
+		workspaceRoutes.has(pathname) || /^\/accounting\/sales-invoice\/scan\/[1-9]\d*$/.test(pathname)
+	const preparationTimeout = 12_000
+	const bounded = async <T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+		const controller = new AbortController()
+		let timer: ReturnType<typeof setTimeout> | undefined
+		try {
+			return await Promise.race([
+				task(controller.signal),
+				new Promise<never>((_, reject) => {
+					timer = setTimeout(() => {
+						controller.abort()
+						reject(new Error("Offline preparation timed out. Please retry."))
+					}, preparationTimeout)
+				}),
+			])
+		} finally {
+			if (timer !== undefined) clearTimeout(timer)
 		}
 	}
-	const cachePages = async () => {
-		const cache = await caches.open(cacheName)
-		let saved = 0
-		for (const path of pages) {
-			try {
-				const pageUrl = new URL(path, worker.location.origin).href
-				const response = await fetch(pageUrl, { credentials: "include", cache: "reload" })
-				const type = response.headers.get("content-type") ?? ""
-				if (!response.ok || !type.includes("text/html")) continue
-				const html = await response.text()
-				// A signed-out response is still HTML. Saving it would open the login screen offline.
-				if (!html.includes(appMarker)) continue
-				await cache.put(
-					pageUrl,
-					new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } })
+	const flightKey = (url: URL) => {
+		const key = new URL(url)
+		key.searchParams.delete("_rsc")
+		key.searchParams.set("__qacctg_rsc", "1")
+		return key.href
+	}
+	const cacheAssets = async (cache: Cache, source: string, signal: AbortSignal) => {
+		const assets = [
+			...new Set(
+				[...source.matchAll(/\/_next\/static\/[^"'\\\s)]+/g)].map(
+					match => new URL(match[0], worker.location.origin).href
 				)
-				saved += 1
-				await cacheAssets(cache, html)
-				const flight = await fetch(pageUrl, {
-					credentials: "include",
-					cache: "reload",
-					headers: { "RSC": "1", "Next-Url": path },
-				})
-				const flightType = flight.headers.get("content-type") ?? ""
-				if (flight.ok && flightType.includes("text/x-component")) {
-					const payload = await flight.text()
-					await cache.put(
-						`${pageUrl}?__qacctg_rsc=1`,
-						new Response(payload, { headers: { "Content-Type": flightType } })
-					)
-					await cacheAssets(cache, payload)
+			),
+		]
+		let next = 0
+		await Promise.all(
+			Array.from({ length: Math.min(6, assets.length) }, async () => {
+				while (next < assets.length) {
+					const assetUrl = assets[next++]!
+					// Development chunk URLs can stay unchanged after their contents change.
+					const asset = await fetch(assetUrl, { cache: "reload", signal })
+					if (!asset.ok) throw new Error("A workspace asset could not be saved.")
+					await cache.put(assetUrl, asset)
 				}
-			} catch {
-				/* One unavailable route must not stop the rest of the workspace. */
-			}
-		}
-		if (saved === 0) throw new Error("The workspace could not be saved for offline use.")
+			})
+		)
+	}
+	const cacheFlight = (cache: Cache, url: URL) =>
+		bounded(async signal => {
+			const flight = await fetch(url.href, {
+				credentials: "include",
+				cache: "reload",
+				signal,
+				headers: { "RSC": "1", "Next-Url": `${url.pathname}${url.search}` },
+			})
+			const type = flight.headers.get("content-type") ?? ""
+			if (!flight.ok || !type.includes("text/x-component")) return
+			const payload = await flight.text()
+			await cacheAssets(cache, payload, signal)
+			await cache.put(flightKey(url), new Response(payload, { headers: { "Content-Type": type } }))
+		})
+	const preparing = new Map<string, Promise<void>>()
+	const cachePage = (url: URL, background: (task: Promise<unknown>) => void) => {
+		const existing = preparing.get(url.href)
+		if (existing) return existing
+		const task = bounded(async signal => {
+			const cache = await caches.open(cacheName)
+			const response = await fetch(url.href, { credentials: "include", cache: "reload", signal })
+			const type = response.headers.get("content-type") ?? ""
+			if (!response.ok || !type.includes("text/html"))
+				throw new Error("The workspace page could not be saved.")
+			const html = await response.text()
+			// Login and access-denied redirects must never become a saved workspace page.
+			if (
+				!html.includes(appMarker) ||
+				(response.url && new URL(response.url).pathname !== url.pathname)
+			)
+				throw new Error("Open this workspace online before preparing it for offline use.")
+			await cacheAssets(cache, html, signal)
+			await cache.put(
+				url.href,
+				new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } })
+			)
+			// Router prefetch is useful, but a slow optional request must not block readiness.
+			background(cacheFlight(cache, url).catch(() => undefined))
+		}).finally(() => preparing.delete(url.href))
+		preparing.set(url.href, task)
+		return task
 	}
 	worker.addEventListener("install", event => {
-		event.waitUntil(cachePages().then(() => worker.skipWaiting()))
+		// Installation must not crawl every module or wait for development compilations.
+		event.waitUntil(worker.skipWaiting())
 	})
 	worker.addEventListener("activate", event => {
 		event.waitUntil(
@@ -91,19 +150,28 @@ function offlineWorkerBrowser(routes?: string[]) {
 			event.data.type !== "QACCTG_CACHE_OFFLINE_SHELL"
 		)
 			return
+		const requested =
+			"paths" in event.data && Array.isArray(event.data.paths)
+				? event.data.paths.slice(0, 8)
+				: ["/accounting/sales-invoice"]
+		const paths = [...new Set(requested.filter((path): path is string => typeof path === "string"))]
+		const urls = paths.flatMap(path => {
+			try {
+				const url = new URL(path, worker.location.origin)
+				if (url.origin !== worker.location.origin || !workspacePath(url.pathname)) return []
+				url.hash = ""
+				return [url]
+			} catch {
+				return []
+			}
+		})
 		event.waitUntil(
-			cachePages().then(
-				() => event.ports[0]?.postMessage({ ok: true }),
+			Promise.all(urls.map(url => cachePage(url, task => event.waitUntil(task)))).then(
+				() => event.ports[0]?.postMessage({ ok: urls.length > 0 }),
 				() => event.ports[0]?.postMessage({ ok: false })
 			)
 		)
 	})
-	const workspacePath = (pathname: string) =>
-		pathname === "/dashboard" ||
-		pathname === "/account" ||
-		pathname === "/accounting" ||
-		pathname.startsWith("/accounting/") ||
-		pathname.startsWith("/shared/")
 	const remember = async (request: Request, response: Response) => {
 		if (!response.ok) return response
 		const type = response.headers.get("content-type") ?? ""
@@ -112,7 +180,9 @@ function offlineWorkerBrowser(routes?: string[]) {
 		const flight = type.includes("text/x-component")
 		if (!html && !script && !flight) return response
 		if (html && !(await response.clone().text()).includes(appMarker)) return response
-		await (await caches.open(cacheName)).put(request.url, response.clone())
+		const cache = await caches.open(cacheName)
+		await cache.put(request.url, response.clone())
+		if (flight) await cache.put(flightKey(new URL(request.url)), response.clone())
 		return response
 	}
 	worker.addEventListener("fetch", event => {
@@ -120,7 +190,8 @@ function offlineWorkerBrowser(routes?: string[]) {
 		const url = new URL(request.url)
 		if (request.method !== "GET" || url.origin !== worker.location.origin) return
 		const asset = url.pathname.startsWith("/_next/static/")
-		const appData = request.headers.has("RSC") || url.searchParams.has("_rsc")
+		const appData =
+			workspacePath(url.pathname) && (request.headers.has("RSC") || url.searchParams.has("_rsc"))
 		const page = request.mode === "navigate" && workspacePath(url.pathname)
 		if (!asset && !appData && !page) return
 		event.respondWith(
@@ -131,19 +202,21 @@ function offlineWorkerBrowser(routes?: string[]) {
 					// Only a rejected network request may use a previously opened page.
 					return await remember(request, await fetch(request))
 				} catch {
-					const cached =
-						(await cache.match(request.url)) ??
-						(await cache.match(new URL(url.pathname, worker.location.origin).href))
-					if (cached) return cached
+					const cached = await cache.match(request.url)
+					if (
+						cached &&
+						(!appData || cached.headers.get("content-type")?.includes("text/x-component"))
+					)
+						return cached
 					const invoiceDeepLink =
 						(url.pathname === "/accounting/sales-invoice" && url.searchParams.has("invoice")) ||
 						/^\/accounting\/sales-invoice\/scan\/[1-9]\d*$/.test(url.pathname)
 					if (appData) {
-						const flight = await cache.match(
-							new URL(`${url.pathname}?__qacctg_rsc=1`, worker.location.origin).href
-						)
+						const flight = await cache.match(flightKey(url))
 						if (flight) return flight
 					} else if (!invoiceDeepLink) {
+						const page = await cache.match(new URL(url.pathname, worker.location.origin).href)
+						if (page) return page
 						const dashboard = await cache.match(new URL("/dashboard", worker.location.origin).href)
 						if (dashboard) return dashboard
 					}
@@ -158,15 +231,12 @@ function offlineWorkerBrowser(routes?: string[]) {
 }
 
 export function GET() {
-	return new Response(
-		`;(${offlineWorkerBrowser.toString()})(${JSON.stringify(workspaceRoutes)});`,
-		{
-			headers: {
-				"Content-Type": "application/javascript; charset=utf-8",
-				"Cache-Control": "no-store",
-				"Service-Worker-Allowed": "/",
-				"X-Content-Type-Options": "nosniff",
-			},
-		}
-	)
+	return new Response(`;(${offlineWorkerBrowser.toString()})();`, {
+		headers: {
+			"Content-Type": "application/javascript; charset=utf-8",
+			"Cache-Control": "no-store",
+			"Service-Worker-Allowed": "/",
+			"X-Content-Type-Options": "nosniff",
+		},
+	})
 }

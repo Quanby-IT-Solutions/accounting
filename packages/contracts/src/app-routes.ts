@@ -1,7 +1,7 @@
 export const DASHBOARD_ROUTE = "/dashboard" as const
 export const USER_MANAGEMENT_ROUTE = "/accounting/user-management" as const
 
-const CORE_VISITABLE_APP_ROUTES = [
+const LEGACY_CORE_APP_ROUTES = [
 	{ path: DASHBOARD_ROUTE, label: "Dashboard", category: "Workspace" },
 	{ path: "/account", label: "My Account", category: "Workspace" },
 	{ path: "/accounting", label: "Accounting", category: "Workspace" },
@@ -171,12 +171,9 @@ const CORE_VISITABLE_APP_ROUTES = [
 	},
 ] as const
 
-// Preserve the existing page grants for non-administrator accounts.
-export const CORE_APP_ROUTE_PATHS = CORE_VISITABLE_APP_ROUTES.map(route => route.path)
-
 // Additional routes used by active workspace pages and dashboard actions.
 // BIR form children continue to inherit the existing /accounting/bir-forms grant.
-export const ADMINISTRATOR_MODULE_ROUTES = [
+const LEGACY_ADMINISTRATOR_MODULE_ROUTES = [
 	{
 		path: "/accounting/accounting-engine",
 		label: "General Journal",
@@ -436,6 +433,38 @@ export const ADMINISTRATOR_MODULE_ROUTES = [
 	{ path: "/settings", label: "Settings", category: "Workspace Services", navigation: true },
 ] as const
 
+// Existing database grants remain stored unchanged. Only invoice routes are active
+// in this application; legacy metadata above keeps shared contract types compatible.
+export const INVOICE_ROUTE = "/accounting/sales-invoice" as const
+const INVOICE_APP_ROUTE_PATHS: ReadonlySet<string> = new Set([
+	DASHBOARD_ROUTE,
+	"/account",
+	"/accounting",
+	"/accounting/company-profile",
+	"/accounting/client-workspaces",
+	"/accounting/branch-setup",
+	"/accounting/tax-configuration",
+	"/accounting/products-services",
+	"/accounting/customers",
+	"/accounting/pos-terminals",
+	USER_MANAGEMENT_ROUTE,
+	"/accounting/users-roles",
+	"/accounting/receipt-template",
+	INVOICE_ROUTE,
+	"/accounting/sales-invoice-official-receipt",
+	"/accounting/manual-invoices",
+	"/accounting/offline-official-numbers",
+	"/accounting/offline-reconciliation",
+	"/accounting/reports/invoices-issued-during-downtime",
+])
+
+const CORE_VISITABLE_APP_ROUTES = LEGACY_CORE_APP_ROUTES.filter(route =>
+	INVOICE_APP_ROUTE_PATHS.has(route.path)
+)
+export const CORE_APP_ROUTE_PATHS = CORE_VISITABLE_APP_ROUTES.map(route => route.path)
+export const ADMINISTRATOR_MODULE_ROUTES = LEGACY_ADMINISTRATOR_MODULE_ROUTES.filter(route =>
+	INVOICE_APP_ROUTE_PATHS.has(route.path)
+)
 export const VISITABLE_APP_ROUTES = [
 	...CORE_VISITABLE_APP_ROUTES,
 	...ADMINISTRATOR_MODULE_ROUTES,
@@ -486,78 +515,28 @@ export function normalizeAllowedRoutes(
 }
 
 export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly string[]) {
-	if (
-		["/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases"].includes(pathname)
-	)
-		return allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/bir-forms")
-	// BIR due-date schedules inherit the BIR Forms grant.
-	if (pathname === "/accounting/bir-due-date-schedules")
-		return allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/bir-forms")
-	// This account-level chooser lists only server-authorized memberships and remains
-	// reachable when a selected client is unavailable or has restricted page grants.
+	// The account-level chooser remains reachable without entering a company.
 	if (pathname === "/accounting/client-workspaces") return true
-	// Preserve invoice access when following bookmarks to the retired editor URL.
+	const hasInvoiceGrant =
+		allowedRoutes.includes(INVOICE_ROUTE) ||
+		allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
 	if (
-		pathname === "/accounting/sales-invoice" ||
+		pathname === INVOICE_ROUTE ||
 		pathname === "/accounting/sales-invoice-official-receipt" ||
 		/^\/accounting\/sales-invoice\/scan\/[1-9]\d*$/.test(pathname)
-	) {
-		return (
-			allowedRoutes.includes("/accounting/sales-invoice") ||
-			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
-		)
+	)
+		return hasInvoiceGrant
+	if (pathname === "/settings/branches") {
+		return hasInvoiceGrant || allowedRoutes.includes("/accounting/company-profile")
 	}
-	// Moving the existing stock view out of the catalog must preserve its existing access grant.
-	if (pathname === "/accounting/statutory-sales-books") {
-		return (
-			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/sales-book-journal")
-		)
-	}
+	// Old grants never reactivate removed accounting, procurement, or report pages.
+	if (!isAppRoutePath(pathname)) return false
 	if (
 		pathname === "/accounting/manual-invoices" ||
 		pathname === "/accounting/offline-official-numbers" ||
-		pathname === "/accounting/offline-reconciliation"
-	) {
-		return (
-			allowedRoutes.includes(pathname) ||
-			allowedRoutes.includes("/accounting/sales-invoice") ||
-			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
-		)
-	}
-	if (pathname === "/accounting/reports/invoices-issued-during-downtime") {
-		return (
-			allowedRoutes.includes(pathname) ||
-			allowedRoutes.includes("/accounting/sales-invoice") ||
-			allowedRoutes.includes("/accounting/sales-invoice-official-receipt") ||
-			allowedRoutes.includes("/accounting/trial-balance") ||
-			allowedRoutes.includes("/accounting/financial-statements") ||
-			allowedRoutes.includes("/accounting/bir-forms") ||
-			allowedRoutes.includes("/accounting/manual-invoices")
-		)
-	}
-	if (pathname === "/settings/branches") {
-		return (
-			allowedRoutes.includes("/settings") ||
-			allowedRoutes.includes("/accounting/company-profile") ||
-			allowedRoutes.includes("/accounting/sales-invoice") ||
-			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
-		)
-	}
-	if (pathname === "/accounting/inventory-listing") {
-		return (
-			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/products-services")
-		)
-	}
-	// Preserve the unpaid purchase workflow when it moves out of the AP workspace.
-	// A Purchase Orders-only grant never enables the paid Purchase Invoice page.
-	if (pathname === "/accounting/purchase-orders") {
-		return (
-			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/accounts-payable")
-		)
-	}
-	if (isAppRoutePath(pathname)) {
-		return allowedRoutes.includes(pathname)
-	}
-
-	return allowedRoutes.some(route => route !== "/accounting" && pathname.startsWith(`${route}/`))
+		pathname === "/accounting/offline-reconciliation" ||
+		pathname === "/accounting/reports/invoices-issued-during-downtime"
+	)
+		return hasInvoiceGrant || allowedRoutes.includes(pathname)
+	return allowedRoutes.includes(pathname)
 }

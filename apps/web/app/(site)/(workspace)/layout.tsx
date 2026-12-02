@@ -9,7 +9,6 @@ import { isRouteAllowedByUser, USER_MANAGEMENT_ROUTE } from "@repo/contracts"
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { ConnectionStatus } from "@/core/components/header/connection-status"
 import { HeaderSearch } from "@/core/components/header/header-search"
-import { NotificationsModal } from "@/core/components/header/notifications-modal"
 import { WorkspaceBreadcrumbs } from "@/core/components/header/workspace-breadcrumbs"
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
 import { Separator } from "@/core/components/ui/separator"
@@ -31,15 +30,12 @@ import { getSession, SessionVerificationError } from "@/services/better-auth/aut
 import { RealtimeProvider } from "@/services/realtime/realtime-provider"
 import { SessionActivity } from "@/features/auth/components/session-activity"
 import { SessionRecovery } from "@/features/auth/components/session-recovery"
-import { AppVersionFooter, PlatformNoticeBanner } from "@/features/bir-technical/panels"
 import {
 	ClientWorkspacesProvider,
 	ClientWorkspaceSwitcher,
 } from "@/features/client-workspaces/components/client-workspaces-provider"
 import { OfflineProvider } from "@/features/offline/components/offline-provider"
-import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 
-import { AccountingFlowRail } from "./accounting/components/accounting-flow-rail"
 import { CompanyAssignmentRequired } from "./accounting/components/company-assignment-required"
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
 import styles from "./workspace-shell.module.css"
@@ -205,18 +201,8 @@ export default async function RootLayout({
 							</Link>
 							<ClientWorkspaceSwitcher compact />
 						</header>
-						<PlatformNoticeBanner />
 						<div className="flex min-w-0">
-							<div className="min-w-0 flex-1">
-								{children}
-								<AppVersionFooter />
-							</div>
-							<PageTourLauncher
-								userId={session.user.id}
-								companyId={setupState.companyId}
-								floating
-							/>
-							<AccountingFlowRail floating />
+							<div className="min-w-0 flex-1">{children}</div>
 						</div>
 					</SetupOnboardingProvider>
 				</RealtimeProvider>
@@ -255,7 +241,7 @@ export default async function RootLayout({
 												className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
 											/>
 											<div className={styles.pageContext}>
-												<span className={styles.workspaceLabel}>Workspace</span>
+												<span className={styles.workspaceLabel}>Invoicing</span>
 												<span className={styles.crumbSlash} aria-hidden="true">
 													/
 												</span>
@@ -263,19 +249,15 @@ export default async function RootLayout({
 											</div>
 										</div>
 										<div className={styles.search}>
-											<HeaderSearch />
+											<HeaderSearch allowedRoutes={userRouteAccess.allowedRoutes} />
 										</div>
 										<div className={styles.actions}>
 											<ConnectionStatus />
-											<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />
-											<NotificationsModal />
 										</div>
 									</div>
 								</header>
-								<PlatformNoticeBanner />
 								<div id="workspace-content" tabIndex={-1} className={styles.content}>
 									{children}
-									<AppVersionFooter />
 								</div>
 							</SidebarInset>
 						</SidebarProvider>

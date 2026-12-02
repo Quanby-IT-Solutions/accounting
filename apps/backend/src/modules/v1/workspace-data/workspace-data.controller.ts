@@ -2,7 +2,6 @@ import {
 	Controller,
 	Delete,
 	Get,
-	Param,
 	Patch,
 	Post,
 	Req,
@@ -17,10 +16,7 @@ import { RequireAnyPage, RequireCustomerMutationPage } from "@/common/security/r
 import * as branches from "./branches"
 import * as checklist from "./checklist"
 import * as customers from "./customers"
-import * as dashboard from "./dashboard"
 import * as document_series from "./document-series"
-import * as financial_statement from "./financial-statement"
-import * as inventory_listing from "./inventory-listing"
 import * as issuing_scope from "./issuing-scope"
 import * as pos_terminals from "./pos-terminals"
 import * as products_services from "./products-services"
@@ -138,16 +134,6 @@ export class WorkspaceDataController {
 		return sendResponse(res, await issuing_scope.GET(session))
 	}
 
-	@Get("dashboard")
-	async dashboard_GET(
-		@Session() session: UserSession,
-		@Req() _req: ExpressRequest,
-		@Res() res: ExpressResponse
-	) {
-		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
-		return sendResponse(res, await dashboard.GET(session))
-	}
-
 	@Get("branches")
 	async branches_GET(
 		@Session() session: UserSession,
@@ -202,27 +188,6 @@ export class WorkspaceDataController {
 		return sendResponse(res, await products_services.GET(session))
 	}
 
-	@Get("products-services/inventory-listing")
-	async inventory_listing_GET(
-		@Session() session: UserSession,
-		@Req() req: ExpressRequest,
-		@Res() res: ExpressResponse
-	) {
-		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
-		return sendResponse(res, await inventory_listing.GET(session, toRequest(req)))
-	}
-
-	@Post("products-services/inventory-counts")
-	@RequireAnyPage("/accounting/inventory-listing", "/accounting/products-services")
-	async inventory_counts_POST(
-		@Session() session: UserSession,
-		@Req() req: ExpressRequest,
-		@Res() res: ExpressResponse
-	) {
-		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
-		return sendResponse(res, await inventory_listing.POST_COUNT(session, toRequest(req)))
-	}
-
 	@Post("products-services")
 	@RequireAnyPage("/accounting/products-services")
 	async products_services_POST(
@@ -255,20 +220,5 @@ export class WorkspaceDataController {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		const request = toRequest(req)
 		return sendResponse(res, await customers.POST(session, request))
-	}
-
-	@Get("financial-statement/:id")
-	async financial_statement_GET(
-		@Session() session: UserSession,
-		@Req() req: ExpressRequest,
-		@Res() res: ExpressResponse,
-		@Param("id") id: string
-	) {
-		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
-		const request = toRequest(req)
-		return sendResponse(
-			res,
-			await financial_statement.GET(session, request, { params: Promise.resolve({ id }) })
-		)
 	}
 }

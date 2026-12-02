@@ -12,9 +12,6 @@ import { OfflineSerialService } from "./offline-serial.service"
 const REPORT_PAGES = [
 	"/accounting/reports/invoices-issued-during-downtime",
 	"/accounting/sales-invoice",
-	"/accounting/trial-balance",
-	"/accounting/financial-statements",
-	"/accounting/bir-forms",
 	"/accounting/manual-invoices",
 ] as const
 
@@ -34,14 +31,6 @@ export class EinvoiceFunctionalController {
 	async schemaStatus() {
 		return implement(v1.einvoiceFunctional.schemaStatus).handler(async () =>
 			this.service.schemaStatus()
-		)
-	}
-
-	@Implement(v1.einvoiceFunctional.statutoryBook)
-	@RequireAnyPage("/accounting/sales-book-journal", "/accounting/statutory-sales-books")
-	async statutoryBook(@Session() session: UserSession) {
-		return implement(v1.einvoiceFunctional.statutoryBook).handler(async ({ input }) =>
-			this.service.statutoryBook(input, session.user.id)
 		)
 	}
 
@@ -78,11 +67,7 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.branchSeries)
-	@RequireAnyPage(
-		"/accounting/sales-invoice",
-		"/accounting/company-profile",
-		"/settings"
-	)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile", "/settings")
 	async branchSeries(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.branchSeries).handler(async () =>
 			this.service.branchSeries(session.user.id)
@@ -90,11 +75,7 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.branchDirectory)
-	@RequireAnyPage(
-		"/accounting/sales-invoice",
-		"/accounting/company-profile",
-		"/settings"
-	)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile", "/settings")
 	async branchDirectory(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.branchDirectory).handler(async () =>
 			this.service.branchDirectory(session.user.id)
@@ -106,14 +87,6 @@ export class EinvoiceFunctionalController {
 	async saveBranch(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.saveBranch).handler(async ({ input }) =>
 			this.service.saveBranch(input, session.user.id)
-		)
-	}
-
-	@Implement(v1.einvoiceFunctional.sendReceipt)
-	@RequireAnyPage("/accounting/receipts")
-	async sendReceipt(@Session() session: UserSession) {
-		return implement(v1.einvoiceFunctional.sendReceipt).handler(async ({ input }) =>
-			this.service.sendReceipt(input.id, session.user.id)
 		)
 	}
 
@@ -158,7 +131,11 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.offlineSyncNoticePdf)
-	@RequireAnyPage("/accounting/sales-invoice", "/accounting/offline-reconciliation", ...REPORT_PAGES)
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/offline-reconciliation",
+		...REPORT_PAGES
+	)
 	async offlineSyncNoticePdf(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.offlineSyncNoticePdf).handler(async ({ input }) =>
 			this.offlineSerial.noticePdf(input.id, session.user.id)

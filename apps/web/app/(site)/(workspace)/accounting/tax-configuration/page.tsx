@@ -338,21 +338,9 @@ export default function TaxConfigurationPage() {
 			]}
 			linkedActions={[
 				{
-					label: "Chart of Accounts",
-					href: "/accounting/chart-of-accounts",
-					note: nonVat
-						? "Record percentage tax payable and expense separately when applicable."
-						: "Output VAT account 2100 must be active before mapping.",
-				},
-				{
 					label: "Products and Services",
 					href: "/accounting/products-services",
 					note: "Products inherit tax treatment from active tax codes.",
-				},
-				{
-					label: "BIR Forms",
-					href: "/accounting/bir-forms",
-					note: "Review applicable BIR forms and supporting tax figures before filing.",
 				},
 			]}
 			defaultDraft={{

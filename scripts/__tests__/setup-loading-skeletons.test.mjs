@@ -71,7 +71,7 @@ function setup(onboarding) {
 
 test("setup loaders follow onboarding context and own a single page header and loading announcement", () => {
 	for (const onboarding of [true, false]) {
-		for (const variant of ["profile", "accounts", "tax", "template", "opening"]) {
+		for (const variant of ["profile", "tax", "template"]) {
 			const nodes = expand(setup(onboarding)({ variant }))
 			assert.equal(
 				nodes.filter(node => node.props.role === "status").length,
@@ -90,7 +90,7 @@ test("setup loaders follow onboarding context and own a single page header and l
 	}
 })
 
-test("company, tax, account, template and opening loaders reserve their actual distinct page structures", () => {
+test("company, tax and invoice template loaders reserve their actual distinct page structures", () => {
 	const onboard = setup(true),
 		workspace = setup(false)
 	const companyForm = expand(onboard({ variant: "profile" }))
@@ -99,26 +99,17 @@ test("company, tax, account, template and opening loaders reserve their actual d
 	const companySummary = expand(workspace({ variant: "profile" }))
 	assert.ok(companySummary.some(node => node.props["data-loading-layout"] === "company-summary"))
 	assert.equal(companySummary.filter(node => node.type === "aside").length, 0)
-	for (const [variant, columns] of [
-		["accounts", 8],
-		["tax", 9],
-		["opening", 6],
-	]) {
+	for (const [variant, columns] of [["tax", 9]]) {
 		const nodes = expand(onboard({ variant }))
 		assert.equal(nodes.filter(node => node.type === "TableHead").length, columns)
 		assert.equal(
 			nodes.some(node => node.props["data-loading-layout"] === "preset-prompt"),
-			variant !== "opening"
+			true
 		)
 	}
 	assert.ok(
 		expand(onboard({ variant: "template" })).some(
 			node => node.props["data-loading-layout"] === "invoice-document"
-		)
-	)
-	assert.ok(
-		expand(onboard({ variant: "opening" })).some(
-			node => node.props["data-loading-layout"] === "balance-totals"
 		)
 	)
 })
@@ -159,10 +150,8 @@ test("every individual placeholder is hidden from assistive technology and respe
 test("each setup route selects its own skeleton family", () => {
 	for (const [route, expected] of [
 		["company-profile", "profile"],
-		["chart-of-accounts", "accounts"],
 		["tax-configuration", "tax"],
 		["receipt-template", "template"],
-		["opening-trial-balance", "opening"],
 	]) {
 		const page = load(`${accounting}/${route}/loading.tsx`, {
 			"../components/setup-loading-skeleton": { SetupLoadingSkeleton: "SetupLoadingSkeleton" },
@@ -191,7 +180,7 @@ test("standalone module loading returns request full page chrome; nested loaders
 			return entry.isDirectory() ? files(path) : entry.name.endsWith(".tsx") ? [path] : []
 		})
 	}
-	const standalone = []
+	const checked = []
 	for (const file of [
 		...files(resolve(root, "apps/web/app")),
 		...files(resolve(root, "apps/web/features")),
@@ -210,6 +199,7 @@ test("standalone module loading returns request full page chrome; nested loaders
 				ts.isJsxSelfClosingElement(node) &&
 				node.tagName.getText(parsed) === "ModuleLoadingSkeleton"
 			) {
+				checked.push(file)
 				let parent = node.parent,
 					nested = false
 				while (parent && !ts.isReturnStatement(parent) && !ts.isArrowFunction(parent)) {
@@ -225,7 +215,6 @@ test("standalone module loading returns request full page chrome; nested loaders
 						ts.isJsxAttribute(attribute) && attribute.name.getText(parsed) === "contentOnly"
 				)
 				if (!nested) {
-					standalone.push(file)
 					assert.equal(
 						mode?.initializer?.expression?.kind,
 						ts.SyntaxKind.FalseKeyword,
@@ -237,6 +226,5 @@ test("standalone module loading returns request full page chrome; nested loaders
 		}
 		visit(parsed)
 	}
-	assert.ok(standalone.some(file => file.endsWith("/accounting/task-manager/page.tsx")))
-	assert.ok(standalone.some(file => file.endsWith("/reports/rsmi/page.tsx")))
+	assert.ok(checked.some(file => file.endsWith("/accounting/sales-invoice/page.tsx")))
 })

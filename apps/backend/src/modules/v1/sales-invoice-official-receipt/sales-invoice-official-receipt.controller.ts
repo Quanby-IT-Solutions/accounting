@@ -96,14 +96,6 @@ export class SalesInvoiceOfficialReceiptController {
 		)
 	}
 
-	@Implement(v1.salesInvoices.recordPayment)
-	@RequireAnyPage("/accounting/receipts")
-	async recordPayment() {
-		return implement(v1.salesInvoices.recordPayment).handler(async ({ input }) =>
-			this.service.recordPayment(input)
-		)
-	}
-
 	@Implement(v1.salesInvoices.recordQlegalPlatformFee)
 	@QlegalAccess()
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")

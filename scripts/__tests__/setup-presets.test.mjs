@@ -294,11 +294,8 @@ test("account previews use natural code order without changing the source preset
 	}
 })
 
-test("chart and tax pages offer separate presets while loading only company records", async () => {
-	for (const [page, module, count] of [
-		["chart-of-accounts", "accounts", 13],
-		["tax-configuration", "tax", 5],
-	]) {
+test("tax setup offers presets while loading only company records", async () => {
+	for (const [page, module, count] of [["tax-configuration", "tax", 5]]) {
 		const requests = []
 		const accounts = Array.from({ length: 13 }, (_, index) => ({
 			accountCode: String(index),
@@ -356,24 +353,7 @@ function registrationPage(
 	).default()
 }
 
-test("NON-VAT presets omit output VAT accounts and VAT sales treatments", () => {
-	const chart = registrationPage("chart-of-accounts", "non_vat").props
-	const accountRows = flatten(
-		chart.beforeContent({ records: [], refreshRecords: async () => [] })
-	).find(node => node.type === "SetupPresetPanel").props.rows
-	assert.equal(accountRows.length, 13)
-	assert.equal(
-		accountRows.some(row => ["1310", "2100"].includes(row.code)),
-		false
-	)
-	assert.equal(
-		accountRows.some(row => row.code === "2190" && row.name === "Percentage Tax Payable"),
-		true
-	)
-	assert.equal(
-		accountRows.some(row => row.code === "5100" && row.name === "Percentage Tax Expense"),
-		true
-	)
+test("NON-VAT presets omit VAT sales treatments", () => {
 	const tax = registrationPage("tax-configuration", "non_vat").props
 	assert.deepEqual(
 		Array.from(
@@ -447,7 +427,7 @@ test("NON-VAT lists label exempt sales and retain existing company rows", async 
 })
 
 test("presets wait for company registration and ask for configuration when it is missing", () => {
-	for (const page of ["chart-of-accounts", "tax-configuration"]) {
+	for (const page of ["tax-configuration"]) {
 		assert.equal(registrationPage(page, "loading").type, "p")
 		const tree = registrationPage(page, "unconfigured")
 		const before = tree.props.beforeContent({ records: [], refreshRecords: async () => [] })
@@ -709,7 +689,7 @@ async function modulePage(initialLoad) {
 		"react": hooks,
 		"next/image": { default: "Image" },
 		"next/navigation": {
-			usePathname: () => "/accounting/chart-of-accounts",
+			usePathname: () => "/accounting/tax-configuration",
 			useRouter: () => ({ push() {}, refresh() {} }),
 		},
 		"sonner": { toast: { success() {}, error() {} } },
@@ -743,7 +723,7 @@ async function modulePage(initialLoad) {
 			throw new Error("Unexpected write")
 		}
 	)
-	const props = registrationPage("chart-of-accounts", "non_vat").props
+	const props = registrationPage("tax-configuration", "non_vat").props
 	const render = () => {
 		stateIndex = effectIndex = 0
 		tree = SetupModulePage({
@@ -772,11 +752,11 @@ async function modulePage(initialLoad) {
 }
 
 test("the setup page awaited reload updates its actual saved rows and rejects stale parallel reads", async () => {
-	const old = { id: "old", accountCode: "1010", accountName: "Preserved", status: "Archived" }
+	const old = { id: "old", code: "1010", name: "Preserved", status: "Archived" }
 	const added = {
 		id: "added",
-		accountCode: "2190",
-		accountName: "Percentage tax payable",
+		code: "2190",
+		name: "Percentage tax payable",
 		status: "Active",
 	}
 	let next = async () => [old]
@@ -815,15 +795,13 @@ test("the setup page awaited reload updates its actual saved rows and rejects st
 
 test("successful preset verification clears an earlier snapshot load failure in the workspace", async () => {
 	let next = async () => {
-		throw new Error("Unable to load saved chart.")
+		throw new Error("Unable to load saved taxes.")
 	}
 	const page = await modulePage(() => next())
-	assert.match(text(page.tree), /Unable to load saved chart/)
-	next = async () => [
-		{ id: "saved", accountCode: "2190", accountName: "Saved payable", status: "Active" },
-	]
+	assert.match(text(page.tree), /Unable to load saved taxes/)
+	next = async () => [{ id: "saved", code: "2190", name: "Saved payable", status: "Active" }]
 	const fixture = panel(async () => ({ ok: true, json: async () => ({ ok: true, added: 1 }) }), {
-		module: "accounts",
+		module: "tax",
 		rows: [{ code: "2190", name: "Preset payable", detail: "Liability" }],
 		onApplied: () => page.context.refreshRecords(),
 	})
@@ -832,170 +810,24 @@ test("successful preset verification clears an earlier snapshot load failure in 
 	await settle()
 	page.render()
 	assert.equal(fixture.render().props.open, false)
-	assert.equal(page.context.records[0].accountCode, "2190")
-	assert.doesNotMatch(text(page.tree), /Unable to load saved chart/)
+	assert.equal(page.context.records[0].code, "2190")
+	assert.doesNotMatch(text(page.tree), /Unable to load saved taxes/)
 })
 
 test("saved-record refresh does not clear an editor's later validation error", async () => {
 	let next = async () => {
-		throw new Error("Unable to load saved chart.")
+		throw new Error("Unable to load saved taxes.")
 	}
 	const page = await modulePage(() => next())
 	page.tree.props.headerChildren.props.onClick()
 	page.render()
 	const dialog = flatten(page.tree).find(node => node.type === "Dialog" && node.props.open)
-	await button(dialog, "Add Account").props.onClick()
+	await button(dialog, "Add Tax Code").props.onClick()
 	page.render()
-	assert.match(text(page.tree), /Account Code is required/)
-	next = async () => [
-		{ id: "saved", accountCode: "2190", accountName: "Saved payable", status: "Active" },
-	]
+	assert.match(text(page.tree), /Tax Code is required/)
+	next = async () => [{ id: "saved", code: "2190", name: "Saved payable", status: "Active" }]
 	await page.context.refreshRecords()
 	page.render()
-	assert.match(text(page.tree), /Account Code is required/)
-	assert.doesNotMatch(text(page.tree), /Unable to load saved chart/)
-})
-
-function ledgerPage({ accounts = [], selected = "all", ledger } = {}) {
-	let cursor = 0
-	const componentImports = new Proxy({}, { get: (_, key) => key })
-	const pageImports = {
-		"next/link": { default: "Link" },
-		"next/navigation": { useSearchParams: () => new URLSearchParams() },
-		"react": {
-			Suspense: "Suspense",
-			useMemo: callback => callback(),
-			useEffect() {},
-			useState(initial) {
-				const index = cursor++
-				const value = typeof initial === "function" ? initial() : initial
-				if (index === 1) return [selected, () => {}]
-				if (index === 8) return [{ ...value, accountCode: selected }, () => {}]
-				return [value, () => {}]
-			},
-		},
-		"sonner": { toast: componentImports },
-		"@/core/lib/app-access": {
-			canAccessAnyCapability: () => true,
-			extractAppRoleOrDefault: () => "accountant",
-		},
-		"@/services/better-auth/auth-client": {
-			authClient: { useSession: () => ({ data: { user: {} }, isPending: false }) },
-		},
-		"@/features/accounting-fmis/accounting-modules": {
-			ACCOUNTING_MODULES: [
-				{
-					slug: "general-ledger",
-					category: "Books",
-					title: "General Ledger",
-					shortTitle: "General Ledger",
-				},
-			],
-			getAccountingCategorySlug: () => "books",
-		},
-		"@/features/general-ledger/api/use-general-ledger": {
-			useGlChartAccountsQuery: () => ({ data: accounts, isLoading: false, isRefetching: false }),
-			useGlPeriodsQuery: () => ({ data: [] }),
-			useGlAccountLedgerQuery: () => ({ data: ledger, isLoading: false }),
-			useCreateGlJournalEntryMutation: () => ({}),
-			useExportGlLedgerMutation: () => ({}),
-		},
-		"@/features/general-ledger/lib/manual-journal-presets": {
-			isBookJournalSource: () => false,
-			MANUAL_JOURNAL_SOURCES: [],
-			manualJournalSourceLabel: value => value,
-		},
-		"@/features/looseleaf-books/api/use-looseleaf-books": {
-			useLooseleafBooksQuery: () => ({ data: { records: [] } }),
-		},
-	}
-	for (const path of [
-		"@hugeicons/core-free-icons",
-		"@hugeicons/react",
-		"@/core/components/accounting/override-delete-button",
-		"@/core/components/psms-module-page",
-		"@/core/components/ui/alert",
-		"@/core/components/ui/button",
-		"@/core/components/ui/input",
-		"@/core/components/ui/label",
-		"@/core/components/ui/row-actions-menu",
-		"@/core/components/ui/select",
-		"@/core/components/ui/table",
-		"@/features/accounting-fmis/components/finance-summary-strip",
-		"@/features/e-journal/components/e-journal-export-button",
-		"@/features/gam/components/create-record-modal",
-		"@/features/gam/components/module-loading-skeleton",
-		"@/features/gam/components/module-primitives",
-	])
-		pageImports[path] = componentImports
-	pageImports["@/core/lib/api-error"] = source("apps/web/core/lib/api-error.ts", {})
-	const render = node => {
-		if (typeof node?.type === "function") return render(node.type(node.props))
-		if (node?.type === "Suspense") return render(node.props.children)
-		return node
-	}
-	return render(source(`${accounting}/general-ledger/page.tsx`, pageImports).default())
-}
-
-test("general ledger account selector shows company API accounts and stays empty for a new company", () => {
-	const empty = flatten(ledgerPage()).find(node => node.type === "select")
-	assert.deepEqual(
-		flatten(empty)
-			.filter(node => node.type === "option")
-			.map(node => node.props.value),
-		["all"]
-	)
-	const tree = ledgerPage({
-		accounts: [
-			{
-				id: 42,
-				accountCode: "PRIVATE-77",
-				accountName: "Private company account",
-				normalBalance: "debit",
-				classification: "Asset",
-			},
-		],
-	})
-	const selector = flatten(tree).find(node => node.type === "select")
-	assert.deepEqual(
-		flatten(selector)
-			.filter(node => node.type === "option")
-			.map(node => node.props.value),
-		["all", "PRIVATE-77"]
-	)
-	assert.match(text(selector), /Private company account/)
-	assert.doesNotMatch(text(selector), /Cash on Hand|Service Revenue/)
-})
-
-test("general ledger keeps selected historical code and loaded financial activity visible after account options change", () => {
-	const tree = ledgerPage({
-		selected: "ARCHIVED-17",
-		ledger: {
-			accountCode: "ARCHIVED-17",
-			beginningBalance: "0",
-			totalDebit: "125",
-			totalCredit: "0",
-			endingBalance: "125",
-			lines: [
-				{
-					lineId: 1,
-					entryDate: "2026-10-26",
-					referenceNo: "HISTORY-1",
-					description: "Historical company transaction",
-					accountCode: "ARCHIVED-17",
-					accountTitle: "Historical account title",
-					debit: "125",
-					credit: "0",
-					runningBalance: "125",
-					source: {},
-				},
-			],
-		},
-	})
-	const selector = flatten(tree).find(node => node.type === "select")
-	assert.match(text(selector), /ARCHIVED-17 — Previously selected account/)
-	assert.match(text(tree), /Historical company transaction/)
-	assert.match(text(tree), /Historical account title/)
-	assert.match(text(tree), /PHP 125.00/)
-	assert.doesNotMatch(text(tree), /Loading ledger account mapping/)
+	assert.match(text(page.tree), /Tax Code is required/)
+	assert.doesNotMatch(text(page.tree), /Unable to load saved taxes/)
 })

@@ -1,6 +1,6 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { loadSetupCompletionState } from "./setup-completion"
+import { INVOICE_SETUP_REQUIREMENTS, loadSetupCompletionState } from "./setup-completion"
 
 const incompleteRequirements = {
 	companyProfile: false,
@@ -114,7 +114,21 @@ describe("shared setup completion", () => {
 		})
 	})
 
-	it.each(Object.keys(completeRequirements))(
+	it("completes invoice setup without requiring accounting setup or opening balances", async () => {
+		const requirements = {
+			...completeRequirements,
+			chartOfAccounts: false,
+			openingTrialBalance: false,
+		}
+		const { db } = fixture(company(requirements))
+		await expect(loadSetupCompletionState(db, { companyId: "company-a" })).resolves.toEqual({
+			companyId: "company-a",
+			isComplete: true,
+			requirements,
+		})
+	})
+
+	it.each(INVOICE_SETUP_REQUIREMENTS)(
 		"keeps genuinely incomplete setup blocked when %s is missing",
 		async requirement => {
 			const requirements = { ...completeRequirements, [requirement]: false }

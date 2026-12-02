@@ -218,7 +218,7 @@ describe("setup status endpoint", () => {
 		>[3]
 		await expect(
 			controller.updateRecordStatus(
-				"accounts",
+				"tax",
 				"4",
 				{ status: "Archived", accountName: "Stale name", isSystemRequired: false } as {
 					status: unknown
@@ -226,7 +226,7 @@ describe("setup status endpoint", () => {
 				session
 			)
 		).resolves.toEqual({ ok: true })
-		expect(updateRecordStatus).toHaveBeenCalledWith("accounts", 4, "Archived", "actor")
+		expect(updateRecordStatus).toHaveBeenCalledWith("tax", 4, "Archived", "actor")
 	})
 
 	it("requires an authenticated actor", async () => {

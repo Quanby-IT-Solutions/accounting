@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import { Tabs, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import {
 	birDocumentTitleForScope,
@@ -30,7 +29,6 @@ import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	formatInvoiceNumber,
 	isValidInvoiceNumberDigits,
-	normalizePaymentReceiptTitle,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
@@ -122,13 +120,9 @@ function sampleReceiptForTitle(
 			? `${String(matchingSeries.startNo).padStart(template.invoiceNumberDigits, "0")} to ${String(matchingSeries.endNo).padStart(template.invoiceNumberDigits, "0")}`
 			: "",
 		isDraft: true,
-		documentNo:
-			templateType === "payment_receipt"
-				? "6000001"
-				: formatInvoiceNumber(1, template.invoiceNumberDigits),
+		documentNo: formatInvoiceNumber(1, template.invoiceNumberDigits),
 		documentLabel: documentTitle.toUpperCase(),
 		companyId,
-		salesType: templateType === "payment_receipt" ? "cash" : sampleReceipt.salesType,
 		description:
 			templateType === "vat_exempt_invoice"
 				? "VAT-Exempt Retail Item"
@@ -136,13 +130,11 @@ function sampleReceiptForTitle(
 					? "Zero-Rated Retail Item"
 					: templateType === "non_vat_mixed_invoice"
 						? "Mixed Sales Transaction"
-						: templateType === "payment_receipt"
-							? `Payment for Invoice No. ${formatInvoiceNumber(1, template.invoiceNumberDigits)}`
-							: documentTitle === "Service Invoice"
-								? "Professional Service Fee"
-								: documentTitle === "Commercial Invoice"
-									? "Commercial goods"
-									: "Product / Service Line",
+						: documentTitle === "Service Invoice"
+							? "Professional Service Fee"
+							: documentTitle === "Commercial Invoice"
+								? "Commercial goods"
+								: "Product / Service Line",
 		vatableSales: suppressVat ? 0 : sampleReceipt.vatableSales,
 		outputVat: suppressVat ? 0 : sampleReceipt.outputVat,
 	}
@@ -186,19 +178,15 @@ export default function ReceiptTemplatePage() {
 	const [template, setTemplate] = useState<ReceiptTemplateSettings>(emptyTemplate)
 	const [footerSeries, setFooterSeries] = useState<InvoiceNumbering | null>(null)
 	const [templateType, setTemplateType] = useState<ReceiptTemplateType>("vat_invoice")
-	const [invoiceTemplateType, setInvoiceTemplateType] = useState<ReceiptTemplateType>("vat_invoice")
-	const [editorTab, setEditorTab] = useState<"invoice" | "payment">("invoice")
 	const [issuingScope, setIssuingScope] = useState(DEFAULT_ISSUING_SCOPE)
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
-	const [paymentDocumentTitle, setPaymentDocumentTitle] = useState("Official Receipt")
 	const [savedSnapshot, setSavedSnapshot] = useState(templateSnapshot(emptyTemplate))
 	const [logoUploadError, setLogoUploadError] = useState<string | null>(null)
 	const [isUploadingLogo, setIsUploadingLogo] = useState(false)
 	const canAccessPage = canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])
-	const activeDocumentTitle =
-		editorTab === "payment" ? normalizePaymentReceiptTitle(paymentDocumentTitle) : documentTitle
+	const activeDocumentTitle = documentTitle
 	const templateQuery = useReceiptTemplateQuery(
 		companyId,
 		!isPending && !companyLoading && canAccessPage,
@@ -245,18 +233,14 @@ export default function ReceiptTemplatePage() {
 		)
 			return
 		const savedTitle = templateQuery.data.documentTitle
-		const nextTitle =
-			templateQuery.data.templateType === "payment_receipt"
-				? savedTitle.trim().toLowerCase() === "collection receipt"
-					? "Collection Receipt"
-					: "Official Receipt"
-				: ["Sales Invoice", "Service Invoice", "Commercial Invoice"].includes(savedTitle)
-					? savedTitle
-					: issuingScope === "goods_and_services"
-						? "Sales Invoice"
-						: birDocumentTitleForScope(issuingScope)
-		if (templateQuery.data.templateType === "payment_receipt") setPaymentDocumentTitle(nextTitle)
-		else setDocumentTitle(nextTitle)
+		const nextTitle = ["Sales Invoice", "Service Invoice", "Commercial Invoice"].includes(
+			savedTitle
+		)
+			? savedTitle
+			: issuingScope === "goods_and_services"
+				? "Sales Invoice"
+				: birDocumentTitleForScope(issuingScope)
+		setDocumentTitle(nextTitle)
 		const loadedTemplate = {
 			templateType: templateQuery.data.templateType,
 			brandName: templateQuery.data.brandName,
@@ -280,8 +264,6 @@ export default function ReceiptTemplatePage() {
 		setSavedSnapshot(templateSnapshot(loadedTemplate))
 		setHydratedTemplateKey(`${companyId}:${templateType}`)
 		setTemplateType(templateQuery.data.templateType)
-		if (templateQuery.data.templateType !== "payment_receipt")
-			setInvoiceTemplateType(templateQuery.data.templateType)
 	}, [
 		issuingScope,
 		companyId,
@@ -438,27 +420,12 @@ export default function ReceiptTemplatePage() {
 
 	function handleTemplateTypeChange(value: ReceiptTemplateType | null) {
 		if (!value || value === templateType || value === "payment_receipt") return
-		setInvoiceTemplateType(value)
 		setHydratedTemplateKey(companyId ? "" : `:${value}`)
 		setTemplateType(value)
 		setTemplate(prev => ({
 			...prev,
 			templateType: value,
 			showVatBreakdown: value === "vat_invoice" ? prev.showVatBreakdown : false,
-		}))
-	}
-
-	function handleEditorTabChange(value: unknown) {
-		const next = value === "payment" ? "payment" : value === "invoice" ? "invoice" : null
-		if (!next || next === editorTab) return
-		const nextType = next === "payment" ? "payment_receipt" : invoiceTemplateType
-		setEditorTab(next)
-		setHydratedTemplateKey(companyId ? "" : `:${nextType}`)
-		setTemplateType(nextType)
-		setTemplate(prev => ({
-			...prev,
-			templateType: nextType,
-			showVatBreakdown: nextType === "vat_invoice" ? prev.showVatBreakdown : false,
 		}))
 	}
 
@@ -521,7 +488,13 @@ export default function ReceiptTemplatePage() {
 
 	async function handleOnboardingContinue() {
 		if ((hasUnsavedChanges || !hasSavedTemplate) && !(await handleSave())) return
-		router.push("/accounting/opening-trial-balance")
+		try {
+			await setupProgress.finishOnboarding()
+			router.push("/accounting/sales-invoice")
+			router.refresh()
+		} catch (error) {
+			setSaveError(error instanceof Error ? error.message : "Unable to finish invoice setup.")
+		}
 	}
 
 	async function handleLogoUpload(file: File | undefined) {
@@ -548,23 +521,11 @@ export default function ReceiptTemplatePage() {
 	function handleReset() {
 		const saved = JSON.parse(savedSnapshot) as ReceiptTemplateSettings
 		setTemplate(saved)
-		if (editorTab === "payment")
-			setPaymentDocumentTitle(normalizePaymentReceiptTitle(saved.documentTitle))
-		else setDocumentTitle(saved.documentTitle)
+		setDocumentTitle(saved.documentTitle)
 	}
 
 	const templateBody = (
 		<>
-			<Tabs value={editorTab} onValueChange={handleEditorTabChange} className="mb-5">
-				<TabsList className="grid h-auto w-full grid-cols-2 sm:w-fit">
-					<TabsTrigger value="invoice" className="min-h-9 whitespace-normal px-3">
-						Invoice Templates
-					</TabsTrigger>
-					<TabsTrigger value="payment" className="min-h-9 whitespace-normal px-3">
-						Payment Receipt Templates
-					</TabsTrigger>
-				</TabsList>
-			</Tabs>
 			{!hasSavedTemplate ? (
 				<p className="bg-muted/50 mb-4 rounded-lg border p-3 text-sm">
 					This is an unsaved template preview. Company details come from your saved profile or the
@@ -591,7 +552,7 @@ export default function ReceiptTemplatePage() {
 				documentTitle={documentTitle}
 				activeDocumentTitle={activeDocumentTitle}
 				templateType={templateType}
-				mode={editorTab}
+				mode="invoice"
 				hasSavedTemplate={hasSavedTemplate}
 				hasUnsavedChanges={hasUnsavedChanges}
 				isFetching={templateQuery.isFetching}
@@ -607,15 +568,13 @@ export default function ReceiptTemplatePage() {
 						: null)
 				}
 				onTemplateChange={updateTemplate}
-				onDocumentTitleChange={title =>
-					editorTab === "payment" ? setPaymentDocumentTitle(title) : setDocumentTitle(title)
-				}
+				onDocumentTitleChange={setDocumentTitle}
 				onTemplateTypeChange={handleTemplateTypeChange}
 				onLogoUpload={handleLogoUpload}
 				onReset={handleReset}
 				onSave={handleSave}
 			/>
-			{companyId && templateType !== "payment_receipt" ? (
+			{companyId ? (
 				<InvoiceFooterSettings
 					key={`${companyId}:${activeDocumentTitle}`}
 					companyId={companyId}
@@ -649,7 +608,7 @@ export default function ReceiptTemplatePage() {
 						onClick={handleOnboardingContinue}
 						disabled={isPreparingSave || updateTemplateMutation.isPending || !canSaveTemplate}
 					>
-						{updateTemplateMutation.isPending ? "Saving..." : "Save and Continue"}
+						{updateTemplateMutation.isPending ? "Saving..." : "Save and Open Invoices"}
 					</Button>
 				</footer>
 			) : null}

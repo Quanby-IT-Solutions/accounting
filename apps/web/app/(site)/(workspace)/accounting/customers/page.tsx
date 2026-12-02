@@ -157,19 +157,9 @@ export default function CustomersPage() {
 			seedNotes={[]}
 			linkedActions={[
 				{
-					label: "Sales Invoice / OR",
-					href: "/accounting/sales-invoice-official-receipt",
-					note: "Customers are selected on sales transactions.",
-				},
-				{
-					label: "Accounts Receivable",
-					href: "/accounting/accounts-receivable",
-					note: "Credit customers appear in the AR subsidiary ledger.",
-				},
-				{
-					label: "Payments",
-					href: "/accounting/receipts",
-					note: "Collections and tenders can be traced to customers.",
+					label: "Invoice",
+					href: "/accounting/sales-invoice",
+					note: "Create an invoice using the saved customer details.",
 				},
 			]}
 			canArchive={record => {

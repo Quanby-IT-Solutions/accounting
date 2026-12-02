@@ -4,6 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 import { SetupService } from "./setup.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
 
 const requirements = {
 	companyProfile: false,
@@ -100,7 +101,16 @@ function fixture(
 }
 
 describe("company onboarding progress", () => {
-	it.each(["company", "accounts", "tax", "template", "opening"])(
+	it("omits old accounting skips from invoice onboarding without rewriting saved progress", async () => {
+		const { service, queries } = fixture({
+			companyId: "company-a",
+			skippedSteps: ["accounts", "opening", "tax"],
+		})
+		await expect(service.getState("owner")).resolves.toMatchObject({ skippedSteps: ["tax"] })
+		expect(queries.every(query => !/INSERT|UPDATE/.test(query.sql))).toBe(true)
+	})
+
+	it.each(["company", "tax", "template"])(
 		"skips %s without marking financial setup complete",
 		async step => {
 			const { service, queries } = fixture({ companyId: "company-a" })
@@ -114,7 +124,7 @@ describe("company onboarding progress", () => {
 			expect(writes[0]!.sql).not.toContain("setup_completed_at")
 		}
 	)
-	it.each([undefined, "unknown", {}, ["company"]])(
+	it.each([undefined, "unknown", "accounts", "opening", {}, ["company"]])(
 		"rejects invalid steps before any database operation",
 		async step => {
 			const { service, execute } = fixture()
@@ -127,7 +137,7 @@ describe("company onboarding progress", () => {
 		await expect(service.finishOnboarding("owner")).resolves.toMatchObject({
 			onboardingFinished: true,
 			isComplete: false,
-			redirectTo: "/dashboard",
+			redirectTo: "/accounting/sales-invoice",
 			requirements,
 		})
 		expect(queries.some(query => query.sql.includes('UPDATE "companies"'))).toBe(false)

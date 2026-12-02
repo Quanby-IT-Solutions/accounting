@@ -84,6 +84,7 @@ function page(path, exportName, fetch, user = {}, componentProps = {}) {
 				if (name === "react")
 					return {
 						useCallback: callback => callback,
+						useEffect() {},
 						useState: initial => [initial, () => undefined],
 					}
 				if (name.endsWith("/setup-module-page")) return { SetupModulePage: "SetupModulePage" }

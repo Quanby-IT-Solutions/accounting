@@ -8,6 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import type { AppCapability } from "@repo/contracts"
 
+import { INVOICE_NAVIGATION } from "@/core/components/sidebar/invoice-navigation"
 import {
 	Command,
 	CommandDialog,
@@ -20,19 +21,12 @@ import {
 } from "@/core/components/ui/command"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
-import { canAccessRouteUrl } from "@/core/lib/route-access"
+import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
-import {
-	getAccountingCategorySlug,
-	getAccountingModulesByCategory,
-	type AccountingModuleCategory,
-	type AccountingModuleRecord,
-} from "@/features/accounting-fmis/accounting-modules"
-import { STATUTORY_SALES_BOOKS } from "@/features/statutory-sales-books/statutory-books"
 
 const OPEN_EVENT = "psms-open-global-search"
+const DEFAULT_SEARCH_ROUTES = INVOICE_NAVIGATION.map(item => item.href)
 
 type SidebarSearchItem = {
 	id: string
@@ -74,23 +68,6 @@ const LIVE_DATA_SOURCES: DataSource[] = [
 	},
 ]
 
-const HIDDEN_POS_MODULES = new Set(["pos-terminals"])
-
-const sidebarGroupLabels = new Set<AccountingModuleCategory>([
-	"Setup",
-	"Optional",
-	"Sales",
-	"Books of Accounts",
-	"Reports",
-	"Audit and Compliance",
-])
-
-function titleForSidebarModule(slug: string, shortTitle: string, primaryInvoiceTitle: string) {
-	if (slug === "sales-invoice") return primaryInvoiceTitle
-	if (slug === "receipt-template") return `${primaryInvoiceTitle} Template`
-	return shortTitle
-}
-
 function rankResult(item: SidebarSearchItem, query: string) {
 	if (!query) return item.type === "group" ? 90 : item.type === "page" ? 80 : 0
 	const haystack = item.searchText
@@ -100,128 +77,17 @@ function rankResult(item: SidebarSearchItem, query: string) {
 	return 0
 }
 
-function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem[] {
-	const items: SidebarSearchItem[] = [
-		{
-			id: "sidebar-dashboard",
-			type: "page",
-			title: "Dashboard",
-			subtitle: "Workspace",
-			description:
-				"Quanby Computerized Accounting System system health, setup status, sales analytics, and dashboard overview.",
-			href: "/dashboard",
-			badge: "HOME",
-			searchText: "dashboard workspace home overview",
-			capabilities: ["workspace.dashboard"],
-		},
-		{
-			id: "sidebar-page-client-workspaces",
-			type: "page",
-			title: "Client Workspaces",
-			subtitle: "Setup",
-			description: "Choose a client workspace or manage client staff access.",
-			href: "/accounting/client-workspaces",
-			searchText: "client workspaces accounting firm companies switch manage staff setup",
-		},
-		{
-			id: "sidebar-page-inventory-listing",
-			type: "page",
-			title: "Inventory Listing",
-			subtitle: "Financial Reports",
-			description: "Stock counts, valuation, and accounting reconciliation.",
-			href: "/accounting/inventory-listing",
-			searchText:
-				"inventory listing financial reports stock counts valuation reconciliation downloads",
-			capabilities: ["setup.products_services"],
-		},
-		...(["sales", "purchases"] as const).map(direction => ({
-			id: `sidebar-page-2307-${direction}`,
-			type: "page" as const,
-			title: `2307 Withholding Tax - ${direction === "sales" ? "Sales" : "Purchases"}`,
-			subtitle: "Financial Reports",
-			description:
-				direction === "sales"
-					? "Record creditable withholding certificates received from customers."
-					: "Prepare creditable withholding certificates issued to suppliers.",
-			href: `/accounting/bir-forms/2307-${direction}`,
-			searchText: `2307 withholding tax certificate financial reports ${direction} ${direction === "sales" ? "received customer payee" : "issued supplier payor"}`,
-			capabilities: ["reports.bir"] as AppCapability[],
-		})),
-	]
-
-	for (const book of STATUTORY_SALES_BOOKS) {
-		items.push({
-			id: `sidebar-page-${book.slug}-sales-book`,
-			type: "page",
-			title: book.title,
-			subtitle: "Books",
-			description: book.description,
-			href: `/accounting/statutory-sales-books/${book.slug}`,
-			searchText: `${book.title} statutory sales book ${book.description}`.toLowerCase(),
-			capabilities: ["accounting.general_journal"],
-		})
-	}
-
-	for (const [category, modules] of getAccountingModulesByCategory()) {
-		if (!sidebarGroupLabels.has(category)) continue
-
-		const visibleModules = modules
-			.filter(module => !HIDDEN_POS_MODULES.has(module.slug))
-			.map(module => ({
-				module,
-				title: titleForSidebarModule(module.slug, module.shortTitle, primaryInvoiceTitle),
-			}))
-		const categoryCapabilities = visibleModules.map(({ module }) => module.accessCapability)
-
-		if (category === "Reports") {
-			categoryCapabilities.push("module.accounting.business-intelligence-and-analytics")
-		}
-
-		items.push({
-			id: `sidebar-group-${getAccountingCategorySlug(category)}`,
-			type: "group",
-			title: category,
-			subtitle: "Sidebar Group",
-			description: `Open the ${category.toLowerCase()} module group.`,
-			href: `/accounting?category=${getAccountingCategorySlug(category)}`,
-			badge: "GROUP",
-			searchText:
-				`${category} sidebar group ${visibleModules.map(({ title, module }) => `${title} ${module.description}`).join(" ")}`.toLowerCase(),
-			capabilities: categoryCapabilities,
-		})
-
-		for (const { module, title } of visibleModules) {
-			items.push({
-				id: `sidebar-page-${module.slug}`,
-				type: "page",
-				title,
-				subtitle: category,
-				description: module.description,
-				href: `/accounting/${module.slug}`,
-				badge: module.prefix,
-				searchText:
-					`${title} ${module.title} ${module.shortTitle} ${module.prefix} ${category} ${module.description} ${module.capabilities.join(" ")}`.toLowerCase(),
-				capabilities: [module.accessCapability],
-			})
-		}
-
-		if (category === "Reports") {
-			items.push({
-				id: "sidebar-page-bi-analytics",
-				type: "page",
-				title: "BI Analytics",
-				subtitle: "Financial Reports",
-				description:
-					"Business intelligence analytics for accounting controls and operating insight.",
-				href: "/accounting/bi-analytics",
-				badge: "BI",
-				searchText: "bi analytics business intelligence financial reports accounting",
-				capabilities: ["module.accounting.business-intelligence-and-analytics"],
-			})
-		}
-	}
-
-	return items
+function buildSidebarSearchItems(): SidebarSearchItem[] {
+	return INVOICE_NAVIGATION.map(item => ({
+		id: `invoice-page-${item.href}`,
+		type: "page",
+		title: item.title,
+		subtitle: item.section === "invoice" ? "Invoice" : "Invoice setup",
+		description: item.description,
+		href: item.href,
+		badge: item.section === "invoice" ? "INV" : "SETUP",
+		searchText: `${item.title} ${item.description}`.toLowerCase(),
+	}))
 }
 
 function stringifyRecordValue(value: unknown): string {
@@ -265,7 +131,7 @@ function recordDescription(row: Record<string, unknown>) {
 
 function normalizeDataRecord(
 	source: Pick<DataSource, "label" | "href" | "capabilities"> & { badge?: string },
-	row: AccountingModuleRecord | Record<string, unknown>,
+	row: Record<string, unknown>,
 	index: number
 ): SidebarSearchItem {
 	const record = row as Record<string, unknown>
@@ -309,7 +175,7 @@ export function HeaderSearchCompactTrigger() {
 						type="button"
 						onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
 						className="border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:text-primary inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors"
-						aria-label="Search pages and data"
+						aria-label="Search invoices and setup"
 					/>
 				}
 			>
@@ -320,7 +186,11 @@ export function HeaderSearchCompactTrigger() {
 	)
 }
 
-export function HeaderSearch() {
+export function HeaderSearch({
+	allowedRoutes = DEFAULT_SEARCH_ROUTES,
+}: {
+	allowedRoutes?: readonly string[]
+}) {
 	const router = useRouter()
 	const { data: session } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
@@ -334,9 +204,6 @@ export function HeaderSearch() {
 		setDidLoadData(false)
 		setRealtimeRevision(value => value + 1)
 	})
-	const [primaryInvoiceTitle, setPrimaryInvoiceTitle] = useState(
-		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
-	)
 
 	useEffect(() => {
 		const handleOpen = () => setOpen(true)
@@ -365,7 +232,7 @@ export function HeaderSearch() {
 					LIVE_DATA_SOURCES.filter(
 						source =>
 							canAccessAnyCapability(currentRole, source.capabilities) &&
-							canAccessRouteUrl(currentRole, source.href)
+							canAccessRouteForUser(currentRole, source.href, allowedRoutes)
 					).map(async source => {
 						try {
 							const response = await fetch(`/api/v1/${source.endpoint}`, { cache: "no-store" })
@@ -391,33 +258,22 @@ export function HeaderSearch() {
 		return () => {
 			cancelled = true
 		}
-	}, [currentRole, didLoadData, open, realtimeRevision])
-
-	useEffect(() => {
-		let cancelled = false
-		fetch("/api/setup/issuing-scope", { cache: "no-store" })
-			.then(response => (response.ok ? response.json() : null))
-			.then((data: { documentTitle?: string } | null) => {
-				if (!cancelled && data?.documentTitle) setPrimaryInvoiceTitle(data.documentTitle)
-			})
-			.catch(() => {
-				if (!cancelled) setPrimaryInvoiceTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
-			})
-		return () => {
-			cancelled = true
-		}
-	}, [realtimeRevision])
+	}, [allowedRoutes, currentRole, didLoadData, open, realtimeRevision])
 
 	const normalizedQuery = query.trim().toLowerCase()
 	const availableItems = useMemo(
 		() =>
-			[...buildSidebarSearchItems(primaryInvoiceTitle), ...liveDataItems].filter(item => {
+			[...buildSidebarSearchItems(), ...liveDataItems].filter(item => {
 				if (item.capabilities?.length && !canAccessAnyCapability(currentRole, item.capabilities)) {
 					return false
 				}
-				return canAccessRouteUrl(currentRole, item.href.split("?")[0] ?? item.href)
+				return canAccessRouteForUser(
+					currentRole,
+					item.href.split("?")[0] ?? item.href,
+					allowedRoutes
+				)
 			}),
-		[currentRole, liveDataItems, primaryInvoiceTitle]
+		[allowedRoutes, currentRole, liveDataItems]
 	)
 
 	const results = useMemo(
@@ -443,14 +299,14 @@ export function HeaderSearch() {
 				<button
 					type="button"
 					onClick={() => setOpen(true)}
-					aria-label="Search pages and data"
+					aria-label="Search invoices and setup"
 					aria-keyshortcuts="Meta+K Control+K"
-					className="border-border bg-muted/45 text-muted-foreground hover:border-primary/30 hover:text-primary focus-visible:ring-ring flex h-10 w-full items-center gap-2.5 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2"
+					className="border-border bg-muted/45 text-muted-foreground hover:border-primary/30 hover:text-primary focus-visible:ring-ring flex h-10 w-full items-center gap-2.5 rounded-full border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
 				>
 					<span className="inline-flex items-center justify-center">
 						<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4 shrink-0" />
 					</span>
-					<span className="truncate">Search pages, records, and more…</span>
+					<span className="truncate">Search invoices and setup…</span>
 					<span className="border-border/80 bg-background/75 text-muted-foreground ml-auto rounded-md border px-2 py-0.5 text-xs font-medium">
 						⌘K
 					</span>
@@ -461,7 +317,7 @@ export function HeaderSearch() {
 				type="button"
 				onClick={() => setOpen(true)}
 				className="border-border bg-card text-muted-foreground hover:bg-muted hover:text-primary focus-visible:ring-ring inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] border outline-none focus-visible:ring-2 xl:hidden"
-				aria-label="Search pages and data"
+				aria-label="Search invoices and setup"
 			>
 				<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4" />
 			</button>
@@ -472,8 +328,8 @@ export function HeaderSearch() {
 					setOpen(value)
 					if (!value) setQuery("")
 				}}
-				title="Workspace Search"
-				description="Search sidebar pages and accounting data."
+				title="Invoice Search"
+				description="Search invoice pages, customers, products, and setup."
 				className="border-border/80 bg-card max-w-2xl overflow-hidden border p-0 shadow-2xl"
 				showCloseButton
 			>

@@ -43,6 +43,33 @@ function fixture(overrides: Record<string, unknown> = {}) {
 }
 
 describe("saving steps after setup completion", () => {
+	it("finishes invoice setup without requiring or changing accounting completion", async () => {
+		const { service, execute } = fixture()
+		const requirements = {
+			companyProfile: true,
+			chartOfAccounts: false,
+			taxConfiguration: true,
+			documentSeries: true,
+			openingTrialBalance: false,
+			productsServices: true,
+			customers: true,
+			usersRoles: true,
+		}
+		jest.spyOn(service as any, "loadSetupCompletionState").mockResolvedValue({
+			companyId: "company-a",
+			isComplete: true,
+			requirements,
+		})
+		await expect(service.complete("setup-admin")).resolves.toEqual({
+			ok: true,
+			redirectTo: "/accounting/sales-invoice",
+		})
+		const writes = execute.mock.calls.map(([statement]) => new PgDialect().sqlToQuery(statement))
+		expect(writes).toHaveLength(2)
+		expect(writes[1]!.sql).not.toContain("chart_of_accounts_completed")
+		expect(writes[1]!.sql).not.toContain("opening_trial_balance")
+	})
+
 	it.each(["company", "accounts", "tax"])(
 		"preserves completed company checklist and original completion metadata after editing %s",
 		async step => {

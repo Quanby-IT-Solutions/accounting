@@ -5,12 +5,6 @@ export const SETUP_FLOW_STEPS = [
 		title: "Company Profile",
 		href: "/accounting/company-profile",
 	},
-	{
-		key: "accounts",
-		label: "Accounts",
-		title: "Chart of Accounts",
-		href: "/accounting/chart-of-accounts",
-	},
 	{ key: "tax", label: "Tax", title: "Tax Configuration", href: "/accounting/tax-configuration" },
 	{
 		key: "template",
@@ -18,15 +12,10 @@ export const SETUP_FLOW_STEPS = [
 		title: "Invoice Template",
 		href: "/accounting/receipt-template",
 	},
-	{
-		key: "opening",
-		label: "Opening",
-		title: "Opening Trial Balance",
-		href: "/accounting/opening-trial-balance",
-	},
 ] as const
 
-export type SetupStepKey = (typeof SETUP_FLOW_STEPS)[number]["key"]
+// Keep historical progress keys compatible with the shared database.
+export type SetupStepKey = (typeof SETUP_FLOW_STEPS)[number]["key"] | "accounts" | "opening"
 export type SetupProgressState = {
 	companyId: string | null
 	registeredBirForms?: string[]
@@ -60,9 +49,13 @@ export function normalizeSetupProgress(value: unknown): SetupProgressState {
 		skippedSteps: SETUP_FLOW_STEPS.filter(step => state.skippedSteps?.includes(step.key)).map(
 			step => step.key
 		),
-		setupSteps: Object.fromEntries(
-			SETUP_FLOW_STEPS.map(step => [step.key, state.setupSteps?.[step.key] === true])
-		) as Record<SetupStepKey, boolean>,
+		setupSteps: {
+			accounts: state.setupSteps?.accounts === true,
+			opening: state.setupSteps?.opening === true,
+			...(Object.fromEntries(
+				SETUP_FLOW_STEPS.map(step => [step.key, state.setupSteps?.[step.key] === true])
+			) as Record<(typeof SETUP_FLOW_STEPS)[number]["key"], boolean>),
+		},
 	}
 }
 

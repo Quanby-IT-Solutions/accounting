@@ -30,12 +30,20 @@ import {
 	SidebarMenuItem,
 	useSidebar,
 } from "@/core/components/ui/sidebar"
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { getInitials } from "@/core/lib/utils"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 
 import styles from "./workspace-sidebar.module.css"
 
-export function NavUser({ session }: { session: AuthSession }) {
+export function NavUser({
+	session,
+	allowedRoutes,
+}: {
+	session: AuthSession
+	allowedRoutes: readonly string[]
+}) {
 	const { isMobile } = useSidebar()
 	const router = useRouter()
 	const { theme, resolvedTheme, setTheme } = useTheme()
@@ -43,6 +51,11 @@ export function NavUser({ session }: { session: AuthSession }) {
 	const avatarUrl = session.user?.image || undefined
 	const displayName = session.user?.name ?? ""
 	const isDarkMode = theme === "system" ? resolvedTheme === "dark" : theme === "dark"
+	const canManageInvoiceSetup = canAccessRouteForUser(
+		extractAppRoleOrDefault(session.user),
+		"/accounting/company-profile",
+		allowedRoutes
+	)
 
 	const handleLogout = async () => {
 		signOutMutation.mutate()
@@ -102,10 +115,12 @@ export function NavUser({ session }: { session: AuthSession }) {
 								<HugeiconsIcon icon={BadgeCheck} strokeWidth={2} />
 								Account
 							</DropdownMenuItem>
-							<DropdownMenuItem onClick={() => router.push("/settings")}>
-								<HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
-								Settings
-							</DropdownMenuItem>
+							{canManageInvoiceSetup ? (
+								<DropdownMenuItem onClick={() => router.push("/accounting/company-profile")}>
+									<HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
+									Invoice setup
+								</DropdownMenuItem>
+							) : null}
 						</DropdownMenuGroup>
 						<DropdownMenuSeparator />
 						<DropdownMenuGroup>

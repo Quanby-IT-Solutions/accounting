@@ -205,14 +205,6 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 		isRequired: true,
 	},
 	{
-		id: "chart-of-accounts",
-		label: "Chart of Accounts",
-		description:
-			"Required posting accounts for sales, service revenue, AR, inventory, and applicable taxes.",
-		href: "/accounting/chart-of-accounts",
-		isRequired: true,
-	},
-	{
 		id: "tax-configuration",
 		label: "Tax Configuration",
 		description:
@@ -225,13 +217,6 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 		label: "Invoice Template",
 		description: "Saved invoice template and one active company-level primary invoice series.",
 		href: "/accounting/receipt-template",
-		isRequired: true,
-	},
-	{
-		id: "opening-trial-balance",
-		label: "Opening Trial Balance",
-		description: "Beginning debit and credit balances are entered and balanced.",
-		href: "/accounting/opening-trial-balance",
 		isRequired: true,
 	},
 	{
