@@ -5027,6 +5027,55 @@ test("an atomic create failure keeps the unsaved invoice open with its input and
 	)
 })
 
+test("an unconfirmed invoice creation keeps the entered invoice open and never resubmits while the list is refreshed", async () => {
+	const invoices = []
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA],
+		invoices,
+		onCreate: async payload => {
+			// The server committed the invoice, but the client did not receive its response.
+			invoices.push({
+				...numberedInvoice,
+				...payload,
+				id: 129,
+				invoiceNo: "000129",
+				primaryDocumentNo: "000129",
+				status: "paid",
+				postingStatus: "posted",
+			})
+			throw new Error(
+				"The invoice creation outcome could not be confirmed. Refresh the invoice list before creating another invoice."
+			)
+		},
+	})
+	await page.create()
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	page.input("invoice-line-0-articles", "Preserve after lost response")
+	page.input("invoice-line-0-quantity", "2")
+	page.input("invoice-line-0-unit-price", "125")
+	const entered = JSON.stringify(page.draft())
+	await page.submit("Create & Post Invoice")
+	assert.equal(page.editorOpen(), true)
+	assert.equal(JSON.stringify(page.draft()), entered)
+	assert.match(
+		page.text(),
+		/outcome could not be confirmed.*Refresh the invoice list before creating another invoice/
+	)
+	await page.flush()
+	assert.equal(page.writes.filter(write => write.kind === "create").length, 1)
+	page.refresh()
+	await page.flush()
+	assert.match(page.text(), /000129/, "the confirmed server record remains available for review")
+	assert.equal(page.editorOpen(), true)
+	assert.equal(JSON.stringify(page.draft()), entered)
+	assert.equal(page.writes.filter(write => write.kind === "create").length, 1)
+	assert.equal(
+		page.writes.filter(write => write.kind === "post" || write.kind === "update").length,
+		0
+	)
+})
+
 test("a new invoice starts blank and prices inclusive VAT only after the user enters a line", async () => {
 	const catalogItem = {
 		id: "catalog-1",

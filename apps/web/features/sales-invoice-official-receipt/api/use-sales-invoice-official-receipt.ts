@@ -64,6 +64,8 @@ export function useCreateSalesInvoiceMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(
 		orpc.salesInvoices.create.mutationOptions({
+			retry: false,
+			networkMode: "always",
 			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
 		})
 	)

@@ -602,6 +602,23 @@ export function offlineRuntimeFactory(
 				})
 			return response
 		} catch (cause) {
+			// A live write may have committed before its response was lost. Only
+			// operations persisted before dispatch can be replayed as offline work.
+			if (
+				writeMethods.includes(method) &&
+				url.origin === location.origin &&
+				url.pathname.startsWith("/api/v1/") &&
+				!liveEmailRequest(url.href)
+			) {
+				const invoiceCreate =
+					method === "POST" &&
+					/^\/api\/v1\/sales-invoice-official-receipt\/invoices\/?$/.test(url.pathname)
+				throw new Error(
+					invoiceCreate
+						? "The invoice creation outcome could not be confirmed. Refresh the invoice list before creating another invoice."
+						: "The request outcome could not be confirmed. Refresh the affected records before retrying."
+				)
+			}
 			// The summary screen and its PDF must not fall back to an older saved
 			// copy while this browser is online. A failed read stays an error.
 			const liveSummary =
@@ -611,10 +628,6 @@ export function offlineRuntimeFactory(
 			if (watched && valid(context) && !liveSummary) {
 				const saved = await offlineDocument(url)
 				if (saved) return saved
-			}
-			if (queueWrite && writeMethods.includes(method)) {
-				const queued = await queueWrite(url, method, rawBody).catch(() => null)
-				if (queued) return queued
 			}
 			throw cause
 		}

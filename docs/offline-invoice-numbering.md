@@ -57,6 +57,13 @@ series limits, locking and validation still apply.
 
 ## Older queued drafts and deployment
 
+An already-attempted live request can commit before its response is lost. The
+browser reports that outcome as unconfirmed and keeps invoice form values for
+review. Refresh the invoice list before creating another invoice. The failed
+response is not converted into a fresh offline operation or automatically
+retried. Known-offline drafts are saved before dispatch and keep their stable
+operation keys when synchronized.
+
 Existing queued drafts have no reliable indication that a prior upload was
 attempted or committed. Their request bodies and hashes remain unchanged. They
 are not silently upgraded to the new protocol, and missing server provenance is

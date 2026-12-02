@@ -54,6 +54,8 @@ The browser displays offline draft references and verifies the server's identity
 
 Database-free verification: 15 backend sync regression tests, 40 focused offline/invoice UI tests, one opt-in browser test against local mock endpoints, and web typecheck passed. Focused lint checks passed. No live database, email, or BIR operation was performed.
 
+An additional response-loss guard prevents an already-attempted live write from becoming a new offline operation with a fresh key. Invoice creation explicitly disables automatic mutation retries; an unconfirmed outcome keeps the form open and asks the user to refresh records before creating another invoice. Known-offline drafts and explicitly persisted queue replay retain their existing behavior. Follow-up verification: 22 replay tests and three form cases passed, with typecheck/lint; no database operation was performed.
+
 ### QEI-003
 
 Branch configuration and reservations now serialize with company configuration admission and re-read the same counter rows locked by invoice allocation. Counter changes cannot go backwards. Prefix/start identities remain fixed after consumption or reservation, and recorded issued/reserved high-water marks constrain changes. Permit metadata saves atomically with the configuration. Exhausted cursors can remain immediately after the last number without resetting them.

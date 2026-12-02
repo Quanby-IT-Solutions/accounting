@@ -149,6 +149,33 @@ function fixture({ serialAcknowledgment, failRequest } = {}) {
 	return { runtime, context, navigator, calls, window, database }
 }
 
+for (const [path, message] of [
+	["/sales-invoice-official-receipt/invoices", /invoice creation outcome could not be confirmed/],
+	["/payments", /request outcome could not be confirmed/],
+]) {
+	test(`a lost response from an attempted online ${path} write never creates a second offline operation`, async () => {
+		const { runtime, context, navigator, calls, window } = fixture({
+			failRequest: url => url.includes(path),
+		})
+		await runtime.activate(context)
+		navigator.onLine = true
+		await assert.rejects(
+			window.fetch(`${origin}/api/v1${path}`, {
+				method: "POST",
+				body: JSON.stringify({ companyId: context.companyId, amount: "100.00" }),
+			}),
+			message
+		)
+		assert.equal((await runtime.listMutations()).length, 0)
+		await runtime.sync(true)
+		assert.equal(calls.filter(call => call.url.includes(path)).length, 1)
+		assert.equal(
+			calls.some(call => call.url.includes("offline-serial-sync")),
+			false
+		)
+	})
+}
+
 for (const endpoint of ["send", "send-receipt"]) {
 	test(`offline ${endpoint} email is rejected without queueing or reconnect replay`, async () => {
 		const { runtime, context, navigator, calls, window } = fixture()
