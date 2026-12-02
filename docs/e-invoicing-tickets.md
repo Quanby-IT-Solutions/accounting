@@ -32,7 +32,7 @@ Work proceeds in ticket order. Each completed implementation has its own commit 
 | QEI-014 | Retention and archive access     | Application safeguards implemented; operations/terms pending | Five-year taxpayer retention/retrieval is distinct from public-link expiry; subscriber/termination access terms must be confirmed.                                                                         |
 | QEI-015 | Encrypted backups/recovery proof | File tooling implemented; operational proof pending          | Encrypted joint-file capture/verification and disabled schedule examples are supplied. Production daily execution, key recovery and measured 8-hour RTO / 24-hour RPO proof remain unverified.             |
 | QEI-016 | Demonstration evidence pack      | Pack implemented; external evidence pending                  | Current standalone architecture/process, capability matrix and reproducible fixture/demo checklist. IP filing, formal regulator checklist, deployment and actual demonstration evidence remain unverified. |
-| QEI-017 | Pricing/offboarding terms        | Blocked on business confirmation                             | Confirm low-volume pricing, buyer access and termination/BIR notification rules before activating billing or offboarding automation.                                                                       |
+| QEI-017 | Pricing/offboarding terms        | Decision packet prepared; activation blocked                 | Concrete pricing/counting, buyer/subscriber access, notice, handoff and preservation decisions await business confirmation. No commercial automation or notification was activated.                        |
 
 ## Implementation notes
 
@@ -201,3 +201,13 @@ Active setup help now treats optional taxpayer/provider references as source inf
 The current README describes embedded invoice credits, recorded refunds and reports accurately. The November 29 CAS pack is marked historical/superseded; its original screenshots, PDFs, Word documents and observations remain intact. Its old routes and migration instructions do not apply to this branch.
 
 Database-free verification passed: 94 source/contract/UI/offline smoke checks, 167 backend tests across 11 focused suites and 98 focused setup/brand/delivery checks. Web typecheck, scoped lint, formatting and diff checks passed. Existing broader baseline failures remain documented in earlier tickets. No server, live database, real buyer email, BIR transmission, deployment, IP filing or actual regulator demonstration was performed.
+
+### QEI-017
+
+Prepared the [commercial decision packet](e-invoicing-commercial-decisions.md) with specific pending price/tax/volume, billable-event/retry, collection, buyer/subscriber access, notice, nonpayment, BIR-channel, export/handoff and preservation decisions. Its approval record has no default price, entitlement or deadline; named owners, concrete values, effective dates and authority references remain to be supplied. The discussed 90-day notice is not treated as an approved policy.
+
+Source review distinguishes unmounted legacy billing structures from the active invoice `ownBilling` classification. Existing manual membership/workspace controls and the enabled-by-default 90-day security dormancy job are documented separately; they are not a commercial lifecycle. Saved records retained by soft deletion do not guarantee subscriber retrieval. Public-link expiry, archive preservation, regulator access and backup recovery remain distinct decisions, with no perpetual-access or automatic-deletion promise.
+
+No runtime commercial policy, price, subscription charge, access change, termination, data deletion or customer/BIR notification was implemented or activated. Actual commercial automation remains blocked on the unanswered business decisions; the independent BIR gate remains closed. A reviewable acceptance sequence is ready for a later implementation of approved terms.
+
+Database-free verification passed: 93 existing mocked workspace/scheduler/background-job tests across three suites. They verify the current manual access/data-retention and security-job boundaries; source module/route inspection supports the commercial-scope observations without certifying external deployments. Documentation formatting, links, historical-fact preservation and diff checks passed. No schema, live database, workspace, scheduler or notification operation was performed.

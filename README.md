@@ -10,6 +10,8 @@ Standalone purchasing, payments, accounting books, general financial reports, ta
 
 See the [implementation tickets](docs/e-invoicing-tickets.md), [Version 1 demonstration evidence](docs/e-invoicing-demo-evidence.md) and [demonstration checklist](docs/e-invoicing-demo-checklist.md). The evidence pack distinguishes source and synthetic checks from an actual deployment, approved BIR integration, IP filing and operational recovery proof. The November 29 CAS demonstration artifacts are historical.
 
+The [commercial decision packet](docs/e-invoicing-commercial-decisions.md) records the unconfirmed pricing, buyer/subscriber access and offboarding terms. It activates no subscription billing, commercial termination, notification or deletion policy.
+
 ## Shared database
 
 `packages/db` and its schema remain unchanged. Use the existing database configuration. This branch does not require database initialization, schema push, seeds, resets, or migrations as part of its setup.
