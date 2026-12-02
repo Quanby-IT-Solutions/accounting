@@ -1,0 +1,10 @@
+# DISABLED EXAMPLE ONLY. Never installed or executed by this change.
+# Every job line remains commented. Schedule/owners/monitoring require approval.
+# Example assumes the scheduler's timezone is UTC: 20:00 UTC = 04:00 next day Asia/Manila.
+# Prepare a fresh consistent joint capture before the window; allow sufficient
+# processing/failure-response buffer before the 24h recovery-point deadline.
+# Supply the reviewed private environment through the approved scheduler/service
+# configuration, not credentials in this line or an automatically sourced example.
+# Do not discard stderr/nonzero exit status or email secrets/job output.
+# 0 20 * * * /bin/sh /opt/quanby-e-invoicing/ops/e-invoicing-backup/daily.example.sh
+# No export/restore SQL, repository init, forget, prune, delete or notification job.

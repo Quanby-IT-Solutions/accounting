@@ -1,0 +1,76 @@
+{
+	"evidenceVersion": 1,
+	"status": "pending",
+	"scope": "full-shared-database-and-all-original-repaired-pdfs-and-attachments",
+	"targets": { "rtoSeconds": 28800, "rpoSeconds": 86400 },
+	"approvalReference": null,
+	"operatorReference": null,
+	"sourceCapture": {
+		"captureId": null,
+		"capturedAt": null,
+		"consistencyAttestationReference": null,
+		"databaseExportValidationReference": null,
+		"objectInventoryAndKeyMappingReference": null,
+		"originalAndRepairedCoverageReviewReference": null
+	},
+	"encryptedBackup": {
+		"status": "pending",
+		"snapshotId": null,
+		"manifestSha256": null,
+		"completedAt": null,
+		"exitCode": null,
+		"protectedReceiptReference": null,
+		"repositoryDeploymentReviewReference": null,
+		"offsiteRedundancyLifecycleCapacityReviewReference": null
+	},
+	"keyRecovery": {
+		"status": "pending",
+		"recoveryOwnerReference": null,
+		"custodianOneReference": null,
+		"custodianTwoReference": null,
+		"witnessedRecoveryEvidenceReference": null,
+		"testedAt": null
+	},
+	"fileVerification": {
+		"status": "pending",
+		"newPrivateTemporaryTargetReference": null,
+		"fullResticDataCheckReference": null,
+		"manifestAndAllFilesValidationReference": null,
+		"databaseRestoreVerified": false
+	},
+	"isolatedRecoveryDrill": {
+		"status": "pending",
+		"isolatedEnvironmentApprovalReference": null,
+		"outboundIntegrationIsolationReference": null,
+		"recoveryDecisionAt": null,
+		"provisioningCompletedAt": null,
+		"databaseRestoreCompletedAt": null,
+		"databaseRestoreValidationReference": null,
+		"objectRestoreCompletedAt": null,
+		"objectKeyVersionMappingValidationReference": null,
+		"verifiedApplicationAccessAt": null,
+		"signInAndCompanyBranchAccessValidationReference": null,
+		"criticalSamplePdfs": [
+			{
+				"archiveDocumentReference": null,
+				"originalOrRepaired": null,
+				"expectedSha256": null,
+				"restoredSha256": null,
+				"hashMatched": null,
+				"savedByteRetrievalAndReadablePdfEvidenceReference": null
+			}
+		],
+		"totalElapsedSecondsIncludingProvisionDatabaseObjectsAndAppAccess": null,
+		"captureAgeAtRecoveryDecisionSeconds": null,
+		"validatedRecoveryPointIntervalSeconds": null,
+		"rtoAchieved": null,
+		"rpoAchieved": null,
+		"blockersAndFollowUpReference": null
+	},
+	"review": {
+		"status": "pending",
+		"reviewerReference": null,
+		"reviewedAt": null,
+		"acceptanceEvidenceReference": null
+	}
+}
