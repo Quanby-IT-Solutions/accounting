@@ -374,9 +374,8 @@ test("NON-VAT presets omit VAT sales treatments", () => {
 		tax.columns.some(column => column.key === "outputVatAccount"),
 		false
 	)
-	assert.match(tax.description, /seller's liability/)
-	assert.match(tax.description, /8% election/)
-	assert.match(tax.description, /Withholding can still apply/)
+	assert.match(tax.description, /without charging VAT/)
+	assert.match(tax.description, /exempt and out-of-scope invoice sales/)
 })
 
 test("NON-VAT sales classifications need no output VAT account or payment-form mapping and cannot charge tax", () => {
@@ -395,10 +394,7 @@ test("NON-VAT sales classifications need no output VAT account or payment-form m
 	assert.match(props.validateDraft({ ...draft, rate: "3" }, []), /zero-tax/)
 	assert.match(props.validateDraft({ ...draft, taxType: "VATable" }, []), /NON-VAT companies/)
 	assert.match(props.validateDraft({ ...draft, taxType: "Zero Rated" }, []), /NON-VAT companies/)
-	assert.equal(
-		props.fields.find(field => field.key === "outputVatAccount").visibleWhen(draft),
-		false
-	)
+	assert.equal(props.fields.some(field => field.key === "outputVatAccount"), false)
 	const requirements = props.requirements([draft])
 	assert.equal(requirements.find(item => item.label === "NON-VAT sales classification").met, true)
 	assert.equal(requirements.find(item => item.label === "No VAT sales rules").met, true)
