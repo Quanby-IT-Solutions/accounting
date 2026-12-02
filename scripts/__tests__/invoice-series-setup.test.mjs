@@ -799,7 +799,7 @@ test("client PTU details are optional and electronic setup never sends ATP field
 	}
 })
 
-test("registration help separates provider accreditation, client-specific permits and CAS acknowledgement", () => {
+test("optional registration references do not imply CAS registration advice or product approval", () => {
 	const f = fixture()
 	const optional = nodes(f.tree).find(node => node.type === "details")
 	assert.ok(optional, "optional registration details should be disclosed separately")
@@ -807,10 +807,12 @@ test("registration help separates provider accreditation, client-specific permit
 		assert.ok(
 			nodes(optional).some(node => node.type === "Input" && node.props.id.endsWith(`-${key}`))
 		)
-	assert.match(f.text(), /provider.*accreditation|accreditation.*provider/i)
+	assert.match(f.text(), /Provider references.*separate source information/i)
 	assert.match(f.text(), /client.*PTU|PTU.*client/i)
-	assert.match(f.text(), /CAS/)
-	assert.match(f.text(), /Acknowledg|\bAC\b/i)
+	assert.match(f.text(), /Leave references blank when no applicable source document is available/)
+	assert.match(f.text(), /does not verify approval for this product/)
+	assert.match(f.text(), /does not register the client or grant BIR approval/)
+	assert.doesNotMatch(f.text(), /\bCAS\b|Acknowledg|\bAC\b|supplier applies/i)
 	assert.doesNotMatch(f.text(), /\bATP\b|Authority to Print/i)
 })
 

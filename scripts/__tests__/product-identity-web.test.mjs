@@ -99,6 +99,10 @@ for (const mode of ["login", "register"]) {
 		assert.equal(visible.split(identity.PRODUCT_VERSION_LABEL).length - 1, 1)
 		assert.ok(visible.includes("Quanby Solutions Inc"))
 		assert.doesNotMatch(visible, /\bCAS\b|Computerized Accounting|books of accounts|purchases/i)
+		if (mode === "login") {
+			assert.match(visible, /Keep drafting through downtime/)
+			assert.doesNotMatch(visible, /Keep invoicing through downtime/)
+		}
 	})
 }
 

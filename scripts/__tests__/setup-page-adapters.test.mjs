@@ -483,6 +483,20 @@ test("company profile keeps supplier details hidden and taxpayer PTU separate fr
 	const accreditation = props.fields.find(field => field.key === "posSupplierAccreditationNo")
 	assert.equal(accreditation.readOnly, true)
 	assert.notEqual(accreditation.required, true)
+	assert.match(accreditation.helpText, /read-only source information.*not proof.*approval/)
+	assert.match(
+		props.fields.find(field => field.key === "ptuAccreditationNo").helpText,
+		/existing taxpayer PTU reference.*does not establish approval/
+	)
+	assert.ok(
+		props.validationNotes.some(note =>
+			/does not register this product or grant BIR approval/.test(note)
+		)
+	)
+	assert.ok(
+		props.validationNotes.some(note => /BIR filing is not available in this workspace/.test(note))
+	)
+	assert.ok(props.validationNotes.every(note => !/may generate 2550Q|tax finalization/.test(note)))
 	const taxSection = props.formSections.find(section => section.id === "invoicing")
 	assert.ok(taxSection.fields.includes("ptuAccreditationNo"))
 	assert.ok(taxSection.fields.includes("posSupplierAccreditationNo"))

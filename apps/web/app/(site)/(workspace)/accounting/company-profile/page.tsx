@@ -86,8 +86,8 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 	},
 	{
 		id: "invoicing",
-		title: "Invoicing & Accreditation",
-		description: "Invoice titles, issuing scope, and applicable accreditation references.",
+		title: "Invoicing & references",
+		description: "Invoice titles, issuing scope, and optional source references.",
 		fields: [
 			"issuingScope",
 			"defaultGoodsInvoiceTitle",
@@ -457,7 +457,7 @@ export default function CompanyProfilePage() {
 					label: "PTU No. (optional)",
 					placeholder: "Enter your Permit to Use number, if issued",
 					helpText:
-						"Your company’s Permit to Use for this system. This is separate from the system supplier’s accreditation.",
+						"Record an existing taxpayer PTU reference only when applicable. This optional source reference does not establish approval for this product.",
 				},
 				{
 					key: "posSupplierAccreditationNo",
@@ -465,7 +465,7 @@ export default function CompanyProfilePage() {
 					readOnly: true,
 					placeholder: "Not configured by the system owner",
 					helpText:
-						"Automatically filled from the system owner’s accreditation details. Managed by the system owner and cannot be edited here.",
+						"An optional provider reference supplied by the system owner. It is read-only source information, not proof of standalone product approval.",
 				},
 				{
 					key: "softwareName",
@@ -614,9 +614,9 @@ export default function CompanyProfilePage() {
 			validationNotes={[
 				"TIN must follow the format 000-000-000-00000, including the five-digit branch suffix.",
 				"Use the taxpayer name, TIN issuance date, registering office, and registered address printed on your certificate.",
-				"RDO Code is required for live invoicing and tax finalization. Optional COR reference details may remain empty.",
-				"PTU No. is optional and belongs to your company. The optional system supplier accreditation number is filled automatically and locked.",
-				"Business Tax Registration controls whether this company may generate 2550Q (VAT) or 2551Q (Non-VAT).",
+				"RDO Code is required for invoicing setup. Optional COR reference details may remain empty.",
+				"PTU and provider accreditation references are optional source information. Saving them does not register this product or grant BIR approval.",
+				"Business Tax Registration controls VAT or Non-VAT invoice treatment. BIR filing is not available in this workspace.",
 				"Non-VAT invoices do not add or extract VAT. Classify sales as subject to percentage tax or exempt as applicable; withholding can still apply.",
 				"Non-VAT does not automatically mean 3% percentage tax: a valid 8% income-tax election or another exemption can change the obligation. Neither rate is added automatically to the customer invoice.",
 				"Record the COR taxpayer type, PSIC, registered activity, category, and business registration date when available.",

@@ -1,6 +1,9 @@
 {
   "title": "QAccounting demo evidence checklist: invoice items n–s through 14c and EIS",
   "preparedDate": "2026-11-29",
+  "historicalOnly": true,
+  "supersededBy": "../e-invoicing-demo-evidence.md",
+  "currentBranchRestriction": "Historical CAS evidence only. Removed routes, capability claims and rollout/migration guidance below are not instructions for the electronic-invoicing branch. Preserve the shared schema; do not run database push, seed, reset or migration commands.",
   "stagingCommit": "8a1fead2",
   "releaseEvidence": "Git staging push only; runtime deployment and database migration status are not verified by this checklist.",
   "statusDefinitions": {

@@ -66,7 +66,7 @@ const REGISTRATION_FIELDS: Field[] = [
 	{
 		key: "looseLeafPermitNo",
 		label: "Permit to Use Loose Leaf no. (optional)",
-		help: "Copy the loose-leaf permit number registered for these invoices. This is separate from a POS Permit to Use.",
+		help: "Record an existing loose-leaf permit reference only when it applies to this client's invoices.",
 	},
 	{
 		key: "looseLeafPermitIssuedAt",
@@ -83,12 +83,12 @@ const REGISTRATION_FIELDS: Field[] = [
 	{
 		key: "ptuNo",
 		label: "Client POS PTU no. (if applicable)",
-		help: "Permit to Use for the client's POS installation. The supplier applies on the client's behalf.",
+		help: "Record an existing client POS Permit to Use reference only when applicable.",
 	},
 	{
 		key: "dateIssued",
 		label: "Client PTU issue date (optional)",
-		help: "Copy the date from the client's PTU, not the supplier's accreditation or the account creation date.",
+		help: "Copy the issue date from the same client PTU document, if applicable.",
 		type: "date",
 	},
 ]
@@ -631,15 +631,16 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 					</summary>
 					<div className="mt-3 space-y-4">
 						<p className="text-muted-foreground text-xs leading-relaxed">
-							These references belong to the client. Supplier accreditation is managed separately by
-							the system provider. Enter only the client permits that apply to this series.
+							Record existing client references only when applicable. Provider references are
+							separate source information; entering either does not verify approval for this
+							product.
 						</p>
 						<div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
 							{REGISTRATION_FIELDS.map(renderField)}
 						</div>
 						<p className="text-muted-foreground text-xs leading-relaxed">
-							CAS registration uses an Acknowledgment Certificate (AC) instead of a new PTU. Leave
-							the POS PTU blank when it does not apply; do not put an AC number in that field.
+							Leave references blank when no applicable source document is available. Do not
+							substitute references or issue dates from a different document.
 						</p>
 					</div>
 				</details>

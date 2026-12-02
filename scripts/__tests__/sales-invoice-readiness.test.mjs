@@ -5704,9 +5704,9 @@ function deliveryAction(page, label) {
 }
 
 for (const [status, label] of [
-	[null, "Not sent"],
+	[null, "No recorded send"],
 	["pending", "Sending"],
-	["sent", "Sent to SMTP"],
+	["sent", "SMTP accepted"],
 	["failed", "Failed"],
 	["unknown", "Unknown (legacy)"],
 ]) {
@@ -5745,6 +5745,7 @@ for (const [status, label] of [
 			.find(node => node.props["data-testid"] === "invoice-detail-buyer-delivery")
 		assert.ok(text(detail).includes(label))
 		assert.match(text(detail), /does not confirm buyer receipt or payment/)
+		if (status === null) assert.doesNotMatch(text(detail), /Not sent|never sent/i)
 		assert.equal(
 			JSON.stringify(invoice),
 			original,
@@ -5781,13 +5782,13 @@ test("delivery history is requested only on opening and shows SMTP evidence and 
 	assert.deepEqual(page.deliveryHistoryReads, [invoice.id])
 	const history = page.nodes().find(node => node.props["data-testid"] === "buyer-delivery-history")
 	assert.match(text(history), /Sending/)
-	assert.match(text(history), /Sent to SMTP/)
+	assert.match(text(history), /SMTP accepted/)
 	assert.match(text(history), /buyer@example.test/)
 	assert.match(text(history), /<smtp-message@example.test>/)
 	assert.match(text(history), /Email configuration/)
 	const legacy = page.nodes().find(node => node.props["data-testid"] === "buyer-delivery-event-4")
 	assert.match(text(legacy), /Recorded delivery event.*Unknown \(legacy\)/)
-	assert.doesNotMatch(text(legacy), /Sent to SMTP|SMTP send attempt/)
+	assert.doesNotMatch(text(legacy), /SMTP accepted|SMTP send attempt/)
 	deliveryAction(page, "Refresh delivery history").props.onClick()
 	await page.flush()
 	assert.deepEqual(page.deliveryHistoryReads, [invoice.id, invoice.id])
@@ -5833,7 +5834,7 @@ test("a pending email disables repeated sends, refreshes records on settlement a
 				.nodes()
 				.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
 		),
-		"Sent to SMTP"
+		"SMTP accepted"
 	)
 	assert.match(page.text(), /accepted by SMTP.*does not confirm receipt by the buyer/)
 	await page.flush()

@@ -4,9 +4,11 @@ Current product release: **Quanby E-Invoicing — Version 1** (`1.0.0`). Product
 
 The `electronic-invoicing` branch runs the invoice workspace against the existing shared database.
 
-The app opens directly to invoices. It retains invoice creation, posting, PDF preview/download, public buyer QR and links, OCR, and offline draft capture and reconciliation. Company details, branches, terminals, tax configuration, invoice templates, customers, products/services, staff access, and workspace selection support that workflow. BIR integration remains gated until the approved standalone schema and authorized sandbox access are available.
+The app opens directly to invoices. It retains invoice creation, posting, PDF preview/download, public buyer QR and links, OCR, and offline draft capture and reconciliation. Invoice-linked credit memos, recorded tender refunds, filtered reports and authenticated non-posting paper-source copies are embedded in that workflow. Company details, branches, terminals, tax configuration, invoice templates, customers, products/services, staff access, and workspace selection support it. BIR integration remains gated until the approved standalone schema and authorized sandbox access are available.
 
-Standalone purchasing, payments, accounting books, financial reports, tax filing, payroll, inventory management, and adjustment modules are not registered in this app. Internal posting and settlement services remain where invoice issuance depends on them.
+Standalone purchasing, payments, accounting books, general financial reports, tax filing, payroll, inventory management, and adjustment workspaces are not registered in this app. Internal posting, settlement and invoice-linked adjustment services remain where invoicing depends on them. Recorded refunds do not initiate an external bank payment.
+
+See the [implementation tickets](docs/e-invoicing-tickets.md), [Version 1 demonstration evidence](docs/e-invoicing-demo-evidence.md) and [demonstration checklist](docs/e-invoicing-demo-checklist.md). The evidence pack distinguishes source and synthetic checks from an actual deployment, approved BIR integration, IP filing and operational recovery proof. The November 29 CAS demonstration artifacts are historical.
 
 ## Shared database
 

@@ -1002,10 +1002,10 @@ function formatDate(value: string | null) {
 
 function buyerDeliveryLabel(status: string | null | undefined) {
 	if (status === "pending") return "Sending"
-	if (status === "sent") return "Sent to SMTP"
+	if (status === "sent") return "SMTP accepted"
 	if (status === "failed") return "Failed"
 	if (status === "unknown") return "Unknown (legacy)"
-	return "Not sent"
+	return "No recorded send"
 }
 
 function deliveryTime(value: string | null | undefined) {

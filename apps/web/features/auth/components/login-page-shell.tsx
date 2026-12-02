@@ -24,7 +24,7 @@ const features = [
 	{
 		step: "03",
 		key: "prepare",
-		title: "Keep invoicing through downtime.",
+		title: "Keep drafting through downtime.",
 		description: "Prepare invoices offline and reconcile them when your connection returns.",
 	},
 ] as const

@@ -1,5 +1,13 @@
 QAccounting demo evidence prepared 29 November 2026
 
+HISTORICAL EVIDENCE — superseded for the electronic-invoicing branch.
+Use ../e-invoicing-demo-evidence.md and ../e-invoicing-demo-checklist.md for
+Quanby E-Invoicing — Version 1. This pack describes the earlier CAS scope and
+commit 8a1fead2. Removed routes, old delivery/EIS claims and historical rollout
+or migration instructions do not apply to the current invoice-only branch.
+Do not execute the historical migration or setup guidance. Original screenshots,
+PDFs, Word documents and validation observations are retained as captured facts.
+
 Open QAccounting Demo Guide.docx for the editable screenshot guide.
 The guide covers invoice checklist items n through 14c and the EIS certification request.
 It also includes the automatic posting explanation and an example three dot action menu.
