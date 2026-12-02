@@ -718,15 +718,17 @@ describe("server-controlled Philippine invoice issuance", () => {
 		}
 	)
 
-	it("keeps an original paper invoice day separate from electronic server issuance", async () => {
+	it("preserves the original paper invoice day without financial recovery until policy approval", async () => {
 		const { service, state, tx } = fixture()
 		const original = new Date("2026-11-28T00:00:00Z")
 		state.invoice.transactionDate = original
 		tx.execute.mockResolvedValue({ rows: [{ manualSerial: "PAPER-28" }] })
-		await service.post(5, "actor")
+		await expect(service.post(5, "actor")).rejects.toThrow("Manual paper invoice recovery is gated")
 		expect(state.invoice.transactionDate).toEqual(original)
-		expect(state.journals[0].entryDate).toEqual(original)
-		expect(state.books[0].documentDate).toEqual(original)
-		expect(state.invoice.postedAt).toEqual(new Date("2026-12-01T15:59:59.900Z"))
+		expect(state.journals).toHaveLength(0)
+		expect(state.books).toHaveLength(0)
+		expect(state.documents).toHaveLength(0)
+		expect(state.collections).toHaveLength(0)
+		expect(state.invoice.postedAt).toBeUndefined()
 	})
 })

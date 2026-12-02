@@ -116,6 +116,10 @@ import {
 } from "@/modules/v1/einvoice-functional/branch-series-policy"
 import { paymentCode } from "@/modules/v1/payments/payment-code"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
+import {
+	assertOfflineFinalIssuanceAllowed,
+	assertPaperInvoiceRecoveryAllowed,
+} from "@/modules/v1/sales-controls/paper-recovery-policy"
 import { EmailService } from "@/modules/v1/users/email.service"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
 import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline.model"
@@ -687,6 +691,8 @@ export class SalesInvoiceOfficialReceiptService {
 		if (historical && options.offlineReceipt)
 			throw new BadRequestException("Historical capture is not an offline system-issued invoice.")
 		if (actorId) await this.assertCompany(input.companyId, actorId)
+		if (!historical && input.manualSerial?.trim()) assertPaperInvoiceRecoveryAllowed()
+		if (!historical && input.reservedOfficialNumber) assertOfflineFinalIssuanceAllowed()
 		if (
 			options.offlineReceipt &&
 			(!options.draftOnly ||
@@ -1077,6 +1083,7 @@ export class SalesInvoiceOfficialReceiptService {
 		if (existing.status !== "draft") {
 			throw new BadRequestException("Only draft invoices can be edited directly.")
 		}
+		if (!historical && input.manualSerial?.trim()) assertPaperInvoiceRecoveryAllowed()
 		normalizedBeneficiaryIdentity(input, existing)
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
@@ -1115,6 +1122,9 @@ export class SalesInvoiceOfficialReceiptService {
 				if (locked.status !== "draft")
 					throw new BadRequestException("Only draft invoices can be edited directly.")
 				const manual = historical ? null : await this.invoiceDateMetadata(tx, locked.id)
+				// Stored paper identity cannot be removed or omitted to enter electronic posting.
+				if (manual?.manualSerial) assertPaperInvoiceRecoveryAllowed()
+				if (manual?.offlineBlockId) assertOfflineFinalIssuanceAllowed()
 				if (
 					input.manualSerial !== undefined &&
 					Boolean(input.manualSerial.trim()) !== Boolean(manual?.manualSerial)
@@ -1403,6 +1413,9 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException("Only draft invoices can be posted.")
 		}
 		const historical = invoice.recordOrigin === "historical"
+		const manual = historical ? null : await this.invoiceDateMetadata(tx, invoice.id)
+		if (manual?.manualSerial) assertPaperInvoiceRecoveryAllowed()
+		if (manual?.offlineBlockId) assertOfflineFinalIssuanceAllowed()
 		if (historical) {
 			await this.assertHistoricalActor(invoice.companyId, actorId, tx)
 			if (
@@ -1568,7 +1581,6 @@ export class SalesInvoiceOfficialReceiptService {
 				.where(eq(documentSeries.id, invoiceSequence.id))
 		}
 
-		const manual = historical ? null : await this.invoiceDateMetadata(tx, invoice.id)
 		// An already-numbered draft still receives its official day only on issuance.
 		// This read follows every number allocation lock above, including midnight waits.
 		const now = new Date()
@@ -4473,6 +4485,7 @@ export class SalesInvoiceOfficialReceiptService {
 			rowsFromExecuteResult<{
 				allocation: StoredGroupDiscountAllocation | null
 				manualSerial: string | null
+				offlineBlockId: string | null
 				downtimeReason: string | null
 				downtimeFrom: string | null
 				downtimeTo: string | null
@@ -4480,6 +4493,7 @@ export class SalesInvoiceOfficialReceiptService {
 				await tx.execute(sql`
 				SELECT to_jsonb(invoice)->'group_discount_allocation' AS allocation,
 					to_jsonb(invoice)->>'manual_serial' AS "manualSerial",
+					to_jsonb(invoice)->>'offline_block_id' AS "offlineBlockId",
 					to_jsonb(invoice)->>'downtime_reason' AS "downtimeReason",
 					to_jsonb(invoice)->>'downtime_from' AS "downtimeFrom",
 					to_jsonb(invoice)->>'downtime_to' AS "downtimeTo"
@@ -4685,6 +4699,7 @@ export class SalesInvoiceOfficialReceiptService {
 
 	/** Shared by authenticated link creation and email delivery; only the hash is persisted. */
 	private async issueBuyerLink(invoice: SalesInvoiceOutput, actorId?: string) {
+		if (invoice.manualSerial) assertPaperInvoiceRecoveryAllowed()
 		if (!this.buyerInvoiceIsShareable(invoice))
 			throw new BadRequestException(
 				"Only issued, confirmed system invoices can be shared with a buyer."
@@ -4812,6 +4827,7 @@ export class SalesInvoiceOfficialReceiptService {
 			if (!(await schemaCapability(this.db)).birFunctional)
 				throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 			invoice = await this.get(invoiceId, actorId)
+			if (invoice.manualSerial) assertPaperInvoiceRecoveryAllowed()
 			if (!this.buyerInvoiceIsShareable(invoice))
 				throw new BadRequestException(
 					"Only issued, confirmed system invoices can be emailed to a buyer."

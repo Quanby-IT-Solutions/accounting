@@ -1,7 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+
+import { philippineDay } from "@repo/contracts/downtime-invoice-report"
 
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
@@ -9,88 +11,17 @@ import { Label } from "@/core/components/ui/label"
 import { orpc } from "@/services/orpc/client"
 
 export default function ManualInvoicesPage() {
-	const today = new Date().toISOString().slice(0, 10)
+	const today = philippineDay(new Date().toISOString())
 	const [from, setFrom] = useState(`${today.slice(0, 8)}01`)
 	const [to, setTo] = useState(today)
 	const [period, setPeriod] = useState({ from, to })
-	const schema = useQuery(orpc.einvoiceFunctional.schemaStatus.queryOptions())
+	const schema = useQuery({ ...orpc.einvoiceFunctional.schemaStatus.queryOptions(), retry: false })
 	const report = useQuery({
 		...orpc.einvoiceFunctional.manualInvoices.queryOptions({ input: period }),
 		enabled: schema.data?.birFunctional === true,
+		retry: false,
 	})
-	const [serial, setSerial] = useState("")
-	const [reason, setReason] = useState("")
-	const [downFrom, setDownFrom] = useState(today)
-	const [downTo, setDownTo] = useState(today)
-	const [description, setDescription] = useState("")
-	const [amount, setAmount] = useState("")
-	const [companyId, setCompanyId] = useState("")
-	const [companyError, setCompanyError] = useState<string | null>(null)
-	const [formError, setFormError] = useState<string | null>(null)
-	useEffect(() => {
-		const controller = new AbortController()
-		fetch("/api/setup/issuing-scope", { cache: "no-store", signal: controller.signal })
-			.then(async response => {
-				if (!response.ok) throw new Error("Unable to load the signed-in company.")
-				return response.json()
-			})
-			.then((data: { companyId?: string }) => {
-				if (!data.companyId)
-					throw new Error("Complete Company Profile before recording a manual invoice.")
-				setCompanyId(data.companyId)
-			})
-			.catch(error => {
-				if (!controller.signal.aborted)
-					setCompanyError(
-						error instanceof Error ? error.message : "Unable to load the signed-in company."
-					)
-			})
-		return () => controller.abort()
-	}, [])
-	const createInvoice = useMutation(orpc.salesInvoices.create.mutationOptions())
 	const rows = report.data ?? []
-
-	async function record(event: React.FormEvent) {
-		event.preventDefault()
-		setFormError(null)
-		const price = Number(amount)
-		if (!companyId.trim() || !serial.trim() || reason.trim().length < 3 || !description.trim()) {
-			setFormError(companyError || "Enter the manual serial, downtime reason, and what was sold.")
-			return
-		}
-		if (!Number.isFinite(price) || price <= 0) {
-			setFormError("Enter an amount greater than zero.")
-			return
-		}
-		try {
-			await createInvoice.mutateAsync({
-				companyId: companyId.trim(),
-				transactionDate: today,
-				salesType: "cash",
-				documentType: "sales_invoice",
-				manualSerial: serial.trim(),
-				downtimeReason: reason.trim(),
-				downtimeFrom: downFrom,
-				downtimeTo: downTo,
-				lineItems: [
-					{
-						description: description.trim(),
-						quantity: "1",
-						unitPrice: price.toFixed(2),
-						vatInclusive: true,
-					},
-				],
-			})
-			setSerial("")
-			setDescription("")
-			setAmount("")
-			await report.refetch()
-		} catch (failure) {
-			setFormError(
-				failure instanceof Error ? failure.message : "The manual invoice was not posted."
-			)
-		}
-	}
 
 	return (
 		<main className="space-y-6 p-4" aria-labelledby="manual-invoice-title">
@@ -99,83 +30,25 @@ export default function ManualInvoicesPage() {
 					Manual Invoices During Downtime
 				</h1>
 				<p className="text-muted-foreground text-sm">
-					Record a pre-printed or loose-leaf invoice with its own serial, then post it through the
-					normal sales invoice books.
+					Read-only history of paper invoices previously recorded in the system.
 				</p>
 			</div>
-			<form
-				className="grid gap-3 rounded-md border p-4 sm:grid-cols-2"
-				onSubmit={event => void record(event)}
-			>
-				{companyError ? (
-					<p role="alert" className="text-destructive text-sm sm:col-span-2">
-						{companyError}
-					</p>
-				) : !companyId ? (
-					<p role="status" className="text-muted-foreground text-sm sm:col-span-2">
-						Loading the signed-in company…
-					</p>
-				) : null}
-				<div className="space-y-1.5">
-					<Label htmlFor="manual-serial">Manual serial number</Label>
-					<Input
-						id="manual-serial"
-						value={serial}
-						onChange={event => setSerial(event.target.value)}
-					/>
-				</div>
-				<div className="space-y-1.5">
-					<Label htmlFor="manual-amount">Amount</Label>
-					<Input
-						id="manual-amount"
-						inputMode="decimal"
-						value={amount}
-						onChange={event => setAmount(event.target.value)}
-					/>
-				</div>
-				<div className="space-y-1.5 sm:col-span-2">
-					<Label htmlFor="manual-reason">Downtime reason</Label>
-					<Input
-						id="manual-reason"
-						value={reason}
-						onChange={event => setReason(event.target.value)}
-					/>
-				</div>
-				<div className="space-y-1.5">
-					<Label htmlFor="manual-from">Downtime from</Label>
-					<Input
-						id="manual-from"
-						type="date"
-						value={downFrom}
-						onChange={event => setDownFrom(event.target.value)}
-					/>
-				</div>
-				<div className="space-y-1.5">
-					<Label htmlFor="manual-to">Downtime to</Label>
-					<Input
-						id="manual-to"
-						type="date"
-						value={downTo}
-						onChange={event => setDownTo(event.target.value)}
-					/>
-				</div>
-				<div className="space-y-1.5 sm:col-span-2">
-					<Label htmlFor="manual-description">Description</Label>
-					<Input
-						id="manual-description"
-						value={description}
-						onChange={event => setDescription(event.target.value)}
-					/>
-				</div>
-				{formError ? (
-					<p role="alert" className="text-destructive text-sm sm:col-span-2">
-						{formError}
-					</p>
-				) : null}
-				<Button type="submit" disabled={createInvoice.isPending}>
-					{createInvoice.isPending ? "Posting manual invoice…" : "Post manual invoice"}
-				</Button>
-			</form>
+			<section className="space-y-2 rounded-md border p-4" data-testid="paper-posting-gate">
+				<h2 className="text-sm font-semibold">Paper invoice posting is gated</h2>
+				<p className="text-muted-foreground text-sm">
+					Paper recovery policy must be confirmed before a paper invoice can be posted or converted
+					to an electronic invoice. Existing records remain available below.
+				</p>
+				<p className="text-sm">
+					<a className="underline" href="/accounting/reports/invoices-issued-during-downtime">
+						Open the report-only paper register
+					</a>
+				</p>
+				<p className="text-muted-foreground text-xs">
+					The paper register preserves the original serial, date and amounts. It does not issue an
+					electronic invoice, post a journal or record a payment.
+				</p>
+			</section>
 			<form
 				className="flex flex-wrap items-end gap-3"
 				onSubmit={event => {
@@ -208,9 +81,17 @@ export default function ManualInvoicesPage() {
 					Print
 				</Button>
 			</form>
-			{schema.data && !schema.data.birFunctional ? (
+			{schema.isPending ? (
+				<p role="status" className="text-muted-foreground text-sm">
+					Loading paper invoice history availability…
+				</p>
+			) : schema.isError ? (
+				<p role="alert" className="text-destructive text-sm">
+					Paper invoice history availability could not be checked.
+				</p>
+			) : schema.data && !schema.data.birFunctional ? (
 				<p role="status" className="rounded-md border p-4 text-sm">
-					Manual downtime invoices need a database update. Ordinary invoice entry is unchanged.
+					Paper invoice history is unavailable for this database. Existing records are preserved.
 				</p>
 			) : report.isLoading ? (
 				<p role="status" className="text-muted-foreground text-sm">
@@ -232,7 +113,7 @@ export default function ManualInvoicesPage() {
 								{[
 									"Date",
 									"Manual serial",
-									"Invoice no.",
+									"Recorded invoice reference",
 									"Downtime",
 									"Reason",
 									"Status",

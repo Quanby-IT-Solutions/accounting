@@ -1,18 +1,20 @@
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
+import { createHash } from "node:crypto"
 import { sql } from "drizzle-orm"
 import PDFDocument from "pdfkit"
+import { z } from "zod"
 
 import {
 	DOWNTIME_INVOICE_REPORT_NAME,
 	DOWNTIME_REPORT_COLUMNS,
 	downtimeInvoiceCsv,
 	downtimeInvoiceTotals,
-	downtimePaperTotal,
 	filterDowntimeInvoices,
 	type DowntimeInvoiceRow,
 	type DowntimeReportHeader,
@@ -22,7 +24,11 @@ import { CreateSalesInvoiceSchema } from "@repo/contracts/src/modules/v1/sales-i
 import { createDBClient } from "@repo/db/client"
 import { DATABASE_UPDATE_MESSAGE, isMissingSchemaError } from "@repo/db/schema-capability"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import {
+	parsePhilippineBusinessDate,
+	philippineDateOnly,
+} from "@/common/dates/philippine-business-date"
+import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs } from "@/config/contract-types"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 import { offlineRequestHash } from "@/modules/v1/workspace-data/offline.model"
@@ -70,6 +76,108 @@ function iso(value: Date | string | null | undefined) {
 function money(value: unknown) {
 	const parsed = Number(value ?? 0)
 	return (Number.isFinite(parsed) ? parsed : 0).toFixed(2)
+}
+
+const PAPER_PROTOCOL = "paper-downtime-registration-v1"
+const PaperFactsSchema = z
+	.object({
+		companyId: z.string().min(1),
+		bookletSerial: z.string().min(1).max(40),
+		sourceDatePrecision: z.enum(["date", "timestamp"]),
+		sourceIssueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+		issuedAt: z.string(),
+		deviceId: z.string().max(64).nullable(),
+		customerName: z.string().max(160).nullable(),
+		customerTin: z.string().max(40).nullable(),
+		humanDetails: z.string().max(500).nullable(),
+		vatable: z.string(),
+		vat: z.string(),
+		exempt: z.string(),
+		zeroRated: z.string(),
+		total: z.string(),
+	})
+	.strict()
+type PaperFacts = z.infer<typeof PaperFactsSchema>
+const PaperEnvelopeSchema = z
+	.object({
+		protocol: z.literal(PAPER_PROTOCOL),
+		version: z.literal(1),
+		requestHash: z.string().regex(/^[a-f0-9]{64}$/),
+		facts: PaperFactsSchema,
+		recordedBy: z.object({ userId: z.string(), userName: z.string().nullable() }).strict(),
+	})
+	.strict()
+const paperHash = (facts: PaperFacts) =>
+	createHash("sha256").update(JSON.stringify(facts)).digest("hex")
+const nullablePaperText = (value: unknown) =>
+	typeof value === "string" && value.trim() ? value.trim() : null
+function paperMoney(value: unknown): string {
+	const source = value === undefined || value === null || value === "" ? "0" : String(value)
+	if (!/^\d{1,14}(?:\.\d{1,2})?$/.test(source))
+		throw new BadRequestException(
+			"Paper invoice amounts must be nonnegative amounts with at most two decimal places."
+		)
+	const [whole, fraction = ""] = source.split(".")
+	return `${BigInt(whole!)}.${fraction.padEnd(2, "0")}`
+}
+const paperCents = (value: string) => BigInt(value.replace(".", ""))
+function readPaperEnvelope(details: unknown) {
+	if (typeof details !== "string" || !details.trim().startsWith("{")) return null
+	let raw: unknown
+	try {
+		raw = JSON.parse(details)
+	} catch {
+		return null
+	}
+	if (!raw || typeof raw !== "object" || !("protocol" in raw) || raw.protocol !== PAPER_PROTOCOL)
+		return null
+	const parsed = PaperEnvelopeSchema.safeParse(raw)
+	if (!parsed.success || paperHash(parsed.data.facts) !== parsed.data.requestHash)
+		throw new ConflictException(
+			"The saved paper invoice evidence needs review; it was not changed."
+		)
+	return parsed.data
+}
+
+function savedPaperFacts(
+	row: Record<string, unknown>,
+	requestedPrecision: PaperFacts["sourceDatePrecision"]
+): PaperFacts {
+	const envelope = readPaperEnvelope(row.details)
+	if (!envelope && requestedPrecision === "date")
+		throw new ConflictException(
+			"This legacy paper invoice has no recorded date precision. Review its original evidence before retrying; it was not changed."
+		)
+	const issuedAt = iso(row.issued_at as Date | string)
+	if (!issuedAt) throw new ConflictException("The saved paper invoice date needs review.")
+	const savedMoney = (value: unknown) => {
+		try {
+			return paperMoney(value)
+		} catch {
+			throw new ConflictException(
+				"The saved paper invoice amounts need review; they were not changed."
+			)
+		}
+	}
+	const facts: PaperFacts = {
+		companyId: String(row.company_id),
+		bookletSerial: String(row.booklet_serial),
+		sourceDatePrecision: envelope?.facts.sourceDatePrecision ?? "timestamp",
+		sourceIssueDate: envelope?.facts.sourceIssueDate ?? philippineDateOnly(new Date(issuedAt)),
+		issuedAt,
+		deviceId: nullablePaperText(row.device_id),
+		customerName: nullablePaperText(row.customer_name),
+		customerTin: nullablePaperText(row.customer_tin),
+		humanDetails: envelope ? envelope.facts.humanDetails : nullablePaperText(row.details),
+		vatable: savedMoney(row.vatable_amount),
+		vat: savedMoney(row.vat_amount),
+		exempt: savedMoney(row.exempt_amount),
+		zeroRated: savedMoney(row.zero_rated_amount),
+		total: savedMoney(row.total_amount),
+	}
+	if (envelope && paperHash(facts) !== envelope.requestHash)
+		throw new ConflictException("The saved paper invoice facts need review; they were not changed.")
+	return facts
 }
 
 @Injectable()
@@ -361,41 +469,123 @@ export class OfflineSerialService {
 	}
 
 	async recordPaper(input: PaperInput, actorId: string) {
-		await this.assertReady()
 		const actor = await requireCompanyActor(actorId)
-		const total = downtimePaperTotal(input)
-		if (Number(total) <= 0) throw new BadRequestException("Enter the invoice amounts.")
-		const issuedAt = new Date(input.issuedAt)
-		if (!Number.isFinite(issuedAt.getTime()))
-			throw new BadRequestException("Enter the date and time printed on the paper invoice.")
-		const inserted = rowsOf<{ id: number }>(
-			await this.db.execute(sql`
-				INSERT INTO downtime_paper_invoices (
-					company_id, booklet_serial, issued_at, device_id, user_id, user_name,
-					customer_name, customer_tin, details, vatable_amount, vat_amount,
-					exempt_amount, zero_rated_amount, total_amount, status
-				) VALUES (
-					${actor.companyId}, ${input.bookletSerial}, ${issuedAt.toISOString()}::timestamptz,
-					${input.deviceId ?? null}, ${actor.id}, ${actor.name},
-					${input.customerName ?? null}, ${input.customerTin ?? null}, ${input.details ?? null},
-					${money(input.vatable)}, ${money(input.vat)}, ${money(input.exempt)},
-					${money(input.zeroRated)}, ${total}, 'recorded'
+		if (!canWriteCompanyAccounting(actor) || actor.workspaceRole === "viewer")
+			throw new ForbiddenException(
+				"Accounting write access is required to register paper invoice evidence."
+			)
+		const issuedDate = input.issuedDate
+		if (Boolean(issuedDate) === Boolean(input.issuedAt))
+			throw new BadRequestException(
+				"Provide either the date printed on the paper invoice or its actual UTC timestamp."
+			)
+		const now = new Date()
+		let issuedAt: string
+		if (issuedDate)
+			issuedAt = parsePhilippineBusinessDate(issuedDate, "Paper invoice date", now).toISOString()
+		else {
+			const source = input.issuedAt ?? ""
+			const canonical = source.replace(
+				/(?:\.(\d{1,3}))?Z$/,
+				(_match, part: string | undefined) => `.${(part ?? "").padEnd(3, "0")}Z`
+			)
+			issuedAt = iso(source) ?? ""
+			if (
+				!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(source) ||
+				!issuedAt ||
+				issuedAt !== canonical
+			)
+				throw new BadRequestException(
+					"Enter the actual valid UTC timestamp printed on the paper invoice."
 				)
-				ON CONFLICT (company_id, booklet_serial) DO NOTHING
-				RETURNING id
-			`)
+			if (Date.parse(issuedAt) > now.getTime())
+				throw new BadRequestException("The paper invoice timestamp cannot be in the future.")
+		}
+		const bookletSerial = input.bookletSerial?.trim()
+		if (
+			!bookletSerial ||
+			bookletSerial.length > 40 ||
+			!/^[A-Za-z0-9][A-Za-z0-9./-]*$/.test(bookletSerial)
 		)
-		const id =
-			inserted[0]?.id ??
-			rowsOf<{ id: number }>(
+			throw new BadRequestException("Enter the original paper booklet serial.")
+		const buckets = {
+			vatable: paperMoney(input.vatable),
+			vat: paperMoney(input.vat),
+			exempt: paperMoney(input.exempt),
+			zeroRated: paperMoney(input.zeroRated),
+		}
+		const summed = Object.values(buckets).reduce((sum, value) => sum + paperCents(value), 0n)
+		const total = input.total?.trim()
+			? paperMoney(input.total)
+			: `${summed / 100n}.${String(summed % 100n).padStart(2, "0")}`
+		paperMoney(total)
+		if (paperCents(total) <= 0n) throw new BadRequestException("Enter the invoice amounts.")
+		if (paperCents(total) !== summed)
+			throw new BadRequestException(
+				"The paper invoice total must equal VATable amount plus VAT, exempt and zero-rated amounts. Review the printed facts; include any discount in its recorded bucket amounts."
+			)
+		const facts: PaperFacts = {
+			companyId: actor.companyId,
+			bookletSerial,
+			sourceDatePrecision: issuedDate ? "date" : "timestamp",
+			sourceIssueDate: issuedDate ?? philippineDateOnly(new Date(issuedAt)),
+			issuedAt,
+			deviceId: nullablePaperText(input.deviceId),
+			customerName: nullablePaperText(input.customerName),
+			customerTin: nullablePaperText(input.customerTin),
+			humanDetails: nullablePaperText(input.details),
+			...buckets,
+			total,
+		}
+		const requestHash = paperHash(facts)
+		const envelope = PaperEnvelopeSchema.parse({
+			protocol: PAPER_PROTOCOL,
+			version: 1,
+			requestHash,
+			facts,
+			recordedBy: { userId: actor.id, userName: actor.name ?? null },
+		})
+		await this.assertReady()
+		const manual = rowsOf<{ id: number }>(
+			await this.db.execute(sql`
+			SELECT i.id FROM sales_invoice i WHERE i.company_id=${actor.companyId}
+			AND btrim(coalesce(to_jsonb(i)->>'manual_serial',''))=${bookletSerial} LIMIT 1
+		`)
+		)
+		if (manual.length)
+			throw new ConflictException(
+				"This paper serial already has a legacy invoice record. Review that original evidence instead of registering or booking it again."
+			)
+		const inserted = rowsOf<{ paper: Record<string, unknown> }>(
+			await this.db.execute(sql`
+			INSERT INTO downtime_paper_invoices (
+				company_id, booklet_serial, issued_at, device_id, user_id, user_name,
+				customer_name, customer_tin, details, vatable_amount, vat_amount,
+				exempt_amount, zero_rated_amount, total_amount, status
+			) VALUES (
+				${actor.companyId}, ${bookletSerial}, ${issuedAt}::timestamptz,
+				${facts.deviceId}, ${actor.id}, ${actor.name}, ${facts.customerName}, ${facts.customerTin}, ${JSON.stringify(envelope)},
+				${facts.vatable}, ${facts.vat}, ${facts.exempt}, ${facts.zeroRated}, ${facts.total}, 'recorded'
+			) ON CONFLICT (company_id, booklet_serial) DO NOTHING
+			RETURNING to_jsonb(downtime_paper_invoices) AS paper
+		`)
+		)
+		const paper =
+			inserted[0]?.paper ??
+			rowsOf<{ paper: Record<string, unknown> }>(
 				await this.db.execute(sql`
-					SELECT id FROM downtime_paper_invoices
-					WHERE company_id = ${actor.companyId} AND booklet_serial = ${input.bookletSerial}
-					LIMIT 1
-				`)
-			)[0]?.id
-		if (!id) throw new ConflictException("The paper invoice was not recorded.")
-		return { id, bookletSerial: input.bookletSerial, total }
+			SELECT to_jsonb(p) AS paper FROM downtime_paper_invoices p
+			WHERE p.company_id=${actor.companyId} AND p.booklet_serial=${bookletSerial} LIMIT 1
+		`)
+			)[0]?.paper
+		if (!paper)
+			throw new ConflictException("The paper invoice was not recorded. Refresh before retrying.")
+		const saved = savedPaperFacts(paper, facts.sourceDatePrecision)
+		if (paperHash(saved) !== requestHash)
+			throw new ConflictException(
+				"This paper serial is already bound to different original facts. Review the saved evidence; it was not changed."
+			)
+		return { id: Number(paper.id), bookletSerial: saved.bookletSerial, total: saved.total }
 	}
 
 	async downtimeReport(input: ReportInput, actorId: string) {
@@ -489,7 +679,7 @@ export class OfflineSerialService {
 					created_at AS synced, device_id AS device, user_name AS "issuedBy", user_id AS "userId",
 					customer_name AS customer, customer_tin AS tin, vatable_amount AS vatable,
 					vat_amount AS vat, exempt_amount AS exempt, zero_rated_amount AS "zeroRated",
-					total_amount AS total, status, NULL AS notice
+					total_amount AS total, status, details, NULL AS notice
 				FROM downtime_paper_invoices
 				WHERE company_id = ${companyId}
 			`)
@@ -537,7 +727,13 @@ function toDowntimeRow(
 	row: Record<string, unknown>,
 	source: "offline" | "paper"
 ): DowntimeInvoiceRow[] {
-	const created = iso(row.created as Date | string | null)
+	const envelope = source === "paper" ? readPaperEnvelope(row.details) : null
+	const rawCreated =
+		envelope?.facts.sourceDatePrecision === "date" ? envelope.facts.sourceIssueDate : row.created
+	const created =
+		typeof rawCreated === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawCreated)
+			? rawCreated
+			: iso(rawCreated as Date | string | null)
 	if (!created || typeof row.provisional !== "string" || !row.provisional.trim()) return []
 	return [
 		{

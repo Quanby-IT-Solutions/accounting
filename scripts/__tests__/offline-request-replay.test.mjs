@@ -461,3 +461,81 @@ for (const path of [
 		assert.equal(calls.filter(call => call.url.includes(path)).length, 1)
 	})
 }
+
+for (const [path, body] of [
+	[
+		"/einvoice/downtime-paper-invoices",
+		{ bookletSerial: "P-1", issuedDate: "2025-01-02", exempt: "100.00" },
+	],
+	["/einvoice/offline-blocks", { deviceId: "device", size: 10 }],
+	["/sales-invoice-official-receipt/invoices", { manualSerial: "P-1", amount: "100.00" }],
+	["/sales-invoice-official-receipt/invoices", { reservedOfficialNumber: 123, amount: "100.00" }],
+]) {
+	test(`paper/recovery intent ${path} is never queued or replayed`, async () => {
+		const { runtime, context, navigator, window, database, calls } = fixture()
+		await runtime.activate(context)
+		await assert.rejects(
+			window.fetch(`${origin}/api/v1${path}`, { method: "POST", body: JSON.stringify(body) }),
+			/not queued|not queued or replayed/
+		)
+		await assert.rejects(
+			runtime.enqueueRequest({ method: "POST", url: `/api/v1${path}`, body, title: "Paper" }),
+			/not queued|not queued or replayed/
+		)
+		assert.equal((await runtime.listMutations()).length, 0)
+		const mutation = await runtime.enqueueRequest({
+			method: "POST",
+			url: "/api/v1/payments",
+			body: { id: 42 },
+			title: "Legacy retained paper intent",
+		})
+		const saved = database.stores.get("mutations").get(mutation.id)
+		saved.payload.url = `/api/v1${path}`
+		saved.payload.body = structuredClone(body)
+		const original = JSON.stringify(saved.payload)
+		navigator.onLine = true
+		await runtime.sync(true)
+		await runtime.sync(true)
+		const retained = database.stores.get("mutations").get(mutation.id)
+		assert.equal(retained.status, "failed")
+		assert.equal(JSON.stringify(retained.payload), original)
+		assert.equal(
+			calls.some(call => call.url.includes(path)),
+			false
+		)
+	})
+}
+test("paper serials cannot enter the dedicated offline sales-draft queue", async () => {
+	const { runtime, context } = fixture()
+	await runtime.activate(context)
+	await assert.rejects(
+		runtime.enqueue({ kind: "sales-draft", title: "Paper", payload: { manualSerial: "P-1" } }),
+		/remain gated/
+	)
+	assert.equal((await runtime.listMutations()).length, 0)
+})
+
+test("a lost online paper-register response never becomes an electronic invoice replay", async () => {
+	const { runtime, context, navigator, window, calls } = fixture({
+		failRequest: url => url.includes("/einvoice/downtime-paper-invoices"),
+	})
+	await runtime.activate(context)
+	navigator.onLine = true
+	await assert.rejects(
+		window.fetch(`${origin}/api/v1/einvoice/downtime-paper-invoices`, {
+			method: "POST",
+			body: JSON.stringify({ bookletSerial: "P-1", issuedDate: "2025-01-02", exempt: "100.00" }),
+		}),
+		/outcome could not be confirmed/
+	)
+	assert.equal((await runtime.listMutations()).length, 0)
+	await runtime.sync(true)
+	assert.equal(
+		calls.filter(call => call.url.includes("/einvoice/downtime-paper-invoices")).length,
+		1
+	)
+	assert.equal(
+		calls.some(call => call.url.includes("offline-serial-sync")),
+		false
+	)
+})

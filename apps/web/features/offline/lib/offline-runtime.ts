@@ -88,6 +88,32 @@ export function offlineRuntimeFactory(
 	}
 	const creditOnlineMessage =
 		"Connect to the internet to manage credit memos and recorded refunds. Review invoice history before retrying; these actions are not queued offline."
+	const paperOnlineMessage =
+		"Record report-only paper evidence online. Paper requests are not queued or replayed; review retained history before retrying."
+	const paperRecoveryMessage =
+		"Paper-to-electronic recovery and final offline issuance remain gated pending an approved policy. Review retained source facts online; these requests are not queued or replayed."
+	function paperRequestMessage(value: string, body?: unknown): string | null {
+		try {
+			const path = new URL(value, location.origin).pathname
+			if (/^\/api\/v1\/einvoice\/downtime-paper-invoices\/?$/.test(path)) return paperOnlineMessage
+			if (/^\/api\/v1\/einvoice\/offline-blocks\/?$/.test(path)) return paperRecoveryMessage
+			if (!/^\/api\/v1\/sales-invoice-official-receipt\/invoices(?:\/|$)/.test(path)) return null
+			if (!body || typeof body !== "object" || Array.isArray(body)) return null
+			const raw = body as Record<string, unknown>
+			const invoice =
+				raw.json && typeof raw.json === "object" && !Array.isArray(raw.json)
+					? (raw.json as Record<string, unknown>)
+					: raw
+			if (
+				(typeof invoice.manualSerial === "string" && invoice.manualSerial.trim()) ||
+				(invoice.reservedOfficialNumber !== undefined && invoice.reservedOfficialNumber !== null)
+			)
+				return paperRecoveryMessage
+		} catch {
+			return null
+		}
+		return null
+	}
 	function rewriteStoredIds(value: unknown, ids: ReadonlyMap<string, string>): unknown {
 		if (typeof value === "string") {
 			let next = ids.get(value) ?? value
@@ -561,6 +587,8 @@ export function offlineRuntimeFactory(
 	window.fetch = async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input), location.href)
 		const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
+		if (!navigator.onLine && writeMethods.includes(method) && paperRequestMessage(url.href))
+			throw new Error(paperRequestMessage(url.href)!)
 		if (!navigator.onLine && writeMethods.includes(method) && liveCreditRequest(url.href))
 			throw new Error(creditOnlineMessage)
 		if (!navigator.onLine && writeMethods.includes(method) && liveEmailRequest(url.href))
@@ -586,6 +614,16 @@ export function offlineRuntimeFactory(
 							.text()
 							.catch(() => undefined)
 					: undefined
+		if (!navigator.onLine && writeMethods.includes(method) && rawBody) {
+			let body: unknown
+			try {
+				body = JSON.parse(rawBody)
+			} catch {
+				body = null
+			}
+			const message = paperRequestMessage(url.href, body)
+			if (message) throw new Error(message)
+		}
 		if (!navigator.onLine && watched) {
 			const saved = await offlineDocument(url)
 			if (saved) return saved
@@ -707,6 +745,13 @@ export function offlineRuntimeFactory(
 		},
 		async enqueue(input) {
 			await initialized
+			if (input.kind === "sales-draft") {
+				const message = paperRequestMessage(
+					"/api/v1/sales-invoice-official-receipt/invoices",
+					input.payload
+				)
+				if (message) throw new Error(message)
+			}
 			if (!valid(context))
 				throw new Error(
 					"Open the accounting app online first to enable this device's offline workspace."
@@ -785,6 +830,24 @@ export function offlineRuntimeFactory(
 						if (!navigator.onLine || currentGeneration !== generation || currentScope !== scope())
 							break
 						let response: Response
+						const heldPaperMessage =
+							mutation.kind === "request"
+								? paperRequestMessage(String(mutation.payload.url ?? ""), mutation.payload.body)
+								: mutation.kind === "sales-draft"
+									? paperRequestMessage(
+											"/api/v1/sales-invoice-official-receipt/invoices",
+											mutation.payload
+										)
+									: null
+						if (heldPaperMessage) {
+							mutation.status = "failed"
+							mutation.error = heldPaperMessage
+							await store("mutations", "readwrite", store =>
+								store.put({ ...mutation, key: mutation.id })
+							)
+							await notify()
+							continue
+						}
 						try {
 							if (mutation.kind === "request") {
 								const payload = mutation.payload as {
@@ -1102,6 +1165,8 @@ export function offlineRuntimeFactory(
 			title: string
 		}) {
 			await initialized
+			const paperMessage = paperRequestMessage(input.url, input.body)
+			if (paperMessage) throw new Error(paperMessage)
 			if (liveCreditRequest(input.url)) throw new Error(creditOnlineMessage)
 			if (liveEmailRequest(input.url))
 				throw new Error(
@@ -1201,7 +1266,8 @@ export function offlineRuntimeFactory(
 	queueWrite = async (url, method, rawBody) => {
 		if (url.origin !== location.origin || !url.pathname.startsWith("/api/v1/")) return null
 		if (url.pathname.startsWith("/api/v1/offline/")) return null
-		if (liveEmailRequest(url.href) || liveCreditRequest(url.href)) return null
+		if (liveEmailRequest(url.href) || liveCreditRequest(url.href) || paperRequestMessage(url.href))
+			return null
 		let payload: Record<string, unknown> = {}
 		if (rawBody) {
 			try {

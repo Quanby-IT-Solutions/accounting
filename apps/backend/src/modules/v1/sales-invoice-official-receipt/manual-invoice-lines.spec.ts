@@ -768,7 +768,14 @@ describe("manual and scanned invoice lines", () => {
 		expect(invoice).toMatchObject({ status: "draft", invoiceNo: "" })
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 		expect(service.getPostingAccountId).not.toHaveBeenCalled()
-		expect(tx.execute).not.toHaveBeenCalled()
+		// The paper-recovery boundary reads stored identity before validating tax.
+		expect(tx.execute).toHaveBeenCalledTimes(1)
+		const identityCalls = tx.execute.mock.calls as unknown as [
+			Parameters<PgDialect["sqlToQuery"]>[0],
+		][]
+		const identityRead = new PgDialect().sqlToQuery(identityCalls[0]![0])
+		expect(identityRead.sql).toContain("SELECT to_jsonb(invoice)")
+		expect(identityRead.sql).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/i)
 		expect(insert).not.toHaveBeenCalled()
 		expect(update).not.toHaveBeenCalled()
 	})

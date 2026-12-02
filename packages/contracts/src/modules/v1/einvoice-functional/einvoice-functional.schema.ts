@@ -353,24 +353,46 @@ export const DowntimeExportResultSchema = z.object({
 	bodyBase64: z.string(),
 })
 
-export const RecordDowntimePaperSchema = z.object({
-	bookletSerial: z
-		.string()
-		.trim()
-		.min(1)
-		.max(40)
-		.regex(/^[A-Za-z0-9][A-Za-z0-9./-]*$/),
-	issuedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/),
-	deviceId: z.string().trim().max(64).optional(),
-	customerName: z.string().trim().max(160).optional(),
-	customerTin: z.string().trim().max(40).optional(),
-	details: z.string().trim().max(500).optional(),
-	vatable: z.string().optional(),
-	vat: z.string().optional(),
-	exempt: z.string().optional(),
-	zeroRated: z.string().optional(),
-	total: z.string().optional(),
-})
+export const RecordDowntimePaperSchema = z
+	.object({
+		bookletSerial: z
+			.string()
+			.trim()
+			.min(1)
+			.max(40)
+			.regex(/^[A-Za-z0-9][A-Za-z0-9./-]*$/),
+		issuedAt: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
+			.refine(value => {
+				const time = new Date(value)
+				return (
+					Number.isFinite(time.getTime()) && time.toISOString().slice(0, 19) === value.slice(0, 19)
+				)
+			}, "Enter the actual UTC date/time printed on the paper invoice.")
+			.optional(),
+		issuedDate: z
+			.string()
+			.regex(/^\d{4}-\d{2}-\d{2}$/)
+			.refine(value => {
+				const date = new Date(`${value}T00:00:00Z`)
+				return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+			}, "Enter the original calendar date printed on the paper invoice.")
+			.optional(),
+		deviceId: z.string().trim().max(64).optional(),
+		customerName: z.string().trim().max(160).optional(),
+		customerTin: z.string().trim().max(40).optional(),
+		details: z.string().trim().max(500).optional(),
+		vatable: z.string().optional(),
+		vat: z.string().optional(),
+		exempt: z.string().optional(),
+		zeroRated: z.string().optional(),
+		total: z.string().optional(),
+	})
+	.refine(value => Boolean(value.issuedDate) !== Boolean(value.issuedAt), {
+		message: "Provide the original paper date or its recorded UTC timestamp, not both.",
+		path: ["issuedDate"],
+	})
 
 export const RecordDowntimePaperResultSchema = z.object({
 	id: z.number().int(),

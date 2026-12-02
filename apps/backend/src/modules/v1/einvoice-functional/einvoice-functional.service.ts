@@ -29,6 +29,7 @@ import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capab
 
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs } from "@/config/contract-types"
+import { assertOfflineFinalIssuanceAllowed } from "@/modules/v1/sales-controls/paper-recovery-policy"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 import { SalesSummaryService } from "@/modules/v1/sales-summary/sales-summary.service"
 
@@ -39,6 +40,8 @@ import {
 
 type SeriesTransaction = Pick<ReturnType<typeof createDBClient>, "execute">
 type LockedBranchSeries = typeof branchDocumentSeries.$inferSelect
+// Keep legacy allocator checks type-checked while the policy currently always throws.
+const checkOfflineFinalIssuance: () => void = assertOfflineFinalIssuanceAllowed
 
 @Injectable()
 export class EinvoiceFunctionalService {
@@ -96,6 +99,7 @@ export class EinvoiceFunctionalService {
 		input: V1Inputs["einvoiceFunctional"]["reserveOfflineBlock"],
 		actorId: string
 	) {
+		checkOfflineFinalIssuance()
 		if (!(await schemaCapability(this.db)).birFunctional)
 			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const actor = await requireCompanyActor(actorId)

@@ -322,51 +322,36 @@ describe("transactional branch-series administration", () => {
 		).resolves.toMatchObject({ nextNo: 101, endNo: 100 })
 	})
 
-	it.each(["save", "reserve"])(
-		"rejects ambiguous active three/five-digit series aliases on %s",
-		async action => {
-			const f = fixture()
-			f.state.series.push({ ...f.state.series[0], id: 9, branchCode: "001" })
-			const result =
-				action === "save"
-					? f.service.saveBranchSeries(input as never, "admin")
-					: f.service.reserveOfflineBlock(reserveInput as never, "admin")
-			await expect(result).rejects.toThrow("ambiguous active series aliases")
-			expect(f.committed).toEqual([])
-		}
-	)
+	it("rejects ambiguous active three/five-digit series aliases on save", async () => {
+		const f = fixture()
+		f.state.series.push({ ...f.state.series[0], id: 9, branchCode: "001" })
+		await expect(f.service.saveBranchSeries(input as never, "admin")).rejects.toThrow(
+			"ambiguous active series aliases"
+		)
+		expect(f.committed).toEqual([])
+	})
 
-	it.each(["save", "reserve"])("rejects ambiguous branch aliases on %s", async action => {
+	it("rejects ambiguous branch aliases on save", async () => {
 		const f = fixture()
 		f.state.branches.push({ id: 9 })
-		const result =
-			action === "save"
-				? f.service.saveBranchSeries(input as never, "admin")
-				: f.service.reserveOfflineBlock(reserveInput as never, "admin")
-		await expect(result).rejects.toThrow("ambiguous branch aliases")
+		await expect(f.service.saveBranchSeries(input as never, "admin")).rejects.toThrow(
+			"ambiguous branch aliases"
+		)
 		expect(f.committed).toEqual([])
 	})
 
 	it.each(["001", "00001"])(
-		"reserves normalized branch %s without touching the head-office series",
+		"keeps new offline final-number reservation gated for branch %s before any database work",
 		async branchCode => {
 			const f = fixture()
 			await expect(
 				f.service.reserveOfflineBlock({ ...reserveInput, branchCode } as never, "admin")
-			).resolves.toMatchObject({ branchCode: "00001", startNo: 1, endNo: 5 })
-			expect(f.state.series[0]!.nextNo).toBe(6)
-			expect(f.state.blocks[0]!.prefix).toBe("BR001-")
-			expect(f.state.usage).toHaveLength(5)
-			expect(f.committed).toEqual(["counter", "block", "scope", "usage"])
+			).rejects.toThrow("Offline final invoice issuance is gated")
+			expect(f.queries).toEqual([])
+			expect(f.committed).toEqual([])
+			expect(f.state.series[0]!.nextNo).toBe(1)
+			expect(f.state.blocks).toEqual([])
+			expect(f.state.usage).toEqual([])
 		}
 	)
-
-	it("refuses a missing non-head series instead of consuming company numbers", async () => {
-		const f = fixture()
-		f.state.series = []
-		await expect(f.service.reserveOfflineBlock(reserveInput as never, "admin")).rejects.toThrow(
-			"no active invoice series"
-		)
-		expect(f.committed).toEqual([])
-	})
 })

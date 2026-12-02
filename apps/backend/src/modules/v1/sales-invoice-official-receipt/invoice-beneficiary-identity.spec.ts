@@ -138,7 +138,7 @@ describe("invoice beneficiary identity metadata", () => {
 		const before = structuredClone(state)
 		await expect(
 			service.update({ ...input, id: 42, manualSerial: "PAPER-OLD" }, "actor")
-		).rejects.toThrow("cannot change between electronic and manual")
+		).rejects.toThrow("Manual paper invoice recovery is gated")
 		expect(state).toEqual(before)
 	})
 
