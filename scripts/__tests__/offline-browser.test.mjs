@@ -139,7 +139,17 @@ window.fixture.boot().catch(error => { window.fixture.error = error.message; doc
 				synchronized.push(invoice)
 				return send(
 					"application/json",
-					JSON.stringify({ id: 42, recordId: "42", referenceNo: "000042", finalNumber: "000042" })
+					JSON.stringify({
+						id: 42,
+						mutationId: invoice.idempotencyKey,
+						recordId: "42",
+						referenceNo: "000042",
+						invoiceNo: "000042",
+						finalNumber: "000042",
+						renumbered: false,
+						offlineReference: invoice.offlineReference,
+						offlineCreatedAt: invoice.createdAt,
+					})
 				)
 			}
 			if (path.startsWith("/api/")) return send("application/json", "[]")
@@ -177,7 +187,9 @@ window.fixture.boot().catch(error => { window.fixture.error = error.message; doc
 			})
 			const invoice = await page.evaluate(() => window.fixture.capture())
 			assert.equal(invoice.pendingSync, true)
-			assert.equal(invoice.invoiceNo, "000042")
+			assert.equal(invoice.invoiceNo, invoice.offlineReference)
+			assert.equal(invoice.status, "draft")
+			assert.equal(invoice.postingStatus, "not_posted")
 			assert.match(invoice.id, /^tmp_/)
 			assert.match(invoice.offlineReference, /^OFF-\d{8}-\d{9}-[0-9A-F]{32}$/)
 			assert.equal(

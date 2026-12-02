@@ -2656,6 +2656,35 @@ for (const salesType of ["cash", "credit"]) {
 	})
 }
 
+test("an offline create result is shown as a local draft awaiting server issuance", async () => {
+	const reference = "OFF-20261128-153045123-E4F156D2657C4B0180A9B49A8D0A1320"
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA],
+		onCreate: async payload => ({
+			...numberedInvoice,
+			...payload,
+			id: "tmp_e4f156d2-657c-4b01-80a9-b49a8d0a1320",
+			invoiceNo: reference,
+			offlineReference: reference,
+			pendingSync: true,
+			status: "draft",
+			postingStatus: "not_posted",
+		}),
+	})
+	await page.create()
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	page.input("invoice-line-0-articles", "Offline service")
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "100")
+	await page.submit("Create & Post Invoice")
+	assert.match(page.text(), /Offline draft OFF-.*Reconnect to submit it for server issuance/)
+	assert.match(page.text(), /No official invoice number has been issued/)
+	assert.doesNotMatch(page.text(), /Provisional No\.|final number follows/)
+	assert.equal(page.writes.filter(write => write.kind === "post").length, 0)
+	assert.equal(page.editorOpen(), false)
+})
+
 test("an existing draft can post even when new invoice setup or numbering is unavailable", async () => {
 	const page = await mount({
 		invoices: [{ ...numberedInvoice }],
@@ -4682,6 +4711,8 @@ test("saved offline invoice history keeps the provisional reference, original ca
 		primaryDocumentNo: "000042",
 		offlineReference: "OFF-20261128-153045123-E4F156D2657C4B0180A9B49A8D0A1320",
 		offlineCreatedAt: "2026-11-28T07:30:45.123Z",
+		offlineProvisionalNumber: "000017",
+		finalNumber: "000042",
 	})
 	const page = await mount({ invoices: [invoice] })
 	await openSavedInvoice(page)
@@ -4692,6 +4723,8 @@ test("saved offline invoice history keeps the provisional reference, original ca
 	assert.ok(text(history).includes(`Local reference (provisional)${invoice.offlineReference}`))
 	assert.ok(text(history).includes(`Captured on this device (UTC)${invoice.offlineCreatedAt}`))
 	assert.ok(text(history).includes("Server invoice number000042"))
+	assert.ok(text(history).includes("Captured offline with local reference 000017"))
+	assert.doesNotMatch(text(history), /Issued offline|Offline issuance/)
 	assert.equal(invoice.invoiceNo, "000042")
 	assert.equal(page.writes.length, 0)
 	const editPage = await mount({ invoices: [invoice], series: salesSeries, taxes: mixedVatTaxes })

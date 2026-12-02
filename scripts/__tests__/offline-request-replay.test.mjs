@@ -73,7 +73,7 @@ function memoryIndexedDb() {
 	}
 }
 
-function fixture() {
+function fixture({ serialAcknowledgment } = {}) {
 	const helper = load("packages/contracts/src/offline-invoice.ts")
 	const database = memoryIndexedDb()
 	const context = {
@@ -105,7 +105,19 @@ function fixture() {
 				})
 			}
 			if (url.endsWith("/einvoice/offline-serial-sync"))
-				return Response.json({ id: "42", referenceNo: "SI-000042", invoiceNo: "000042" })
+				return Response.json(
+					serialAcknowledgment?.(body) ?? {
+						id: 42,
+						mutationId: body.idempotencyKey,
+						recordId: "42",
+						referenceNo: "BR-000042",
+						invoiceNo: "BR-000042",
+						finalNumber: "BR-000042",
+						renumbered: false,
+						offlineReference: body.offlineReference ?? null,
+						offlineCreatedAt: body.createdAt,
+					}
+				)
 			return Response.json({ id: "42", referenceNo: "SI-000042" })
 		},
 	}
@@ -133,7 +145,7 @@ function fixture() {
 		{ "@repo/contracts/offline-invoice": helper },
 		globals
 	).offlineRuntimeFactory()
-	return { runtime, context, navigator, calls, window }
+	return { runtime, context, navigator, calls, window, database }
 }
 
 test("an offline invoice, post, and payment replay in order with server ids", async () => {
@@ -145,9 +157,14 @@ test("an offline invoice, post, and payment replay in order with server ids", as
 	})
 	const invoice = await created.json()
 	assert.equal(invoice.pendingSync, true)
-	assert.equal(invoice.invoiceNo, "000001")
 	assert.match(invoice.offlineReference, /^OFF-\d{8}-\d{9}-[0-9A-F]{32}$/)
+	assert.equal(invoice.invoiceNo, invoice.offlineReference)
+	assert.equal(invoice.primaryDocumentNo, invoice.offlineReference)
+	assert.equal(invoice.record.invoiceNo, invoice.offlineReference)
+	assert.equal(invoice.status, "draft")
+	assert.equal(invoice.postingStatus, "not_posted")
 	assert.match(invoice.id, /^tmp_/)
+	const originalPayload = JSON.stringify((await runtime.listMutations())[0].payload)
 	const posted = await window.fetch(`${origin}/api/v1/sales-invoices/${invoice.id}/post`, {
 		method: "POST",
 		body: JSON.stringify({ id: invoice.id }),
@@ -161,6 +178,10 @@ test("an offline invoice, post, and payment replay in order with server ids", as
 	const rows = await list.json()
 	assert.equal(rows[0].id, invoice.id)
 	assert.equal(rows[0].pendingSync, true)
+	assert.equal(rows[0].invoiceNo, invoice.offlineReference)
+	assert.equal(rows[0].status, "draft")
+	assert.equal(rows[0].postingStatus, "not_posted")
+	assert.equal(JSON.stringify((await runtime.listMutations())[0].payload), originalPayload)
 	assert.equal(list.headers.get("X-QAcctg-Offline-Data"), "1")
 	assert.equal(calls.length, 0)
 	navigator.onLine = true
@@ -178,7 +199,97 @@ test("an offline invoice, post, and payment replay in order with server ids", as
 	assert.match(sent[0].key, /^[0-9a-f-]{36}$/i)
 	const remaining = await runtime.listMutations()
 	assert.equal(remaining.filter(row => row.status !== "synced").length, 0)
+	assert.equal(remaining[0].result.referenceNo, "BR-000042")
+	assert.equal(JSON.stringify(remaining[0].payload), originalPayload)
 })
+
+test("older queued numeric references display as drafts without rewriting their replay payload", async () => {
+	const { runtime, context, navigator, calls, window, database } = fixture()
+	await runtime.activate(context)
+	await window.fetch(`${origin}/api/v1/sales-invoices`, {
+		method: "POST",
+		body: JSON.stringify({ customerId: 1 }),
+	})
+	const [stored] = database.stores.get("mutations").values()
+	delete stored.offlineReference
+	stored.payload.body = {
+		customerId: 1,
+		invoiceNo: "000017",
+		referenceNo: "000017",
+		status: "posted",
+		postingStatus: "posted",
+	}
+	const originalPayload = JSON.stringify(stored.payload)
+	const originalNumber = stored.provisionalNumber
+	const [invoice] = await (await window.fetch(`${origin}/api/v1/sales-invoices`)).json()
+	assert.equal(invoice.invoiceNo, "Offline draft")
+	assert.equal(invoice.primaryDocumentNo, "Offline draft")
+	assert.equal(invoice.status, "draft")
+	assert.equal(invoice.postingStatus, "not_posted")
+	assert.equal(invoice.offlineReference, null)
+	assert.equal(JSON.stringify((await runtime.listMutations())[0].payload), originalPayload)
+
+	navigator.onLine = true
+	await runtime.sync()
+	const sent = calls.find(call => call.url.endsWith("/einvoice/offline-serial-sync"))
+	assert.equal(sent.body.provisionalNumber, originalNumber)
+	assert.deepEqual(sent.body.payload, stored.payload.body)
+	assert.equal(Object.hasOwn(sent.body, "offlineReference"), false)
+	assert.equal(JSON.stringify((await runtime.listMutations())[0].payload), originalPayload)
+})
+
+for (const [name, change] of [
+	["missing identity", { mutationId: undefined }],
+	["wrong mutation", { mutationId: "another-mutation" }],
+	["mismatched record", { recordId: "43" }],
+	["nonpositive record", { id: 0, recordId: "0" }],
+	["missing official number", { invoiceNo: "", finalNumber: "", referenceNo: "" }],
+	["different final number", { finalNumber: "BR-000043" }],
+	["different reference", { referenceNo: "BR-000043" }],
+	["renumbered invoice", { renumbered: true }],
+	["different capture reference", { offlineReference: "another-reference" }],
+	["different capture time", { offlineCreatedAt: "2026-01-01T00:00:00.000Z" }],
+]) {
+	test(`a ${name} acknowledgment keeps the draft queued and blocks dependent posting`, async () => {
+		const { runtime, context, navigator, calls, window, database } = fixture({
+			serialAcknowledgment: body => ({
+				id: 42,
+				mutationId: body.idempotencyKey,
+				recordId: "42",
+				invoiceNo: "BR-000042",
+				finalNumber: "BR-000042",
+				referenceNo: "BR-000042",
+				renumbered: false,
+				offlineReference: body.offlineReference,
+				offlineCreatedAt: body.createdAt,
+				...change,
+			}),
+		})
+		await runtime.activate(context)
+		const invoice = await (
+			await window.fetch(`${origin}/api/v1/sales-invoices`, {
+				method: "POST",
+				body: JSON.stringify({ customerId: 1 }),
+			})
+		).json()
+		await window.fetch(`${origin}/api/v1/sales-invoices/${invoice.id}/post`, {
+			method: "POST",
+			body: JSON.stringify({ id: invoice.id }),
+		})
+		const originalPayload = JSON.stringify((await runtime.listMutations())[0].payload)
+		navigator.onLine = true
+		await runtime.sync()
+		const sent = calls.filter(call => !call.url.endsWith("/api/v1/offline/context"))
+		assert.deepEqual(sent.map(call => call.url), ["/api/v1/einvoice/offline-serial-sync"])
+		const [draft, post] = await runtime.listMutations()
+		assert.equal(draft.status, "pending")
+		assert.match(draft.error, /did not confirm.*identity and official number/)
+		assert.equal(draft.result, undefined)
+		assert.equal(post.status, "pending")
+		assert.equal(JSON.stringify(draft.payload), originalPayload)
+		assert.equal([...database.stores.get("meta").keys()].some(key => key.startsWith("ids:")), false)
+	})
+}
 
 test("discard removes the invoice and the payment that still points at it", async () => {
 	const { runtime, context, window } = fixture()

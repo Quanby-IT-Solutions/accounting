@@ -17,7 +17,7 @@ Work proceeds in ticket order. Each completed implementation has its own commit 
 | Ticket | Scope | Status | Acceptance / dependencies |
 | --- | --- | --- | --- |
 | QEI-001 | Server-controlled issuance date | Implemented | Philippine issuance date is server-controlled; issued records are immutable; original paper/history dates remain separate. |
-| QEI-002 | Preserve issued invoice numbers | Pending | Late/offline synchronization and retries never renumber an issued document or reuse a final number. Unresolved offline issuance claims remain gated. |
+| QEI-002 | Preserve issued invoice numbers | Implemented | Late/offline synchronization and retries never renumber an issued document or reuse a final number. Unresolved offline issuance claims remain gated. |
 | QEI-003 | Safe branch numbering | Pending | Counter administration and allocation serialize; stale edits cannot rewind counters; branch ranges/prefixes cannot collide. |
 | QEI-004 | Consistent branch identity | Pending | New previews, PDFs, buyer copies and archive captures use the issuing branch's registered identity; existing archived evidence stays unchanged. |
 | QEI-005 | Electronic ATP presentation | Pending | Electronic invoice inputs/rendering omit ATP; existing schema and manual-paper records remain intact. |
@@ -43,3 +43,13 @@ Electronic create/update/post boundaries select the Philippine calendar day from
 Previous-day statutory/group discount drafts require fresh review. The current UI and offline draft shell show read-only electronic date previews; the server controls the final issue day.
 
 Database-free verification: 94 backend tests across issuance, save, atomic posting, beneficiary identity and adjustment capture passed; seven focused current-UI tests and seven offline-shell tests passed; web typecheck passed. Two existing failures in the broader invoice-readiness suite were reproduced against the previous commit (registry message and historical payload expectation). No database schema or live records have been modified.
+
+### QEI-002
+
+Removed the active global offline reconciliation/renumbering algorithm. Serial synchronization acknowledges one saved invoice under its row lock and preserves the exact server-allocated number, including its prefix. It cannot change invoice/receipt numbers, other invoices or series counters. Client watermarks cannot allocate or rewind numbers. Complete retries of issued/locked invoices perform no writes.
+
+New requests bind actor/company, normalized payload, device, operation key and capture provenance using the existing request-hash column. Conflicts and unverifiable legacy requests require review of the existing record rather than repair or resubmission under a new key. Initial creation and acknowledgement are separate recoverable transactions; this does not promise atomic attachment of provenance to an earlier draft archive. Existing notices remain readable.
+
+The browser displays offline draft references and verifies the server's identity/number acknowledgement before mapping temporary IDs or releasing dependent requests. Unconfirmed responses stay queued. Original queued payloads and numeric compatibility metadata are preserved.
+
+Database-free verification: 15 backend sync regression tests, 40 focused offline/invoice UI tests, one opt-in browser test against local mock endpoints, and web typecheck passed. Focused lint checks passed. No live database, email, or BIR operation was performed.

@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	ConflictException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
 import { sql } from "drizzle-orm"
 import PDFDocument from "pdfkit"
 
@@ -12,24 +17,15 @@ import {
 	type DowntimeInvoiceRow,
 	type DowntimeReportHeader,
 } from "@repo/contracts/downtime-invoice-report"
-import {
-	OFFLINE_SYNC_ADJUSTMENT_DOCUMENT_NAME,
-	numericSerial,
-	offlineSyncNoticeNumber,
-	planOfflineSync,
-	syncNotices,
-	unrecordedNotices,
-	type SerialParty,
-} from "@repo/contracts/offline-serial-reconcile"
-import { formatInvoiceNumber, normalizeInvoiceNumberDigits } from "@repo/contracts/receipt-template"
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
 import { CreateSalesInvoiceSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 import { createDBClient } from "@repo/db/client"
 import { DATABASE_UPDATE_MESSAGE, isMissingSchemaError } from "@repo/db/schema-capability"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs } from "@/config/contract-types"
-import { allocateAdjustmentSerial } from "@/modules/v1/adjustment-documents/adjustment-serial"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
+import { offlineRequestHash } from "@/modules/v1/workspace-data/offline.model"
 
 type SyncInput = V1Inputs["einvoiceFunctional"]["syncOfflineSerial"]
 type PaperInput = V1Inputs["einvoiceFunctional"]["recordDowntimePaperInvoice"]
@@ -37,9 +33,13 @@ type ReportInput = V1Inputs["einvoiceFunctional"]["downtimeInvoices"]
 
 type StoredInvoice = {
 	id: number
+	companyId: string
+	cashierId: string | null
+	transactionNo: string
+	requestHash: string | null
+	documentType: string
 	invoiceNo: string | null
-	receiptNo: string | null
-	createdAt: Date | string
+	finalNumber: string | null
 	recordOrigin: string | null
 	status: string
 	branchId: number | null
@@ -50,6 +50,8 @@ type StoredInvoice = {
 	serverReceivedAt: Date | string | null
 	deviceCreatedAt: Date | string | null
 	idempotencyKey: string | null
+	offlineReference: string | null
+	offlineCreatedAt: Date | string | null
 }
 
 function rowsOf<T>(result: unknown): T[] {
@@ -102,23 +104,60 @@ export class OfflineSerialService {
 	async sync(input: SyncInput, actorId: string) {
 		await this.assertReady()
 		const actor = await requireCompanyActor(actorId)
+		const createdAt = iso(input.createdAt)
+		const canonicalInput = input.createdAt.replace(
+			/(?:\.(\d{1,3}))?Z$/,
+			(_match, fraction: string | undefined) => `.${(fraction ?? "").padEnd(3, "0")}Z`
+		)
+		if (!createdAt || createdAt !== canonicalInput)
+			throw new BadRequestException("Enter the actual UTC capture time of this offline draft.")
+		const reference = input.offlineReference ?? null
+		if (
+			reference !== null &&
+			reference !== formatOfflineInvoiceReference(createdAt, input.idempotencyKey)
+		)
+			throw new BadRequestException(
+				"The offline reference does not match this draft's capture time and key."
+			)
+		if (input.payload.companyId !== undefined && input.payload.companyId !== actor.companyId)
+			throw new ConflictException("This offline draft belongs to another company workspace.")
 		const payload = { ...input.payload }
 		delete payload.reservedOfficialNumber
 		delete payload.deviceId
+		// The normal allocator resolves the selected branch; a provisional wire field cannot override it.
+		delete payload.issuingBranchCode
 		payload.companyId = actor.companyId
 		payload.cashierId = actor.id
 		const parsed = CreateSalesInvoiceSchema.safeParse(payload)
 		if (!parsed.success)
 			throw new BadRequestException(parsed.error.issues[0]?.message ?? "Invalid offline invoice.")
-		if (parsed.data.recordOrigin === "historical")
-			throw new BadRequestException("A historical record is not an offline invoice.")
+		if (parsed.data.recordOrigin === "historical" || parsed.data.manualSerial?.trim())
+			throw new BadRequestException(
+				"Record original historical or paper invoices in their separate workflow."
+			)
+		// Hash the normalized original request before creation assigns its server invoice day.
+		// lastCommonNumber is ignored compatibility metadata and never affects hashing or allocation.
+		const requestHash = offlineRequestHash(
+			actor.id,
+			actor.companyId,
+			input.idempotencyKey,
+			"sales-draft",
+			{
+				protocol: "immutable-offline-ack-v1",
+				payload: parsed.data,
+				deviceId: input.deviceId,
+				createdAt,
+				provisionalNumber: input.provisionalNumber,
+				offlineReference: reference,
+			}
+		)
 		const transactionNo = `OFFLINE-${input.idempotencyKey}`
 		let invoiceId = await this.findExisting(actor.companyId, input.idempotencyKey, transactionNo)
 		if (!invoiceId) {
 			try {
 				const created = await this.invoices.create(
 					parsed.data,
-					{ transactionNo, draftOnly: true },
+					{ transactionNo, draftOnly: true, qlegalRequestHash: requestHash },
 					actor.id
 				)
 				invoiceId = created.id
@@ -127,41 +166,106 @@ export class OfflineSerialService {
 				if (!invoiceId) throw error
 			}
 		}
-		const reference = input.offlineReference?.trim().toUpperCase()
-		const referenceOk =
-			reference &&
-			/^OFF-[0-9]{8}-[0-9]{9}-[0-9A-F]{32}$/.test(reference)
-		await this.db.execute(sql`
-			UPDATE sales_invoice
-			SET offline_provisional_number = COALESCE(offline_provisional_number, ${String(input.provisionalNumber)}),
-				client_device_id = COALESCE(client_device_id, ${input.deviceId}),
-				offline_device_created_at = COALESCE(offline_device_created_at, ${input.createdAt}::timestamptz),
-				server_received_at = COALESCE(server_received_at, now()),
-				offline_idempotency_key = COALESCE(offline_idempotency_key, ${input.idempotencyKey}),
-				offline_reference = CASE WHEN ${referenceOk} THEN COALESCE(offline_reference, ${reference ?? null}) ELSE offline_reference END,
-				offline_created_at = CASE WHEN ${referenceOk} THEN COALESCE(offline_created_at, ${input.createdAt}::timestamptz) ELSE offline_created_at END
-			WHERE id = ${invoiceId} AND company_id = ${actor.companyId}
-		`)
-		const result = await this.reconcile(actor.companyId, actor.id, actor.name, input.lastCommonNumber)
-		const assignment = result.assignments.find(row => row.idempotencyKey === input.idempotencyKey)
-		const invoiceNo = assignment ? result.formatted.get(assignment.key) : null
-		if (!invoiceNo) throw new ConflictException("The offline invoice was saved but not numbered.")
-		const notice = result.notices.find(row => row.idempotencyKey === input.idempotencyKey) ?? null
-		return {
-			id: invoiceId,
-			mutationId: input.idempotencyKey,
-			recordId: String(invoiceId),
-			referenceNo: invoiceNo,
-			invoiceNo,
-			provisionalNumber: String(input.provisionalNumber),
-			finalNumber: invoiceNo,
-			renumbered: assignment?.outcome !== null,
-			adjustmentDocumentNo: notice?.documentNo ?? null,
-			adjustmentDocumentName: notice ? OFFLINE_SYNC_ADJUSTMENT_DOCUMENT_NAME : null,
-			syncedAt: new Date().toISOString(),
-			offlineReference: referenceOk ? reference : null,
-			offlineCreatedAt: input.createdAt,
-		}
+		return this.db.transaction(async tx => {
+			const row = rowsOf<StoredInvoice>(
+				await tx.execute(sql`
+				SELECT id, company_id AS "companyId", cashier_id AS "cashierId", transaction_no AS "transactionNo",
+					qlegal_request_hash AS "requestHash", document_type AS "documentType", invoice_no AS "invoiceNo",
+					final_number AS "finalNumber", record_origin AS "recordOrigin", status, branch_id AS "branchId",
+					z_reading_id AS "zReadingId", locked_at AS "lockedAt", offline_provisional_number AS provisional,
+					client_device_id AS "deviceId", server_received_at AS "serverReceivedAt",
+					offline_device_created_at AS "deviceCreatedAt", offline_idempotency_key AS "idempotencyKey",
+					offline_reference AS "offlineReference", offline_created_at AS "offlineCreatedAt"
+				FROM sales_invoice WHERE id = ${invoiceId} AND company_id = ${actor.companyId} FOR UPDATE
+			`)
+			)[0]
+			if (!row) throw new NotFoundException("The offline invoice could not be found.")
+			if (!row.requestHash)
+				throw new ConflictException(
+					"This earlier offline invoice needs online review because its original request cannot be verified. Do not submit it under a new reference."
+				)
+			if (
+				row.companyId !== actor.companyId ||
+				row.cashierId !== actor.id ||
+				row.transactionNo !== transactionNo ||
+				row.requestHash !== requestHash ||
+				row.recordOrigin === "historical" ||
+				row.documentType !== parsed.data.documentType ||
+				(parsed.data.branchId !== undefined && row.branchId !== parsed.data.branchId)
+			)
+				throw new ConflictException(
+					"This offline reference is already bound to a different invoice request."
+				)
+			const invoiceNo = row.invoiceNo
+			if (!invoiceNo?.trim())
+				throw new ConflictException(
+					"The saved offline draft has no server invoice number. Review it online."
+				)
+			if (row.finalNumber !== null && row.finalNumber !== invoiceNo)
+				throw new ConflictException(
+					"The saved offline mapping disagrees with the issued invoice number. Review it online."
+				)
+			if (
+				(row.idempotencyKey !== null && row.idempotencyKey !== input.idempotencyKey) ||
+				(row.deviceId !== null && row.deviceId !== input.deviceId) ||
+				(row.provisional !== null && row.provisional !== String(input.provisionalNumber)) ||
+				(row.deviceCreatedAt !== null && iso(row.deviceCreatedAt) !== createdAt) ||
+				(row.offlineReference !== null && row.offlineReference !== reference) ||
+				(row.offlineCreatedAt !== null &&
+					(reference === null || iso(row.offlineCreatedAt) !== createdAt))
+			)
+				throw new ConflictException(
+					"The saved offline device or capture provenance does not match this request."
+				)
+			const complete =
+				row.idempotencyKey === input.idempotencyKey &&
+				row.deviceId === input.deviceId &&
+				row.provisional === String(input.provisionalNumber) &&
+				iso(row.deviceCreatedAt) === createdAt &&
+				row.finalNumber === invoiceNo &&
+				Boolean(iso(row.serverReceivedAt)) &&
+				row.offlineReference === reference &&
+				(reference === null || iso(row.offlineCreatedAt) === createdAt)
+			let syncedAt = iso(row.serverReceivedAt)
+			if (!complete) {
+				if (row.status !== "draft" || row.lockedAt || row.zReadingId)
+					throw new ConflictException(
+						"Review this issued or locked invoice online before attaching missing offline provenance."
+					)
+				const saved = rowsOf<{ serverReceivedAt: Date | string }>(
+					await tx.execute(sql`
+					UPDATE sales_invoice SET
+						offline_provisional_number = ${String(input.provisionalNumber)}, client_device_id = ${input.deviceId},
+						offline_device_created_at = ${createdAt}::timestamptz,
+						server_received_at = COALESCE(server_received_at, now()), offline_idempotency_key = ${input.idempotencyKey},
+						offline_reference = ${reference}, offline_created_at = ${reference === null ? null : createdAt}::timestamptz,
+						final_number = ${invoiceNo}
+					WHERE id = ${row.id} AND company_id = ${actor.companyId}
+					RETURNING server_received_at AS "serverReceivedAt"
+				`)
+				)[0]
+				syncedAt = iso(saved?.serverReceivedAt)
+				if (!syncedAt)
+					throw new ConflictException(
+						"The offline acknowledgment could not be confirmed. Retry the same draft."
+					)
+			}
+			return {
+				id: row.id,
+				mutationId: input.idempotencyKey,
+				recordId: String(row.id),
+				referenceNo: invoiceNo,
+				invoiceNo,
+				provisionalNumber: String(input.provisionalNumber),
+				finalNumber: invoiceNo,
+				renumbered: false,
+				adjustmentDocumentNo: null,
+				adjustmentDocumentName: null,
+				syncedAt: syncedAt!,
+				offlineReference: reference,
+				offlineCreatedAt: iso(row.deviceCreatedAt) ?? createdAt,
+			}
+		})
 	}
 
 	async reconciliation(actorId: string) {
@@ -246,9 +350,7 @@ export class OfflineSerialService {
 	async noticePdf(id: number, actorId: string) {
 		await this.assertReady()
 		const actor = await requireCompanyActor(actorId)
-		const notice = (
-			await this.reconciliation(actor.id)
-		).notices.find(row => row.id === id)
+		const notice = (await this.reconciliation(actor.id)).notices.find(row => row.id === id)
 		if (!notice) throw new NotFoundException("That adjustment notice was not found.")
 		const company = await this.companyHeader(actor.companyId)
 		const pdf = await renderNoticePdf(company, notice)
@@ -304,7 +406,9 @@ export class OfflineSerialService {
 		try {
 			rows = filterDowntimeInvoices(source, input)
 		} catch (error) {
-			throw new BadRequestException(error instanceof Error ? error.message : "Enter a valid date range.")
+			throw new BadRequestException(
+				error instanceof Error ? error.message : "Enter a valid date range."
+			)
 		}
 		const header: DowntimeReportHeader = {
 			companyName: company.name,
@@ -315,7 +419,12 @@ export class OfflineSerialService {
 			deviceOrUser: input.deviceOrUser,
 			generatedAt: new Date().toISOString(),
 		}
-		return { header, rows, totals: downtimeInvoiceTotals(rows), reportName: DOWNTIME_INVOICE_REPORT_NAME }
+		return {
+			header,
+			rows,
+			totals: downtimeInvoiceTotals(rows),
+			reportName: DOWNTIME_INVOICE_REPORT_NAME,
+		}
 	}
 
 	async downtimeExport(input: ReportInput & { format: "csv" | "pdf" }, actorId: string) {
@@ -324,7 +433,9 @@ export class OfflineSerialService {
 			return {
 				filename: "invoices-issued-during-downtime.csv",
 				contentType: "text/csv",
-				bodyBase64: Buffer.from(downtimeInvoiceCsv(report.header, report.rows), "utf8").toString("base64"),
+				bodyBase64: Buffer.from(downtimeInvoiceCsv(report.header, report.rows), "utf8").toString(
+					"base64"
+				),
 			}
 		}
 		const pdf = await renderReportPdf(report.header, report.rows)
@@ -335,272 +446,20 @@ export class OfflineSerialService {
 		}
 	}
 
-	private async noticeSerial(
-		tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> },
-		companyId: string,
-		branchId: number | null,
-		invoiceNumbers: string[]
-	) {
-		await tx.execute(sql`SAVEPOINT offline_notice_serial`)
-		try {
-			const allocated = await allocateAdjustmentSerial(tx, {
-				companyId,
-				branchId,
-				documentType: "offline_sync",
-				invoiceNumbers,
-			})
-			await tx.execute(sql`RELEASE SAVEPOINT offline_notice_serial`)
-			return allocated.documentNo
-		} catch (error) {
-			await tx.execute(sql`ROLLBACK TO SAVEPOINT offline_notice_serial`)
-			if (!(error instanceof BadRequestException) || error.message !== DATABASE_UPDATE_MESSAGE)
-				throw error
-		}
-		const sequence = rowsOf<{ issued: string | number }>(
-			await tx.execute(sql`
-				INSERT INTO offline_sync_notice_series (company_id, next_no)
-				VALUES (${companyId}, 2)
-				ON CONFLICT (company_id) DO UPDATE
-					SET next_no = offline_sync_notice_series.next_no + 1
-				RETURNING next_no - 1 AS issued
-			`)
-		)[0]
-		const issued = Number(sequence?.issued)
-		if (!Number.isSafeInteger(issued) || issued < 1)
-			throw new ConflictException("The adjustment notice number was not issued.")
-		return offlineSyncNoticeNumber(issued)
-	}
-
 	private async findExisting(companyId: string, key: string, transactionNo: string) {
 		const found = rowsOf<{ id: number }>(
 			await this.db.execute(sql`
-				SELECT id FROM sales_invoice
-				WHERE company_id = ${companyId}
-					AND (offline_idempotency_key = ${key} OR transaction_no = ${transactionNo})
-				ORDER BY CASE WHEN offline_idempotency_key = ${key} THEN 0 ELSE 1 END, id
-				LIMIT 1
-			`)
+			SELECT id FROM sales_invoice
+			WHERE transaction_no = ${transactionNo}
+				OR (company_id = ${companyId} AND offline_idempotency_key = ${key})
+			LIMIT 2
+		`)
 		)
+		if (found.length > 1)
+			throw new ConflictException(
+				"This offline reference matches conflicting saved records. Review them online."
+			)
 		return found[0]?.id ?? null
-	}
-
-	private async reconcile(companyId: string, userId: string, userName: string | null, watermark: number) {
-		return this.db.transaction(async tx => {
-			const series = rowsOf<{
-				id: number
-				startNo: string | number
-				nextNo: string | number
-				endNo: string | number
-				digits: number | null
-			}>(
-				await tx.execute(sql`
-					SELECT id, start_no AS "startNo", next_no AS "nextNo", end_no AS "endNo",
-						(SELECT invoice_number_digits FROM companies WHERE companies.id = document_series.company_id) AS digits
-					FROM document_series
-					WHERE company_id = ${companyId}
-						AND document_type IN ('sales_invoice', 'invoice')
-						AND is_primary = true AND is_active = true AND status = 'active'
-					ORDER BY CASE WHEN document_type = 'sales_invoice' THEN 0 ELSE 1 END, created_at
-					LIMIT 1
-					FOR UPDATE
-				`)
-			)[0]
-			if (!series) throw new BadRequestException("No active sales invoice series is configured.")
-			const stored = rowsOf<StoredInvoice>(
-				await tx.execute(sql`
-					SELECT id, invoice_no AS "invoiceNo", receipt_no AS "receiptNo", created_at AS "createdAt",
-						record_origin AS "recordOrigin", status, branch_id AS "branchId",
-						z_reading_id AS "zReadingId", locked_at AS "lockedAt",
-						offline_provisional_number AS provisional, client_device_id AS "deviceId",
-						server_received_at AS "serverReceivedAt", offline_device_created_at AS "deviceCreatedAt",
-						offline_idempotency_key AS "idempotencyKey"
-					FROM sales_invoice
-					WHERE company_id = ${companyId}
-					FOR UPDATE
-				`)
-			)
-			const protectedNumbers = new Set(
-				stored.flatMap(row => {
-					if (
-						row.recordOrigin === "historical" ||
-						row.status === "void" ||
-						row.lockedAt ||
-						row.zReadingId
-					) {
-						const number = numericSerial(row.invoiceNo)
-						return number ? [number] : []
-					}
-					return []
-				})
-			)
-			const parties: SerialParty[] = stored.flatMap(row => {
-				if (
-					row.recordOrigin === "historical" ||
-					row.status === "void" ||
-					row.lockedAt ||
-					row.zReadingId
-				)
-					return []
-				const currentNumber = numericSerial(row.invoiceNo)
-				const provisionalNumber = numericSerial(row.provisional)
-				if (currentNumber === null && provisionalNumber === null) return []
-				const created = iso(row.deviceCreatedAt) ?? iso(row.createdAt)
-				const received = iso(row.serverReceivedAt) ?? iso(row.createdAt)
-				if (!created || !received) return []
-				return [
-					{
-						key: `invoice:${row.id}`,
-						source: row.idempotencyKey ? "offline" : "online",
-						createdAt: created,
-						serverReceivedAt: received,
-						deviceId: row.deviceId || (row.idempotencyKey ? "device" : "online"),
-						currentNumber,
-						provisionalNumber,
-						idempotencyKey: row.idempotencyKey,
-					},
-				]
-			})
-			const plan = planOfflineSync({
-				clientWatermark: watermark,
-				seriesStartNo: Number(series.startNo) || 1,
-				invoices: parties,
-			})
-			if (plan.assignments.length > 500)
-				throw new BadRequestException(
-					"Too many invoices sit after the last number this device synced. Refresh the invoice list while online, then sync again."
-				)
-			if (plan.assignments.some(row => protectedNumbers.has(row.finalNumber)))
-				throw new ConflictException(
-					"A closed or manual invoice already uses a number needed for this sync."
-				)
-			const digits = normalizeInvoiceNumberDigits(series.digits)
-			const formatted = new Map<string, string>()
-			for (const assignment of plan.assignments) {
-				try {
-					formatted.set(assignment.key, formatInvoiceNumber(assignment.finalNumber, digits))
-				} catch (error) {
-					throw new BadRequestException(
-						error instanceof Error ? error.message : "The final invoice number is not valid."
-					)
-				}
-			}
-			const byId = new Map(stored.map(row => [row.id, row]))
-			const changing = plan.assignments.filter(assignment => {
-				const id = Number(assignment.key.slice("invoice:".length))
-				const current = byId.get(id)
-				return current && current.invoiceNo !== formatted.get(assignment.key)
-			})
-			for (const assignment of changing) {
-				const id = Number(assignment.key.slice("invoice:".length))
-				const temporary = `TMP-${id}`
-				await tx.execute(sql`
-					UPDATE sales_invoice
-					SET invoice_no = ${temporary}, receipt_no = ${temporary}, updated_at = now()
-					WHERE id = ${id} AND company_id = ${companyId}
-				`)
-			}
-			for (const assignment of plan.assignments) {
-				const id = Number(assignment.key.slice("invoice:".length))
-				const number = formatted.get(assignment.key)!
-				const current = byId.get(id)
-				const changed = Boolean(assignment.reason)
-				await tx.execute(sql`
-					UPDATE sales_invoice
-					SET invoice_no = ${number},
-						receipt_no = ${number},
-						final_number = ${number},
-						renumbered_at = CASE WHEN ${changed} THEN COALESCE(renumbered_at, now()) ELSE renumbered_at END,
-						renumber_reason = CASE WHEN ${changed} THEN ${assignment.reason} ELSE renumber_reason END,
-						updated_at = now()
-					WHERE id = ${id} AND company_id = ${companyId}
-				`)
-				if (changed && current?.invoiceNo !== number) {
-					await tx.execute(sql`
-						INSERT INTO audit_logs (
-							company_id, branch_id, user_id, user_name, action, module, entity_name, entity_id, activity, old_values, new_values
-						) VALUES (
-							${companyId}, ${current?.branchId ?? null}, ${userId}, ${userName}, 'update',
-							'offline_sync', 'sales_invoice', ${String(id)},
-							${`Renumbered sales invoice ${current?.invoiceNo ?? "unnumbered"} to final No. ${number}.`},
-							${JSON.stringify({ invoiceNo: current?.invoiceNo ?? null, provisional: assignment.provisionalNumber })}::jsonb,
-							${JSON.stringify({ invoiceNo: number, reason: assignment.reason })}::jsonb
-						)
-					`)
-				}
-			}
-			const recorded = rowsOf<{ idempotencyKey: string; finalNumber: string }>(
-				await tx.execute(sql`
-					SELECT idempotency_key AS "idempotencyKey", final_number AS "finalNumber"
-					FROM offline_sync_adjustment_notices
-					WHERE company_id = ${companyId}
-				`)
-			).flatMap(row => {
-				const finalNumber = numericSerial(row.finalNumber)
-				return finalNumber ? [{ idempotencyKey: row.idempotencyKey, finalNumber }] : []
-			})
-			const fresh = unrecordedNotices(syncNotices(plan.assignments), recorded)
-			const notices: { idempotencyKey: string; documentNo: string }[] = []
-			const invoiceNumbers = stored.flatMap(row => (row.invoiceNo ? [row.invoiceNo] : []))
-			for (const notice of fresh) {
-				const invoiceId = Number(notice.invoiceKey.slice("invoice:".length))
-				const documentNo = await this.noticeSerial(
-					tx,
-					companyId,
-					byId.get(invoiceId)?.branchId ?? null,
-					invoiceNumbers
-				)
-				const inserted = rowsOf<{ id: number }>(
-					await tx.execute(sql`
-						INSERT INTO offline_sync_adjustment_notices (
-							company_id, document_no, document_name, sales_invoice_id, idempotency_key,
-							provisional_number, final_number, offline_created_at, synced_at, reason,
-							device_id, user_id, user_name, outcome
-						) VALUES (
-							${companyId}, ${documentNo}, ${OFFLINE_SYNC_ADJUSTMENT_DOCUMENT_NAME}, ${invoiceId},
-							${notice.idempotencyKey}, ${String(notice.provisionalNumber)}, ${formatted.get(notice.invoiceKey) ?? String(notice.finalNumber)},
-							${notice.createdAt}::timestamptz, now(), ${notice.reason}, ${notice.deviceId},
-							${userId}, ${userName}, ${notice.outcome}
-						)
-						ON CONFLICT (company_id, idempotency_key, final_number) DO NOTHING
-						RETURNING id
-					`)
-				)
-				if (inserted[0]) {
-					notices.push({ idempotencyKey: notice.idempotencyKey, documentNo })
-					await tx.execute(sql`
-						INSERT INTO audit_logs (
-							company_id, user_id, user_name, action, module, entity_name, entity_id, activity, new_values
-						) VALUES (
-							${companyId}, ${userId}, ${userName}, 'create', 'offline_sync',
-							'offline_sync_adjustment_notice', ${String(inserted[0].id)},
-							${`Generated ${OFFLINE_SYNC_ADJUSTMENT_DOCUMENT_NAME} ${documentNo} for sales invoice ${invoiceId}.`},
-							${JSON.stringify({
-								documentNo,
-								documentName: OFFLINE_SYNC_ADJUSTMENT_DOCUMENT_NAME,
-								salesInvoiceId: invoiceId,
-								provisionalNumber: notice.provisionalNumber,
-								finalNumber: notice.finalNumber,
-							})}::jsonb
-						)
-					`)
-				}
-			}
-			const kept = stored.flatMap(row => {
-				if (plan.assignments.some(assignment => assignment.key === `invoice:${row.id}`)) return []
-				const number = numericSerial(row.invoiceNo)
-				return number ? [number] : []
-			})
-			const assignedMax = plan.assignments.reduce((highest, row) => Math.max(highest, row.finalNumber), 0)
-			const nextNo = Math.max(assignedMax, ...kept, 0) + 1
-			if (nextNo > Number(series.endNo))
-				throw new BadRequestException("The sales invoice series does not have enough unused numbers.")
-			await tx.execute(sql`
-				UPDATE document_series
-				SET next_no = ${nextNo}, updated_at = now()
-				WHERE id = ${series.id} AND next_no IS DISTINCT FROM ${nextNo}
-			`)
-			return { assignments: plan.assignments, formatted, notices }
-		})
 	}
 
 	private async downtimeRows(companyId: string): Promise<DowntimeInvoiceRow[]> {
@@ -674,7 +533,10 @@ export class OfflineSerialService {
 	}
 }
 
-function toDowntimeRow(row: Record<string, unknown>, source: "offline" | "paper"): DowntimeInvoiceRow[] {
+function toDowntimeRow(
+	row: Record<string, unknown>,
+	source: "offline" | "paper"
+): DowntimeInvoiceRow[] {
 	const created = iso(row.created as Date | string | null)
 	if (!created || typeof row.provisional !== "string" || !row.provisional.trim()) return []
 	return [
@@ -774,9 +636,11 @@ function renderReportPdf(header: DowntimeReportHeader, rows: readonly DowntimeIn
 			)
 		}
 		doc.moveDown(0.4)
-		doc.fontSize(9).text(
-			`TOTALS  Count ${totals.count}  VATable ${totals.vatable}  VAT ${totals.vat}  Exempt ${totals.exempt}  Zero-rated ${totals.zeroRated}  Total ${totals.total}`
-		)
+		doc
+			.fontSize(9)
+			.text(
+				`TOTALS  Count ${totals.count}  VATable ${totals.vatable}  VAT ${totals.vat}  Exempt ${totals.exempt}  Zero-rated ${totals.zeroRated}  Total ${totals.total}`
+			)
 	}, true)
 }
 

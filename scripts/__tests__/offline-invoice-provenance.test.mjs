@@ -122,3 +122,20 @@ test("draft status retains recorded provenance without changing the invoice head
 	assert.ok(html.includes("<strong>Offline draft reference</strong>"))
 	assert.ok(html.includes("<span>Invoice No.</span> 000042"))
 })
+
+test("new receipt renders describe device capture without claiming offline issuance or changing saved data", () => {
+	const saved = {
+		...receipt,
+		offlineProvisionalNumber: "000017",
+		offlineProvisionalIssuedAt: timestamp,
+	}
+	const before = JSON.stringify(saved)
+	for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+		const html = render(saved, DEFAULT_RECEIPT_TEMPLATE)
+		assert.ok(html.includes("Captured offline with local draft reference 000017"))
+		assert.ok(html.includes("28 Nov 2026 15:30:45 PHT"))
+		assert.doesNotMatch(html, /Issued offline|renumbered/i)
+		assert.ok(html.includes("<span>Invoice No.</span> 000042"))
+	}
+	assert.equal(JSON.stringify(saved), before)
+})

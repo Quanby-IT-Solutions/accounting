@@ -438,7 +438,7 @@ export async function offlineShellBrowser() {
 					)
 				)
 				if (mutation.kind === "sales-draft") {
-					item.append(element("p", "Offline sync adjustment", "caption"))
+					item.append(element("p", "Synchronization result", "caption"))
 					item.append(element("p", `Reference Invoice No. ${invoiceNo}`, "notice"))
 					item.append(
 						element("p", `Original device capture time ${dateText(mutation.createdAt)}`, "notice")

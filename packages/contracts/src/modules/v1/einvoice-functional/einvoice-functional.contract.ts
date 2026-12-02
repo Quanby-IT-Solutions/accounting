@@ -164,7 +164,7 @@ export const einvoiceFunctionalContract = {
 		.route({
 			method: "POST",
 			path: "/einvoice/offline-serial-sync",
-			summary: "Accept one offline invoice and assign final serials by creation time",
+			summary: "Accept one offline draft and retain its server-assigned invoice number",
 			tags: [TAG],
 		})
 		.input(SyncOfflineSerialSchema)

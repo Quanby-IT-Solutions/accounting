@@ -18,7 +18,7 @@ export type OfflineMutation = {
 	createdAt: string
 	/** Provisional local sales-draft reference; absent on legacy queue records. */
 	offlineReference?: string
-	/** Next number after the last invoice this device had synced, plus earlier offline invoices. */
+	/** Legacy replay hint; never an official invoice number. Keep unchanged for queued requests. */
 	provisionalNumber?: number
 	deviceId?: string
 	lastCommonNumber?: number

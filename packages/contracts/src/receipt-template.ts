@@ -511,7 +511,7 @@ function offlineProvisionalCaptionMarkup(receipt: ReceiptPreviewData) {
 			.map(part => [part.type, part.value])
 	)
 	const display = `${parts.day} ${parts.month} ${parts.year} ${parts.hour}:${parts.minute}:${parts.second}`
-	return `<p class="qb-receipt-offline-provisional">Issued offline as provisional No. ${escapeReceiptHtml(provisional)} on ${escapeReceiptHtml(display)}</p>`
+	return `<p class="qb-receipt-offline-provisional">Captured offline with local draft reference ${escapeReceiptHtml(provisional)} on ${escapeReceiptHtml(display)} PHT</p>`
 }
 
 /** Show only a complete saved draft reference and matching canonical device timestamp. */

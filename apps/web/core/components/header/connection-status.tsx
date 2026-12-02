@@ -111,7 +111,7 @@ export function ConnectionStatus() {
 					<dd className="text-right" role="status">
 						{liveLabel}
 					</dd>
-					<dt className="text-muted-foreground">Unsynced invoices</dt>
+					<dt className="text-muted-foreground">Unsynced invoice drafts</dt>
 					<dd className="text-right">{offline?.state?.pending ?? 0}</dd>
 					<dt className="text-muted-foreground">Need attention</dt>
 					<dd className="text-right">{offline?.state?.failed ?? 0}</dd>
@@ -122,8 +122,8 @@ export function ConnectionStatus() {
 					</p>
 				) : null}
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					Offline invoices stay on this device until sync finishes. The badge is the number still
-					waiting. Closing this tab warns you when any are unsynced.
+					Offline invoice drafts stay on this device until sync finishes. Official invoice numbers
+					are assigned by the server. Closing this tab warns you when any are unsynced.
 				</p>
 				<Link
 					href={"/accounting/offline-reconciliation" satisfies Route}
@@ -138,7 +138,7 @@ export function ConnectionStatus() {
 								<span className="font-medium">{draft.title}</span>
 								{draft.offlineReference ? (
 									<span className="text-muted-foreground">
-										Provisional {draft.offlineReference}
+										Offline draft {draft.offlineReference}
 									</span>
 								) : null}
 								<span

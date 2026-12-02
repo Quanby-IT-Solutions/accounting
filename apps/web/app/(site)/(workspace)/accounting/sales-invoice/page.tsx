@@ -3564,7 +3564,7 @@ export default function SalesInvoicePage() {
 				if ((saved as { pendingSync?: boolean }).pendingSync) {
 					setIsFormOpen(false)
 					setFormError(
-						`Provisional No. ${invoiceNumber(saved)} is saved on this device. Reconnect to sync it. The final number follows the time it was created.`
+						`Offline draft ${saved.offlineReference || invoiceNumber(saved)} is saved on this device. Reconnect to submit it for server issuance. No official invoice number has been issued.`
 					)
 					return
 				}
@@ -6370,8 +6370,8 @@ export default function SalesInvoicePage() {
 												detailInvoice.finalNumber.replace(/^0+/, "")
 												? [
 														[
-															"Offline issuance",
-															`Issued offline as provisional No. ${detailInvoice.offlineProvisionalNumber} on ${detailInvoice.offlineCreatedAt || "the device time"}`,
+															"Legacy offline capture",
+															`Captured offline with local reference ${detailInvoice.offlineProvisionalNumber} on ${detailInvoice.offlineCreatedAt || "the device time"}`,
 														],
 													]
 												: []),

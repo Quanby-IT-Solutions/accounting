@@ -94,6 +94,24 @@ export function offlineRuntimeFactory(
 		}
 		return null
 	}
+	function validInvoiceAcknowledgment(body: Record<string, unknown>, mutation: OfflineMutation) {
+		return Boolean(
+			body &&
+			body.mutationId === mutation.id &&
+			typeof body.id === "number" &&
+			Number.isSafeInteger(body.id) &&
+			body.id > 0 &&
+			body.recordId === String(body.id) &&
+			typeof body.invoiceNo === "string" &&
+			body.invoiceNo.trim().length > 0 &&
+			body.invoiceNo === body.finalNumber &&
+			body.invoiceNo === body.referenceNo &&
+			body.renumbered === false &&
+			(!mutation.offlineReference ||
+				(body.offlineReference === mutation.offlineReference &&
+					body.offlineCreatedAt === mutation.createdAt))
+		)
+	}
 	const tempIdPattern = /^tmp_[0-9a-f-]{36}$/i
 	function collectTemps(value: unknown, found = new Set<string>()) {
 		if (typeof value === "string" && tempIdPattern.test(value)) found.add(value)
@@ -136,6 +154,20 @@ export function offlineRuntimeFactory(
 			return false
 		if (/^\d+$/.test(last) || tempIdPattern.test(last)) return false
 		return true
+	}
+	function invoiceDraftDisplay(mutation: OfflineMutation) {
+		const method = String(mutation.payload.method ?? "POST").toUpperCase()
+		const url = String(mutation.payload.url ?? "")
+		if (!createsCollection(method, url) || !/invoice|receipt/i.test(url)) return {}
+		const reference = mutation.offlineReference || "Offline draft"
+		return {
+			invoiceNo: reference,
+			referenceNo: reference,
+			primaryDocumentNo: reference,
+			status: "draft",
+			postingStatus: "not_posted",
+			offlineReference: mutation.offlineReference ?? null,
+		}
 	}
 	function recordIdFrom(url: string, body: Record<string, unknown>, tempId: string) {
 		if (typeof body.id === "string" || typeof body.id === "number") return String(body.id)
@@ -480,6 +512,18 @@ export function offlineRuntimeFactory(
 				String(payload.tempId ?? mutation.id)
 			)
 		}
+		// Project local drafts without rewriting stored requests or their legacy replay metadata.
+		const localInvoices = new Map(
+			relevant
+				.filter(row => Object.keys(invoiceDraftDisplay(row)).length > 0)
+				.map(row => [String(row.payload.tempId ?? row.id), row])
+		)
+		data = mapLists(data, records =>
+			records.map(row => {
+				const mutation = localInvoices.get(String(row.id))
+				return mutation ? { ...row, ...invoiceDraftDisplay(mutation) } : row
+			})
+		)
 		return new Response(JSON.stringify(data), {
 			status: 200,
 			headers: { "Content-Type": "application/json", "X-QAcctg-Offline-Data": "1" },
@@ -770,6 +814,20 @@ export function offlineRuntimeFactory(
 										.clone()
 										.json()
 										.catch(() => ({}))) as Record<string, unknown>
+									if (
+										typeof mutation.provisionalNumber === "number" &&
+										!validInvoiceAcknowledgment(result, mutation)
+									) {
+										mutation.status = "pending"
+										mutation.error =
+											"The server did not confirm this invoice's identity and official number. The draft remains on this device; retry synchronization."
+										await store("mutations", "readwrite", store =>
+											store.put({ ...mutation, key: mutation.id })
+										)
+										error = mutation.error
+										await notify()
+										break
+									}
 									const serverId = readServerId(result)
 									if (payload.tempId && serverId) {
 										map.set(payload.tempId, serverId)
@@ -1018,11 +1076,13 @@ export function offlineRuntimeFactory(
 				/invoice|receipt/i.test(input.url)
 			const offlineReference = invoiceCreate ? formatReference(createdAt, id) : undefined
 			const lastCommonNumber = invoiceCreate ? await readLastInvoiceNumber() : 0
-			const alreadyIssued = invoiceCreate
+			const pendingLegacyNumbers = invoiceCreate
 				? rows.filter(row => row.status !== "synced" && typeof row.provisionalNumber === "number")
 						.length
 				: 0
-			const provisionalNumber = invoiceCreate ? lastCommonNumber + alreadyIssued + 1 : undefined
+			const provisionalNumber = invoiceCreate
+				? lastCommonNumber + pendingLegacyNumbers + 1
+				: undefined
 			if (offlineReference) {
 				if (typeof body.invoiceNo !== "string") body.invoiceNo = offlineReference
 				if (typeof body.referenceNo !== "string") body.referenceNo = offlineReference
@@ -1111,19 +1171,18 @@ export function offlineRuntimeFactory(
 				? (mutation.payload.body as Record<string, unknown>)
 				: payload
 		const tempId = String(mutation.payload.tempId ?? mutation.id)
+		const draftDisplay = invoiceDraftDisplay(mutation)
 		return Response.json({
 			...stored,
 			id: stored.id ?? tempId,
-			invoiceNo:
-				typeof mutation.provisionalNumber === "number"
-					? String(mutation.provisionalNumber).padStart(6, "0")
-					: stored.invoiceNo,
+			...draftDisplay,
 			pendingSync: true,
 			offlineReference:
 				typeof mutation.offlineReference === "string" ? mutation.offlineReference : null,
 			record: {
 				...stored,
 				id: stored.id ?? tempId,
+				...draftDisplay,
 				pendingSync: true,
 				updatedAt: mutation.createdAt,
 			},

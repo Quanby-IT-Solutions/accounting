@@ -46,7 +46,8 @@ or permission to backdate official issuance.
 The server's existing `createdAt` remains its receipt/creation time. The separate
 `offlineCreatedAt` preserves the reported device instant in UTC. The reference and
 queue/PDF displays use Philippine time; saved details also expose the original UTC
-instant for review. The entered business transaction date is a separate field.
+instant for review. The server selects the Philippine electronic issuance day;
+the device capture instant does not select or backdate that day.
 
 The timestamp controls the offline reference and local queue order. It **does not
 renumber previously issued invoices** or restore a global creation-time order
@@ -62,9 +63,25 @@ are not silently upgraded to the new protocol, and missing server provenance is
 not reconstructed from today's data. Existing invoices retain null offline
 reference/time values; their serials and dates are not rewritten.
 
-Apply `20261128140000_invoice_offline_reference.sql` before deploying the updated
-backend and web application. It adds the nullable pair, a pair/format constraint
-and company-scoped reference uniqueness without backfilling business records.
+The existing database must already support the offline metadata used by the
+application. Capability checks reject unsupported operations. This invoice-only
+branch does not apply schema changes or backfill existing business records.
+
+The legacy serial-sync endpoint also retains the exact number allocated by the
+normal invoice creation transaction, including its configured prefix. Its client
+watermark and numeric provisional value cannot allocate, reorder or rewind a
+server series. It acknowledges only the target record; it never rewrites the
+number or receipt number of that record or another invoice. Existing adjustment
+notices remain available as historical evidence; a provisional-draft mapping
+does not create a new renumbering notice.
+
+New serial-sync requests bind the operation ID to the original actor, payload and
+device capture details using the existing request-hash field. The initial draft
+creation stores that hash; a subsequent target-row transaction records the sync
+acknowledgement. An interruption between these steps is recovered by replaying
+the same request. A request with conflicting details is rejected. Older records
+without a verifiable request hash require review of the existing record; the
+server does not infer or replace their original request from a retry.
 
 The browser must retain its local data until synchronization is confirmed.
 Deleting drafts, clearing browser storage or confirming sign-out cleanup can

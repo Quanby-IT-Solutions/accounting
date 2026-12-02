@@ -15,10 +15,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/core/components/ui/table"
+import { orpc } from "@/services/orpc/client"
+import { getQueryClient } from "@/services/tanstack-query/query-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
-import { getQueryClient } from "@/services/tanstack-query/query-client"
-import { orpc } from "@/services/orpc/client"
 
 function when(value: string | null | undefined) {
 	if (!value) return "—"
@@ -36,7 +36,11 @@ export default function OfflineReconciliationPage() {
 	const report = useQuery(orpc.einvoiceFunctional.offlineReconciliation.queryOptions())
 	const [pdfError, setPdfError] = useState<string | null>(null)
 	const pending = (offline?.drafts ?? []).filter(
-		draft => draft.kind === "request" && typeof draft.provisionalNumber === "number"
+		draft =>
+			draft.status !== "synced" &&
+			(draft.kind === "sales-draft" ||
+				(draft.kind === "request" &&
+					(Boolean(draft.offlineReference) || typeof draft.provisionalNumber === "number")))
 	)
 	const synced = report.data?.invoices.length ?? 0
 
@@ -72,12 +76,12 @@ export default function OfflineReconciliationPage() {
 	return (
 		<PsmsModulePage
 			title="Offline invoice reconciliation"
-			description="Every offline invoice kept on this device or accepted by the server, with the number printed offline and the final serial."
+			description="Drafts captured on this device await server issuance. A local draft reference is separate from the official invoice number confirmed by the server."
 		>
 			<FinanceSummaryStrip
 				items={[
 					{ label: "Waiting on this device", value: pending.length },
-					{ label: "Synced offline invoices", value: synced },
+					{ label: "Synchronized invoices", value: synced },
 					{ label: OFFLINE_SYNC_ADJUSTMENT_DOCUMENT_NAME, value: report.data?.notices.length ?? 0 },
 				]}
 			/>
@@ -91,8 +95,8 @@ export default function OfflineReconciliationPage() {
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead>Provisional no.</TableHead>
-							<TableHead>Created</TableHead>
+							<TableHead>Offline draft reference</TableHead>
+							<TableHead>Captured on device</TableHead>
 							<TableHead>Device</TableHead>
 							<TableHead>Status</TableHead>
 						</TableRow>
@@ -100,15 +104,22 @@ export default function OfflineReconciliationPage() {
 					<TableBody>
 						{pending.length === 0 ? (
 							<TableRow>
-								<TableCell colSpan={4}>No unsynced invoices are stored on this device.</TableCell>
+								<TableCell colSpan={4}>
+									No unsynced invoice drafts are stored on this device.
+								</TableCell>
 							</TableRow>
 						) : (
 							pending.map(row => (
 								<TableRow key={row.id}>
-									<TableCell>{row.provisionalNumber}</TableCell>
+									<TableCell>
+										{row.offlineReference || "Older draft — reference not recorded"}
+									</TableCell>
 									<TableCell>{when(row.createdAt)}</TableCell>
 									<TableCell>{row.deviceId || "—"}</TableCell>
-									<TableCell>{row.status === "failed" ? row.error || "Needs retry" : "Pending"}</TableCell>
+									<TableCell>
+										{row.error ||
+											(row.status === "failed" ? "Needs retry" : "Draft — pending server issuance")}
+									</TableCell>
 								</TableRow>
 							))
 						)}
@@ -125,9 +136,9 @@ export default function OfflineReconciliationPage() {
 					<Table>
 						<TableHeader>
 							<TableRow>
-								<TableHead>Provisional no.</TableHead>
-								<TableHead>Final no.</TableHead>
-								<TableHead>Created offline</TableHead>
+								<TableHead>Legacy local reference</TableHead>
+								<TableHead>Server invoice number</TableHead>
+								<TableHead>Captured offline</TableHead>
 								<TableHead>Synced</TableHead>
 								<TableHead>Device</TableHead>
 								<TableHead>Status</TableHead>
@@ -150,6 +161,10 @@ export default function OfflineReconciliationPage() {
 			</section>
 			<section className="space-y-2">
 				<h2 className="text-sm font-semibold">{OFFLINE_SYNC_ADJUSTMENT_DOCUMENT_NAME}</h2>
+				<p className="text-muted-foreground text-xs">
+					Historical notices are retained as recorded evidence. New synchronization assigns the
+					official number once and preserves it on retries.
+				</p>
 				<Table>
 					<TableHeader>
 						<TableRow>
@@ -170,10 +185,20 @@ export default function OfflineReconciliationPage() {
 								<TableCell>{notice.deviceId}</TableCell>
 								<TableCell>{notice.userName || "—"}</TableCell>
 								<TableCell className="space-x-2">
-									<Button type="button" size="sm" variant="outline" onClick={() => printNotice(notice)}>
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										onClick={() => printNotice(notice)}
+									>
 										View / print
 									</Button>
-									<Button type="button" size="sm" variant="outline" onClick={() => void downloadNotice(notice.id, notice.documentNo)}>
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										onClick={() => void downloadNotice(notice.id, notice.documentNo)}
+									>
 										PDF
 									</Button>
 								</TableCell>
