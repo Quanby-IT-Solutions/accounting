@@ -12,9 +12,11 @@ export const BirEisStatusSchema = z.enum([
 ])
 
 export const BirEisHealthSchema = z.object({
+	integrationStatus: z.literal("gated"),
+	gateReasons: z.array(z.string().min(1)).min(1),
 	environment: z.literal("certification"),
 	enabled: z.boolean(),
-	ready: z.boolean(),
+	ready: z.literal(false),
 	/** Configuration names only; never credentials or configured values. */
 	missingConfig: z.array(z.string()),
 })

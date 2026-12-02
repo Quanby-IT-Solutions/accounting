@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { sql, type SQL } from "drizzle-orm"
 
+import { isStandaloneEisAuthorized } from "./eis-standalone-policy"
 import {
 	EIS_STATUSES,
 	type EisAttempt,
@@ -87,7 +88,8 @@ export async function enqueueEisSubmission(
 		eventType?: "invoice_posted"
 		environment?: "certification"
 	}
-): Promise<string> {
+): Promise<string | null> {
+	if (!isStandaloneEisAuthorized()) return null
 	if (
 		!input.companyId ||
 		!Number.isSafeInteger(input.invoiceId) ||
@@ -157,6 +159,7 @@ export class PgEisRepository implements EisRepository {
 	}
 
 	async claim(companyId?: string): Promise<EisJob | null> {
+		if (!isStandaloneEisAuthorized()) return null
 		const token = randomUUID()
 		const scope = companyId === undefined ? sql`` : sql`AND company_id=${companyId}`
 		const row = rows(
@@ -204,6 +207,7 @@ export class PgEisRepository implements EisRepository {
 	}
 
 	async prepareSubmission(job: EisJob, submitId: string): Promise<boolean> {
+		if (!isStandaloneEisAuthorized()) return false
 		if (!SUBMIT_ID.test(submitId)) return false
 		return (
 			rows(
@@ -221,6 +225,7 @@ export class PgEisRepository implements EisRepository {
 	}
 
 	async finish(job: EisJob, result: EisCompletion): Promise<boolean> {
+		if (!isStandaloneEisAuthorized()) return false
 		const documentResults = sanitizedEisDocumentResults(result.documentResults)
 		if (!documentResults) throw new Error("EIS_DOCUMENT_RESULT_INVALID")
 		const code = sanitizedEisCode(result.code)
@@ -314,6 +319,7 @@ export class PgEisRepository implements EisRepository {
 
 	/** Explicit authorized operator retry; accepted/rejected payloads cannot be resubmitted. */
 	async retry(companyId: string, id: string, actorId?: string): Promise<boolean> {
+		if (!isStandaloneEisAuthorized()) return false
 		if (!UUID.test(id)) return false
 		return (
 			rows(
@@ -337,6 +343,7 @@ export class PgEisRepository implements EisRepository {
 
 	/** Only call after verifying this company's certification credentials are ready. */
 	async resumeConfigured(companyId: string): Promise<number> {
+		if (!isStandaloneEisAuthorized()) return 0
 		return rows(
 			await this.db.execute(sql`
 			UPDATE public.eis_submissions SET status=CASE WHEN reconcile_required THEN 'awaiting_result' ELSE 'queued' END,

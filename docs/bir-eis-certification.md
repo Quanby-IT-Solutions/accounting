@@ -1,4 +1,10 @@
-# BIR EIS certification integration
+# Legacy BIR CAS certification adapter reference
+
+**Superseded for Quanby E-Invoicing.** The standalone BIR integration is code-gated pending the approved standalone schema and authorized sandbox access. Environment settings cannot open that gate. BIR capture, queue processing, retry and transmission are paused; normal invoice archives and existing certification history remain available. No standalone JSON output is claimed as validated.
+
+Use [the standalone integration gate](bir-standalone-integration-gate.md) for current requirements. The historical setup and adapter descriptions below document legacy CAS mechanics; they are not activation instructions for this branch. Do not apply their migration/setup steps as part of these tickets. No database push, seed, reset or migration was performed.
+
+## Historical implementation reference
 
 This integration captures **newly posted, system-issued sales and service invoices**
 in a durable PostgreSQL outbox. The posting transaction saves the accounting

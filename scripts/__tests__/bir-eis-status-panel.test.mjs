@@ -47,7 +47,14 @@ function fixture({
 	canRetry = false,
 } = {}) {
 	const state = {
-		health: { environment: "certification", enabled: true, ready: true, missingConfig: [] },
+		health: {
+			environment: "certification",
+			enabled: true,
+			ready: true,
+			missingConfig: [],
+			integrationStatus: "gated",
+			gateReasons: ["Approved standalone schema pending", "Authorized sandbox pending"],
+		},
 		detail: submission ? { ...submission, canRetry, attempts: [] } : null,
 		pending: false,
 		retryError: false,
@@ -129,21 +136,27 @@ function fixture({
 	}
 }
 
-test("a submit ID and HTTP receipt do not appear as BIR acceptance", () => {
+test("a submit ID and HTTP receipt remain recorded sandbox evidence behind the hard gate", () => {
 	const f = fixture()
 	const content = f.text()
-	assert.match(content, /Certification environment only/)
-	assert.match(content, /Awaiting BIR result/)
-	assert.match(content, /BIR submit ID bir-test-submit/)
+	assert.match(content, /BIR sandbox reporting/)
+	assert.match(
+		content,
+		/Transmission is gated pending an approved standalone invoice schema and an authorized sandbox/
+	)
+	assert.match(content, /Recorded: awaiting sandbox result/)
+	assert.match(content, /Sandbox submit ID bir-test-submit/)
+	assert.match(content, /do not validate the standalone invoice schema/)
 	assert.doesNotMatch(content, /Accepted by BIR/)
 	assert.equal(f.requests.length, 0)
 })
 
-test("draft and historical invoices explain that they are not queued and perform no submission reads", () => {
+test("draft and historical invoices remain gated and perform no submission reads", () => {
 	for (const props of [{ postingStatus: "not_posted" }, { recordOrigin: "historical" }]) {
 		const f = fixture({ submission: { ...baseSubmission, status: "accepted", acceptedAt: time } })
 		const content = f.text(props)
-		assert.match(content, /Not queued|not automatically queued/)
+		assert.match(content, /Draft invoices cannot be submitted|not automatically submitted/)
+		assert.match(content, /Transmission is gated/)
 		assert.doesNotMatch(content, /Accepted by BIR/)
 		assert.equal(f.reads.filter(read => read.kind === "detail").length, 0)
 		assert.equal(
@@ -153,9 +166,13 @@ test("draft and historical invoices explain that they are not queued and perform
 	}
 })
 
-test("acceptance is displayed only from the recorded certification outcome", () => {
+test("past acceptance is explicitly sandbox-only and does not approve the current standalone schema", () => {
 	const f = fixture({ submission: { ...baseSubmission, status: "accepted", acceptedAt: time } })
-	assert.match(f.text(), /Accepted by BIR \(certification\)/)
+	assert.match(f.text(), /Accepted in sandbox \(recorded\)/)
+	assert.match(
+		f.text(),
+		/do not validate the standalone invoice schema or establish production acceptance or BIR approval/
+	)
 	assert.match(f.text(), /PHT/)
 	assert.equal(
 		f.nodes().some(node => node.type === "Button"),
@@ -163,25 +180,22 @@ test("acceptance is displayed only from the recorded certification outcome", () 
 	)
 })
 
-test("only a server-authorized retry is offered and it does not invent a successful outcome", async () => {
-	const denied = fixture({ submission: { ...baseSubmission, status: "retry" } })
+test("fully configured credentials and a stale server retry grant cannot unlock transmission", () => {
+	const f = fixture({
+		submission: { ...baseSubmission, status: "retry", canRetry: true },
+		canRetry: true,
+	})
+	assert.equal(f.state.health.enabled, true)
+	assert.equal(f.state.health.ready, true)
 	assert.equal(
-		denied.nodes().some(node => node.type === "Button"),
+		f.nodes().some(node => node.type === "Button"),
 		false
 	)
-	const f = fixture({ submission: { ...baseSubmission, status: "retry" }, canRetry: true })
-	const button = f.nodes().find(node => node.type === "Button")
-	await button.props.onClick()
-	assert.equal(f.requests.length, 1)
-	assert.equal(f.requests[0].id, id)
-	assert.deepEqual(Object.keys(f.requests[0]), ["id"])
-	assert.match(f.text(), /Retry scheduled/)
-	assert.doesNotMatch(f.text(), /Accepted by BIR/)
-	f.state.pending = true
-	const pending = f.nodes().find(node => node.type === "Button")
-	assert.equal(pending.props.disabled, true)
-	await pending.props.onClick()
-	assert.equal(f.requests.length, 1)
+	assert.match(f.text(), /Recorded retry state/)
+	assert.match(f.text(), /Approved standalone schema pending/)
+	assert.match(f.text(), /Authorized sandbox pending/)
+	assert.doesNotMatch(f.text(), /configuration is ready|Retry certification submission/)
+	assert.equal(f.requests.length, 0)
 })
 
 test("configuration problems and read errors remain explicit rather than appearing unqueued or accepted", () => {
@@ -192,11 +206,29 @@ test("configuration problems and read errors remain explicit rather than appeari
 		ready: false,
 		missingConfig: ["BIR_EIS_CERT_APPLICATION_ID"],
 	}
-	assert.match(f.text(), /transmission is disabled/)
-	assert.match(f.text(), /BIR_EIS_CERT_APPLICATION_ID/)
+	assert.match(f.text(), /Transmission is gated/)
+	assert.match(f.text(), /An approved standalone invoice schema is pending/)
+	assert.doesNotMatch(f.text(), /configuration is ready/)
 	const failed = fixture({ healthError: true, listError: true })
 	assert.match(failed.text(), /could not be loaded/)
-	assert.doesNotMatch(failed.text(), /No certification submission is recorded|Accepted by BIR/)
+	assert.match(failed.text(), /BIR gate status is unavailable.*Transmission remains gated/)
+	assert.doesNotMatch(failed.text(), /No sandbox submission is recorded|Accepted by BIR/)
+})
+
+test("a failed gate read preserves recorded sandbox acceptance without allowing its stale retry grant", () => {
+	const f = fixture({
+		healthError: true,
+		submission: { ...baseSubmission, status: "accepted", acceptedAt: time, canRetry: true },
+		canRetry: true,
+	})
+	assert.match(f.text(), /BIR gate status is unavailable.*Transmission remains gated/)
+	assert.match(f.text(), /Accepted in sandbox \(recorded\)/)
+	assert.match(f.text(), /do not validate the standalone invoice schema/)
+	assert.equal(
+		f.nodes().some(node => node.type === "Button"),
+		false
+	)
+	assert.equal(f.requests.length, 0)
 })
 
 test("attempt history shows the recorded operation, HTTP result and sanitized error without raw bodies", () => {
@@ -216,24 +248,33 @@ test("attempt history shows the recorded operation, HTTP result and sanitized er
 			requestBody: "private-unexposed-body",
 		},
 	]
-	assert.match(f.text(), /Result inquiry/)
+	assert.match(f.text(), /Sandbox result inquiry/)
 	assert.match(f.text(), /HTTP 200/)
 	assert.match(f.text(), /Invalid invoice field/)
 	assert.doesNotMatch(f.text(), /private-unexposed-body|Accepted by BIR/)
 })
 
-test("a failed retry leaves the last recorded status visible", async () => {
-	const f = fixture({ submission: { ...baseSubmission, status: "needs_review" }, canRetry: true })
-	f.state.rejectRetry = true
-	await f
-		.nodes()
-		.find(node => node.type === "Button")
-		.props.onClick()
-	await Promise.resolve()
-	assert.match(f.text(), /recorded submission status is unchanged/)
-	assert.match(f.text(), /Needs review/)
-	assert.doesNotMatch(f.text(), /Accepted by BIR/)
-})
+for (const health of [
+	undefined,
+	{ enabled: true, ready: true, missingConfig: [] },
+	{ integrationStatus: "ready", enabled: true, ready: true, gateReasons: [] },
+]) {
+	test(`missing or stale gate data fails closed: ${JSON.stringify(health)}`, () => {
+		const f = fixture({
+			submission: { ...baseSubmission, status: "needs_review", canRetry: true },
+			canRetry: true,
+		})
+		f.state.health = health
+		assert.match(f.text(), /Transmission is gated/)
+		assert.match(f.text(), /An approved standalone invoice schema is pending/)
+		assert.match(f.text(), /Needs review/)
+		assert.equal(
+			f.nodes().some(node => node.type === "Button"),
+			false
+		)
+		assert.equal(f.requests.length, 0)
+	})
+}
 
 test("partial acceptance lists each BIR document outcome while the overall submission still needs review", () => {
 	const f = fixture({
@@ -255,8 +296,8 @@ test("partial acceptance lists each BIR document outcome while the overall submi
 			],
 		},
 	]
-	assert.match(f.text(), /VATABLE-UID\s*:\s*Accepted/)
-	assert.match(f.text(), /EXEMPT-UID\s*:\s*Rejected/)
+	assert.match(f.text(), /VATABLE-UID\s*:\s*Accepted in sandbox/)
+	assert.match(f.text(), /EXEMPT-UID\s*:\s*Rejected in sandbox/)
 	assert.match(f.text(), /Needs review/)
 	assert.doesNotMatch(f.text(), /Accepted by BIR/)
 	assert.equal(

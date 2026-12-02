@@ -5,7 +5,10 @@ import { join } from "node:path"
 
 import { loadEisCertificationConfig } from "./eis-config"
 
-describe("BIR EIS certification configuration", () => {
+// Test-only module replacement exercises retained legacy mechanics, not standalone approval.
+jest.mock("./eis-standalone-policy", () => ({ isStandaloneEisAuthorized: () => true }))
+
+describe("legacy CAS configuration mechanics (not standalone approval)", () => {
 	const keys = generateKeyPairSync("rsa", { modulusLength: 2048 })
 	const directory = mkdtempSync(join(tmpdir(), "eis-config-owned-"))
 	const publicFile = join(directory, "synthetic-bir-public.pem")

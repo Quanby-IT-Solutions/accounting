@@ -1,6 +1,8 @@
 import { createPrivateKey, createPublicKey, type KeyObject } from "node:crypto"
 import { readFileSync } from "node:fs"
 
+import { isStandaloneEisAuthorized, STANDALONE_EIS_GATE_CONFIG } from "./eis-standalone-policy"
+
 export const EIS_CERTIFICATION_ORIGIN = "https://eis-cert.bir.gov.ph"
 export const EIS_SCHEMA_PROFILE = "cas-v2.1"
 
@@ -42,6 +44,16 @@ function keyMaterial(path: string): string | Buffer {
 export function loadEisCertificationConfig(
 	env: NodeJS.ProcessEnv = process.env
 ): EisCertificationConfiguration {
+	// Do not load credential/key material for an integration awaiting external approval.
+	if (!isStandaloneEisAuthorized())
+		return {
+			environment: "certification",
+			enabled: env.BIR_EIS_ENABLED === "true",
+			ready: false,
+			missingConfig: [...STANDALONE_EIS_GATE_CONFIG],
+			companyId: env.BIR_EIS_COMPANY_ID?.trim() || null,
+			settings: null,
+		}
 	const missingConfig: string[] = []
 	const required = (name: string, valid: (value: string) => boolean = value => Boolean(value)) => {
 		const value = env[name]?.trim() ?? ""

@@ -15,6 +15,7 @@ import {
 	eisSignDocument,
 } from "./eis-crypto"
 import { buildEisDocuments } from "./eis-payload"
+import { isStandaloneEisAuthorized } from "./eis-standalone-policy"
 import type { EisDocumentResult, EisJob, EisTransport, EisTransportResult } from "./eis-types"
 
 type Json = Record<string, unknown>
@@ -86,6 +87,7 @@ export class CertificationEisTransport implements EisTransport {
 	}
 
 	createSubmitId(job: EisJob): string | null {
+		if (!isStandaloneEisAuthorized()) return null
 		const configuration = this.configuration()
 		const settings = configuration.settings
 		if (
@@ -112,6 +114,12 @@ export class CertificationEisTransport implements EisTransport {
 		signal: AbortSignal,
 		action: "submit" | "inquiry"
 	): Promise<EisTransportResult> {
+		if (!isStandaloneEisAuthorized())
+			return {
+				kind: "configuration_required",
+				code: "EIS_STANDALONE_APPROVAL_REQUIRED",
+				ambiguous: false,
+			}
 		let invoiceRequestStarted = false
 		try {
 			const configuration = this.configuration()

@@ -6,6 +6,7 @@ import { assertActionPageAccess } from "@/common/security/page-access"
 import { BirEisService } from "./bir-eis.service"
 import { loadEisCertificationConfig } from "./eis-config"
 import { PgEisRepository } from "./eis-repository"
+import { STANDALONE_EIS_GATE_CONFIG, STANDALONE_EIS_GATE_REASONS } from "./eis-standalone-policy"
 import { EisWorker } from "./eis-worker"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
@@ -100,8 +101,10 @@ it("exposes configuration names, not secrets or configured credential values", a
 	expect(health).toEqual({
 		environment: "certification",
 		enabled: true,
-		ready: true,
-		missingConfig: [],
+		ready: false,
+		integrationStatus: "gated",
+		gateReasons: [...STANDALONE_EIS_GATE_REASONS],
+		missingConfig: [...STANDALONE_EIS_GATE_CONFIG],
 	})
 	expect(JSON.stringify(health)).not.toContain("synthetic-secret")
 	;(loadEisCertificationConfig as jest.Mock).mockReturnValue({
@@ -114,7 +117,7 @@ it("exposes configuration names, not secrets or configured credential values", a
 	expect(await service.health("user-a")).toMatchObject({
 		ready: false,
 		enabled: false,
-		missingConfig: ["BIR_EIS_COMPANY_ID"],
+		missingConfig: [...STANDALONE_EIS_GATE_CONFIG, "BIR_EIS_COMPANY_ID"],
 	})
 })
 it("read-only viewers can inspect but cannot retry", async () => {
@@ -143,11 +146,40 @@ it("requires configured background processing before enabling retry", async () =
 	process.env.BACKGROUND_JOBS_ENABLED = "false"
 	expect(await service.health("user-a")).toMatchObject({
 		ready: false,
-		missingConfig: ["BACKGROUND_JOBS_ENABLED"],
+		missingConfig: [...STANDALONE_EIS_GATE_CONFIG, "BACKGROUND_JOBS_ENABLED"],
 	})
 	await expect(service.retry(id, "user-a")).rejects.toBeInstanceOf(ConflictException)
 })
-it("records an authorized retry using the authenticated actor", async () => {
-	await expect(service.retry(id, "user-a")).resolves.toMatchObject({ id, status: "retry" })
-	expect(repository.retry).toHaveBeenCalledWith("company-a", id, "user-a")
+it("denies an authorized retry even when injected configuration claims ready", async () => {
+	await expect(service.retry(id, "user-a")).rejects.toThrow("BIR transmission is gated")
+	expect(repository.detail).not.toHaveBeenCalled()
+	expect(repository.retry).not.toHaveBeenCalled()
+	expect(repository.resumeConfigured).not.toHaveBeenCalled()
+})
+it("does not start a timer, resume submissions or claim work on module startup", async () => {
+	const interval = jest.spyOn(global, "setInterval")
+	service.onModuleInit()
+	await Promise.resolve()
+	expect(interval).not.toHaveBeenCalled()
+	expect(loadEisCertificationConfig).not.toHaveBeenCalled()
+	expect(repository.resumeConfigured).not.toHaveBeenCalled()
+	const worker = (EisWorker as jest.Mock).mock.results[0]!.value
+	expect(worker.process).not.toHaveBeenCalled()
+	interval.mockRestore()
+})
+it("pauses capture before touching the caller's transaction", async () => {
+	const tx = { execute: jest.fn() }
+	await expect(service.capture(tx, 25, [])).resolves.toBeNull()
+	expect(tx.execute).not.toHaveBeenCalled()
+})
+it("keeps existing attempt evidence readable while all retry controls remain disabled", async () => {
+	const attempt = { id: "old-attempt", outcome: "accepted" }
+	repository.detail.mockResolvedValue({ submission: row, attempts: [attempt] })
+	expect(await service.get(id, "user-a")).toMatchObject({
+		id,
+		canRetry: false,
+		attempts: [attempt],
+	})
+	expect((await service.list({}, "user-a"))[0]!.canRetry).toBe(false)
+	expect(repository.retry).not.toHaveBeenCalled()
 })

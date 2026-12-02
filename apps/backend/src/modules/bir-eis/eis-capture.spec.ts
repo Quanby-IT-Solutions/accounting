@@ -1,6 +1,8 @@
 import { capturePostedInvoiceForEis } from "./eis-capture"
 import { enqueueEisSubmission } from "./eis-repository"
 
+// Test-only module replacement exercises retained legacy mechanics, not standalone approval.
+jest.mock("./eis-standalone-policy", () => ({ isStandaloneEisAuthorized: () => true }))
 jest.mock("./eis-repository", () => ({ enqueueEisSubmission: jest.fn() }))
 const source = {
 	invoice: { id: 25, companyId: "company-a", documentNo: "000025" },

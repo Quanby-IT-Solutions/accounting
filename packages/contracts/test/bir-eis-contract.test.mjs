@@ -64,6 +64,11 @@ test("EIS query and retry inputs cannot select another company or author a submi
 
 test("health output and submission records strip undeclared credentials and upstream payloads", () => {
 	const health = BirEisHealthSchema.parse({
+		integrationStatus: "gated",
+		gateReasons: [
+			"Approved standalone schema unavailable",
+			"Authorized sandbox access unavailable",
+		],
 		environment: "certification",
 		enabled: false,
 		ready: false,
@@ -134,4 +139,23 @@ test("partial document outcomes remain distinct from the overall submission stat
 		detail.attempts[0].documentResults.map(result => result.status),
 		["accepted", "rejected"]
 	)
+})
+
+test("standalone health cannot claim ready while the integration is gated", () => {
+	const health = {
+		environment: "certification",
+		enabled: true,
+		ready: false,
+		integrationStatus: "gated",
+		gateReasons: ["Approved schema pending"],
+		missingConfig: [],
+	}
+	assert.equal(BirEisHealthSchema.safeParse(health).success, true)
+	for (const changes of [
+		{ ready: true },
+		{ integrationStatus: "approved" },
+		{ gateReasons: [] },
+		{ integrationStatus: undefined },
+	])
+		assert.equal(BirEisHealthSchema.safeParse({ ...health, ...changes }).success, false)
 })

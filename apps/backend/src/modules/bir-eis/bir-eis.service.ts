@@ -21,6 +21,12 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { capturePostedInvoiceForEis } from "./eis-capture"
 import { loadEisCertificationConfig } from "./eis-config"
 import { PgEisRepository } from "./eis-repository"
+import {
+	isStandaloneEisAuthorized,
+	STANDALONE_EIS_GATE_CONFIG,
+	STANDALONE_EIS_GATE_MESSAGE,
+	STANDALONE_EIS_GATE_REASONS,
+} from "./eis-standalone-policy"
 import { CertificationEisTransport } from "./eis-transport"
 import type { EisSubmissionSummary } from "./eis-types"
 import { EisWorker } from "./eis-worker"
@@ -43,6 +49,7 @@ export class BirEisService implements OnModuleInit, OnModuleDestroy {
 	private lastWarningAt = 0
 
 	onModuleInit() {
+		if (!isStandaloneEisAuthorized()) return
 		if (process.env.BACKGROUND_JOBS_ENABLED === "false") return
 		this.timer = setInterval(() => {
 			void this.drain()
@@ -59,9 +66,11 @@ export class BirEisService implements OnModuleInit, OnModuleDestroy {
 		invoiceId: number,
 		lines: Record<string, unknown>[]
 	) {
+		if (!isStandaloneEisAuthorized()) return null
 		return capturePostedInvoiceForEis(tx, invoiceId, lines)
 	}
 	private async drain() {
+		if (!isStandaloneEisAuthorized()) return
 		if (this.running || this.stopped) return
 		this.running = true
 		try {
@@ -101,6 +110,7 @@ export class BirEisService implements OnModuleInit, OnModuleDestroy {
 		return {
 			...row,
 			canRetry:
+				isStandaloneEisAuthorized() &&
 				canWriteCompanyAccounting(actor) &&
 				actor.workspaceRole !== "viewer" &&
 				config.ready &&
@@ -117,9 +127,12 @@ export class BirEisService implements OnModuleInit, OnModuleDestroy {
 		return {
 			environment: "certification",
 			enabled: config.enabled && bound,
-			ready: config.ready && bound && process.env.BACKGROUND_JOBS_ENABLED !== "false",
+			integrationStatus: "gated",
+			gateReasons: [...STANDALONE_EIS_GATE_REASONS],
+			ready: false,
 			missingConfig: [
 				...new Set([
+					...STANDALONE_EIS_GATE_CONFIG,
 					...config.missingConfig,
 					...(!bound ? ["BIR_EIS_COMPANY_ID"] : []),
 					...(process.env.BACKGROUND_JOBS_ENABLED === "false" ? ["BACKGROUND_JOBS_ENABLED"] : []),
@@ -146,6 +159,7 @@ export class BirEisService implements OnModuleInit, OnModuleDestroy {
 		const actor = await this.actor(actorId)
 		if (!canWriteCompanyAccounting(actor) || actor.workspaceRole === "viewer")
 			throw new ForbiddenException("Accounting write access is required")
+		if (!isStandaloneEisAuthorized()) throw new ConflictException(STANDALONE_EIS_GATE_MESSAGE)
 		const detail = await this.repository.detail(actor.companyId, id)
 		if (!detail) throw new NotFoundException("EIS submission not found")
 		if (!this.decorate(detail.submission, actor).canRetry)

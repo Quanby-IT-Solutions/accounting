@@ -10,6 +10,8 @@ import { buildEisDocuments } from "./eis-payload"
 import { CertificationEisTransport } from "./eis-transport"
 import type { EisJob } from "./eis-types"
 
+// Test-only module replacement exercises retained legacy mechanics, not standalone approval.
+jest.mock("./eis-standalone-policy", () => ({ isStandaloneEisAuthorized: () => true }))
 jest.mock("./eis-payload", () => ({ buildEisDocuments: jest.fn() }))
 
 const pair = generateKeyPairSync("rsa", { modulusLength: 2048 })
@@ -118,7 +120,7 @@ function transport(
 	}
 }
 
-describe("BIR EIS certification cryptography", () => {
+describe("legacy CAS fixture cryptography (not standalone approval)", () => {
 	it("uses Manila time and the published base64 HMAC over the actual path", () => {
 		expect(eisManilaDatetime(now)).toBe("20261128153045")
 		expect(eisHmac("test-key", "20261128153045", "POST", "/v2/invoices")).toBe(
@@ -157,7 +159,7 @@ describe("BIR EIS certification cryptography", () => {
 	})
 })
 
-describe("BIR EIS certification transport", () => {
+describe("legacy CAS transport mechanics (not standalone approval)", () => {
 	beforeEach(() => {
 		jest.mocked(buildEisDocuments).mockReset().mockReturnValue([document])
 	})

@@ -1,16 +1,18 @@
 import { sql } from "drizzle-orm"
 
 import { enqueueEisSubmission } from "./eis-repository"
+import { isStandaloneEisAuthorized } from "./eis-standalone-policy"
 
 type Transaction = { execute(query: any): Promise<any> }
 const rows = (result: any): any[] => (Array.isArray(result) ? result : (result?.rows ?? []))
 
-/** No HTTP, current tax/catalog lookups or historical backfill: the queue commits with the posted sale. */
+/** Legacy CAS capture is paused; the independent immutable invoice archive retains source facts. */
 export async function capturePostedInvoiceForEis(
 	tx: Transaction,
 	invoiceId: number,
 	lines: Record<string, unknown>[]
 ) {
+	if (!isStandaloneEisAuthorized()) return null
 	const source = rows(
 		await tx.execute(sql`
 		SELECT jsonb_build_object('id',i.id,'companyId',i.company_id,'documentNo',i.invoice_no,

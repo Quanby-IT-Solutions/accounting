@@ -4801,8 +4801,9 @@ test("unconfigured VAT previews leave line classification unknown while explicit
 	)
 })
 
-test("EIS certification status is scoped to the selected invoice detail without changing its posting state", async () => {
+test("the BIR sandbox gate and history stay scoped to the selected invoice without changing posted facts", async () => {
 	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
+	const original = JSON.stringify(invoice)
 	const page = await mount({ invoices: [invoice] })
 	assert.equal(
 		page.nodes().some(node => node.type === "BirEisStatusPanel"),
@@ -4814,6 +4815,7 @@ test("EIS certification status is scoped to the selected invoice detail without 
 	assert.equal(panel.props.invoiceId, invoice.id)
 	assert.equal(panel.props.postingStatus, "posted")
 	assert.equal(panel.props.recordOrigin, "system_issued")
+	assert.equal(JSON.stringify(invoice), original)
 	assert.equal(page.writes.length, 0)
 })
 

@@ -164,7 +164,13 @@ test(
 		const types = await loadTypescript("../../../apps/backend/src/modules/bir-eis/eis-types.ts", {})
 		const { PgEisRepository, enqueueEisSubmission, eisPayloadHash } = await loadTypescript(
 			"../../../apps/backend/src/modules/bir-eis/eis-repository.ts",
-			{ "node:crypto": crypto, "drizzle-orm": drizzle, "./eis-types": types }
+			{
+				"node:crypto": crypto,
+				"drizzle-orm": drizzle,
+				"./eis-types": types,
+				// Isolated legacy queue mechanics only, not standalone approval. Production policy remains closed.
+				"./eis-standalone-policy": { isStandaloneEisAuthorized: () => true },
+			}
 		)
 		const dialect = new PgDialect()
 		const executor = client => ({

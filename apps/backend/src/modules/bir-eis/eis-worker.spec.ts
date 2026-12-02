@@ -2,6 +2,9 @@ import { eisPayloadHash } from "./eis-repository"
 import type { EisJob, EisRepository, EisTransport, EisTransportResult } from "./eis-types"
 import { eisRetryDelay, EisWorker } from "./eis-worker"
 
+// Test-only module replacement exercises retained legacy mechanics, not standalone approval.
+jest.mock("./eis-standalone-policy", () => ({ isStandaloneEisAuthorized: () => true }))
+
 function fixture(
 	overrides: Partial<EisJob> = {},
 	result: EisTransportResult = { kind: "pending", code: "EIS_PROCESSING" }

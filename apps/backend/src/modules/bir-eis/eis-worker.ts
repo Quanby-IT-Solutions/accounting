@@ -1,4 +1,5 @@
 import { eisPayloadHash, sanitizedEisCode, sanitizedEisDocumentResults } from "./eis-repository"
+import { isStandaloneEisAuthorized } from "./eis-standalone-policy"
 import type {
 	EisCompletion,
 	EisJob,
@@ -65,6 +66,7 @@ export class EisWorker {
 
 	/** Root service controls wakeups/polling. Each instance bounds itself to one request. */
 	async process(companyId?: string): Promise<boolean> {
+		if (!isStandaloneEisAuthorized()) return false
 		if (this.busy) return false
 		this.busy = true
 		try {
