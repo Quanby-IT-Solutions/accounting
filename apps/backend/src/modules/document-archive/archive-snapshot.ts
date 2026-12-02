@@ -1,5 +1,7 @@
+import { BadRequestException } from "@nestjs/common"
 import { createHash } from "node:crypto"
 
+import { seriesBranchCode } from "@repo/contracts/bir-functional"
 import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
@@ -8,6 +10,7 @@ import {
 	isVatAndPercentageTaxExemptSale,
 	officialInvoiceTemplateType,
 	receiptTypeTitle,
+	registeredSellerTin,
 	resolveStoredReceiptType,
 	sanitizeReceiptTemplate,
 	type ReceiptPreviewData,
@@ -109,6 +112,52 @@ export function addMoney(left: unknown, right: unknown) {
 	return `${result < 0 ? "-" : ""}${magnitude / 100n}.${String(magnitude % 100n).padStart(2, "0")}`
 }
 
+/** Resolve only new capture facts; archived snapshots are rendered without rebuilding them. */
+function invoiceSellerLocation(invoice: Row, company: Row, branch: Row) {
+	const branchAddress = address(branch.address).trim()
+	const explicitSeries = text(branch.series_code).trim()
+	const legacyCode = text(branch.code).trim()
+	const legacyTinCode =
+		!("tin_branch_suffix" in branch) && !("series_code" in branch) && /^\d{5}$/.test(legacyCode)
+			? legacyCode
+			: ""
+	const savedSeries = text(invoice.series_branch_code).trim()
+	const hasBranch = Object.keys(branch).length > 0
+	const headOffice =
+		branch.is_head_office === true ||
+		explicitSeries === "000" ||
+		(legacyTinCode !== "" && seriesBranchCode(legacyTinCode) === "000") ||
+		(!invoice.branch_id &&
+			!hasBranch &&
+			(!savedSeries || savedSeries === "000" || savedSeries === "00000"))
+	const savedSuffix = text(branch.tin_branch_suffix).trim()
+	const registeredSuffix = /^\d{3,5}$/.test(savedSuffix)
+		? savedSuffix.padStart(5, "0")
+		: savedSuffix || legacyTinCode
+	if (invoice.record_origin === "historical") {
+		// Historical source invoices are not issued or archived here. Do not require
+		// today's branch setup for their original-record presentation.
+		return {
+			sellerAddress: branchAddress || address(company.business_address),
+			sellerBranchCode: fiveDigitTinBranch(registeredSuffix || company.branch_code),
+		}
+	}
+	if (!headOffice && (!hasBranch || !branchAddress.trim()))
+		throw new BadRequestException(
+			"The selected issuing branch needs a registered address in Settings before an invoice can be saved or issued."
+		)
+	if (!headOffice && !/^\d{5}$/.test(registeredSuffix))
+		throw new BadRequestException(
+			"The selected issuing branch needs its registered five-digit TIN branch suffix in Settings before an invoice can be saved or issued."
+		)
+	return {
+		sellerAddress: branchAddress || address(company.business_address),
+		sellerBranchCode: /^\d{5}$/.test(registeredSuffix)
+			? registeredSuffix
+			: fiveDigitTinBranch(company.branch_code),
+	}
+}
+
 /** All input records were read under the caller's business transaction. */
 export function buildDocumentSnapshot(
 	source: SnapshotSource,
@@ -138,6 +187,14 @@ export function buildDocumentSnapshot(
 		provider = p || {},
 		series = d || {}
 	const isPayment = kind !== "invoice"
+	const sellerLocation = isPayment
+		? {
+				sellerAddress: address(c.business_address),
+				sellerBranchCode: fiveDigitTinBranch(
+					branch.tin_branch_suffix || branch.code || c.branch_code
+				),
+			}
+		: invoiceSellerLocation(i, c, branch)
 	const savedRegistration = ["vat", "non_vat", "unconfigured"].includes(
 		i.seller_vat_registration_type
 	)
@@ -185,8 +242,10 @@ export function buildDocumentSnapshot(
 		logoUrl: text(saved.logo_url) || text(c.logo_url),
 		logoAlt: text(saved.logo_alt),
 		sellerRegisteredName: text(c.legal_name) || text(saved.seller_registered_name),
-		sellerTin: text(c.tin),
-		sellerAddress: address(c.business_address),
+		sellerTin: isPayment
+			? text(c.tin)
+			: registeredSellerTin(text(c.tin), sellerLocation.sellerBranchCode),
+		sellerAddress: sellerLocation.sellerAddress,
 		documentTitle: isPayment
 			? kind === "refund-receipt"
 				? "Refund Receipt"
@@ -249,7 +308,7 @@ export function buildDocumentSnapshot(
 		branchId: String(i.branch_id || ""),
 		branchName: text(branch.name),
 		branchAddress: address(branch.address),
-		sellerBranchCode: fiveDigitTinBranch(branch.tin_branch_suffix || branch.code || c.branch_code),
+		sellerBranchCode: sellerLocation.sellerBranchCode,
 		terminalId: String(i.terminal_id || ""),
 		terminalCode: text(terminal.terminal_code),
 		min: text(terminal.machine_identification_no),

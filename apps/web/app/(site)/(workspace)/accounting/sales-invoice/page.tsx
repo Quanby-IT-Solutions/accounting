@@ -123,6 +123,7 @@ import {
 	isVatAndPercentageTaxExemptSale,
 	normalizeInvoiceNumberDigits,
 	officialInvoiceTemplateType,
+	registeredSellerTin,
 	type BeneficiaryIdType,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
@@ -682,8 +683,13 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 			const data = (await response.json()) as {
 				records?: Record<string, unknown>[]
 				actorBranchId?: number | null
+				branchSeriesReady?: boolean
 			}
-			return { records: data.records ?? [], actorBranchId: data.actorBranchId ?? null }
+			return {
+				records: data.records ?? [],
+				actorBranchId: data.actorBranchId ?? null,
+				branchSeriesReady: data.branchSeriesReady,
+			}
 		}),
 		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals", "no-store", signal),
 		fetch("/api/v1/products-services", { cache: "no-store", signal }).then(async response => {
@@ -720,7 +726,11 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 					status: String(row.status ?? ""),
 					permitToUseNo: String(row.permitToUseNo ?? ""),
 					seriesCode: String(row.seriesCode ?? ""),
-					tinBranchSuffix: String(row.tinBranchSuffix ?? ""),
+					tinBranchSuffix:
+						String(row.tinBranchSuffix ?? "") ||
+						(branchData.branchSeriesReady === false && /^\d{5}$/.test(String(row.code ?? ""))
+							? String(row.code)
+							: ""),
 				}))
 				.filter(branch => branch.id && branch.name),
 			actorBranchId: branchData.actorBranchId ? String(branchData.actorBranchId) : "",
@@ -2321,6 +2331,32 @@ export default function SalesInvoicePage() {
 	)
 	const selectedBranch = lookupById(setupOptions.branches, formState.branchId)
 	const selectedTerminal = lookupById(setupOptions.terminals, formState.terminalId)
+	const usesCurrentDraftBranchIdentity =
+		!isSourceDatedRecord &&
+		(formMode === "create" ||
+			(editingSourceInvoice?.status === "draft" && editingSourceInvoice.postingStatus !== "posted"))
+	const selectedBranchIsHeadOffice =
+		selectedBranch?.seriesCode === "000" ||
+		selectedBranch?.code === "000" ||
+		selectedBranch?.code === "00000"
+	const registeredBranchAddress = selectedBranch?.address.trim() || ""
+	const registeredBranchSuffix = selectedBranch?.tinBranchSuffix.trim() || ""
+	const previewBranchSuffix = /^\d{3,5}$/.test(registeredBranchSuffix)
+		? registeredBranchSuffix.padStart(5, "0")
+		: ""
+	const draftBranchIdentityError =
+		usesCurrentDraftBranchIdentity &&
+		!setupOptionsLoading &&
+		!setupOptionsError &&
+		formState.branchId &&
+		!selectedBranch
+			? "This invoice's issuing branch is no longer available. Choose an active issuing branch before saving."
+			: usesCurrentDraftBranchIdentity &&
+				  selectedBranch &&
+				  !selectedBranchIsHeadOffice &&
+				  (!registeredBranchAddress || !previewBranchSuffix)
+				? "Complete this issuing branch's registered address and TIN branch suffix in Branch settings before saving."
+				: null
 	const firstEditorLine = formState.lineItems[0] ?? createSalesInvoiceEditorLine()
 	const selectedTax = invoiceTaxOptions.find(
 		tax => tax.id === (formState.taxConfigId || firstEditorLine.taxConfigId)
@@ -2623,7 +2659,7 @@ export default function SalesInvoicePage() {
 				)
 			: null
 	const groupInvoice = groupFigures && !("error" in groupFigures) ? groupFigures : null
-	const draftReceiptPreview: ReceiptPreviewData =
+	const draftReceiptData: ReceiptPreviewData =
 		isRecordedBenefitMode && formState.recordedBenefitInvoice
 			? buildInvoicePreviewFromInvoice(formState.recordedBenefitInvoice)
 			: {
@@ -2759,9 +2795,29 @@ export default function SalesInvoicePage() {
 						? Number(groupInvoice.statutoryDiscount)
 						: parseMoney(editorTotals.scPwdDiscount),
 				}
+	const draftReceiptPreview: ReceiptPreviewData = usesCurrentDraftBranchIdentity
+		? {
+				...draftReceiptData,
+				sellerRegisteredName: receiptTemplate.sellerRegisteredName,
+				sellerTradeName: receiptTemplate.brandName,
+				sellerTin: registeredSellerTin(
+					receiptTemplate.sellerTin,
+					previewBranchSuffix || (!selectedBranch || selectedBranchIsHeadOffice ? "00000" : "")
+				),
+				sellerAddress:
+					registeredBranchAddress ||
+					(!selectedBranch || selectedBranchIsHeadOffice ? receiptTemplate.sellerAddress : ""),
+				sellerBranchCode:
+					previewBranchSuffix || (!selectedBranch || selectedBranchIsHeadOffice ? "00000" : ""),
+				branchId: formState.branchId,
+				branchName: selectedBranch?.name || "",
+				branchAddress: registeredBranchAddress,
+			}
+		: draftReceiptData
 	const invoiceSettingsError =
 		issuingScopeError ||
 		setupOptionsError ||
+		draftBranchIdentityError ||
 		(!isHistoricalRecord
 			? templateSettingsError || (formMode === "create" ? invoiceSeriesError : null)
 			: null)
@@ -4366,6 +4422,14 @@ export default function SalesInvoicePage() {
 												<p className="text-muted-foreground text-xs">
 													Defaults to your branch and selects its invoice numbering series.
 												</p>
+												{draftBranchIdentityError ? (
+													<p role="alert" className="text-destructive text-xs">
+														{draftBranchIdentityError}{" "}
+														<a className="underline" href="/settings/branches">
+															Open Branch settings
+														</a>
+													</p>
+												) : null}
 												{branchSeriesQuery.isError ? (
 													<p role="alert" className="text-destructive text-xs">
 														Unable to load this branch&apos;s invoice series.
@@ -6215,6 +6279,14 @@ export default function SalesInvoicePage() {
 													Payment status is unconfirmed. This save does not establish a collection.
 												</p>
 											</div>
+										) : draftBranchIdentityError ? (
+											<p
+												role="status"
+												className="text-sm"
+												data-testid="invoice-branch-preview-blocked"
+											>
+												The invoice preview is unavailable. {draftBranchIdentityError}
+											</p>
 										) : issuingScope &&
 										  formState.companyId &&
 										  !templateSettingsLoading &&

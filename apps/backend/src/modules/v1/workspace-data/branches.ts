@@ -142,7 +142,7 @@ export async function GET(session: DataSession): Promise<Response> {
 			tinBranchSuffix: row.tinBranchSuffix ?? "",
 		}))
 
-		return Response.json({ records, actorBranchId })
+		return Response.json({ records, actorBranchId, branchSeriesReady: ready.branchSeries })
 	} catch (error) {
 		console.error("[branches GET]", error)
 		return Response.json(

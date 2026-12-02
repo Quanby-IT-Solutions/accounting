@@ -127,6 +127,7 @@ async function mount({
 	invoicesQueryState = {},
 	invoicePreview,
 	branches = [],
+	branchSeriesReady,
 	terminals = [],
 	items = [],
 	customers = [],
@@ -221,7 +222,7 @@ async function mount({
 		if (url === "/api/setup/module-records?module=company-profile")
 			return reply({ records: [{ legalName: "Test Business", tradeName: "Test Brand" }] })
 		if (url === "/api/v1/products-services") return reply({ records: items, taxOptions: taxes })
-		if (url === "/api/v1/branches") return reply({ records: branches })
+		if (url === "/api/v1/branches") return reply({ records: branches, branchSeriesReady })
 		if (url === "/api/v1/pos-terminals") return reply({ records: terminals })
 		if (url === "/api/v1/customers") return reply({ records: customers })
 		throw new Error(`Unexpected invoice request: ${url}`)
@@ -726,7 +727,16 @@ test("legacy POS permit details never populate new loose-leaf or ATP issue dates
 })
 
 const seriesLocation = {
-	branches: [{ id: "21", name: "Saved branch", code: "BR-21", status: "Active" }],
+	branches: [
+		{
+			id: "21",
+			name: "Saved branch",
+			code: "BR-21",
+			status: "Active",
+			address: "Registered branch address",
+			tinBranchSuffix: "00021",
+		},
+	],
 	terminals: [
 		{
 			id: "31",
@@ -1019,7 +1029,7 @@ test("late setup completion fills issuing location without overwriting entered i
 	const page = await mount({
 		delay,
 		series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 },
-		branches: [{ id: "21", name: "Saved branch", code: "BR-21", status: "Active" }],
+		branches: seriesLocation.branches,
 		terminals: [{ id: "31", terminalCode: "POS-31", branchId: "21", status: "Active" }],
 	})
 	await page.create()
@@ -1379,7 +1389,7 @@ test("late setup reads cannot assign a branch or terminal to an existing unassig
 		delay,
 		invoices: [{ ...numberedInvoice, branchId: null, terminalId: null }],
 		series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 },
-		branches: [{ id: "21", name: "Saved branch", code: "BR-21", status: "Active" }],
+		branches: seriesLocation.branches,
 		terminals: [{ id: "31", terminalCode: "POS-31", branchId: "21", status: "Active" }],
 	})
 	await page.edit()
@@ -5154,4 +5164,224 @@ test("editing reviewed group inputs requires a fresh explicit review for the iss
 	await page.submit("Save & Post")
 	assert.equal(page.writes.length, 0)
 	assert.match(page.text(), /Reverify the shared-bill discount for today's Philippine date/)
+})
+
+const registeredInvoiceBranches = [
+	{
+		id: "21",
+		code: "001",
+		seriesCode: "001",
+		name: "First issuing branch",
+		status: "Active",
+		address: "First registered branch address",
+		tinBranchSuffix: "98765",
+	},
+	{
+		id: "22",
+		code: "002",
+		seriesCode: "002",
+		name: "Second issuing branch",
+		status: "Active",
+		address: "Second registered branch address",
+		tinBranchSuffix: "042",
+	},
+]
+
+test("switching issuing branches overrides the template address and uses the registered TIN suffix", async () => {
+	const page = await mount({ series: salesSeries, branches: registeredInvoiceBranches })
+	await page.create()
+	let receipt = page.preview().props.receipt
+	assert.equal(receipt.sellerAddress, "First registered branch address")
+	assert.equal(receipt.sellerBranchCode, "98765")
+	assert.equal(receipt.sellerRegisteredName, "Test Business")
+	assert.equal(receipt.sellerTin, "123-456-789-98765")
+	assert.ok(
+		template
+			.buildReceiptDocumentMarkup(receipt, page.preview().props.template)
+			.includes("TIN 123-456-789-98765")
+	)
+	await page.select("invoice-branch", "22")
+	receipt = page.preview().props.receipt
+	assert.equal(receipt.sellerAddress, "Second registered branch address")
+	assert.equal(receipt.branchAddress, "Second registered branch address")
+	assert.equal(receipt.sellerBranchCode, "00042")
+	assert.notEqual(receipt.sellerBranchCode, "00002", "a series code is not a registered TIN suffix")
+	assert.equal(receipt.sellerRegisteredName, "Test Business")
+	assert.equal(receipt.sellerTin, "123-456-789-00042")
+	assert.ok(
+		template
+			.buildReceiptDocumentMarkup(receipt, page.preview().props.template)
+			.includes("TIN 123-456-789-00042")
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+for (const suffix of ["042", "0042", "00042"]) {
+	test(`a registered ${suffix.length}-digit TIN suffix is padded without deriving the branch series code`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			branches: [{ ...registeredInvoiceBranches[0], tinBranchSuffix: suffix }],
+		})
+		await page.create()
+		assert.equal(page.preview().props.receipt.sellerBranchCode, "00042")
+	})
+}
+
+for (const [label, change] of [
+	["missing registered address", { address: " " }],
+	["missing registered TIN suffix", { tinBranchSuffix: "" }],
+	["invalid registered TIN suffix", { tinBranchSuffix: "BR-21" }],
+]) {
+	test(`${label} blocks a non-head-office draft preview and save without borrowing company identity`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			branches: [{ ...registeredInvoiceBranches[0], ...change }],
+		})
+		await page.create()
+		assert.equal(
+			page.preview(),
+			undefined,
+			"an incomplete branch cannot render a false head-office PDF"
+		)
+		assert.ok(
+			page.nodes().some(node => node.props["data-testid"] === "invoice-branch-preview-blocked")
+		)
+		assert.match(
+			page.text(),
+			/registered address and TIN branch suffix in Branch settings before saving/
+		)
+		await page.submitBlocked()
+		assert.equal(page.editorOpen(), true)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+for (const code of ["000", "00000"]) {
+	test(`head office ${code} may use the company address and head-office TIN suffix`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			branches: [
+				{
+					...registeredInvoiceBranches[0],
+					code,
+					seriesCode: "000",
+					address: "",
+					tinBranchSuffix: "",
+				},
+			],
+		})
+		await page.create()
+		assert.equal(page.preview().props.receipt.sellerAddress, "Saved business address")
+		assert.equal(page.preview().props.receipt.sellerBranchCode, "00000")
+		assert.doesNotMatch(
+			page.text(),
+			/registered address and TIN branch suffix in Branch settings before saving/
+		)
+	})
+}
+
+for (const recordedBenefit of [false, true]) {
+	test(`reopened current ${recordedBenefit ? "recorded-benefit" : "ordinary"} draft uses its issuing branch identity`, async () => {
+		const invoice = recordedBenefit
+			? savedAutomaticDiscountInvoice({ branchId: 21 })
+			: mixedVatInvoice({ branchId: 21 })
+		const page = await mount({
+			series: salesSeries,
+			invoices: [invoice],
+			branches: registeredInvoiceBranches,
+			taxes: mixedVatTaxes,
+		})
+		await page.edit()
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.sellerAddress, "First registered branch address")
+		assert.equal(receipt.branchName, "First issuing branch")
+		assert.equal(receipt.sellerBranchCode, "98765")
+		assert.equal(receipt.sellerRegisteredName, "Test Business")
+		assert.equal(receipt.sellerTin, "123-456-789-98765")
+		assert.equal(receipt.totalAmountDue, Number(invoice.totalAmountDue))
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("only an explicitly legacy branch schema may reuse its saved five-digit registered branch code as the TIN suffix", async () => {
+	for (const [branchSeriesReady, code, allowed] of [
+		[false, "12345", true],
+		[true, "12345", false],
+		[undefined, "12345", false],
+		[false, "123", false],
+	]) {
+		const page = await mount({
+			series: salesSeries,
+			branches: [{ ...registeredInvoiceBranches[0], code, seriesCode: "", tinBranchSuffix: "" }],
+			branchSeriesReady,
+		})
+		await page.create()
+		if (allowed) {
+			assert.equal(page.preview().props.receipt.sellerBranchCode, "12345")
+			assert.equal(page.preview().props.receipt.sellerAddress, "First registered branch address")
+		} else {
+			assert.equal(page.preview(), undefined)
+			await page.submitBlocked()
+		}
+		assert.equal(page.writes.length, 0)
+	}
+})
+
+test("a current draft TIN whose company base ends with its branch suffix still prints the full registered TIN", async () => {
+	const page = await mount({
+		series: salesSeries,
+		branches: registeredInvoiceBranches,
+		templateSettings: { sellerTin: "123-498-765" },
+	})
+	await page.create()
+	const preview = page.preview()
+	assert.equal(preview.props.receipt.sellerTin, "123-498-765-98765")
+	assert.ok(
+		template
+			.buildReceiptDocumentMarkup(preview.props.receipt, preview.props.template)
+			.includes("TIN 123-498-765-98765")
+	)
+	assert.equal(preview.props.template.sellerTin, "123-498-765")
+	assert.equal(page.writes.length, 0)
+})
+
+test("reopening an incomplete non-head-office draft blocks Save & Post before updating or posting", async () => {
+	const page = await mount({
+		series: salesSeries,
+		invoices: [mixedVatInvoice({ branchId: 21 })],
+		branches: [{ ...registeredInvoiceBranches[0], address: "" }],
+	})
+	await page.edit()
+	assert.equal(page.preview(), undefined)
+	const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save & Post")
+	assert.equal(save.props.disabled, true)
+	await save.props.onClick()
+	await page.flush()
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.editorOpen(), true)
+	assert.match(
+		page.text(),
+		/registered address and TIN branch suffix in Branch settings before saving/
+	)
+})
+
+test("reopening a draft with an unavailable issuing branch blocks its preview and all save requests", async () => {
+	const page = await mount({
+		series: salesSeries,
+		invoices: [mixedVatInvoice({ branchId: 99 })],
+		branches: registeredInvoiceBranches,
+	})
+	await page.edit()
+	assert.equal(page.draft().branchId, "99", "a stale branch is not silently changed to head office")
+	assert.equal(page.preview(), undefined)
+	assert.match(
+		page.text(),
+		/issuing branch is no longer available.*Choose an active issuing branch/
+	)
+	const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save & Post")
+	assert.equal(save.props.disabled, true)
+	await save.props.onClick()
+	await page.flush()
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.editorOpen(), true)
 })

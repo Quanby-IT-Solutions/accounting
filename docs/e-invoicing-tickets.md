@@ -19,7 +19,7 @@ Work proceeds in ticket order. Each completed implementation has its own commit 
 | QEI-001 | Server-controlled issuance date | Implemented | Philippine issuance date is server-controlled; issued records are immutable; original paper/history dates remain separate. |
 | QEI-002 | Preserve issued invoice numbers | Implemented | Late/offline synchronization and retries never renumber an issued document or reuse a final number. Unresolved offline issuance claims remain gated. |
 | QEI-003 | Safe branch numbering | Implemented | Counter administration and allocation serialize; stale edits cannot rewind counters; branch ranges/prefixes cannot collide. |
-| QEI-004 | Consistent branch identity | Pending | New previews, PDFs, buyer copies and archive captures use the issuing branch's registered identity; existing archived evidence stays unchanged. |
+| QEI-004 | Consistent branch identity | Implemented | New previews, PDFs, buyer copies and archive captures use the issuing branch's registered identity; existing archived evidence stays unchanged. |
 | QEI-005 | Electronic ATP presentation | Pending | Electronic invoice inputs/rendering omit ATP; existing schema and manual-paper records remain intact. |
 | QEI-006 | Independent buyer sharing | Pending | Buyer link creation is independent of email; copy-link and public QR allow authenticated-by-token viewing/download without a buyer account. |
 | QEI-007 | Invoice-only onboarding | Pending | Customer-facing accounting mappings are removed while internal posting behavior, custom mappings and VAT/benefit validation remain correct. |
@@ -63,3 +63,13 @@ Configuration checks compare actual printed namespaces, including numeric-prefix
 The selected registered branch controls allocation. Conflicting branch overrides, ambiguous three/five-digit aliases, and missing non-head series are rejected. Reserved claims must belong to the selected branch. A legacy draft without a number uses its branch allocator when posted. Branch forms reject invalid or excessive serials before sending and retain inputs on failed saves.
 
 Database-free verification: 163 backend tests and 34 setup UI tests passed, covering configuration/allocator interleaving, stale cursors, retired overlaps, distinct prefixes, reserved high-water marks, atomic rollback, aliases and branch binding. Contracts build, backend/web typechecks and targeted lint passed. No schema changes or live database operations were performed.
+
+### QEI-004
+
+New invoice previews and captures use the selected branch's registered address and TIN suffix while retaining company legal identity. Explicit three-to-five-digit registered suffixes normalize to five digits; current internal series codes are never substituted. Recognized company TINs with an existing branch suffix are qualified with the selected suffix exactly once. A legitimate head-office record can use the company address.
+
+Incomplete or missing non-head branch identity blocks new invoice capture, including drafts, with setup guidance. The UI also hides draft PDFs and prevents saving for a missing/incomplete selected branch. Older databases retain their explicit legacy five-digit TIN-code interpretation only when the newer branch identity columns are absent; no schema update is performed.
+
+Buyer HTML, generated PDF copies and invoice email reuse a company-scoped issued snapshot when available, keeping captured identity and document labels through later directory edits. This freezes source fields; it does not claim a regenerated PDF is byte-identical to the retained original. Existing snapshots/PDF bytes are not rewritten or repaired. Legacy records without an issued snapshot use validated live data. Payment and historical-source behavior remains compatible.
+
+Database-free verification: 293 backend tests, 92 receipt identity tests and 15 focused branch UI tests passed; contracts build, typechecks, formatting and targeted lint passed. One refund-title assertion and four broader PDF assertions were reproduced against pre-ticket sources. The two previously documented invoice-readiness failures remain. No database, email or BIR operation was performed.

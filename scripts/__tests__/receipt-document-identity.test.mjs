@@ -17,8 +17,12 @@ vm.runInNewContext(
 	).outputText,
 	{ module, exports: module.exports }
 )
-const { buildReceiptDocumentMarkup, buildReceiptExportHtml, DEFAULT_RECEIPT_TEMPLATE } =
-	module.exports
+const {
+	buildReceiptDocumentMarkup,
+	buildReceiptExportHtml,
+	DEFAULT_RECEIPT_TEMPLATE,
+	registeredSellerTin,
+} = module.exports
 const types = [
 	"vat_invoice",
 	"non_vat_invoice",
@@ -46,6 +50,32 @@ const receipt = {
 	outputVat: 12,
 	netAmount: 112,
 }
+
+for (const [companyTin, suffix, expected] of [
+	["123-456-789-00000", "09876", "123-456-789-09876"],
+	["123456789000", "987", "123-456-789-00987"],
+	["123-456-789", "9876", "123-456-789-09876"],
+	["123409876", "09876", "123-409-876-09876"],
+]) {
+	test(`a new invoice uses the registered suffix ${suffix} exactly once for company TIN ${companyTin}`, () => {
+		const source = { ...receipt, sellerTin: companyTin }
+		const before = JSON.stringify(source)
+		const tin = registeredSellerTin(companyTin, suffix)
+		assert.equal(tin, expected)
+		const html = buildReceiptDocumentMarkup(
+			{ ...source, sellerTin: tin, sellerBranchCode: suffix.padStart(5, "0") },
+			DEFAULT_RECEIPT_TEMPLATE
+		)
+		assert.ok(html.includes(expected))
+		assert.ok(!html.includes(`${expected}-${suffix.padStart(5, "0")}`))
+		assert.equal(JSON.stringify(source), before)
+	})
+}
+
+test("new TIN qualification preserves unrecognized source text and rejects inferred suffixes", () => {
+	assert.equal(registeredSellerTin(" LEGACY-REFERENCE ", "09876"), "LEGACY-REFERENCE")
+	assert.equal(registeredSellerTin("123-456-789-00000", "BR001"), "123-456-789-00000")
+})
 
 for (const [totals, expected] of [
 	[

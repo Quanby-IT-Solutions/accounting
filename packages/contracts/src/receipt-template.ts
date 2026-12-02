@@ -751,6 +751,17 @@ export function fiveDigitTinBranch(value?: string | null): string {
 	return "00000"
 }
 
+/** Resolve new invoice inputs without changing the rendering of saved snapshots. */
+export function registeredSellerTin(tin: string, branchSuffix: string): string {
+	const source = tin.trim()
+	const suffix = branchSuffix.trim()
+	if (!/^\d{3,5}$/.test(suffix) || !/^[\d\s-]+$/.test(source)) return source
+	const digits = source.replace(/\D/g, "")
+	if (![9, 12, 14].includes(digits.length)) return source
+	const base = digits.slice(0, 9)
+	return `${base.slice(0, 3)}-${base.slice(3, 6)}-${base.slice(6, 9)}-${suffix.padStart(5, "0")}`
+}
+
 export const paymentReceiptTitles = [
 	"Official Receipt",
 	"Acknowledgement Receipt",

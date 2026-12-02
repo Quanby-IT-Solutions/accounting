@@ -48,6 +48,170 @@ function source(): SnapshotSource {
 	}
 }
 
+describe("issuing branch identity on new invoice snapshots", () => {
+	function branchSource() {
+		const row = source()
+		row.invoice.branch_id = 2
+		row.invoice.series_branch_code = "002"
+		row.branch = {
+			id: 2,
+			name: "Registered Cebu Branch",
+			address: "20 Registered Cebu Road",
+			series_code: "002",
+			tin_branch_suffix: "00019",
+			code: "002",
+			is_head_office: false,
+		}
+		return row
+	}
+
+	it("captures the selected branch address, name and registered suffix with company legal identity", () => {
+		const row = branchSource()
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.template).toMatchObject({
+			sellerAddress: "20 Registered Cebu Road",
+			sellerRegisteredName: "Actual Trading Inc",
+			sellerTin: "123-456-789-00019",
+		})
+		expect(snapshot.receipt).toMatchObject({
+			branchId: "2",
+			branchName: "Registered Cebu Branch",
+			branchAddress: "20 Registered Cebu Road",
+			sellerAddress: "20 Registered Cebu Road",
+			sellerBranchCode: "00019",
+			sellerRegisteredName: "Actual Trading Inc",
+			sellerTin: "123-456-789-00019",
+		})
+		const html = buildReceiptDocumentMarkup(snapshot.receipt, snapshot.template)
+		expect(html).toContain("20 Registered Cebu Road")
+		expect(html).not.toContain("10 Main Street")
+	})
+
+	it.each([
+		{ companyTin: "123456789-00000", expected: "123-456-789-00019" },
+		{ companyTin: "123400019", expected: "123-400-019-00019" },
+	])(
+		"qualifies the company TIN $companyTin with the selected registered branch exactly once",
+		({ companyTin, expected }) => {
+			const row = branchSource()
+			row.company.tin = companyTin
+			const snapshot = buildDocumentSnapshot(row, "invoice")
+			expect(snapshot.template.sellerTin).toBe(expected)
+			expect(snapshot.receipt.sellerTin).toBe(expected)
+			const html = buildReceiptDocumentMarkup(snapshot.receipt, snapshot.template)
+			expect(html).toContain(expected)
+			expect(html).not.toContain(`${expected}-00019`)
+			expect(row.company.tin).toBe(companyTin)
+			expect(buildDocumentSnapshot(row, "payment-receipt").template.sellerTin).toBe(companyTin)
+		}
+	)
+
+	it.each(["019", "0019", "00019"])(
+		"normalizes explicitly registered suffix %s without using internal series 002",
+		tin_branch_suffix => {
+			const row = branchSource()
+			row.branch!.tin_branch_suffix = tin_branch_suffix
+			expect(buildDocumentSnapshot(row, "invoice").receipt.sellerBranchCode).toBe("00019")
+		}
+	)
+
+	it("prefers the selected head-office branch address and recognizes its flag independently of its suffix", () => {
+		const row = branchSource()
+		row.branch!.is_head_office = true
+		row.branch!.series_code = "000"
+		row.branch!.address = "30 Registered Head Office Road"
+		row.branch!.tin_branch_suffix = "00099"
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.template.sellerAddress).toBe("30 Registered Head Office Road")
+		expect(snapshot.receipt.sellerBranchCode).toBe("00099")
+	})
+
+	it.each(["flag", "series"])(
+		"allows company address fallback only for explicitly recognized head office by %s",
+		identity => {
+			const row = branchSource()
+			row.branch!.address = ""
+			row.branch!.is_head_office = identity === "flag"
+			row.branch!.series_code = identity === "series" ? "000" : "002"
+			const snapshot = buildDocumentSnapshot(row, "invoice")
+			expect(snapshot.receipt.sellerAddress).toBe("10 Main Street")
+			expect(snapshot.receipt.sellerBranchCode).toBe("00019")
+		}
+	)
+
+	it.each(["", "   ", null])(
+		"blocks a selected non-head branch with missing registered address %j",
+		address => {
+			const row = branchSource()
+			row.branch!.address = address
+			expect(() => buildDocumentSnapshot(row, "invoice")).toThrow("registered address in Settings")
+		}
+	)
+
+	it("blocks a missing selected branch source rather than inventing head-office identity", () => {
+		const row = branchSource()
+		row.branch = null
+		expect(() => buildDocumentSnapshot(row, "invoice")).toThrow("registered address in Settings")
+	})
+
+	it.each([null, "", "002X", "123456"])(
+		"does not infer a missing registered suffix %j from internal series/code",
+		suffix => {
+			const row = branchSource()
+			row.branch!.tin_branch_suffix = suffix
+			row.branch!.code = "00002"
+			expect(() => buildDocumentSnapshot(row, "invoice")).toThrow(
+				"registered five-digit TIN branch suffix"
+			)
+		}
+	)
+
+	it("recognizes a legacy five-digit TIN branch field only when new branch identity columns are absent", () => {
+		const row = branchSource()
+		row.branch = {
+			id: 2,
+			name: "Legacy Registered Branch",
+			address: "20 Registered Cebu Road",
+			code: "00019",
+			is_head_office: false,
+		}
+		expect(buildDocumentSnapshot(row, "invoice").receipt.sellerBranchCode).toBe("00019")
+	})
+
+	it("retains compatibility for an original historical invoice without current branch setup", () => {
+		const row = source()
+		row.invoice.record_origin = "historical"
+		row.invoice.branch_id = 2
+		row.invoice.series_branch_code = "002"
+		expect(() => buildDocumentSnapshot(row, "invoice")).not.toThrow()
+	})
+
+	it("keeps payment receipt address behavior unchanged", () => {
+		const row = branchSource()
+		row.branch!.address = ""
+		row.branch!.tin_branch_suffix = null
+		expect(buildDocumentSnapshot(row, "payment-receipt").template.sellerAddress).toBe(
+			"10 Main Street"
+		)
+	})
+
+	it("leaves an existing serialized snapshot untouched while new captures use updated branch facts", () => {
+		const row = source()
+		const oldSnapshot = JSON.parse(JSON.stringify(buildDocumentSnapshot(row, "invoice")))
+		const original = JSON.stringify(oldSnapshot)
+		const next = branchSource()
+		next.company.business_address = "Changed Company Address"
+		const newSnapshot = buildDocumentSnapshot(next, "invoice")
+		expect(newSnapshot.receipt.sellerAddress).toBe("20 Registered Cebu Road")
+		expect(JSON.stringify(oldSnapshot)).toBe(original)
+		expect(oldSnapshot.receipt.sellerAddress).toBe("10 Main Street")
+		const oldHtml = buildReceiptDocumentMarkup(oldSnapshot.receipt, oldSnapshot.template)
+		expect(oldHtml).toContain("10 Main Street")
+		expect(oldHtml).not.toContain("20 Registered Cebu Road")
+		expect(oldHtml).not.toContain("Changed Company Address")
+	})
+})
+
 it("keeps the provisional reference and device capture time alongside the server invoice number in archived snapshots", () => {
 	const row = source()
 	row.invoice.offline_reference = "OFF-20261128-153045123-B8D1B910CCF741CD926F52A376388E11"

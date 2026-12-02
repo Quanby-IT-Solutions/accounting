@@ -47,11 +47,13 @@ import {
 	officialInvoiceTemplateType,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	receiptTypeTitle,
+	registeredSellerTin,
 	resolveStoredReceiptType,
 	sanitizeReceiptLogoUrl,
 	type BeneficiaryIdType,
 	type ReceiptPreviewData,
 	type ReceiptTaxTreatment,
+	type ReceiptTemplateSettings,
 	type SellerVatRegistrationType,
 	type StatutoryDiscountBreakdownRow,
 } from "@repo/contracts/receipt-template"
@@ -2036,6 +2038,21 @@ export class SalesInvoiceOfficialReceiptService {
 			invoice.branchId,
 			invoice.id
 		)
+		const isHeadOffice =
+			printingBranch?.isHeadOffice ??
+			(branch
+				? branch.isHeadOffice || seriesBranchCode(branch.code) === HEAD_OFFICE_SERIES_CODE
+				: !invoice.branchId)
+		const registeredAddress =
+			(printingBranch?.address ?? branch?.address)?.trim() ||
+			(isHeadOffice ? company.businessAddress : "")
+		const registeredSuffix =
+			printingBranch?.tinBranchSuffix || (isHeadOffice ? company.branchCode : "")
+		const registeredTin = registeredSellerTin(publicCompanyTin(company.tin), registeredSuffix ?? "")
+		if (!isHeadOffice && (!registeredAddress || !/^\d{3,5}$/.test(registeredSuffix ?? "")))
+			throw new BadRequestException(
+				"Complete the issuing branch's registered address and TIN branch suffix in Branch Settings before previewing or issuing its invoice."
+			)
 		return {
 			invoiceId: invoice.id,
 			offlineReference: invoice.offlineReference ?? null,
@@ -2057,10 +2074,12 @@ export class SalesInvoiceOfficialReceiptService {
 			}),
 			taxpayerName: company.legalName,
 			tradeName: company.tradeName,
-			tin: publicCompanyTin(company.tin),
+			tin: registeredTin,
 			sellerVatRegistrationType,
-			registeredAddress: printingBranch?.address || company.businessAddress,
-			branchCode: printingBranch?.tinBranchSuffix || company.branchCode,
+			registeredAddress,
+			branchCode: /^\d{3,5}$/.test(registeredSuffix ?? "")
+				? registeredSuffix!.padStart(5, "0")
+				: "00000",
 			softwareVersion: provider.softwareVersion,
 			posSupplierName: provider.posSupplierName,
 			posSupplierTin: provider.posSupplierTin,
@@ -2069,7 +2088,7 @@ export class SalesInvoiceOfficialReceiptService {
 			posSupplierAccreditationIssuedAt: toDateOnly(provider.posSupplierAccreditationIssuedAt),
 			posSupplierAccreditationValidUntil: toDateOnly(provider.posSupplierAccreditationValidUntil),
 			branchName: printingBranch?.name ?? branch?.name ?? company.tradeName,
-			branchAddress: printingBranch?.address ?? branch?.address ?? company.businessAddress,
+			branchAddress: registeredAddress,
 			terminalCode: terminal?.terminalCode ?? "",
 			min: terminal?.machineIdentificationNo ?? "",
 			serialNo: terminal?.serialNo ?? "",
@@ -4012,39 +4031,62 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async printingBranch(companyId: string, branchId: number | null, invoiceId: number) {
-		if (!(await schemaCapability(this.db)).branchSeries) return null
-		const series = rowsFromExecuteResult<{ seriesCode: string | null }>(
-			await this.db.execute(sql`
-				SELECT series_branch_code AS "seriesCode"
-				FROM sales_invoice
-				WHERE id = ${invoiceId} AND company_id = ${companyId}
-				LIMIT 1
-			`)
-		)[0]?.seriesCode
-		const code = seriesBranchCode(series)
+		if (typeof this.db.execute !== "function") return null
+		let code: string | null = null
+		if (!branchId) {
+			const series = rowsFromExecuteResult<{ seriesCode: string | null }>(
+				await this.db.execute(sql`
+					SELECT to_jsonb(invoice)->>'series_branch_code' AS "seriesCode"
+					FROM sales_invoice invoice WHERE id = ${invoiceId} AND company_id = ${companyId} LIMIT 1
+				`)
+			)[0]?.seriesCode
+			code = series ? seriesBranchCode(series) : null
+			if (!code || code === HEAD_OFFICE_SERIES_CODE) return null
+		}
 		const load = async (where: ReturnType<typeof sql>) =>
 			rowsFromExecuteResult<{
 				name: string
 				address: string
+				code: string
+				seriesCode: string | null
+				isHeadOffice: boolean
+				hasRegisteredSuffix: boolean
+				hasSeriesCode: boolean
 				tinBranchSuffix: string | null
 			}>(
 				await this.db.execute(sql`
-					SELECT name, address, tin_branch_suffix AS "tinBranchSuffix"
-					FROM branches
+					SELECT name, address, code, is_head_office AS "isHeadOffice",
+						to_jsonb(branch)->>'series_code' AS "seriesCode",
+						to_jsonb(branch) ? 'tin_branch_suffix' AS "hasRegisteredSuffix",
+						to_jsonb(branch) ? 'series_code' AS "hasSeriesCode",
+						to_jsonb(branch)->>'tin_branch_suffix' AS "tinBranchSuffix"
+					FROM branches branch
 					WHERE company_id = ${companyId} AND ${where}
 					LIMIT 1
 				`)
 			)[0]
-		const row = code
-			? await load(sql`series_code = ${code}`)
-			: branchId
-				? await load(sql`id = ${branchId}`)
-				: undefined
-		if (!row) return null
+		const row = branchId
+			? await load(sql`id = ${branchId}`)
+			: await load(sql`to_jsonb(branch)->>'series_code' = ${code}`)
+		if (!row)
+			throw new BadRequestException(
+				"The issuing branch is unavailable in this company workspace. Review Branch Settings."
+			)
+		const registeredSuffix =
+			row.tinBranchSuffix?.trim() ||
+			(!row.hasRegisteredSuffix && !row.hasSeriesCode && /^\d{5}$/.test(row.code) ? row.code : "")
 		return {
 			name: row.name,
 			address: row.address,
-			tinBranchSuffix: row.tinBranchSuffix || (code ? code.padStart(5, "0") : null),
+			isHeadOffice:
+				row.isHeadOffice ||
+				row.seriesCode === HEAD_OFFICE_SERIES_CODE ||
+				(!row.hasSeriesCode &&
+					!row.hasRegisteredSuffix &&
+					seriesBranchCode(row.code) === HEAD_OFFICE_SERIES_CODE),
+			tinBranchSuffix: /^\d{3,5}$/.test(registeredSuffix)
+				? registeredSuffix.padStart(5, "0")
+				: null,
 		}
 	}
 
@@ -4566,19 +4608,16 @@ export class SalesInvoiceOfficialReceiptService {
 				tokenHash: hashBuyerAccessToken(token),
 				expiresAt,
 			})
-			const preview = await this.preview(invoiceId, actorId)
-			const { renderInvoicePdf, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
-			const receipt = qlegalReceiptPreview(invoice, preview)
-			const pdf = await renderInvoicePdf(
-				receipt,
-				await this.templateForInvoice(invoice.companyId, receipt)
-			)
+			const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
+			const document = await this.buyerInvoiceDocument(invoice, actorId)
+			const documentNo = document.receipt.documentNo
+			const pdf = await renderInvoicePdf(document.receipt, document.template)
 			const link = `${process.env.FRONTEND_URL || "http://localhost:3001"}/buyer-invoice/${token}`
 			const sent = await this.email?.sendBuyerDocument({
 				to: email,
-				subject: `Invoice ${invoice.primaryDocumentNo}`,
-				html: `<p>Your invoice ${invoice.primaryDocumentNo} is attached.</p><p><a href="${link}">View or download the invoice</a>. This link expires in 7 days.</p>`,
-				attachments: [{ filename: `invoice-${invoice.primaryDocumentNo}.pdf`, content: pdf }],
+				subject: `Invoice ${documentNo}`,
+				html: `<p>Your invoice ${documentNo} is attached.</p><p><a href="${link}">View or download the invoice</a>. This link expires in 7 days.</p>`,
+				attachments: [{ filename: `invoice-${documentNo}.pdf`, content: pdf }],
 			})
 			const status: "sent" | "failed" = sent?.success ? "sent" : "failed"
 			const occurredAt = new Date()
@@ -4604,7 +4643,7 @@ export class SalesInvoiceOfficialReceiptService {
 				module: "sales-invoice",
 				entityName: "sales_invoice",
 				entityId: String(invoice.id),
-				activity: `Buyer e-invoice delivery ${status} for ${invoice.primaryDocumentNo}`,
+				activity: `Buyer e-invoice delivery ${status} for ${documentNo}`,
 				newValues: { status, occurredAt: occurredAt.toISOString() },
 			})
 			if (!quiet && status === "failed")
@@ -4784,13 +4823,11 @@ export class SalesInvoiceOfficialReceiptService {
 		const invoice = await this.get(link.salesInvoiceId)
 		if (invoice.companyId !== link.companyId)
 			throw new NotFoundException("This invoice link is invalid or has expired.")
-		const preview = await this.preview(link.salesInvoiceId)
-		const { buildInvoicePdfHtml, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
-		const receipt = qlegalReceiptPreview(invoice, preview)
-		const template = await this.templateForInvoice(invoice.companyId, receipt)
-		const html = await buildInvoicePdfHtml(receipt, template)
+		const { buildInvoicePdfHtml } = await import("./qlegal-invoice-pdf.js")
+		const document = await this.buyerInvoiceDocument(invoice)
+		const html = await buildInvoicePdfHtml(document.receipt, document.template)
 		return {
-			invoiceNo: invoice.primaryDocumentNo,
+			invoiceNo: document.receipt.documentNo,
 			expiresAt: link.expiresAt.toISOString(),
 			html,
 		}
@@ -4801,17 +4838,49 @@ export class SalesInvoiceOfficialReceiptService {
 		const invoice = await this.get(link.salesInvoiceId)
 		if (invoice.companyId !== link.companyId)
 			throw new NotFoundException("This invoice link is invalid or has expired.")
-		const preview = await this.preview(link.salesInvoiceId)
-		const { renderInvoicePdf, qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
-		const receipt = qlegalReceiptPreview(invoice, preview)
-		const pdf = await renderInvoicePdf(
-			receipt,
-			await this.templateForInvoice(invoice.companyId, receipt)
-		)
+		const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
+		const document = await this.buyerInvoiceDocument(invoice)
+		const pdf = await renderInvoicePdf(document.receipt, document.template)
 		return {
-			filename: `invoice-${invoice.primaryDocumentNo}.pdf`,
+			filename: `invoice-${document.receipt.documentNo}.pdf`,
 			pdfBase64: pdf.toString("base64"),
 		}
+	}
+
+	/** Buyer copies keep the identity captured at issuance, without repairing or rewriting the archive. */
+	private async buyerInvoiceDocument(invoice: SalesInvoiceOutput, actorId?: string) {
+		if (invoice.status !== "draft" && typeof this.db.execute === "function") {
+			try {
+				const stored = rowsFromExecuteResult<{
+					snapshot: { receipt?: ReceiptPreviewData; template?: ReceiptTemplateSettings }
+				}>(
+					await this.db.execute(sql`
+						SELECT snapshot FROM transaction_documents
+						WHERE company_id = ${invoice.companyId} AND invoice_id = ${invoice.id}
+							AND kind = 'invoice' AND event = 'invoice_posted'
+						ORDER BY created_at ASC, id ASC LIMIT 1
+					`)
+				)[0]?.snapshot
+				if (stored) {
+					if (
+						!stored.receipt?.documentNo?.trim() ||
+						stored.receipt.companyId !== invoice.companyId ||
+						stored.receipt.isDraft === true ||
+						!stored.template
+					)
+						throw new BadRequestException(
+							"The issued invoice copy needs archive review before buyer delivery."
+						)
+					return { receipt: stored.receipt, template: stored.template }
+				}
+			} catch (error) {
+				if (!isMissingSchemaError(error)) throw error
+			}
+		}
+		const preview = await this.preview(invoice.id, actorId)
+		const { qlegalReceiptPreview } = await import("./qlegal-invoice-pdf.js")
+		const receipt = qlegalReceiptPreview(invoice, preview)
+		return { receipt, template: await this.templateForInvoice(invoice.companyId, receipt) }
 	}
 
 	private async buyerLink(token: string) {
