@@ -1,5 +1,7 @@
 import type { ReceiptPreviewData, ReceiptTemplateSettings } from "@repo/contracts/receipt-template"
 
+import type { ArchiveRetentionMetadata } from "./archive-retention"
+
 export type DocumentKind = "invoice" | "payment-receipt" | "refund-receipt"
 export type InvoicePostingCostLine = {
 	lineNo: number
@@ -19,6 +21,13 @@ export type InvoicePostingCosts = {
 }
 export interface DocumentSnapshot {
 	version: 1
+	/** Same-transaction source IDs on new captures only; legacy snapshots remain untouched. */
+	sourceIdentity?: {
+		companyId: string
+		invoiceId: number
+		branchId: number | null
+		paymentId: number | null
+	}
 	receipt: ReceiptPreviewData
 	template: ReceiptTemplateSettings
 	/** Original posting facts, captured only during first issuance; never rebuilt from catalog costs. */
@@ -69,4 +78,5 @@ export interface DocumentMetadata {
 	readyAt: string | null
 	attempts: number
 	lastErrorCode: string | null
+	retention: ArchiveRetentionMetadata
 }

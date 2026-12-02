@@ -25,6 +25,9 @@ interface InvoicePdfPreviewProps {
 	bookKind?: InvoiceBookKind
 	documentNumber?: string
 	onExport?: () => Promise<unknown>
+	readOnly?: boolean
+	workspaceUserId?: string
+	workspaceCompanyId?: string
 }
 
 /** Persisted records use immutable stored PDFs; unsaved drafts remain live previews. */
@@ -35,7 +38,15 @@ export function InvoicePdfPreview(props: InvoicePdfPreviewProps) {
 			bookSourceId={props.bookSourceId}
 			bookKind={props.bookKind}
 			onExport={props.onExport}
-			legacyInvoicePreview={<CurrentInvoicePdfPreview {...props} />}
+			readOnly={props.readOnly ?? true}
+			workspaceUserId={props.workspaceUserId}
+			workspaceCompanyId={props.workspaceCompanyId}
+			legacyInvoicePreview={
+				<CurrentInvoicePdfPreview
+					{...props}
+					onExport={props.readOnly === false ? props.onExport : undefined}
+				/>
+			}
 		/>
 	) : (
 		<CurrentInvoicePdfPreview {...props} />

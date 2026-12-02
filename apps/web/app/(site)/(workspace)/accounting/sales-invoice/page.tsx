@@ -1306,6 +1306,15 @@ export default function SalesInvoicePage() {
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
+	const archiveReadOnly =
+		isSessionPending ||
+		!session?.user ||
+		Boolean("isReadOnlyWorkspace" in session.user && session.user.isReadOnlyWorkspace === true) ||
+		!(
+			currentRole === "accountant" ||
+			Boolean("isAdmin" in session.user && session.user.isAdmin === true)
+		)
+
 	const sourceSearch = searchParams.get("search") ?? ""
 	const [search, setSearch] = useState(sourceSearch)
 	const [deviceOnline, setDeviceOnline] = useState(true)
@@ -6438,6 +6447,15 @@ export default function SalesInvoicePage() {
 										  !templateSettingsError ? (
 											<div className="min-w-0 space-y-3" data-testid="invoice-ready-preview">
 												<InvoicePdfPreview
+													readOnly={archiveReadOnly}
+													workspaceUserId={workspaceUserId}
+													workspaceCompanyId={
+														session?.user &&
+														"companyId" in session.user &&
+														typeof session.user.companyId === "string"
+															? session.user.companyId
+															: (offlineInvoiceContext?.companyId ?? formState.companyId)
+													}
 													receipt={draftReceiptPreview}
 													template={receiptTemplate}
 												/>
@@ -7056,6 +7074,15 @@ export default function SalesInvoicePage() {
 							) : modalInvoicePreview ? (
 								<div className="bg-background rounded-lg border p-4">
 									<InvoicePdfPreview
+										readOnly={archiveReadOnly}
+										workspaceUserId={workspaceUserId}
+										workspaceCompanyId={
+											session?.user &&
+											"companyId" in session.user &&
+											typeof session.user.companyId === "string"
+												? session.user.companyId
+												: (offlineInvoiceContext?.companyId ?? formState.companyId)
+										}
 										invoiceId={detailId ?? undefined}
 										onExport={() => recordPrintMutation.mutateAsync({ id: detailId!, mode: "pdf" })}
 									/>

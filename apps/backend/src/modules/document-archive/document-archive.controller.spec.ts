@@ -1,18 +1,18 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
-
 import { DocumentArchiveController } from "./document-archive.controller"
 
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("./archive-access.service", () => ({ ArchiveAccessService: class {} }))
 jest.mock("./document-archive.service", () => ({ DocumentArchiveService: class {} }))
 const session = { user: { id: "actor-a" } } as never
 const id = "c4c1bd33-5fd6-456b-bfe1-4f2d532fb8b0"
 function fixture() {
-	jest
-		.mocked(requireCompanyActor)
-		.mockResolvedValue({ id: "actor-a", companyId: "company-a" } as never)
+	const scope = { actor: { id: "actor-a" }, companyId: "company-a" }
+	const access = {
+		authorizeList: jest.fn().mockResolvedValue(scope),
+		authorizeDocument: jest.fn().mockResolvedValue(scope),
+	}
 	const service = {
 		list: jest.fn().mockResolvedValue([]),
 		getContent: jest
@@ -20,13 +20,17 @@ function fixture() {
 			.mockResolvedValue({ bytes: Buffer.from("%PDF-test"), filename: 'payment-"receipt.pdf' }),
 		processDocument: jest.fn().mockResolvedValue(false),
 	}
-	return { service, controller: new DocumentArchiveController(service as never) }
+	return {
+		service,
+		access,
+		controller: new DocumentArchiveController(service as never, access as never),
+	}
 }
 afterEach(() => jest.clearAllMocks())
 it("lists only the authenticated company's selected invoice or payment", async () => {
-	const { service, controller } = fixture()
+	const { service, access, controller } = fixture()
 	await controller.list(session, "15", "8")
-	expect(requireCompanyActor).toHaveBeenCalledWith("actor-a")
+	expect(access.authorizeList).toHaveBeenCalledWith("actor-a", { invoiceId: 15, paymentId: 8 })
 	expect(service.list).toHaveBeenCalledWith("company-a", { invoiceId: 15, paymentId: 8 })
 })
 it.each(["0", "-1", "1.5", "1;DROP", "9007199254740992", ""])(
@@ -43,9 +47,10 @@ it("requires a selected source rather than exposing a broad document listing", a
 	expect(service.list).not.toHaveBeenCalled()
 })
 it("passes the actor company to content and never accepts a client company identifier", async () => {
-	const { service, controller } = fixture()
+	const { service, access, controller } = fixture()
 	const response = await controller.content(session, id)
-	expect(service.getContent).toHaveBeenCalledWith("company-a", id)
+	expect(access.authorizeDocument).toHaveBeenCalledWith("actor-a", id)
+	expect(service.getContent).toHaveBeenCalledWith("company-a", id, "actor-a")
 	expect(response.getHeaders()).toEqual(
 		expect.objectContaining({
 			type: "application/pdf",
@@ -54,15 +59,19 @@ it("passes the actor company to content and never accepts a client company ident
 	)
 })
 it("does not process or fetch files when the current actor is unavailable", async () => {
-	const { service, controller } = fixture()
-	jest.mocked(requireCompanyActor).mockRejectedValue(new ForbiddenException())
+	const { service, access, controller } = fixture()
+	access.authorizeDocument.mockRejectedValue(new ForbiddenException())
+	access.authorizeList.mockRejectedValue(new ForbiddenException())
+	await expect(controller.list(session, "15")).rejects.toBeInstanceOf(ForbiddenException)
 	await expect(controller.content(session, id)).rejects.toBeInstanceOf(ForbiddenException)
 	await expect(controller.retry(session, id)).rejects.toBeInstanceOf(ForbiddenException)
 	expect(service.getContent).not.toHaveBeenCalled()
 	expect(service.processDocument).not.toHaveBeenCalled()
+	expect(service.list).not.toHaveBeenCalled()
 })
 it("retries only the company-scoped document job and reports pending without another financial save", async () => {
-	const { service, controller } = fixture()
+	const { service, access, controller } = fixture()
 	await expect(controller.retry(session, id)).resolves.toEqual({ status: "pending" })
 	expect(service.processDocument).toHaveBeenCalledWith("company-a", id)
+	expect(access.authorizeDocument).toHaveBeenCalledWith("actor-a", id, { write: true })
 })

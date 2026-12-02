@@ -11,9 +11,9 @@ import {
 } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 
+import { ArchiveAccessService } from "./archive-access.service"
 import { DocumentArchiveService } from "./document-archive.service"
 
 function recordId(value: string | undefined) {
@@ -30,7 +30,10 @@ function recordId(value: string | undefined) {
 	"/accounting/receipts"
 )
 export class DocumentArchiveController {
-	constructor(private readonly documents: DocumentArchiveService) {}
+	constructor(
+		private readonly documents: DocumentArchiveService,
+		private readonly access: ArchiveAccessService
+	) {}
 
 	@Get()
 	@Header("Cache-Control", "private, no-store")
@@ -39,12 +42,12 @@ export class DocumentArchiveController {
 		@Query("invoiceId") invoice?: string,
 		@Query("paymentId") payment?: string
 	) {
-		const actor = await requireCompanyActor(session?.user?.id)
 		const invoiceId = recordId(invoice)
 		const paymentId = recordId(payment)
 		if (!invoiceId && !paymentId)
 			throw new BadRequestException("Select an invoice or payment to view its saved documents.")
-		return { documents: await this.documents.list(actor.companyId, { invoiceId, paymentId }) }
+		const scope = await this.access.authorizeList(session?.user?.id, { invoiceId, paymentId })
+		return { documents: await this.documents.list(scope.companyId, { invoiceId, paymentId }) }
 	}
 
 	@Get(":id/content")
@@ -54,8 +57,8 @@ export class DocumentArchiveController {
 		@Session() session: UserSession,
 		@Param("id", new ParseUUIDPipe({ version: "4" })) id: string
 	) {
-		const actor = await requireCompanyActor(session?.user?.id)
-		const file = await this.documents.getContent(actor.companyId, id, session.user.id)
+		const scope = await this.access.authorizeDocument(session?.user?.id, id)
+		const file = await this.documents.getContent(scope.companyId, id, scope.actor.id)
 		const filename = file.filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180)
 		return new StreamableFile(file.bytes, {
 			type: "application/pdf",
@@ -70,8 +73,8 @@ export class DocumentArchiveController {
 		@Session() session: UserSession,
 		@Param("id", new ParseUUIDPipe({ version: "4" })) id: string
 	) {
-		const actor = await requireCompanyActor(session?.user?.id)
-		const ready = await this.documents.processDocument(actor.companyId, id)
+		const scope = await this.access.authorizeDocument(session?.user?.id, id, { write: true })
+		const ready = await this.documents.processDocument(scope.companyId, id)
 		return { status: ready ? "ready" : "pending" }
 	}
 }

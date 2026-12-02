@@ -461,7 +461,18 @@ test("saved invoice preview uses stored history while unsaved drafts keep their 
 	const saved = f.wrapper({ invoiceId: 12 })
 	assert.equal(saved.type, "StoredDocumentViewer")
 	assert.equal(saved.props.invoiceId, 12)
+	assert.equal(saved.props.readOnly, true)
+	const scoped = f.wrapper({
+		invoiceId: 12,
+		readOnly: false,
+		workspaceUserId: "staff-1",
+		workspaceCompanyId: "company-1",
+	})
+	assert.equal(scoped.props.readOnly, false)
+	assert.equal(scoped.props.workspaceUserId, "staff-1")
+	assert.equal(scoped.props.workspaceCompanyId, "company-1")
 	assert.ok(saved.props.legacyInvoicePreview)
+	assert.equal(saved.props.legacyInvoicePreview.props.onExport, undefined)
 	const book = f.wrapper({
 		invoiceId: undefined,
 		bookSourceId: 42,

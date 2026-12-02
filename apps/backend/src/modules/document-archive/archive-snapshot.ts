@@ -38,6 +38,41 @@ export interface SnapshotSource {
 	payment?: Row | null
 	postingCostLines?: InvoicePostingCostLine[]
 }
+
+/** Caller supplies rows read in the source transaction, never presentation codes or current user scope. */
+export function captureArchiveSourceIdentity(
+	source: SnapshotSource,
+	kind: DocumentKind
+): NonNullable<DocumentSnapshot["sourceIdentity"]> {
+	const invoice = source.invoice,
+		companyId = invoice.company_id,
+		invoiceId = invoice.id
+	const branchId = invoice.branch_id ?? null
+	if (
+		typeof companyId !== "string" ||
+		!companyId.trim() ||
+		source.company.id !== companyId ||
+		!Number.isSafeInteger(invoiceId) ||
+		invoiceId <= 0 ||
+		(branchId !== null && (!Number.isSafeInteger(branchId) || branchId <= 0))
+	)
+		throw new Error("DOCUMENT_SOURCE_IDENTITY_INVALID")
+	if (
+		branchId === null
+			? Boolean(source.branch)
+			: !source.branch || source.branch.id !== branchId || source.branch.company_id !== companyId
+	)
+		throw new Error("DOCUMENT_SOURCE_BRANCH_IDENTITY_INVALID")
+	const paymentId = kind === "invoice" ? null : source.payment?.id
+	if (
+		kind !== "invoice" &&
+		(!Number.isSafeInteger(paymentId) ||
+			paymentId <= 0 ||
+			source.payment?.sales_invoice_id !== invoiceId)
+	)
+		throw new Error("DOCUMENT_SOURCE_PAYMENT_IDENTITY_INVALID")
+	return { companyId, invoiceId, branchId, paymentId }
+}
 const text = (value: unknown) => (typeof value === "string" ? value : "")
 function savedReceiptTitle(payment: Row | null | undefined, templateTitle: unknown) {
 	let stored: unknown

@@ -62,7 +62,12 @@ async function settle() {
 	for (let i = 0; i < 12; i++) await Promise.resolve()
 }
 
-async function mount({ props = { paymentId: 7 }, documents = [saved()], request } = {}) {
+async function mount({
+	props = { paymentId: 7 },
+	documents = [saved()],
+	request,
+	online = true,
+} = {}) {
 	let input = { ...props },
 		cursor = 0,
 		effectCursor = 0,
@@ -114,6 +119,8 @@ async function mount({ props = { paymentId: 7 }, documents = [saved()], request 
 	}
 	const module = { exports: {} }
 	const jsx = (type, props) => ({ type, props })
+	const navigator = { onLine: online }
+	const listeners = new Map()
 	vm.runInNewContext(compiled, {
 		module,
 		exports: module.exports,
@@ -121,6 +128,15 @@ async function mount({ props = { paymentId: 7 }, documents = [saved()], request 
 		Error,
 		AbortController,
 		AbortSignal,
+		navigator,
+		window: {
+			addEventListener(name, callback) {
+				listeners.set(name, callback)
+			},
+			removeEventListener(name, callback) {
+				if (listeners.get(name) === callback) listeners.delete(name)
+			},
+		},
 		setTimeout(callback, delay) {
 			const id = ++timerId
 			timers.set(id, { callback, delay })
@@ -189,6 +205,11 @@ async function mount({ props = { paymentId: 7 }, documents = [saved()], request 
 		revoked,
 		downloads,
 		flush,
+		async setOnline(value) {
+			navigator.onLine = value
+			listeners.get(value ? "online" : "offline")?.()
+			await flush()
+		},
 		async props(next) {
 			input = { ...input, ...next }
 			render()
@@ -254,7 +275,7 @@ test("payment scope previews and downloads the same stored receipt bytes without
 	assert.equal(page.requests.length, 2)
 })
 
-test("invoice default chooses the latest financial revision while collections keep their own receipt history", async t => {
+test("invoice default chooses the original issued copy and allows explicit later revision selection", async t => {
 	const page = await mount({
 		props: { invoiceId: 10 },
 		documents: [
@@ -266,10 +287,10 @@ test("invoice default chooses the latest financial revision while collections ke
 	t.after(() => page.unmount())
 	assert.equal(
 		page.requests.find(item => item.url.endsWith("/content")).url,
-		`/api/v1/accounting/documents/${ids[1]}/content`
+		`/api/v1/accounting/documents/${ids[0]}/content`
 	)
-	await page.select(ids[0])
-	assert.ok(page.preview().props.src.includes(ids[0]))
+	await page.select(ids[1])
+	assert.ok(page.preview().props.src.includes(ids[1]))
 })
 
 test("journal source scope uses only its authorized invoice endpoints for versions and downloads", async t => {
@@ -292,7 +313,9 @@ test("journal source scope uses only its authorized invoice endpoints for versio
 	t.after(() => page.unmount())
 	const base = "/api/v1/looseleaf-books/source-documents/42/invoice-documents"
 	assert.equal(page.requests[0].url, base)
-	assert.equal(page.requests[1].url, `${base}/${ids[1]}/content`)
+	assert.equal(page.requests[1].url, `${base}/${ids[0]}/content`)
+	await page.select(ids[1])
+	assert.equal(page.requests.at(-1).url, `${base}/${ids[1]}/content`)
 	await page.select(ids[0])
 	assert.equal(page.requests.at(-1).url, `${base}/${ids[0]}/content`)
 	await page.click("Download invoice")
@@ -450,7 +473,9 @@ test("a late stored-PDF response is aborted on scope change and blob URLs are cl
 
 test("export completion after unmount cannot click a revoked file or update the disposed viewer", async () => {
 	const exported = deferred()
-	const page = await mount({ props: { paymentId: 7, onExport: () => exported.promise } })
+	const page = await mount({
+		props: { paymentId: 7, readOnly: false, onExport: () => exported.promise },
+	})
 	await page.click("Download receipt")
 	page.unmount()
 	exported.resolve()
@@ -463,7 +488,7 @@ test("export completion after unmount cannot click a revoked file or update the 
 test("selecting another saved version cancels the previous export continuation", async t => {
 	const exported = deferred()
 	const page = await mount({
-		props: { paymentId: 7, onExport: () => exported.promise },
+		props: { paymentId: 7, readOnly: false, onExport: () => exported.promise },
 		documents: [saved(ids[0]), saved(ids[1])],
 	})
 	t.after(() => page.unmount())
@@ -480,6 +505,7 @@ test("a failed export callback keeps the saved preview but does not download the
 	const page = await mount({
 		props: {
 			paymentId: 7,
+			readOnly: false,
 			onExport: async () => {
 				throw new Error("Export audit unavailable")
 			},
@@ -703,6 +729,7 @@ test("journal saved-file retries remain GET-only within the selected book scope"
 test("pending PDF retries only document preparation and never submits another financial transaction", async t => {
 	let complete = false
 	const page = await mount({
+		props: { paymentId: 7, readOnly: false },
 		request: (url, options) => {
 			if (url.includes("/documents?"))
 				return json([saved(ids[0], { status: complete ? "ready" : "pending" })])
@@ -728,6 +755,7 @@ test("pending PDF retries only document preparation and never submits another fi
 test("switching payment scope aborts a pending retry and ignores its late completion", async t => {
 	const retried = deferred()
 	const page = await mount({
+		props: { paymentId: 7, readOnly: false },
 		request: url => {
 			if (url.endsWith("?paymentId=7")) return json([saved(ids[0], { status: "pending" })])
 			if (url.endsWith("?paymentId=8")) return json([saved(ids[1])])
@@ -751,6 +779,7 @@ test("rapid export clicks invoke the export callback once and download one store
 	const page = await mount({
 		props: {
 			paymentId: 7,
+			readOnly: false,
 			onExport: () => {
 				calls++
 				return exported.promise
@@ -770,4 +799,224 @@ test("rapid export clicks invoke the export callback once and download one store
 	await page.flush()
 	assert.equal(page.downloads.length, 1)
 	assert.equal(page.downloads[0].href, page.blobs[0].url)
+})
+
+const retention = {
+	policy: "minimum-5-years-from-capture",
+	minimumYears: 5,
+	capturedAt: "2024-02-29T13:45:00.000Z",
+	minimumUntil: "2029-02-28T13:45:00.000Z",
+	automaticPurge: false,
+	publicLinkExpiryIndependent: true,
+	offboardingAccess: "pending_business_policy",
+}
+
+test("selected saved copy shows its server retention target independently from public link expiry", async t => {
+	const page = await mount({ documents: [saved(ids[0], { retention }), saved(ids[1])] })
+	t.after(() => page.unmount())
+	assert.match(page.text(), /Selected saved copy captured: Feb 29, 2024, 1:45:00 PM UTC/)
+	assert.match(
+		page.text(),
+		/Retention target: at least five years from capture, through Feb 28, 2029, 1:45:00 PM UTC/
+	)
+	assert.match(page.text(), /does not guarantee storage availability; automatic purge is disabled/)
+	assert.match(page.text(), /public buyer link expires after seven days.*expiry is independent/s)
+	assert.match(page.text(), /authorized access to the active workspace/)
+	assert.match(page.text(), /offboarding.*policy that has not yet been established/s)
+	await page.select(ids[1])
+	assert.doesNotMatch(page.text(), /Retention target:|2029/)
+})
+
+test("legacy or invalid retention metadata never invents a target from the document creation date", async t => {
+	for (const value of [
+		undefined,
+		{ ...retention, minimumUntil: "bad date" },
+		{ ...retention, minimumUntil: "2020-01-01T00:00:00Z" },
+		{ ...retention, minimumYears: 7 },
+	]) {
+		const page = await mount({ documents: [saved(ids[0], { retention: value })] })
+		t.after(() => page.unmount())
+		assert.doesNotMatch(page.text(), /Retention target:|2031|2033|Selected saved copy captured:/)
+	}
+})
+
+test("an original issued copy beyond a hundred revisions is preferred while older selection stays explicit", async t => {
+	const revisions = Array.from({ length: 101 }, (_, index) =>
+		saved(`${String(index + 10).padStart(8, "0")}-1111-4111-8111-111111111111`, {
+			kind: "invoice",
+			event: "discount_updated",
+		})
+	)
+	const original = saved(ids[0], { kind: "invoice", event: "invoice_posted" })
+	const older = saved(ids[1], { kind: "invoice", event: "draft_created" })
+	const page = await mount({ props: { invoiceId: 10 }, documents: [...revisions, original, older] })
+	t.after(() => page.unmount())
+	assert.ok(page.preview().props.src.includes(ids[0]))
+	await page.select(ids[1])
+	assert.ok(page.preview().props.src.includes(ids[1]))
+	await page.click("Refresh")
+	assert.ok(page.preview().props.src.includes(ids[1]))
+})
+
+test("a metadata access denial never falls back to a current invoice preview", async t => {
+	for (const status of [401, 403, 404]) {
+		const page = await mount({
+			props: { invoiceId: 10, legacyInvoicePreview: "PRIVATE CURRENT PREVIEW" },
+			request: () => ({ ok: false, status }),
+		})
+		t.after(() => page.unmount())
+		assert.equal(page.preview(), undefined)
+		assert.equal(page.button("Download invoice").props.disabled, true)
+		assert.doesNotMatch(page.text(), /PRIVATE CURRENT PREVIEW|Loading saved invoice/)
+		assert.match(
+			page.text(),
+			status === 401
+				? /Sign in again/
+				: /original saved copy could not be loaded.*company or branch/
+		)
+		assert.equal(page.requests.length, 1)
+	}
+})
+
+test("refresh hides the old PDF immediately and a denied metadata refresh revokes it without fallback", async t => {
+	let refreshed = false
+	const waiting = deferred()
+	const page = await mount({
+		props: { invoiceId: 10, legacyInvoicePreview: "PRIVATE CURRENT PREVIEW" },
+		documents: [saved(ids[0], { kind: "invoice" })],
+		request: url => (url.includes("/documents?") && refreshed ? waiting.promise : undefined),
+	})
+	t.after(() => page.unmount())
+	const original = page.blobs[0].url
+	refreshed = true
+	await page.click("Refresh")
+	assert.equal(page.preview(), undefined)
+	assert.equal(page.button("Download invoice").props.disabled, true)
+	assert.ok(page.revoked.includes(original))
+	waiting.resolve({ ok: false, status: 403 })
+	await page.flush()
+	assert.equal(page.preview(), undefined)
+	assert.doesNotMatch(page.text(), /PRIVATE CURRENT PREVIEW/)
+	assert.match(page.text(), /original saved copy could not be loaded/)
+	assert.equal(page.requests.filter(item => item.url.endsWith("/content")).length, 1)
+})
+
+test("default read-only viewers download stored bytes without invoking a print mutation callback", async t => {
+	let writes = 0
+	const page = await mount({
+		props: {
+			paymentId: 7,
+			onExport: async () => {
+				writes++
+			},
+		},
+	})
+	t.after(() => page.unmount())
+	await page.click("Download receipt")
+	assert.equal(writes, 0)
+	assert.equal(page.downloads[0].href, page.blobs[0].url)
+	assert.ok(page.requests.every(item => item.method !== "POST"))
+})
+
+test("default read-only viewers cannot trigger document preparation writes", async t => {
+	const page = await mount({ documents: [saved(ids[0], { status: "pending" })] })
+	t.after(() => page.unmount())
+	assert.equal(page.button("Retry PDF preparation"), undefined)
+	assert.match(page.text(), /Use Refresh to check/)
+	await page.click("Refresh")
+	assert.ok(page.requests.every(item => item.method !== "POST"))
+})
+
+test("a read-only permission change cancels an in-flight preparation retry", async t => {
+	const waiting = deferred()
+	const page = await mount({
+		props: { paymentId: 7, readOnly: false },
+		documents: [saved(ids[0], { status: "pending" })],
+		request: url => (url.endsWith("/retry") ? waiting.promise : undefined),
+	})
+	t.after(() => page.unmount())
+	await page.click("Retry PDF preparation")
+	const retry = page.requests.find(item => item.method === "POST")
+	await page.props({ readOnly: true })
+	assert.equal(retry.signal.aborted, true)
+	assert.equal(page.button("Retry PDF preparation"), undefined)
+	waiting.resolve({ ok: true })
+	await page.flush()
+	assert.equal(page.requests.filter(item => item.url.includes("/documents?")).length, 1)
+})
+
+test("workspace identity changes invalidate the same invoice ID and cannot expose denied old bytes", async t => {
+	let deny = false
+	const page = await mount({
+		props: {
+			invoiceId: 10,
+			workspaceUserId: "user-a",
+			workspaceCompanyId: "company-a",
+			legacyInvoicePreview: "PRIVATE CURRENT PREVIEW",
+		},
+		documents: [saved(ids[0], { kind: "invoice" })],
+		request: url => (deny && url.includes("/documents?") ? { ok: false, status: 403 } : undefined),
+	})
+	t.after(() => page.unmount())
+	const original = page.blobs[0].url
+	deny = true
+	await page.props({ workspaceCompanyId: "company-b" })
+	assert.equal(page.preview(), undefined)
+	assert.ok(page.revoked.includes(original))
+	assert.equal(page.button("Download invoice").props.disabled, true)
+	assert.doesNotMatch(page.text(), /PRIVATE CURRENT PREVIEW/)
+	await page.props({ workspaceUserId: "user-b" })
+	assert.equal(page.requests.filter(item => item.url.includes("/documents?")).length, 3)
+	assert.equal(page.requests.filter(item => item.url.endsWith("/content")).length, 1)
+})
+
+test("late PDF bytes from the previous user never create a blob in the new workspace scope", async t => {
+	const waiting = deferred()
+	let newer = false
+	const page = await mount({
+		props: { paymentId: 7, workspaceUserId: "user-a", workspaceCompanyId: "company-a" },
+		request: url => (url.endsWith("/content") && !newer ? waiting.promise : undefined),
+	})
+	t.after(() => page.unmount())
+	const old = page.requests.find(item => item.url.endsWith("/content"))
+	newer = true
+	await page.props({ workspaceUserId: "user-b" })
+	assert.equal(old.signal.aborted, true)
+	assert.equal(page.blobs.length, 1)
+	waiting.resolve(pdf(ids[0]))
+	await page.flush()
+	assert.equal(page.blobs.length, 1)
+	assert.equal(page.downloads.length, 0)
+})
+
+test("offline archives do not load cached copies and reconnect rechecks access before showing a PDF", async t => {
+	let deny = false
+	const page = await mount({
+		online: false,
+		props: { invoiceId: 10, legacyInvoicePreview: "PRIVATE CURRENT PREVIEW" },
+		documents: [saved(ids[0], { kind: "invoice" })],
+		request: url => (deny && url.includes("/documents?") ? { ok: false, status: 403 } : undefined),
+	})
+	t.after(() => page.unmount())
+	assert.equal(page.requests.length, 0)
+	assert.equal(page.preview(), undefined)
+	assert.equal(page.button("Refresh").props.disabled, true)
+	assert.match(page.text(), /Connect to the internet to verify archive access/)
+	assert.doesNotMatch(page.text(), /PRIVATE CURRENT PREVIEW|Loading saved invoice/)
+	await page.setOnline(true)
+	assert.ok(page.preview())
+	const original = page.blobs[0].url
+	const staleDownload = page.button("Download invoice")
+	await page.setOnline(false)
+	staleDownload.props.onClick()
+	await page.flush()
+	assert.equal(page.downloads.length, 0)
+	assert.equal(page.preview(), undefined)
+	assert.ok(page.revoked.includes(original))
+	deny = true
+	await page.setOnline(true)
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /original saved copy could not be loaded/)
+	assert.equal(page.requests.filter(item => item.url.endsWith("/content")).length, 1)
+	assert.ok(page.requests.every(item => item.method !== "POST"))
 })

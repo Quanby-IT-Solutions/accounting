@@ -14,6 +14,16 @@ interface StoredDocument {
 	status: "pending" | "ready"
 	documentNumber: string
 	createdAt: string
+	retention?: unknown
+}
+interface RetentionTarget {
+	policy: "minimum-5-years-from-capture"
+	minimumYears: 5
+	capturedAt: string
+	minimumUntil: string
+	automaticPurge: false
+	publicLinkExpiryIndependent: true
+	offboardingAccess: "pending_business_policy"
 }
 const eventLabels: Record<string, string> = {
 	created: "Created",
@@ -46,6 +56,27 @@ const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0
 
 function record(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+function retentionTarget(value: unknown): RetentionTarget | null {
+	if (
+		!record(value) ||
+		value.policy !== "minimum-5-years-from-capture" ||
+		value.minimumYears !== 5 ||
+		value.automaticPurge !== false ||
+		value.publicLinkExpiryIndependent !== true ||
+		value.offboardingAccess !== "pending_business_policy" ||
+		typeof value.capturedAt !== "string" ||
+		typeof value.minimumUntil !== "string" ||
+		!Number.isFinite(Date.parse(value.capturedAt)) ||
+		!Number.isFinite(Date.parse(value.minimumUntil)) ||
+		Date.parse(value.minimumUntil) < Date.parse(value.capturedAt)
+	)
+		return null
+	return value as unknown as RetentionTarget
+}
+function utcTime(value: string) {
+	return `${new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", dateStyle: "medium", timeStyle: "medium" }).format(new Date(value))} UTC`
 }
 
 function savedPdfFailureMessage(payload: unknown, label: string): string | undefined {
@@ -100,6 +131,9 @@ export function StoredDocumentViewer({
 	bookKind = "sales-book-journal",
 	onExport,
 	legacyInvoicePreview,
+	readOnly = true,
+	workspaceUserId = "",
+	workspaceCompanyId = "",
 }: {
 	invoiceId?: number
 	paymentId?: number
@@ -107,38 +141,59 @@ export function StoredDocumentViewer({
 	bookKind?: InvoiceBookKind
 	onExport?: () => Promise<unknown>
 	legacyInvoicePreview?: ReactNode
+	readOnly?: boolean
+	workspaceUserId?: string
+	workspaceCompanyId?: string
 }) {
 	const book = bookSourceId !== undefined
 	const payment = !book && typeof paymentId === "number"
-	const scope = book
+	const recordScope = book
 		? `${bookKind}/bookSourceId=${bookSourceId}`
 		: payment
 			? `paymentId=${paymentId}`
 			: `invoiceId=${invoiceId}`
+	const scope = `${JSON.stringify({ workspaceUserId, workspaceCompanyId })}/${recordScope}`
 	const documentsBase = book
 		? `${getApiUrl()}/looseleaf-books${bookKind === "cash-receipts-journal" ? "/cash-receipts" : ""}/source-documents/${bookSourceId}/invoice-documents`
 		: `${getApiUrl()}/accounting/documents`
-	const listUrl = book ? documentsBase : `${documentsBase}?${scope}`
+	const listUrl = book ? documentsBase : `${documentsBase}?${recordScope}`
 	const label = payment ? "receipt" : "invoice"
-	const [list, setList] = useState<{ scope: string; documents: StoredDocument[] } | null>(null)
+	const [list, setList] = useState<{
+		scope: string
+		revision: number
+		documents: StoredDocument[]
+	} | null>(null)
 	const [selectedId, setSelectedId] = useState<string | null>(null)
-	const [file, setFile] = useState<{ scope: string; id: string; url: string } | null>(null)
+	const [file, setFile] = useState<{
+		scope: string
+		revision: number
+		id: string
+		url: string
+	} | null>(null)
 	const [errorState, setError] = useState<ViewerError | null>(null)
 	const [fileErrorState, setFileError] = useState<ViewerError | null>(null)
 	const [revision, setRevision] = useState(0)
 	const [busy, setBusy] = useState(false)
 	const [retrying, setRetrying] = useState(false)
+	const [online, setOnline] = useState(false)
 	const operation = useRef<ViewOperation | null>(null)
-	const documents = list?.scope === scope ? list.documents : null
+	const connected = online && typeof navigator !== "undefined" && navigator.onLine
+	const metadataFailed = errorState?.scope === scope && errorState.kind === "load"
+	const documents =
+		connected && !metadataFailed && list?.scope === scope && list.revision === revision
+			? list.documents
+			: null
 	const selected =
 		documents?.find(item => item.id === selectedId) ??
 		(!payment ? documents?.find(item => item.event === "invoice_posted") : null) ??
+		(!payment ? documents?.find(item => item.event === "posted") : null) ??
 		(!payment
 			? documents?.find(item => !["payment_recorded", "payment_reversed"].includes(item.event))
 			: null) ??
 		documents?.[0] ??
 		null
 	const selectedReady = selected?.status === "ready"
+	const retention = retentionTarget(selected?.retention)
 	const error =
 		errorState?.scope === scope &&
 		(!errorState.documentId || errorState.documentId === selected?.id)
@@ -149,11 +204,36 @@ export function StoredDocumentViewer({
 			? fileErrorState.message
 			: null
 	const fileLoadFailed = Boolean(fileError && fileErrorState?.kind === "load")
-	const ready = file?.scope === scope && file?.id === selected?.id ? file : null
-	const viewKey = `${scope}/${selected?.id ?? ""}/${ready?.url ?? ""}`
+	const ready =
+		connected &&
+		!metadataFailed &&
+		!fileLoadFailed &&
+		file?.scope === scope &&
+		file.revision === revision &&
+		file?.id === selected?.id
+			? file
+			: null
+	const viewKey = `${scope}/${readOnly ? "read" : "write"}/${selected?.id ?? ""}/${ready?.url ?? ""}`
 	const currentViewKey = useRef(viewKey)
 	currentViewKey.current = viewKey
 	useEffect(() => {
+		const update = () => {
+			setOnline(navigator.onLine)
+			if (!navigator.onLine) {
+				setList(null)
+				setFile(null)
+			}
+		}
+		update()
+		window.addEventListener("online", update)
+		window.addEventListener("offline", update)
+		return () => {
+			window.removeEventListener("online", update)
+			window.removeEventListener("offline", update)
+		}
+	}, [])
+	useEffect(() => {
+		if (!connected) return
 		const current: ViewOperation = { exporting: false, retrying: false }
 		operation.current = current
 		setBusy(false)
@@ -162,9 +242,10 @@ export function StoredDocumentViewer({
 			current.retryController?.abort()
 			if (operation.current === current) operation.current = null
 		}
-	}, [viewKey])
+	}, [viewKey, connected])
 
 	useEffect(() => {
+		if (!connected) return
 		const controller = new AbortController()
 		let timer: ReturnType<typeof setTimeout> | undefined
 		let deadline: ReturnType<typeof setTimeout> | undefined
@@ -176,8 +257,10 @@ export function StoredDocumentViewer({
 				controller.abort()
 				setError({
 					scope,
+					kind: "load",
 					message: "Loading saved documents timed out. Refresh to try again.",
 				})
+				setList(null)
 			}, requestTimeoutMs)
 			try {
 				const response = await fetch(listUrl, {
@@ -185,19 +268,28 @@ export function StoredDocumentViewer({
 					credentials: "include",
 					signal: controller.signal,
 				})
+				if (response.status === 401)
+					throw new Error("Sign in again to access the saved archive in the active workspace.")
+				if (response.status === 403 || response.status === 404)
+					throw new Error(
+						"The original saved copy could not be loaded. Access to this company or branch archive is unavailable."
+					)
 				if (!response.ok) throw new Error("Unable to load saved documents. Try refreshing.")
 				const documents = readDocuments(await response.json(), payment)
 				if (controller.signal.aborted) return
-				setList({ scope, documents })
+				setList({ scope, revision, documents })
 				setError(null)
 				if (documents.some(item => item.status === "pending") && polls++ < 12)
 					timer = setTimeout(load, 5000)
 			} catch (failure) {
-				if (!controller.signal.aborted)
+				if (!controller.signal.aborted) {
+					setList(null)
 					setError({
 						scope,
+						kind: "load",
 						message: failure instanceof Error ? failure.message : "Unable to load saved documents.",
 					})
+				}
 			} finally {
 				if (deadline) clearTimeout(deadline)
 			}
@@ -208,7 +300,8 @@ export function StoredDocumentViewer({
 			if (timer) clearTimeout(timer)
 			if (deadline) clearTimeout(deadline)
 		}
-	}, [scope, listUrl, payment, revision])
+	}, [scope, listUrl, payment, revision, connected])
+	useEffect(() => setSelectedId(null), [scope])
 
 	useEffect(() => {
 		const controller = new AbortController()
@@ -216,7 +309,7 @@ export function StoredDocumentViewer({
 		let deadline: ReturnType<typeof setTimeout> | undefined
 		setFileError(null)
 		setFile(null)
-		if (selected && selectedReady) {
+		if (connected && selected && selectedReady) {
 			deadline = setTimeout(() => {
 				if (controller.signal.aborted) return
 				controller.abort()
@@ -253,15 +346,17 @@ export function StoredDocumentViewer({
 					const blob = await response.blob()
 					if (controller.signal.aborted) return
 					url = URL.createObjectURL(blob)
-					setFile({ scope, id: selected.id, url })
+					setFile({ scope, revision, id: selected.id, url })
 				} catch (failure) {
-					if (!controller.signal.aborted)
+					if (!controller.signal.aborted) {
+						setFile(null)
 						setFileError({
 							scope,
 							documentId: selected.id,
 							kind: "load",
 							message: failure instanceof Error ? failure.message : "Unable to open the saved PDF.",
 						})
+					}
 				} finally {
 					if (deadline) clearTimeout(deadline)
 				}
@@ -272,11 +367,20 @@ export function StoredDocumentViewer({
 			if (deadline) clearTimeout(deadline)
 			if (url) URL.revokeObjectURL(url)
 		}
-	}, [documentsBase, scope, selected?.id, selectedReady, label, revision])
+	}, [documentsBase, scope, selected?.id, selectedReady, label, revision, connected])
 
 	async function retry() {
 		const current = operation.current
-		if (book || !selected || !current || current.retrying || currentViewKey.current !== viewKey)
+		if (
+			readOnly ||
+			!connected ||
+			!navigator.onLine ||
+			book ||
+			!selected ||
+			!current ||
+			current.retrying ||
+			currentViewKey.current !== viewKey
+		)
 			return
 		const requestedView = viewKey
 		current.retrying = true
@@ -311,14 +415,15 @@ export function StoredDocumentViewer({
 
 	async function download() {
 		const current = operation.current
-		if (!ready || !selected || !current || current.exporting) return
+		if (!connected || !navigator.onLine || !ready || !selected || !current || current.exporting)
+			return
 		const requestedView = viewKey
 		current.exporting = true
 		setBusy(true)
 		setFileError(null)
 		let timeout: ReturnType<typeof setTimeout> | undefined
 		try {
-			if (onExport && !book)
+			if (onExport && !book && !readOnly)
 				await Promise.race([
 					onExport(),
 					new Promise<never>((_, reject) => {
@@ -349,7 +454,7 @@ export function StoredDocumentViewer({
 	}
 
 	return (
-		<div className="min-w-0 max-w-full space-y-3">
+		<div className="max-w-full min-w-0 space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="text-sm font-medium">Saved {label} PDF</div>
 				<div className="flex items-center gap-2">
@@ -357,6 +462,7 @@ export function StoredDocumentViewer({
 						type="button"
 						variant="outline"
 						size="sm"
+						disabled={!connected}
 						onClick={() => setRevision(value => value + 1)}
 					>
 						Refresh
@@ -366,6 +472,15 @@ export function StoredDocumentViewer({
 					</Button>
 				</div>
 			</div>
+			<p className="text-muted-foreground text-xs">
+				Saved copies require authorized access to the active workspace. Access after workspace
+				offboarding is subject to a business policy that has not yet been established.
+			</p>
+			{!connected ? (
+				<div role="status" className="bg-muted rounded-lg border p-4 text-sm">
+					Connect to the internet to verify archive access and load the original saved copy.
+				</div>
+			) : null}
 			{documents && documents.length > 1 ? (
 				<label className="block space-y-1 text-xs">
 					<span>Saved version</span>
@@ -383,6 +498,20 @@ export function StoredDocumentViewer({
 					</select>
 				</label>
 			) : null}
+			{retention ? (
+				<div className="text-muted-foreground space-y-1 rounded-lg border p-3 text-xs">
+					<p>Selected saved copy captured: {utcTime(retention.capturedAt)}.</p>
+					<p>
+						Retention target: at least five years from capture, through{" "}
+						{utcTime(retention.minimumUntil)}. This target does not guarantee storage availability;
+						automatic purge is disabled.
+					</p>
+					<p>
+						A public buyer link expires after seven days. Its expiry is independent of this archive
+						retention target and does not grant archive access.
+					</p>
+				</div>
+			) : null}
 			{error || fileError ? (
 				<div role="alert" className="text-destructive space-y-3 rounded-lg border p-4 text-sm">
 					<p>{error || fileError}</p>
@@ -391,6 +520,7 @@ export function StoredDocumentViewer({
 							type="button"
 							variant="outline"
 							size="sm"
+							disabled={!connected}
 							onClick={() => {
 								setSelectedId(selected.id)
 								setRevision(value => value + 1)
@@ -401,7 +531,7 @@ export function StoredDocumentViewer({
 					) : null}
 				</div>
 			) : null}
-			{documents?.length === 0 ? (
+			{connected && !error && documents?.length === 0 ? (
 				<div className="space-y-3">
 					<div className="text-muted-foreground rounded-lg border p-4 text-sm">
 						There is no saved {label} PDF for this earlier record. New invoice changes and payment
@@ -417,7 +547,7 @@ export function StoredDocumentViewer({
 						The transaction is saved. Its {label} PDF is being prepared and will appear here when
 						ready.
 					</p>
-					{book ? (
+					{book || readOnly ? (
 						<p className="text-muted-foreground mt-2">
 							Use Refresh to check when the saved invoice is ready.
 						</p>
@@ -440,7 +570,7 @@ export function StoredDocumentViewer({
 					src={`${ready.url}#view=FitH&zoom=page-width`}
 					className="h-[60dvh] min-h-64 w-full rounded-lg border bg-white sm:min-h-[420px]"
 				/>
-			) : !error && !fileError && (!documents || selectedReady) ? (
+			) : connected && !error && !fileError && (!documents || selectedReady) ? (
 				<div
 					role="status"
 					className="bg-muted flex min-h-64 items-center justify-center rounded-lg border text-sm"

@@ -3,7 +3,12 @@ import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product
 import { buildReceiptDocumentMarkup } from "@repo/contracts/receipt-template"
 import type { StatutoryLineBenefit } from "@repo/contracts/statutory-benefits"
 
-import { addMoney, buildDocumentSnapshot, type SnapshotSource } from "./archive-snapshot"
+import {
+	addMoney,
+	buildDocumentSnapshot,
+	captureArchiveSourceIdentity,
+	type SnapshotSource,
+} from "./archive-snapshot"
 
 function source(): SnapshotSource {
 	return {
@@ -48,6 +53,67 @@ function source(): SnapshotSource {
 		},
 	}
 }
+
+describe("new archive source identity provenance", () => {
+	function complete() {
+		const row = source()
+		row.company.id = "company-1"
+		row.invoice.branch_id = 2
+		row.branch = { id: 2, company_id: "company-1" }
+		row.payment!.sales_invoice_id = 1
+		return row
+	}
+	it("captures internal source IDs from transaction facts rather than branch display/TIN codes", () => {
+		const row = complete()
+		row.branch!.code = "99999"
+		row.branch!.tin_branch_suffix = "00019"
+		const before = structuredClone(row)
+		expect(captureArchiveSourceIdentity(row, "invoice")).toEqual({
+			companyId: "company-1",
+			invoiceId: 1,
+			branchId: 2,
+			paymentId: null,
+		})
+		expect(captureArchiveSourceIdentity(row, "payment-receipt")).toEqual({
+			companyId: "company-1",
+			invoiceId: 1,
+			branchId: 2,
+			paymentId: 7,
+		})
+		expect(row).toEqual(before)
+	})
+	it("preserves null branch provenance without inferring the current actor's branch", () => {
+		const row = complete()
+		row.invoice.branch_id = null
+		row.branch = null
+		expect(captureArchiveSourceIdentity(row, "invoice").branchId).toBeNull()
+	})
+	it.each(["company", "invoice", "branch", "branch-company", "payment", "payment-invoice"])(
+		"rejects mismatched %s identity",
+		field => {
+			const row = complete()
+			if (field === "company") row.company.id = "foreign"
+			if (field === "invoice") row.invoice.id = 0
+			if (field === "branch") row.branch!.id = 3
+			if (field === "branch-company") row.branch!.company_id = "foreign"
+			if (field === "payment") row.payment!.id = 0
+			if (field === "payment-invoice") row.payment!.sales_invoice_id = 99
+			expect(() =>
+				captureArchiveSourceIdentity(
+					row,
+					field.startsWith("payment") ? "payment-receipt" : "invoice"
+				)
+			).toThrow(/DOCUMENT_SOURCE/)
+		}
+	)
+	it("does not inject source provenance into legacy snapshot rendering", () => {
+		const snapshot = buildDocumentSnapshot(source(), "invoice")
+		const before = JSON.stringify(snapshot)
+		buildReceiptDocumentMarkup(snapshot.receipt, snapshot.template)
+		expect(snapshot).not.toHaveProperty("sourceIdentity")
+		expect(JSON.stringify(snapshot)).toBe(before)
+	})
+})
 
 describe("issuing branch identity on new invoice snapshots", () => {
 	function branchSource() {

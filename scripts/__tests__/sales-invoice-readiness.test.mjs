@@ -5989,3 +5989,21 @@ test("server invoice reports remain separate from register filters and use only 
 	)
 	assert.equal(page.writes.length, 0)
 })
+
+test("archive preview receives viewer restrictions and the active authenticated workspace", async () => {
+	const page = await mount({
+		workspaceReadOnly: true,
+		invoices: [mixedVatInvoice({ status: "paid", postingStatus: "posted" })],
+	})
+	await openSavedInvoice(page)
+	const preview = page
+		.nodes()
+		.find(node => node.type === "InvoicePdfPreview" && node.props.invoiceId)
+	assert.ok(preview)
+	assert.equal(preview.props.readOnly, true)
+	assert.equal(typeof preview.props.workspaceUserId, "string")
+	assert.equal(typeof preview.props.workspaceCompanyId, "string")
+	assert.ok(preview.props.workspaceUserId.length > 0)
+	assert.ok(preview.props.workspaceCompanyId.length > 0)
+	assert.equal(page.writes.length, 0)
+})

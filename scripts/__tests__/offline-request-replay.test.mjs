@@ -591,16 +591,14 @@ test("authenticated paper copies require a live read and never fall back to a fa
 		[...database.stores.get("snapshots").values()].some(row => row.url === path),
 		false
 	)
-	database.stores
-		.get("snapshots")
-		.set("old-paper-copy", {
-			key: "old-paper-copy",
-			scope: `${context.userId}:${context.companyId}`,
-			url: path,
-			data: { private: "old-copy" },
-			savedAt: "2026-11-30T00:00:00Z",
-			route: "/accounting/sales-invoice",
-		})
+	database.stores.get("snapshots").set("old-paper-copy", {
+		key: "old-paper-copy",
+		scope: `${context.userId}:${context.companyId}`,
+		url: path,
+		data: { private: "old-copy" },
+		savedAt: "2026-11-30T00:00:00Z",
+		route: "/accounting/sales-invoice",
+	})
 	fail = true
 	await assert.rejects(window.fetch(url), /Response lost/)
 	navigator.onLine = false
@@ -610,4 +608,72 @@ test("authenticated paper copies require a live read and never fall back to a fa
 		/not queued or replayed/
 	)
 	assert.equal((await runtime.listMutations()).length, 0)
+})
+
+test("archive metadata and verified bytes require live reads without saved-data substitution", async () => {
+	let fail = false
+	const { runtime, context, navigator, window, database } = fixture({
+		failRequest: url => fail && url.includes("/accounting/documents"),
+	})
+	await runtime.activate(context)
+	navigator.onLine = true
+	for (const path of [
+		"/api/v1/accounting/documents?invoiceId=42",
+		"/api/v1/accounting/documents/5c348a32-b639-4e50-897a-ec515185dcf4/content",
+	]) {
+		await window.fetch(`${origin}${path}`)
+		await new Promise(resolve => setImmediate(resolve))
+		assert.equal(
+			[...database.stores.get("snapshots").values()].some(row => row.url === path),
+			false
+		)
+		database.stores
+			.get("snapshots")
+			.set(path, {
+				key: path,
+				scope: `${context.userId}:${context.companyId}`,
+				url: path,
+				data: { documents: [{ id: "old-foreign" }] },
+				savedAt: "2026-11-30T00:00:00Z",
+				route: "/accounting/sales-invoice",
+			})
+		fail = true
+		await assert.rejects(window.fetch(`${origin}${path}`), /Response lost/)
+		navigator.onLine = false
+		await assert.rejects(window.fetch(`${origin}${path}`), /Failed to fetch/)
+		navigator.onLine = true
+		fail = false
+	}
+})
+test("archive retries cannot queue or replay an old request", async () => {
+	const { runtime, context, navigator, window, database, calls } = fixture()
+	await runtime.activate(context)
+	const path = "/api/v1/accounting/documents/5c348a32-b639-4e50-897a-ec515185dcf4/retry"
+	await assert.rejects(
+		window.fetch(`${origin}${path}`, { method: "POST" }),
+		/Archive requests are not queued or replayed/
+	)
+	await assert.rejects(
+		runtime.enqueueRequest({ method: "POST", url: path, body: {}, title: "Archive retry" }),
+		/not queued or replayed/
+	)
+	const mutation = await runtime.enqueueRequest({
+		method: "POST",
+		url: "/api/v1/payments",
+		body: { id: 42 },
+		title: "Old retry",
+	})
+	const stored = database.stores.get("mutations").get(mutation.id)
+	stored.payload.url = path
+	const original = JSON.stringify(stored.payload)
+	navigator.onLine = true
+	await runtime.sync(true)
+	await runtime.sync(true)
+	const held = database.stores.get("mutations").get(mutation.id)
+	assert.equal(held.status, "failed")
+	assert.equal(JSON.stringify(held.payload), original)
+	assert.equal(
+		calls.some(call => call.url.includes("/accounting/documents")),
+		false
+	)
 })

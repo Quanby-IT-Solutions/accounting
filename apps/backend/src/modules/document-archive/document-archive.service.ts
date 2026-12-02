@@ -17,7 +17,12 @@ import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 
 import { S3Service } from "../s3/s3.service"
 import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
-import { buildDocumentSnapshot, type SnapshotSource } from "./archive-snapshot"
+import { archiveRetentionMetadata, selectArchiveHistory } from "./archive-retention"
+import {
+	buildDocumentSnapshot,
+	captureArchiveSourceIdentity,
+	type SnapshotSource,
+} from "./archive-snapshot"
 import type {
 	ArchiveJob,
 	ArchiveRepository,
@@ -285,10 +290,14 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)[0] as SnapshotSource | undefined
 		if (!source) throw new Error("DOCUMENT_INVOICE_SOURCE_MISSING")
 		if (kind === "invoice" && source.invoice.record_origin === "historical") return null
+		const sourceIdentity = captureArchiveSourceIdentity(source, kind)
+		if (sourceIdentity.invoiceId !== invoiceId || sourceIdentity.paymentId !== paymentId)
+			throw new Error("DOCUMENT_SOURCE_IDENTITY_MISMATCH")
 		const snapshot = buildDocumentSnapshot(
 			{ ...source, ...(postingCostLines ? { postingCostLines } : {}) },
 			kind
 		)
+		snapshot.sourceIdentity = sourceIdentity
 		const id = randomUUID(),
 			storageKey = `documents/${source.invoice.company_id}/${invoiceId}/${kind}/${id}.pdf`
 		const inserted = rows(
@@ -318,17 +327,26 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		if (filter.paymentId !== undefined && filter.paymentId !== null)
 			conditions.push(sql`payment_id=${filter.paymentId}`)
 		if (filter.kind !== undefined) conditions.push(sql`kind=${filter.kind}`)
-		return rows(
+		const candidates = rows(
 			await this.db.execute(sql`
+			WITH scoped AS MATERIALIZED (
 			SELECT id,kind,event,CASE WHEN status='ready' THEN 'ready' ELSE 'pending' END AS status,
 			document_number AS "documentNumber",invoice_id AS "invoiceId",payment_id AS "paymentId",
 			created_at AS "createdAt",ready_at AS "readyAt",attempts,last_error_code AS "lastErrorCode"
-			FROM transaction_documents WHERE ${sql.join(conditions, sql` AND `)} ORDER BY created_at DESC,id DESC LIMIT 100
+			FROM transaction_documents WHERE ${sql.join(conditions, sql` AND `)}
+			), recent AS (
+				SELECT * FROM scoped ORDER BY "createdAt" DESC,id DESC LIMIT 100
+			), original AS (
+				SELECT * FROM scoped WHERE kind='invoice' AND event='invoice_posted'
+				ORDER BY "createdAt" ASC,id ASC LIMIT 1
+			) SELECT * FROM recent UNION SELECT * FROM original
 		`)
-		).map(row => ({
+		)
+		return selectArchiveHistory(candidates).map(row => ({
 			...row,
 			createdAt: new Date(row.createdAt).toISOString(),
 			readyAt: row.readyAt ? new Date(row.readyAt).toISOString() : null,
+			retention: archiveRetentionMetadata(row.createdAt),
 		})) as DocumentMetadata[]
 	}
 	async processDocument(companyId: string, id: string) {
