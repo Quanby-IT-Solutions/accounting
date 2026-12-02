@@ -4579,6 +4579,82 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
+	async createBuyerLink(invoiceId: number, actorId: string) {
+		if (!actorId?.trim()) throw new ForbiddenException("An authenticated account is required.")
+		if (!(await schemaCapability(this.db)).birFunctional)
+			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+		const invoice = await this.get(invoiceId, actorId)
+		const link = await this.issueBuyerLink(invoice, actorId)
+		await recordWorkspaceAudit(this.db, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			userId: actorId,
+			action: "export",
+			module: "sales-invoice",
+			entityName: "sales_invoice",
+			entityId: String(invoice.id),
+			activity: `Buyer invoice sharing link created for ${link.invoiceNo}`,
+			newValues: { expiresAt: link.expiresAt.toISOString() },
+		})
+		return {
+			buyerUrl: link.buyerUrl,
+			expiresAt: link.expiresAt.toISOString(),
+			invoiceNo: link.invoiceNo,
+		}
+	}
+
+	private buyerInvoiceIsShareable(invoice: SalesInvoiceOutput) {
+		return (
+			["posted", "paid", "partially_paid"].includes(invoice.status) &&
+			invoice.recordOrigin !== "historical" &&
+			invoice.paymentStatus !== "unconfirmed" &&
+			invoice.postingStatus !== "not_posted"
+		)
+	}
+
+	/** Shared by authenticated link creation and email delivery; only the hash is persisted. */
+	private async issueBuyerLink(invoice: SalesInvoiceOutput, actorId?: string) {
+		if (!this.buyerInvoiceIsShareable(invoice))
+			throw new BadRequestException(
+				"Only issued, confirmed system invoices can be shared with a buyer."
+			)
+		const configured = process.env.FRONTEND_URL?.trim()
+		if (!configured && process.env.NODE_ENV === "production")
+			throw new BadRequestException("Configure FRONTEND_URL before creating buyer invoice links.")
+		const source = configured || "http://localhost:3001"
+		let base: URL
+		try {
+			base = new URL(source)
+			if (
+				!["http:", "https:"].includes(base.protocol) ||
+				base.username ||
+				base.password ||
+				base.search ||
+				source.includes("#")
+			)
+				throw new Error("Invalid buyer link base URL")
+		} catch {
+			throw new BadRequestException(
+				"FRONTEND_URL must be an HTTP(S) URL without credentials, a query, or a fragment."
+			)
+		}
+		base.pathname = `${base.pathname.replace(/\/+/g, "/").replace(/\/+$/, "")}/`
+		const document = await this.buyerInvoiceDocument(invoice, actorId)
+		const invoiceNo = document.receipt.documentNo?.trim()
+		if (!invoiceNo)
+			throw new BadRequestException("An issued invoice number is required before sharing.")
+		const token = newBuyerAccessToken()
+		const expiresAt = new Date(Date.now() + BUYER_LINK_TTL_MS)
+		const buyerUrl = new URL(`buyer-invoice/${token}`, base).toString()
+		await this.db.insert(buyerInvoiceLinks).values({
+			companyId: invoice.companyId,
+			salesInvoiceId: invoice.id,
+			tokenHash: hashBuyerAccessToken(token),
+			expiresAt,
+		})
+		return { buyerUrl, expiresAt, invoiceNo, document }
+	}
+
 	async deliverBuyerCopy(
 		invoiceId: number,
 		actorId?: string,
@@ -4600,19 +4676,10 @@ export class SalesInvoiceOfficialReceiptService {
 			const email = invoice.buyerEmail?.trim() || customer?.email?.trim() || ""
 			const emailError = buyerEmailError(email)
 			if (emailError) throw new BadRequestException(emailError)
-			const token = newBuyerAccessToken()
-			const expiresAt = new Date(Date.now() + BUYER_LINK_TTL_MS)
-			await this.db.insert(buyerInvoiceLinks).values({
-				companyId: invoice.companyId,
-				salesInvoiceId: invoice.id,
-				tokenHash: hashBuyerAccessToken(token),
-				expiresAt,
-			})
+			const { buyerUrl: link, expiresAt, document } = await this.issueBuyerLink(invoice, actorId)
 			const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
-			const document = await this.buyerInvoiceDocument(invoice, actorId)
 			const documentNo = document.receipt.documentNo
 			const pdf = await renderInvoicePdf(document.receipt, document.template)
-			const link = `${process.env.FRONTEND_URL || "http://localhost:3001"}/buyer-invoice/${token}`
 			const sent = await this.email?.sendBuyerDocument({
 				to: email,
 				subject: `Invoice ${documentNo}`,
@@ -4821,7 +4888,7 @@ export class SalesInvoiceOfficialReceiptService {
 	async publicBuyerInvoice(token: string) {
 		const link = await this.buyerLink(token)
 		const invoice = await this.get(link.salesInvoiceId)
-		if (invoice.companyId !== link.companyId)
+		if (invoice.companyId !== link.companyId || !this.buyerInvoiceIsShareable(invoice))
 			throw new NotFoundException("This invoice link is invalid or has expired.")
 		const { buildInvoicePdfHtml } = await import("./qlegal-invoice-pdf.js")
 		const document = await this.buyerInvoiceDocument(invoice)
@@ -4836,7 +4903,7 @@ export class SalesInvoiceOfficialReceiptService {
 	async publicBuyerInvoicePdf(token: string) {
 		const link = await this.buyerLink(token)
 		const invoice = await this.get(link.salesInvoiceId)
-		if (invoice.companyId !== link.companyId)
+		if (invoice.companyId !== link.companyId || !this.buyerInvoiceIsShareable(invoice))
 			throw new NotFoundException("This invoice link is invalid or has expired.")
 		const { renderInvoicePdf } = await import("./qlegal-invoice-pdf.js")
 		const document = await this.buyerInvoiceDocument(invoice)

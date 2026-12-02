@@ -6,15 +6,16 @@ import {
 	BranchRecordSchema,
 	BranchSeriesSchema,
 	BuyerDeliveryResultSchema,
+	BuyerShareLinkSchema,
 	BuyerTokenSchema,
-	ManualInvoiceQuerySchema,
-	ManualInvoiceRowSchema,
-	OfflineBlockSchema,
 	DowntimeExportResultSchema,
 	DowntimeExportSchema,
 	DowntimeReportQuerySchema,
 	DowntimeReportSchema,
+	ManualInvoiceQuerySchema,
+	ManualInvoiceRowSchema,
 	NoticePdfSchema,
+	OfflineBlockSchema,
 	OfflineReconciliationSchema,
 	PublicBuyerInvoiceSchema,
 	PublicBuyerPdfSchema,
@@ -23,12 +24,12 @@ import {
 	ReserveOfflineBlockSchema,
 	SaveBranchSchema,
 	SaveBranchSeriesSchema,
-	SyncOfflineSerialResultSchema,
-	SyncOfflineSerialSchema,
 	SchemaStatusSchema,
 	SendBuyerInvoiceSchema,
 	StatutoryBookQuerySchema,
 	StatutoryBookRowSchema,
+	SyncOfflineSerialResultSchema,
+	SyncOfflineSerialSchema,
 } from "./einvoice-functional.schema.js"
 
 const TAG = "E-invoice"
@@ -139,6 +140,16 @@ export const einvoiceFunctionalContract = {
 		})
 		.input(SendBuyerInvoiceSchema)
 		.output(BuyerDeliveryResultSchema),
+
+	createBuyerLink: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/buyer-link",
+			summary: "Create a buyer invoice link independently of email",
+			tags: [TAG],
+		})
+		.input(SendBuyerInvoiceSchema)
+		.output(BuyerShareLinkSchema),
 
 	publicInvoice: oc
 		.route({

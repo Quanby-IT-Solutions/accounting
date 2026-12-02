@@ -98,6 +98,14 @@ export class EinvoiceFunctionalController {
 		)
 	}
 
+	@Implement(v1.einvoiceFunctional.createBuyerLink)
+	@RequireAnyPage("/accounting/sales-invoice")
+	async createBuyerLink(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.createBuyerLink).handler(async ({ input }) =>
+			this.service.createBuyerLink(input.id, session.user.id)
+		)
+	}
+
 	@AllowAnonymous()
 	@Implement(v1.einvoiceFunctional.publicInvoice)
 	async publicInvoice() {

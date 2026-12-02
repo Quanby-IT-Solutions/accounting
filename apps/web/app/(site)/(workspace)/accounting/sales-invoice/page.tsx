@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import type { Route } from "next"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
 	Add01Icon,
@@ -112,7 +113,10 @@ import {
 	normalizeInvoiceNumbering,
 	type InvoiceNumbering,
 } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
-import { parseInvoiceQr } from "@/features/sales-invoice-official-receipt/lib/invoice-qr-link"
+import {
+	parseBuyerInvoiceQr,
+	parseInvoiceQr,
+} from "@/features/sales-invoice-official-receipt/lib/invoice-qr-link"
 import {
 	BENEFICIARY_ID_TYPES,
 	DEFAULT_RECEIPT_TEMPLATE,
@@ -1252,6 +1256,18 @@ function toPositiveNumber(value: string, label: string) {
 	return parsed
 }
 
+function canShareBuyerInvoice(invoice: SalesInvoiceRow) {
+	return (
+		Number.isSafeInteger(invoice.id) &&
+		invoice.id > 0 &&
+		invoice.recordOrigin !== "historical" &&
+		["posted", "paid", "partially_paid"].includes(invoice.status) &&
+		(!invoice.postingStatus || invoice.postingStatus === "posted") &&
+		Boolean(invoice.primaryDocumentNo || invoice.invoiceNo) &&
+		!(invoice as { pendingSync?: boolean }).pendingSync
+	)
+}
+
 export default function SalesInvoicePage() {
 	const { data: session, isPending: isSessionPending } = authClient.useSession()
 	const offline = useOfflineWorkspace()
@@ -1292,7 +1308,11 @@ export default function SalesInvoicePage() {
 	const [detailId, setDetailId] = useState<number | null>(() =>
 		parseInvoiceQr(linkedInvoice ? `/accounting/sales-invoice?invoice=${linkedInvoice}` : "")
 	)
-	const [enlargedQr, setEnlargedQr] = useState<{ id: number; label: string } | null>(null)
+	const [enlargedQr, setEnlargedQr] = useState<{
+		id: number
+		label: string
+		copyOnReady: boolean
+	} | null>(null)
 	const [scanOpen, setScanOpen] = useState(false)
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
@@ -1444,15 +1464,17 @@ export default function SalesInvoicePage() {
 			last = now
 			if (event.key === "Enter") {
 				const id = parseInvoiceQr(buffer)
+				const buyerPath = parseBuyerInvoiceQr(buffer)
 				buffer = ""
-				if (!id) return
+				if (!id && !buyerPath) return
 				event.preventDefault()
 				setActionError(null)
-				setDetailId(id)
+				if (buyerPath) router.push(buyerPath as Route)
+				else setDetailId(id)
 				const target = event.target
 				if (
 					(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
-					parseInvoiceQr(target.value)
+					(parseInvoiceQr(target.value) || parseBuyerInvoiceQr(target.value))
 				)
 					target.value = ""
 				return
@@ -1462,7 +1484,7 @@ export default function SalesInvoicePage() {
 		}
 		window.addEventListener("keydown", onKeyDown)
 		return () => window.removeEventListener("keydown", onKeyDown)
-	}, [])
+	}, [router])
 
 	function closeInvoicePreview() {
 		setDetailId(null)
@@ -2154,6 +2176,7 @@ export default function SalesInvoicePage() {
 		`${search}|${statusFilter}|${dateFrom}|${dateTo}`
 	)
 	const sendBuyer = useMutation(orpc.einvoiceFunctional.sendToBuyer.mutationOptions())
+	const createBuyerLink = useMutation(orpc.einvoiceFunctional.createBuyerLink.mutationOptions())
 
 	if (isPending) {
 		return (
@@ -3655,6 +3678,14 @@ export default function SalesInvoicePage() {
 		}
 	}
 
+	function openBuyerSharing(invoice: SalesInvoiceRow, copyOnReady = false) {
+		if (!canShareBuyerInvoice(invoice)) {
+			setActionError("Buyer sharing is available only for confirmed issued invoices.")
+			return
+		}
+		setEnlargedQr({ id: invoice.id, label: `invoice ${invoiceNumber(invoice)}`, copyOnReady })
+	}
+
 	async function postInvoice(invoice: SalesInvoiceRow) {
 		setActionError(null)
 		try {
@@ -4025,6 +4056,7 @@ export default function SalesInvoicePage() {
 								: invoicePagination.pageItems.map(invoice => {
 										const visibleStatus = displayInvoiceStatus(invoice)
 										const canEdit = invoice.status === "draft"
+										const canShare = canShareBuyerInvoice(invoice)
 										const canPost =
 											canEdit &&
 											(invoice.recordOrigin !== "historical" ||
@@ -4039,12 +4071,8 @@ export default function SalesInvoicePage() {
 													<InvoiceQrCode
 														invoiceId={invoice.id}
 														label={`invoice ${invoiceNumber(invoice)}`}
-														onEnlarge={() =>
-															setEnlargedQr({
-																id: invoice.id,
-																label: `invoice ${invoiceNumber(invoice)}`,
-															})
-														}
+														disabled={!canShare}
+														onEnlarge={() => openBuyerSharing(invoice)}
 													/>
 												</TableCell>
 												<TableCell data-label="Invoice No.">
@@ -4163,6 +4191,16 @@ export default function SalesInvoicePage() {
 																type="button"
 																size="sm"
 																variant="ghost"
+																disabled={!canShare}
+																onClick={() => openBuyerSharing(invoice, true)}
+															>
+																Copy buyer link
+															</Button>
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																disabled={!canShare || sendBuyer.isPending}
 																onClick={() => void sendInvoiceToBuyer(invoice)}
 															>
 																Send to buyer
@@ -6357,13 +6395,16 @@ export default function SalesInvoicePage() {
 					invoiceId={enlargedQr?.id ?? null}
 					label={enlargedQr?.label ?? "invoice"}
 					open={enlargedQr !== null}
+					canShare={Boolean(
+						enlargedQr &&
+						rawInvoices.some(
+							invoice => invoice.id === enlargedQr.id && canShareBuyerInvoice(invoice)
+						)
+					)}
+					copyOnReady={enlargedQr?.copyOnReady ?? false}
+					onCreateBuyerLink={invoiceId => createBuyerLink.mutateAsync({ id: invoiceId })}
 					onOpenChange={open => {
 						if (!open) setEnlargedQr(null)
-					}}
-					onOpenInvoice={() => {
-						if (!enlargedQr) return
-						setDetailId(enlargedQr.id)
-						setEnlargedQr(null)
 					}}
 				/>
 				<InvoiceQrScanDialog
@@ -6373,6 +6414,11 @@ export default function SalesInvoicePage() {
 						setActionError(null)
 						setDetailId(invoiceId)
 						setScanOpen(false)
+					}}
+					onScanBuyerUrl={path => {
+						setActionError(null)
+						setScanOpen(false)
+						router.push(path as Route)
 					}}
 				/>
 				<Dialog open={detailId !== null} onOpenChange={open => !open && closeInvoicePreview()}>

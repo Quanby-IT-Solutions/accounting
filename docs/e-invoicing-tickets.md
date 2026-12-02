@@ -1,6 +1,6 @@
 # Quanby E-Invoicing implementation tickets
 
-Source: the December 1, 2026 TWG meeting minutes and the invoice-only branch review.
+Source: the [December 1, 2026 TWG meeting minutes](https://docs.google.com/document/d/1K_d3QT7LUMCqSKKb8DUKM_QJLDrZxgfGldgA0vtUHIM/edit?tab=t.0) and the invoice-only branch review.
 
 Work proceeds in ticket order. Each completed implementation has its own commit and GitHub push, identified by its QEI ticket number. A ticket with unresolved external requirements stays blocked or partial; documentation and scaffolding do not establish production readiness.
 
@@ -21,12 +21,12 @@ Work proceeds in ticket order. Each completed implementation has its own commit 
 | QEI-003 | Safe branch numbering | Implemented | Counter administration and allocation serialize; stale edits cannot rewind counters; branch ranges/prefixes cannot collide. |
 | QEI-004 | Consistent branch identity | Implemented | New previews, PDFs, buyer copies and archive captures use the issuing branch's registered identity; existing archived evidence stays unchanged. |
 | QEI-005 | Electronic ATP presentation | Implemented | Electronic invoice inputs/rendering omit ATP; existing schema and manual-paper records remain intact. |
-| QEI-006 | Independent buyer sharing | Pending | Buyer link creation is independent of email; copy-link and public QR allow authenticated-by-token viewing/download without a buyer account. |
+| QEI-006 | Independent buyer sharing | Implemented | Buyer link creation is independent of email; copy-link and public QR allow authenticated-by-token viewing/download without a buyer account. |
 | QEI-007 | Invoice-only onboarding | Pending | Customer-facing accounting mappings are removed while internal posting behavior, custom mappings and VAT/benefit validation remain correct. |
 | QEI-008 | Consistent Version 1 identity | Pending | One product/release identity is used throughout current UI, previews, mail and documentation; historical evidence and API version identities remain distinct. |
-| QEI-009 | Delivery lifecycle and bounces | Pending provider decision | Delivery method/status/history is distinct from payment; provider events are authenticated, correlated and idempotent. Extra storage requirements must be reviewed before any schema change. |
+| QEI-009 | Delivery lifecycle and bounces | Pending: existing SMTP basic tracking | User selected existing SMTP and basic tracking first. Track submission lifecycle separately from payment; actual delivery/bounces remain unavailable without provider events. Preserve the existing schema. |
 | QEI-010 | Invoice-linked credit memos | Pending design review | Partial returns/refunds and amount reductions reference the original invoice; duplicate/excess credits are rejected; original records stay intact. Reuse existing adjustment structures where sufficient. |
-| QEI-011 | Validated BIR JSON | Blocked on current specification | Obtain current standalone BIR schema and approved fixtures before claiming validated output; authorized sandbox credentials/permission are separate from code readiness. |
+| QEI-011 | Validated BIR JSON | Gated by user pending specification | User explicitly requested gating until the approved standalone schema and authorized sandbox access are available. Do not claim validated output or transmit using an unverified profile. |
 | QEI-012 | Manual-paper recovery | Pending policy | Original paper number/date links to the subsequent electronic record without duplicate recording; agreed downtime numbering rules and reconciliation evidence are required. |
 | QEI-013 | Invoice dashboard/reports | Pending | Invoice totals, period/branch/status/delivery filters, focused exports and downtime reporting; no general accounting workspace. |
 | QEI-014 | Retention and archive access | Pending policy | Five-year taxpayer retention/retrieval is distinct from public-link expiry; subscriber/termination access terms must be confirmed. |
@@ -81,3 +81,13 @@ Current electronic invoice setup and previews omit paper-only ATP controls and p
 Electronic setup requests omit ATP fields rather than blanking them. Branch configuration preserves stored ATP when omitted, while explicit legacy/manual API updates remain supported. Head-office numbering changes do not validate or clear untouched paper-only ATP metadata. Hidden ATP dates do not block electronic setup. Database columns and saved archive snapshots remain intact.
 
 Database-free verification passed: 74 head-series tests, 27 capture/admin tests, 123 provider/preview regression tests, 103 receipt identity tests, 39 setup/sample tests and three focused ATP UI tests. Contracts build, backend/web typechecks, lint and formatting passed. Full invoice-readiness retains its two documented baseline failures. No database operation was performed.
+
+### QEI-006
+
+Added an authenticated, scoped buyer-link action independent of email. Only confirmed issued system invoices can be shared; drafts, historical imports, void/cancelled/refunded records and unconfirmed records are rejected. Existing permissions block read-only users from creating links. Links retain the existing seven-day lifetime; only token hashes are stored in the link table, and audit records omit tokens/URLs. Configured public URLs are validated, including base paths.
+
+The invoice QR and Copy buyer link actions open one shared dialog, generating a link only on user request and reusing it while valid. The QR opens the anonymous buyer view with PDF download; its black/white contrast and quiet margin support phone scanning. Expiry, retry and selectable-copy fallback are visible. Invoice-switch/close races cannot display or automatically copy another invoice's response. Staff scanning accepts public buyer routes locally and retains legacy invoice QR support.
+
+The buyer page remains outside workspace authentication, requests no indexing/referrer disclosure, and embeds invoice HTML in a sandbox. Frozen invoice identity/labels remain the source when available. QR sharing is presented in the sharing dialog; existing archived PDFs are not stamped, rewritten or repaired. Public link expiry is separate from taxpayer retention.
+
+Database-free verification: 49 backend sharing/identity tests, 34 QR helper/component tests and nine focused register tests passed. Contracts build, backend/web typechecks, lint and formatting passed. The broader register suite retains its two documented baseline failures. No actual email or database operation was performed.

@@ -189,6 +189,12 @@ export const SendBuyerInvoiceSchema = z.object({
 	id: z.number().int().positive(),
 })
 
+export const BuyerShareLinkSchema = z.object({
+	buyerUrl: z.url(),
+	expiresAt: z.string(),
+	invoiceNo: z.string(),
+})
+
 export const BuyerDeliveryResultSchema = z.object({
 	status: z.enum(["sent", "failed"]),
 	expiresAt: z.string().nullable(),

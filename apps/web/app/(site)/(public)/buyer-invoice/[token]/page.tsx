@@ -63,6 +63,8 @@ export default function BuyerInvoicePage({ params }: { params: Promise<{ token: 
 					) : null}
 					<iframe
 						title={`Invoice ${invoice.data.invoiceNo}`}
+						sandbox=""
+						referrerPolicy="no-referrer"
 						className="h-[80vh] w-full rounded-md border"
 						srcDoc={invoice.data.html}
 					/>

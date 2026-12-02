@@ -141,6 +141,7 @@ async function mount({
 	onUpdate,
 	onPost,
 	onCustomerCreate,
+	onBuyerLink,
 	initialSearch = "",
 	now,
 } = {}) {
@@ -287,7 +288,14 @@ async function mount({
 	}
 	const searchParams = new URLSearchParams()
 	if (initialSearch) searchParams.set("search", initialSearch)
-	const router = { replace() {}, push() {}, refresh() {} }
+	const navigations = []
+	const router = {
+		replace() {},
+		push(path) {
+			navigations.push(path)
+		},
+		refresh() {},
+	}
 	const sessionValues = new Map()
 	const Page = load(
 		pagePath,
@@ -295,9 +303,21 @@ async function mount({
 			"react": hooks,
 			"@tanstack/react-query": {
 				useQuery: emptyQuery,
-				useMutation: () => ({
+				useMutation: options => ({
 					isPending: false,
-					mutateAsync: async () => ({ status: "sent" }),
+					mutateAsync: async payload => {
+						if (options?.action === "buyerLink") {
+							writes.push({ kind: "buyerLink", payload })
+							return (
+								onBuyerLink?.(payload) ?? {
+									buyerUrl: "https://public.example/buyer-invoice/PublicBuyerInvoiceToken12345",
+									expiresAt: "2030-01-01T00:00:00.000Z",
+									invoiceNo: "BR-000128",
+								}
+							)
+						}
+						return { status: "sent" }
+					},
 				}),
 			},
 			"@repo/contracts/bir-functional": birFunctional,
@@ -313,6 +333,7 @@ async function mount({
 					einvoiceFunctional: {
 						branchSeries: { queryOptions: () => ({}) },
 						sendToBuyer: { mutationOptions: () => ({}) },
+						createBuyerLink: { mutationOptions: () => ({ action: "buyerLink" }) },
 					},
 				},
 			},
@@ -422,6 +443,7 @@ async function mount({
 	await flush()
 	return {
 		calls,
+		navigations,
 		invoiceListInputs,
 		writes,
 		get templateRefetches() {
@@ -5425,5 +5447,94 @@ test("a recorded manual paper invoice preview keeps legacy ATP metadata and has 
 	assert.equal(preview.props.receipt.atpIssuedAt, "2024-02-23")
 	const html = template.buildReceiptDocumentMarkup(preview.props.receipt, preview.props.template)
 	assert.ok(html.includes("BIR AUTHORITY TO PRINT: PAPER-ATP"))
+	assert.equal(page.writes.length, 0)
+})
+
+for (const status of ["posted", "paid", "partially_paid"]) {
+	test(`a confirmed ${status} invoice offers buyer QR and a separate copy link action without an email`, async () => {
+		const invoice = mixedVatInvoice({ status, postingStatus: "posted", buyerEmail: "" })
+		const page = await mount({ invoices: [invoice] })
+		const qr = page.nodes().find(node => node.type === "InvoiceQrCode")
+		const copy = page
+			.nodes()
+			.find(node => node.type === "Button" && text(node) === "Copy buyer link")
+		assert.equal(qr.props.disabled, false)
+		assert.equal(copy.props.disabled, false)
+		assert.equal(page.writes.length, 0, "reading invoice rows never mints buyer tokens")
+		copy.props.onClick()
+		await page.flush()
+		let sharing = page.nodes().find(node => node.type === "InvoiceQrEnlargeDialog")
+		assert.equal(sharing.props.open, true)
+		assert.equal(sharing.props.copyOnReady, true)
+		assert.equal(sharing.props.invoiceId, invoice.id)
+		assert.equal(sharing.props.canShare, true)
+		assert.equal(page.writes.length, 0, "the share panel owns its explicit request")
+		await sharing.props.onCreateBuyerLink(invoice.id)
+		assert.deepEqual(
+			page.writes.map(row => row.kind),
+			["buyerLink"]
+		)
+		assert.equal(page.writes[0].payload.id, invoice.id)
+		sharing.props.onOpenChange(false)
+		await page.flush()
+		qr.props.onEnlarge()
+		await page.flush()
+		sharing = page.nodes().find(node => node.type === "InvoiceQrEnlargeDialog")
+		assert.equal(sharing.props.open, true)
+		assert.equal(sharing.props.copyOnReady, false)
+		assert.equal(sharing.props.invoiceId, invoice.id)
+	})
+}
+
+for (const [label, changes] of [
+	["draft", { status: "draft", postingStatus: "not_posted" }],
+	[
+		"historical source",
+		{
+			recordOrigin: "historical",
+			status: "posted",
+			postingStatus: "posted",
+			historicalFactsConfirmed: true,
+		},
+	],
+	["unconfirmed posting", { status: "paid", postingStatus: "not_posted" }],
+	["voided", { status: "voided", postingStatus: "posted" }],
+	["offline pending", { status: "posted", postingStatus: "posted", pendingSync: true }],
+]) {
+	test(`a ${label} invoice cannot open buyer QR or copy sharing`, async () => {
+		const page = await mount({ invoices: [mixedVatInvoice(changes)] })
+		const qr = page.nodes().find(node => node.type === "InvoiceQrCode")
+		const copy = page
+			.nodes()
+			.find(node => node.type === "Button" && text(node) === "Copy buyer link")
+		assert.equal(qr.props.disabled, true)
+		assert.equal(copy.props.disabled, true)
+		qr.props.onEnlarge()
+		copy.props.onClick()
+		await page.flush()
+		const sharing = page.nodes().find(node => node.type === "InvoiceQrEnlargeDialog")
+		assert.equal(sharing.props.open, false)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("the staff scanner keeps numeric invoice opening and routes public buyer QR links to the public page", async () => {
+	const page = await mount({ invoices: [mixedVatInvoice()] })
+	const scanner = page.nodes().find(node => node.type === "InvoiceQrScanDialog")
+	scanner.props.onScanBuyerUrl("/buyer-invoice/PublicBuyerInvoiceToken12345")
+	await page.flush()
+	assert.deepEqual(page.navigations, ["/buyer-invoice/PublicBuyerInvoiceToken12345"])
+	scanner.props.onScan(numberedInvoice.id)
+	await page.flush()
+	const preview = page
+		.nodes()
+		.find(
+			node =>
+				node.type === "Dialog" &&
+				nodes(node.props.children).some(
+					child => child.type === "DialogTitle" && /Preview/.test(text(child))
+				)
+		)
+	assert.equal(preview.props.open, true)
 	assert.equal(page.writes.length, 0)
 })

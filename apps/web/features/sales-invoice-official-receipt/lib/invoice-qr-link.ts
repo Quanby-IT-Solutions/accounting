@@ -1,5 +1,6 @@
 export const INVOICE_QR_PATH = "/accounting/sales-invoice"
 export const INVOICE_SCAN_PREFIX = "/accounting/sales-invoice/scan/"
+export const BUYER_INVOICE_PREFIX = "/buyer-invoice/"
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"])
 
@@ -49,6 +50,63 @@ export function invoiceQrUrl(
 
 export function invoicePreviewPath(invoiceId: number) {
 	return `${INVOICE_QR_PATH}?invoice=${invoiceId}`
+}
+
+function buyerInvoiceParts(value: string, localPath = false) {
+	const text = value.trim()
+	if (!text || text.startsWith("//") || text.includes("\\")) return null
+	if (!/^https?:\/\//i.test(text) && !(localPath && text.startsWith("/"))) return null
+	try {
+		const url = new URL(text, "https://invoice.local")
+		if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash)
+			return null
+		const match = /^(.*)\/buyer-invoice\/([A-Za-z0-9_-]{20,128})$/.exec(url.pathname)
+		if (!match) return null
+		return { url, basePath: match[1]!, path: `${BUYER_INVOICE_PREFIX}${match[2]}` }
+	} catch {
+		return null
+	}
+}
+
+/** Return a local buyer route, never a navigation to the scanned URL's external host. */
+export function parseBuyerInvoiceQr(value: string): string | null {
+	return buyerInvoiceParts(value, true)?.path ?? null
+}
+
+/**
+ * Keep a server-issued public link authoritative. Only a loopback link is rebased
+ * to the current public app or its configured phone-accessible address.
+ */
+export function publicBuyerInvoiceUrl(
+	buyerUrl: string,
+	browserOrigin: string,
+	configuredAppUrl?: string | null
+): string | null {
+	const buyer = buyerInvoiceParts(buyerUrl)
+	if (!buyer) return null
+	if (!isLocalHost(buyer.url.hostname.replace(/^\[|\]$/g, ""))) return buyer.url.href
+	const browser = originParts(browserOrigin)
+	const configured = configuredAppUrl ? originParts(configuredAppUrl) : null
+	const validConfigured = configuredAppUrl && buyerSafeOrigin(configuredAppUrl) ? configured : null
+	if (browser && !isLocalHost(browser.hostname)) {
+		const basePath =
+			validConfigured?.origin === browser.origin ? validConfigured.basePath : buyer.basePath
+		return `${browser.origin}${basePath}${buyer.path}`
+	}
+	if (validConfigured && !isLocalHost(validConfigured.hostname))
+		return `${validConfigured.origin}${validConfigured.basePath}${buyer.path}`
+	return buyer.url.href
+}
+
+function buyerSafeOrigin(value: string) {
+	try {
+		const url = new URL(value)
+		return (
+			/^https?:$/.test(url.protocol) && !url.username && !url.password && !url.search && !url.hash
+		)
+	} catch {
+		return false
+	}
 }
 
 function positiveId(value: string | null | undefined): number | null {
