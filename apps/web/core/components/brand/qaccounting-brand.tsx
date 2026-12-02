@@ -1,5 +1,11 @@
 import Image from "next/image"
 
+import {
+	PRODUCT_IDENTITY,
+	PRODUCT_NAME,
+	PRODUCT_VERSION_LABEL,
+} from "@repo/contracts/product-identity"
+
 import { cn } from "@/core/lib/utils"
 
 interface QAccountingBrandProps {
@@ -24,7 +30,7 @@ export function QAccountingBrand({
 			>
 				<Image
 					src="/quanby-e-invoicing-mark.svg"
-					alt={compact ? "Quanby E-Invoicing" : ""}
+					alt={compact ? PRODUCT_IDENTITY : ""}
 					width={48}
 					height={48}
 					className="size-full object-contain"
@@ -37,13 +43,13 @@ export function QAccountingBrand({
 						data-slot="brand-name"
 						className="text-lg leading-tight font-semibold tracking-[-0.035em] whitespace-normal"
 					>
-						Quanby E-Invoicing
+						{PRODUCT_NAME}
 					</strong>
 					<span
 						data-slot="brand-tagline"
 						className="text-muted-foreground text-[10px] leading-snug font-normal tracking-normal"
 					>
-						powered by Quanby Solutions Inc
+						{PRODUCT_VERSION_LABEL} · powered by Quanby Solutions Inc
 					</span>
 				</span>
 			) : null}

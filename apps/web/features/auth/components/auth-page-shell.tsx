@@ -1,6 +1,8 @@
 import Image from "next/image"
 import Link from "next/link"
 
+import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+
 import { cn } from "@/core/lib/utils"
 import { QasHero } from "@/features/landing/components/qas-hero"
 
@@ -71,12 +73,12 @@ export function AuthPageShell({
 			<section className={styles.frame} aria-label={label} data-mode={mode}>
 				<div className={styles.formPane}>
 					<div className={styles.headerRow}>
-						<Link href="/" aria-label="Quanby E-Invoicing home" className={styles.brand}>
+						<Link href="/" aria-label={`${PRODUCT_NAME} home`} className={styles.brand}>
 							<span className={styles.brandIcon}>
 								<Image src="/quanby-e-invoicing-mark.svg" alt="" width={44} height={44} priority />
 							</span>
 							<span className={styles.brandCopy}>
-								<strong>Quanby E-Invoicing</strong>
+								<strong>{PRODUCT_NAME}</strong>
 								<span className={styles.poweredBy}>powered by Quanby Solutions Inc</span>
 							</span>
 						</Link>
@@ -86,15 +88,14 @@ export function AuthPageShell({
 					<div className={cn(styles.formContent, contentClassName)}>{children}</div>
 
 					<footer className={styles.footer}>
-						<span>© {new Date().getFullYear()} Quanby Solutions Inc</span>
+						<span>
+							{PRODUCT_IDENTITY} · © {new Date().getFullYear()} Quanby Solutions Inc
+						</span>
 						<Link href="/">Back to home</Link>
 					</footer>
 				</div>
 
-				<aside
-					className={styles.visualPane}
-					aria-label="Quanby E-Invoicing by Quanby Solutions Inc"
-				>
+				<aside className={styles.visualPane} aria-label={`${PRODUCT_NAME} by Quanby Solutions Inc`}>
 					<div className={styles.visualTopline}>
 						<span className={styles.visualDot} aria-hidden="true" />
 						Made for your business

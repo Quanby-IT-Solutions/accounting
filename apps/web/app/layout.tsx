@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next"
 
+import { PRODUCT_IDENTITY } from "@repo/contracts/product-identity"
+
 import { BreakpointIndicator } from "@/core/components/breakpoint-indicator"
 import { Toaster } from "@/core/components/ui/sonner"
 import { ThemeProvider } from "@/core/context/theme-provider"
@@ -10,9 +12,9 @@ import "@/core/styles/globals.css"
 import "@/services/orpc/orpc-server"
 
 export const metadata: Metadata = {
-	title: "Quanby E-Invoicing",
-	description: "Quanby E-Invoicing powered by Quanby Solutions Inc",
-	applicationName: "Quanby E-Invoicing",
+	title: PRODUCT_IDENTITY,
+	description: `${PRODUCT_IDENTITY} powered by Quanby Solutions Inc`,
+	applicationName: PRODUCT_IDENTITY,
 	icons: {
 		icon: [
 			{ url: "/quanby-e-invoicing-mark.svg", type: "image/svg+xml" },

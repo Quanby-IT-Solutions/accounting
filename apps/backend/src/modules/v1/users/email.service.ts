@@ -4,6 +4,7 @@ import { resolve } from "node:path"
 import nodemailer from "nodemailer"
 
 import { getMailDeliveryConfiguration, MAIL_UNAVAILABLE_MESSAGE } from "@repo/auth/deployment"
+import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
 
 import {
 	buildForgotPasswordLinkEmailTemplate,
@@ -59,7 +60,7 @@ export class EmailService {
 		}
 
 		const mailOptions = {
-			from: `"Quanby E-Invoicing" <${this.mail.sender}>`,
+			from: `"${PRODUCT_NAME}" <${this.mail.sender}>`,
 			to,
 			subject,
 			html,
@@ -97,7 +98,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "Quanby E-Invoicing - Password Reset Notification",
+			subject: `${PRODUCT_NAME} - Password Reset Notification`,
 			html,
 			errorMessage: "Failed to send password reset email:",
 		})
@@ -112,7 +113,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "Quanby E-Invoicing - Reset Password Link",
+			subject: `${PRODUCT_NAME} - Reset Password Link`,
 			html,
 			errorMessage: "Failed to send forgot password email:",
 		})
@@ -127,10 +128,10 @@ export class EmailService {
 		if (!this.mail || !this.transporter) return { success: false }
 		try {
 			await this.transporter.sendMail({
-				from: `"Quanby E-Invoicing" <${this.mail.sender}>`,
+				from: `"${PRODUCT_NAME}" <${this.mail.sender}>`,
 				to: params.to,
 				subject: params.subject,
-				html: params.html,
+				html: `${params.html}<div style="margin-top:24px;padding-top:16px;border-top:1px solid #e1eaef;color:#536471;font-size:12px">${PRODUCT_IDENTITY}</div>`,
 				attachments: params.attachments.map(file => ({
 					filename: file.filename,
 					content: file.content,
@@ -157,9 +158,9 @@ export class EmailService {
 		})
 
 		const subjectMap: Record<TwoFactorEmailPurpose, string> = {
-			login: "Quanby E-Invoicing - Login Verification Code",
-			enable: "Quanby E-Invoicing - Enable Two-Factor Authentication",
-			disable: "Quanby E-Invoicing - Disable Two-Factor Authentication",
+			login: `${PRODUCT_NAME} - Login Verification Code`,
+			enable: `${PRODUCT_NAME} - Enable Two-Factor Authentication`,
+			disable: `${PRODUCT_NAME} - Disable Two-Factor Authentication`,
 		}
 
 		return this.sendMail({

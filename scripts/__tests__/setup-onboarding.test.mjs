@@ -34,6 +34,8 @@ function load(
 			Error,
 			console,
 			require(name) {
+				if (name === "@repo/contracts/product-identity")
+					return load("packages/contracts/src/product-identity.ts")
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
 				if (Object.hasOwn(modules, name)) return modules[name]
 				if (name.endsWith(".module.css"))

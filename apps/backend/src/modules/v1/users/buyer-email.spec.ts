@@ -1,3 +1,5 @@
+import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+
 import { EmailService } from "./email.service"
 
 const sendMail = jest.fn().mockResolvedValue({ messageId: "test" })
@@ -27,9 +29,52 @@ describe("buyer invoice email", () => {
 		})
 		expect(result).toEqual({ success: true })
 		expect(sendMail).toHaveBeenCalledTimes(1)
-		expect(sendMail.mock.calls[0]![0].from).toBe('"Quanby E-Invoicing" <billing@example.com>')
+		expect(sendMail.mock.calls[0]![0].from).toBe(`"${PRODUCT_NAME}" <billing@example.com>`)
+		expect(sendMail.mock.calls[0]![0].subject).toBe("Invoice 000001")
+		expect(sendMail.mock.calls[0]![0].html).toContain("<p>Invoice attached</p>")
+		expect(sendMail.mock.calls[0]![0].html).toContain(PRODUCT_IDENTITY)
 		const logged = error.mock.calls.flat().join(" ")
 		expect(logged).not.toContain("buyer@example.com")
 		error.mockRestore()
 	})
+})
+
+describe("current security email identity", () => {
+	it.each(["login", "enable", "disable"] as const)(
+		"uses the shared identity footer for %s verification",
+		async purpose => {
+			sendMail.mockClear()
+			await new EmailService().sendTwoFactorCodeEmail(
+				"security@example.test",
+				"Test User",
+				"123456",
+				purpose
+			)
+			const message = sendMail.mock.calls[0]![0]
+			expect(message.from).toBe(`"${PRODUCT_NAME}" <billing@example.com>`)
+			expect(message.subject.startsWith(`${PRODUCT_NAME} - `)).toBe(true)
+			expect(message.html).toContain(PRODUCT_IDENTITY)
+			expect(message.html.split(PRODUCT_IDENTITY)).toHaveLength(2)
+		}
+	)
+
+	it.each(["reset", "forgot"] as const)(
+		"uses the shared identity footer for %s password mail",
+		async kind => {
+			sendMail.mockClear()
+			const service = new EmailService()
+			if (kind === "reset")
+				await service.sendPasswordResetEmail("security@example.test", "Test User")
+			else
+				await service.sendForgotPasswordLinkEmail(
+					"security@example.test",
+					"Test User",
+					"https://example.test/reset",
+					new Date("2026-12-03T00:00:00Z")
+				)
+			const message = sendMail.mock.calls[0]![0]
+			expect(message.from).toBe(`"${PRODUCT_NAME}" <billing@example.com>`)
+			expect(message.html).toContain(PRODUCT_IDENTITY)
+		}
+	)
 })

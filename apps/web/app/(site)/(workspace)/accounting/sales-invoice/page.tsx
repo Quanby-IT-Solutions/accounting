@@ -24,6 +24,7 @@ import {
 	calculateRecordedInvoiceSummary,
 	type InvoiceCalculatedBenefit,
 } from "@repo/contracts/invoice-calculation"
+import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
 import type {
 	StatutoryBenefitVerification,
 	StatutoryDiscountClassification,
@@ -2822,6 +2823,8 @@ export default function SalesInvoicePage() {
 		? {
 				...draftReceiptData,
 				isElectronicInvoice: true,
+				softwareIdentity: PRODUCT_IDENTITY,
+				sellerSoftwareVersion: PRODUCT_VERSION_LABEL,
 				sellerRegisteredName: receiptTemplate.sellerRegisteredName,
 				sellerTradeName: receiptTemplate.brandName,
 				sellerTin: registeredSellerTin(

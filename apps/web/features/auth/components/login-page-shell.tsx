@@ -1,6 +1,8 @@
 import Image from "next/image"
 import Link from "next/link"
 
+import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+
 import { cn } from "@/core/lib/utils"
 
 import { AuthThemeControls } from "./auth-theme-controls"
@@ -49,26 +51,26 @@ export function LoginPageShell({
 					>
 						<path d="m14 7-5 5 5 5" strokeLinecap="round" strokeLinejoin="round" />
 					</svg>
-					Back to Quanby E-Invoicing
+					Back to {PRODUCT_NAME}
 				</Link>
 				<AuthThemeControls className={styles.theme} />
 			</header>
 
 			<div className={styles.content}>
 				<section className={styles.card} aria-label={label}>
-					<Link href="/" className={styles.brand} aria-label="Quanby E-Invoicing home">
+					<Link href="/" className={styles.brand} aria-label={`${PRODUCT_NAME} home`}>
 						<span className={styles.logo}>
 							<Image src="/quanby-e-invoicing-mark.svg" alt="" width={48} height={48} priority />
 						</span>
 						<span>
-							<strong>Quanby E-Invoicing</strong>
+							<strong>{PRODUCT_NAME}</strong>
 							<span className={styles.productName}>powered by Quanby Solutions Inc</span>
 						</span>
 					</Link>
 					<div className={cn(styles.formContent, contentClassName)}>{children}</div>
 				</section>
 
-				<aside className={styles.marketing} aria-label="Quanby E-Invoicing">
+				<aside className={styles.marketing} aria-label={PRODUCT_NAME}>
 					<p className={styles.eyebrow}>
 						<span aria-hidden="true" />
 						Made for Philippine businesses
@@ -99,7 +101,9 @@ export function LoginPageShell({
 				</aside>
 			</div>
 
-			<footer className={styles.footer}>© {new Date().getFullYear()} Quanby Solutions Inc.</footer>
+			<footer className={styles.footer}>
+				{PRODUCT_IDENTITY} · © {new Date().getFullYear()} Quanby Solutions Inc.
+			</footer>
 		</main>
 	)
 }

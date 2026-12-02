@@ -157,8 +157,8 @@ describe("locked software and supplier metadata", () => {
 			...Object.fromEntries(Object.keys(provider).map(key => [key, `forged-${key}`])),
 		})
 		const insert = queries.find(query => query.sql.includes('INSERT INTO "companies"'))!
-		expect(insert.params).toContain("Provider App")
-		expect(insert.params).toContain("2.5.0")
+		expect(insert.params).toContain("Quanby E-Invoicing")
+		expect(insert.params).toContain("Version 1")
 		expect(insert.params).toContain("DUMMY-ACC")
 		expect(insert.params.some(value => String(value).includes("forged-"))).toBe(false)
 	})
@@ -206,8 +206,8 @@ describe("locked software and supplier metadata", () => {
 			registeringOffice: "Head office",
 		})
 		expect(result.managedFields).toEqual({
-			softwareName: "Provider App",
-			softwareVersion: "2.5.0",
+			softwareName: "Quanby E-Invoicing",
+			softwareVersion: "Version 1",
 			posSupplierAccreditationNo: "DUMMY-ACC",
 		})
 		const companyQuery = queries.find(query => query.sql.includes('FROM "companies"'))!
@@ -229,8 +229,8 @@ describe("locked software and supplier metadata", () => {
 		await expect(service.listModuleRecords("actor", "company-profile")).resolves.toEqual({
 			records: [],
 			managedFields: {
-				softwareName: "Provider App",
-				softwareVersion: "2.5.0",
+				softwareName: "Quanby E-Invoicing",
+				softwareVersion: "Version 1",
 				posSupplierAccreditationNo: "DUMMY-ACC",
 			},
 		})
@@ -238,20 +238,20 @@ describe("locked software and supplier metadata", () => {
 		expect(queries[0]!.sql).toContain("FROM system_provider_profile")
 		expect(queries[0]!.sql).not.toMatch(/INSERT|UPDATE|DELETE/)
 	})
-	it("reads provider software and accreditation again when the profile is reloaded", async () => {
+	it("keeps the release identity while reloading provider accreditation", async () => {
 		const currentProvider = { ...provider }
 		const { service } = fixture("own-company", currentProvider)
 		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
-			softwareName: "Provider App",
-			softwareVersion: "2.5.0",
+			softwareName: "Quanby E-Invoicing",
+			softwareVersion: "Version 1",
 			posSupplierAccreditationNo: "DUMMY-ACC",
 		})
 		currentProvider.softwareName = "Updated Provider App"
 		currentProvider.softwareVersion = "3.0.0"
 		currentProvider.posSupplierAccreditationNo = "UPDATED-PROVIDER-ACC"
 		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
-			softwareName: "Updated Provider App",
-			softwareVersion: "3.0.0",
+			softwareName: "Quanby E-Invoicing",
+			softwareVersion: "Version 1",
 			posSupplierAccreditationNo: "UPDATED-PROVIDER-ACC",
 		})
 	})
@@ -261,8 +261,8 @@ describe("locked software and supplier metadata", () => {
 			const { service } = fixture(companyId, null)
 			const result = await service.listModuleRecords("actor", "company-profile")
 			expect(result.managedFields).toEqual({
-				softwareName: "",
-				softwareVersion: "",
+				softwareName: "Quanby E-Invoicing",
+				softwareVersion: "Version 1",
 				posSupplierAccreditationNo: "",
 			})
 		}
@@ -276,8 +276,8 @@ describe("locked software and supplier metadata", () => {
 			})
 			const result = await service.listModuleRecords("actor", "company-profile")
 			expect(result.managedFields).toEqual({
-				softwareName: "Provider App",
-				softwareVersion: "2.5.0",
+				softwareName: "Quanby E-Invoicing",
+				softwareVersion: "Version 1",
 				posSupplierAccreditationNo: "",
 			})
 		}
@@ -291,7 +291,7 @@ describe("locked software and supplier metadata", () => {
 		})
 		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
 			softwareName: "Quanby E-Invoicing",
-			softwareVersion: "1.0.0",
+			softwareVersion: "Version 1",
 			posSupplierAccreditationNo: "DUMMY-ACC",
 		})
 	})
@@ -303,13 +303,13 @@ describe("locked software and supplier metadata", () => {
 			const { service } = fixture(null, stored)
 			expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
 				softwareName: "Quanby E-Invoicing",
-				softwareVersion: "1.0.0",
+				softwareVersion: "Version 1",
 				posSupplierAccreditationNo: "DUMMY-ACC",
 			})
 			expect(stored).toEqual(snapshot)
 		}
 	)
-	it("trims provider-managed strings and preserves custom software names", async () => {
+	it("uses the release identity while trimming provider-managed accreditation", async () => {
 		const { service } = fixture("own-company", {
 			...provider,
 			softwareName: " Custom Accounting App ",
@@ -317,20 +317,20 @@ describe("locked software and supplier metadata", () => {
 			posSupplierAccreditationNo: " OWNER-ACC ",
 		})
 		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
-			softwareName: "Custom Accounting App",
-			softwareVersion: "4.2.0",
+			softwareName: "Quanby E-Invoicing",
+			softwareVersion: "Version 1",
 			posSupplierAccreditationNo: "OWNER-ACC",
 		})
 	})
-	it("returns safe empty strings for malformed provider-managed values", async () => {
+	it("keeps the release identity and leaves malformed accreditation empty", async () => {
 		const { service } = fixture("own-company", {
 			softwareName: 123,
 			softwareVersion: null,
 			posSupplierAccreditationNo: undefined,
 		})
 		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
-			softwareName: "",
-			softwareVersion: "",
+			softwareName: "Quanby E-Invoicing",
+			softwareVersion: "Version 1",
 			posSupplierAccreditationNo: "",
 		})
 	})

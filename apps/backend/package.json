@@ -1,6 +1,6 @@
 {
 	"name": "@repo/backend",
-	"version": "0.0.1",
+	"version": "1.0.0",
 	"description": "",
 	"author": "",
 	"private": true,
@@ -113,6 +113,7 @@
 		"coverageDirectory": "../coverage",
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^@repo/contracts/product-identity$": "<rootDir>/../../../packages/contracts/src/product-identity.ts",
 			"^@repo/contracts/offline-invoice$": "<rootDir>/../../../packages/contracts/src/offline-invoice.ts",
 			"^@repo/contracts/offline-serial-reconcile$": "<rootDir>/../../../packages/contracts/src/offline-serial-reconcile.ts",
 			"^@repo/contracts/downtime-invoice-report$": "<rootDir>/../../../packages/contracts/src/downtime-invoice-report.ts",

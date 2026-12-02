@@ -3,6 +3,8 @@
 import type { CSSProperties } from "react"
 import Image from "next/image"
 
+import { PRODUCT_NAME } from "@repo/contracts/product-identity"
+
 import styles from "./qas-hero.module.css"
 import { TiltedCard } from "./react-bits/tilted-card"
 
@@ -17,7 +19,7 @@ export function QasHero({ className = "" }: { className?: string }) {
 					rotateAmplitude={18}
 					scaleOnHover={1.04}
 					magneticAmplitude={0.2}
-					label="Quanby E-Invoicing 3D logo. Move your pointer or use the arrow keys to tilt. Press Escape to reset."
+					label={`${PRODUCT_NAME} 3D logo. Move your pointer or use the arrow keys to tilt. Press Escape to reset.`}
 				>
 					<div className={styles.sculpture}>
 						<div className={styles.backPlate} aria-hidden="true" />
@@ -34,7 +36,7 @@ export function QasHero({ className = "" }: { className?: string }) {
 							<div className={styles.logoSurface}>
 								<Image
 									src="/quanby-e-invoicing-mark.svg"
-									alt="Quanby E-Invoicing logo"
+									alt={`${PRODUCT_NAME} logo`}
 									width={2000}
 									height={2000}
 									sizes="(max-width: 640px) 195px, 280px"

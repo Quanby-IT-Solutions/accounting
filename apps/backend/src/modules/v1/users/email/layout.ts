@@ -1,3 +1,5 @@
+import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+
 import { EMAIL_THEME } from "./theme"
 import type { EmailLayoutParams } from "./types"
 
@@ -182,7 +184,7 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 			<div class="wrapper">
 				<div class="top-accent"></div>
 				<div class="header">
-					<img src="cid:quanby-e-invoicing-logo" alt="Quanby E-Invoicing logo" class="logo" />
+					<img src="cid:quanby-e-invoicing-logo" alt="${PRODUCT_NAME} logo" class="logo" />
 					<div class="title">${title}</div>
 					<div class="subtitle">${subtitle}</div>
 				</div>
@@ -192,8 +194,8 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 					${actions}
 				</div>
 				<div class="footer">
-					Quanby E-Invoicing • This is an automated message. Please do not reply.<br>
-					&copy; ${new Date().getFullYear()} Quanby E-Invoicing. All rights reserved.
+					${PRODUCT_IDENTITY} • This is an automated message. Please do not reply.<br>
+					&copy; ${new Date().getFullYear()} ${PRODUCT_NAME}. All rights reserved.
 				</div>
 			</div>
 		</body>

@@ -9,6 +9,7 @@ import {
 	invoiceMoney,
 	parseInvoiceMoneyCents,
 } from "@repo/contracts/invoice-calculation"
+import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
 import {
 	buildReceiptExportHtml,
 	type ReceiptPreviewData,
@@ -56,6 +57,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		invoiceTotal !== null && withholding !== null
 			? Number(invoiceMoney(invoiceTotal > withholding ? invoiceTotal - withholding : 0n))
 			: Math.max(Number(preview.summary.grandTotal) - Number(preview.summary.withholdingTax), 0)
+	const isElectronicInvoice = invoice.recordOrigin !== "historical" && !invoice.manualSerial?.trim()
 	return {
 		...summary,
 		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
@@ -72,7 +74,8 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		taxTreatment: preview.taxTreatment,
 		vatAndPercentageTaxExempt: preview.vatAndPercentageTaxExempt,
 		isDraft: invoice.status === "draft",
-		isElectronicInvoice: invoice.recordOrigin !== "historical" && !invoice.manualSerial?.trim(),
+		isElectronicInvoice,
+		...(isElectronicInvoice ? { softwareIdentity: PRODUCT_IDENTITY } : {}),
 		documentStatus: invoice.status,
 		companyId: invoice.companyId,
 		sellerRegisteredName: preview.taxpayerName,
@@ -81,7 +84,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		sellerVatRegistrationType: preview.sellerVatRegistrationType,
 		sellerAddress: preview.registeredAddress,
 		sellerBranchCode: preview.branchCode,
-		sellerSoftwareVersion: preview.softwareVersion,
+		sellerSoftwareVersion: isElectronicInvoice ? PRODUCT_VERSION_LABEL : preview.softwareVersion,
 		posSupplierName: preview.posSupplierName,
 		posSupplierTin: preview.posSupplierTin,
 		posSupplierAddress: preview.posSupplierAddress,

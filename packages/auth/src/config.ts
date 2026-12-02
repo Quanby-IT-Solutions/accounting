@@ -11,6 +11,7 @@ import nodemailer from "nodemailer"
 import { z } from "zod"
 
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@repo/contracts/password-policy"
+import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
 import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
@@ -211,7 +212,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 	const transporter = mail ? nodemailer.createTransport(mail.transport) : null
 
 	return betterAuth<BetterAuthOptions>({
-		appName: "Quanby E-Invoicing",
+		appName: PRODUCT_NAME,
 		database: drizzleAdapter(db, {
 			provider: "pg",
 			schema: {
@@ -465,7 +466,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		plugins: [
 			workspaceSessionPlugin(db),
 			twoFactor({
-				issuer: "Quanby E-Invoicing",
+				issuer: PRODUCT_NAME,
 				skipVerificationOnEnable: true,
 				otpOptions: {
 					period: 5,
@@ -488,24 +489,24 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									: "Login Verification Code"
 						const description =
 							resolvedPurpose === "enable"
-								? "Use this code to enable 2 factor authentication to your Quanby E-Invoicing account."
+								? `Use this code to enable 2 factor authentication to your ${PRODUCT_NAME} account.`
 								: resolvedPurpose === "disable"
-									? "Use this code to disable 2 factor authentication to your Quanby E-Invoicing account."
-									: "Use this code to continue logging in to your Quanby E-Invoicing account."
+									? `Use this code to disable 2 factor authentication to your ${PRODUCT_NAME} account.`
+									: `Use this code to continue logging in to your ${PRODUCT_NAME} account.`
 
 						if (!mail || !transporter) throw new Error(MAIL_UNAVAILABLE_MESSAGE)
 						await transporter.sendMail({
-							from: `"Quanby E-Invoicing" <${mail.sender}>`,
+							from: `"${PRODUCT_NAME}" <${mail.sender}>`,
 							to: user.email,
-							subject: `Quanby E-Invoicing - ${title}`,
+							subject: `${PRODUCT_NAME} - ${title}`,
 							html: `
 								<div style="background:#f7f8f8;padding:24px 12px;font-family:'Open Sans',Arial,sans-serif;color:#0f1419">
 									<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e1eaef;border-radius:12px;overflow:hidden">
 										<div style="height:4px;background:#d72f35"></div>
 										<div style="padding:24px;border-bottom:1px solid #e1eaef;text-align:center">
-											<img src="cid:quanby-e-invoicing-logo" alt="Quanby E-Invoicing logo" style="width:56px;height:56px;border-radius:10px;display:block;margin:0 auto 12px" />
+											<img src="cid:quanby-e-invoicing-logo" alt="${PRODUCT_NAME} logo" style="width:56px;height:56px;border-radius:10px;display:block;margin:0 auto 12px" />
 											<h2 style="margin:0 0 6px;font-size:24px;line-height:1.2">${title}</h2>
-											<p style="margin:0;color:#0f1419;opacity:.8;font-size:14px">Quanby E-Invoicing Security Verification</p>
+											<p style="margin:0;color:#0f1419;opacity:.8;font-size:14px">${PRODUCT_NAME} Security Verification</p>
 										</div>
 										<div style="padding:24px">
 											<p style="margin:0 0 12px">Hello <strong>${user.name ?? user.email}</strong>,</p>
@@ -520,7 +521,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 											<p style="margin:12px 0 0;color:#0f1419;opacity:.75;font-size:13px;font-style:italic">For your safety, never share this code with anyone.</p>
 										</div>
 										<div style="padding:20px 24px;border-top:1px solid #e1eaef;font-size:12px;color:#0f1419;opacity:.8;text-align:center">
-											Quanby E-Invoicing • This is an automated message. Please do not reply.
+											${PRODUCT_IDENTITY} • This is an automated message. Please do not reply.
 										</div>
 									</div>
 								</div>

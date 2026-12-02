@@ -1,6 +1,7 @@
 import { ServiceUnavailableException } from "@nestjs/common"
 import { sql } from "drizzle-orm"
 
+import { PRODUCT_NAME, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
 import type { DBClient } from "@repo/db/client"
 
 type ProviderRow = {
@@ -15,7 +16,6 @@ type ProviderRow = {
 	complianceNotes: string
 }
 
-const SOFTWARE_NAME = "Quanby E-Invoicing"
 const LEGACY_SOFTWARE_NAMES = new Set([
 	"quanby computerized accounting system",
 	"quanby accounting",
@@ -31,10 +31,10 @@ const LEGACY_SOFTWARE_NAMES = new Set([
 ])
 
 export function normalizeProviderSoftwareName(softwareName: string) {
-	return LEGACY_SOFTWARE_NAMES.has(softwareName.trim().toLowerCase()) ? SOFTWARE_NAME : softwareName
+	return LEGACY_SOFTWARE_NAMES.has(softwareName.trim().toLowerCase()) ? PRODUCT_NAME : softwareName
 }
 
-/** Resolve legacy product branding on reads; provider and tenant records stay unchanged. */
+/** Current app metadata is code-owned; legal provider and accreditation records remain database-owned. */
 export async function loadSystemProviderProfile(db: Pick<DBClient, "execute">) {
 	const result = await db.execute(sql`
 		SELECT software_name AS "softwareName", software_version AS "softwareVersion",
@@ -50,7 +50,8 @@ export async function loadSystemProviderProfile(db: Pick<DBClient, "execute">) {
 	if (!row) throw new ServiceUnavailableException("System provider profile is unavailable.")
 	return {
 		...row,
-		softwareName: normalizeProviderSoftwareName(row.softwareName),
+		softwareName: PRODUCT_NAME,
+		softwareVersion: PRODUCT_VERSION_LABEL,
 		posSupplierAccreditationIssuedAt: new Date(`${row.posSupplierAccreditationIssuedAt}T00:00:00Z`),
 		posSupplierAccreditationValidUntil: new Date(
 			`${row.posSupplierAccreditationValidUntil}T00:00:00Z`

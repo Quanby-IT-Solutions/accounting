@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 
+import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
+
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -60,7 +62,8 @@ const sampleReceipt: ReceiptPreviewData = {
 	sellerTin: "",
 	sellerAddress: "",
 	sellerBranchCode: "00000",
-	sellerSoftwareVersion: "Quanby E-Invoicing v1.0.0",
+	sellerSoftwareVersion: PRODUCT_VERSION_LABEL,
+	softwareIdentity: PRODUCT_IDENTITY,
 	branchId: "",
 	branchName: "Branch name",
 	branchAddress: "",

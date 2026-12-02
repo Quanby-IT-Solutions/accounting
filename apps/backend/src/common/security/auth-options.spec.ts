@@ -4,6 +4,8 @@ import { resolve } from "node:path"
 import { createContext, runInContext } from "node:vm"
 import ts from "typescript"
 
+import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+
 import * as deployment from "../../../../../packages/auth/src/deployment"
 
 /** Evaluate the actual shared options with mail, database and Better Auth replaced by inert adapters. */
@@ -17,6 +19,7 @@ function options(
 	const updates: Record<string, unknown>[] = []
 	const events: Record<string, unknown>[] = []
 	const expiredCookies: unknown[] = []
+	const mailMessages: Record<string, any>[] = []
 	const limit = jest
 		.fn()
 		.mockImplementation(async () => (actor ? [{ ...(actor as Record<string, unknown>) }] : []))
@@ -77,7 +80,12 @@ function options(
 		"nodemailer": {
 			createTransport: (value: any) => {
 				smtp = value
-				return { sendMail: jest.fn() }
+				return {
+					sendMail: jest.fn(async (message: Record<string, any>) => {
+						mailMessages.push(message)
+						return { messageId: "mocked" }
+					}),
+				}
 			},
 		},
 	}
@@ -100,7 +108,7 @@ function options(
 	}).outputText
 	runInContext(output, context)
 	exports.createAuth()
-	return { captured, smtp, updates, events, apiError, expiredCookies }
+	return { captured, smtp, updates, events, apiError, expiredCookies, mailMessages }
 }
 
 function loginActor(overrides: Record<string, unknown> = {}) {
@@ -125,6 +133,28 @@ function loginContext(returned: unknown) {
 }
 
 describe("shared authentication containment", () => {
+	it("uses the canonical app name and unchanged TOTP issuer with the Version 1 email footer", async () => {
+		const { captured, mailMessages } = options({
+			EMAIL_USER: "security@example.test",
+			EMAIL_PASS: "synthetic-test-only",
+		})
+		expect(captured.appName).toBe(PRODUCT_NAME)
+		const plugin = captured.plugins.find((value: any) => value.name === "two-factor")
+		expect(plugin.options.issuer).toBe(PRODUCT_NAME)
+		await plugin.options.otpOptions.sendOTP(
+			{ user: { name: "Test User", email: "buyer@example.test" }, otp: "123456" },
+			{ body: { purpose: "login" } }
+		)
+		expect(mailMessages).toHaveLength(1)
+		expect(mailMessages[0]).toMatchObject({
+			from: `"${PRODUCT_NAME}" <security@example.test>`,
+			subject: `${PRODUCT_NAME} - Login Verification Code`,
+		})
+		expect(mailMessages[0]!.html).toContain(PRODUCT_IDENTITY)
+		expect(mailMessages[0]!.html.split(PRODUCT_IDENTITY)).toHaveLength(2)
+		expect(captured.advanced.cookiePrefix).toBe("quanby-accounting")
+	})
+
 	it("permits remembered sessions for thirty inactive days while reserving renewal for browser POST responses", () => {
 		const { captured } = options()
 		expect(captured.session).toMatchObject({

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 
 import { seriesBranchCode } from "@repo/contracts/bir-functional"
 import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
+import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	deriveRecordedNonVatSalesBreakdown,
@@ -279,11 +280,14 @@ export function buildDocumentSnapshot(
 		statutoryDiscountVerified: Boolean(text(i.osca_pwd_id_no).trim()),
 		statutoryDiscountBreakdown: i.statutory_discount_breakdown,
 	})
+	const isElectronicInvoice =
+		!isPayment && i.record_origin !== "historical" && !text(i.manual_serial).trim()
+	const generatedByCurrentSoftware = isPayment || isElectronicInvoice
 	const receipt: ReceiptPreviewData = {
 		...recordedSummary,
 		companyId: i.company_id,
-		isElectronicInvoice:
-			!isPayment && i.record_origin !== "historical" && !text(i.manual_serial).trim(),
+		isElectronicInvoice,
+		...(generatedByCurrentSoftware ? { softwareIdentity: PRODUCT_IDENTITY } : {}),
 		documentNo: invoiceNo,
 		offlineReference: text(i.offline_reference) || null,
 		offlineCreatedAt: i.offline_created_at ? new Date(i.offline_created_at).toISOString() : null,
@@ -316,7 +320,9 @@ export function buildDocumentSnapshot(
 		min: text(terminal.machine_identification_no),
 		serialNo: text(terminal.serial_no),
 		ptuNo: text(series.ptu_no) || text(c.ptu_accreditation_no),
-		sellerSoftwareVersion: text(provider.software_version) || text(c.software_version),
+		sellerSoftwareVersion: generatedByCurrentSoftware
+			? PRODUCT_VERSION_LABEL
+			: text(provider.software_version) || text(c.software_version),
 		posSupplierName: text(provider.pos_supplier_name) || text(c.pos_supplier_name),
 		posSupplierTin: text(provider.pos_supplier_tin) || text(c.pos_supplier_tin),
 		posSupplierAddress: address(provider.pos_supplier_address) || address(c.pos_supplier_address),

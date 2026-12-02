@@ -1,6 +1,7 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { calculateInvoiceAmounts } from "@repo/contracts/invoice-calculation"
+import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
 import { BENEFICIARY_ID_TYPES } from "@repo/contracts/receipt-template"
 
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
@@ -90,6 +91,10 @@ it.each([
 		const preview = await service.preview(1)
 		const mapped = qlegalReceiptPreview(invoice, preview)
 		expect(mapped.isElectronicInvoice).toBe(expected)
+		expect(mapped.softwareIdentity).toBe(expected ? PRODUCT_IDENTITY : undefined)
+		expect(mapped.sellerSoftwareVersion).toBe(
+			expected ? PRODUCT_VERSION_LABEL : preview.softwareVersion
+		)
 		expect(mapped.atpNo).toBe("SAVED-ATP")
 	}
 )
@@ -98,10 +103,28 @@ it("keeps original-source presentation when mapping a historical source record",
 	const { service } = fixture([savedSeries({ atpNo: "SOURCE-ATP" })])
 	const invoice = await service.get(1)
 	const preview = await service.preview(1)
-	expect(qlegalReceiptPreview({ ...invoice, recordOrigin: "historical" }, preview)).toMatchObject({
+	const mapped = qlegalReceiptPreview(
+		{ ...invoice, recordOrigin: "historical" },
+		{ ...preview, softwareVersion: "original-source-version" }
+	)
+	expect(mapped).toMatchObject({
 		isElectronicInvoice: false,
+		sellerSoftwareVersion: "original-source-version",
 		atpNo: "SOURCE-ATP",
 	})
+	expect(mapped.softwareIdentity).toBeUndefined()
+})
+
+it("maps current electronic PDF identity without mutating the provider preview or source invoice", async () => {
+	const { service } = fixture([savedSeries()])
+	const invoice = Object.freeze(await service.get(1))
+	const preview = Object.freeze({ ...(await service.preview(1)), softwareVersion: "stored-3.0" })
+	const before = JSON.stringify({ invoice, preview })
+	expect(qlegalReceiptPreview(invoice, preview)).toMatchObject({
+		softwareIdentity: PRODUCT_IDENTITY,
+		sellerSoftwareVersion: PRODUCT_VERSION_LABEL,
+	})
+	expect(JSON.stringify({ invoice, preview })).toBe(before)
 })
 
 it.each([

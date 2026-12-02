@@ -1,8 +1,10 @@
 # Quanby E-Invoicing
 
+Current product release: **Quanby E-Invoicing — Version 1** (`1.0.0`). Product identity is separate from API versions and BIR payload profile versions; existing issued archive identities remain captured facts.
+
 The `electronic-invoicing` branch runs the invoice workspace against the existing shared database.
 
-The app opens directly to invoices. It retains invoice creation, posting, PDF preview/download, QR and buyer links, OCR, electronic submission, and offline invoice capture and reconciliation. Company details, branches, terminals, tax configuration, invoice templates, customers, products/services, staff access, and workspace selection support that workflow.
+The app opens directly to invoices. It retains invoice creation, posting, PDF preview/download, public buyer QR and links, OCR, and offline draft capture and reconciliation. Company details, branches, terminals, tax configuration, invoice templates, customers, products/services, staff access, and workspace selection support that workflow. BIR integration remains gated until the approved standalone schema and authorized sandbox access are available.
 
 Standalone purchasing, payments, accounting books, financial reports, tax filing, payroll, inventory management, and adjustment modules are not registered in this app. Internal posting and settlement services remain where invoice issuance depends on them.
 

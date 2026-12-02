@@ -19,6 +19,8 @@ function load(path, imports = {}, globals = {}) {
 			...globals,
 			require(name) {
 				if (Object.hasOwn(imports, name)) return imports[name]
+				if (name === "@repo/contracts/product-identity")
+					return load("packages/contracts/src/product-identity.ts")
 				throw new Error(`Unexpected offline reference import: ${name}`)
 			},
 		}

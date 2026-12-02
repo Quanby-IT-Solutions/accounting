@@ -7,6 +7,16 @@ import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
+const identityModule = { exports: {} }
+vm.runInNewContext(
+	ts.transpileModule(
+		readFileSync(resolve(root, "packages/contracts/src/product-identity.ts"), "utf8"),
+		{
+			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+		}
+	).outputText,
+	{ module: identityModule, exports: identityModule.exports }
+)
 const source = readFileSync(
 	resolve(root, "apps/web/features/auth/components/session-recovery.tsx"),
 	"utf8"
@@ -97,6 +107,7 @@ function fixture(fetchImpl = async () => response(validSession), props = {}) {
 			return fetchImpl(url, options, calls.length)
 		},
 		require(name) {
+			if (name === "@repo/contracts/product-identity") return identityModule.exports
 			if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
 			if (name === "react")
 				return {

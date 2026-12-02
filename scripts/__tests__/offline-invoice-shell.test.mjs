@@ -7,6 +7,16 @@ import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
+const identityModule = { exports: {} }
+vm.runInNewContext(
+	ts.transpileModule(
+		readFileSync(resolve(root, "packages/contracts/src/product-identity.ts"), "utf8"),
+		{
+			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+		}
+	).outputText,
+	{ module: identityModule, exports: identityModule.exports }
+)
 const source = ts.transpileModule(
 	readFileSync(resolve(root, "apps/web/features/offline/lib/offline-shell.ts"), "utf8"),
 	{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
@@ -66,6 +76,7 @@ function fixture({ path = "/offline", snapshots = [], allowedRoutes, runtime = t
 		module,
 		exports: module.exports,
 		require(name) {
+			if (name === "@repo/contracts/product-identity") return identityModule.exports
 			assert.equal(name, "./offline-runtime")
 			return { offlineRuntimeSource: () => "" }
 		},

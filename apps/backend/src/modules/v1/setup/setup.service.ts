@@ -9,16 +9,14 @@ import { createHash } from "node:crypto"
 import { inArray, sql } from "drizzle-orm"
 
 import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
+import { PRODUCT_NAME, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
 import { schemaCapability } from "@repo/db/schema-capability"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { publicCompanyTin } from "@/common/company/company-identity"
-import {
-	loadSystemProviderProfile,
-	normalizeProviderSoftwareName,
-} from "@/common/provider/system-provider-profile"
+import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
 import { isPlatformAdministrator, requireCurrentActor } from "@/common/security/actor-policy"
 import {
 	INVOICE_SETUP_REQUIREMENTS,
@@ -858,8 +856,8 @@ export class SetupService {
 			)[0]
 			const providerText = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 			const managedFields = {
-				softwareName: normalizeProviderSoftwareName(providerText(provider?.softwareName)),
-				softwareVersion: providerText(provider?.softwareVersion),
+				softwareName: PRODUCT_NAME,
+				softwareVersion: PRODUCT_VERSION_LABEL,
 				posSupplierAccreditationNo: providerText(provider?.posSupplierAccreditationNo),
 			}
 			if (!companyId) return { records: [], managedFields }
