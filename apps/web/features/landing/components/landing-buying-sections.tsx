@@ -29,12 +29,12 @@ const faqs = [
 	{
 		question: "Which books and financial reports are available?",
 		answer:
-			"Quanby includes sales, purchases, cash receipts, cash disbursements, and general journals, plus a general ledger, trial balance, and financial statements. Supported reports have print or export options. Generate a new report run when the source records change.",
+			"Quanby E-Invoicing includes sales, purchases, cash receipts, cash disbursements, and general journals, plus a general ledger, trial balance, and financial statements. Supported reports have print or export options. Generate a new report run when the source records change.",
 	},
 	{
 		question: "Does preparing a BIR form mean it has been filed?",
 		answer:
-			"No. Quanby supports drafts for 21 BIR forms. Form 2550Q uses accounting records, 2551Q can use configured percentage-tax calculations, and 0605 can use report-linked amounts; other forms require manual entry. Review each draft and its supporting records before exporting. Official filing, payment, and receiving a BIR acknowledgement are separate steps handled by the responsible user.",
+			"No. Quanby E-Invoicing supports drafts for 21 BIR forms. Form 2550Q uses accounting records, 2551Q can use configured percentage-tax calculations, and 0605 can use report-linked amounts; other forms require manual entry. Review each draft and its supporting records before exporting. Official filing, payment, and receiving a BIR acknowledgement are separate steps handled by the responsible user.",
 	},
 	{
 		question: "How does access work for my team?",
@@ -42,12 +42,12 @@ const faqs = [
 			"Each team member uses their own account. Assigned company access and permissions control the pages and actions available to them. The audit trail records activity with the available user, time, and source details.",
 	},
 	{
-		question: "Can Quanby run in the cloud or on our own server?",
+		question: "Can Quanby E-Invoicing run in the cloud or on our own server?",
 		answer:
-			"Cloud and on-premise deployment options are documented for Quanby. Cloud deployment provides a hosted workspace; on-premise deployment runs on your organization’s infrastructure. Discuss connectivity, maintenance, backups, and access requirements with Quanby before choosing an option.",
+			"Cloud and on-premise deployment options are documented for Quanby E-Invoicing. Cloud deployment provides a hosted workspace; on-premise deployment runs on your organization’s infrastructure. Discuss connectivity, maintenance, backups, and access requirements with Quanby before choosing an option.",
 	},
 	{
-		question: "How much does Quanby cost?",
+		question: "How much does Quanby E-Invoicing cost?",
 		answer:
 			"Contact Quanby for pricing based on your requirements. Share the number of companies, users, and branches, your preferred deployment, and the help you need with setup. Ask for a written breakdown of included features, onboarding, and ongoing support.",
 	},
@@ -108,7 +108,7 @@ export function LandingBuyingSections() {
 							</p>
 						</div>
 					</div>
-					<ol className={styles.setupSteps} aria-label="Getting started with Quanby">
+					<ol className={styles.setupSteps} aria-label="Getting started with Quanby E-Invoicing">
 						{setupSteps.map((step, index) => (
 							<li key={step.title} data-landing-reveal="">
 								<span className={styles.stepNumber}>0{index + 1}</span>

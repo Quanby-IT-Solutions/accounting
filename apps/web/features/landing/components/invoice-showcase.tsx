@@ -10,10 +10,10 @@ import styles from "./invoice-showcase.module.css"
 
 const previewTemplate = {
 	...landingInvoiceTemplate,
-	brandName: "QAccounting",
-	logoAlt: "QAccounting",
+	brandName: "Quanby E-Invoicing",
+	logoAlt: "Quanby E-Invoicing",
 }
-const previewReceipt = { ...landingInvoiceReceipt, sellerTradeName: "QAccounting" }
+const previewReceipt = { ...landingInvoiceReceipt, sellerTradeName: "Quanby E-Invoicing" }
 
 function InvoiceDocument() {
 	return (
@@ -79,7 +79,7 @@ export function InvoiceShowcase() {
 								</svg>
 								<div>
 									<strong>Sales invoice</strong>
-									<span>QAccounting · Sample document</span>
+									<span>Quanby E-Invoicing · Sample document</span>
 								</div>
 							</div>
 							<button
@@ -92,7 +92,10 @@ export function InvoiceShowcase() {
 							</button>
 						</figcaption>
 						<div className={styles.paperStage}>
-							<div className={styles.paperFrame} aria-label="QAccounting sales invoice preview">
+							<div
+								className={styles.paperFrame}
+								aria-label="Quanby E-Invoicing sales invoice preview"
+							>
 								<InvoiceDocument />
 							</div>
 						</div>
@@ -117,7 +120,7 @@ export function InvoiceShowcase() {
 								View full invoice <ExpandIcon />
 							</button>
 							<Link href="/accounting/receipt-template">
-								Open in QAccounting <ArrowIcon />
+								Open in Quanby E-Invoicing <ArrowIcon />
 							</Link>
 						</div>
 					</div>
@@ -137,7 +140,7 @@ export function InvoiceShowcase() {
 					<div>
 						<h3 id="invoice-document-dialog-title">Sales invoice</h3>
 						<p id="invoice-document-dialog-description">
-							The actual QAccounting document layout, with demonstration details.
+							The actual Quanby E-Invoicing document layout, with demonstration details.
 						</p>
 					</div>
 					<div className={styles.dialogActions}>

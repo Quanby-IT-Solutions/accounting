@@ -81,7 +81,8 @@ export type SetupTab = {
 export type SetupFormField = {
 	key: string
 	label: string
-	type?: "text" | "textarea" | "select" | "number" | "date" | "image" | "registered-taxes" | "checkbox"
+	type?:
+		"text" | "textarea" | "select" | "number" | "date" | "image" | "registered-taxes" | "checkbox"
 	required?: boolean
 	requiredForLive?: boolean
 	readOnly?: boolean
@@ -418,7 +419,7 @@ export function SetupModulePage({
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
+		{ label: "Quanby E-Invoicing", href: "/accounting" },
 		{ label: category, href: categoryHref(category) },
 		{ label: shortTitle },
 	]

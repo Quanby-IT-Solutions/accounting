@@ -8,7 +8,7 @@ export default async function RegisterPage() {
 	if (await getSession()) redirect("/dashboard")
 
 	return (
-		<AuthPageShell label="Create a Quanby Computerized Accounting System account" mode="register">
+		<AuthPageShell label="Create a Quanby E-Invoicing account" mode="register">
 			<RegisterForm />
 		</AuthPageShell>
 	)

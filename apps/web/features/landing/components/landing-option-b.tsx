@@ -783,9 +783,9 @@ function Deployment() {
 
 const faqs = [
 	{
-		question: "What can I do with Quanby Computerized Accounting System?",
+		question: "What can I do with Quanby E-Invoicing?",
 		answer:
-			"Quanby Computerized Accounting System brings sales records, payment records, books of accounts, financial reporting and supported BIR form preparation into one web workspace for Philippine businesses.",
+			"Quanby E-Invoicing brings sales records, payment records, books of accounts, financial reporting and supported BIR form preparation into one web workspace for Philippine businesses.",
 	},
 	{
 		question: "How do I get started?",

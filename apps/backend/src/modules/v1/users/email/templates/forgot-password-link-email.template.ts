@@ -12,11 +12,11 @@ export function buildForgotPasswordLinkEmailTemplate(
 	const { name, resetUrl, expiresAt } = params
 
 	return buildEmailLayout({
-		title: "BCS Password Reset Request",
+		title: "Quanby E-Invoicing Password Reset Request",
 		subtitle: "Account recovery",
 		content: `
 			<p>Hello <strong>${name}</strong>,</p>
-			<p>We received a request to reset your BCS password.</p>
+			<p>We received a request to reset your Quanby E-Invoicing password.</p>
 			<p class="italic-note">This link is valid until ${expiresAt.toLocaleString("en-US", {
 				year: "numeric",
 				month: "long",

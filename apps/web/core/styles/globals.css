@@ -21,7 +21,7 @@
 
 :root {
 	color-scheme: light;
-	/* Dominant blue sampled from the QAS logo. */
+	/* Dominant blue for the Quanby E-Invoicing palette. */
 	--brand-navy: #214984;
 	--brand-red: #ff4040;
 	--brand-gold: #ffc038;

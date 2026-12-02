@@ -16,7 +16,7 @@ function offlineWorkerBrowser() {
 	}
 	const worker = self as unknown as Worker
 	const prefix = "qacctg-public-offline-"
-	const cacheName = `${prefix}electronic-invoicing-v1`
+	const cacheName = `${prefix}electronic-invoicing-v2`
 	const appMarker = "data-qacctg-workspace"
 	const workspaceRoutes = new Set([
 		"/dashboard",
@@ -69,9 +69,11 @@ function offlineWorkerBrowser() {
 	const cacheAssets = async (cache: Cache, source: string, signal: AbortSignal) => {
 		const assets = [
 			...new Set(
-				[...source.matchAll(/\/_next\/static\/[^"'\\\s)]+/g)].map(
-					match => new URL(match[0], worker.location.origin).href
-				)
+				[
+					...source.matchAll(
+						/\/(?:_next\/static\/[^"'\\\s)]+|quanby-e-invoicing-(?:mark\.(?:svg|png)|apple-touch-icon\.png)|favicon\.ico)/g
+					),
+				].map(match => new URL(match[0], worker.location.origin).href)
 			),
 		]
 		let next = 0
@@ -189,7 +191,14 @@ function offlineWorkerBrowser() {
 		const request = event.request
 		const url = new URL(request.url)
 		if (request.method !== "GET" || url.origin !== worker.location.origin) return
-		const asset = url.pathname.startsWith("/_next/static/")
+		const asset =
+			url.pathname.startsWith("/_next/static/") ||
+			[
+				"/quanby-e-invoicing-mark.svg",
+				"/quanby-e-invoicing-mark.png",
+				"/quanby-e-invoicing-apple-touch-icon.png",
+				"/favicon.ico",
+			].includes(url.pathname)
 		const appData =
 			workspacePath(url.pathname) && (request.headers.has("RSC") || url.searchParams.has("_rsc"))
 		const page = request.mode === "navigate" && workspacePath(url.pathname)

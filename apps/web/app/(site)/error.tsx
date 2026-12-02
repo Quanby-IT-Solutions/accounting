@@ -6,9 +6,7 @@ export default function SiteError({ retry }: { retry: () => void }) {
 	return (
 		<main className="bg-background text-foreground flex min-h-svh items-center justify-center px-6 py-16">
 			<div className="border-border bg-card w-full max-w-md rounded-2xl border p-8 text-center shadow-sm">
-				<p className="text-primary mb-3 text-sm font-semibold">
-					Quanby Computerized Accounting System
-				</p>
+				<p className="text-primary mb-3 text-sm font-semibold">Quanby E-Invoicing</p>
 				<h1 className="text-xl font-semibold">We couldn’t load this page</h1>
 				<p className="text-muted-foreground mt-3 text-sm leading-relaxed" role="status">
 					The connection may be temporarily unavailable. Try again to reload this page.

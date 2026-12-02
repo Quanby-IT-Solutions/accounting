@@ -59,7 +59,7 @@ const sampleReceipt: ReceiptPreviewData = {
 	sellerTin: "",
 	sellerAddress: "",
 	sellerBranchCode: "00000",
-	sellerSoftwareVersion: "Quanby Computerized Accounting System v1.0.0",
+	sellerSoftwareVersion: "Quanby E-Invoicing v1.0.0",
 	branchId: "",
 	branchName: "Branch name",
 	branchAddress: "",
@@ -333,7 +333,7 @@ export default function ReceiptTemplatePage() {
 	const pageTitle = birTemplateTitleForScope(documentTitle)
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
+		{ label: "Quanby E-Invoicing", href: "/accounting" },
 		{ label: "Setup", href: "/accounting?category=setup" },
 		{ label: pageTitle },
 	]

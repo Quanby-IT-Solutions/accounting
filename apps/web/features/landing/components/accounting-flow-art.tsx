@@ -248,7 +248,7 @@ export function AccountingFlowArt() {
 								Q
 							</text>
 							<text x="242" y="218" className={styles.brandName}>
-								QAccounting
+								Quanby E-Invoicing
 							</text>
 							<text x="242" y="231" className={styles.brandCaption}>
 								Powered by Quanby Solutions Inc.

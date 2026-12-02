@@ -23,8 +23,8 @@ export function QAccountingBrand({
 				className="inline-flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#244a7d]/10 bg-white p-1.5"
 			>
 				<Image
-					src="/QAS.jpeg"
-					alt={compact ? "Quanby Electronic Invoicing" : ""}
+					src="/quanby-e-invoicing-mark.svg"
+					alt={compact ? "Quanby E-Invoicing" : ""}
 					width={48}
 					height={48}
 					className="size-full object-contain"
@@ -37,7 +37,7 @@ export function QAccountingBrand({
 						data-slot="brand-name"
 						className="text-lg leading-tight font-semibold tracking-[-0.035em] whitespace-normal"
 					>
-						Quanby Electronic Invoicing
+						Quanby E-Invoicing
 					</strong>
 					<span
 						data-slot="brand-tagline"

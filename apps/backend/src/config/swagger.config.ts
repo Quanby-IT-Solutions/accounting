@@ -31,8 +31,8 @@ async function generateOpenAPIDocument(version: VersionKey) {
 
 	return generator.generate(versionContract, {
 		info: {
-			title: `API Documentation ${version}`,
-			description: `Type-safe API with auto-generated documentation for version ${version}`,
+			title: `Quanby E-Invoicing API ${version}`,
+			description: `Quanby E-Invoicing API documentation for version ${version}`,
 			version,
 		},
 		servers: [{ url: `/api` }],

@@ -1,3 +1,5 @@
+import { EmailService } from "./email.service"
+
 const sendMail = jest.fn().mockResolvedValue({ messageId: "test" })
 
 jest.mock("nodemailer", () => ({
@@ -13,8 +15,6 @@ jest.mock("@repo/auth/deployment", () => ({
 	MAIL_UNAVAILABLE_MESSAGE: "Mail is not configured",
 }))
 
-import { EmailService } from "./email.service"
-
 describe("buyer invoice email", () => {
 	it("sends through the mocked mailer and does not log the buyer address", async () => {
 		const error = jest.spyOn(console, "error").mockImplementation(() => undefined)
@@ -27,6 +27,7 @@ describe("buyer invoice email", () => {
 		})
 		expect(result).toEqual({ success: true })
 		expect(sendMail).toHaveBeenCalledTimes(1)
+		expect(sendMail.mock.calls[0]![0].from).toBe('"Quanby E-Invoicing" <billing@example.com>')
 		const logged = error.mock.calls.flat().join(" ")
 		expect(logged).not.toContain("buyer@example.com")
 		error.mockRestore()

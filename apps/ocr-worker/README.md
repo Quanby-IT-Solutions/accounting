@@ -1,6 +1,6 @@
-# Quanby Computerized Accounting System OCR worker
+# Quanby E-Invoicing OCR worker
 
-This private Python service runs PaddleOCR on the application's own CPU. The NestJS backend forwards invoice scans to it and converts recognized text and coordinates into reviewable invoice fields. It does not call AWS OCR or upload scans to cloud storage.
+This private Python service runs PaddleOCR on the Quanby E-Invoicing application's own CPU. The NestJS backend forwards invoice scans to it and converts recognized text and coordinates into reviewable invoice fields. It does not call AWS OCR or upload scans to cloud storage.
 
 ## Local setup
 

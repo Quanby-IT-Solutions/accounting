@@ -242,12 +242,16 @@ test("the registration service's real password hash works with installed Better 
 	const { UsersService } = load("apps/backend/src/modules/v1/users/users.service.ts", {
 		"@nestjs/common": backendRequire("@nestjs/common"),
 		"node:crypto": backendRequire("node:crypto"),
-		"drizzle-orm": { eq: () => {}, sql: () => {} },
+		"drizzle-orm": { and: () => {}, eq: () => {}, inArray: () => {}, sql: () => {} },
 		"@repo/auth": { getAuth: () => auth },
 		"@repo/contracts/password-policy": passwordPolicy,
 		"@/common/security/password-breach-check": { assertPasswordNotBreached: async () => {} },
 		"@/common/security/password-reset-rate-limit.exception": {},
-		"@repo/contracts": { CORE_APP_ROUTE_PATHS: ["/dashboard"], DASHBOARD_ROUTE: "/dashboard" },
+		"@repo/contracts": {
+			APP_ROUTE_PATHS: ["/dashboard"],
+			CORE_APP_ROUTE_PATHS: ["/dashboard"],
+			DASHBOARD_ROUTE: "/dashboard",
+		},
 		"@repo/db/client": { createDBClient: () => ({}) },
 		"@repo/db/schema": tables,
 		"@/common/security/actor-policy": {},

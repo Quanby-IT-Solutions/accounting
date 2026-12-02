@@ -71,16 +71,12 @@ export function AuthPageShell({
 			<section className={styles.frame} aria-label={label} data-mode={mode}>
 				<div className={styles.formPane}>
 					<div className={styles.headerRow}>
-						<Link
-							href="/"
-							aria-label="Quanby Computerized Accounting System home"
-							className={styles.brand}
-						>
+						<Link href="/" aria-label="Quanby E-Invoicing home" className={styles.brand}>
 							<span className={styles.brandIcon}>
-								<Image src="/QAS.jpeg" alt="" width={44} height={44} priority />
+								<Image src="/quanby-e-invoicing-mark.svg" alt="" width={44} height={44} priority />
 							</span>
 							<span className={styles.brandCopy}>
-								<strong>Quanby Computerized Accounting System</strong>
+								<strong>Quanby E-Invoicing</strong>
 								<span className={styles.poweredBy}>powered by Quanby Solutions Inc</span>
 							</span>
 						</Link>
@@ -97,7 +93,7 @@ export function AuthPageShell({
 
 				<aside
 					className={styles.visualPane}
-					aria-label="Quanby Computerized Accounting System by Quanby Solutions Inc"
+					aria-label="Quanby E-Invoicing by Quanby Solutions Inc"
 				>
 					<div className={styles.visualTopline}>
 						<span className={styles.visualDot} aria-hidden="true" />
@@ -109,11 +105,11 @@ export function AuthPageShell({
 					<div className={styles.visualCaption}>
 						<span className={styles.captionLine} aria-hidden="true" />
 						<h2>
-							{mode === "register" ? "A clearer start" : "Your accounting,"}
+							{mode === "register" ? "A clearer start" : "Your invoices,"}
 							<br />
 							{mode === "register" ? "for your business." : "all in one place."}
 						</h2>
-						<p>Bring your invoices, books, and reports together.</p>
+						<p>Create, issue, and share customer invoices from one workspace.</p>
 					</div>
 				</aside>
 			</section>

@@ -182,7 +182,7 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 			<div class="wrapper">
 				<div class="top-accent"></div>
 				<div class="header">
-					<img src="cid:HSI-logo" alt="HSI Logo" class="logo" />
+					<img src="cid:quanby-e-invoicing-logo" alt="Quanby E-Invoicing logo" class="logo" />
 					<div class="title">${title}</div>
 					<div class="subtitle">${subtitle}</div>
 				</div>
@@ -192,8 +192,8 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 					${actions}
 				</div>
 				<div class="footer">
-					BCS • This is an automated message. Please do not reply.<br>
-					&copy; ${new Date().getFullYear()} BCS by Quanby IT. All rights reserved.
+					Quanby E-Invoicing • This is an automated message. Please do not reply.<br>
+					&copy; ${new Date().getFullYear()} Quanby E-Invoicing. All rights reserved.
 				</div>
 			</div>
 		</body>

@@ -7,7 +7,7 @@ export function LandingPageSkeleton() {
 	return (
 		<>
 			<span className="sr-only" role="status">
-				Loading Quanby Computerized Accounting System
+				Loading Quanby E-Invoicing
 			</span>
 			<div className={styles.shell} aria-busy="true" data-loading-layout="landing">
 				<div className={styles.announcementWrap} aria-hidden="true">

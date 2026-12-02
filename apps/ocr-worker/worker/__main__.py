@@ -7,7 +7,7 @@ from .config import Settings
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Quanby Computerized Accounting System private PaddleOCR worker")
+    parser = argparse.ArgumentParser(description="Quanby E-Invoicing private PaddleOCR worker")
     model_options = parser.add_mutually_exclusive_group()
     model_options.add_argument("--download-models", action="store_true", help="Provision official model weights, then exit")
     model_options.add_argument("--ensure-models", action="store_true", help="Provision missing official model weights, then exit")

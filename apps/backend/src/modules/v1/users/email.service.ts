@@ -32,13 +32,17 @@ export class EmailService {
 		}
 
 		const candidates = [
-			resolve(process.cwd(), "apps/web/public/bcs.png"),
-			resolve(process.cwd(), "../../apps/web/public/bcs.png"),
+			resolve(process.cwd(), "dist/assets/quanby-e-invoicing-mark.png"),
+			resolve(process.cwd(), "src/assets/quanby-e-invoicing-mark.png"),
+			resolve(process.cwd(), "apps/backend/dist/assets/quanby-e-invoicing-mark.png"),
+			resolve(process.cwd(), "apps/backend/src/assets/quanby-e-invoicing-mark.png"),
+			resolve(process.cwd(), "apps/web/public/quanby-e-invoicing-mark.png"),
+			resolve(process.cwd(), "../../apps/web/public/quanby-e-invoicing-mark.png"),
 		]
 
 		return (
 			candidates.find(candidate => existsSync(candidate)) ??
-			resolve(process.cwd(), "apps/web/public/bcs.png")
+			resolve(process.cwd(), "apps/web/public/quanby-e-invoicing-mark.png")
 		)
 	}
 
@@ -55,15 +59,15 @@ export class EmailService {
 		}
 
 		const mailOptions = {
-			from: `"BCS" <${this.mail.sender}>`,
+			from: `"Quanby E-Invoicing" <${this.mail.sender}>`,
 			to,
 			subject,
 			html,
 			attachments: [
 				{
-					filename: "HSI-logo.png",
+					filename: "quanby-e-invoicing-logo.png",
 					path: this.getLogoPath(),
-					cid: "HSI-logo",
+					cid: "quanby-e-invoicing-logo",
 				},
 			],
 		}
@@ -71,7 +75,7 @@ export class EmailService {
 		try {
 			await this.transporter.sendMail(mailOptions)
 			return { success: true }
-		} catch (error) {
+		} catch {
 			console.error(errorMessage, "Mail delivery failed")
 			return { success: false }
 		}
@@ -93,7 +97,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "BCS - Password Reset Notification",
+			subject: "Quanby E-Invoicing - Password Reset Notification",
 			html,
 			errorMessage: "Failed to send password reset email:",
 		})
@@ -108,7 +112,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "BCS - Reset Password Link",
+			subject: "Quanby E-Invoicing - Reset Password Link",
 			html,
 			errorMessage: "Failed to send forgot password email:",
 		})
@@ -123,7 +127,7 @@ export class EmailService {
 		if (!this.mail || !this.transporter) return { success: false }
 		try {
 			await this.transporter.sendMail({
-				from: `"BCS" <${this.mail.sender}>`,
+				from: `"Quanby E-Invoicing" <${this.mail.sender}>`,
 				to: params.to,
 				subject: params.subject,
 				html: params.html,
@@ -153,9 +157,9 @@ export class EmailService {
 		})
 
 		const subjectMap: Record<TwoFactorEmailPurpose, string> = {
-			login: "BCS - Login Verification Code",
-			enable: "BCS - Enable Two-Factor Authentication",
-			disable: "BCS - Disable Two-Factor Authentication",
+			login: "Quanby E-Invoicing - Login Verification Code",
+			enable: "Quanby E-Invoicing - Enable Two-Factor Authentication",
+			disable: "Quanby E-Invoicing - Disable Two-Factor Authentication",
 		}
 
 		return this.sendMail({

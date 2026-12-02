@@ -18,36 +18,36 @@ function getMessage(purpose: TwoFactorEmailPurpose): {
 } {
 	if (purpose === "enable") {
 		return {
-			title: "BCS Two-Factor Authentication Setup",
+			title: "Quanby E-Invoicing Two-Factor Authentication Setup",
 			subtitle: "Enable account protection",
-			body: "You requested to enable two-factor authentication on your BCS account.",
+			body: "You requested to enable two-factor authentication on your Quanby E-Invoicing account.",
 			actionLabel: "Enable 2FA",
-			notice: "If you did not request this action, do not share this code and update your account security immediately.",
+			notice:
+				"If you did not request this action, do not share this code and update your account security immediately.",
 		}
 	}
 
 	if (purpose === "disable") {
 		return {
-			title: "BCS Two-Factor Authentication Update",
+			title: "Quanby E-Invoicing Two-Factor Authentication Update",
 			subtitle: "Disable account protection",
-			body: "You requested to disable two-factor authentication on your BCS account.",
+			body: "You requested to disable two-factor authentication on your Quanby E-Invoicing account.",
 			actionLabel: "Disable 2FA",
-			notice: "If you did not request this action, do not share this code and update your account security immediately.",
+			notice:
+				"If you did not request this action, do not share this code and update your account security immediately.",
 		}
 	}
 
 	return {
-		title: "BCS Login Verification Code",
+		title: "Quanby E-Invoicing Login Verification Code",
 		subtitle: "Secure sign-in confirmation",
-		body: "Use this verification code to continue signing in to your BCS account.",
+		body: "Use this verification code to continue signing in to your Quanby E-Invoicing account.",
 		actionLabel: "Sign in",
 		notice: "This code is valid for one sign-in attempt and should never be shared.",
 	}
 }
 
-export function buildTwoFactorCodeEmailTemplate(
-	params: TwoFactorCodeEmailTemplateParams
-): string {
+export function buildTwoFactorCodeEmailTemplate(params: TwoFactorCodeEmailTemplateParams): string {
 	const { name, code, purpose, expiresInMinutes = 5 } = params
 	const message = getMessage(purpose)
 
@@ -57,7 +57,7 @@ export function buildTwoFactorCodeEmailTemplate(
 		content: `
 			<p>Hello <strong>${name}</strong>,</p>
 			<p>${message.body}</p>
-			<p class="italic-note">For your protection, enter this code only on official BCS pages.</p>
+			<p class="italic-note">For your protection, enter this code only on official Quanby E-Invoicing pages.</p>
 			<div class="card">
 				<h3>Verification details</h3>
 				<div class="row"><span class="label">Action:</span><span class="value">${message.actionLabel}</span></div>

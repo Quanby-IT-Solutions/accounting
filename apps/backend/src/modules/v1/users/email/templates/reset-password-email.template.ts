@@ -7,19 +7,18 @@ type ResetPasswordEmailTemplateParams = {
 	resetAt?: Date
 }
 
-export function buildResetPasswordEmailTemplate(
-	params: ResetPasswordEmailTemplateParams
-): string {
+export function buildResetPasswordEmailTemplate(params: ResetPasswordEmailTemplateParams): string {
 	const { name, frontendUrl, initiatedBy = "System Administrator", resetAt = new Date() } = params
-	const initiatedByOwner = initiatedBy.toLowerCase() === "you" || initiatedBy.toLowerCase() === "account owner"
+	const initiatedByOwner =
+		initiatedBy.toLowerCase() === "you" || initiatedBy.toLowerCase() === "account owner"
 	const actionLine = initiatedByOwner
 		? "Your password was changed from your account settings."
 		: `Your password was reset by ${initiatedBy}.`
 
 	return buildEmailLayout({
-		title: "BCS Password Reset Notification",
+		title: "Quanby E-Invoicing Password Reset Notification",
 		subtitle: "Account security notice",
-			content: `
+		content: `
 				<p>Hello <strong>${name}</strong>,</p>
 				<p>${actionLine}</p>
 				<p class="italic-note">If this reset was unexpected, treat this email as urgent and secure your account immediately.</p>
@@ -27,14 +26,17 @@ export function buildResetPasswordEmailTemplate(
 			<div class="card">
 				<h3>Reset details</h3>
 				<div class="row"><span class="label">Action: </span><span class="value">Password reset</span></div>
-				<div class="row"><span class="label">Date: </span><span class="value">${resetAt.toLocaleString("en-US", {
-					year: "numeric",
-					month: "long",
-					day: "numeric",
-					hour: "2-digit",
-					minute: "2-digit",
-					timeZoneName: "short",
-				})}</span></div>
+				<div class="row"><span class="label">Date: </span><span class="value">${resetAt.toLocaleString(
+					"en-US",
+					{
+						year: "numeric",
+						month: "long",
+						day: "numeric",
+						hour: "2-digit",
+						minute: "2-digit",
+						timeZoneName: "short",
+					}
+				)}</span></div>
 					<div class="row"><span class="label">Initiated by: </span><span class="value">${initiatedBy}</span></div>
 				</div>
 

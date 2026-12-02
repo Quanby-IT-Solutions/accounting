@@ -19,7 +19,7 @@ const pillars = [
 	},
 	{
 		artwork: "accounting" as const,
-		title: "Computerized accounting",
+		title: "Electronic invoicing",
 		description:
 			"Keep source documents connected to the books and reports your accounting team works with.",
 		capabilities: [
@@ -100,9 +100,9 @@ const process = [
 
 const faqs = [
 	{
-		question: "What can I do with QAccounting?",
+		question: "What can I do with Quanby E-Invoicing?",
 		answer:
-			"QAccounting brings sales records, payment records, books of accounts, financial reporting and supported BIR form preparation into one web workspace for Philippine businesses.",
+			"Quanby E-Invoicing brings sales records, payment records, books of accounts, financial reporting and supported BIR form preparation into one web workspace for Philippine businesses.",
 	},
 	{
 		question: "How do I get started?",
@@ -426,7 +426,7 @@ export function AccountingSections() {
 				<div className={styles.container}>
 					<div className={styles.faqLayout}>
 						<div className={styles.faqIntro} data-landing-reveal="">
-							<h2 id="accounting-faq-title">Questions about QAccounting.</h2>
+							<h2 id="accounting-faq-title">Questions about Quanby E-Invoicing.</h2>
 							<p>More about the workspace, reporting and getting started.</p>
 							<a href="mailto:inquiries@quanbyit.com" className={styles.textLink}>
 								Contact our team <Arrow />

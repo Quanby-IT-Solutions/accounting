@@ -2069,7 +2069,7 @@ export default function SalesInvoicePage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
+		{ label: "Quanby E-Invoicing", href: "/accounting" },
 		{
 			label: accountingModule.category,
 			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,

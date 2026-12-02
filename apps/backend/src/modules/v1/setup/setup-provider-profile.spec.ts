@@ -290,7 +290,7 @@ describe("locked software and supplier metadata", () => {
 			softwareVersion: "1.0.0",
 		})
 		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
-			softwareName: "Quanby Computerized Accounting System",
+			softwareName: "Quanby E-Invoicing",
 			softwareVersion: "1.0.0",
 			posSupplierAccreditationNo: "DUMMY-ACC",
 		})
@@ -302,7 +302,7 @@ describe("locked software and supplier metadata", () => {
 			const snapshot = { ...stored }
 			const { service } = fixture(null, stored)
 			expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
-				softwareName: "Quanby Computerized Accounting System",
+				softwareName: "Quanby E-Invoicing",
 				softwareVersion: "1.0.0",
 				posSupplierAccreditationNo: "DUMMY-ACC",
 			})

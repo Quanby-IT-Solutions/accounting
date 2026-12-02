@@ -159,10 +159,7 @@ export function CompanyDashboardView({
 	return (
 		<PsmsModulePage
 			title={roleLabel}
-			description={roleDescription.replace(
-				/^Welcome to Quanby Computerized Accounting System\.\s*/,
-				""
-			)}
+			description={roleDescription.replace(/^Welcome to Quanby E-Invoicing\.\s*/, "")}
 		>
 			<div className={`dashboard-login-enter ${styles.dashboard}`}>
 				<div className={styles.metrics} aria-label="Company overview">

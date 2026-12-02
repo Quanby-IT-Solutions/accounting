@@ -217,7 +217,7 @@ export const ACCOUNTING_MODULES: AccountingModuleSummary[] = [
 		prefix: "UAM",
 		category: "Optional",
 		description:
-			"Manage Quanby users under one Super Administrator role with full POS, accounting, reporting, and compliance access.",
+			"Manage Quanby E-Invoicing users under one Super Administrator role with full POS, accounting, reporting, and compliance access.",
 		accessCapability: "setup.users_roles",
 		capabilities: ["Role-based access", "Branch assignment", "Security controls"],
 		linkedPages: [],

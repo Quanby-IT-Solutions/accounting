@@ -224,7 +224,7 @@ export function StaticAccountingRecordPage({
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
+		{ label: "Quanby E-Invoicing", href: "/accounting" },
 		{
 			label: module.category,
 			href: `/accounting?category=${getAccountingCategorySlug(module.category)}`,

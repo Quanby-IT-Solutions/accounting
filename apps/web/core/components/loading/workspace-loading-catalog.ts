@@ -61,7 +61,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	"/help": workspace("information", "Help", { cards: 1, actions: 0 }),
 	"/privacy": workspace("information", "Privacy", { cards: 4, actions: 0 }),
 	"/compliance": workspace("information", "Compliance", { cards: 4, actions: 0 }),
-	"/accounting": workspace("catalog", "Quanby Computerized Accounting System", {
+	"/accounting": workspace("catalog", "Quanby E-Invoicing", {
 		cards: 9,
 		actions: 0,
 	}),

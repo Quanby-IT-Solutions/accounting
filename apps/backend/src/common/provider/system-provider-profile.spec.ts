@@ -27,6 +27,10 @@ describe("database-owned provider identity", () => {
 		expect(execute).toHaveBeenCalledTimes(2)
 	})
 	it.each([
+		"Quanby Computerized Accounting System",
+		"Quanby Accounting",
+		"Quanby E-Invoicing",
+		"Quanby Electronic Invoicing",
 		"QAcctng",
 		"QAcctg",
 		"QAccounting",
@@ -36,14 +40,18 @@ describe("database-owned provider identity", () => {
 		"Quanby POS + Accounting",
 		"  qACCTg  ",
 	])("displays the current system name for the legacy provider name %s", async softwareName => {
-		const execute = jest.fn().mockResolvedValue({ rows: [{ ...stored, softwareName }] })
+		const storedRow = { ...stored, softwareName }
+		const snapshot = { ...storedRow }
+		const execute = jest.fn().mockResolvedValue({ rows: [storedRow] })
 		const result = await loadSystemProviderProfile({ execute } as never)
 		expect(result).toMatchObject({
 			...stored,
-			softwareName: "Quanby Computerized Accounting System",
+			softwareName: "Quanby E-Invoicing",
 			posSupplierAccreditationIssuedAt: new Date("2026-01-01T00:00:00Z"),
 			posSupplierAccreditationValidUntil: new Date("2031-01-01T00:00:00Z"),
 		})
+		expect(storedRow).toEqual(snapshot)
+		expect(execute).toHaveBeenCalledTimes(1)
 	})
 	it("reports missing configuration instead of accepting client-supplied or invented values", async () => {
 		await expect(

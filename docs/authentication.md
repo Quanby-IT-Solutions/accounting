@@ -1,6 +1,6 @@
-# Accounting authentication
+# Quanby E-Invoicing authentication
 
-Accounting uses Better Auth with database-backed sessions. The browser holds an opaque, signed session identifier in an HttpOnly cookie. Passwords, session tokens and authorization decisions do not belong in local storage or React state.
+Quanby E-Invoicing uses Better Auth with database-backed sessions. The browser holds an opaque, signed session identifier in an HttpOnly cookie. Passwords, session tokens and authorization decisions do not belong in local storage or React state.
 
 ```mermaid
 flowchart LR
@@ -8,19 +8,19 @@ flowchart LR
     P --> A[Backend: Better Auth]
     A --> D[(Users and sessions database)]
     A -->|Sign-in or renewal: Set-Cookie| P
-    P -->|HttpOnly Accounting cookie| B
+    P -->|HttpOnly Quanby E-Invoicing cookie| B
     P --> G[Protected API guards]
     G -->|Live session, account and workspace checks| D
 ```
 
 ## Sign-in and session storage
 
-1. The browser sends credentials to `/api/v1/auth/sign-in/email` on the same origin as the Accounting page. The [auth client](../apps/web/services/better-auth/auth-client.ts) and [sign-in mutation](../apps/web/features/auth/login/api/login.hooks.ts) use this path. Remembered sign-in is explicit, so the cookie survives a normal browser restart.
+1. The browser sends credentials to `/api/v1/auth/sign-in/email` on the same origin as the Quanby E-Invoicing page. The [auth client](../apps/web/services/better-auth/auth-client.ts) and [sign-in mutation](../apps/web/features/auth/login/api/login.hooks.ts) use this path. Remembered sign-in is explicit, so the cookie survives a normal browser restart.
 2. The [Next.js proxy](../apps/web/app/api/v1/[...path]/route.ts) forwards the request to the configured backend. It preserves every `Set-Cookie` response header, does not cache authentication responses, and does not redirect the browser to an internal backend address.
 3. The backend normalizes the versioned route to Better Auth's internal `/auth` path. [Auth configuration](../packages/auth/src/config.ts) checks credentials, account restrictions and any required second factor, then stores the session in the existing `sessions` table.
-4. The browser receives an Accounting-specific cookie such as `quanby-accounting.session_token`, or its secure-prefixed variant on HTTPS. [Cookie configuration](../packages/auth/src/deployment.ts) applies this namespace to all Better Auth cookie purposes, including two-factor and remember-device cookies. Host-only scope, HttpOnly and production HTTPS protections remain in place.
+4. The browser receives an application-specific cookie such as `quanby-accounting.session_token`, or its secure-prefixed variant on HTTPS. [Cookie configuration](../packages/auth/src/deployment.ts) applies this namespace to all Better Auth cookie purposes, including two-factor and remember-device cookies. Host-only scope, HttpOnly and production HTTPS protections remain in place.
 
-Browsers share cookies across ports on the same hostname. Giving Accounting its own cookie namespace prevents accidental cookie-name collisions with other applications on `localhost`. Production and staging should also have their own hostnames. Keep the backend's auth secret stable across restarts and consistent across replicas of one deployment.
+Browsers share cookies across ports on the same hostname. Giving Quanby E-Invoicing its own cookie namespace prevents accidental cookie-name collisions with other applications on `localhost`. Production and staging should also have their own hostnames. Keep the backend's auth secret stable across restarts and consistent across replicas of one deployment.
 
 ## Changing public hostnames
 
@@ -91,7 +91,7 @@ Ordinary profile edits and saves containing unchanged security values must prese
 
 ## Applying this update
 
-Rebuild and restart the Accounting backend and frontend, then sign in **once** to obtain the new namespaced cookie. Legacy `better-auth.*` cookies are not imported or deleted: they may belong to another application. This deliberately avoids treating another local app's cookie as an Accounting credential.
+Rebuild and restart the Quanby E-Invoicing backend and frontend, then sign in **once** to obtain the new namespaced cookie. Legacy `better-auth.*` cookies are not imported or deleted: they may belong to another application. This deliberately avoids treating another local app's cookie as a Quanby E-Invoicing credential.
 
 No database migration, reset, seed, auth-secret rotation or business-data cleanup is required. Do not test sign-out or revocation against real users as a regression test. The auth regression suites use synthetic accounts, isolated adapters and mocked storage.
 

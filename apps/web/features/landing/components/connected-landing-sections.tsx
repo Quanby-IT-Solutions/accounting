@@ -35,7 +35,7 @@ const capabilities = [
 		detail: "From invoice to payment, keep the customer’s record together.",
 		tags: ["Sales invoices", "Customer balances", "Collections"],
 		image: "/landing/invoice-template-page.png",
-		alt: "Actual Quanby invoice template editor with a sample sales invoice and live document preview.",
+		alt: "Actual Quanby E-Invoicing invoice template editor with a sample sales invoice and live document preview.",
 	},
 	{
 		title: "Purchases and payables",
@@ -43,7 +43,7 @@ const capabilities = [
 		detail: "Keep supplier documents and purchase records connected to your books.",
 		tags: ["Supplier invoices", "Payables", "Payment records"],
 		image: "/landing/purchases-page.png",
-		alt: "Actual Quanby purchases book showing demonstration supplier names, invoice references, and purchase totals.",
+		alt: "Actual Quanby E-Invoicing purchases book showing demonstration supplier names, invoice references, and purchase totals.",
 	},
 	{
 		title: "Books of accounts",
@@ -51,7 +51,7 @@ const capabilities = [
 		detail: "Follow the entries behind a balance, all the way back to the transaction.",
 		tags: ["Journals", "General ledger", "Trial balance"],
 		image: "/landing/books-page.png",
-		alt: "Actual Quanby sales book journal showing demonstration sales records and totals.",
+		alt: "Actual Quanby E-Invoicing sales book journal showing demonstration sales records and totals.",
 	},
 	{
 		title: "Financial reports",
@@ -59,7 +59,7 @@ const capabilities = [
 		detail: "Turn your accounting records into a useful view of business performance.",
 		tags: ["Income statement", "Balance sheet", "Cash flow"],
 		image: "/landing/dashboard-page.png",
-		alt: "Actual Quanby dashboard overview with demonstration sales analytics and outstanding balances.",
+		alt: "Actual Quanby E-Invoicing dashboard overview with demonstration sales analytics and outstanding balances.",
 	},
 ]
 
@@ -441,7 +441,7 @@ export function ConnectedLandingSections() {
 							</div>
 							<Image
 								src="/landing/bir-draft-fields.png"
-								alt="Actual Quanby 2550Q draft fields with demonstration VATable sales of 10,000 pesos and output VAT of 1,200 pesos."
+								alt="Actual Quanby E-Invoicing 2550Q draft fields with demonstration VATable sales of 10,000 pesos and output VAT of 1,200 pesos."
 								width={440}
 								height={238}
 								sizes="(max-width: 560px) 80vw, 440px"
@@ -477,8 +477,8 @@ export function ConnectedLandingSections() {
 						<span aria-hidden="true">↳</span>
 						<p>
 							<strong>Preparation, review, and official filing are separate steps.</strong> Quanby
-							creates drafts for review. Exporting a form does not submit it to BIR or complete a
-							tax payment.
+							E-Invoicing creates drafts for review. Exporting a form does not submit it to BIR or
+							complete a tax payment.
 						</p>
 					</div>
 				</div>
@@ -593,8 +593,8 @@ export function ConnectedLandingSections() {
 								<div>
 									<h3>On your premises</h3>
 									<p>
-										Run Quanby on your own server and local network. Your team needs access to that
-										server to use the workspace.
+										Run Quanby E-Invoicing on your own server and local network. Your team needs
+										access to that server to use the workspace.
 									</p>
 								</div>
 							</article>
@@ -616,7 +616,7 @@ export function ConnectedLandingSections() {
 						</div>
 						<Image
 							src="/landing/invoice-template-page.png"
-							alt="Actual Quanby invoice template editor displaying a sample company’s invoice settings beside its document preview."
+							alt="Actual Quanby E-Invoicing invoice template editor displaying a sample company’s invoice settings beside its document preview."
 							width={1600}
 							height={1320}
 							sizes="(max-width: 800px) 90vw, 50vw"
@@ -632,7 +632,8 @@ export function ConnectedLandingSections() {
 						</h2>
 						<p>
 							Set up your company’s invoice template, review the document preview, and use it in
-							your sales workflow. The screens here come from Quanby, with demonstration data.
+							your sales workflow. The screens here come from Quanby E-Invoicing, with demonstration
+							data.
 						</p>
 						<ol>
 							<li>Set your company and document details.</li>

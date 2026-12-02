@@ -1,4 +1,4 @@
-# Quanby Electronic Invoicing
+# Quanby E-Invoicing
 
 The `electronic-invoicing` branch runs the invoice workspace against the existing shared database.
 

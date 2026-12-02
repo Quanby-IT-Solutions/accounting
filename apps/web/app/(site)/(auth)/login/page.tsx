@@ -17,7 +17,7 @@ export default async function LoginPage({
 	const registered = params.registered === "1"
 
 	return (
-		<AuthPageShell label="Sign in to Quanby Computerized Accounting System">
+		<AuthPageShell label="Sign in to Quanby E-Invoicing">
 			<LoginForm registered={registered} />
 		</AuthPageShell>
 	)

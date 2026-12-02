@@ -492,7 +492,7 @@ test("company profile displays managed software details and excludes provider fi
 			json: async () => ({
 				records: [],
 				managedFields: {
-					softwareName: "Quanby Computerized Accounting System",
+					softwareName: "Quanby E-Invoicing",
 					softwareVersion: "1.0.0",
 					posSupplierAccreditationNo: "PROVIDER-ACC",
 				},
@@ -502,7 +502,7 @@ test("company profile displays managed software details and excludes provider fi
 	assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), {
 		records: [],
 		managedFields: {
-			softwareName: "Quanby Computerized Accounting System",
+			softwareName: "Quanby E-Invoicing",
 			softwareVersion: "1.0.0",
 			posSupplierAccreditationNo: "PROVIDER-ACC",
 		},

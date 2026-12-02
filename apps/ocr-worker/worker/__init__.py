@@ -1,1 +1,1 @@
-"""Private, local PaddleOCR inference service for Quanby Computerized Accounting System."""
+"""Private, local PaddleOCR inference service for Quanby E-Invoicing."""

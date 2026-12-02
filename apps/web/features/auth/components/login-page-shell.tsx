@@ -10,20 +10,20 @@ const features = [
 	{
 		step: "01",
 		key: "capture",
-		title: "Keep your transactions together.",
-		description: "Record sales and purchases with the source documents behind every entry.",
+		title: "Create accurate invoices.",
+		description: "Prepare customer details, items, taxes, and invoice numbers in one place.",
 	},
 	{
 		step: "02",
 		key: "understand",
-		title: "Know where your business stands.",
-		description: "Follow collections, check balances, and explore your company’s performance.",
+		title: "Issue and share with confidence.",
+		description: "Preview your invoice, download a PDF, or share a secure buyer link.",
 	},
 	{
 		step: "03",
 		key: "prepare",
-		title: "Make reporting part of the routine.",
-		description: "Bring your books, reports, and supported BIR form drafts into one workspace.",
+		title: "Keep invoicing through downtime.",
+		description: "Prepare invoices offline and reconcile them when your connection returns.",
 	},
 ] as const
 
@@ -49,43 +49,39 @@ export function LoginPageShell({
 					>
 						<path d="m14 7-5 5 5 5" strokeLinecap="round" strokeLinejoin="round" />
 					</svg>
-					Back to Quanby
+					Back to Quanby E-Invoicing
 				</Link>
 				<AuthThemeControls className={styles.theme} />
 			</header>
 
 			<div className={styles.content}>
 				<section className={styles.card} aria-label={label}>
-					<Link
-						href="/"
-						className={styles.brand}
-						aria-label="Quanby Computerized Accounting System home"
-					>
+					<Link href="/" className={styles.brand} aria-label="Quanby E-Invoicing home">
 						<span className={styles.logo}>
-							<Image src="/QAS.jpeg" alt="" width={48} height={48} priority />
+							<Image src="/quanby-e-invoicing-mark.svg" alt="" width={48} height={48} priority />
 						</span>
 						<span>
-							<strong>Quanby</strong>
-							<span className={styles.productName}>Computerized Accounting System</span>
+							<strong>Quanby E-Invoicing</strong>
+							<span className={styles.productName}>powered by Quanby Solutions Inc</span>
 						</span>
 					</Link>
 					<div className={cn(styles.formContent, contentClassName)}>{children}</div>
 				</section>
 
-				<aside className={styles.marketing} aria-label="Accounting with Quanby">
+				<aside className={styles.marketing} aria-label="Quanby E-Invoicing">
 					<p className={styles.eyebrow}>
 						<span aria-hidden="true" />
 						Made for Philippine businesses
 					</p>
 					<h2>
-						Every sale.
+						Create invoices.
 						<br />
-						Every peso.
+						Share securely.
 						<br />
-						<span>Accounted for.</span>
+						<span>Keep moving.</span>
 					</h2>
 					<p className={styles.intro}>
-						A clearer view of your business starts with connected accounting.
+						Electronic invoicing for Philippine businesses, from preparation to delivery.
 					</p>
 					<ul className={styles.features}>
 						{features.map(feature => (

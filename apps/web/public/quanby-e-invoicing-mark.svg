@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <title>Quanby E-Invoicing</title>
+  <rect width="128" height="128" rx="28" fill="#fff"/>
+  <path d="M103 85A45 45 0 1 0 80 106" stroke="#204888" stroke-width="14" stroke-linecap="round"/>
+  <path d="m84 87 25 25" stroke="#D72F35" stroke-width="14" stroke-linecap="round"/>
+  <path d="M44 33h27l14 14v44H44V33Z" fill="#fff" stroke="#D72F35" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M71 34v14h13M54 59h20M54 69h14" stroke="#D72F35" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m55 79 6 6 12-13" stroke="#204888" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

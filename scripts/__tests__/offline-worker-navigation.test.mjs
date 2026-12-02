@@ -9,7 +9,7 @@ const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
 const origin = "https://accounting.example.test"
 const shellUrl = `${origin}/offline`
-const currentCache = "qacctg-public-offline-electronic-invoicing-v1"
+const currentCache = "qacctg-public-offline-electronic-invoicing-v2"
 const routeModule = { exports: {} }
 vm.runInNewContext(
 	ts.transpileModule(
@@ -520,5 +520,33 @@ test("activation removes only obsolete public shell caches and preserves other s
 		[currentCache, "other-application-cache", "qacctg-saved-records"]
 	)
 	assert.equal(worker.claimed, 1)
+	assert.equal(worker.storageAccesses, 0)
+})
+
+test("invoice preparation saves the product mark for disconnected branding", async () => {
+	let online = true
+	const markUrl = `${origin}/quanby-e-invoicing-mark.svg`
+	const worker = workspaceWorker({
+		cached: false,
+		fetch: async (url, options) => {
+			if (!online) throw new TypeError("Offline")
+			if (String(url) === markUrl)
+				return new Response("<svg><title>Quanby E-Invoicing</title></svg>", {
+					headers: { "Content-Type": "image/svg+xml" },
+				})
+			if (options?.headers?.RSC === "1") return new Response("{}")
+			return new Response(
+				'<html data-qacctg-workspace=""><img src="/quanby-e-invoicing-mark.svg"></html>',
+				{
+					headers: { "Content-Type": "text/html" },
+				}
+			)
+		},
+	})
+	assert.equal((await worker.prepare(["/accounting/sales-invoice"]).result).ok, true)
+	online = false
+	const mark = await worker.navigate("/quanby-e-invoicing-mark.svg", { mode: "cors" })
+	assert.equal(mark.headers.get("content-type"), "image/svg+xml")
+	assert.match(await mark.text(), /Quanby E-Invoicing/)
 	assert.equal(worker.storageAccesses, 0)
 })

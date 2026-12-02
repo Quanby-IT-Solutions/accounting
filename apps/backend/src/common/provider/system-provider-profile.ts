@@ -15,8 +15,12 @@ type ProviderRow = {
 	complianceNotes: string
 }
 
-const SOFTWARE_NAME = "Quanby Computerized Accounting System"
+const SOFTWARE_NAME = "Quanby E-Invoicing"
 const LEGACY_SOFTWARE_NAMES = new Set([
+	"quanby computerized accounting system",
+	"quanby accounting",
+	"quanby electronic invoicing",
+	"quanby e-invoicing",
 	"qacctng",
 	"qacctg",
 	"qaccounting",
@@ -30,7 +34,7 @@ export function normalizeProviderSoftwareName(softwareName: string) {
 	return LEGACY_SOFTWARE_NAMES.has(softwareName.trim().toLowerCase()) ? SOFTWARE_NAME : softwareName
 }
 
-/** Provider-owned settings are read fresh so database edits do not require tenant changes. */
+/** Resolve legacy product branding on reads; provider and tenant records stay unchanged. */
 export async function loadSystemProviderProfile(db: Pick<DBClient, "execute">) {
 	const result = await db.execute(sql`
 		SELECT software_name AS "softwareName", software_version AS "softwareVersion",

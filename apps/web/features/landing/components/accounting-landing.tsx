@@ -49,7 +49,7 @@ export function AccountingLanding() {
 			ref={scrollRef}
 			data-landing-scroll=""
 			role="region"
-			aria-label="QAccounting website"
+			aria-label="Quanby E-Invoicing website"
 			tabIndex={0}
 		>
 			<a className={styles.skipLink} href="#main">
@@ -70,7 +70,7 @@ export function AccountingLanding() {
 					<a
 						href="#home"
 						className={styles.brand}
-						aria-label="QAccounting home"
+						aria-label="Quanby E-Invoicing home"
 						onClick={() => setMenuOpen(false)}
 					>
 						<QAccountingBrand
@@ -211,7 +211,7 @@ export function AccountingLanding() {
 								<AccountingFlowArt />
 							</div>
 						</div>
-						<ul className={styles.heroDetails} aria-label="Explore QAccounting">
+						<ul className={styles.heroDetails} aria-label="Explore Quanby E-Invoicing">
 							<li data-landing-reveal="">
 								<svg
 									viewBox="0 0 24 24"
@@ -243,7 +243,7 @@ export function AccountingLanding() {
 									<path d="M4 4h6v16H4V4ZM14 4h6v16h-6V4ZM7 8v4M17 8v4M4 17h6M14 17h6" />
 								</svg>
 								<div>
-									<strong>Computerized accounting</strong>
+									<strong>Electronic invoicing</strong>
 									<span>Journals, ledger & financial reports.</span>
 								</div>
 							</li>
@@ -274,7 +274,7 @@ export function AccountingLanding() {
 					<div className={styles.ctaGrid} aria-hidden="true" />
 					<div className={styles.ctaInner}>
 						<p className={styles.ctaEyebrow} data-landing-reveal="">
-							QAccounting for your business
+							Quanby E-Invoicing for your business
 						</p>
 						<h2 id="start-title" data-landing-reveal="">
 							Less scattered.
@@ -284,21 +284,21 @@ export function AccountingLanding() {
 						<p className={styles.ctaDescription} data-landing-reveal="">
 							Bring your POS, accounting records, and BIR form preparation together.
 							<br />
-							Start with QAccounting.
+							Start with Quanby E-Invoicing.
 						</p>
 						<div className={styles.ctaActions} data-landing-reveal="">
 							<Link href="/register" className={styles.primaryButton}>
 								Create your account <Arrow />
 							</Link>
 							<a
-								href="mailto:inquiries@quanbyit.com?subject=Quanby%20Computerized%20Accounting%20System%20inquiry"
+								href="mailto:inquiries@quanbyit.com?subject=Quanby%20E-Invoicing%20inquiry"
 								className={styles.textLink}
 							>
 								Talk to our team <Arrow diagonal />
 							</a>
 						</div>
 						<span className={styles.ctaSignature} data-landing-reveal="">
-							QAccounting <span>/</span> powered by Quanby Solutions Inc
+							Quanby E-Invoicing <span>/</span> powered by Quanby Solutions Inc
 						</span>
 					</div>
 				</section>

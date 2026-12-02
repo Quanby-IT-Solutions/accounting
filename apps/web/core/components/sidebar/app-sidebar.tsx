@@ -68,7 +68,7 @@ export function AppSidebar({
 							size="xl"
 							className={styles.brandLink}
 							render={<Link href="/accounting/sales-invoice" />}
-							aria-label="Quanby Electronic Invoicing"
+							aria-label="Quanby E-Invoicing"
 						>
 							<QAccountingBrand className="gap-2.5 group-data-[collapsible=icon]:[&_[data-slot=brand-copy]]:hidden [&_[data-slot=brand-logo]]:size-10 [&_[data-slot=brand-logo]]:rounded-xl [&_[data-slot=brand-logo]]:p-1 group-data-[collapsible=icon]:[&_[data-slot=brand-logo]]:size-8 [&_[data-slot=brand-name]]:text-[13px] [&_[data-slot=brand-tagline]]:max-w-none [&_[data-slot=brand-tagline]]:text-[9px]" />
 						</SidebarMenuButton>

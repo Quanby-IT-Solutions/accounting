@@ -353,7 +353,7 @@ function renderPdf(report: SalesSummaryReport, title: string) {
 			doc.fontSize(10).text(`${label}: ${value}`)
 		}
 		doc.moveDown()
-		doc.fontSize(8).text("Quanby Computerized Accounting System")
+		doc.fontSize(8).text("Quanby E-Invoicing")
 		doc.end()
 	})
 }
