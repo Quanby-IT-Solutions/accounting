@@ -3,6 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 
 import { OfflineSerialService } from "./offline-serial.service"
+import { paperHash, savedPaperSource } from "./paper-registration-source"
 
 jest.mock("@repo/db/client", () => ({
 	createDBClient: jest.fn(() => {
@@ -42,6 +43,7 @@ function fixture() {
 	jest.mocked(canWriteCompanyAccounting).mockReturnValue(true)
 	let saved: Row | null = null
 	let manual = false
+	let reportManual = false
 	const queries: ReturnType<PgDialect["sqlToQuery"]>[] = []
 	const db = {
 		execute: jest.fn(async (statement: any) => {
@@ -83,6 +85,7 @@ function fixture() {
 					zero_rated_amount,
 					total_amount,
 					status: "recorded",
+					created_at: "2026-12-02T01:00:00.000Z",
 				}
 				return [{ paper: structuredClone(saved) }]
 			}
@@ -103,10 +106,23 @@ function fixture() {
 								exempt: saved.exempt_amount,
 								zeroRated: saved.zero_rated_amount,
 								status: saved.status,
+								sourceKind: "paper_register",
 							},
 						]
 					: []
-			if (query.sql.includes("i.manual_serial AS provisional")) return []
+			if (query.sql.includes("i.manual_serial AS provisional"))
+				return reportManual
+					? [
+							{
+								id: 7,
+								provisional: "LEGACY-PAPER-7",
+								created: "2026-11-30T00:00:00Z",
+								total: "100.00",
+								status: "posted",
+								sourceKind: "manual_invoice",
+							},
+						]
+					: []
 			throw new Error(`Unexpected statement ${query.sql}`)
 		}),
 	}
@@ -133,6 +149,9 @@ function fixture() {
 		},
 		setManual() {
 			manual = true
+		},
+		setReportManual() {
+			reportManual = true
 		},
 	}
 }
@@ -343,4 +362,105 @@ it("keeps a date-only source date plain in the report and retains exact timestam
 		"actor-a"
 	)
 	expect(timestampReport.rows[0]!.offlineCreatedAt).toBe("2026-11-30T07:15:23.120Z")
+})
+
+it("offers copies only for the actual paper register, with distinct legacy manual row keys", async () => {
+	const f = fixture()
+	await f.service.recordPaper(request, "actor-a")
+	f.setReportManual()
+	const report = await f.service.downtimeReport({ from: "2026-11-30", to: "2026-11-30" }, "actor-a")
+	const registered = report.rows.find(row => row.provisionalNumber === request.bookletSerial)
+	const manual = report.rows.find(row => row.provisionalNumber === "LEGACY-PAPER-7")
+	expect(registered).toMatchObject({ id: "paper:7", paperRecordId: 7 })
+	expect(manual).toMatchObject({ id: "manual-paper:7", source: "paper" })
+	expect(manual).not.toHaveProperty("paperRecordId")
+})
+
+it("resolves the exact captured paper facts and actor for a copy without inventing seller identity", async () => {
+	const f = fixture()
+	await f.service.recordPaper(request, "actor-a")
+	const before = structuredClone(f.saved)
+	const source = savedPaperSource(f.saved)
+	expect(source).toMatchObject({
+		id: 7,
+		companyId: "company-a",
+		bookletSerial: request.bookletSerial,
+		sourceDatePrecision: "date",
+		sourceIssueDate: "2026-11-30",
+		issuedAt: "2026-11-29T16:00:00.000Z",
+		recordedBy: { userId: "actor-a", userName: "Original recorder" },
+		recordedAt: "2026-12-02T01:00:00.000Z",
+		evidence: "verified_server_envelope",
+		total: "118.00",
+	})
+	expect(source.sourceHash).toMatch(/^[a-f0-9]{64}$/)
+	expect(source).not.toHaveProperty("sellerName")
+	expect(f.saved).toEqual(before)
+})
+
+it("preserves a known original timestamp and marks legacy source precision unknown", async () => {
+	const f = fixture()
+	await f.service.recordPaper(timestampRequest, "actor-a")
+	expect(savedPaperSource(f.saved)).toMatchObject({
+		sourceDatePrecision: "timestamp",
+		sourceIssueDate: "2026-11-30",
+		issuedAt: "2026-11-30T07:15:23.120Z",
+	})
+	f.saved.details = "Legacy handwritten details"
+	f.saved.user_id = null
+	f.saved.user_name = null
+	f.saved.created_at = null
+	expect(savedPaperSource(f.saved)).toMatchObject({
+		sourceDatePrecision: "legacy_unknown",
+		sourceIssueDate: null,
+		sourceHash: null,
+		evidence: "legacy_record",
+		humanDetails: "Legacy handwritten details",
+		recordedBy: { userId: null, userName: null },
+		recordedAt: null,
+		issuedAt: "2026-11-30T07:15:23.120Z",
+	})
+})
+
+it.each([
+	{ company_id: "company-other" },
+	{ booklet_serial: "CHANGED" },
+	{ issued_at: "2026-11-30T00:00:00Z" },
+	{ device_id: "changed" },
+	{ customer_name: "changed" },
+	{ customer_tin: "changed" },
+	{ vatable_amount: "99.00" },
+	{ vat_amount: "11.00" },
+	{ exempt_amount: "4.00" },
+	{ zero_rated_amount: "0.00" },
+	{ total_amount: "117.00" },
+	{ user_id: "actor-other" },
+	{ user_name: "Current profile name" },
+])(
+	"rejects stored paper facts/recorder drift %j before returning source evidence",
+	async changed => {
+		const f = fixture()
+		await f.service.recordPaper(request, "actor-a")
+		expect(() => savedPaperSource({ ...f.saved, ...changed })).toThrow(/need(?:s)? review/)
+	}
+)
+
+it("rejects unknown/malformed envelopes and falsely declared date precision without backfilling facts", async () => {
+	const f = fixture()
+	await f.service.recordPaper(request, "actor-a")
+	for (const details of [
+		'{"protocol":"paper-downtime-registration-v1",',
+		'{"protocol":"paper-downtime-registration-v2"}',
+	])
+		expect(() => savedPaperSource({ ...f.saved, details })).toThrow("needs review")
+	const envelope = JSON.parse(f.saved.details)
+	envelope.facts.issuedAt = "2026-11-30T12:00:00.000Z"
+	envelope.requestHash = paperHash(envelope.facts)
+	expect(() =>
+		savedPaperSource({
+			...f.saved,
+			issued_at: envelope.facts.issuedAt,
+			details: JSON.stringify(envelope),
+		})
+	).toThrow("source date needs review")
 })

@@ -3,6 +3,8 @@ export const DOWNTIME_INVOICE_REPORT_NAME = "Invoices Issued During Downtime (Of
 export type DowntimeInvoiceRow = {
 	id: string
 	source: "offline" | "paper"
+	/** Actual paper-register key, never a legacy invoice ID. */
+	paperRecordId?: number | null
 	provisionalNumber: string
 	finalNumber: string | null
 	offlineCreatedAt: string
@@ -83,7 +85,8 @@ export function filterDowntimeInvoices(
 		})
 		.sort(
 			(left, right) =>
-				left.offlineCreatedAt.localeCompare(right.offlineCreatedAt) || left.id.localeCompare(right.id)
+				left.offlineCreatedAt.localeCompare(right.offlineCreatedAt) ||
+				left.id.localeCompare(right.id)
 		)
 }
 
@@ -134,7 +137,10 @@ export const DOWNTIME_REPORT_COLUMNS = [
 	"Offline Sync Adjustment Notice SN",
 ] as const
 
-export function downtimeInvoiceCsv(header: DowntimeReportHeader, rows: readonly DowntimeInvoiceRow[]) {
+export function downtimeInvoiceCsv(
+	header: DowntimeReportHeader,
+	rows: readonly DowntimeInvoiceRow[]
+) {
 	const totals = downtimeInvoiceTotals(rows)
 	const lines = [
 		DOWNTIME_INVOICE_REPORT_NAME,

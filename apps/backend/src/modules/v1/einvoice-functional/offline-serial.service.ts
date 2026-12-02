@@ -5,10 +5,8 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { createHash } from "node:crypto"
 import { sql } from "drizzle-orm"
 import PDFDocument from "pdfkit"
-import { z } from "zod"
 
 import {
 	DOWNTIME_INVOICE_REPORT_NAME,
@@ -32,6 +30,18 @@ import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/securit
 import type { V1Inputs } from "@/config/contract-types"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 import { offlineRequestHash } from "@/modules/v1/workspace-data/offline.model"
+
+import {
+	nullablePaperText,
+	PAPER_PROTOCOL,
+	paperCents,
+	PaperEnvelopeSchema,
+	paperHash,
+	paperMoney,
+	readPaperEnvelope,
+	savedPaperFacts,
+	type PaperFacts,
+} from "./paper-registration-source"
 
 type SyncInput = V1Inputs["einvoiceFunctional"]["syncOfflineSerial"]
 type PaperInput = V1Inputs["einvoiceFunctional"]["recordDowntimePaperInvoice"]
@@ -76,108 +86,6 @@ function iso(value: Date | string | null | undefined) {
 function money(value: unknown) {
 	const parsed = Number(value ?? 0)
 	return (Number.isFinite(parsed) ? parsed : 0).toFixed(2)
-}
-
-const PAPER_PROTOCOL = "paper-downtime-registration-v1"
-const PaperFactsSchema = z
-	.object({
-		companyId: z.string().min(1),
-		bookletSerial: z.string().min(1).max(40),
-		sourceDatePrecision: z.enum(["date", "timestamp"]),
-		sourceIssueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-		issuedAt: z.string(),
-		deviceId: z.string().max(64).nullable(),
-		customerName: z.string().max(160).nullable(),
-		customerTin: z.string().max(40).nullable(),
-		humanDetails: z.string().max(500).nullable(),
-		vatable: z.string(),
-		vat: z.string(),
-		exempt: z.string(),
-		zeroRated: z.string(),
-		total: z.string(),
-	})
-	.strict()
-type PaperFacts = z.infer<typeof PaperFactsSchema>
-const PaperEnvelopeSchema = z
-	.object({
-		protocol: z.literal(PAPER_PROTOCOL),
-		version: z.literal(1),
-		requestHash: z.string().regex(/^[a-f0-9]{64}$/),
-		facts: PaperFactsSchema,
-		recordedBy: z.object({ userId: z.string(), userName: z.string().nullable() }).strict(),
-	})
-	.strict()
-const paperHash = (facts: PaperFacts) =>
-	createHash("sha256").update(JSON.stringify(facts)).digest("hex")
-const nullablePaperText = (value: unknown) =>
-	typeof value === "string" && value.trim() ? value.trim() : null
-function paperMoney(value: unknown): string {
-	const source = value === undefined || value === null || value === "" ? "0" : String(value)
-	if (!/^\d{1,14}(?:\.\d{1,2})?$/.test(source))
-		throw new BadRequestException(
-			"Paper invoice amounts must be nonnegative amounts with at most two decimal places."
-		)
-	const [whole, fraction = ""] = source.split(".")
-	return `${BigInt(whole!)}.${fraction.padEnd(2, "0")}`
-}
-const paperCents = (value: string) => BigInt(value.replace(".", ""))
-function readPaperEnvelope(details: unknown) {
-	if (typeof details !== "string" || !details.trim().startsWith("{")) return null
-	let raw: unknown
-	try {
-		raw = JSON.parse(details)
-	} catch {
-		return null
-	}
-	if (!raw || typeof raw !== "object" || !("protocol" in raw) || raw.protocol !== PAPER_PROTOCOL)
-		return null
-	const parsed = PaperEnvelopeSchema.safeParse(raw)
-	if (!parsed.success || paperHash(parsed.data.facts) !== parsed.data.requestHash)
-		throw new ConflictException(
-			"The saved paper invoice evidence needs review; it was not changed."
-		)
-	return parsed.data
-}
-
-function savedPaperFacts(
-	row: Record<string, unknown>,
-	requestedPrecision: PaperFacts["sourceDatePrecision"]
-): PaperFacts {
-	const envelope = readPaperEnvelope(row.details)
-	if (!envelope && requestedPrecision === "date")
-		throw new ConflictException(
-			"This legacy paper invoice has no recorded date precision. Review its original evidence before retrying; it was not changed."
-		)
-	const issuedAt = iso(row.issued_at as Date | string)
-	if (!issuedAt) throw new ConflictException("The saved paper invoice date needs review.")
-	const savedMoney = (value: unknown) => {
-		try {
-			return paperMoney(value)
-		} catch {
-			throw new ConflictException(
-				"The saved paper invoice amounts need review; they were not changed."
-			)
-		}
-	}
-	const facts: PaperFacts = {
-		companyId: String(row.company_id),
-		bookletSerial: String(row.booklet_serial),
-		sourceDatePrecision: envelope?.facts.sourceDatePrecision ?? "timestamp",
-		sourceIssueDate: envelope?.facts.sourceIssueDate ?? philippineDateOnly(new Date(issuedAt)),
-		issuedAt,
-		deviceId: nullablePaperText(row.device_id),
-		customerName: nullablePaperText(row.customer_name),
-		customerTin: nullablePaperText(row.customer_tin),
-		humanDetails: envelope ? envelope.facts.humanDetails : nullablePaperText(row.details),
-		vatable: savedMoney(row.vatable_amount),
-		vat: savedMoney(row.vat_amount),
-		exempt: savedMoney(row.exempt_amount),
-		zeroRated: savedMoney(row.zero_rated_amount),
-		total: savedMoney(row.total_amount),
-	}
-	if (envelope && paperHash(facts) !== envelope.requestHash)
-		throw new ConflictException("The saved paper invoice facts need review; they were not changed.")
-	return facts
 }
 
 @Injectable()
@@ -679,7 +587,7 @@ export class OfflineSerialService {
 					created_at AS synced, device_id AS device, user_name AS "issuedBy", user_id AS "userId",
 					customer_name AS customer, customer_tin AS tin, vatable_amount AS vatable,
 					vat_amount AS vat, exempt_amount AS exempt, zero_rated_amount AS "zeroRated",
-					total_amount AS total, status, details, NULL AS notice
+					total_amount AS total, status, details, 'paper_register' AS "sourceKind", NULL AS notice
 				FROM downtime_paper_invoices
 				WHERE company_id = ${companyId}
 			`)
@@ -693,7 +601,7 @@ export class OfflineSerialService {
 						u.name AS "issuedBy", i.cashier_id AS "userId", c.name AS customer, c.tin,
 						i.vatable_amount AS vatable, i.output_vat_amount AS vat,
 						i.vat_exempt_amount AS exempt, i.zero_rated_amount AS "zeroRated",
-						i.net_amount AS total, i.status, NULL AS notice
+						i.net_amount AS total, i.status, 'manual_invoice' AS "sourceKind", NULL AS notice
 					FROM sales_invoice i
 					LEFT JOIN users u ON u.id = i.cashier_id
 					LEFT JOIN customers c ON c.id = i.customer_id
@@ -737,8 +645,13 @@ function toDowntimeRow(
 	if (!created || typeof row.provisional !== "string" || !row.provisional.trim()) return []
 	return [
 		{
-			id: `${source}:${String(row.id)}`,
+			id: `${row.sourceKind === "manual_invoice" ? "manual-paper" : source}:${String(row.id)}`,
 			source,
+			...(row.sourceKind === "paper_register" &&
+			Number.isSafeInteger(Number(row.id)) &&
+			Number(row.id) > 0
+				? { paperRecordId: Number(row.id) }
+				: {}),
 			provisionalNumber: row.provisional.trim(),
 			finalNumber: typeof row.final === "string" && row.final.trim() ? row.final.trim() : null,
 			offlineCreatedAt: created,

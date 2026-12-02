@@ -95,7 +95,8 @@ export function offlineRuntimeFactory(
 	function paperRequestMessage(value: string, body?: unknown): string | null {
 		try {
 			const path = new URL(value, location.origin).pathname
-			if (/^\/api\/v1\/einvoice\/downtime-paper-invoices\/?$/.test(path)) return paperOnlineMessage
+			if (/^\/api\/v1\/einvoice\/downtime-paper-invoices(?:\/|$)/.test(path))
+				return paperOnlineMessage
 			if (/^\/api\/v1\/einvoice\/offline-blocks\/?$/.test(path)) return paperRecoveryMessage
 			if (!/^\/api\/v1\/sales-invoice-official-receipt\/invoices(?:\/|$)/.test(path)) return null
 			if (!body || typeof body !== "object" || Array.isArray(body)) return null
@@ -361,6 +362,8 @@ export function offlineRuntimeFactory(
 	// never enter the snapshot cache, and a denied response never falls back to data.
 	function source(url: URL): { label: string; route: string } | null {
 		const path = url.pathname
+		// Authenticated paper-source copies require a live read, never an offline [] fallback.
+		if (/^\/api\/v1\/einvoice\/downtime-paper-invoices\/[^/]+\/copy\/?$/.test(path)) return null
 		// Financial reports and CSV must always be live; old snapshots are never evidence of current totals.
 		if (path === "/api/v1/invoice-reports" || path.startsWith("/api/v1/invoice-reports/"))
 			return null

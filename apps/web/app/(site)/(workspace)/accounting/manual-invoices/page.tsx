@@ -36,8 +36,9 @@ export default function ManualInvoicesPage() {
 			<section className="space-y-2 rounded-md border p-4" data-testid="paper-posting-gate">
 				<h2 className="text-sm font-semibold">Paper invoice posting is gated</h2>
 				<p className="text-muted-foreground text-sm">
-					Paper recovery policy must be confirmed before a paper invoice can be posted or converted
-					to an electronic invoice. Existing records remain available below.
+					Financial replacement and new electronic issuance from paper remain gated. The approved
+					paper register preserves source evidence and offers authenticated non-posting PDF copies.
+					Existing records remain available below.
 				</p>
 				<p className="text-sm">
 					<a className="underline" href="/accounting/reports/invoices-issued-during-downtime">
@@ -45,8 +46,9 @@ export default function ManualInvoicesPage() {
 					</a>
 				</p>
 				<p className="text-muted-foreground text-xs">
-					The paper register preserves the original serial, date and amounts. It does not issue an
-					electronic invoice, post a journal or record a payment.
+					The paper original remains authoritative. The register preserves its serial, date and
+					amounts; copies are generated from saved source facts and are not original scans. It does
+					not issue an electronic invoice, post a journal or record a payment.
 				</p>
 			</section>
 			<form

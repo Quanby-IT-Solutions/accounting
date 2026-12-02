@@ -60,9 +60,25 @@ function when(value: string | null) {
 	}).format(date)
 }
 
+type PaperCopySource = { source: string; paperRecordId?: number | null; provisionalNumber: string }
+function paperCopyPath(row: PaperCopySource) {
+	return row.source === "paper" &&
+		typeof row.paperRecordId === "number" &&
+		Number.isSafeInteger(row.paperRecordId) &&
+		row.paperRecordId > 0
+		? `/api/v1/einvoice/downtime-paper-invoices/${row.paperRecordId}/copy`
+		: null
+}
+
 export default function DowntimeInvoicesReportPage() {
 	const { data: session, isPending: sessionPending } = authClient.useSession()
 	const user = session?.user
+	const companyId =
+		user && "companyId" in user && typeof user.companyId === "string" ? user.companyId : ""
+	const userId = user?.id ?? ""
+	const copyScope = JSON.stringify({ companyId, userId })
+	const currentCopyScope = useRef(copyScope)
+	currentCopyScope.current = copyScope
 	const role = extractAppRoleOrDefault(user)
 	const readOnly =
 		!user ||
@@ -73,11 +89,28 @@ export default function DowntimeInvoicesReportPage() {
 	const [online, setOnline] = useState(true)
 	const [saving, setSaving] = useState(false)
 	const savingRef = useRef(false)
+	const [paperCopy, setPaperCopy] = useState<{
+		scope: string
+		reference: string
+		url: string
+		copied: boolean
+		sourceDate?: string
+	} | null>(null)
+	const [copying, setCopying] = useState(false)
+	const copyRequest = useRef<object | null>(null)
+	const [copyError, setCopyError] = useState<string | null>(null)
 	const [submitted, setSubmitted] = useState<
 		V1Inputs["einvoiceFunctional"]["recordDowntimePaperInvoice"] | null
 	>(null)
 	useEffect(() => {
-		const update = () => setOnline(navigator.onLine)
+		const update = () => {
+			setOnline(navigator.onLine)
+			if (!navigator.onLine) {
+				copyRequest.current = null
+				setCopying(false)
+				setPaperCopy(null)
+			}
+		}
 		update()
 		window.addEventListener("online", update)
 		window.addEventListener("offline", update)
@@ -86,6 +119,15 @@ export default function DowntimeInvoicesReportPage() {
 			window.removeEventListener("offline", update)
 		}
 	}, [])
+	useEffect(() => {
+		copyRequest.current = null
+		setPaperCopy(null)
+		setCopying(false)
+		setCopyError(null)
+		return () => {
+			copyRequest.current = null
+		}
+	}, [copyScope])
 	const [from, setFrom] = useState(`${today().slice(0, 8)}01`)
 	const [to, setTo] = useState(today())
 	const [deviceOrUser, setDeviceOrUser] = useState("")
@@ -104,15 +146,17 @@ export default function DowntimeInvoicesReportPage() {
 	const [exempt, setExempt] = useState("0.00")
 	const [zeroRated, setZeroRated] = useState("0.00")
 	const [total, setTotal] = useState("")
-	const report = useQuery(
-		orpc.einvoiceFunctional.downtimeInvoices.queryOptions({
-			input: {
-				from: period.from,
-				to: period.to,
-				deviceOrUser: period.deviceOrUser || undefined,
-			},
-		})
-	)
+	const reportOptions = orpc.einvoiceFunctional.downtimeInvoices.queryOptions({
+		input: {
+			from: period.from,
+			to: period.to,
+			deviceOrUser: period.deviceOrUser || undefined,
+		},
+	})
+	const report = useQuery({
+		...reportOptions,
+		queryKey: [...reportOptions.queryKey, { companyId, userId }],
+	})
 	const record = useMutation({
 		...orpc.einvoiceFunctional.recordDowntimePaperInvoice.mutationOptions(),
 		retry: false,
@@ -121,6 +165,62 @@ export default function DowntimeInvoicesReportPage() {
 	const writeBlocked = sessionPending || readOnly || !online || saving || record.isPending
 	const rows = report.data?.rows ?? []
 	const totals = report.data?.totals
+	const canViewCopies = Boolean(
+		companyId &&
+		userId &&
+		!sessionPending &&
+		online &&
+		typeof navigator !== "undefined" &&
+		navigator.onLine
+	)
+
+	async function copyPaperLink(row: PaperCopySource) {
+		if (copyRequest.current) return
+		if (currentCopyScope.current !== copyScope) {
+			setCopyError("The active company changed. Refresh the paper register before copying a link.")
+			return
+		}
+		const path = paperCopyPath(row)
+		if (!path) return
+		if (!canViewCopies || !navigator.onLine) {
+			setCopyError("Connect and sign in to use an authenticated paper source copy.")
+			return
+		}
+		const request = {}
+		copyRequest.current = request
+		setCopying(true)
+		setCopyError(null)
+		const selected = {
+			scope: copyScope,
+			reference: row.provisionalNumber,
+			url: `${window.location.origin}${path}`,
+			copied: false,
+		}
+		setPaperCopy(selected)
+		try {
+			await navigator.clipboard.writeText(selected.url)
+			if (
+				copyRequest.current === request &&
+				currentCopyScope.current === copyScope &&
+				navigator.onLine
+			)
+				setPaperCopy({ ...selected, copied: true })
+		} catch {
+			if (
+				copyRequest.current === request &&
+				currentCopyScope.current === copyScope &&
+				navigator.onLine
+			)
+				setCopyError(
+					"Clipboard access was unavailable. Select and copy the authenticated link below."
+				)
+		} finally {
+			if (copyRequest.current === request) {
+				copyRequest.current = null
+				setCopying(false)
+			}
+		}
+	}
 
 	async function download(format: "csv" | "pdf") {
 		setExportError(null)
@@ -193,7 +293,24 @@ export default function DowntimeInvoicesReportPage() {
 				total: total.trim() || undefined,
 			}
 			setSubmitted(payload)
-			await record.mutateAsync(payload)
+			const saved = await record.mutateAsync(payload)
+			const copyPath = paperCopyPath({
+				source: "paper",
+				paperRecordId: saved.id,
+				provisionalNumber: payload.bookletSerial,
+			})
+			if (copyPath && currentCopyScope.current === copyScope) {
+				copyRequest.current = null
+				setCopying(false)
+				setCopyError(null)
+				setPaperCopy({
+					scope: copyScope,
+					reference: payload.bookletSerial,
+					url: `${window.location.origin}${copyPath}`,
+					copied: false,
+					sourceDate: payload.issuedDate,
+				})
+			}
 			setOpen(false)
 			setBooklet("")
 			setIssuedDate("")
@@ -240,6 +357,11 @@ export default function DowntimeInvoicesReportPage() {
 				</div>
 			}
 		>
+			<p className="text-muted-foreground mb-3 text-sm">
+				The paper original remains authoritative. Eligible paper-register records offer an
+				authenticated PDF generated from saved source facts, not an original scan, a new invoice or
+				a new accounting posting. A recipient must sign in with access to the source record.
+			</p>
 			{readOnly && !sessionPending ? (
 				<p className="text-muted-foreground mb-3 text-sm">
 					Read-only access. Paper history and report exports remain available.
@@ -307,6 +429,63 @@ export default function DowntimeInvoicesReportPage() {
 					{exportError}
 				</p>
 			) : null}
+			{copyError ? (
+				<p role="alert" className="text-destructive mb-3 text-sm">
+					{copyError}
+				</p>
+			) : null}
+			{paperCopy && paperCopy.scope === copyScope && canViewCopies ? (
+				<section className="mb-4 space-y-2 rounded-md border p-3" data-testid="paper-copy-link">
+					<p className="text-sm font-medium">Paper source copy: {paperCopy.reference}</p>
+					{paperCopy.sourceDate ? (
+						<p className="text-muted-foreground text-xs">
+							Paper evidence was recorded with original date {paperCopy.sourceDate}. Use that date
+							in the register filters to find its row, or view the authenticated non-posting copy
+							here.
+						</p>
+					) : null}
+					<a
+						className="block text-sm underline"
+						href={paperCopy.url}
+						target="_blank"
+						rel="noopener noreferrer"
+						onClick={event => {
+							if (!navigator.onLine) {
+								event.preventDefault()
+								setCopyError("Connect to view the authenticated paper source copy.")
+							}
+						}}
+					>
+						View non-posting copy
+					</a>
+					<p role="status" className="text-muted-foreground text-xs">
+						{copying
+							? "Copying the selected record's authenticated link…"
+							: paperCopy.copied
+								? "Authenticated link copied. The recipient must sign in and have access to this paper record."
+								: "Select the link below to copy it manually. Authentication and source-record access are required."}
+					</p>
+					<Label htmlFor="paper-copy-url">Authenticated non-posting copy link</Label>
+					<Input
+						id="paper-copy-url"
+						value={paperCopy.url}
+						readOnly
+						onFocus={event => event.target.select()}
+					/>
+					<Button
+						type="button"
+						size="sm"
+						variant="ghost"
+						disabled={copying}
+						onClick={() => {
+							setPaperCopy(null)
+							setCopyError(null)
+						}}
+					>
+						Close copy link
+					</Button>
+				</section>
+			) : null}
 			{report.isError ? (
 				<p role="alert" className="text-destructive text-sm">
 					The downtime report could not be loaded.
@@ -332,6 +511,7 @@ export default function DowntimeInvoicesReportPage() {
 									"Total",
 									"Status",
 									"Adjustment notice SN",
+									"Paper source copy",
 								].map(heading => (
 									<TableHead key={heading}>{heading}</TableHead>
 								))}
@@ -340,11 +520,11 @@ export default function DowntimeInvoicesReportPage() {
 						<TableBody>
 							{rows.length === 0 ? (
 								<TableRow>
-									<TableCell colSpan={15}>No downtime invoices match these filters.</TableCell>
+									<TableCell colSpan={16}>No downtime invoices match these filters.</TableCell>
 								</TableRow>
 							) : (
 								rows.map(row => (
-									<TableRow key={row.id}>
+									<TableRow key={row.id} data-testid={`downtime-row-${row.id}`}>
 										<TableCell>
 											{row.provisionalNumber}
 											<span className="text-muted-foreground block text-xs">
@@ -365,6 +545,55 @@ export default function DowntimeInvoicesReportPage() {
 										<TableCell>{money(row.total)}</TableCell>
 										<TableCell>{row.status}</TableCell>
 										<TableCell>{row.noticeNumber || "—"}</TableCell>
+										<TableCell>
+											{paperCopyPath(row) ? (
+												<div className="space-y-2">
+													{canViewCopies ? (
+														<a
+															className="block text-sm whitespace-nowrap underline"
+															href={paperCopyPath(row)!}
+															target="_blank"
+															rel="noopener noreferrer"
+															onClick={event => {
+																if (currentCopyScope.current !== copyScope) {
+																	event.preventDefault()
+																	setCopyError(
+																		"The active company changed. Refresh the paper register before opening a copy."
+																	)
+																	return
+																}
+																if (!navigator.onLine) {
+																	event.preventDefault()
+																	setCopyError(
+																		"Connect to view the authenticated paper source copy."
+																	)
+																}
+															}}
+														>
+															View non-posting copy
+														</a>
+													) : (
+														<span className="text-muted-foreground text-xs">
+															Connect and sign in to view the copy.
+														</span>
+													)}
+													<Button
+														type="button"
+														size="sm"
+														variant="outline"
+														disabled={!canViewCopies || copying}
+														data-testid={`paper-copy-button-${row.id}`}
+														onClick={() => void copyPaperLink(row)}
+													>
+														Copy authenticated link
+													</Button>
+												</div>
+											) : (
+												<span className="text-muted-foreground text-xs">
+													No paper-register copy for this record.
+												</span>
+											)}
+										</TableCell>
 									</TableRow>
 								))
 							)}
@@ -379,7 +608,7 @@ export default function DowntimeInvoicesReportPage() {
 									<TableCell>{money(totals.exempt)}</TableCell>
 									<TableCell>{money(totals.zeroRated)}</TableCell>
 									<TableCell>{money(totals.total)}</TableCell>
-									<TableCell colSpan={2}></TableCell>
+									<TableCell colSpan={3}></TableCell>
 								</TableRow>
 							</TableFooter>
 						) : null}
@@ -393,7 +622,9 @@ export default function DowntimeInvoicesReportPage() {
 						<DialogDescription>
 							Copy the serial, original date and amounts from an invoice already issued on paper.
 							This is report-only evidence: no new electronic number, journal or payment is created.
-							Paper-to-electronic recovery remains gated pending policy confirmation.
+							The paper original remains authoritative. Its saved source facts may be viewed as an
+							authenticated non-posting PDF copy. Financial replacement and new electronic issuance
+							remain gated.
 						</DialogDescription>
 					</DialogHeader>
 					<form

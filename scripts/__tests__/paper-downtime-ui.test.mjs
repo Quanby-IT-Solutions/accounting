@@ -114,6 +114,8 @@ async function fixture({
 	user = { id: "user-a", companyId: "company-a", isAdmin: true, role: "company_admin" },
 	rows = [paperRow],
 	onRecord,
+	onClipboard,
+	clipboardFails = false,
 	queryState = {},
 } = {}) {
 	const states = [],
@@ -123,6 +125,7 @@ async function fixture({
 		mutationOptions = [],
 		reads = [],
 		downloads = [],
+		clipboard = [],
 		listeners = new Map()
 	const storage = new Map([["qacctg.official-number-block", JSON.stringify(existingBlock)]])
 	const initialStorage = JSON.stringify([...storage])
@@ -130,7 +133,16 @@ async function fixture({
 		effectIndex = 0,
 		effects = [],
 		tree
-	const navigator = { onLine: online }
+	const navigator = {
+		onLine: online,
+		clipboard: {
+			async writeText(value) {
+				clipboard.push(value)
+				if (clipboardFails) throw new Error("Clipboard permission denied")
+				await onClipboard?.(value)
+			},
+		},
+	}
 	const hooks = {
 		useState(initial) {
 			const slot = index++
@@ -172,7 +184,7 @@ async function fixture({
 			endpoints.map(action => [
 				action,
 				{
-					queryOptions: ({ input } = {}) => ({ action, input }),
+					queryOptions: ({ input } = {}) => ({ action, input, queryKey: [action, input] }),
 					mutationOptions: () => ({ action }),
 				},
 			])
@@ -264,6 +276,7 @@ async function fixture({
 				},
 			},
 			window: {
+				location: { origin: "https://workspace.example.test" },
 				addEventListener: (name, callback) => listeners.set(name, callback),
 				removeEventListener: name => listeners.delete(name),
 				print() {
@@ -295,6 +308,7 @@ async function fixture({
 		reads,
 		mutationOptions,
 		downloads,
+		clipboard,
 		storage,
 		initialStorage,
 		navigator,
@@ -332,6 +346,18 @@ async function fixture({
 			navigator.onLine = value
 			listeners.get(value ? "online" : "offline")?.()
 			render()
+		},
+		row(id) {
+			return nodes(tree).find(node => node.props["data-testid"] === `downtime-row-${id}`)
+		},
+		async copyRow(id) {
+			const button = nodes(tree).find(
+				node => node.props["data-testid"] === `paper-copy-button-${id}`
+			)
+			assert.ok(button)
+			assert.notEqual(button.props.disabled, true)
+			button.props.onClick()
+			await flush()
 		},
 	}
 }
@@ -400,6 +426,12 @@ test("paper register begins with a blank original date and sends date-only evide
 	])
 		assert.equal(Object.hasOwn(body, key), false, `${key} is not inferred`)
 	assert.equal(page.field("paper-issued").props.value, "")
+	assert.equal(
+		page.field("paper-copy-url").props.value,
+		"https://workspace.example.test/api/v1/einvoice/downtime-paper-invoices/1/copy"
+	)
+	assert.match(page.text(), /original date\s*2024-02-29.*Use that date in the register filters/)
+	assert.equal(page.clipboard.length, 0, "saving evidence never writes the clipboard automatically")
 	assert.ok(
 		page.mutationOptions.every(
 			options => options.retry === false && options.networkMode === "always"
@@ -552,5 +584,261 @@ test("viewers can export the existing report without a financial or evidence wri
 	await page.click("CSV")
 	await page.click("PDF")
 	assert.deepEqual(page.downloads, ["downtime.csv", "downtime.pdf"])
+	assert.equal(page.writes.length, 0)
+})
+
+test("only a verified paper-register identifier offers an authenticated non-posting copy despite numeric source collisions", async () => {
+	const page = await fixture({
+		rows: [
+			{ ...paperRow, id: "paper:11", paperRecordId: 11 },
+			{ ...paperRow, id: "manual:11", paperRecordId: null, provisionalNumber: "LEGACY-MANUAL-11" },
+			{
+				...paperRow,
+				id: "offline:11",
+				source: "offline",
+				paperRecordId: 11,
+				provisionalNumber: "OFF-REFERENCE",
+			},
+			...[-1, 0, 1.5, "11"].map((id, index) => ({
+				...paperRow,
+				id: `invalid:${index}`,
+				paperRecordId: id,
+			})),
+		],
+	})
+	const actual = page.row("paper:11")
+	const view = nodes(actual).find(node => node.type === "a")
+	assert.equal(view.props.href, "/api/v1/einvoice/downtime-paper-invoices/11/copy")
+	assert.equal(view.props.target, "_blank")
+	assert.ok(view.props.rel.includes("noopener"))
+	assert.match(text(view), /View non-posting copy/)
+	for (const id of [
+		"manual:11",
+		"offline:11",
+		"invalid:0",
+		"invalid:1",
+		"invalid:2",
+		"invalid:3",
+	]) {
+		assert.equal(
+			nodes(page.row(id)).some(
+				node => node.type === "a" || node.props["data-testid"]?.startsWith("paper-copy-button")
+			),
+			false
+		)
+	}
+	assert.match(page.text(), /paper original remains authoritative/)
+	assert.match(page.text(), /generated from saved source facts, not an original scan/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("copying a paper source link uses the signed-in origin with no token mint, invoice, journal or payment mutation", async () => {
+	const page = await fixture({ rows: [{ ...paperRow, id: "paper:11", paperRecordId: 11 }] })
+	await page.copyRow("paper:11")
+	assert.deepEqual(page.clipboard, [
+		"https://workspace.example.test/api/v1/einvoice/downtime-paper-invoices/11/copy",
+	])
+	assert.equal(page.field("paper-copy-url").props.value, page.clipboard[0])
+	assert.equal(page.field("paper-copy-url").props.readOnly, true)
+	assert.match(page.text(), /recipient must sign in and have access to this paper record/)
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.reads.length, 0)
+})
+
+test("clipboard rejection leaves the selected paper's authenticated URL selectable for manual copy", async () => {
+	const page = await fixture({
+		clipboardFails: true,
+		rows: [{ ...paperRow, id: "paper:12", paperRecordId: 12 }],
+	})
+	await page.copyRow("paper:12")
+	assert.match(
+		page.text(),
+		/Clipboard access was unavailable.*Select and copy the authenticated link below/
+	)
+	assert.equal(
+		page.field("paper-copy-url").props.value,
+		"https://workspace.example.test/api/v1/einvoice/downtime-paper-invoices/12/copy"
+	)
+	let selected = false
+	page.field("paper-copy-url").props.onFocus({
+		target: {
+			select() {
+				selected = true
+			},
+		},
+	})
+	assert.equal(selected, true)
+	assert.equal(page.writes.length, 0)
+})
+
+test("rapid row changes cannot replace the selected paper link while clipboard permission is pending", async () => {
+	let finish
+	const pending = new Promise(resolve => {
+		finish = resolve
+	})
+	const page = await fixture({
+		rows: [
+			{ ...paperRow, id: "paper:11", paperRecordId: 11, provisionalNumber: "BOOKLET-A" },
+			{ ...paperRow, id: "paper:12", paperRecordId: 12, provisionalNumber: "BOOKLET-B" },
+		],
+		onClipboard: url => (url.includes("/11/") ? pending : undefined),
+	})
+	const first = nodes(page.row("paper:11")).find(node => node.type === "Button")
+	const second = nodes(page.row("paper:12")).find(node => node.type === "Button")
+	first.props.onClick()
+	second.props.onClick()
+	await page.flush()
+	assert.equal(page.clipboard.length, 1)
+	assert.match(page.field("paper-copy-url").props.value, /\/11\/copy$/)
+	assert.equal(
+		nodes(page.row("paper:12")).find(node => node.type === "Button").props.disabled,
+		true
+	)
+	finish()
+	await page.flush()
+	await page.copyRow("paper:12")
+	assert.equal(page.clipboard.length, 2)
+	assert.match(page.field("paper-copy-url").props.value, /\/12\/copy$/)
+	assert.match(page.text(), /Paper source copy:\s*BOOKLET-B/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("a pending clipboard result cannot restore the selected source link after the active company changes", async () => {
+	let finish
+	const pending = new Promise(resolve => {
+		finish = resolve
+	})
+	const user = { id: "user-a", companyId: "company-a", isAdmin: true }
+	const page = await fixture({
+		user,
+		rows: [{ ...paperRow, id: "paper:11", paperRecordId: 11 }],
+		onClipboard: () => pending,
+	})
+	const oldView = nodes(page.row("paper:11")).find(node => node.type === "a")
+	nodes(page.row("paper:11"))
+		.find(node => node.type === "Button")
+		.props.onClick()
+	await page.flush()
+	user.companyId = "company-b"
+	page.render()
+	await page.flush()
+	let prevented = false
+	oldView.props.onClick({
+		preventDefault() {
+			prevented = true
+		},
+	})
+	assert.equal(prevented, true)
+	assert.equal(page.field("paper-copy-url"), undefined)
+	finish()
+	await page.flush()
+	assert.equal(page.field("paper-copy-url"), undefined)
+	assert.equal(page.clipboard.length, 1)
+	assert.equal(page.writes.length, 0)
+})
+
+test("the confirmed new paper record remains selected when an earlier clipboard request resolves late", async () => {
+	let finish
+	const pending = new Promise(resolve => {
+		finish = resolve
+	})
+	const page = await fixture({
+		rows: [{ ...paperRow, id: "paper:11", paperRecordId: 11 }],
+		onClipboard: () => pending,
+	})
+	nodes(page.row("paper:11"))
+		.find(node => node.type === "Button")
+		.props.onClick()
+	await page.flush()
+	page.input("booklet-sn", "NEW-PAPER-1")
+	page.input("paper-issued", "2024-02-29")
+	await page.submit()
+	assert.match(page.field("paper-copy-url").props.value, /\/1\/copy$/)
+	finish()
+	await page.flush()
+	assert.match(page.field("paper-copy-url").props.value, /\/1\/copy$/)
+	assert.match(page.text(), /Paper source copy:\s*NEW-PAPER-1/)
+	assert.equal(page.clipboard.length, 1)
+	assert.equal(page.writes.length, 1, "only the deliberate paper evidence request is written")
+})
+
+test("a saved paper result with an invalid identifier cannot expose a source copy link", async () => {
+	const page = await fixture({
+		onRecord: async () => ({ id: 0, bookletSerial: "PAPER-1", total: "112" }),
+	})
+	page.input("booklet-sn", "PAPER-1")
+	page.input("paper-issued", "2026-11-28")
+	await page.submit()
+	assert.equal(page.field("paper-copy-url"), undefined)
+	assert.equal(page.clipboard.length, 0)
+})
+
+test("a confirmed paper save cannot expose the old company's link after the active scope changes", async () => {
+	let finish
+	const response = new Promise(resolve => {
+		finish = resolve
+	})
+	const user = { id: "user-a", companyId: "company-a", isAdmin: true }
+	const page = await fixture({ user, onRecord: () => response })
+	page.input("booklet-sn", "PAPER-1")
+	page.input("paper-issued", "2026-11-28")
+	page
+		.nodes()
+		.find(node => node.props["data-testid"] === "paper-evidence-form")
+		.props.onSubmit({ preventDefault() {} })
+	await page.flush()
+	user.companyId = "company-b"
+	page.render()
+	await page.flush()
+	finish({ id: 1, bookletSerial: "PAPER-1", total: "112" })
+	await page.flush()
+	assert.equal(page.field("paper-copy-url"), undefined)
+	assert.equal(page.clipboard.length, 0)
+	assert.equal(page.writes.length, 1)
+})
+
+test("offline paper-copy actions cannot open a cached copy or write a clipboard link", async () => {
+	const page = await fixture({
+		online: false,
+		rows: [{ ...paperRow, id: "paper:11", paperRecordId: 11 }],
+	})
+	assert.equal(
+		nodes(page.row("paper:11")).some(node => node.type === "a"),
+		false
+	)
+	const button = nodes(page.row("paper:11")).find(node => node.type === "Button")
+	assert.equal(button.props.disabled, true)
+	button.props.onClick()
+	await page.flush()
+	assert.equal(page.clipboard.length, 0)
+	assert.equal(page.field("paper-copy-url"), undefined)
+	assert.equal(page.writes.length, 0)
+})
+
+test("a disconnect immediately before clicking an existing copy anchor prevents its navigation", async () => {
+	const page = await fixture({ rows: [{ ...paperRow, id: "paper:11", paperRecordId: 11 }] })
+	const view = nodes(page.row("paper:11")).find(node => node.type === "a")
+	page.navigator.onLine = false
+	let prevented = false
+	view.props.onClick({
+		preventDefault() {
+			prevented = true
+		},
+	})
+	await page.flush()
+	assert.equal(prevented, true)
+	assert.match(page.text(), /Connect to view the authenticated paper source copy/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("authorized viewers can copy source links while paper posting and new electronic issuance stay gated", async () => {
+	const page = await fixture({
+		user: { id: "viewer", companyId: "company-a", isReadOnlyWorkspace: true },
+		rows: [{ ...paperRow, id: "paper:11", paperRecordId: 11 }],
+	})
+	await page.copyRow("paper:11")
+	assert.equal(page.clipboard.length, 1)
+	assert.equal(page.button("Record paper evidence").props.disabled, true)
+	assert.match(page.text(), /Financial replacement and new electronic issuance remain gated/)
 	assert.equal(page.writes.length, 0)
 })

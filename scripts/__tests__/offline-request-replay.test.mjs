@@ -556,17 +556,15 @@ for (const path of ["/invoice-reports", "/invoice-reports/csv"]) {
 			false
 		)
 		// Old runtimes may have retained a successful report; it is not a live result.
-		database.stores
-			.get("snapshots")
-			.set(`old-${path}`, {
-				key: `old-${path}`,
-				scope: `${context.userId}:${context.companyId}`,
-				url: `/api/v1${path}?from=2026-11-01&to=2026-11-30`,
-				data: { netInvoiced: "999.00" },
-				savedAt: "2026-11-30T00:00:00.000Z",
-				label: "Old report",
-				route: "/accounting/sales-invoice",
-			})
+		database.stores.get("snapshots").set(`old-${path}`, {
+			key: `old-${path}`,
+			scope: `${context.userId}:${context.companyId}`,
+			url: `/api/v1${path}?from=2026-11-01&to=2026-11-30`,
+			data: { netInvoiced: "999.00" },
+			savedAt: "2026-11-30T00:00:00.000Z",
+			label: "Old report",
+			route: "/accounting/sales-invoice",
+		})
 		fail = true
 		await assert.rejects(window.fetch(url), /Response lost/)
 		navigator.onLine = false
@@ -577,3 +575,39 @@ for (const path of ["/invoice-reports", "/invoice-reports/csv"]) {
 		)
 	})
 }
+
+test("authenticated paper copies require a live read and never fall back to a fake PDF or []", async () => {
+	let fail = false
+	const { runtime, context, navigator, window, database } = fixture({
+		failRequest: url => fail && url.includes("/downtime-paper-invoices/42/copy"),
+	})
+	await runtime.activate(context)
+	navigator.onLine = true
+	const path = "/api/v1/einvoice/downtime-paper-invoices/42/copy",
+		url = `${origin}${path}`
+	await window.fetch(url)
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(
+		[...database.stores.get("snapshots").values()].some(row => row.url === path),
+		false
+	)
+	database.stores
+		.get("snapshots")
+		.set("old-paper-copy", {
+			key: "old-paper-copy",
+			scope: `${context.userId}:${context.companyId}`,
+			url: path,
+			data: { private: "old-copy" },
+			savedAt: "2026-11-30T00:00:00Z",
+			route: "/accounting/sales-invoice",
+		})
+	fail = true
+	await assert.rejects(window.fetch(url), /Response lost/)
+	navigator.onLine = false
+	await assert.rejects(window.fetch(url), /Failed to fetch/)
+	await assert.rejects(
+		runtime.enqueueRequest({ method: "POST", url: path, body: { id: 42 }, title: "Copy" }),
+		/not queued or replayed/
+	)
+	assert.equal((await runtime.listMutations()).length, 0)
+})

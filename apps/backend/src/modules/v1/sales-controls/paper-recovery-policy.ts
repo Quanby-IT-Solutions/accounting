@@ -1,7 +1,7 @@
 import { ConflictException } from "@nestjs/common"
 
 export const PAPER_RECOVERY_GATE_MESSAGE =
-	"Manual paper invoice recovery is gated until the paper-original linkage, financial posting and tax recovery policy is approved. Keep the original paper invoice and its records for review."
+	"Manual paper invoice recovery is gated for financial replacement. Retain the paper original; a linked non-posting electronic source-record copy does not create a new invoice or posting."
 
 export const OFFLINE_FINAL_ISSUANCE_GATE_MESSAGE =
 	"Offline final invoice issuance is gated until the authorized offline issuance and recovery policy is approved. Save an unissued draft and issue it online."

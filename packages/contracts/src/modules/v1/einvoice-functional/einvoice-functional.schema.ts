@@ -303,6 +303,7 @@ export const DowntimeReportQuerySchema = z.object({
 export const DowntimeInvoiceRowSchema = z.object({
 	id: z.string(),
 	source: z.enum(["offline", "paper"]),
+	paperRecordId: z.number().int().positive().nullable().optional(),
 	provisionalNumber: z.string(),
 	finalNumber: z.string().nullable(),
 	offlineCreatedAt: z.string(),
