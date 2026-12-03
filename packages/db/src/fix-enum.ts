@@ -7,6 +7,7 @@
 import { config } from "dotenv"
 import pg from "pg"
 
+import { historicalDocumentNumberFunctionSql } from "./historical-schema.js"
 import { assertInvoiceRetirementPushReady } from "./invoice-retirement.js"
 import { assertLegacyUserTypePushReady } from "./legacy-user-type.js"
 
@@ -355,6 +356,9 @@ async function main() {
 			console.log(
 				`✓ Preserving ${preservedLegacyTables.length} legacy invoice table(s); schema push will not modify or drop them.`
 			)
+		// Drizzle creates an expression index using this function. A fresh
+		// database needs the immutable helper before the table/index push.
+		await client.query(historicalDocumentNumberFunctionSql())
 		const availableColumnsResult = await client.query<{
 			table_name: string
 			column_name: string

@@ -574,10 +574,7 @@ export const companies = createTable(
 			>()
 			.notNull()
 			.default(sql`'[]'::jsonb`),
-		softwareName: t
-			.text("software_name")
-			.notNull()
-			.default("Quanby Computerized Accounting System"),
+		softwareName: t.text("software_name").notNull().default("Quanby E-Invoicing"),
 		softwareVersion: t.text("software_version").notNull().default("1.0.0"),
 		// Printer / software-supplier identity required at the bottom of POS invoices.
 		// This is intentionally distinct from the taxpayer identity above.
