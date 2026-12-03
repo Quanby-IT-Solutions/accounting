@@ -121,6 +121,8 @@ function fixture({
 		{
 			"react": hooks,
 			"qrcode.react": { QRCodeSVG: "QRCodeSVG" },
+			"@hugeicons/core-free-icons": { QrCodeIcon: "QrCodeIcon" },
+			"@hugeicons/react": { HugeiconsIcon: "HugeiconsIcon" },
 			"@/env": { env: { NEXT_PUBLIC_APP_URL: "https://public.example" } },
 			"@/core/lib/api-error": apiErrors,
 			"../lib/invoice-qr-link": links,

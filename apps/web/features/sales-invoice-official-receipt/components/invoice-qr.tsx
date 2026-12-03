@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { QrCodeIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { QRCodeSVG } from "qrcode.react"
 
 import { Button } from "@/core/components/ui/button"
@@ -84,9 +86,7 @@ export function InvoiceQrCode({
 			disabled={disabled}
 			onClick={onEnlarge}
 		>
-			<span className="text-xs font-semibold" aria-hidden="true">
-				QR
-			</span>
+			<HugeiconsIcon icon={QrCodeIcon} className="size-6" strokeWidth={2} aria-hidden="true" />
 		</Button>
 	)
 }
