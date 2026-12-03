@@ -33,7 +33,7 @@ function nodes(value) {
 function fixture({
 	width = 500,
 	height = 400,
-	contentWidth = 620,
+	contentWidth = 484,
 	contentHeight = 880,
 	fitToContainer = true,
 } = {}) {
@@ -184,7 +184,7 @@ function contained(f) {
 	const scale = Number(/^scale\((.*)\)$/.exec(f.canvas().props.style.transform)[1])
 	assert.ok(f.content.scrollWidth * scale <= stage.props.style.width)
 	assert.ok(f.content.scrollHeight * scale <= stage.props.style.height)
-	assert.ok(scale >= 0 && scale <= 1)
+	assert.ok(Number.isFinite(scale) && scale >= 0)
 	return scale
 }
 
@@ -196,7 +196,7 @@ for (const bounds of [
 	test(`fit uses both viewport dimensions without clipping ${JSON.stringify(bounds)}`, () => {
 		const f = fixture(bounds)
 		const scale = contained(f)
-		assert.equal(scale, Math.min(1, bounds.width / 622, bounds.height / 882))
+		assert.equal(scale, Math.min(bounds.width / 486, bounds.height / 882))
 		assert.match(f.canvas().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
 		assert.match(f.tree().props.className, /h-full.*min-h-0/)
 		f.unmount()
@@ -228,7 +228,7 @@ test("available width and height changes refit the same complete document", () =
 	f.viewport.clientWidth = 220
 	f.viewport.clientHeight = 600
 	f.resize(f.viewport)
-	assert.equal(contained(f), 220 / 622)
+	assert.equal(contained(f), 220 / 486)
 	f.viewport.clientWidth = 700
 	f.viewport.clientHeight = 180
 	f.resize(f.viewport)
@@ -298,5 +298,25 @@ test("enabling fit opts into height observation without changing captured markup
 	assert.ok(contained(f) < 1)
 	assert.equal(f.canvas().props.dangerouslySetInnerHTML.__html, markup)
 	assert.deepEqual(f.observers.at(-1).targets, [f.viewport, f.content])
+	f.unmount()
+})
+
+test("a short invoice uses natural content height and enlarges when both dimensions allow", () => {
+	const f = fixture({ width: 650, height: 550, contentHeight: 420 })
+	assert.equal(contained(f), Math.min(650 / 486, 550 / 422))
+	assert.ok(contained(f) > 1)
+	assert.equal(f.canvas().props.style.width, 484)
+	assert.match(f.canvas().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
+	assert.equal(f.stage().props.style.height, 550)
+	f.unmount()
+})
+
+test("wide content and an expanding footer remain wholly inside the fitted viewport", () => {
+	const f = fixture({ width: 600, height: 450, contentWidth: 780, contentHeight: 560 })
+	assert.equal(contained(f), 600 / 782)
+	f.content.scrollHeight = f.content.offsetHeight = 1000
+	f.resize(f.content)
+	assert.equal(contained(f), 450 / 1002)
+	assert.match(f.canvas().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
 	f.unmount()
 })

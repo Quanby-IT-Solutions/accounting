@@ -25,8 +25,8 @@ export function ReceiptDocument({
 	const markup = buildReceiptDocumentMarkup(receipt, template)
 	const [geometry, setGeometry] = useState({
 		scale: fitToContainer ? 0 : 1,
-		width: 620,
-		height: 880,
+		width: fitToContainer ? 484 : 620,
+		height: fitToContainer ? 0 : 880,
 	})
 
 	useEffect(() => {
@@ -38,17 +38,15 @@ export function ReceiptDocument({
 			if (!active) return
 			// Measure the untransformed canvas, including content beyond the first page.
 			// A small allowance keeps fractional layout pixels inside the fitted viewport.
-			const width = fitToContainer ? Math.max(620, canvas.scrollWidth, canvas.offsetWidth) + 2 : 620
+			const width = fitToContainer ? Math.max(484, canvas.scrollWidth, canvas.offsetWidth) + 2 : 620
 			const height = fitToContainer
-				? Math.max(880, canvas.scrollHeight, canvas.offsetHeight) + 2
+				? Math.max(0, canvas.scrollHeight, canvas.offsetHeight) + 2
 				: 880
 			const scale = Math.max(
 				0,
-				Math.min(
-					1,
-					container.clientWidth / width,
-					...(fitToContainer ? [container.clientHeight / height] : [])
-				)
+				fitToContainer
+					? Math.min(container.clientWidth / width, container.clientHeight / height)
+					: Math.min(1, container.clientWidth / width)
 			)
 			setGeometry(current =>
 				current.scale === scale && current.width === width && current.height === height
@@ -79,7 +77,7 @@ export function ReceiptDocument({
 			className={`qb-receipt-responsive-canvas shrink-0 ${fitToContainer ? "absolute top-0 left-0" : "mx-auto"}`}
 			style={
 				fitToContainer
-					? { width: 620, transform: `scale(${geometry.scale})`, transformOrigin: "top left" }
+					? { width: 484, transform: `scale(${geometry.scale})`, transformOrigin: "top left" }
 					: { width: 620, zoom: geometry.scale }
 			}
 			dangerouslySetInnerHTML={{ __html: markup }}
@@ -106,6 +104,11 @@ export function ReceiptDocument({
 						zoom: 1;
 						overflow: visible;
 					}
+						.qb-receipt-responsive-document[data-fit-to-container] .qb-receipt-document {
+							width: 484px;
+							min-height: 0;
+							padding: 8px 12px;
+						}
 				}
 				@media print {
 					.qb-receipt-responsive-document { overflow: visible !important; }
