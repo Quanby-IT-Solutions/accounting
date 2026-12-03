@@ -91,11 +91,10 @@ afterEach(() => {
 
 describe("explicit accounting action page grants", () => {
 	const accountant = { role: "accountant", isAdmin: false }
-	it("excludes the retired Tax Returns page from assignable and normalized grants", () => {
+	it("excludes retired CAS tax pages from assignable and normalized invoicing grants", () => {
 		expect(isAppRoutePath("/accounting/bir-reports")).toBe(false)
 		expect(normalizeAllowedRoutes(["/accounting/bir-reports", "/accounting/bir-forms"])).toEqual([
 			"/dashboard",
-			"/accounting/bir-forms",
 		])
 	})
 	it.each([
@@ -116,7 +115,7 @@ describe("explicit accounting action page grants", () => {
 		"/api/v1/bir-reports/1/finalize",
 		"/api/v1/bir-reports/1/export",
 		"/api/v1/bir-reports/1/output",
-	])("keeps report mutations available only through current BIR Forms grants: %s", async path => {
+	])("does not restore retired CAS report mutations through stored tax grants: %s", async path => {
 		for (const grant of ["/accounting/bir-forms", "/accounting/bir-reports"]) {
 			const s = fixture(
 				accountant,
@@ -124,9 +123,7 @@ describe("explicit accounting action page grants", () => {
 				{ routes: ["/accounting/bir-forms"] },
 				[grant]
 			)
-			if (grant === "/accounting/bir-forms")
-				await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
-			else await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+			await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
 		}
 	})
 	it.each([
@@ -134,14 +131,17 @@ describe("explicit accounting action page grants", () => {
 		["POST", "/api/v1/payments/1/reverse"],
 		["PATCH", "/api/v1/payments/1/reconciliation"],
 		["POST", "/api/v1/payments/qlegal/payments"],
-	])("requires Receipts for customer collection action %s %s", async (method, path) => {
-		for (const grant of ["/accounting/payments", "/accounting/receipts"]) {
-			const s = fixture(accountant, { method, path }, { routes: ["/accounting/receipts"] }, [grant])
-			if (grant === "/accounting/receipts")
-				await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
-			else await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+	])(
+		"rejects retired standalone Receipts grants for collection action %s %s",
+		async (method, path) => {
+			for (const grant of ["/accounting/payments", "/accounting/receipts"]) {
+				const s = fixture(accountant, { method, path }, { routes: ["/accounting/receipts"] }, [
+					grant,
+				])
+				await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+			}
 		}
-	})
+	)
 	it("does not grant customer invoice print events through the supplier Payments page", async () => {
 		for (const grant of [
 			"/accounting/payments",
@@ -154,9 +154,9 @@ describe("explicit accounting action page grants", () => {
 				{ routes: ["/accounting/sales-invoice", "/accounting/receipts"] },
 				[grant]
 			)
-			if (grant === "/accounting/payments")
-				await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
-			else await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+			if (grant === "/accounting/sales-invoice")
+				await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+			else await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
 		}
 	})
 	it("checks each requested setup module rather than accepting any setup page", async () => {
@@ -254,16 +254,20 @@ describe("explicit accounting action page grants", () => {
 })
 
 describe("fresh session state guard", () => {
-	const clientAccess = (workspaceRole: "administrator" | "accountant" | "viewer") => ({
-		companyId: "client-a",
-		homeCompanyId: "company-a",
-		role:
-			workspaceRole === "accountant" ? ("accountant" as const) : ("super_administrator" as const),
-		isAdmin: workspaceRole === "administrator",
-		isClientWorkspace: true,
-		workspaceRole,
-		isReadOnlyWorkspace: workspaceRole === "viewer",
-	})
+	// Managed-company projection is retained only for explicitly authorized platform support.
+	const clientAccess = (workspaceRole: "administrator" | "accountant" | "viewer") => {
+		jest.mocked(isPlatformAdministrator).mockReturnValue(true)
+		return {
+			companyId: "client-a",
+			homeCompanyId: "company-a",
+			role:
+				workspaceRole === "accountant" ? ("accountant" as const) : ("super_administrator" as const),
+			isAdmin: workspaceRole === "administrator",
+			isClientWorkspace: true,
+			workspaceRole,
+			isReadOnlyWorkspace: workspaceRole === "viewer",
+		}
+	}
 	it("binds the persisted client workspace and clears the home branch", async () => {
 		const s = fixture(
 			{ branchId: 99 },
@@ -354,6 +358,7 @@ describe("fresh session state guard", () => {
 		expect(s.loadGrants).not.toHaveBeenCalled()
 	})
 	it("fails closed after revocation and allows only home-authorized workspace management", async () => {
+		jest.mocked(isPlatformAdministrator).mockReturnValue(true)
 		const s = fixture({}, { method: "GET" })
 		jest
 			.mocked(resolveWorkspaceAccess)
@@ -362,19 +367,19 @@ describe("fresh session state guard", () => {
 		s.request.path = "/api/v1/client-workspaces"
 		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
 	})
-	it("permits BI-authorized read-only viewers to audit an export without granting layout mutations", async () => {
+	it("does not restore retired BI exports through a stored CAS page grant", async () => {
 		const s = fixture(
 			{ isAdmin: false, role: "user" },
 			{ path: "/api/v1/bi-analytics/company-dashboard/export" },
 			{ routes: ["/accounting/bi-analytics"] },
 			["/accounting/bi-analytics"]
 		)
-		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
 		s.request.method = "PUT"
 		s.request.path = "/api/v1/bi-analytics/company-dashboard/definition"
 		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
 	})
-	it("permits an authorized client viewer to output a saved 2307 without granting certificate mutations", async () => {
+	it("does not project ordinary clients into a legacy selected company for 2307 actions", async () => {
 		const s = fixture(
 			{},
 			{
@@ -383,7 +388,8 @@ describe("fresh session state guard", () => {
 			}
 		)
 		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
-		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
 		for (const path of [
 			"/api/v1/bir-forms/creditable-withholding",
 			"/api/v1/bir-forms/creditable-withholding/prefill",
@@ -391,10 +397,10 @@ describe("fresh session state guard", () => {
 			"/api/v1/bir-forms/42/status",
 		]) {
 			s.request.path = path
-			await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+			await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
 		}
 	})
-	it("requires current BIR access, company assignment and matching workspace for certificate output", async () => {
+	it("rejects retired BIR grants, missing companies and mismatched certificate-output workspaces", async () => {
 		const path = "/api/v1/bir-forms/creditable-withholding/42/output"
 		for (const overrides of [
 			{ isAdmin: false, role: "user" },
@@ -409,14 +415,17 @@ describe("fresh session state guard", () => {
 			"/accounting/bir-forms/2307-purchases",
 		]) {
 			const allowed = fixture({ isAdmin: false, role: "user" }, { path }, undefined, [route])
-			await expect(allowed.guard.canActivate(allowed.context)).resolves.toBe(true)
+			await expect(allowed.guard.canActivate(allowed.context)).rejects.toMatchObject({
+				status: 403,
+			})
 		}
 		const stale = fixture(
 			{},
-			{ path, headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" } }
+			{ path, headers: { "x-workspace-company-id": "client-a", "x-workspace-user-id": "a" } }
 		)
 		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
-		await expect(stale.guard.canActivate(stale.context)).rejects.toThrow("Workspace changed")
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		await expect(stale.guard.canActivate(stale.context)).rejects.toMatchObject({ status: 403 })
 	})
 	it.each([
 		["PATCH", "/api/v1/bir-forms/creditable-withholding/42/output"],
@@ -452,7 +461,7 @@ describe("fresh session state guard", () => {
 		"/financial-statements/preview",
 		"/financial-statements/preview-document",
 		"/financial-statements/runs/42/export-preview",
-	])("permits only authorized, workspace-bound read-only statement rendering at %s", async path => {
+	])("rejects stale company selections and retired statement grants at %s", async path => {
 		const s = fixture(
 			{},
 			{
@@ -461,9 +470,10 @@ describe("fresh session state guard", () => {
 			}
 		)
 		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
-		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
-		s.request.headers["x-workspace-company-id"] = "company-a"
-		await expect(s.guard.canActivate(s.context)).rejects.toThrow("Workspace changed")
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		s.request.headers["x-workspace-company-id"] = "another-company"
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
 		const noGrant = fixture({ isAdmin: false, role: "user" }, { path: `/api/v1${path}` })
 		await expect(noGrant.guard.canActivate(noGrant.context)).rejects.toMatchObject({ status: 403 })
 		const granted = fixture(
@@ -472,7 +482,7 @@ describe("fresh session state guard", () => {
 			undefined,
 			["/accounting/financial-statements"]
 		)
-		await expect(granted.guard.canActivate(granted.context)).resolves.toBe(true)
+		await expect(granted.guard.canActivate(granted.context)).rejects.toMatchObject({ status: 403 })
 		const noCompany = fixture({ companyId: null }, { path: `/api/v1${path}` })
 		await expect(noCompany.guard.canActivate(noCompany.context)).rejects.toMatchObject({
 			status: 403,
@@ -586,6 +596,7 @@ describe("fresh session state guard", () => {
 		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
 	})
 	it("preserves forced self-password recovery after access to the selected client is revoked", async () => {
+		jest.mocked(isPlatformAdministrator).mockReturnValue(true)
 		const s = fixture({ mustChangePassword: true }, { path: "/api/v1/users/a/reset-password" })
 		jest
 			.mocked(resolveWorkspaceAccess)

@@ -26,7 +26,11 @@ import {
 	type CompanyWorkspaceRole,
 } from "@repo/db/workspace-access"
 
-import { requireHomeActor, type CurrentActor } from "@/common/security/actor-policy"
+import {
+	isPlatformAdministrator,
+	requireHomeActor,
+	type CurrentActor,
+} from "@/common/security/actor-policy"
 
 type Client = Pick<DBClient, "select" | "insert" | "update" | "delete" | "execute">
 type Home = typeof companies.$inferSelect
@@ -49,11 +53,16 @@ export class ClientWorkspacesService {
 	}
 	private canManage(actor: CurrentActor, home: Home | null) {
 		return Boolean(
-			actor.isAdmin && home && !home.managingFirmCompanyId && home.workspaceStatus === "active"
+			isPlatformAdministrator(actor.id) &&
+			actor.isAdmin &&
+			home &&
+			!home.managingFirmCompanyId &&
+			home.workspaceStatus === "active"
 		)
 	}
 	private canCreateManagedClient(actor: CurrentActor, home: Home | null) {
 		return Boolean(
+			isPlatformAdministrator(actor.id) &&
 			home &&
 			!home.managingFirmCompanyId &&
 			home.workspaceStatus === "active" &&
@@ -65,14 +74,22 @@ export class ClientWorkspacesService {
 		return this.db.select().from(companies).where(firmOriginClientCondition(companies, home.id))
 	}
 	private canCreate(actor: CurrentActor) {
-		return !actor.isSuspended && !actor.lockedAt && !actor.mustChangePassword
+		return (
+			!actor.isSuspended &&
+			!actor.lockedAt &&
+			!actor.mustChangePassword &&
+			(isPlatformAdministrator(actor.id) ||
+				(!actor.companyId && actor.isAdmin && actor.role === "super_administrator"))
+		)
 	}
 	private async creationOwner(actor: CurrentActor, db: Client) {
 		if (!this.canCreate(actor))
-			throw new ForbiddenException("This account is unavailable for client creation.")
+			throw new ForbiddenException(
+				"Additional company creation requires explicit platform administrator access."
+			)
 		const home = await this.home(actor, db)
-		// Creation is account-level. Revalidate the exact identity/security state;
-		// no company assignment or role is granted by this operation.
+		// Serialize the one-time first-company claim against concurrent creation.
+		// Assigned clients require a separate, explicit platform grant.
 		const [fresh] = await db
 			.select({ id: users.id })
 			.from(users)
@@ -87,7 +104,7 @@ export class ClientWorkspacesService {
 					eq(users.mustChangePassword, false)
 				)
 			)
-			.for("share")
+			.for(actor.companyId ? "share" : "update")
 		if (!fresh) throw new ForbiddenException("Your account changed. Reload before continuing.")
 		// Explicit client creation enables management under an active root company.
 		// This grants no authority over the home firm or other clients.
@@ -104,6 +121,10 @@ export class ClientWorkspacesService {
 
 	private async manager(userId: string, db: Client = this.db, lock = false) {
 		const actor = await this.identity(userId)
+		if (!isPlatformAdministrator(actor.id))
+			throw new ForbiddenException(
+				"Client management requires explicit platform administrator access."
+			)
 		const home = await this.home(actor, db)
 		if (!this.canManage(actor, home))
 			throw new ForbiddenException(
@@ -188,6 +209,36 @@ export class ClientWorkspacesService {
 	async list(userId: string, sessionId: string) {
 		const actor = await this.identity(userId)
 		const home = await this.home(actor)
+		if (!isPlatformAdministrator(actor.id)) {
+			const role = actor.isAdmin ? ("administrator" as const) : ("accountant" as const)
+			return {
+				homeCompanyId: actor.companyId,
+				activeCompanyId: actor.companyId,
+				canManage: false,
+				canCreate: this.canCreate(actor),
+				creationScope: "standalone" as const,
+				selectorPolicy: { visible: false, mode: "hidden" as const, activeClientCount: 0 },
+				firm: home ? { id: home.id, name: home.legalName || home.tradeName, enabled: false } : null,
+				workspaces: home
+					? [
+							{
+								id: home.id,
+								name: home.legalName || home.tradeName,
+								tradeName: home.tradeName,
+								tin: home.tin.startsWith("PENDING:") ? "" : home.tin,
+								role,
+								isHome: true,
+								isArchived: home.workspaceStatus === "archived",
+								canManage: false,
+								canDelete: false,
+								onboardingFinished: false,
+								canEnter: home.workspaceStatus === "active",
+							},
+						]
+					: [],
+				staff: [],
+			}
+		}
 		let activeCompanyId: string | null = null
 		try {
 			activeCompanyId = (await resolveWorkspaceAccess(this.db, this.accessInput(actor, sessionId)))
@@ -431,6 +482,12 @@ export class ClientWorkspacesService {
 					taxCodesInitializedAt: null,
 					createdById: actor.id,
 				})
+				if (!actor.companyId && !isPlatformAdministrator(actor.id)) {
+					await tx
+						.update(users)
+						.set({ companyId: id, branchId: null, updatedAt: new Date() })
+						.where(and(eq(users.id, actor.id), isNull(users.companyId)))
+				}
 				await tx.insert(companyOnboardingProgress).values({ companyId: id, updatedById: actor.id })
 				await tx.insert(companyWorkspaceMemberships).values({
 					companyId: id,
@@ -453,6 +510,12 @@ export class ClientWorkspacesService {
 
 	async switch(userId: string, sessionId: string, companyId: string) {
 		const actor = await this.identity(userId)
+		// Returning to the fixed home is allowed for first-company onboarding and
+		// clearing legacy selections; it cannot grant another company's authority.
+		if (!isPlatformAdministrator(actor.id) && companyId !== actor.companyId)
+			throw new ForbiddenException(
+				"Company switching requires explicit platform administrator access."
+			)
 		return this.db.transaction(async tx => {
 			const [current] = await tx
 				.select()

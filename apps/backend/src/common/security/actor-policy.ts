@@ -20,6 +20,8 @@ export type CurrentActor = Pick<
 > & {
 	homeCompanyId?: string | null
 	branchId?: number | null
+	/** Verified per-request selection; never changes the user's assigned branch. */
+	workspaceBranchId?: number | null
 	isClientWorkspace?: boolean
 	workspaceRole?: "administrator" | "accountant" | "viewer" | null
 }

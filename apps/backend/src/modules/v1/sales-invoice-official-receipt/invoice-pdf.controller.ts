@@ -156,6 +156,11 @@ export class InvoicePdfController {
 						)
 					// Authorization occurs before reading any company template or rendering.
 					await this.service.getTemplate(receipt.companyId, "vat_invoice", session.user.id)
+					await this.service.assertDraftBranchAccess(
+						receipt.companyId,
+						receipt.branchId,
+						session.user.id
+					)
 					signal.throwIfAborted()
 					if (!paymentReceipt)
 						await this.service.assertInvoiceScope(

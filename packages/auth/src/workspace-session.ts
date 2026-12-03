@@ -3,7 +3,11 @@ import { parseSetCookieHeader, toCookieOptions } from "better-auth/cookies"
 import { customSession } from "better-auth/plugins"
 
 import type { DBClient } from "@repo/db/client"
-import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
+import {
+	resolveCompanyWorkspaceAccess,
+	resolveWorkspaceAccess,
+	WorkspaceAccessError,
+} from "@repo/db/workspace-access"
 
 type SessionPayload = {
 	user: { id: string; companyId?: unknown; role?: unknown; isAdmin?: unknown }
@@ -22,19 +26,29 @@ export async function projectWorkspaceSession<T extends SessionPayload>(
 			message: "Your session is unavailable.",
 		})
 	}
+	const platformAdmin = (process.env.PLATFORM_ADMIN_USER_IDS ?? "")
+		.split(",")
+		.map(id => id.trim())
+		.includes(payload.user.id)
 	try {
-		const workspace = await resolveWorkspaceAccess(db, {
+		const input: Parameters<typeof resolveWorkspaceAccess>[1] = {
 			userId: payload.user.id,
 			sessionId: payload.session.id,
 			homeCompanyId,
 			homeRole,
 			homeIsAdmin: payload.user.isAdmin === true,
-		})
+		}
+		// Ordinary client sessions are fixed to the user's stored company. Old
+		// active-company selections and managed memberships cannot project authority.
+		const workspace = platformAdmin
+			? await resolveWorkspaceAccess(db, input)
+			: await resolveCompanyWorkspaceAccess(db, { ...input, companyId: homeCompanyId })
 		return {
 			...payload,
 			user: {
 				...payload.user,
 				...workspace,
+				isPlatformAdmin: platformAdmin,
 				workspaceAccessUnavailable: false,
 				...(workspace.isClientWorkspace
 					? { branchId: null, branch: null, officeId: null, terminalId: null }
@@ -51,6 +65,7 @@ export async function projectWorkspaceSession<T extends SessionPayload>(
 			...payload,
 			user: {
 				...payload.user,
+				isPlatformAdmin: platformAdmin,
 				companyId: null,
 				homeCompanyId,
 				role: homeRole,

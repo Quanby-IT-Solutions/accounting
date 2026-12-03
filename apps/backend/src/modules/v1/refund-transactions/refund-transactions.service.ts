@@ -26,6 +26,7 @@ import {
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import { resolveCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -1243,10 +1244,15 @@ export class RefundTransactionsService {
 			{ routes: ["/accounting/sales-invoice"] },
 			{}
 		)
+		const { branchId } = await resolveCompanyBranchScope(
+			{ ...actor, ...current, companyId: actor.companyId },
+			{ write },
+			client
+		)
 		return {
 			actorId: actor.id,
 			companyId: actor.companyId,
-			branchId: current.isAdmin ? null : current.branchId,
+			branchId,
 		}
 	}
 

@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException } from "@nestjs/common"
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { isPlatformAdministrator, requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { bindWorkspaceActor, runWorkspaceContext } from "@/common/security/workspace-context"
 
@@ -12,7 +12,10 @@ jest.mock("@repo/db/client", () => ({
 		throw new Error("Invoice report tests must not connect to a database")
 	}),
 }))
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	requireCompanyActor: jest.fn(),
+	isPlatformAdministrator: jest.fn(() => false),
+}))
 jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 
 const input = { from: "2026-12-01", to: "2026-12-31" }
@@ -69,6 +72,7 @@ function fixture() {
 }
 
 beforeEach(() => {
+	jest.mocked(isPlatformAdministrator).mockReturnValue(false)
 	jest.clearAllMocks()
 	jest.mocked(requireCompanyActor).mockResolvedValue(actor as never)
 	jest.mocked(assertActionPageAccess).mockResolvedValue(undefined)
@@ -77,6 +81,8 @@ beforeEach(() => {
 it("binds fresh company and assigned branch even when the actor snapshot claims another branch", async () => {
 	const f = fixture()
 	await f.service.overview(input, "actor")
+	// PostgreSQL's physical admin column is camel-cased and must stay quoted.
+	expect(f.queries[0]?.sql).toContain('"users"."isAdmin" AS "isAdmin"')
 	expect(requireCompanyActor).toHaveBeenCalledWith("actor")
 	expect(assertActionPageAccess).toHaveBeenCalledWith(
 		expect.objectContaining({ companyId: "company-a", branchId: 2 }),
@@ -105,7 +111,8 @@ it("denies page grants before branch or invoice queries", async () => {
 	expect(f.queries).toHaveLength(1)
 })
 
-it("uses only verified managed-workspace authority while rereading the fresh home user", async () => {
+it("uses explicitly authorized platform support workspace authority while rereading the fresh home user", async () => {
+	jest.mocked(isPlatformAdministrator).mockReturnValue(true)
 	const f = fixture()
 	const selected = {
 		...actor,

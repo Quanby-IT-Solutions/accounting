@@ -12,8 +12,10 @@ import {
 	type InvoiceReportAmountFacts,
 } from "@repo/contracts/invoice-report"
 import { createDBClient } from "@repo/db/client"
+import { users } from "@repo/db/schema"
 
 import { requireCompanyActor, type CurrentActor } from "@/common/security/actor-policy"
+import { resolveCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Outputs } from "@/config/contract-types"
@@ -57,7 +59,7 @@ export class InvoiceReportsService {
 		const actor = await requireCompanyActor(actorId)
 		const [home] = resultRows<WorkspaceUser>(
 			await this.db.execute(sql`
-			SELECT branch_id AS "branchId", is_admin AS "isAdmin", role FROM users
+			SELECT branch_id AS "branchId", ${users.isAdmin} AS "isAdmin", role FROM users
 			WHERE id=${actor.id} AND company_id=${homeCompanyForWorkspace(actor.id, actor.companyId)}
 			AND is_suspended=false AND locked_at IS NULL AND must_change_password=false LIMIT 1
 		`)
@@ -69,12 +71,11 @@ export class InvoiceReportsService {
 			{ routes: ["/accounting/sales-invoice"] },
 			{}
 		)
-		const assigned = current.isAdmin === true ? null : current.branchId
-		if (assigned !== null && (!Number.isSafeInteger(assigned) || assigned <= 0))
-			throw new ForbiddenException("The account's branch assignment is unavailable.")
-		if (assigned !== null && requestedBranch !== undefined && assigned !== requestedBranch)
-			throw new ForbiddenException("Invoice reports are limited to your assigned branch.")
-		const branchId = assigned ?? requestedBranch ?? null
+		const { branchId } = await resolveCompanyBranchScope(
+			{ ...actor, ...current, companyId: actor.companyId },
+			{ requestedBranchId: requestedBranch },
+			this.db
+		)
 		if (branchId !== null) {
 			const [branch] = resultRows<{ id: number }>(
 				await this.db.execute(sql`

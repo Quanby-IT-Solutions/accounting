@@ -7,6 +7,7 @@ import type { CurrentActor } from "./actor-policy"
 export type WorkspaceActor = CurrentActor & {
 	homeCompanyId?: string | null
 	branchId?: number | null
+	workspaceBranchId?: number | null
 	isClientWorkspace?: boolean
 	workspaceRole?: "administrator" | "accountant" | "viewer" | null
 }

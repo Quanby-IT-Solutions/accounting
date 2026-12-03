@@ -7,9 +7,11 @@ import { createWorkspaceDatabase, hasWorkspacePostgres } from "../../db/test/wor
 import { projectWorkspaceSession, workspaceSessionPlugin } from "../dist/workspace-session.js"
 
 test(
-	"a user without a home profile can open their new client setup without stored account promotion",
+	"explicit platform support can project a legacy independent workspace without stored account promotion",
 	{ skip: !hasWorkspacePostgres },
 	async () => {
+		const previousPlatformIds = process.env.PLATFORM_ADMIN_USER_IDS
+		process.env.PLATFORM_ADMIN_USER_IDS = "unassigned"
 		const fixture = await createWorkspaceDatabase()
 		try {
 			await fixture.postgres.exec(`
@@ -44,14 +46,18 @@ test(
 			assert.equal(revoked.user.workspaceAccessUnavailable, true)
 		} finally {
 			await fixture.close()
+			if (previousPlatformIds === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS
+			else process.env.PLATFORM_ADMIN_USER_IDS = previousPlatformIds
 		}
 	}
 )
 
 test(
-	"auth projects only membership authority and preserves identity for unavailable workspace recovery",
+	"explicit platform support projects membership authority and preserves identity during recovery",
 	{ skip: !hasWorkspacePostgres },
 	async () => {
+		const previousPlatformIds = process.env.PLATFORM_ADMIN_USER_IDS
+		process.env.PLATFORM_ADMIN_USER_IDS = "staff"
 		const fixture = await createWorkspaceDatabase()
 		try {
 			const payload = {
@@ -103,14 +109,18 @@ test(
 			)
 		} finally {
 			await fixture.close()
+			if (previousPlatformIds === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS
+			else process.env.PLATFORM_ADMIN_USER_IDS = previousPlatformIds
 		}
 	}
 )
 
 test(
-	"a verified firm administrator can enter managed clients without a membership but cannot enter another firm",
+	"an explicitly granted platform administrator can enter managed clients but cannot enter another firm",
 	{ skip: !hasWorkspacePostgres },
 	async () => {
+		const previousPlatformIds = process.env.PLATFORM_ADMIN_USER_IDS
+		process.env.PLATFORM_ADMIN_USER_IDS = "owner"
 		const fixture = await createWorkspaceDatabase()
 		try {
 			await fixture.seedClients()
@@ -147,14 +157,17 @@ test(
 			assert.equal(denied.user.workspaceAccessUnavailable, true)
 		} finally {
 			await fixture.close()
+			if (previousPlatformIds === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS
+			else process.env.PLATFORM_ADMIN_USER_IDS = previousPlatformIds
 		}
 	}
 )
 
 test(
-	"real Better Auth GET/native API projection and POST idle renewal retain selected client and cookies",
+	"platform support Better Auth projection and POST idle renewal retain selected client and cookies",
 	{ skip: !hasWorkspacePostgres },
 	async () => {
+		const previousPlatformIds = process.env.PLATFORM_ADMIN_USER_IDS
 		const fixture = await createWorkspaceDatabase()
 		try {
 			await fixture.seedClients()
@@ -201,6 +214,7 @@ test(
 				.join("; ")
 			const user = storage.user[0],
 				session = storage.session[0]
+			process.env.PLATFORM_ADMIN_USER_IDS = user.id
 			await fixture.postgres.query(
 				"INSERT INTO users(id,company_id,role,\"isAdmin\",name) VALUES($1,'firm-a','accountant',false,'Synthetic Accountant')",
 				[user.id]
@@ -245,6 +259,8 @@ test(
 			assert.equal(revoked.user.workspaceAccessUnavailable, true)
 		} finally {
 			await fixture.close()
+			if (previousPlatformIds === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS
+			else process.env.PLATFORM_ADMIN_USER_IDS = previousPlatformIds
 		}
 	}
 )

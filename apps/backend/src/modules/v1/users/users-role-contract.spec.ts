@@ -8,6 +8,22 @@ import {
 import { CreateUserDto, UpdateUserDto } from "./dto"
 import { UsersController } from "./users.controller"
 
+// Source contract modules intentionally use emitted .js relative specifiers.
+jest.mock(
+	"../../../../../../packages/contracts/src/app-roles.js",
+	() => jest.requireActual("@repo/contracts/src/app-roles"),
+	{ virtual: true }
+)
+jest.mock(
+	"../../../../../../packages/contracts/src/app-routes.js",
+	() => jest.requireActual("@repo/contracts/src/app-routes"),
+	{ virtual: true }
+)
+jest.mock(
+	"../../../../../../packages/contracts/src/password-policy.js",
+	() => jest.requireActual("@repo/contracts/src/password-policy"),
+	{ virtual: true }
+)
 jest.mock("./users.service", () => ({ UsersService: class {} }))
 jest.mock("@repo/contracts", () => ({
 	...jest.requireActual("@repo/contracts/src/app-roles"),
@@ -94,4 +110,28 @@ describe("role-only user contracts", () => {
 		expect(UserSchema.parse(user)).toEqual(user)
 		expect(UserSchema.shape).not.toHaveProperty("userType")
 	})
+})
+
+it("transports nullable single-branch assignments and rejects malformed IDs", () => {
+	for (const schema of [
+		CreateUserDto.schema,
+		CreateUserSchema,
+		UpdateUserDto.schema,
+		UpdateUserSchema,
+	]) {
+		const input = {
+			id: "staff",
+			name: "Staff",
+			email: "staff@example.test",
+			password: "Separate-role-token-762!",
+		}
+		expect(schema.parse({ ...input, branchId: 12 }).branchId).toBe(12)
+		expect(schema.parse({ ...input, branchId: null }).branchId).toBeNull()
+		expect(schema.parse(input)).not.toHaveProperty("branchId")
+		for (const branchId of [0, -1, 1.5, "12"])
+			expect(schema.safeParse({ ...input, branchId }).success).toBe(false)
+	}
+	const controller: any = new UsersController({} as never)
+	expect(controller.toContractUser({ branchId: 12, role: "accountant" }).branchId).toBe(12)
+	expect(controller.toContractUser({ role: "accountant" }).branchId).toBeNull()
 })

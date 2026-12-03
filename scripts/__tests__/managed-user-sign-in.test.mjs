@@ -45,6 +45,11 @@ function load(path, imports = {}, globals = {}) {
 const passwordPolicy = load("packages/contracts/src/password-policy.ts", { zod: require("zod") })
 const deployment = load("packages/auth/src/deployment.ts", {}, { URL })
 const appRoutes = load("packages/contracts/src/app-routes.ts")
+const productIdentity = load("packages/contracts/src/product-identity.ts")
+const workspaceContext = load("apps/backend/src/common/security/workspace-context.ts", {
+	"@nestjs/common": nest,
+	"node:async_hooks": require("node:async_hooks"),
+})
 const securityPolicy = load("apps/web/core/lib/security-policy.ts")
 
 function memoryDatabase(data) {
@@ -58,6 +63,7 @@ function memoryDatabase(data) {
 		"users",
 		"accounts",
 		"companies",
+		"branches",
 		"passwordHistory",
 		"securityEvents",
 		"sessions",
@@ -68,6 +74,9 @@ function memoryDatabase(data) {
 	const fields = [
 		"id",
 		"companyId",
+		"branchId",
+		"isActive",
+		"status",
 		"name",
 		"email",
 		"role",
@@ -92,9 +101,13 @@ function memoryDatabase(data) {
 		inArray: (field, values) => ({ type: "in", field, values }),
 		and: (...conditions) => ({ type: "and", conditions }),
 		gt: (field, value) => ({ type: "gt", field, value }),
+		isNull: field => ({ type: "isNull", field }),
 		sql: (_parts, ...values) => ({ type: "sql", values }),
 	}
 	function matches(row, condition) {
+		if (!condition) return true
+		if (condition.type === "isNull")
+			return row[condition.field] === null || row[condition.field] === undefined
 		if (condition.type === "and") return condition.conditions.every(value => matches(row, value))
 		if (condition.type === "in") return condition.values.includes(row[condition.field])
 		if (condition.type === "gt") return row[condition.field] > condition.value
@@ -111,6 +124,7 @@ function memoryDatabase(data) {
 					const selected = () => rows(table).filter(row => matches(row, condition))
 					return {
 						limit: async count => selected().slice(0, count),
+						for: async () => selected(),
 						then: (accept, fail) => Promise.resolve(selected()).then(accept, fail),
 					}
 				},
@@ -153,11 +167,15 @@ async function fixture() {
 		mustChangePassword: false,
 	}
 	data.user.push(actor)
+	data.branches = [{ id: 7, companyId: actor.companyId, isActive: true, status: "active" }]
 	let captured
 	const config = load(
 		"packages/auth/src/config.ts",
 		{
 			"./deployment.js": deployment,
+			"./workspace-session.js": {
+				workspaceSessionPlugin: () => ({ id: "isolated-workspace-session" }),
+			},
 			"node:fs": { existsSync: () => false },
 			"node:path": { resolve },
 			"@t3-oss/env-core": { createEnv: options => options.runtimeEnv },
@@ -169,6 +187,7 @@ async function fixture() {
 			},
 			"better-auth/adapters/drizzle": { drizzleAdapter: () => () => ({}) },
 			"better-auth/api": { APIError: Error, createAuthMiddleware: callback => callback },
+			"better-auth/cookies": { expireCookie: () => {} },
 			"better-auth/plugins": { openAPI: () => ({}), twoFactor: () => ({}) },
 			"drizzle-orm": drizzle,
 			"nodemailer": {
@@ -180,6 +199,7 @@ async function fixture() {
 			},
 			"zod": require("zod"),
 			"@repo/contracts/password-policy": passwordPolicy,
+			"@repo/contracts/product-identity": productIdentity,
 			"@repo/db/client": { createDBClient: () => db },
 			"@repo/db/schema": tables,
 		},
@@ -208,6 +228,7 @@ async function fixture() {
 			"drizzle-orm": drizzle,
 			"@repo/db/client": { createDBClient: () => db },
 			"@repo/db/schema": tables,
+			"./workspace-context": workspaceContext,
 		},
 		{ process: { env: {} } }
 	)
@@ -232,8 +253,17 @@ async function fixture() {
 	const service = Object.create(UsersService.prototype)
 	service.db = db
 	service.issuePasswordResetLink = async () => {}
+	// Profile/grant hydration and workspace projection have their own tests; here
+	// the real credential writer and installed password verifier stay under test.
+	service.hydrateOne = async user => user
 	const pageRequirement = load("apps/backend/src/common/security/require-any-page.ts", {
 		"@nestjs/common": nest,
+	})
+	const branchScope = load("apps/backend/src/common/security/company-branch-scope.ts", {
+		"@nestjs/common": nest,
+		"drizzle-orm": drizzle,
+		"@repo/db/client": { createDBClient: () => db },
+		"./actor-policy": actorPolicy,
 	})
 	const { FreshActorGuard } = load("apps/backend/src/common/security/fresh-actor.guard.ts", {
 		"@nestjs/common": nest,
@@ -244,6 +274,14 @@ async function fixture() {
 		"@repo/db/client": { createDBClient: () => db },
 		"@repo/db/schema": tables,
 		"./actor-policy": actorPolicy,
+		"./company-branch-scope": branchScope,
+		"./workspace-context": workspaceContext,
+		"@repo/db/workspace-access": {
+			resolveWorkspaceAccess: async () => {
+				throw new Error("Ordinary accounts never resolve another company")
+			},
+			WorkspaceAccessError: class extends Error {},
+		},
 		"./page-access": {
 			assertActionPageAccess: async () => {
 				throw new Error("No unrelated page policy is exercised")
@@ -283,11 +321,13 @@ for (const role of ["accountant", "super_administrator"]) {
 				email: `managed-${role}@example.test`,
 				password,
 				role,
+				branchId: role === "accountant" ? 7 : null,
 				isSuspended: false,
 				allowedRoutes: [...appRoutes.ACCOUNTANT_APP_ROUTE_PATHS],
 			},
 			f.actor.id
 		)
+		assert.equal(created.branchId, role === "accountant" ? 7 : null)
 		const account = f.data.account.find(account => account.userId === created.id)
 		assert.ok(account.id)
 		assert.equal(account.accountId, created.id)
@@ -358,7 +398,13 @@ test("the installed credential verifier rejects an incorrect password or mismatc
 	const f = await fixture()
 	const password = "Isolated!Ledger2026"
 	const created = await f.service.create(
-		{ name: "Synthetic Managed User", email: "managed@example.test", password, role: "accountant" },
+		{
+			name: "Synthetic Managed User",
+			email: "managed@example.test",
+			password,
+			role: "accountant",
+			branchId: 7,
+		},
 		f.actor.id
 	)
 	assert.equal((await f.signIn(created.email, "Wrong!Ledger2026")).status, 401)

@@ -27,6 +27,10 @@ import {
 	philippineDateOnly,
 } from "@/common/dates/philippine-business-date"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import {
+	assertRecordBranch,
+	requireCompanyBranchScope,
+} from "@/common/security/company-branch-scope"
 import type { V1Inputs } from "@/config/contract-types"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 import { offlineRequestHash } from "@/modules/v1/workspace-data/offline.model"
@@ -151,6 +155,11 @@ export class OfflineSerialService {
 			throw new BadRequestException(
 				"Record original historical or paper invoices in their separate workflow."
 			)
+		const branchScope = await requireCompanyBranchScope(
+			actorId,
+			{ write: true, requestedBranchId: parsed.data.branchId, requireConcrete: true },
+			this.db
+		)
 		// Hash the normalized original request before creation assigns its server invoice day.
 		// lastCommonNumber is ignored compatibility metadata and never affects hashing or allocation.
 		const requestHash = offlineRequestHash(
@@ -196,6 +205,7 @@ export class OfflineSerialService {
 			`)
 			)[0]
 			if (!row) throw new NotFoundException("The offline invoice could not be found.")
+			assertRecordBranch(branchScope, row)
 			if (!row.requestHash)
 				throw new ConflictException(
 					"This earlier offline invoice needs online review because its original request cannot be verified. Do not submit it under a new reference."

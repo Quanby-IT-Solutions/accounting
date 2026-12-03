@@ -127,6 +127,7 @@ describe("authorized credential and signature changes", () => {
 		const removeSessions = jest.fn()
 		const updated = { ...owner, isAdmin: true }
 		const tx = {
+			select: () => ({ from: () => ({ where: () => ({ for: async () => [{ id: owner.id }] }) }) }),
 			update: () => ({ set: () => ({ where: () => ({ returning: async () => [updated] }) }) }),
 			delete: (table: unknown) => ({
 				where: async () => {

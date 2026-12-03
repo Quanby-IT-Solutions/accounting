@@ -16,12 +16,15 @@ import {
 	WorkspaceAccessError,
 } from "@repo/db/workspace-access"
 
-import { requireHomeActor } from "@/common/security/actor-policy"
+import { isPlatformAdministrator, requireHomeActor } from "@/common/security/actor-policy"
 
 import { ClientWorkspacesService } from "./client-workspaces.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
-jest.mock("@/common/security/actor-policy", () => ({ requireHomeActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	requireHomeActor: jest.fn(),
+	isPlatformAdministrator: jest.fn(() => true),
+}))
 jest.mock("@repo/db/workspace-access", () => ({
 	...jest.requireActual("../../../../../../packages/db/src/workspace-access"),
 	resolveWorkspaceAccess: jest.fn(),
@@ -100,6 +103,7 @@ function fixture(rows: unknown[][]) {
 	queries.forEach(query => db.select.mockReturnValueOnce(query))
 	db.transaction = jest.fn((work: (transaction: unknown) => unknown) => work(db))
 	jest.mocked(createDBClient).mockReturnValue(db)
+	jest.mocked(isPlatformAdministrator).mockReturnValue(true)
 	jest.mocked(requireHomeActor).mockClear()
 	jest.mocked(requireHomeActor).mockResolvedValue(actor as never)
 	jest.mocked(resolveWorkspaceAccess).mockResolvedValue(access)
@@ -1137,4 +1141,70 @@ describe("separate client workspace administration", () => {
 			expect(f.writes).toEqual([])
 		}
 	)
+})
+
+describe("ordinary client isolation", () => {
+	it("does not expose another company through legacy memberships", async () => {
+		const { service } = fixture([[firm]])
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		const result = await service.list(actor.id, "session")
+		expect(result.canManage).toBe(false)
+		expect(result.canCreate).toBe(false)
+		expect(result.workspaces.map(item => item.id)).toEqual([actor.companyId])
+		expect(result.selectorPolicy.visible).toBe(false)
+	})
+	it("denies client-company management without explicit platform authority", async () => {
+		const { service, writes } = fixture([])
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		await expect(service.create(actor.id, { legalName: "Another company" })).rejects.toThrow(
+			"platform"
+		)
+		await expect(service.switch(actor.id, "session", client.id)).rejects.toThrow("platform")
+		await expect(service.members(actor.id, client.id)).rejects.toThrow("platform")
+		expect(writes).toEqual([])
+	})
+})
+
+describe("independent client owner onboarding", () => {
+	it("claims only the newly created first company and serializes the owner row", async () => {
+		const { service, writes, queries } = fixture([[{ id: "new-owner" }]])
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		jest
+			.mocked(requireHomeActor)
+			.mockResolvedValue({ ...actor, id: "new-owner", companyId: null } as never)
+		const result = await service.create("new-owner", { legalName: "Independent client" })
+		expect(queries[0]!.for).toHaveBeenCalledWith("update")
+		expect(filter(queries[0]!).sql).toContain('"users"."company_id" is null')
+		expect(writes.find(write => write.table === users)).toMatchObject({
+			operation: "update",
+			values: { companyId: result.companyId, branchId: null },
+		})
+		expect(writes.find(write => write.table === companies)?.values.managingFirmCompanyId).toBeNull()
+		jest
+			.mocked(requireHomeActor)
+			.mockResolvedValue({ ...actor, id: "new-owner", companyId: result.companyId } as never)
+		await expect(service.create("new-owner", { legalName: "Second client" })).rejects.toThrow(
+			"platform"
+		)
+	})
+	it("does not claim an existing company when the owner assignment changed concurrently", async () => {
+		const { service, writes } = fixture([[]])
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		jest.mocked(requireHomeActor).mockResolvedValue({ ...actor, companyId: null } as never)
+		await expect(service.create(actor.id, { legalName: "Independent client" })).rejects.toThrow(
+			"account changed"
+		)
+		expect(writes).toEqual([])
+	})
+	it("does not allow an unassigned staff or legacy role label to create a company", async () => {
+		const { service, writes } = fixture([])
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		jest
+			.mocked(requireHomeActor)
+			.mockResolvedValue({ ...actor, companyId: null, isAdmin: false } as never)
+		await expect(service.create(actor.id, { legalName: "Independent client" })).rejects.toThrow(
+			"platform"
+		)
+		expect(writes).toEqual([])
+	})
 })

@@ -19,6 +19,7 @@ import {
 	isPlatformAdministrator,
 	requireHomeActor,
 } from "./actor-policy"
+import { parseWorkspaceBranchHeader, resolveCompanyBranchScope } from "./company-branch-scope"
 import { assertActionPageAccess } from "./page-access"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
 import { bindWorkspaceActor } from "./workspace-context"
@@ -92,13 +93,23 @@ export class FreshActorGuard implements CanActivate {
 		let actor = homeActor
 		let resolvedWorkspace = false
 		try {
-			const access = await resolveWorkspaceAccess(createDBClient(), {
-				userId: homeActor.id,
-				sessionId: activeSession.id,
-				homeCompanyId: homeActor.companyId,
-				homeRole: homeActor.role,
-				homeIsAdmin: homeActor.isAdmin,
-			})
+			const access = isPlatformAdministrator(homeActor.id)
+				? await resolveWorkspaceAccess(createDBClient(), {
+						userId: homeActor.id,
+						sessionId: activeSession.id,
+						homeCompanyId: homeActor.companyId,
+						homeRole: homeActor.role,
+						homeIsAdmin: homeActor.isAdmin,
+					})
+				: {
+						companyId: homeActor.companyId,
+						homeCompanyId: homeActor.companyId,
+						role: homeActor.role,
+						isAdmin: homeActor.isAdmin,
+						isClientWorkspace: false,
+						workspaceRole: null,
+						isReadOnlyWorkspace: false,
+					}
 			actor = {
 				...homeActor,
 				...access,
@@ -112,6 +123,16 @@ export class FreshActorGuard implements CanActivate {
 				throw new ForbiddenException(
 					"This workspace is no longer available. Choose an authorized workspace."
 				)
+		}
+		const workspaceBranchId = parseWorkspaceBranchHeader(request.headers?.["x-workspace-branch-id"])
+		if (workspaceBranchId !== undefined) {
+			if (!actor.companyId) throw new ForbiddenException("A company assignment is required")
+			const scoped = await resolveCompanyBranchScope({
+				...actor,
+				companyId: actor.companyId,
+				workspaceBranchId,
+			})
+			actor = { ...actor, workspaceBranchId: scoped.branchId }
 		}
 		// These optional hints bind queued work to the workspace that created it.
 		// They grant no access: compare only with the verified session's fresh actor.

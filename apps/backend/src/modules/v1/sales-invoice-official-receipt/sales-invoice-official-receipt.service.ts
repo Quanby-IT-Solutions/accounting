@@ -104,6 +104,11 @@ import {
 } from "@/common/dates/philippine-business-date"
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import {
+	assertRecordBranch,
+	requireCompanyBranchScope,
+	type CompanyBranchScope,
+} from "@/common/security/company-branch-scope"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { BIR_EIS_CAPTURE, type EisInvoiceCapture } from "@/modules/bir-eis/eis-capture-token"
@@ -218,7 +223,6 @@ type DocumentSeriesRow = {
 	isActive: boolean
 }
 
-const DEFAULT_QUANBY_COMPANY_ID = "quanby-company-demo"
 const QUANBY_CUSTOMER_NO = "QUANBY"
 const QUANBY_PLATFORM_FEE_SKU = "QUANBY-PLATFORM-FEE"
 const QUANBY_TRANSACTION_PREFIX = "QUANBY"
@@ -638,11 +642,16 @@ export class SalesInvoiceOfficialReceiptService {
 	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
-		const companyId = await this.resolveUserCompanyId(actorId)
+		const scope = await requireCompanyBranchScope(
+			actorId,
+			{ requestedBranchId: input.branchId },
+			this.db
+		)
+		const companyId = scope.companyId
 		const filters = [
 			eq(salesInvoices.companyId, companyId),
 			input.status ? eq(salesInvoices.status, input.status) : undefined,
-			input.branchId ? eq(salesInvoices.branchId, input.branchId) : undefined,
+			scope.branchId !== null ? eq(salesInvoices.branchId, scope.branchId) : undefined,
 			input.terminalId ? eq(salesInvoices.terminalId, input.terminalId) : undefined,
 			input.customerId ? eq(salesInvoices.customerId, input.customerId) : undefined,
 		].filter(Boolean)
@@ -674,8 +683,9 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	async get(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
-		const row = await this.getInvoiceRow(id)
-		if (actorId) await this.assertCompany(row.companyId, actorId)
+		const scope = actorId ? await requireCompanyBranchScope(actorId, {}, this.db) : undefined
+		const row = await this.getInvoiceRow(id, scope)
+		if (scope) assertRecordBranch(scope, row)
 		const [invoice] = await this.hydrateInvoices([row])
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice
@@ -686,6 +696,16 @@ export class SalesInvoiceOfficialReceiptService {
 		options: CreateInvoiceOptions = {},
 		actorId?: string
 	): Promise<SalesInvoiceOutput> {
+		if (actorId) {
+			const scope = await requireCompanyBranchScope(
+				actorId,
+				{ write: true, requestedBranchId: input.branchId, requireConcrete: true },
+				this.db
+			)
+			if (input.companyId !== scope.companyId)
+				throw new NotFoundException("Invoice not found in this company workspace.")
+			input = { ...input, branchId: scope.branchId! }
+		}
 		const historical = input.recordOrigin === "historical"
 		if (historical) await this.assertHistoricalActor(input.companyId, actorId)
 		if (historical && options.offlineReceipt)
@@ -1046,7 +1066,21 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	async update(input: SalesInvoiceUpdateInput, actorId?: string): Promise<SalesInvoiceOutput> {
-		const existing = await this.getInvoiceRow(input.id)
+		const scope = actorId
+			? await requireCompanyBranchScope(actorId, { write: true }, this.db)
+			: undefined
+		const existing = await this.getInvoiceRow(input.id, scope)
+		if (scope) {
+			assertRecordBranch(scope, existing)
+			const target = await requireCompanyBranchScope(
+				actorId,
+				{ write: true, requestedBranchId: input.branchId ?? existing.branchId },
+				this.db
+			)
+			if (input.companyId !== target.companyId)
+				throw new NotFoundException("Invoice not found in this company workspace.")
+			input = { ...input, branchId: target.branchId ?? existing.branchId ?? undefined }
+		}
 		const historical = existing.recordOrigin === "historical"
 		if (input.recordOrigin && input.recordOrigin !== (existing.recordOrigin ?? "system_issued"))
 			throw new BadRequestException(
@@ -1112,6 +1146,7 @@ export class SalesInvoiceOfficialReceiptService {
 					.limit(1)
 					.for("update")
 				if (!locked) throw new NotFoundException(`Sales invoice #${input.id} not found.`)
+				if (scope) assertRecordBranch(scope, locked)
 				if (historical) {
 					if (locked.companyId !== input.companyId || locked.recordOrigin !== "historical")
 						throw new BadRequestException(
@@ -1386,8 +1421,11 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	async post(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
-		const source = await this.getInvoiceRow(id)
-		if (actorId) await this.assertCompany(source.companyId, actorId)
+		const scope = actorId
+			? await requireCompanyBranchScope(actorId, { write: true }, this.db)
+			: undefined
+		const source = await this.getInvoiceRow(id, scope)
+		if (scope) assertRecordBranch(scope, source)
 		const issued = await this.db.transaction(tx => this.postWithinTransaction(tx, id, actorId))
 		if (source.recordOrigin !== "historical")
 			await this.documentArchive.ensurePostedInvoicePdf?.(source.companyId, id, actorId)
@@ -1404,6 +1442,8 @@ export class SalesInvoiceOfficialReceiptService {
 			.limit(1)
 			.for("update")
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
+		if (actorId)
+			assertRecordBranch(await requireCompanyBranchScope(actorId, { write: true }, tx), invoice)
 		if (invoice.status !== "draft") {
 			if (
 				invoice.canonicalJournalEntryId &&
@@ -2667,6 +2707,21 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
+	async assertDraftBranchAccess(companyId: string, branchId: unknown, actorId: string) {
+		const supplied =
+			branchId === "" || branchId === null || branchId === undefined ? undefined : Number(branchId)
+		if (supplied !== undefined && (!Number.isSafeInteger(supplied) || supplied <= 0))
+			throw new ForbiddenException("Select a valid issuing branch before preparing an invoice PDF.")
+		const scope = await requireCompanyBranchScope(
+			actorId,
+			{ requestedBranchId: supplied, requireConcrete: true },
+			this.db
+		)
+		if (scope.companyId !== companyId)
+			throw new NotFoundException("Invoice not found in this company workspace.")
+		return scope.branchId
+	}
+
 	private async assertCreateUpdatePreconditions(
 		input: SalesInvoiceCreateInput | SalesInvoiceUpdateInput
 	) {
@@ -3801,11 +3856,19 @@ export class SalesInvoiceOfficialReceiptService {
 		})
 	}
 
-	private async getInvoiceRow(id: number) {
+	private async getInvoiceRow(id: number, scope?: CompanyBranchScope) {
 		const [invoice] = await this.db
 			.select()
 			.from(salesInvoices)
-			.where(eq(salesInvoices.id, id))
+			.where(
+				and(
+					eq(salesInvoices.id, id),
+					scope ? eq(salesInvoices.companyId, scope.companyId) : undefined,
+					scope?.branchId !== undefined && scope.branchId !== null
+						? eq(salesInvoices.branchId, scope.branchId)
+						: undefined
+				)
+			)
 			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice

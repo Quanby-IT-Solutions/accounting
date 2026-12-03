@@ -7,12 +7,14 @@ import {
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
+import { users } from "@repo/db/schema"
 
 import {
 	canWriteCompanyAccounting,
 	requireCompanyActor,
 	type CurrentActor,
 } from "@/common/security/actor-policy"
+import { resolveCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 
@@ -56,7 +58,7 @@ export class ArchiveAccessService {
 		const actor = await requireCompanyActor(actorId)
 		const [home] = rows<{ branchId: number | null; isAdmin: boolean; role: CurrentActor["role"] }>(
 			await this.db.execute(sql`
-			SELECT branch_id AS "branchId",is_admin AS "isAdmin",role FROM users
+			SELECT branch_id AS "branchId",${users.isAdmin} AS "isAdmin",role FROM users
 			WHERE id=${actor.id} AND company_id=${homeCompanyForWorkspace(actor.id, actor.companyId)}
 			AND is_suspended=false AND locked_at IS NULL AND must_change_password=false LIMIT 1
 		`)
@@ -69,7 +71,11 @@ export class ArchiveAccessService {
 			throw new ForbiddenException(
 				"Accounting write access is required to retry document preparation."
 			)
-		const branchId = current.isAdmin === true ? null : current.branchId
+		const { branchId } = await resolveCompanyBranchScope(
+			{ ...verified, companyId: actor.companyId },
+			{ write },
+			this.db
+		)
 		if (branchId !== null) {
 			if (!positiveId(branchId))
 				throw new ForbiddenException("The account's branch assignment is unavailable.")

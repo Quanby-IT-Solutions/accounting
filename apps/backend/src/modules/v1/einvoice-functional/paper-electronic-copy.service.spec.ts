@@ -8,6 +8,7 @@ import {
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
+import { resolveCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { assertActionPageAccess } from "@/common/security/page-access"
 
 import { renderPaperElectronicCopy } from "./paper-electronic-copy.render"
@@ -23,6 +24,9 @@ jest.mock("@repo/db/client", () => ({
 	}),
 }))
 jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/company-branch-scope", () => ({
+	resolveCompanyBranchScope: jest.fn(),
+}))
 jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 jest.mock("./paper-electronic-copy.render", () => ({
 	renderPaperElectronicCopy: jest.fn(async () => Buffer.from("%PDF-copy")),
@@ -81,7 +85,26 @@ beforeEach(() => {
 		.mocked(requireCompanyActor)
 		.mockResolvedValue({ id: "viewer", companyId: "company-a", workspaceRole: "viewer" } as never)
 	jest.mocked(assertActionPageAccess).mockResolvedValue(undefined)
+	jest
+		.mocked(resolveCompanyBranchScope)
+		.mockResolvedValue({ companyId: "company-a", branchId: null } as never)
 })
+
+it.each([false, true])(
+	"denies branch-scoped paper copies without inferring legacy provenance (admin %s)",
+	async isAdmin => {
+		const f = fixture()
+		jest
+			.mocked(requireCompanyActor)
+			.mockResolvedValue({ id: "user", companyId: "company-a", isAdmin, branchId: 3 } as never)
+		jest
+			.mocked(resolveCompanyBranchScope)
+			.mockResolvedValue({ companyId: "company-a", branchId: 3 } as never)
+		await expect(f.service.getCopy(42, "user")).rejects.toThrow(/no verified branch attribution/)
+		expect(f.execute).not.toHaveBeenCalled()
+		expect(renderPaperElectronicCopy).not.toHaveBeenCalled()
+	}
+)
 
 it("reads only the authenticated company's saved paper facts with the register page permission", async () => {
 	const f = fixture()

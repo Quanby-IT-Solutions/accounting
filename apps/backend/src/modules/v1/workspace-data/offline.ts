@@ -21,6 +21,7 @@ import { CreateSalesInvoiceSchema } from "@repo/contracts/src/modules/v1/sales-i
 import { createDBClient } from "@repo/db/client"
 import { salesInvoices, userPageAccess, users } from "@repo/db/schema"
 
+import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { workspaceUser } from "@/common/security/workspace-user"
 
@@ -76,6 +77,7 @@ export class OfflineService {
 			throw new ForbiddenException("Your account cannot access this workspace.")
 		if (!actor.companyId)
 			throw new ConflictException("Set up your company before enabling offline work.")
+		const branchScope = await requireCompanyBranchScope(session.user.id, {}, this.db)
 		const grants = scoped?.isClientWorkspace
 			? scoped.isAdmin
 				? COMPANY_ADMIN_APP_ROUTE_PATHS
@@ -94,6 +96,7 @@ export class OfflineService {
 			actor,
 			role,
 			companyId: actor.companyId,
+			branchId: branchScope.branchId,
 			allowedRoutes: normalizeAllowedRoutes(grants),
 			expiresAt,
 		}
@@ -101,16 +104,13 @@ export class OfflineService {
 
 	private async lastInvoiceNumber(companyId: string) {
 		try {
-			const high = (
-				await this.db.execute(sql`
+			const high = (await this.db.execute(sql`
 					SELECT COALESCE(MAX(CASE WHEN invoice_no ~ '^[0-9]+$' THEN invoice_no::bigint END), 0) AS high
 					FROM sales_invoice
 					WHERE company_id = ${companyId} AND record_origin IS DISTINCT FROM 'historical'
-				`)
-			) as { rows?: { high?: string | number }[] } | { high?: string | number }[]
+				`)) as { rows?: { high?: string | number }[] } | { high?: string | number }[]
 			const highRows = Array.isArray(high) ? high : (high.rows ?? [])
-			const series = (
-				await this.db.execute(sql`
+			const series = (await this.db.execute(sql`
 					SELECT start_no AS "startNo"
 					FROM document_series
 					WHERE company_id = ${companyId}
@@ -118,8 +118,7 @@ export class OfflineService {
 						AND is_primary = true AND is_active = true
 					ORDER BY CASE WHEN document_type = 'sales_invoice' THEN 0 ELSE 1 END
 					LIMIT 1
-				`)
-			) as { rows?: { startNo?: string | number }[] } | { startNo?: string | number }[]
+				`)) as { rows?: { startNo?: string | number }[] } | { startNo?: string | number }[]
 			const seriesRows = Array.isArray(series) ? series : (series.rows ?? [])
 			const issued = Number(highRows[0]?.high ?? 0)
 			const floor = Math.max(0, Number(seriesRows[0]?.startNo ?? 1) - 1)
@@ -130,10 +129,11 @@ export class OfflineService {
 	}
 
 	async context(session: OfflineSession) {
-		const { actor, companyId, allowedRoutes, expiresAt } = await this.workspace(session)
+		const { actor, companyId, branchId, allowedRoutes, expiresAt } = await this.workspace(session)
 		return {
 			userId: actor.id,
 			companyId,
+			branchId,
 			name: actor.name,
 			allowedRoutes,
 			expiresAt,
@@ -193,9 +193,23 @@ export class OfflineService {
 				? { offlineCreatedAt: input.createdAt, offlineReference: input.offlineReference }
 				: {}),
 		}
+		if (input.kind === "sales-draft")
+			await requireCompanyBranchScope(
+				workspace.actor.id,
+				{
+					write: true,
+					requestedBranchId: payload.branchId as number | undefined,
+					requireConcrete: true,
+				},
+				this.db
+			)
 		// Permissions are checked before looking up a receipt, including on retries.
 		const completed = await findOfflineReceipt(this.db, identity)
-		if (completed) return completed
+		if (completed) {
+			if (input.kind === "sales-draft")
+				await this.invoices.get(Number(completed.recordId), workspace.actor.id)
+			return completed
+		}
 
 		if (input.kind === "sales-draft") {
 			const transactionNo = `OFFLINE-${input.mutationId}`
@@ -216,7 +230,10 @@ export class OfflineService {
 				// Unique-key races and a lost connection after COMMIT both replay the
 				// receipt. No retry ever invokes the posting/payment workflow.
 				const receipt = await findOfflineReceipt(this.db, identity)
-				if (receipt) return receipt
+				if (receipt) {
+					await this.invoices.get(Number(receipt.recordId), workspace.actor.id)
+					return receipt
+				}
 				const duplicate = await this.findSalesDraft(transactionNo, identity)
 				if (duplicate) return duplicate
 				throw error
@@ -272,6 +289,7 @@ export class OfflineService {
 			.where(eq(salesInvoices.transactionNo, transactionNo))
 			.limit(1)
 		if (!invoice) return null
+		await this.invoices.get(invoice.id, identity.userId)
 		if (
 			invoice.companyId !== identity.companyId ||
 			invoice.cashierId !== identity.userId ||

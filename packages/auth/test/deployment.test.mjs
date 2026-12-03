@@ -42,6 +42,7 @@ function loadSource(path, modules = {}, globals = {}) {
 }
 
 const deployment = loadSource("packages/auth/src/deployment.ts")
+const productIdentity = loadSource("packages/contracts/src/product-identity.ts")
 const cloudMail = {
 	EMAIL_USER: "sender@example.invalid",
 	EMAIL_PASS: "synthetic-test-mail-password",
@@ -80,6 +81,7 @@ function fixture(environment) {
 			"nodemailer": nodemailer,
 			"zod": { z: { string: () => ({ optional() {} }) } },
 			"@repo/contracts/password-policy": { MIN_PASSWORD_LENGTH: 12, MAX_PASSWORD_LENGTH: 128 },
+			"@repo/contracts/product-identity": productIdentity,
 			"@repo/db/client": { createDBClient: () => ({}) },
 			"@repo/db/schema": {},
 			"./deployment.js": deployment,
@@ -95,6 +97,7 @@ function fixture(environment) {
 			"node:path": { resolve },
 			"nodemailer": nodemailer,
 			"@repo/auth/deployment": deployment,
+			"@repo/contracts/product-identity": productIdentity,
 			"./email": {
 				buildForgotPasswordLinkEmailTemplate: () => "synthetic-mail",
 				buildResetPasswordEmailTemplate: () => "synthetic-mail",

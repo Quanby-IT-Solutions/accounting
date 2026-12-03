@@ -1,3 +1,4 @@
+import { HttpException } from "@nestjs/common"
 import { sql } from "drizzle-orm"
 
 import { fiveDigitBranchCode, seriesBranchCode } from "@repo/contracts/bir-functional"
@@ -5,6 +6,7 @@ import { createDBClient } from "@repo/db/client"
 import { schemaCapability } from "@repo/db/schema-capability"
 
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import type { DataSession } from "./types"
@@ -49,13 +51,10 @@ export async function GET(session: DataSession): Promise<Response> {
 		const db = createDBClient()
 		const companyId = await getCompanyId(db, session.user.id)
 		if (!companyId) return Response.json({ records: [], actorBranchId: null })
+		const scope = await requireCompanyBranchScope(session.user.id, {}, db)
 		const ready = await schemaCapability(db)
-		const actorBranchId =
-			rows<{ branchId: number | null }>(
-				await db.execute(sql`
-					SELECT branch_id AS "branchId" FROM users WHERE id = ${session.user.id} LIMIT 1
-				`)
-			)[0]?.branchId ?? null
+		const actorBranchId = scope.branchId
+		const branchFilter = scope.branchId === null ? sql`` : sql`AND b.id=${scope.branchId}`
 
 		const dbRows = rows<{
 			id: number
@@ -95,7 +94,7 @@ export async function GET(session: DataSession): Promise<Response> {
 					COUNT(t.id)::text    AS "terminalCount"
 				FROM branches b
 				LEFT JOIN pos_terminals t ON t.branch_id = b.id
-				WHERE b.company_id = ${companyId}
+						WHERE b.company_id = ${scope.companyId} ${branchFilter}
 				GROUP BY b.id
 				ORDER BY b.is_head_office DESC, b.series_code NULLS LAST, b.created_at ASC
 			`
@@ -116,7 +115,7 @@ export async function GET(session: DataSession): Promise<Response> {
 					COUNT(t.id)::text    AS "terminalCount"
 				FROM branches b
 				LEFT JOIN pos_terminals t ON t.branch_id = b.id
-				WHERE b.company_id = ${companyId}
+						WHERE b.company_id = ${scope.companyId} ${branchFilter}
 				GROUP BY b.id
 				ORDER BY b.created_at ASC
 			`
@@ -144,6 +143,8 @@ export async function GET(session: DataSession): Promise<Response> {
 
 		return Response.json({ records, actorBranchId, branchSeriesReady: ready.branchSeries })
 	} catch (error) {
+		if (error instanceof HttpException)
+			return Response.json({ message: error.message }, { status: error.getStatus() })
 		console.error("[branches GET]", error)
 		return Response.json(
 			{
@@ -161,9 +162,9 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 	try {
 		const db = createDBClient()
 		const actor = await requireCompanyActor(session.user.id)
-		if (!canWriteCompanyAccounting(actor)) {
+		if (actor.isAdmin !== true || !canWriteCompanyAccounting(actor)) {
 			return Response.json(
-				{ message: "You do not have permission to change branches." },
+				{ message: "Company administrator access is required to change branches." },
 				{ status: 403 }
 			)
 		}

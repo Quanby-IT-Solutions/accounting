@@ -1,9 +1,15 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	ForbiddenException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
+import { resolveCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { assertActionPageAccess } from "@/common/security/page-access"
 
 import { renderPaperElectronicCopy } from "./paper-electronic-copy.render"
@@ -22,6 +28,13 @@ export class PaperElectronicCopyService {
 	async getCopy(id: number, actorId: string | undefined) {
 		const actor = await requireCompanyActor(actorId)
 		await assertActionPageAccess(actor, { routes: PAPER_COPY_REPORT_PAGES }, {})
+		const scope = await resolveCompanyBranchScope(actor, {}, this.db)
+		// The retained paper register has no reliable branch identity. Do not infer it from
+		// a recorder's current assignment, a device or the original paper serial.
+		if (scope.branchId !== null)
+			throw new ForbiddenException(
+				"This paper source has no verified branch attribution. Ask a company administrator to review it from All branches."
+			)
 		if (!Number.isSafeInteger(id) || id <= 0 || id > 2_147_483_647)
 			throw new BadRequestException("Select a valid paper source record.")
 		const result = await this.db.execute(sql`

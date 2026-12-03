@@ -38,6 +38,7 @@ export class UsersController {
 			fullname: user.fullname ?? null,
 			username: user.username ?? null,
 			position: user.position ?? null,
+			branchId: user.branchId ?? null,
 			officeId: user.officeId ?? null,
 			role: this.normalizeRole(user.role),
 			allowedRoutes: user.allowedRoutes,

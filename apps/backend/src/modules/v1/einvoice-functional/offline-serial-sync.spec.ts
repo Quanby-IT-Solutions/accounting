@@ -11,7 +11,10 @@ jest.mock("@repo/db/client", () => ({
 		throw new Error("The sync regression tests must never connect to a database.")
 	}),
 }))
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	...jest.requireActual("@/common/security/actor-policy"),
+	requireCompanyActor: jest.fn(),
+}))
 jest.mock(
 	"@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service",
 	() => ({
@@ -41,9 +44,12 @@ const request = {
 
 type Row = Record<string, any>
 function fixture() {
-	jest
-		.mocked(requireCompanyActor)
-		.mockResolvedValue({ id: "actor-a", companyId: "company-a" } as never)
+	jest.mocked(requireCompanyActor).mockResolvedValue({
+		id: "actor-a",
+		companyId: "company-a",
+		isAdmin: true,
+		role: "accountant",
+	} as never)
 	const rows = new Map<number, Row>([
 		[2, { id: 2, companyId: "company-a", invoiceNo: "000001", status: "posted", branchId: 0 }],
 		[3, { id: 3, companyId: "company-a", invoiceNo: "BR002-000001", status: "draft", branchId: 2 }],
@@ -54,6 +60,7 @@ function fixture() {
 	async function execute(statement: Parameters<PgDialect["sqlToQuery"]>[0]) {
 		const query = new PgDialect().sqlToQuery(statement)
 		queries.push(query)
+		if (query.sql.includes("FROM branches")) return { rows: [{ id: 1 }] }
 		if (query.sql.includes("WHERE transaction_no =")) {
 			const [transactionNo, companyId, idempotencyKey] = query.params
 			return {

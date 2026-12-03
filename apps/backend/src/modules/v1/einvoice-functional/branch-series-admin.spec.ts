@@ -46,7 +46,9 @@ const reserveInput = {
 }
 
 function fixture() {
-	jest.mocked(requireCompanyActor).mockResolvedValue({ companyId: "company-a" } as never)
+	jest
+		.mocked(requireCompanyActor)
+		.mockResolvedValue({ companyId: "company-a", isAdmin: true } as never)
 	jest.mocked(canWriteCompanyAccounting).mockReturnValue(true)
 	const state = {
 		branches: [{ id: 7 }],
@@ -180,6 +182,7 @@ function fixture() {
 	jest.spyOn(service, "branchSeries").mockResolvedValue([])
 	return {
 		service,
+		database,
 		state,
 		queries,
 		committed,
@@ -190,6 +193,56 @@ function fixture() {
 }
 
 beforeEach(() => jest.clearAllMocks())
+
+it("denies staff branch and numbering configuration before opening a write transaction", async () => {
+	const f = fixture()
+	jest.mocked(requireCompanyActor).mockResolvedValue({
+		id: "staff",
+		companyId: "company-a",
+		branchId: 7,
+		isAdmin: false,
+		role: "accountant",
+	} as never)
+	await expect(f.service.saveBranchSeries(input as never, "staff")).rejects.toThrow(
+		/Company administrator/
+	)
+	await expect(
+		f.service.saveBranch(
+			{ code: "001", name: "Changed branch", address: "Changed address", id: 7 } as never,
+			"staff"
+		)
+	).rejects.toThrow(/Company administrator/)
+	expect(f.database.transaction).not.toHaveBeenCalled()
+})
+
+it("lets a company admin change only a branch owned by that company", async () => {
+	jest
+		.mocked(requireCompanyActor)
+		.mockResolvedValue({ id: "admin", companyId: "company-a", isAdmin: true } as never)
+	const execute = jest.fn().mockResolvedValue([{ id: 7 }])
+	const service = Object.create(EinvoiceFunctionalService.prototype) as EinvoiceFunctionalService
+	Object.defineProperty(service, "db", { value: { execute } })
+	jest
+		.spyOn(service as any, "branchNames")
+		.mockResolvedValue([{ id: 7, code: "001", name: "Own branch" }])
+	await expect(
+		service.saveBranch(
+			{ id: 7, code: "001", name: "Own branch", address: "Saved address" } as never,
+			"admin"
+		)
+	).resolves.toMatchObject({ id: 7 })
+	const update = new PgDialect().sqlToQuery(execute.mock.calls[0][0])
+	expect(update.sql).toContain("WHERE id =")
+	expect(update.sql).toContain("AND company_id =")
+	expect(update.params).toContain("company-a")
+	execute.mockResolvedValue([])
+	await expect(
+		service.saveBranch(
+			{ id: 99, code: "001", name: "Foreign branch", address: "Address" } as never,
+			"admin"
+		)
+	).rejects.toThrow(/not found in this workspace/)
+})
 
 describe("transactional branch-series administration", () => {
 	it("rechecks a stale administrator's counter after the allocator's held row lock releases", async () => {

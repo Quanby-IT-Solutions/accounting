@@ -37,6 +37,7 @@ it.each(["vat", "non_vat", "unconfigured"] as const)(
 		const template = { ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType }
 		const service = {
 			getTemplate: jest.fn().mockResolvedValue(template),
+			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 			assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 		}
 		const controller = new InvoicePdfController(service as never)
@@ -75,6 +76,7 @@ it("uses the mixed non-VAT layout when a non-VAT seller has SSPT and exempt line
 			templateType,
 			sellerVatRegistrationType: "non_vat",
 		})),
+		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 	}
 	jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
@@ -129,6 +131,7 @@ it("keeps a VAT seller on the VAT invoice layout", async () => {
 			...DEFAULT_RECEIPT_TEMPLATE,
 			sellerVatRegistrationType: "vat",
 		}),
+		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 	}
 	jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
@@ -176,6 +179,7 @@ it.each(["vatable", "non_vat", "vat_exempt", "zero_rated", "out_of_scope", "mixe
 			getTemplate: jest
 				.fn()
 				.mockResolvedValue({ ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType: "vat" }),
+			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 			assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 		}
 		jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
@@ -194,7 +198,11 @@ it.each(["vatable", "non_vat", "vat_exempt", "zero_rated", "out_of_scope", "mixe
 it.each(["not-a-tax-treatment", "constructor", 12, null])(
 	"rejects invalid draft treatment %j before reading company settings or rendering",
 	async taxTreatment => {
-		const service = { getTemplate: jest.fn(), assertInvoiceScope: jest.fn() }
+		const service = {
+			getTemplate: jest.fn(),
+			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+			assertInvoiceScope: jest.fn(),
+		}
 		const renderCount = jest.mocked(renderInvoicePdf).mock.calls.length
 		await expect(
 			new InvoicePdfController(service as never).pdf(
@@ -262,6 +270,7 @@ describe("draft invoice tax classifications and statutory proof", () => {
 			...DEFAULT_RECEIPT_TEMPLATE,
 			sellerVatRegistrationType: "vat",
 		}),
+		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 	})
 
@@ -398,6 +407,7 @@ it.each([
 		getTemplate: jest
 			.fn()
 			.mockResolvedValue({ ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType: "non_vat" }),
+		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 		assertInvoiceScope: jest.fn(),
 	}
 	jest.mocked(renderInvoicePdf).mockClear()
@@ -413,6 +423,7 @@ it.each([
 it("preserves the shared computed summary through PDF validation and refuses incomplete OCR drafts", async () => {
 	const service = {
 		getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 	}
 	const controller = new InvoicePdfController(service as never)
@@ -472,6 +483,7 @@ describe("invoice PDF request lifetime", () => {
 		jest.useFakeTimers()
 		const service = {
 			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 			assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 		}
 		let signal: AbortSignal | undefined
@@ -503,6 +515,7 @@ describe("invoice PDF request lifetime", () => {
 						finish = resolve
 					})
 			),
+			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 			assertInvoiceScope: jest.fn(),
 		}
 		jest.mocked(renderInvoicePdf).mockClear()
@@ -524,6 +537,7 @@ describe("invoice PDF request lifetime", () => {
 		const response = Object.assign(new EventEmitter(), { writableEnded: false })
 		const service = {
 			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 			assertInvoiceScope: jest.fn(),
 		}
 		let signal: AbortSignal | undefined
@@ -554,6 +568,7 @@ describe("invoice PDF request lifetime", () => {
 		const response = Object.assign(new EventEmitter(), { writableEnded: false })
 		const service = {
 			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
 			assertInvoiceScope: jest.fn(),
 		}
 		let signal: AbortSignal | undefined

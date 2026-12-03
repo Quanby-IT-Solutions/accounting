@@ -1,10 +1,15 @@
-import { BadRequestException, Injectable } from "@nestjs/common"
+import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common"
 import { eq, sql } from "drizzle-orm"
 import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
 import { companies } from "@repo/db/schema"
 import { isMissingSchemaError } from "@repo/db/schema-capability"
+
+import {
+	resolveCompanyBranchScope,
+	type CompanyBranchScope,
+} from "@/common/security/company-branch-scope"
 
 import { displayBusinessDate } from "./business-date"
 import { requireReadingActor } from "./reading-access"
@@ -66,7 +71,8 @@ export class SalesSummaryService {
 	): Promise<SalesSummaryReport> {
 		if (input.from > input.to) throw new BadRequestException("The period end is before the start.")
 		const actor = await requireReadingActor(actorId, mode)
-		const loaded = await this.load(actor.companyId, input.to)
+		const scope = await resolveCompanyBranchScope(actor, { write: mode === "write" }, this.db)
+		const loaded = await this.load(scope, input.to)
 		const summary = buildSalesSummary({
 			from: input.from,
 			to: input.to,
@@ -88,7 +94,8 @@ export class SalesSummaryService {
 			throw new BadRequestException("The period end is before the start.")
 		const actor = await requireReadingActor(actorId, "read")
 		const to = input.to || "9999-12-31"
-		const loaded = await this.load(actor.companyId, to)
+		const scope = await resolveCompanyBranchScope(actor, {}, this.db)
+		const loaded = await this.load(scope, to)
 		return statutoryBookLines(input.book, loaded.invoices, { from: input.from, to: input.to })
 	}
 
@@ -101,7 +108,8 @@ export class SalesSummaryService {
 		return { fileName: input.fileName, contentBase64 }
 	}
 
-	private async load(companyId: string, to: string) {
+	private async load(scope: Pick<CompanyBranchScope, "companyId" | "branchId">, to: string) {
+		const { companyId, branchId } = scope
 		const end = paddedEnd(to)
 		const [company] = await this.db
 			.select({ legalName: companies.legalName, tradeName: companies.tradeName })
@@ -109,6 +117,10 @@ export class SalesSummaryService {
 			.where(eq(companies.id, companyId))
 			.limit(1)
 		const invoiceColumns = await this.tableColumns("sales_invoice")
+		if (branchId !== null && !invoiceColumns.has("branch_id"))
+			throw new ForbiddenException(
+				"Branch-attributed invoice evidence is required for this report."
+			)
 		const customerColumns = await this.tableColumns("customers")
 		const invoiceRows = rowsOf<Record<string, unknown>>(
 			await this.db.execute(sql`
@@ -116,6 +128,7 @@ export class SalesSummaryService {
 				FROM sales_invoice
 				LEFT JOIN customers ON customers.id = sales_invoice.customer_id
 				WHERE sales_invoice.company_id = ${companyId}
+					${branchId === null ? sql`` : sql`AND sales_invoice.branch_id=${branchId}`}
 					AND sales_invoice.status::text IN ('posted', 'paid', 'partially_paid', 'refunded', 'voided')
 					AND sales_invoice.transaction_date <= ${end}
 				ORDER BY sales_invoice.transaction_date ASC, sales_invoice.id ASC
@@ -125,8 +138,15 @@ export class SalesSummaryService {
 		const [allocations, discountRows, returnRows, refundRows] = await Promise.all([
 			this.groupAllocations(ids, invoiceColumns),
 			this.discountRows(ids),
-			this.adjustmentRows("sales_returns", "return_amount", "returned_at", companyId, end),
-			this.adjustmentRows("refund_transactions", "refund_amount", "refunded_at", companyId, end),
+			this.adjustmentRows("sales_returns", "return_amount", "returned_at", companyId, end, ids),
+			this.adjustmentRows(
+				"refund_transactions",
+				"refund_amount",
+				"refunded_at",
+				companyId,
+				end,
+				ids
+			),
 		])
 		const reversed = new Set(
 			discountRows.flatMap(row => (row.reversalOfId ? [row.reversalOfId] : []))
@@ -250,8 +270,10 @@ export class SalesSummaryService {
 		amountColumn: "return_amount" | "refund_amount",
 		dateColumn: "returned_at" | "refunded_at",
 		companyId: string,
-		end: Date
+		end: Date,
+		invoiceIds: number[]
 	) {
+		if (!invoiceIds.length) return []
 		const columns = await this.tableColumns(table)
 		if (!columns.has("sales_invoice_id") || !columns.has(amountColumn) || !columns.has(dateColumn))
 			return []
@@ -260,6 +282,10 @@ export class SalesSummaryService {
 			FROM ${sql.raw(table)} AS adjustment
 			INNER JOIN sales_invoice ON sales_invoice.id = adjustment.sales_invoice_id
 			WHERE sales_invoice.company_id = ${companyId}
+				AND sales_invoice.id IN (${sql.join(
+					invoiceIds.map(id => sql`${id}`),
+					sql`, `
+				)})
 				AND adjustment.${sql.raw(dateColumn)} <= ${end}
 		`)
 	}

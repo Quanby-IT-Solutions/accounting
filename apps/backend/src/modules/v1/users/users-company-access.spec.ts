@@ -2,6 +2,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 
 import {
 	accounts,
+	branches,
 	passwordHistory,
 	securityEvents,
 	sessions,
@@ -38,6 +39,7 @@ jest.mock("./email.service", () => ({ EmailService: class {} }))
 const admin = {
 	id: "admin-a",
 	companyId: "company-a",
+	branchId: null,
 	name: "Company Admin",
 	email: "admin@example.test",
 	role: "super_administrator",
@@ -51,6 +53,7 @@ const accountant = {
 	...admin,
 	id: "accountant-a",
 	name: "Accountant",
+	branchId: 11,
 	role: "accountant",
 	isAdmin: false,
 	allowedRoutes: ["/dashboard", "/accounting/sales-invoice"],
@@ -60,6 +63,7 @@ const createInput = {
 	email: " accountant@example.test ",
 	password: "long-enough-password",
 	name: "Accountant",
+	branchId: 11,
 	role: "accountant",
 	isAdmin: false,
 	allowedRoutes: accountant.allowedRoutes,
@@ -89,6 +93,7 @@ function fixture(
 		writeError?: unknown
 		otherAdmins?: object[]
 		concurrentTarget?: Record<string, unknown>
+		freshManager?: boolean
 	} = {}
 ) {
 	const service: any = Object.create(UsersService.prototype)
@@ -109,6 +114,7 @@ function fixture(
 		const columnFields: Record<string, string> = {
 			id: "id",
 			company_id: "companyId",
+			branch_id: "branchId",
 			role: "role",
 			isAdmin: "isAdmin",
 			is_suspended: "isSuspended",
@@ -163,10 +169,18 @@ function fixture(
 		}),
 		execute: jest.fn(),
 		select: () => ({
-			from: () => ({
+			from: (table: unknown) => ({
 				where: (condition: unknown) => {
 					tx.adminPredicate = condition
-					return { limit: async () => options.otherAdmins ?? [] }
+					return {
+						limit: async () => options.otherAdmins ?? [],
+						for: async () =>
+							table === branches
+								? [{ id: new PgDialect().sqlToQuery(condition as never).params[0] }]
+								: options.freshManager === false
+									? []
+									: [{ id: actor.id }],
+					}
 				},
 			}),
 		}),
@@ -270,7 +284,7 @@ describe("company Admin and Accountant hierarchy", () => {
 		expect(service.issuePasswordResetLink).not.toHaveBeenCalled()
 	})
 
-	it("returns a committed usable account when optional setup mail fails", async () => {
+	it("creates a usable account without automatically sending a setup email", async () => {
 		const { service, writes } = fixture()
 		service.issuePasswordResetLink.mockRejectedValue(new Error("Delivery unavailable"))
 		await expect(service.create(createInput, admin.id)).resolves.toMatchObject({
@@ -279,6 +293,7 @@ describe("company Admin and Accountant hierarchy", () => {
 		})
 		expect(writes.some(write => write.table === accounts)).toBe(true)
 		expect(writes.some(write => write.table === securityEvents)).toBe(true)
+		expect(service.issuePasswordResetLink).not.toHaveBeenCalled()
 	})
 
 	it("creates an inactive account without inviting it to sign in", async () => {
@@ -300,7 +315,7 @@ describe("company Admin and Accountant hierarchy", () => {
 	it("uses the platform actor's current company and derives company Admin authority from the role", async () => {
 		const { service, writes } = fixture()
 		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
-		await service.create({ ...createInput, role: "super_administrator" }, admin.id)
+		await service.create({ ...createInput, branchId: null, role: "super_administrator" }, admin.id)
 		expect(writes.find(write => write.table === users).value).toMatchObject({
 			companyId: "company-a",
 			role: "super_administrator",
@@ -347,6 +362,7 @@ describe("company Admin and Accountant hierarchy", () => {
 		await service.create(
 			{
 				...createInput,
+				branchId: null,
 				role: "super_administrator",
 				allowedRoutes: ["/dashboard", "/accounting/user-management"],
 			},
@@ -951,5 +967,39 @@ describe("company Admin and Accountant hierarchy", () => {
 		await service.update(accountant.id, { isSuspended: true }, admin.id)
 		expect(writes.find(write => write.table === users).value.isSuspended).toBe(true)
 		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(true)
+	})
+})
+
+describe("branch assignment authorization at account writes", () => {
+	it("saves the validated branch and does not send unsolicited setup mail", async () => {
+		const { service, writes } = fixture()
+		await service.create(createInput, admin.id)
+		expect(writes.find(write => write.table === users).value.branchId).toBe(11)
+		expect(service.issuePasswordResetLink).not.toHaveBeenCalled()
+	})
+	it("revokes existing sessions in the same transaction when the assigned branch changes", async () => {
+		const { service, writes } = fixture()
+		await service.update(accountant.id, { branchId: 12 }, admin.id)
+		expect(writes.find(write => write.table === users).value.branchId).toBe(12)
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(true)
+	})
+	it.each(["create", "update"])(
+		"rejects revoked administrator authority before %s writes",
+		async operation => {
+			const { service, writes } = fixture(admin, { freshManager: false })
+			await expect(
+				operation === "create"
+					? service.create(createInput, admin.id)
+					: service.update(accountant.id, { branchId: 12 }, admin.id)
+			).rejects.toThrow("administration access changed")
+			expect(writes).toEqual([])
+		}
+	)
+	it("does not let staff assign its own branch through a profile update", async () => {
+		const { service, writes } = fixture(accountant as never)
+		await expect(
+			service.update(accountant.id, { branchId: 12 }, accountant.id)
+		).rejects.toMatchObject({ status: 403 })
+		expect(writes).toEqual([])
 	})
 })

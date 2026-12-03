@@ -1,7 +1,11 @@
 import { ForbiddenException, NotFoundException } from "@nestjs/common"
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import {
+	canWriteCompanyAccounting,
+	isPlatformAdministrator,
+	requireCompanyActor,
+} from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { bindWorkspaceActor, runWorkspaceContext } from "@/common/security/workspace-context"
 
@@ -15,6 +19,7 @@ jest.mock("@repo/db/client", () => ({
 jest.mock("@/common/security/actor-policy", () => ({
 	requireCompanyActor: jest.fn(),
 	canWriteCompanyAccounting: jest.fn(),
+	isPlatformAdministrator: jest.fn(() => false),
 }))
 jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 
@@ -48,7 +53,11 @@ function fixture() {
 	const execute = jest.fn(async (statement: Parameters<PgDialect["sqlToQuery"]>[0]) => {
 		const query = new PgDialect().sqlToQuery(statement)
 		queries.push(query)
-		if (query.sql.includes("FROM users")) return { rows: state.user ? [state.user] : [] }
+		if (query.sql.includes("FROM users")) {
+			// Catch the fresh-DB 42703 regression before a saved-document read.
+			expect(query.sql).toContain('"users"."isAdmin" AS "isAdmin"')
+			return { rows: state.user ? [state.user] : [] }
+		}
 		if (query.sql.includes("FROM branches")) return { rows: state.branchExists ? [{ id: 2 }] : [] }
 		if (query.sql.includes("FROM transaction_documents")) return { rows: state.documents }
 		if (query.sql.includes("FROM sales_payments"))
@@ -64,6 +73,7 @@ function fixture() {
 
 beforeEach(() => {
 	jest.clearAllMocks()
+	jest.mocked(isPlatformAdministrator).mockReturnValue(false)
 	jest.mocked(requireCompanyActor).mockResolvedValue(actor as never)
 	jest.mocked(assertActionPageAccess).mockResolvedValue(undefined)
 	jest
@@ -307,7 +317,8 @@ it("does not list multiple invoice relationships for one payment archive", async
 	)
 })
 
-it("keeps the verified client workspace company and authority while rereading its home user", async () => {
+it("keeps explicitly authorized platform support workspace authority while rereading its home user", async () => {
+	jest.mocked(isPlatformAdministrator).mockReturnValue(true)
 	const f = fixture()
 	const selected = {
 		...actor,

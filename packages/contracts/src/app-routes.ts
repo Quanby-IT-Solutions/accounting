@@ -484,11 +484,12 @@ export type AppRouteCategory = (typeof VISITABLE_APP_ROUTES)[number]["category"]
 /** Tenant grants never include platform administration or another workspace's tools. */
 export const COMPANY_ADMIN_APP_ROUTE_PATHS: AppRoutePath[] = APP_ROUTE_PATHS.filter(
 	path =>
-		path === DASHBOARD_ROUTE ||
-		path === "/account" ||
-		path.startsWith("/accounting") ||
-		path === "/shared/suppliers-directory" ||
-		["/help", "/privacy", "/settings", "/compliance"].includes(path)
+		path !== "/accounting/client-workspaces" &&
+		(path === DASHBOARD_ROUTE ||
+			path === "/account" ||
+			path.startsWith("/accounting") ||
+			path === "/shared/suppliers-directory" ||
+			["/help", "/privacy", "/settings", "/compliance"].includes(path))
 )
 
 export const ACCOUNTANT_APP_ROUTE_PATHS: AppRoutePath[] = COMPANY_ADMIN_APP_ROUTE_PATHS.filter(

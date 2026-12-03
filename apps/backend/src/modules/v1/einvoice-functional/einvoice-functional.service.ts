@@ -28,6 +28,7 @@ import {
 import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import type { V1Inputs } from "@/config/contract-types"
 import { assertOfflineFinalIssuanceAllowed } from "@/modules/v1/sales-controls/paper-recovery-policy"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
@@ -62,7 +63,7 @@ export class EinvoiceFunctionalService {
 	}
 
 	async manualInvoices(input: V1Inputs["einvoiceFunctional"]["manualInvoices"], actorId: string) {
-		const companyId = (await requireCompanyActor(actorId)).companyId
+		const scope = await requireCompanyBranchScope(actorId, {}, this.db)
 		if (!(await schemaCapability(this.db)).birFunctional) return []
 		const from = input?.from
 		const to = input?.to
@@ -73,7 +74,8 @@ export class EinvoiceFunctionalService {
 			.from(salesInvoices)
 			.where(
 				and(
-					eq(salesInvoices.companyId, companyId),
+					eq(salesInvoices.companyId, scope.companyId),
+					scope.branchId === null ? undefined : eq(salesInvoices.branchId, scope.branchId),
 					sql`manual_serial IS NOT NULL`,
 					from ? gte(salesInvoices.transactionDate, new Date(`${from}T00:00:00+08:00`)) : undefined,
 					to ? lte(salesInvoices.transactionDate, new Date(`${to}T23:59:59+08:00`)) : undefined
@@ -270,12 +272,24 @@ export class EinvoiceFunctionalService {
 	}
 
 	async offlineBlocks(actorId: string) {
-		if (!(await schemaCapability(this.db)).birFunctional) return []
-		const companyId = (await requireCompanyActor(actorId)).companyId
+		const scope = await requireCompanyBranchScope(actorId, {}, this.db)
+		const ready = await schemaCapability(this.db)
+		if (!ready.birFunctional) return []
+		const aliases = await this.branchReadAliases(
+			await this.branchNames(scope.companyId, ready.branchSeries, scope.branchId),
+			scope.branchId,
+			scope.companyId,
+			ready.branchSeries
+		)
 		const blocks = await this.db
 			.select()
 			.from(offlineNumberBlocks)
-			.where(eq(offlineNumberBlocks.companyId, companyId))
+			.where(
+				and(
+					eq(offlineNumberBlocks.companyId, scope.companyId),
+					aliases ? inArray(offlineNumberBlocks.branchCode, aliases) : undefined
+				)
+			)
 			.orderBy(desc(offlineNumberBlocks.id))
 		const usage = blocks.length
 			? await this.db
@@ -313,8 +327,10 @@ export class EinvoiceFunctionalService {
 		if (!ready.birFunctional || !ready.branchSeries)
 			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const actor = await requireCompanyActor(actorId)
-		if (!canWriteCompanyAccounting(actor))
-			throw new ForbiddenException("Accounting write access is required to change a branch series.")
+		if (actor.isAdmin !== true)
+			throw new ForbiddenException(
+				"Company administrator access is required to change a branch series."
+			)
 		const companyId = actor.companyId
 		const seriesCode = seriesBranchCode(input.branchCode)
 		if (!seriesCode)
@@ -559,31 +575,45 @@ export class EinvoiceFunctionalService {
 	}
 
 	async branchSeries(actorId: string) {
+		const scope = await requireCompanyBranchScope(actorId, {}, this.db)
 		const ready = await schemaCapability(this.db)
 		if (!ready.birFunctional) return []
-		const companyId = (await requireCompanyActor(actorId)).companyId
-		const directory = await this.branchNames(companyId, ready.branchSeries)
+		const companyId = scope.companyId
+		const directory = await this.branchNames(companyId, ready.branchSeries, scope.branchId)
+		const aliases = await this.branchReadAliases(
+			directory,
+			scope.branchId,
+			companyId,
+			ready.branchSeries
+		)
 		const issued = ready.branchSeries
-			? await this.issuedNumbers(companyId)
+			? await this.issuedNumbers(companyId, scope.branchId)
 			: new Map<string, number>()
-		const companyRows = await this.db
-			.select()
-			.from(documentSeries)
-			.where(
-				and(
-					eq(documentSeries.companyId, companyId),
-					eq(documentSeries.isPrimary, true),
-					eq(documentSeries.isActive, true)
-				)
-			)
+		const companyRows =
+			!aliases || aliases.includes(HEAD_OFFICE_SERIES_CODE)
+				? await this.db
+						.select()
+						.from(documentSeries)
+						.where(
+							and(
+								eq(documentSeries.companyId, companyId),
+								eq(documentSeries.isPrimary, true),
+								eq(documentSeries.isActive, true)
+							)
+						)
+				: []
 		const branchRows = await this.db
 			.select()
 			.from(branchDocumentSeries)
 			.where(
-				and(eq(branchDocumentSeries.companyId, companyId), eq(branchDocumentSeries.isActive, true))
+				and(
+					eq(branchDocumentSeries.companyId, companyId),
+					eq(branchDocumentSeries.isActive, true),
+					aliases ? inArray(branchDocumentSeries.branchCode, aliases) : undefined
+				)
 			)
 			.orderBy(branchDocumentSeries.branchCode)
-		const permits = ready.branchSeries ? await this.branchPermits(companyId) : new Map()
+		const permits = ready.branchSeries ? await this.branchPermits(companyId, aliases) : new Map()
 		const headOffice = directory.find(branch => branch.code === HEAD_OFFICE_SERIES_CODE)
 		const companySeries = companyRows
 			.filter(row =>
@@ -647,14 +677,15 @@ export class EinvoiceFunctionalService {
 	}
 
 	async branchDirectory(actorId: string) {
-		const actor = await requireCompanyActor(actorId)
+		const scope = await requireCompanyBranchScope(actorId, {}, this.db)
+		const actor = scope.actor
 		const ready = await schemaCapability(this.db)
-		const branches = await this.branchNames(actor.companyId, ready.branchSeries)
+		const branches = await this.branchNames(actor.companyId, ready.branchSeries, scope.branchId)
 		const series = ready.birFunctional ? await this.branchSeries(actorId) : []
 		return {
 			ready: ready.branchSeries,
-			canWrite: canWriteCompanyAccounting(actor),
-			actorBranchId: actor.branchId ?? null,
+			canWrite: actor.isAdmin === true && canWriteCompanyAccounting(actor),
+			actorBranchId: scope.branchId,
 			branches,
 			series,
 		}
@@ -664,8 +695,8 @@ export class EinvoiceFunctionalService {
 		const ready = await schemaCapability(this.db)
 		if (!ready.branchSeries) throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const actor = await requireCompanyActor(actorId)
-		if (!canWriteCompanyAccounting(actor))
-			throw new ForbiddenException("Accounting write access is required to change branches.")
+		if (actor.isAdmin !== true)
+			throw new ForbiddenException("Company administrator access is required to change branches.")
 		const companyId = actor.companyId
 		const seriesCode = seriesBranchCode(input.code)
 		if (!seriesCode)
@@ -722,7 +753,43 @@ export class EinvoiceFunctionalService {
 		return saved
 	}
 
-	private async branchNames(companyId: string, seriesReady: boolean) {
+	private async branchReadAliases(
+		directory: { id: number; code: string }[],
+		branchId: number | null,
+		companyId: string,
+		seriesReady: boolean
+	) {
+		if (branchId === null) return undefined
+		const code = seriesBranchCode(directory.find(branch => branch.id === branchId)?.code)
+		if (!code)
+			throw new ForbiddenException(
+				"This branch has no valid invoice series code. Ask your company administrator to review its setup."
+			)
+		const aliases = [code, fiveDigitBranchCode(code)]
+		const aliasList = sql.join(
+			aliases.map(alias => sql`${alias}`),
+			sql`, `
+		)
+		const matches = rowsOf<{ id: number }>(
+			await this.db.execute(sql`
+			SELECT id FROM branches WHERE company_id=${companyId}
+				AND (code IN (${aliasList}) ${seriesReady ? sql`OR series_code IN (${aliasList})` : sql``})
+			LIMIT 2
+		`)
+		)
+		if (matches.length !== 1 || matches[0]?.id !== branchId)
+			throw new ForbiddenException(
+				"This branch series code is ambiguous. Ask your company administrator to review its setup."
+			)
+		return aliases
+	}
+
+	private async branchNames(
+		companyId: string,
+		seriesReady: boolean,
+		branchId: number | null = null
+	) {
+		const branchFilter = branchId === null ? sql`` : sql`AND id=${branchId}`
 		if (!seriesReady) {
 			const rows = rowsOf<{
 				id: number
@@ -733,7 +800,7 @@ export class EinvoiceFunctionalService {
 			}>(
 				await this.db.execute(sql`
 					SELECT id, code, name, address, is_head_office AS "isHeadOffice"
-					FROM branches WHERE company_id = ${companyId}
+					FROM branches WHERE company_id = ${companyId} ${branchFilter}
 					ORDER BY is_head_office DESC, code
 				`)
 			)
@@ -757,7 +824,7 @@ export class EinvoiceFunctionalService {
 			await this.db.execute(sql`
 				SELECT id, COALESCE(series_code, code) AS code, name, address,
 					tin_branch_suffix AS "tinBranchSuffix", is_head_office AS "isHeadOffice"
-				FROM branches WHERE company_id = ${companyId}
+				FROM branches WHERE company_id = ${companyId} ${branchFilter}
 				ORDER BY is_head_office DESC, series_code NULLS LAST, code
 			`)
 		)
@@ -771,7 +838,7 @@ export class EinvoiceFunctionalService {
 		}))
 	}
 
-	private async issuedNumbers(companyId: string) {
+	private async issuedNumbers(companyId: string, branchId: number | null = null) {
 		const rows = rowsOf<{ branchCode: string; documentType: string; lastIssued: number | string }>(
 			await this.db.execute(sql`
 				SELECT series_branch_code AS "branchCode",
@@ -779,20 +846,32 @@ export class EinvoiceFunctionalService {
 					MAX(series_number) AS "lastIssued"
 				FROM sales_invoice
 				WHERE company_id = ${companyId} AND series_number IS NOT NULL AND series_branch_code IS NOT NULL
+					${branchId === null ? sql`` : sql`AND branch_id=${branchId}`}
 				GROUP BY 1, 2
 			`)
 		)
-		return new Map(
-			rows.map(row => [`${row.branchCode}:${row.documentType}`, Number(row.lastIssued)])
-		)
+		const issued = new Map<string, number>()
+		for (const row of rows) {
+			const key = `${seriesBranchCode(row.branchCode) ?? row.branchCode}:${row.documentType}`
+			issued.set(key, Math.max(issued.get(key) ?? 0, Number(row.lastIssued)))
+		}
+		return issued
 	}
 
-	private async branchPermits(companyId: string) {
+	private async branchPermits(companyId: string, aliases?: string[]) {
 		const rows = rowsOf<{ id: number; atpNo: string | null; ptuNo: string | null }>(
 			await this.db.execute(sql`
 				SELECT id, atp_no AS "atpNo", ptu_no AS "ptuNo"
 				FROM branch_document_series
 				WHERE company_id = ${companyId}
+					${
+						aliases
+							? sql`AND branch_code IN (${sql.join(
+									aliases.map(code => sql`${code}`),
+									sql`, `
+								)})`
+							: sql``
+					}
 			`)
 		)
 		return new Map(rows.map(row => [row.id, row]))

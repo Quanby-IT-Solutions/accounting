@@ -26,6 +26,7 @@ import { getPasswordPolicyErrors } from "@repo/contracts/password-policy"
 import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
+	branches,
 	companies,
 	companyWorkspaceMemberships,
 	passwordHistory,
@@ -255,10 +256,71 @@ export class UsersService {
 		)
 	}
 
+	private async assertUserManager(
+		tx: DbTransaction,
+		actor: Awaited<ReturnType<typeof requireCurrentActor>>
+	) {
+		const homeCompanyId = actor.homeCompanyId === undefined ? actor.companyId : actor.homeCompanyId
+		const [fresh] = await tx
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				and(
+					eq(users.id, actor.id),
+					homeCompanyId ? eq(users.companyId, homeCompanyId) : isNull(users.companyId),
+					!isPlatformAdministrator(actor.id) ? eq(users.isAdmin, true) : undefined,
+					eq(users.isSuspended, false),
+					isNull(users.lockedAt),
+					eq(users.mustChangePassword, false)
+				)
+			)
+			.for("share")
+		if (!fresh)
+			throw new ForbiddenException("User administration access changed. Reload before saving.")
+	}
+
+	private async resolveUserBranch(
+		tx: DbTransaction,
+		input: {
+			companyId: string | null
+			role: UserRow["role"]
+			isAdmin: boolean
+			branchId?: number | null
+		}
+	): Promise<number | null> {
+		if (input.isAdmin && input.role === "super_administrator") {
+			if (input.branchId !== null && input.branchId !== undefined)
+				throw new BadRequestException(
+					"Company administrators use all company branches; remove the branch assignment."
+				)
+			return null
+		}
+		if (!input.companyId || !Number.isSafeInteger(input.branchId) || Number(input.branchId) <= 0)
+			throw new BadRequestException("Assign staff to one active branch in this company.")
+		const [branch] = await tx
+			.select({ id: branches.id })
+			.from(branches)
+			.where(
+				and(
+					eq(branches.id, input.branchId!),
+					eq(branches.companyId, input.companyId),
+					eq(branches.isActive, true),
+					eq(branches.status, "active")
+				)
+			)
+			.for("share")
+		if (!branch) throw new BadRequestException("Select an active branch in this company.")
+		return branch.id
+	}
+
 	private async clientAssignmentFirm(
 		tx: DbTransaction,
 		actor: Awaited<ReturnType<typeof requireHomeActor>>
 	) {
+		if (!isPlatformAdministrator(actor.id))
+			throw new ForbiddenException(
+				"Client assignment changes require explicit platform administrator access."
+			)
 		if (
 			!actor.companyId ||
 			!actor.isAdmin ||
@@ -458,6 +520,9 @@ export class UsersService {
 			user.companyId === null ? isNull(users.companyId) : eq(users.companyId, user.companyId),
 			eq(users.role, user.role),
 			eq(users.isAdmin, user.isAdmin),
+			typeof user.branchId === "number"
+				? eq(users.branchId, user.branchId)
+				: isNull(users.branchId),
 			eq(users.isSuspended, user.isSuspended),
 			user.lockedAt ? eq(users.lockedAt, user.lockedAt) : isNull(users.lockedAt),
 			// PostgreSQL defaults can contain microseconds that JavaScript Dates cannot retain.
@@ -680,6 +745,13 @@ export class UsersService {
 
 		const newUser = await this.db
 			.transaction(async tx => {
+				await this.assertUserManager(tx, actor)
+				const branchId = await this.resolveUserBranch(tx, {
+					companyId,
+					role,
+					isAdmin: role === "super_administrator",
+					branchId: createUserDto.branchId,
+				})
 				const assignmentFirm = hasClientAssignments
 					? await this.clientAssignmentFirm(tx, actor)
 					: undefined
@@ -692,6 +764,7 @@ export class UsersService {
 						fullname: createUserDto.fullname,
 						username: createUserDto.username,
 						position: createUserDto.position,
+						branchId,
 						officeId: createUserDto.officeId ?? null,
 						image: createUserDto.image,
 						firstname: createUserDto.firstname,
@@ -763,16 +836,6 @@ export class UsersService {
 				return createdUser
 			})
 			.catch(rethrowAccountWriteError)
-
-		// Deliver a one-use setup link rather than emailing a password.
-		if (!newUser.isSuspended) {
-			try {
-				await this.issuePasswordResetLink(createUserDto.email)
-			} catch {
-				// Account and temporary credential are already committed and usable.
-				logger.warn(`Setup email could not be prepared for user ${userId}`)
-			}
-		}
 
 		return this.hydrateOne(newUser)
 	}
@@ -956,6 +1019,7 @@ export class UsersService {
 				"role",
 				"isAdmin",
 				"companyId",
+				"branchId",
 				"isSuspended",
 				"lockedAt",
 				"mustChangePassword",
@@ -985,6 +1049,26 @@ export class UsersService {
 
 		const updatedUser = await this.db
 			.transaction(async tx => {
+				if (!selfProfileOnly) await this.assertUserManager(tx, actor)
+				const branchChanged =
+					changes.branchId !== undefined ||
+					changes.role !== undefined ||
+					changes.companyId !== undefined ||
+					changes.isSuspended === false
+				const branchId =
+					!selfProfileOnly && branchChanged
+						? await this.resolveUserBranch(tx, {
+								companyId: changes.companyId ?? currentUser.companyId,
+								role: nextRole,
+								isAdmin: nextIsAdmin,
+								branchId:
+									nextIsAdmin && nextRole === "super_administrator"
+										? (changes.branchId ?? null)
+										: changes.branchId === undefined
+											? currentUser.branchId
+											: changes.branchId,
+							})
+						: undefined
 				const assignmentFirm =
 					clientWorkspaceIds !== undefined ? await this.clientAssignmentFirm(tx, actor) : undefined
 				if (removesAdministrator) {
@@ -999,6 +1083,7 @@ export class UsersService {
 					.update(users)
 					.set({
 						...changes,
+						...(branchId !== undefined ? { branchId } : {}),
 						...(emailChanged ? { emailVerified: false } : {}),
 						restrictedRedirectPath: nextRestrictedRedirectPath,
 						updatedAt: new Date(),
@@ -1024,7 +1109,12 @@ export class UsersService {
 				}
 
 				// Invalidate sessions in the same transaction as security or assignment changes.
-				if (pageAccessChanged || emailChanged || securityChanged) {
+				if (
+					pageAccessChanged ||
+					emailChanged ||
+					securityChanged ||
+					(branchId !== undefined && branchId !== currentUser.branchId)
+				) {
 					await tx.delete(sessions).where(eq(sessions.userId, id))
 				}
 				return row

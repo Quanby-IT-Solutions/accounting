@@ -1,9 +1,14 @@
 import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
 
+import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
+
 import { OfflineService } from "./offline"
 import { findOfflineReceipt } from "./offline-receipts"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/common/security/company-branch-scope", () => ({
+	requireCompanyBranchScope: jest.fn(),
+}))
 jest.mock("@repo/contracts", () => ({
 	...jest.requireActual("@repo/contracts/src/app-roles"),
 	...jest.requireActual("@repo/contracts/src/app-routes"),
@@ -37,7 +42,8 @@ describe("authenticated offline sync", () => {
 	}
 	function fixture(routes = ["/accounting/sales-invoice"]) {
 		const create = jest.fn().mockResolvedValue({ id: 71 })
-		const service = new OfflineService({ create } as never)
+		const get = jest.fn().mockResolvedValue({ id: 71, companyId: "company", branchId: 1 })
+		const service = new OfflineService({ create, get } as never)
 		const workspace = jest.spyOn(service as any, "workspace").mockResolvedValue({
 			actor: { id: "user" },
 			companyId: "company",
@@ -45,9 +51,30 @@ describe("authenticated offline sync", () => {
 			role: "super_administrator",
 		})
 		jest.spyOn(service as any, "findSalesDraft").mockResolvedValue(null)
-		return { service, create, workspace }
+		return { service, create, get, workspace }
 	}
-	beforeEach(() => jest.resetAllMocks())
+	beforeEach(() => {
+		jest.resetAllMocks()
+		jest
+			.mocked(requireCompanyBranchScope)
+			.mockResolvedValue({ companyId: "company", branchId: 1, actor: { id: "user" } } as never)
+	})
+
+	it("rechecks branch authority before returning a completed offline acknowledgement", async () => {
+		const { service, get } = fixture()
+		jest.mocked(findOfflineReceipt).mockResolvedValue(result)
+		await expect(service.sync({ user: { id: "user" } }, body)).resolves.toEqual(result)
+		expect(get).toHaveBeenCalledWith(71, "user")
+	})
+	it("denies a draft from another selected branch before any receipt or invoice write", async () => {
+		const { service, create } = fixture()
+		jest.mocked(requireCompanyBranchScope).mockRejectedValue(new Error("Branch workspace changed"))
+		await expect(service.sync({ user: { id: "user" } }, body)).rejects.toThrow(
+			"Branch workspace changed"
+		)
+		expect(findOfflineReceipt).not.toHaveBeenCalled()
+		expect(create).not.toHaveBeenCalled()
+	})
 
 	it("passes verified actor identity and a server-only draft flag for cash sales", async () => {
 		const { service, create } = fixture()
@@ -220,14 +247,14 @@ describe("authenticated offline sync", () => {
 			}),
 		})
 		select.mockReturnValueOnce({
-			from: () => ({ where: async () => [{ routePath: "/accounting/schedules" }] }),
+			from: () => ({ where: async () => [{ routePath: "/accounting/customers" }] }),
 		})
 		Object.defineProperty(service, "db", { value: { select } })
 		const context = await service.context({ user: { id: "u" } })
 		expect(context).toEqual(
 			expect.objectContaining({ userId: "u", companyId: "c", name: "Accountant" })
 		)
-		expect(context.allowedRoutes).toContain("/accounting/schedules")
+		expect(context.allowedRoutes).toContain("/accounting/customers")
 		expect(context.allowedRoutes).not.toContain("/accounting/sales-invoice")
 	})
 })

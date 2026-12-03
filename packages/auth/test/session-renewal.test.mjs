@@ -71,6 +71,7 @@ function actualOptions() {
 		"nodemailer": { createTransport: () => ({}) },
 		"zod": { z: { string: () => ({ optional() {} }) } },
 		"@repo/contracts/password-policy": { MIN_PASSWORD_LENGTH: 12, MAX_PASSWORD_LENGTH: 128 },
+		"@repo/contracts/product-identity": load("packages/contracts/src/product-identity.ts"),
 		"@repo/db/client": { createDBClient: () => db },
 		"@repo/db/schema": { users: {} },
 		"./deployment.js": deployment,
