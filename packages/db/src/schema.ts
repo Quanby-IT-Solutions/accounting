@@ -507,6 +507,21 @@ export const systemProviderProfile = createTable(
 	]
 ).enableRLS()
 
+/** Completed, audited imports make replay safe without overwriting later invoice activity. */
+export const invoicingSeedImports = createTable(
+	"invoicing_seed_imports",
+	t => ({
+		sourceSha256: t.text("source_sha256").primaryKey(),
+		sourceName: t.text("source_name").notNull(),
+		manifest: t.jsonb("manifest").notNull(),
+		completedAt: t
+			.timestamp("completed_at", { mode: "date", withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	}),
+	t => [check("invoicing_seed_imports_sha256", sql`${t.sourceSha256} ~ '^[a-f0-9]{64}$'`)]
+).enableRLS()
+
 export const companies = createTable(
 	"companies",
 	t => ({
@@ -3999,6 +4014,7 @@ export const relations = defineRelations(
 		passwordHistory,
 		securityEvents,
 		systemProviderProfile,
+		invoicingSeedImports,
 		companies,
 		companyWorkspaceMemberships,
 		companyOnboardingProgress,
@@ -4472,6 +4488,7 @@ type DatabaseSchema = {
 	posTerminalStatusEnum: typeof posTerminalStatusEnum
 	auditActionEnum: typeof auditActionEnum
 	users: typeof users
+	invoicingSeedImports: typeof invoicingSeedImports
 	userPageAccess: typeof userPageAccess
 	twoFactors: typeof twoFactors
 	userEsigns: typeof userEsigns
@@ -4622,6 +4639,7 @@ export const schema: DatabaseSchema = Object.assign(
 		passwordHistory,
 		securityEvents,
 		systemProviderProfile,
+		invoicingSeedImports,
 		companies,
 		companyWorkspaceMemberships,
 		companyOnboardingProgress,

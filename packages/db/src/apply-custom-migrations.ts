@@ -124,6 +124,7 @@ for (const migration of [
 	"20261201100000_product_is_food.sql",
 	"20261201120000_bir_technical_checklist.sql",
 	"20261203180000_invoicing_product_defaults.sql",
+	"20261203223000_invoicing_seed_imports.sql",
 ]) {
 	await db.execute(
 		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))
