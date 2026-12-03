@@ -28,6 +28,7 @@ interface InvoicePdfPreviewProps {
 	readOnly?: boolean
 	workspaceUserId?: string
 	workspaceCompanyId?: string
+	fitToContainer?: boolean
 }
 
 /** Persisted records use immutable stored PDFs; unsaved drafts remain live previews. */
@@ -62,9 +63,11 @@ export function CurrentInvoicePdfPreview({
 	bookKind = "sales-book-journal",
 	documentNumber,
 	onExport,
+	fitToContainer = false,
 }: InvoicePdfPreviewProps) {
 	const book = bookSourceId !== undefined
 	const liveDraft = !invoiceId && !book && Boolean(receipt)
+	const fitDraft = fitToContainer && liveDraft
 	const payload = JSON.stringify(
 		book ? { bookSourceId, bookKind } : invoiceId ? { id: invoiceId } : { receipt }
 	)
@@ -227,8 +230,14 @@ export function CurrentInvoicePdfPreview({
 		}
 	}
 	return (
-		<div className="max-w-full min-w-0 space-y-3">
-			<div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+		<div
+			className={
+				fitDraft
+					? "flex h-full max-h-full min-h-0 max-w-full min-w-0 flex-col gap-3 overflow-hidden"
+					: "max-w-full min-w-0 space-y-3"
+			}
+		>
+			<div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
 				<span className="text-muted-foreground text-xs">
 					{book ? "Current invoice preview" : "Invoice PDF"}
 				</span>
@@ -292,9 +301,17 @@ export function CurrentInvoicePdfPreview({
 			{liveDraft && receipt ? (
 				<div
 					data-testid="live-invoice-preview"
-					className="h-[60dvh] min-h-64 w-full max-w-full overflow-auto rounded-lg border bg-white sm:h-[65dvh] sm:min-h-[420px]"
+					className={
+						fitDraft
+							? "min-h-0 w-full max-w-full flex-1 overflow-hidden rounded-lg border bg-white"
+							: "h-[60dvh] min-h-64 w-full max-w-full overflow-auto rounded-lg border bg-white sm:h-[65dvh] sm:min-h-[420px]"
+					}
 				>
-					<ReceiptDocument receipt={receipt} template={template ?? DEFAULT_RECEIPT_TEMPLATE} />
+					<ReceiptDocument
+						receipt={receipt}
+						template={template ?? DEFAULT_RECEIPT_TEMPLATE}
+						fitToContainer={fitDraft}
+					/>
 				</div>
 			) : ready ? (
 				<iframe

@@ -538,3 +538,39 @@ test("typing in a draft invoice updates the same preview without generating a PD
 	)
 	f.unmount()
 })
+
+test("full-page fit is opt-in for live drafts and does not change export payloads or saved PDF rendering", async () => {
+	const f = previewFixture()
+	const receipt = { documentNo: "DRAFT-1", description: "Complete invoice", netAmount: 25 }
+	const wrapper = f.wrapper({ invoiceId: undefined, receipt, fitToContainer: true })
+	assert.equal(wrapper.props.fitToContainer, true)
+	f.render({ invoiceId: undefined, receipt, onExport: undefined, fitToContainer: true })
+	assert.match(f.tree.props.className, /h-full.*min-h-0.*overflow-hidden/)
+	const preview = nodes(f.tree).find(node => node.props?.["data-testid"] === "live-invoice-preview")
+	assert.match(preview.props.className, /min-h-0.*flex-1.*overflow-hidden/)
+	assert.doesNotMatch(preview.props.className, /overflow-auto|dvh|min-h-64/)
+	assert.equal(
+		nodes(preview).find(node => node.type === "ReceiptDocument").props.fitToContainer,
+		true
+	)
+	assert.equal(f.requests.length, 0)
+	await nodes(f.tree)
+		.find(node => node.type === "Button" && text(node).includes("Download"))
+		.props.onClick()
+	assert.equal(f.requests[0].body, JSON.stringify({ receipt }))
+	assert.equal(f.downloads.length, 1)
+	f.render({ fitToContainer: false })
+	assert.match(
+		nodes(f.tree).find(node => node.props?.["data-testid"] === "live-invoice-preview").props
+			.className,
+		/overflow-auto/
+	)
+	const saved = f.wrapper({ invoiceId: 12, fitToContainer: true })
+	assert.equal(saved.type, "StoredDocumentViewer")
+	assert.equal(saved.props.fitToContainer, undefined)
+	f.render({ invoiceId: 12, fitToContainer: true })
+	assert.doesNotMatch(f.tree.props.className, /h-full/)
+	await f.fireTimer(600)
+	assert.ok(nodes(f.tree).some(node => node.type === "iframe"))
+	f.unmount()
+})

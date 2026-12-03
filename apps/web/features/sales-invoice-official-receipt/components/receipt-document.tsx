@@ -13,29 +13,85 @@ export function ReceiptDocument({
 	receipt,
 	template,
 	className = "",
+	fitToContainer = false,
 }: {
 	receipt: ReceiptPreviewData
 	template: ReceiptTemplateSettings
 	className?: string
+	fitToContainer?: boolean
 }) {
 	const containerRef = useRef<HTMLDivElement>(null)
-	const [scale, setScale] = useState(1)
+	const canvasRef = useRef<HTMLDivElement>(null)
+	const markup = buildReceiptDocumentMarkup(receipt, template)
+	const [geometry, setGeometry] = useState({
+		scale: fitToContainer ? 0 : 1,
+		width: 620,
+		height: 880,
+	})
 
 	useEffect(() => {
 		const container = containerRef.current
-		if (!container) return
-		const resize = () => setScale(Math.min(1, container.clientWidth / 620))
+		const canvas = canvasRef.current
+		if (!container || !canvas) return
+		let active = true
+		const resize = () => {
+			if (!active) return
+			// Measure the untransformed canvas, including content beyond the first page.
+			// A small allowance keeps fractional layout pixels inside the fitted viewport.
+			const width = fitToContainer ? Math.max(620, canvas.scrollWidth, canvas.offsetWidth) + 2 : 620
+			const height = fitToContainer
+				? Math.max(880, canvas.scrollHeight, canvas.offsetHeight) + 2
+				: 880
+			const scale = Math.max(
+				0,
+				Math.min(
+					1,
+					container.clientWidth / width,
+					...(fitToContainer ? [container.clientHeight / height] : [])
+				)
+			)
+			setGeometry(current =>
+				current.scale === scale && current.width === width && current.height === height
+					? current
+					: { scale, width, height }
+			)
+		}
 		resize()
 		const observer = new ResizeObserver(resize)
 		observer.observe(container)
-		return () => observer.disconnect()
-	}, [])
+		if (fitToContainer) observer.observe(canvas)
+		const fonts = fitToContainer ? document.fonts : undefined
+		if (fitToContainer) canvas.addEventListener("load", resize, true)
+		fonts?.addEventListener("loadingdone", resize)
+		void fonts?.ready.then(() => {
+			if (active) resize()
+		})
+		return () => {
+			active = false
+			observer.disconnect()
+			canvas.removeEventListener("load", resize, true)
+			fonts?.removeEventListener("loadingdone", resize)
+		}
+	}, [fitToContainer, markup])
+	const canvas = (
+		<div
+			ref={canvasRef}
+			className={`qb-receipt-responsive-canvas shrink-0 ${fitToContainer ? "absolute top-0 left-0" : "mx-auto"}`}
+			style={
+				fitToContainer
+					? { width: 620, transform: `scale(${geometry.scale})`, transformOrigin: "top left" }
+					: { width: 620, zoom: geometry.scale }
+			}
+			dangerouslySetInnerHTML={{ __html: markup }}
+		/>
+	)
 
 	return (
 		<div
 			ref={containerRef}
 			data-slot="receipt-document-preview"
-			className={`qb-receipt-responsive-document w-full max-w-full min-w-0 overflow-hidden ${className}`}
+			data-fit-to-container={fitToContainer || undefined}
+			className={`qb-receipt-responsive-document w-full max-w-full min-w-0 overflow-hidden ${fitToContainer ? "flex h-full min-h-0 items-center justify-center" : ""} ${className}`}
 		>
 			<style>
 				{`${RECEIPT_DOCUMENT_CSS}
@@ -54,14 +110,24 @@ export function ReceiptDocument({
 				@media print {
 					.qb-receipt-responsive-document { overflow: visible !important; }
 					.qb-receipt-responsive-canvas { width: auto !important; zoom: 1 !important; }
+					.qb-receipt-responsive-stage { width: auto !important; height: auto !important; }
+					.qb-receipt-responsive-canvas { position: static !important; transform: none !important; }
 				}
 			`}
 			</style>
-			<div
-				className="qb-receipt-responsive-canvas mx-auto shrink-0"
-				style={{ width: 620, zoom: scale }}
-				dangerouslySetInnerHTML={{ __html: buildReceiptDocumentMarkup(receipt, template) }}
-			/>
+			{fitToContainer ? (
+				<div
+					className="qb-receipt-responsive-stage relative shrink-0"
+					style={{
+						width: geometry.width * geometry.scale,
+						height: geometry.height * geometry.scale,
+					}}
+				>
+					{canvas}
+				</div>
+			) : (
+				canvas
+			)}
 		</div>
 	)
 }

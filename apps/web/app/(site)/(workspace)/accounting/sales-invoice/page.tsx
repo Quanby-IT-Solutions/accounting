@@ -5,7 +5,6 @@ import type { Route } from "next"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
 	Add01Icon,
-	ArrowDown01Icon,
 	Delete02Icon,
 	Edit,
 	Eye,
@@ -1324,10 +1323,6 @@ export default function SalesInvoicePage() {
 	)
 	const workspaceUserId = session?.user?.id ?? offlineInvoiceContext?.userId
 	const isPending = isSessionPending && !offlineInvoiceContext
-	const [numberingOpen, setNumberingOpen] = useState(false)
-	useEffect(() => {
-		setNumberingOpen(window.sessionStorage.getItem("qacctg.invoice-numbering-open") === "1")
-	}, [])
 	useEffect(() => {
 		const sync = () => setDeviceOnline(navigator.onLine)
 		sync()
@@ -4332,7 +4327,7 @@ export default function SalesInvoicePage() {
 				</div>
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-					<DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-2rem)]">
+					<DialogContent className="flex h-[90dvh] max-h-[90dvh] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(92vw,90rem)]">
 						<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 text-left sm:px-6 sm:py-4 sm:pr-10">
 							<DialogTitle>
 								{isHistoricalRecord
@@ -4361,6 +4356,77 @@ export default function SalesInvoicePage() {
 						<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 xl:overflow-hidden">
 							<div className="grid min-w-0 gap-6 xl:h-full xl:min-h-0 xl:grid-cols-2">
 								<div className="min-w-0 space-y-5 xl:min-h-0 xl:overflow-y-auto">
+									{invoiceSettingsError ? (
+										<div
+											role="alert"
+											className="border-destructive/30 bg-destructive/5 space-y-3 rounded-md border p-3 text-sm"
+										>
+											<p>{invoiceSettingsError}</p>
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												onClick={() => {
+													if (templateSettingsError) void templateQuery.refetch()
+													else if (issuingScopeError || setupOptionsError)
+														setSettingsAttempt(value => value + 1)
+													else setNumberingAttempt(value => value + 1)
+												}}
+											>
+												Retry invoice settings
+											</Button>
+										</div>
+									) : null}
+									{invoiceNumberLengthError ? (
+										<p role="alert" className="text-destructive text-sm">
+											{invoiceNumberLengthError}{" "}
+											<a
+												href="/accounting/receipt-template"
+												className="underline underline-offset-4"
+											>
+												Open Invoice Template
+											</a>
+										</p>
+									) : null}
+									{!isHistoricalRecord && formMode === "create" && invoiceSeriesLoading ? (
+										<p role="status" className="text-muted-foreground text-xs">
+											{matchingInvoiceSeries ? "Refreshing" : "Loading"}{" "}
+											{invoiceDocumentLabel(formState.documentType)} numbering…
+										</p>
+									) : null}
+									{!isHistoricalRecord &&
+									formMode === "create" &&
+									invoiceSeriesSetupMessage &&
+									!matchingInvoiceSeries ? (
+										<div className="space-y-3">
+											<p role="status" className="text-muted-foreground text-sm">
+												{invoiceSeriesSetupMessage}
+											</p>
+											<InvoiceSeriesSetup
+												companyId={formState.companyId}
+												documentType={formState.documentType}
+												canConfigure={Boolean(
+													session?.user &&
+													"isAdmin" in session.user &&
+													session.user.isAdmin === true
+												)}
+												onSaved={handleNumberingSaved}
+											/>
+										</div>
+									) : null}
+									{!setupOptionsLoading && !setupOptionsError && setupOptions.taxes.length === 0 ? (
+										<p className="text-muted-foreground text-sm">
+											No active tax treatments are configured.{" "}
+											<a
+												href="/accounting/tax-configuration"
+												className="text-primary underline underline-offset-4"
+											>
+												Open Tax Configuration
+											</a>{" "}
+											to add the treatments your company uses.
+										</p>
+									) : null}
+
 									{ocrReview.length ? (
 										<p
 											role="status"
@@ -6203,151 +6269,13 @@ export default function SalesInvoicePage() {
 									</section>
 								</div>
 
-								<aside className="min-w-0 space-y-3 xl:min-h-0 xl:overflow-y-auto">
-									<div className="flex items-start justify-between gap-3">
-										<div>
-											<div className="text-sm font-semibold">
-												{isLedgerExtract
-													? "Ledger source record"
-													: invoiceDocumentLabel(formState.documentType)}
-											</div>
-										</div>
-									</div>
-									{invoiceSettingsError ? (
-										<div
-											role="alert"
-											className="border-destructive/30 bg-destructive/5 space-y-3 rounded-md border p-3 text-sm"
-										>
-											<p>{invoiceSettingsError}</p>
-											<Button
-												type="button"
-												variant="outline"
-												size="sm"
-												onClick={() => {
-													if (templateSettingsError) void templateQuery.refetch()
-													else if (issuingScopeError || setupOptionsError)
-														setSettingsAttempt(value => value + 1)
-													else setNumberingAttempt(value => value + 1)
-												}}
-											>
-												Retry invoice settings
-											</Button>
-										</div>
-									) : null}
-									{invoiceNumberLengthError ? (
-										<p role="alert" className="text-destructive text-sm">
-											{invoiceNumberLengthError}{" "}
-											<a
-												href="/accounting/receipt-template"
-												className="underline underline-offset-4"
-											>
-												Open Invoice Template
-											</a>
-										</p>
-									) : null}
-									{!isHistoricalRecord && formMode === "create" && matchingInvoiceSeries ? (
-										<section className="border-primary/20 bg-primary/5 space-y-3 rounded-md border p-4">
-											<div className="flex items-center justify-between gap-2">
-												<button
-													type="button"
-													className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
-													aria-expanded={numberingOpen}
-													aria-controls="invoice-numbering-details"
-													onClick={() =>
-														setNumberingOpen(current => {
-															const next = !current
-															window.sessionStorage.setItem(
-																"qacctg.invoice-numbering-open",
-																next ? "1" : "0"
-															)
-															return next
-														})
-													}
-												>
-													<span className="text-sm font-semibold">
-														{invoiceDocumentLabel(formState.documentType)} numbering
-													</span>
-													<span className="flex items-center gap-2">
-														<span className="text-sm font-semibold tabular-nums">
-															{invoiceSeriesPreview}
-														</span>
-														<HugeiconsIcon
-															icon={ArrowDown01Icon}
-															aria-hidden="true"
-															className={`size-4 shrink-0 transition-transform ${numberingOpen ? "rotate-180" : ""}`}
-														/>
-													</span>
-												</button>
-												<span className="text-primary text-xs font-medium">Saved</span>
-											</div>
-											<div
-												id="invoice-numbering-details"
-												className="space-y-3"
-												hidden={!numberingOpen}
-											>
-												<dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-													<div>
-														<dt className="text-muted-foreground">Next unused number</dt>
-														<dd className="mt-1 font-semibold tabular-nums">
-															{invoiceSeriesPreview}
-														</dd>
-													</div>
-													<div>
-														<dt className="text-muted-foreground">Range</dt>
-														<dd className="mt-1 font-medium tabular-nums">
-															{approvedSeriesPreview}
-														</dd>
-													</div>
-												</dl>
-												<p className="text-muted-foreground text-xs">
-													{templateSettingsLoading || templateSettingsError
-														? "Loading invoice number digits from Invoice Template…"
-														: `${invoiceNumberDigits} digits from Invoice Template.`}
-												</p>
-											</div>
-										</section>
-									) : null}
-									{!isHistoricalRecord && formMode === "create" && invoiceSeriesLoading ? (
-										<p role="status" className="text-muted-foreground text-xs">
-											{matchingInvoiceSeries ? "Refreshing" : "Loading"}{" "}
-											{invoiceDocumentLabel(formState.documentType)} numbering…
-										</p>
-									) : null}
-									{!isHistoricalRecord &&
-									formMode === "create" &&
-									invoiceSeriesSetupMessage &&
-									!matchingInvoiceSeries ? (
-										<div className="space-y-3">
-											<p role="status" className="text-muted-foreground text-sm">
-												{invoiceSeriesSetupMessage}
-											</p>
-											<InvoiceSeriesSetup
-												companyId={formState.companyId}
-												documentType={formState.documentType}
-												canConfigure={Boolean(
-													session?.user &&
-													"isAdmin" in session.user &&
-													session.user.isAdmin === true
-												)}
-												onSaved={handleNumberingSaved}
-											/>
-										</div>
-									) : null}
-									{!setupOptionsLoading && !setupOptionsError && setupOptions.taxes.length === 0 ? (
-										<p className="text-muted-foreground text-sm">
-											No active tax treatments are configured.{" "}
-											<a
-												href="/accounting/tax-configuration"
-												className="text-primary underline underline-offset-4"
-											>
-												Open Tax Configuration
-											</a>{" "}
-											to add the treatments your company uses.
-										</p>
-									) : null}
-									<div className="bg-muted/30 rounded-md border p-3">
+								<aside className="flex h-[max(0px,calc(90dvh-20rem))] min-h-0 min-w-0 flex-col overflow-hidden xl:h-full">
+									<div className="bg-muted/30 flex min-h-0 flex-1 flex-col rounded-md border p-3">
 										{isHistoricalRecord ? (
-											<div className="space-y-3" data-testid="historical-source-summary">
+											<div
+												className="max-h-full space-y-3 overflow-y-auto"
+												data-testid="historical-source-summary"
+											>
 												<h3 className="font-semibold">Historical Record — Unconfirmed</h3>
 												<p className="text-sm">
 													{formState.evidenceType === "client_ledger_extract"
@@ -6429,8 +6357,9 @@ export default function SalesInvoicePage() {
 										  formState.companyId &&
 										  !templateSettingsLoading &&
 										  !templateSettingsError ? (
-											<div className="min-w-0 space-y-3" data-testid="invoice-ready-preview">
+											<div className="h-full min-h-0 min-w-0" data-testid="invoice-ready-preview">
 												<InvoicePdfPreview
+													fitToContainer
 													readOnly={archiveReadOnly}
 													workspaceUserId={workspaceUserId}
 													workspaceCompanyId={

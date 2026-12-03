@@ -311,7 +311,6 @@ async function mount({
 		},
 		refresh() {},
 	}
-	const sessionValues = new Map()
 	const queryClient = {
 		async invalidateQueries({ queryKey }) {
 			invalidations.push(queryKey)
@@ -478,10 +477,6 @@ async function mount({
 				: {}),
 			navigator: { onLine: online },
 			window: {
-				sessionStorage: {
-					getItem: key => sessionValues.get(key) ?? null,
-					setItem: (key, value) => sessionValues.set(key, String(value)),
-				},
 				addEventListener() {},
 				removeEventListener() {},
 			},
@@ -950,7 +945,7 @@ test("new invoice previews pad serials to the company's selected digit count", a
 	})
 	await page.create()
 	assert.equal(page.preview().props.receipt.documentNo, "000000000042")
-	assert.match(page.text(), /000000000001.*999999999999/)
+	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "000000000001 to 999999999999")
 })
 
 test("opening a new invoice refreshes cached template digits before displaying its number", async () => {
@@ -973,8 +968,11 @@ test("opening a new invoice refreshes cached template digits before displaying i
 	refresh.resolve()
 	await page.flush()
 	assert.equal(page.preview().props.receipt.documentNo, "00000011")
-	assert.match(page.text(), /00000001 to 00005000/)
-	assert.match(page.text(), /8 digits from Invoice Template/)
+	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "00000001 to 00005000")
+	assert.equal(
+		page.nodes().find(node => node.props.id === "invoice-number").props.value,
+		"00000011"
+	)
 })
 
 test("pending invoice template settings hold preview and creation until the saved width loads", async () => {
@@ -1047,7 +1045,7 @@ test("a serial wider than the selected digits explains the problem and blocks in
 	await page.create()
 	assert.equal(page.preview().props.receipt.documentNo, "Number exceeds configured digits")
 	assert.match(page.text(), /Increase the invoice number digits in Invoice Template/)
-	assert.match(page.text(), /000001.*9999999/)
+	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "000001 to 9999999")
 	await page.submitBlocked()
 })
 
@@ -1609,7 +1607,7 @@ test("reopening a mixed-scope create draft preserves its selected invoice type a
 	await page.create()
 	assert.equal(page.preview().props.receipt.documentLabel, "Service Invoice")
 	assert.equal(page.preview().props.receipt.documentNo, "000080")
-	assert.match(page.text(), /Service Invoice numbering/)
+	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000080")
 	assert.equal(page.writes.length, 0)
 })
 
@@ -1627,7 +1625,7 @@ test("a commercial invoice keeps its own numbering request and commercial label"
 	await page.select("invoice-document-type", "commercial_invoice")
 	assert.equal(page.preview().props.receipt.documentLabel, "Commercial Invoice")
 	assert.equal(page.preview().props.receipt.documentNo, "000007")
-	assert.match(page.text(), /Commercial Invoice numbering/)
+	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000007")
 	assert.ok(page.calls.some(url => url.includes("documentType=commercial_invoice")))
 	assert.equal(page.writes.length, 0)
 })
@@ -1637,10 +1635,10 @@ test("a services-only company starts new drafts with service numbering", async (
 	await page.create()
 	assert.equal(page.preview().props.receipt.documentLabel, "Service Invoice")
 	assert.equal(page.preview().props.receipt.documentNo, "000080")
-	assert.match(page.text(), /Service Invoice numbering/)
+	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000080")
 })
 
-test("a pending same-type recheck retains the known number and summary while blocking submission", async () => {
+test("a pending same-type recheck retains the known number while blocking submission", async () => {
 	const page = await mount({ series: salesSeries })
 	await page.create()
 	page.input("invoice-customer-name", "Retained customer")
@@ -1650,7 +1648,8 @@ test("a pending same-type recheck retains the known number and summary while blo
 	await page.flush()
 	assert.equal(page.preview().props.receipt.documentNo, "000042")
 	assert.equal(page.preview().props.receipt.customerName, "Retained customer")
-	assert.match(page.text(), /Sales Invoice numbering/)
+	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000042")
+	assert.match(page.text(), /Refreshing Sales Invoice numbering/)
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
 		false
@@ -1676,9 +1675,8 @@ test("a successful numbering callback applies the actual saved result immediatel
 	assert.equal(page.preview().props.receipt.ptuNo, "CLIENT-PTU")
 	assert.equal(page.preview().props.receipt.dateIssued, "2025-01-15")
 	assert.equal(page.preview().props.receipt.customerName, "Retained customer")
-	assert.match(page.text(), /Sales Invoice numbering/)
-	assert.match(page.text(), /000042/)
-	assert.match(page.text(), /000001.*000100/)
+	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000042")
+	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "000001 to 000100")
 	await page.flush()
 	assert.deepEqual(
 		page.calls.slice(before),
