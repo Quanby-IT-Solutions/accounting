@@ -231,8 +231,8 @@ test("dashboard fails closed before tenant reads when a company assignment is mi
 	}
 })
 
-test("Dashboard is the first invoice navigation item while the Invoice destination stays unchanged", () => {
-	const { INVOICE_NAVIGATION: items } = load(
+test("sidebar navigation contains only Dashboard, Invoice and Credit Memo while search retains supporting pages", () => {
+	const { INVOICE_NAVIGATION: items, INVOICE_PAGE_DIRECTORY: directory } = load(
 		"apps/web/core/components/sidebar/invoice-navigation.ts"
 	)
 	assert.deepEqual(asJSON(items[0]), {
@@ -242,6 +242,76 @@ test("Dashboard is the first invoice navigation item while the Invoice destinati
 		section: "invoice",
 	})
 	assert.equal(items[1].href, invoice)
+	assert.deepEqual(asJSON(items.map(item => [item.title, item.href])), [
+		["Dashboard", "/dashboard"],
+		["Invoice", invoice],
+		["Credit Memo", "/accounting/credit-memo"],
+	])
+	for (const href of [
+		"/accounting/company-profile",
+		"/settings/branches",
+		"/accounting/manual-invoices",
+		"/accounting/user-management",
+	]) {
+		assert.equal(
+			items.some(item => item.href === href),
+			false
+		)
+		assert.equal(
+			directory.some(item => item.href === href),
+			true
+		)
+	}
+})
+
+test("the rendered sidebar has just the requested module links and no setup or create-invoice group", () => {
+	const navigation = load("apps/web/core/components/sidebar/invoice-navigation.ts")
+	const permitted = load("apps/web/core/lib/route-access.ts", {
+		"@repo/contracts": { ...routes, roleHasAnyCapability: () => true },
+	})
+	const names = new Proxy({}, { get: (_, key) => key })
+	const sidebar = load("apps/web/core/components/sidebar/app-sidebar.tsx", {
+		"next/link": { default: "Link" },
+		"@hugeicons/core-free-icons": names,
+		"@repo/contracts/product-identity": { PRODUCT_IDENTITY: "Quanby E-Invoicing — Version 1" },
+		"@/core/components/brand/qaccounting-brand": { QAccountingBrand: "Brand" },
+		"@/core/components/ui/sidebar": names,
+		"@/core/lib/app-access": { extractAppRoleOrDefault: () => "accountant" },
+		"@/core/lib/route-access": permitted,
+		"@/features/client-workspaces/components/client-workspaces-provider": {
+			ClientWorkspaceSwitcher: "WorkspaceSwitcher",
+		},
+		"./invoice-navigation": navigation,
+		"./nav-main": { NavMain: "NavMain" },
+		"./nav-user": { NavUser: "NavUser" },
+		"./workspace-sidebar.module.css": { default: names },
+	}).AppSidebar
+	function find(value, type) {
+		if (Array.isArray(value)) return value.flatMap(child => find(child, type))
+		if (!value || typeof value !== "object") return []
+		return [...(value.type === type ? [value] : []), ...find(value.props?.children, type)]
+	}
+	for (const grant of [invoice, legacyInvoice]) {
+		const tree = sidebar({
+			session: { user: { id: "invoice-user" } },
+			allowedRoutes: ["/dashboard", grant, "/accounting/company-profile"],
+		})
+		const groups = find(tree, "NavMain")
+		assert.equal(groups.length, 1)
+		assert.deepEqual(asJSON(groups[0].props.items.map(item => item.title)), [
+			"Dashboard",
+			"Invoice",
+			"Credit Memo",
+		])
+		assert.doesNotMatch(text(tree), /Create invoice|Invoice setup|Settings/)
+	}
+	const restricted = sidebar({
+		session: { user: { id: "invoice-user" } },
+		allowedRoutes: ["/dashboard", "/accounting/credit-memo"],
+	})
+	assert.deepEqual(asJSON(find(restricted, "NavMain")[0].props.items.map(item => item.title)), [
+		"Dashboard",
+	])
 })
 
 test("a user without invoice access reaches an access notice without a redirect loop", async () => {

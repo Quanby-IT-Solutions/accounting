@@ -1,0 +1,440 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const component =
+	"apps/web/features/sales-invoice-official-receipt/components/credit-memo-workspace.tsx"
+const jsx = (type, props, key) => ({ type, props, key })
+const names = new Proxy({}, { get: (_, key) => String(key) })
+const source = ts.createSourceFile(
+	"credit-panel.tsx",
+	readFileSync(
+		resolve(
+			root,
+			"apps/web/features/sales-invoice-official-receipt/components/invoice-credit-panel.tsx"
+		),
+		"utf8"
+	),
+	ts.ScriptTarget.Latest,
+	true,
+	ts.ScriptKind.TSX
+)
+const helper = source.statements.find(
+	node => ts.isFunctionDeclaration(node) && node.name?.text === "isCreditEligibleInvoice"
+)
+const eligibilityModule = { exports: {} }
+vm.runInNewContext(
+	ts.transpileModule(helper.getText(source), {
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	}).outputText,
+	{ module: eligibilityModule, exports: eligibilityModule.exports }
+)
+const eligible = eligibilityModule.exports.isCreditEligibleInvoice
+const invoice = (overrides = {}) => ({
+	id: 42,
+	companyId: "company-a",
+	branchId: 2,
+	invoiceNo: "QEI-000042",
+	primaryDocumentNo: "QEI-000042",
+	transactionDate: "2026-12-03",
+	status: "posted",
+	postingStatus: "posted",
+	paymentStatus: "unpaid",
+	recordOrigin: "system",
+	lineItems: [],
+	payments: [],
+	...overrides,
+})
+function nodes(value) {
+	return Array.isArray(value)
+		? value.flatMap(nodes)
+		: value && typeof value === "object"
+			? [value, ...nodes(value.props?.children)]
+			: []
+}
+function text(value) {
+	if (Array.isArray(value)) return value.map(text).join(" ")
+	if (value === null || value === undefined || typeof value === "boolean") return ""
+	return typeof value === "object" ? text(value.props?.children) : String(value)
+}
+
+function fixture() {
+	const state = {
+		props: { companyId: "company-a", userId: "user-a" },
+		auth: {
+			isPending: false,
+			data: {
+				user: {
+					id: "user-a",
+					companyId: "company-a",
+					role: "accountant",
+					isAdmin: false,
+					isReadOnlyWorkspace: false,
+				},
+			},
+		},
+		workspace: {
+			identity: { userId: "user-a", companyId: "company-a" },
+			isSwitching: false,
+			isStale: false,
+		},
+		online: true,
+		queries: [],
+		requests: [],
+		refetches: [],
+		jsonReads: 0,
+		directory: { data: { actorBranchId: null, branches: [] } },
+		list: { data: [invoice()] },
+		detail: { data: invoice() },
+		response: { ok: true, headers: new Headers(), body: [] },
+	}
+	const slots = []
+	let cursor = 0,
+		tree
+	const options = kind => ({
+		queryOptions: ({ input } = {}) => ({ kind, queryKey: [kind, { input }] }),
+	})
+	const imports = {
+		"react": {
+			useSyncExternalStore: () => state.online,
+			useState(initial) {
+				const index = cursor++
+				if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial
+				return [
+					slots[index],
+					value => {
+						slots[index] = typeof value === "function" ? value(slots[index]) : value
+					},
+				]
+			},
+		},
+		"@tanstack/react-query": {
+			useQuery(options) {
+				state.queries.push(options)
+				return {
+					isError: false,
+					isFetching: false,
+					isPending: false,
+					isPlaceholderData: false,
+					fetchStatus: "idle",
+					...state[options.kind],
+					refetch: async () => {
+						state.refetches.push(options.kind)
+					},
+				}
+			},
+		},
+		"@/services/orpc/client": {
+			orpc: {
+				einvoiceFunctional: { branchDirectory: options("directory") },
+				salesInvoices: { list: options("list"), get: options("detail") },
+			},
+		},
+		"@/services/better-auth/auth-client": { authClient: { useSession: () => state.auth } },
+		"@/features/client-workspaces/components/client-workspaces-provider": {
+			useClientWorkspaces: () => state.workspace,
+		},
+		"@/core/lib/app-access": { extractAppRole: user => user?.role ?? null },
+		"@/core/lib/utils": { getApiUrl: () => "/api/v1" },
+		"./invoice-credit-panel": {
+			InvoiceCreditPanel: "InvoiceCreditPanel",
+			isCreditEligibleInvoice: eligible,
+		},
+		"./credit-memo-workspace.module.css": { default: names },
+	}
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, component), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			URLSearchParams,
+			navigator: {
+				get onLine() {
+					return state.online
+				},
+			},
+			fetch: async (url, options) => {
+				state.requests.push({ url, ...options })
+				return {
+					...state.response,
+					json: async () => {
+						state.jsonReads++
+						return state.response.body
+					},
+				}
+			},
+			require(name) {
+				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+				if (name.startsWith("@/core/components/ui/")) return names
+				assert.ok(Object.hasOwn(imports, name), `Unexpected import ${name}`)
+				return imports[name]
+			},
+		}
+	)
+	state.render = () => {
+		cursor = 0
+		tree = module.exports.CreditMemoWorkspace(state.props)
+		return tree
+	}
+	state.nodes = () => nodes(tree)
+	state.text = () => text(tree)
+	state.panel = () => state.nodes().find(node => node.type === "InvoiceCreditPanel")
+	state.query = kind => state.queries.filter(query => query.kind === kind).at(-1)
+	state.pick = id => {
+		const select = state.nodes().find(node => node.props.id === "credit-memo-invoice")
+		assert.ok(select)
+		select.props.onChange({ target: { value: String(id) } })
+		state.render()
+	}
+	state.button = label => {
+		const button = state.nodes().find(node => node.type === "Button" && text(node) === label)
+		assert.ok(button, `${label} exists`)
+		return button
+	}
+	state.render()
+	return state
+}
+
+test("selecting an issued invoice reuses the existing credit panel after a scoped detail read", () => {
+	const f = fixture()
+	assert.match(f.text(), /Credit Memo/)
+	assert.equal(f.nodes().filter(node => node.type === "h1").length, 1)
+	assert.equal(f.panel(), undefined)
+	assert.equal(f.query("detail").enabled, false)
+	f.pick(42)
+	assert.equal(f.query("detail").enabled, true)
+	assert.equal(f.panel().props.invoice, f.detail.data)
+	assert.equal(f.panel().props.userId, "user-a")
+	assert.equal(f.panel().props.online, true)
+	assert.equal(f.panel().props.readOnly, false)
+	assert.equal(f.panel().key, "user-a:company-a:42")
+	assert.doesNotMatch(f.text(), /Create invoice|Create sales invoice/i)
+	for (const kind of ["directory", "list", "detail"]) {
+		const q = f.query(kind)
+		assert.equal(q.retry, false)
+		assert.equal(q.staleTime, 0)
+		assert.equal(q.networkMode, "always")
+		assert.match(JSON.stringify(q.queryKey), /company-a.*user-a/)
+	}
+})
+
+for (const [name, change] of [
+	["pending authentication", f => (f.auth.isPending = true)],
+	["expired session", f => (f.auth.data = null)],
+	["different session user", f => (f.auth.data.user.id = "user-b")],
+	["different session company", f => (f.auth.data.user.companyId = "company-b")],
+	["different workspace user", f => (f.workspace.identity.userId = "user-b")],
+	["different workspace company", f => (f.workspace.identity.companyId = "company-b")],
+	["switching workspace", f => (f.workspace.isSwitching = true)],
+	["stale workspace", f => (f.workspace.isStale = true)],
+	["offline", f => (f.online = false)],
+])
+	test(`${name} hides invoices and the selected credit workflow`, () => {
+		const f = fixture()
+		f.pick(42)
+		assert.ok(f.panel())
+		change(f)
+		f.render()
+		assert.equal(f.panel(), undefined)
+		assert.equal(
+			f.nodes().find(node => node.props.id === "credit-memo-invoice"),
+			undefined
+		)
+		for (const kind of ["directory", "list", "detail"]) assert.equal(f.query(kind).enabled, false)
+	})
+
+for (const flags of [
+	{ isError: true },
+	{ isFetching: true },
+	{ isPending: true },
+	{ isPlaceholderData: true },
+	{ fetchStatus: "paused" },
+]) {
+	for (const kind of ["directory", "list", "detail"])
+		test(`${kind} ${JSON.stringify(flags)} cannot expose stale credit details`, () => {
+			const f = fixture()
+			f.pick(42)
+			Object.assign(f[kind], flags)
+			f.render()
+			assert.equal(f.panel(), undefined)
+			if (kind !== "detail")
+				assert.equal(
+					f.nodes().find(node => node.props.id === "credit-memo-invoice"),
+					undefined
+				)
+		})
+}
+
+test("viewer and non-accountant access stays read-only while a company admin can write", () => {
+	for (const [fields, readOnly] of [
+		[{ role: "viewer" }, true],
+		[{ role: "bookkeeper" }, true],
+		[{ role: null }, true],
+		[{ role: "accountant", isReadOnlyWorkspace: true }, true],
+		[{ role: "accountant", workspaceRole: "viewer" }, true],
+		[{ role: "viewer", isAdmin: true }, false],
+	]) {
+		const f = fixture()
+		Object.assign(f.auth.data.user, fields)
+		f.pick(42)
+		assert.equal(f.panel().props.readOnly, readOnly)
+	}
+})
+
+test("picker excludes drafts, source records, unconfirmed invoices and other companies", () => {
+	const f = fixture()
+	f.list.data = [
+		invoice(),
+		invoice({ id: 43, status: "draft" }),
+		invoice({ id: 44, recordOrigin: "historical" }),
+		invoice({ id: 45, pendingSync: true }),
+		invoice({ id: 46, paymentStatus: "unconfirmed" }),
+		invoice({ id: 47, companyId: "company-b" }),
+		invoice({ id: 48, manualSerial: "PAPER-01" }),
+		invoice({ id: 49, postingStatus: "not_posted" }),
+	]
+	f.render()
+	assert.deepEqual(
+		f
+			.nodes()
+			.filter(node => node.type === "option")
+			.map(node => node.props.value),
+		["", "42"]
+	)
+	f.pick(47)
+	assert.equal(f.panel(), undefined)
+})
+
+test("fresh branch restriction scopes list input, options and the selected invoice", async () => {
+	const f = fixture()
+	f.directory.data.actorBranchId = 2
+	f.list.data = [invoice(), invoice({ id: 43, branchId: 3 })]
+	f.render()
+	assert.deepEqual(
+		f
+			.nodes()
+			.filter(node => node.type === "option")
+			.map(node => node.props.value),
+		["", "42"]
+	)
+	assert.match(JSON.stringify(f.query("list").queryKey), /"branchId":2/)
+	f.response.body = f.list.data
+	await f.query("list").queryFn({ signal: new AbortController().signal })
+	assert.match(f.requests.at(-1).url, /branchId=2/)
+	f.pick(42)
+	f.detail.data = invoice({ branchId: 3 })
+	f.render()
+	assert.equal(f.panel(), undefined)
+})
+
+test("a detail response for the wrong invoice or company never mounts the panel", () => {
+	for (const fields of [
+		{ id: 99 },
+		{ companyId: "company-b" },
+		{ status: "draft" },
+		{ paymentStatus: "unconfirmed" },
+	]) {
+		const f = fixture()
+		f.pick(42)
+		f.detail.data = invoice(fields)
+		f.render()
+		assert.equal(f.panel(), undefined)
+		assert.match(f.text(), /no longer eligible/)
+	}
+})
+
+test("changing workspace identity scopes new reads and never reuses the former selection", () => {
+	const f = fixture()
+	f.pick(42)
+	f.props = { companyId: "company-b", userId: "user-b" }
+	f.auth.data.user.id = "user-b"
+	f.auth.data.user.companyId = "company-b"
+	f.workspace.identity = { companyId: "company-b", userId: "user-b" }
+	f.list.data = [invoice({ companyId: "company-b" })]
+	f.detail.data = invoice({ companyId: "company-b" })
+	f.render()
+	assert.equal(f.panel(), undefined)
+	assert.equal(f.query("detail").enabled, false)
+	assert.match(JSON.stringify(f.query("list").queryKey), /company-b.*user-b/)
+})
+
+test("live reads carry workspace headers and reject saved fallback before parsing any JSON", async () => {
+	const f = fixture()
+	f.pick(42)
+	for (const kind of ["directory", "list", "detail"]) {
+		const signal = new AbortController().signal
+		f.response.headers = new Headers({ "X-QAcctg-Offline-Data": "1" })
+		await assert.rejects(f.query(kind).queryFn({ signal }), /verified online/)
+		assert.equal(f.jsonReads, 0)
+		const request = f.requests.at(-1)
+		assert.equal(request.cache, "no-store")
+		assert.equal(request.credentials, "include")
+		assert.equal(request.headers["x-workspace-company-id"], "company-a")
+		assert.equal(request.headers["x-workspace-user-id"], "user-a")
+		assert.equal(request.signal, signal)
+	}
+	f.response.headers = new Headers()
+	f.response.body = f.detail.data
+	assert.equal(
+		await f.query("detail").queryFn({ signal: new AbortController().signal }),
+		f.detail.data
+	)
+	f.online = false
+	const count = f.requests.length
+	await assert.rejects(
+		f.query("detail").queryFn({ signal: new AbortController().signal }),
+		/live connection/
+	)
+	assert.equal(f.requests.length, count)
+})
+
+test("search is an explicit scoped read and clears the previous selection", async () => {
+	const f = fixture()
+	f.pick(42)
+	f.nodes()
+		.find(node => node.props.id === "credit-memo-search")
+		.props.onChange({ target: { value: " QEI-000042 " } })
+	f.render()
+	assert.ok(f.panel())
+	f.nodes()
+		.find(node => node.type === "form")
+		.props.onSubmit({ preventDefault() {} })
+	f.render()
+	assert.equal(f.panel(), undefined)
+	assert.match(JSON.stringify(f.query("list").queryKey), /"search":"QEI-000042"/)
+	f.response.body = f.list.data
+	await f.query("list").queryFn({ signal: new AbortController().signal })
+	assert.match(f.requests.at(-1).url, /search=QEI-000042/)
+})
+
+test("empty and failed reads offer explicit recovery without selecting or creating a record", async () => {
+	const f = fixture()
+	f.list.data = []
+	f.render()
+	assert.match(f.text(), /No confirmed issued invoices/)
+	assert.equal(f.panel(), undefined)
+	f.list.isError = true
+	f.render()
+	await f.button("Retry invoices").props.onClick()
+	assert.deepEqual(f.refetches, ["list"])
+	f.list.isError = false
+	f.list.data = [invoice()]
+	f.render()
+	f.pick(42)
+	f.detail.isError = true
+	f.render()
+	await f.button("Retry selected invoice").props.onClick()
+	assert.deepEqual(f.refetches, ["list", "detail"])
+})

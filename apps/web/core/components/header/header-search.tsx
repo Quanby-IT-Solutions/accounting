@@ -8,7 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import type { AppCapability } from "@repo/contracts"
 
-import { INVOICE_NAVIGATION } from "@/core/components/sidebar/invoice-navigation"
+import { INVOICE_PAGE_DIRECTORY } from "@/core/components/sidebar/invoice-navigation"
 import {
 	Command,
 	CommandDialog,
@@ -26,7 +26,7 @@ import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 
 const OPEN_EVENT = "psms-open-global-search"
-const DEFAULT_SEARCH_ROUTES = INVOICE_NAVIGATION.map(item => item.href)
+const DEFAULT_SEARCH_ROUTES = INVOICE_PAGE_DIRECTORY.map(item => item.href)
 
 type SidebarSearchItem = {
 	id: string
@@ -78,7 +78,7 @@ function rankResult(item: SidebarSearchItem, query: string) {
 }
 
 function buildSidebarSearchItems(): SidebarSearchItem[] {
-	return INVOICE_NAVIGATION.map(item => ({
+	return INVOICE_PAGE_DIRECTORY.map(item => ({
 		id: `invoice-page-${item.href}`,
 		type: "page",
 		title: item.title,

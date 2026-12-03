@@ -24,6 +24,7 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/user-management": { capabilities: ["setup.users_roles"] },
 	"/accounting/receipt-template": { capabilities: ["sales.invoice_receipt"] },
 	"/accounting/sales-invoice": { capabilities: ["sales.invoice_receipt"] },
+	"/accounting/credit-memo": { capabilities: ["sales.invoice_receipt"] },
 	"/accounting/sales-invoice-official-receipt": { capabilities: ["sales.invoice_receipt"] },
 	"/accounting/manual-invoices": { capabilities: ["sales.invoice_receipt"] },
 	"/accounting/offline-official-numbers": { capabilities: ["sales.invoice_receipt"] },

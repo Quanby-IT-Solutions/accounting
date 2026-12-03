@@ -1,4 +1,5 @@
-export const INVOICE_NAVIGATION = [
+// Supporting pages remain discoverable through search without filling the sidebar.
+export const INVOICE_PAGE_DIRECTORY = [
 	{
 		title: "Dashboard",
 		href: "/dashboard",
@@ -9,6 +10,12 @@ export const INVOICE_NAVIGATION = [
 		title: "Invoice",
 		href: "/accounting/sales-invoice",
 		description: "Create, review, print, and download customer invoices.",
+		section: "invoice",
+	},
+	{
+		title: "Credit Memo",
+		href: "/accounting/credit-memo",
+		description: "Review and manage credit memos linked to issued invoices.",
 		section: "invoice",
 	},
 	{
@@ -90,3 +97,7 @@ export const INVOICE_NAVIGATION = [
 		section: "setup",
 	},
 ] as const
+
+export const INVOICE_NAVIGATION = INVOICE_PAGE_DIRECTORY.filter(item =>
+	["/dashboard", "/accounting/sales-invoice", "/accounting/credit-memo"].includes(item.href)
+)

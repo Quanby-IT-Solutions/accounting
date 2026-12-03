@@ -6,7 +6,9 @@ The `electronic-invoicing` branch runs the invoice workspace against the existin
 
 The app opens directly to invoices. It retains invoice creation, posting, PDF preview/download, public buyer QR and links, OCR, and offline draft capture and reconciliation. Invoice-linked credit memos, recorded tender refunds, filtered reports and authenticated non-posting paper-source copies are embedded in that workflow. Company details, branches, terminals, tax configuration, invoice templates, customers, products/services, staff access, and workspace selection support it. BIR integration remains gated until the approved standalone schema and authorized sandbox access are available.
 
-Standalone purchasing, payments, accounting books, general financial reports, tax filing, payroll, inventory management, and adjustment workspaces are not registered in this app. Internal posting, settlement and invoice-linked adjustment services remain where invoicing depends on them. Recorded refunds do not initiate an external bank payment.
+Standalone purchasing, payments, accounting books, general financial reports, tax filing, payroll, inventory management, and legacy adjustment modules are not registered in this app. Internal posting, settlement and invoice-linked adjustment services remain where invoicing depends on them. Recorded refunds do not initiate an external bank payment.
+
+The sidebar contains **Dashboard**, **Invoice**, and **Credit Memo**. Credit Memo (`/accounting/credit-memo`) selects an authorized issued invoice and reuses its existing linked credit/refund workflow. Supporting setup and downtime pages remain available through header search and existing direct links; their permissions and records are preserved.
 
 The **Dashboard** menu opens the dedicated `/dashboard` page for invoice totals, status counts, period/branch/email filters and CSV export. Sales Invoice keeps the invoice register and its actions; the report container is no longer embedded there. Dashboard figures use the existing invoice access and company/branch scope.
 

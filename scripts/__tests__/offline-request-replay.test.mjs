@@ -541,6 +541,47 @@ test("a lost online paper-register response never becomes an electronic invoice 
 })
 
 for (const path of [
+	"/api/v1/invoice-credits",
+	"/api/v1/invoice-credits/?invoiceId=42",
+	"/api/v1/invoice-credits/17",
+	"/api/v1/invoice-credits/refunds?invoiceId=42",
+]) {
+	test(`credit history ${path} stays live instead of substituting saved data or an empty list`, async () => {
+		let fail = false
+		const { runtime, context, navigator, window, database } = fixture({
+			failRequest: url => fail && url.includes("/invoice-credits"),
+		})
+		await runtime.activate(context)
+		const url = `${origin}${path}`
+		await assert.rejects(window.fetch(url), /Failed to fetch/)
+		navigator.onLine = true
+		await window.fetch(url)
+		await new Promise(resolve => setImmediate(resolve))
+		assert.equal(
+			[...database.stores.get("snapshots").values()].some(row => row.url === path),
+			false
+		)
+		database.stores.get("snapshots").set(path, {
+			key: path,
+			scope: `${context.userId}:${context.companyId}`,
+			url: path,
+			data: [{ id: 17, status: "pending", returnAmount: "100.00" }],
+			savedAt: "2026-11-30T00:00:00.000Z",
+			label: "Old credit history",
+		})
+		fail = true
+		await assert.rejects(window.fetch(url), /Response lost/)
+		navigator.onLine = false
+		await assert.rejects(window.fetch(url), /Failed to fetch/)
+		assert.equal(
+			(await runtime.listSnapshots()).some(row => row.url === path),
+			false
+		)
+		assert.equal((await runtime.listMutations()).length, 0)
+	})
+}
+
+for (const path of [
 	"/api/v1/einvoice/branches",
 	"/api/v1/einvoice/branches/?scope=current",
 	"/api/v1/einvoice/branches/42",

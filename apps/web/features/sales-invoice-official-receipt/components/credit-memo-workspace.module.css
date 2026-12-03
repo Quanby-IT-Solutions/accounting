@@ -1,0 +1,126 @@
+.workspace {
+	display: grid;
+	width: 100%;
+	max-width: 96rem;
+	min-width: 0;
+	gap: 1.5rem;
+	margin-inline: auto;
+	padding: 1.75rem 1.5rem 2.5rem;
+}
+.eyebrow {
+	margin-bottom: 0.4rem;
+	color: var(--muted-foreground);
+	font-size: var(--type-xs);
+	font-weight: 600;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+}
+.title {
+	font-size: clamp(1.5rem, 2.5vw, 2rem);
+	font-weight: 650;
+	line-height: 1.2;
+	letter-spacing: -0.035em;
+}
+.description,
+.hint {
+	color: var(--muted-foreground);
+	font-size: var(--type-base);
+	line-height: 1.7;
+}
+.description {
+	margin-top: 0.6rem;
+}
+.hint {
+	font-size: var(--type-sm);
+}
+.picker,
+.selected,
+.notice {
+	min-width: 0;
+	border: 1px solid var(--workspace-border);
+	border-radius: 14px;
+	background: var(--workspace-surface);
+	padding: 1.25rem;
+}
+.picker,
+.selected,
+.notice {
+	display: grid;
+	gap: 1rem;
+}
+.pickerHeading,
+.selectedHeading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+}
+.pickerHeading h2,
+.selectedHeading h2 {
+	font-size: var(--type-lg);
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.selectedHeading > span {
+	border-radius: 5px;
+	background: var(--workspace-muted);
+	padding: 0.25rem 0.5rem;
+	font-size: var(--type-sm);
+	text-transform: capitalize;
+}
+.search {
+	display: flex;
+	align-items: end;
+	gap: 0.75rem;
+}
+.search > div {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+	gap: 0.5rem;
+}
+.selectField {
+	display: grid;
+	gap: 0.5rem;
+}
+.selectField select {
+	width: 100%;
+	min-width: 0;
+	height: 2.5rem;
+	border: 1px solid var(--input);
+	border-radius: 6px;
+	background: var(--workspace-surface);
+	padding-inline: 0.75rem;
+	font-size: var(--type-base);
+}
+.selectField select:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+.notice {
+	color: var(--muted-foreground);
+	font-size: var(--type-base);
+	line-height: 1.7;
+}
+.notice > button {
+	justify-self: start;
+}
+@media (max-width: 640px) {
+	.workspace {
+		padding: 1.25rem 1rem 2rem;
+		gap: 1.25rem;
+	}
+	.picker,
+	.selected,
+	.notice {
+		padding: 1rem;
+	}
+	.search,
+	.pickerHeading {
+		align-items: stretch;
+		flex-direction: column;
+	}
+	.selectedHeading {
+		align-items: flex-start;
+	}
+}

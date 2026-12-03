@@ -18,6 +18,7 @@ const LEGACY_CORE_APP_ROUTES = [
 	{ path: "/accounting/users-roles", label: "Users and Roles", category: "Setup" },
 	{ path: "/accounting/receipt-template", label: "Invoice Template", category: "Sales" },
 	{ path: "/accounting/sales-invoice", label: "Invoice", category: "Sales" },
+	{ path: "/accounting/credit-memo", label: "Credit Memo", category: "Sales" },
 	{
 		path: "/accounting/accounts-payable",
 		label: "Purchase Invoice",
@@ -436,6 +437,7 @@ const LEGACY_ADMINISTRATOR_MODULE_ROUTES = [
 // Existing database grants remain stored unchanged. Only invoice routes are active
 // in this application; legacy metadata above keeps shared contract types compatible.
 export const INVOICE_ROUTE = "/accounting/sales-invoice" as const
+export const CREDIT_MEMO_ROUTE = "/accounting/credit-memo" as const
 const INVOICE_APP_ROUTE_PATHS: ReadonlySet<string> = new Set([
 	DASHBOARD_ROUTE,
 	"/account",
@@ -451,6 +453,7 @@ const INVOICE_APP_ROUTE_PATHS: ReadonlySet<string> = new Set([
 	"/accounting/users-roles",
 	"/accounting/receipt-template",
 	INVOICE_ROUTE,
+	CREDIT_MEMO_ROUTE,
 	"/accounting/sales-invoice-official-receipt",
 	"/accounting/manual-invoices",
 	"/accounting/offline-official-numbers",
@@ -522,6 +525,7 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 		allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
 	if (
 		pathname === INVOICE_ROUTE ||
+		pathname === CREDIT_MEMO_ROUTE ||
 		pathname === "/accounting/sales-invoice-official-receipt" ||
 		/^\/accounting\/sales-invoice\/scan\/[1-9]\d*$/.test(pathname)
 	)
