@@ -4332,7 +4332,7 @@ export default function SalesInvoicePage() {
 				</div>
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-					<DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-7xl">
+					<DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-2rem)]">
 						<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 text-left sm:px-6 sm:py-4 sm:pr-10">
 							<DialogTitle>
 								{isHistoricalRecord
@@ -4359,8 +4359,8 @@ export default function SalesInvoicePage() {
 						</DialogHeader>
 
 						<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 xl:overflow-hidden">
-							<div className="grid min-w-0 gap-6 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]">
-								<div className="min-w-0 space-y-5 xl:min-h-0 xl:overflow-y-auto xl:pr-2">
+							<div className="grid min-w-0 gap-6 xl:h-full xl:min-h-0 xl:grid-cols-2">
+								<div className="min-w-0 space-y-5 xl:min-h-0 xl:overflow-y-auto">
 									{ocrReview.length ? (
 										<p
 											role="status"
