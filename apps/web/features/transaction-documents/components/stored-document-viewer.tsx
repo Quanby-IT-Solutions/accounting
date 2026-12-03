@@ -135,6 +135,7 @@ export function StoredDocumentViewer({
 	readOnly = true,
 	workspaceUserId = "",
 	workspaceCompanyId = "",
+	documentOnly = false,
 }: {
 	invoiceId?: number
 	paymentId?: number
@@ -145,6 +146,7 @@ export function StoredDocumentViewer({
 	readOnly?: boolean
 	workspaceUserId?: string
 	workspaceCompanyId?: string
+	documentOnly?: boolean
 }) {
 	const book = bookSourceId !== undefined
 	const payment = !book && typeof paymentId === "number"
@@ -455,8 +457,48 @@ export function StoredDocumentViewer({
 		}
 	}
 
+	if (documentOnly) {
+		const message = !connected
+			? "Connect to the internet to load the saved invoice PDF."
+			: error || fileError
+				? error || fileError
+				: documents?.length === 0
+					? `No saved ${label} PDF is available for this record.`
+					: selected && !selectedReady
+						? `The saved ${label} PDF is being prepared.`
+						: `Loading saved ${label}…`
+		return (
+			<div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-white">
+				{ready ? (
+					<iframe
+						title={`Saved ${label} PDF`}
+						src={`${ready.url}#toolbar=0&navpanes=0&scrollbar=0&view=Fit&zoom=page-fit`}
+						className="h-full min-h-0 w-full flex-1 border-0 bg-white"
+					/>
+				) : (
+					<div
+						role={error || fileError ? "alert" : "status"}
+						className="text-muted-foreground flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm"
+					>
+						<p>{message}</p>
+						{connected && (error || fileError || documents?.length === 0 || selected) ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								onClick={() => setRevision(value => value + 1)}
+							>
+								Retry invoice PDF
+							</Button>
+						) : null}
+					</div>
+				)}
+			</div>
+		)
+	}
+
 	return (
-		<div className="min-w-0 max-w-full space-y-3">
+		<div className="max-w-full min-w-0 space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="text-sm font-medium">Saved {label} PDF</div>
 				<div className="flex items-center gap-2">

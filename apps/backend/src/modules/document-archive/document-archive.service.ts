@@ -58,6 +58,21 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 const FAILURE_LOG_INTERVAL_MS = 60_000
 // Leave time for the verified checkpoint fallback before the viewer's 30s deadline.
 const CONTENT_READ_TIMEOUT_MS = 20_000
+
+/** Raw Drizzle timestamptz reads retain PostgreSQL spacing, microseconds and short UTC offsets. */
+function savedDocumentTimestamp(value: Date | string): string {
+	if (typeof value === "string") {
+		const fields =
+			/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d{1,6})?(Z|[+-]\d{2}(?::\d{2})?)$/.exec(value)
+		if (fields) {
+			const offset = fields[4]!.length === 3 ? `${fields[4]}:00` : fields[4]
+			value = `${fields[1]}T${fields[2]}${fields[3]?.slice(0, 4) ?? ""}${offset}`
+		}
+	}
+	// Reuse strict calendar/instant validation rather than inventing a timestamp on malformed data.
+	return archiveRetentionMetadata(value).capturedAt
+}
+
 type DocumentReadFailure =
 	| "STORAGE_NOT_FOUND"
 	| "STORAGE_ACCESS_DENIED"
@@ -483,10 +498,13 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			) SELECT * FROM recent UNION SELECT * FROM original
 		`)
 		)
-		return selectArchiveHistory(candidates).map(row => ({
+		const datedCandidates = candidates.map(row => ({
 			...row,
-			createdAt: new Date(row.createdAt).toISOString(),
-			readyAt: row.readyAt ? new Date(row.readyAt).toISOString() : null,
+			createdAt: savedDocumentTimestamp(row.createdAt),
+		}))
+		return selectArchiveHistory(datedCandidates).map(row => ({
+			...row,
+			readyAt: row.readyAt ? savedDocumentTimestamp(row.readyAt) : null,
 			retention: archiveRetentionMetadata(row.createdAt),
 		})) as DocumentMetadata[]
 	}

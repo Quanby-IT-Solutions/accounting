@@ -83,7 +83,6 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
-import { BirEisStatusPanel } from "@/features/bir-eis/components/bir-eis-status-panel"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
 import { preparedOfflineInvoiceContext } from "@/features/offline/lib/offline-invoice-context"
@@ -92,18 +91,11 @@ import {
 	useCreateSalesInvoiceMutation,
 	usePostSalesInvoiceMutation,
 	useReceiptTemplateQuery,
-	useRecordSalesInvoicePrintMutation,
-	useSalesInvoicePreviewQuery,
-	useSalesInvoiceQuery,
 	useSalesInvoicesQuery,
 	useUpdateSalesInvoiceMutation,
 	type SalesInvoice,
 	type SalesInvoiceListInput,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
-import {
-	InvoiceCreditPanel,
-	isCreditEligibleInvoice,
-} from "@/features/sales-invoice-official-receipt/components/invoice-credit-panel"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import {
 	InvoiceQrCode,
@@ -1755,14 +1747,6 @@ export default function SalesInvoicePage() {
 	)
 
 	const invoicesQuery = useSalesInvoicesQuery(listInput, !isPending)
-	const detailQuery = useSalesInvoiceQuery(detailId, typeof detailId === "number")
-	const historicalPreview = invoicesQuery.data?.some(
-		invoice => invoice.id === detailId && invoice.recordOrigin === "historical"
-	)
-	const previewQuery = useSalesInvoicePreviewQuery(
-		detailId,
-		typeof detailId === "number" && !historicalPreview
-	)
 	const templateCompanyId = formState.companyId.trim()
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
 	const branchSeriesQuery = useQuery({
@@ -1890,7 +1874,6 @@ export default function SalesInvoicePage() {
 	const createMutation = useCreateSalesInvoiceMutation()
 	const updateMutation = useUpdateSalesInvoiceMutation()
 	const postMutation = usePostSalesInvoiceMutation()
-	const recordPrintMutation = useRecordSalesInvoicePrintMutation()
 
 	useEffect(() => {
 		if (isPending || !issuingScope) return
@@ -2267,125 +2250,6 @@ export default function SalesInvoicePage() {
 		)
 	}
 
-	const detailInvoice =
-		(detailQuery.data as SalesInvoiceRow | undefined) ??
-		rawInvoices.find(invoice => invoice.id === detailId) ??
-		null
-	const savedNonVatBreakdown = recordedNonVatSalesBreakdown(detailInvoice)
-	const previewData = previewQuery.data as
-		(typeof previewQuery.data & InvoicePreviewFields) | undefined
-	const selectedPreview =
-		previewData && detailId
-			? ({
-					...recordedInvoiceSummary(detailInvoice),
-					documentNo: previewData.receiptNo || previewData.invoiceNo || "—",
-					offlineReference: previewData.offlineReference,
-					offlineCreatedAt: previewData.offlineCreatedAt,
-					offlineProvisionalNumber: detailInvoice?.offlineProvisionalNumber,
-					offlineProvisionalIssuedAt: detailInvoice?.offlineCreatedAt,
-					documentLabel: previewData.documentLabel || documentTitle.toUpperCase(),
-					companyId: previewData.taxpayerName,
-					sellerRegisteredName: previewData.taxpayerName,
-					sellerTradeName: previewData.tradeName,
-					sellerTin: previewData.tin,
-					sellerVatRegistrationType: previewData.sellerVatRegistrationType,
-					taxTreatment: previewData.taxTreatment,
-					vatAndPercentageTaxExempt: previewData.vatAndPercentageTaxExempt,
-					sellerAddress: previewData.registeredAddress,
-					sellerBranchCode: previewData.branchCode,
-					sellerSoftwareVersion: previewData.softwareVersion,
-					branchId: previewData.branchName,
-					branchName: previewData.branchName,
-					branchAddress: previewData.branchAddress,
-					terminalId: previewData.terminalCode,
-					terminalCode: previewData.terminalCode,
-					min: previewData.min,
-					serialNo: previewData.serialNo,
-					atpNo: previewData.atpNo,
-					atpIssuedAt: previewData.atpIssuedAt ?? "",
-					looseLeafPermitNo: previewData.looseLeafPermitNo ?? "",
-					looseLeafPermitIssuedAt: previewData.looseLeafPermitIssuedAt ?? "",
-					ptuNo: previewData.permitToUseNo,
-					dateIssued: previewData.dateIssued ?? "",
-					approvedInclusiveSeries: previewData.approvedInclusiveSeries,
-					posSupplierName: previewData.posSupplierName,
-					posSupplierTin: previewData.posSupplierTin,
-					posSupplierAddress: previewData.posSupplierAddress,
-					posSupplierAccreditationNo: previewData.posSupplierAccreditationNo,
-					posSupplierAccreditationIssuedAt: previewData.posSupplierAccreditationIssuedAt,
-					posSupplierAccreditationValidUntil: previewData.posSupplierAccreditationValidUntil,
-					customerName: previewData.customerName || "Walk-in Customer",
-					customerTin: previewData.customerTin ?? "",
-					customerAddress: previewData.customerAddress ?? "",
-					customerAccountNo: previewData.customerAccountNo ?? "",
-					businessStyle: previewData.businessStyle ?? "",
-					terms: previewData.terms ?? "",
-					oscaPwdIdNo: previewData.oscaPwdIdNo ?? "",
-					beneficiaryIdType: previewData.beneficiaryIdType,
-					beneficiaryIdNo: previewData.beneficiaryIdNo,
-					statutoryDiscountBreakdown: previewData.statutoryDiscountBreakdown,
-					cardholderSignature: previewData.cardholderSignature ?? "",
-					transactionDate: previewData.transactionDate ?? "",
-					salesType: parseMoney(previewData.summary.balanceDue) > 0 ? "credit" : "cash",
-					paymentRecorded: previewData.payments?.length > 0,
-					amountPaid: Math.max(
-						parseMoney(previewData.summary.grandTotal) - parseMoney(previewData.summary.balanceDue),
-						0
-					),
-					lineItems: previewData.lineItems.map(line => ({
-						taxType: confirmedInvoiceLineTaxType(line.taxType),
-						unit: line.unit,
-						description: line.description,
-						quantity: parseMoney(line.quantity),
-						unitPrice: parseMoney(line.unitPrice),
-						amount: parseMoney(line.netAmount),
-					})),
-					discountDetails: (previewData.discountDetails ?? []).map(discount => ({
-						discountType: discount.discountType,
-						beneficiaryName: discount.beneficiaryName,
-						beneficiaryIdNo: discount.beneficiaryIdNo,
-						beneficiaryEvidence: discount.beneficiaryEvidence,
-						discountBasis: discount.discountBasis,
-						rate: parseMoney(discount.rate),
-						amount: parseMoney(discount.amount),
-						vatImpactAmount: parseMoney(discount.vatImpactAmount),
-					})),
-					description: previewData.lineItems[0]?.description || "",
-					quantity: parseMoney(previewData.lineItems[0]?.quantity ?? "0"),
-					unitPrice: parseMoney(previewData.lineItems[0]?.unitPrice ?? "0"),
-					grossAmount:
-						parseMoney(previewData.summary.subtotal) +
-						(detailInvoice?.lineItems.reduce(
-							(sum, line) => sum + (line.vatInclusive ? 0 : parseMoney(line.vatAmount)),
-							0
-						) ?? 0),
-					discountAmount: parseMoney(previewData.summary.discountTotal),
-					vatableSales: parseMoney(previewData.summary.vatableSales),
-					vatExemptSales: parseMoney(previewData.summary.vatExemptSales),
-					nonVatSales:
-						previewData.summary.nonVatSales === undefined
-							? undefined
-							: parseMoney(previewData.summary.nonVatSales),
-					exemptSales:
-						previewData.summary.exemptSales === undefined
-							? undefined
-							: parseMoney(previewData.summary.exemptSales),
-					vatZeroRatedSales: parseMoney(previewData.summary.zeroRatedSales),
-					outputVat: parseMoney(previewData.summary.outputVat),
-					netAmount: parseMoney(previewData.summary.grandTotal),
-					scPwdDiscount: parseMoney(previewData.summary.scPwdDiscount),
-					withholdingTax: parseMoney(previewData.summary.withholdingTax),
-					additionalVat: parseMoney(previewData.summary.outputVat),
-					totalAmountDue: parseMoney(previewData.summary.totalAmountDue),
-				} satisfies ReceiptPreviewData)
-			: null
-	const modalInvoicePreview =
-		selectedPreview ?? (detailInvoice ? buildInvoicePreviewFromInvoice(detailInvoice) : null)
-	const savedPreviewLines = modalInvoicePreview?.lineItems ?? []
-	const showSavedLineTaxTypes =
-		savedPreviewLines.length > 0 &&
-		(savedPreviewLines.some(line => !line.taxType) ||
-			new Set(savedPreviewLines.map(line => line.taxType)).size > 1)
 	const isInvoiceDataLoading = invoicesQuery.isLoading
 	const invoiceListUnavailable = invoicesQuery.isError && invoicesQuery.data === undefined
 	const invoiceListApiMessage = invoiceReadApiMessage(invoicesQuery.error)
@@ -6547,470 +6411,27 @@ export default function SalesInvoicePage() {
 					}}
 				/>
 				<Dialog open={detailId !== null} onOpenChange={open => !open && closeInvoicePreview()}>
-					<DialogContent className="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
-						<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
-							<DialogTitle>
-								{detailInvoice?.recordOrigin === "historical"
-									? "Historical Source Record"
-									: `${documentTitle} Preview`}
-							</DialogTitle>
-							<DialogDescription>
-								{detailInvoice?.recordOrigin === "historical" ? (
-									"Source provenance and face amount. Settlement remains unconfirmed until independently established."
-								) : (
-									<>
-										Primary {documentTitle.toLowerCase()} number, BIR details, and line item totals.
-									</>
-								)}
-							</DialogDescription>
-						</DialogHeader>
-
-						<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6">
-							{(detailQuery.isLoading || previewQuery.isLoading) && !modalInvoicePreview ? (
-								<div className="text-muted-foreground rounded-lg border p-6 text-sm">
-									Loading {documentTitle.toLowerCase()} preview...
-								</div>
-							) : null}
-							{(detailQuery.isError || previewQuery.isError) && !modalInvoicePreview ? (
-								<div role="alert" className="text-destructive rounded-lg border p-6 text-sm">
-									This invoice could not be opened. It may not exist, or you may not be allowed to
-									view it.
-								</div>
-							) : null}
-							{detailInvoice ? (
-								<section
-									className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-lg border p-4"
-									data-testid="invoice-detail-buyer-delivery"
-								>
-									<div>
-										<h3 className="text-sm font-semibold">Buyer delivery</h3>
-										<p className="mt-1 text-sm">
-											{buyerDeliveryLabel(
-												sendingInvoiceId === detailInvoice.id
-													? "pending"
-													: detailInvoice.buyerDeliveryStatus
-											)}
-										</p>
-										{detailInvoice.buyerDeliveryAt ? (
-											<p className="text-muted-foreground mt-1 text-xs">
-												Last recorded {deliveryTime(detailInvoice.buyerDeliveryAt)} Philippine time
-											</p>
-										) : null}
-										<p className="text-muted-foreground mt-1 text-xs">
-											SMTP acceptance does not confirm buyer receipt or payment.
-										</p>
-									</div>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() => openDeliveryHistory(detailInvoice)}
-									>
-										Delivery history
-									</Button>
-								</section>
-							) : null}
-							{detailInvoice && isCreditEligibleInvoice(detailInvoice) ? (
-								<InvoiceCreditPanel
-									key={`${workspaceUserId}:${detailInvoice.companyId}:${detailInvoice.id}`}
-									invoice={detailInvoice}
-									userId={workspaceUserId ?? ""}
-									online={deviceOnline}
-									readOnly={
-										!workspaceUserId ||
-										Boolean(
-											session?.user &&
-											"isReadOnlyWorkspace" in session.user &&
-											session.user.isReadOnlyWorkspace === true
-										) ||
-										!(
-											currentRole === "accountant" ||
-											Boolean(
-												session?.user && "isAdmin" in session.user && session.user.isAdmin === true
-											)
-										)
-									}
-								/>
-							) : null}
-							{detailInvoice ? (
-								<BirEisStatusPanel
-									invoiceId={detailInvoice.id}
-									postingStatus={detailInvoice.postingStatus}
-									recordOrigin={detailInvoice.recordOrigin}
-								/>
-							) : null}
-							{detailInvoice &&
-							(detailInvoice.offlineReference ||
-								detailInvoice.offlineCreatedAt ||
-								detailInvoice.offlineProvisionalNumber) ? (
-								<section
-									className="mb-4 rounded-lg border p-4"
-									data-testid="saved-invoice-offline-provenance"
-								>
-									<h3 className="text-sm font-semibold">Offline draft history</h3>
-									<p className="text-muted-foreground mt-1 text-xs">
-										The provisional local reference is retained separately from the server invoice
-										number. Device capture time does not establish official issuance order.
-									</p>
-									<dl className="mt-3 space-y-3 text-sm">
-										{[
-											[
-												"Local reference (provisional)",
-												detailInvoice.offlineReference || "Not recorded",
-											],
-											[
-												"Captured on this device (UTC)",
-												detailInvoice.offlineCreatedAt || "Not recorded",
-											],
-											["Server invoice number", invoiceNumber(detailInvoice)],
-											...(detailInvoice.offlineProvisionalNumber &&
-											detailInvoice.finalNumber &&
-											detailInvoice.offlineProvisionalNumber.replace(/^0+/, "") !==
-												detailInvoice.finalNumber.replace(/^0+/, "")
-												? [
-														[
-															"Legacy offline capture",
-															`Captured offline with local reference ${detailInvoice.offlineProvisionalNumber} on ${detailInvoice.offlineCreatedAt || "the device time"}`,
-														],
-													]
-												: []),
-										].map(([label, value]) => (
-											<div key={label}>
-												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="font-medium break-words">{value}</dd>
-											</div>
-										))}
-									</dl>
-								</section>
-							) : null}
-							{showSavedLineTaxTypes ? (
-								<section
-									className="mb-4 overflow-hidden rounded-lg border"
-									data-testid="saved-invoice-line-tax-classifications"
-								>
-									<div className="bg-muted/30 border-b px-4 py-3">
-										<h3 className="text-sm font-semibold">Recorded item tax treatments</h3>
-										<p className="text-muted-foreground mt-1 text-xs">
-											Recorded classifications for the saved invoice.
-										</p>
-									</div>
-									<ul className="divide-y">
-										{savedPreviewLines.map((line, index) => (
-											<li
-												key={index}
-												className="flex items-start justify-between gap-4 px-4 py-3 text-sm"
-											>
-												<span>{line.description || `Line ${index + 1}`}</span>
-												<span
-													className="shrink-0 font-medium"
-													data-testid={`saved-invoice-line-${index}-tax-treatment`}
-												>
-													{invoiceLineTaxTypeLabel(line.taxType)}
-												</span>
-											</li>
-										))}
-									</ul>
-								</section>
-							) : null}
-							{detailInvoice &&
-							(detailInvoice.beneficiaryIdType ||
-								detailInvoice.beneficiaryIdNo ||
-								detailInvoice.oscaPwdIdNo ||
-								previewData?.discountDetails?.some(discount => discount.beneficiaryIdNo)) ? (
-								<section
-									className="mb-4 space-y-3 rounded-lg border p-4"
-									data-testid="saved-invoice-beneficiary-identification"
-								>
-									<h3 className="text-sm font-semibold">Beneficiary identification</h3>
-									<dl className="space-y-3 text-sm">
-										{detailInvoice.beneficiaryIdType || detailInvoice.beneficiaryIdNo ? (
-											<div>
-												<dt className="text-muted-foreground">
-													{getBeneficiaryIdLabel(detailInvoice.beneficiaryIdType)}
-													{!detailInvoice.beneficiaryIdType ? " (type not recorded)" : ""}
-												</dt>
-												<dd className="break-words">
-													{detailInvoice.beneficiaryIdNo || "Not recorded"}
-												</dd>
-											</div>
-										) : null}
-										{detailInvoice.oscaPwdIdNo &&
-										detailInvoice.oscaPwdIdNo.trim() !== detailInvoice.beneficiaryIdNo?.trim() ? (
-											<div>
-												<dt className="text-muted-foreground">
-													OSCA / SC / PWD ID No. (type not recorded)
-												</dt>
-												<dd className="break-words">{detailInvoice.oscaPwdIdNo}</dd>
-											</div>
-										) : null}
-									</dl>
-									{previewData?.discountDetails
-										?.filter(discount => discount.beneficiaryIdNo)
-										.map((discount, index) => (
-											<div
-												key={`${discount.discountType}-${index}`}
-												className="space-y-1 rounded-md border p-3 text-sm"
-												data-testid="saved-discount-beneficiary-identification"
-											>
-												<p className="font-medium">
-													{discount.beneficiaryName || "Name not recorded"}
-												</p>
-												<dl>
-													<dt className="text-muted-foreground">
-														{getBeneficiaryIdLabel(discount.discountType)}
-														{!BENEFICIARY_ID_TYPES.some(type => type === discount.discountType)
-															? " (type not recorded)"
-															: ""}
-													</dt>
-													<dd className="break-words">{discount.beneficiaryIdNo}</dd>
-												</dl>
-											</div>
-										))}
-								</section>
-							) : null}
-							{detailInvoice &&
-							detailInvoice.recordOrigin !== "historical" &&
-							modalInvoicePreview?.sellerVatRegistrationType === "non_vat" ? (
-								<section
-									className="mb-4 overflow-hidden rounded-lg border"
-									aria-label="Saved invoice Non-VAT sales breakdown"
-									data-testid="saved-invoice-non-vat-breakdown"
-								>
-									<div className="bg-muted/30 border-b px-4 py-3">
-										<h3 className="text-sm font-semibold">Non-VAT sales breakdown</h3>
-										<p className="text-muted-foreground mt-1 text-xs">
-											Recorded classifications and net line amounts for this invoice.
-										</p>
-									</div>
-									{savedNonVatBreakdown ? (
-										<dl className="divide-y">
-											{invoiceNonVatBreakdownRows(savedNonVatBreakdown).map(([label, value]) => (
-												<div
-													key={label}
-													className="flex items-center justify-between gap-4 px-4 py-3 text-sm"
-												>
-													<dt className="font-medium">{label}</dt>
-													<dd className="shrink-0 tabular-nums">{formatCurrency(value)}</dd>
-												</div>
-											))}
-										</dl>
-									) : (
-										<p className="text-muted-foreground px-4 py-3 text-sm">
-											Sales classification is unconfirmed. The saved source facts do not establish
-											the SSPT and Exempt Sales breakdown.
-										</p>
-									)}
-								</section>
-							) : null}
-							{detailInvoice &&
-							detailInvoice.recordOrigin !== "historical" &&
-							modalInvoicePreview?.sellerVatRegistrationType === "vat" ? (
-								<section
-									className="mb-4 overflow-hidden rounded-lg border"
-									aria-label="Saved invoice VAT breakdown"
-									data-testid="saved-invoice-vat-breakdown"
-								>
-									<div className="bg-muted/30 border-b px-4 py-3">
-										<h3 className="text-sm font-semibold">VAT breakdown</h3>
-										<p className="text-muted-foreground mt-1 text-xs">
-											Recorded amounts for this invoice.
-										</p>
-									</div>
-									<dl className="divide-y">
-										{invoiceVatBreakdownRows({
-											vatableSales: detailInvoice.vatableAmount,
-											vatAmount: detailInvoice.outputVatAmount,
-											vatExemptSales: detailInvoice.vatExemptAmount,
-											zeroRatedSales: detailInvoice.zeroRatedAmount,
-										}).map(([label, value]) => (
-											<div
-												key={label}
-												className="flex items-center justify-between gap-4 px-4 py-3 text-sm"
-											>
-												<dt className="font-medium">{label}</dt>
-												<dd className="shrink-0 tabular-nums">{formatCurrency(value)}</dd>
-											</div>
-										))}
-									</dl>
-								</section>
-							) : null}
-							{detailInvoice?.groupDiscountAllocation?.allocations?.length ? (
-								<section
-									className="mb-4 space-y-2 rounded-lg border p-4"
-									data-testid="saved-group-discount"
-								>
-									<h3 className="text-sm font-semibold">Shared-bill statutory discount</h3>
-									{detailInvoice.groupDiscountAllocation.remarks ? (
-										<p className="text-sm">{detailInvoice.groupDiscountAllocation.remarks}</p>
-									) : null}
-									{detailInvoice.groupDiscountAllocation.allocations.map(row => (
-										<p key={`${row.idNo}-${row.name}`} className="text-sm">
-											{row.name} · {row.idNo}
-											{row.rate ? ` · ${formatInvoiceDiscountRate(row.rate)}` : ""} · Discount{" "}
-											{row.discount}
-											{row.signature ? ` · Signature: ${row.signature}` : ""}
-										</p>
-									))}
-									<p className="text-sm font-medium">
-										Statutory discount {detailInvoice.groupDiscountAllocation.totalDiscount}. Amount
-										due for the qualified shares{" "}
-										{detailInvoice.groupDiscountAllocation.totalDue ??
-											detailInvoice.groupDiscountAllocation.totalNet}
-										.
-									</p>
-								</section>
-							) : null}
-							{detailInvoice && detailInvoice.recordOrigin !== "historical"
-								? renderInvoiceDiscountBreakdown({
-										statutoryRows: modalInvoicePreview?.statutoryDiscountBreakdown,
-										discountDetails: previewData?.discountDetails,
-										legacyStatutoryDiscount: detailInvoice.scPwdDiscount,
-										testId: "saved-invoice-discount-breakdown",
-									})
-								: null}
-							{detailInvoice && detailInvoice.recordOrigin !== "historical" ? (
-								<section
-									className="mb-4 overflow-hidden rounded-lg border"
-									aria-label="Saved invoice amount summary"
-									data-testid="saved-invoice-amount-summary"
-								>
-									<div className="bg-muted/30 border-b px-4 py-3">
-										<h3 className="text-sm font-semibold">Invoice amount summary</h3>
-										<p className="text-muted-foreground mt-1 text-xs">
-											Creditable withholding tax is shown separately from the net invoice amount.
-										</p>
-									</div>
-									<dl className="divide-y">
-										{[
-											["Net Invoice Amount (before CWT)", detailInvoice.netAmount],
-											[creditableWithholdingTaxLabel, detailInvoice.withholdingTax],
-											["Total Amount Due", detailInvoice.totalAmountDue],
-										].map(([label, value]) => (
-											<div
-												key={label}
-												className="flex items-center justify-between gap-4 px-4 py-3 text-sm"
-											>
-												<dt className="font-medium">{label}</dt>
-												<dd className="shrink-0 tabular-nums">
-													{value !== undefined &&
-													value !== null &&
-													String(value).trim() !== "" &&
-													Number.isFinite(Number(value))
-														? formatCurrency(value)
-														: "Unconfirmed"}
-												</dd>
-											</div>
-										))}
-									</dl>
-								</section>
-							) : null}
-							{detailInvoice?.recordOrigin === "historical" ? (
-								<div className="space-y-3 rounded-md border p-4">
-									<Badge variant="outline">
-										{!isUnconfirmedHistoricalInvoice(detailInvoice)
-											? "Historical evidence reviewed"
-											: "Historical · Unconfirmed"}
-									</Badge>
-									<dl className="space-y-3 text-sm">
-										<div>
-											<dt>Customer on source</dt>
-											<dd>{detailInvoice.sourceCustomerName || "Not supplied"}</dd>
-										</div>
-										<div>
-											<dt>Customer TIN / address</dt>
-											<dd>
-												{detailInvoice.sourceCustomerTin || "Not supplied"} /{" "}
-												{detailInvoice.sourceCustomerAddress || "Not supplied"}
-											</dd>
-										</div>
-										<div>
-											<dt>Evidence type</dt>
-											<dd>
-												{detailInvoice.evidenceType === "client_ledger_extract"
-													? "Client ledger extract, not an original invoice image"
-													: "Original invoice"}
-											</dd>
-										</div>
-										<div>
-											<dt>
-												{detailInvoice.evidenceType === "client_ledger_extract"
-													? "Source document reference"
-													: "Original official number"}
-											</dt>
-											<dd>{detailInvoice.originalInvoiceNo || "Not supplied"}</dd>
-										</div>
-										{detailInvoice.evidenceType === "client_ledger_extract" ? (
-											<div>
-												<dt>Original document type</dt>
-												<dd>Unconfirmed</dd>
-												<p>
-													Original invoice itemization unconfirmed. Only aggregate ledger
-													descriptions and amounts are preserved.
-												</p>
-												{detailInvoice.lineItems.map(line => (
-													<p key={line.id}>{line.description}</p>
-												))}
-											</div>
-										) : null}
-										<div>
-											<dt>Source reference</dt>
-											<dd className="break-words">{detailInvoice.sourceReference}</dd>
-										</div>
-										<div>
-											<dt>
-												{detailInvoice.evidenceType === "client_ledger_extract"
-													? "Source record date"
-													: "Original invoice date"}
-											</dt>
-											<dd>{detailInvoice.transactionDate}</dd>
-										</div>
-										<div>
-											<dt>Seller registration on source</dt>
-											<dd>
-												{detailInvoice.sellerVatRegistrationType === "non_vat"
-													? "NON-VAT"
-													: detailInvoice.sellerVatRegistrationType === "vat"
-														? "VAT-registered"
-														: "Unconfirmed"}
-											</dd>
-										</div>
-										<div>
-											<dt>Recorded amount</dt>
-											<dd>{formatCurrency(detailInvoice.netAmount)}</dd>
-										</div>
-									</dl>
-									<p className="text-muted-foreground text-sm">
-										Payment status:{" "}
-										{detailInvoice.paymentStatus === "unconfirmed"
-											? "Unconfirmed"
-											: detailInvoice.paymentStatus}
-										. Historical evidence is preserved separately from a newly issued invoice.
-									</p>
-								</div>
-							) : modalInvoicePreview ? (
-								<div className="bg-background rounded-lg border p-4">
-									<InvoicePdfPreview
-										readOnly={archiveReadOnly}
-										workspaceUserId={workspaceUserId}
-										workspaceCompanyId={
-											session?.user &&
-											"companyId" in session.user &&
-											typeof session.user.companyId === "string"
-												? session.user.companyId
-												: (offlineInvoiceContext?.companyId ?? formState.companyId)
-										}
-										invoiceId={detailId ?? undefined}
-										onExport={() => recordPrintMutation.mutateAsync({ id: detailId!, mode: "pdf" })}
-									/>
-								</div>
-							) : null}
-						</div>
-
-						<DialogFooter className="mx-0 mb-0 shrink-0 flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:justify-between sm:px-6 sm:py-4">
-							<Button type="button" variant="outline" onClick={closeInvoicePreview}>
-								Close
-							</Button>
-						</DialogFooter>
+					<DialogContent
+						aria-describedby={undefined}
+						className="flex h-[92dvh] max-h-[92dvh] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(92vw,64rem)] [&_[data-slot=dialog-close]]:bg-white [&_[data-slot=dialog-close]]:text-zinc-950 [&_[data-slot=dialog-close]]:shadow-sm [&_[data-slot=dialog-close]]:ring-1 [&_[data-slot=dialog-close]]:ring-black/10"
+					>
+						<DialogTitle className="sr-only">{documentTitle} Preview</DialogTitle>
+						{detailId !== null ? (
+							<InvoicePdfPreview
+								key={`${workspaceUserId}:${session?.user && "companyId" in session.user ? session.user.companyId : ""}:${detailId}`}
+								documentOnly
+								readOnly={archiveReadOnly}
+								workspaceUserId={workspaceUserId}
+								workspaceCompanyId={
+									session?.user &&
+									"companyId" in session.user &&
+									typeof session.user.companyId === "string"
+										? session.user.companyId
+										: (offlineInvoiceContext?.companyId ?? formState.companyId)
+								}
+								invoiceId={detailId}
+							/>
+						) : null}
 					</DialogContent>
 				</Dialog>
 

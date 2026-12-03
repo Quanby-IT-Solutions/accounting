@@ -263,6 +263,7 @@ async function mount({
 		await templateQueryState.refetch?.()
 	}
 	const invoiceListInputs = []
+	const invoiceDocumentReads = []
 	const api = {
 		useSalesInvoicesQuery: input => {
 			invoiceListInputs.push(input)
@@ -278,11 +279,14 @@ async function mount({
 				},
 			}
 		},
-		useSalesInvoiceQuery: emptyQuery,
-		useSalesInvoicePreviewQuery: (id, enabled) => ({
-			...emptyQuery(),
-			data: enabled && id ? invoicePreview : undefined,
-		}),
+		useSalesInvoiceQuery: (...input) => {
+			invoiceDocumentReads.push({ kind: "detail", input })
+			return emptyQuery()
+		},
+		useSalesInvoicePreviewQuery: (id, enabled) => {
+			invoiceDocumentReads.push({ kind: "preview", id, enabled })
+			return { ...emptyQuery(), data: enabled && id ? invoicePreview : undefined }
+		},
 		useReceiptTemplateQuery: companyId => ({
 			data:
 				templateQueryState.isLoading || templateQueryState.isError
@@ -554,6 +558,7 @@ async function mount({
 			await flush()
 		},
 		text: () => text(tree),
+		invoiceDocumentReads,
 		nodes: () => nodes(tree),
 		editorOpen: () =>
 			nodes(tree).find(
@@ -3075,37 +3080,6 @@ test("editing a mixed draft preserves its line taxes, supports deliberate bulk c
 	assert.equal(saved.payload.id, invoice.id)
 })
 
-test("a saved mixed invoice shows stored VAT buckets even after current tax rates change", async () => {
-	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
-	const page = await mount({
-		invoices: [invoice],
-		taxes: mixedVatTaxes.map(tax => (tax.id === "1" ? { ...tax, rate: "0.15" } : tax)),
-		templateSettings: { sellerVatRegistrationType: "vat" },
-	})
-	const view = page.nodes().find(node => node.type === "Button" && text(node).trim() === "View")
-	assert.ok(view)
-	view.props.onClick()
-	page.render()
-	await page.flush()
-	const summary = page
-		.nodes()
-		.find(node => node.props["data-testid"] === "saved-invoice-vat-breakdown")
-	assert.ok(summary)
-	assert.deepEqual(
-		nodes(summary)
-			.filter(node => node.type === "dt")
-			.map(text),
-		["VATable Sales", "VAT Amount", "VAT Exempt Sales", "Zero-Rated Sales"]
-	)
-	assert.deepEqual(
-		nodes(summary)
-			.filter(node => node.type === "dd")
-			.map(text),
-		["₱100.00", "₱12.00", "₱50.00", "₱30.00"]
-	)
-	assert.equal(page.writes.length, 0)
-})
-
 test("per-line choices for a NON-VAT seller exclude VATable and zero-rated treatments", async () => {
 	const page = await mount({
 		series: salesSeries,
@@ -3310,106 +3284,89 @@ async function openSavedInvoice(page) {
 	return page.nodes().find(node => node.props["data-testid"] === "saved-invoice-non-vat-breakdown")
 }
 
-test("saved NON-VAT SSPT and exempt totals use recorded net line amounts despite changed company tax setup", async () => {
-	const invoice = savedNonVatInvoice(
-		[
-			{ taxType: "non_vat", unitPrice: "120.00", discountAmount: "20.00", netAmount: "100.00" },
-			{ taxType: "vat_exempt", unitPrice: "50.00", netAmount: "50.00" },
-		],
-		{ withholdingTax: "10.00", totalAmountDue: "140.00" }
+function assertDocumentOnlyView(page, invoiceId) {
+	const dialog = page
+		.nodes()
+		.find(
+			node =>
+				node.type === "Dialog" &&
+				nodes(node.props.children).some(
+					child => child.type === "InvoicePdfPreview" && child.props.invoiceId === invoiceId
+				)
+		)
+	assert.ok(dialog, "View opens the saved document directly")
+	assert.equal(dialog.props.open, true)
+	const content = nodes(dialog).find(node => node.type === "DialogContent")
+	const children = nodes(content)
+	const title = children.find(node => node.type === "DialogTitle")
+	assert.match(title.props.className, /sr-only/)
+	assert.match(text(title), /Invoice Preview/)
+	assert.equal(
+		content.props.showCloseButton,
+		undefined,
+		"the accessible built-in close control remains"
 	)
-	const page = await mount({
-		invoices: [invoice],
-		taxes: [
-			{
-				id: "1",
-				code: "VAT12",
-				name: "Changed VAT configuration",
-				taxType: "vatable",
-				rate: "0.12",
-			},
-		],
-		templateSettings: { sellerVatRegistrationType: "vat" },
-	})
-	const summary = await openSavedInvoice(page)
-	assert.ok(summary)
-	assert.deepEqual(
-		nodes(summary)
-			.filter(node => node.type === "dt")
-			.map(text),
-		["Sales Subject to Percentage Tax (SSPT)", "Exempt Sales"]
-	)
-	assert.deepEqual(
-		nodes(summary)
-			.filter(node => node.type === "dd")
-			.map(text),
-		["₱100.00", "₱50.00"]
+	assert.equal(children.filter(node => node.type === "InvoicePdfPreview").length, 1)
+	const pdf = children.find(node => node.type === "InvoicePdfPreview")
+	assert.equal(pdf.props.documentOnly, true)
+	assert.equal(
+		pdf.props.receipt,
+		undefined,
+		"saved documents never use reconstructed current facts"
 	)
 	assert.equal(
-		page.nodes().some(node => node.props["data-testid"] === "saved-invoice-vat-breakdown"),
+		pdf.props.onExport,
+		undefined,
+		"opening the document does not record a print mutation"
+	)
+	assert.equal(
+		children.some(node =>
+			[
+				"DialogHeader",
+				"DialogFooter",
+				"Button",
+				"Table",
+				"BirEisStatusPanel",
+				"InvoiceCreditPanel",
+			].includes(node.type)
+		),
 		false
 	)
-	assert.equal(page.writes.length, 0)
-})
-
-test("saved NON-VAT wholly exempt lines show a known zero SSPT amount and their separate exempt total", async () => {
-	const page = await mount({
-		invoices: [
-			savedNonVatInvoice([
-				{ taxType: "vat_exempt", netAmount: "50.00" },
-				{ taxType: "out_of_scope", netAmount: "25.00" },
-			]),
-		],
-		templateSettings: { sellerVatRegistrationType: "non_vat" },
-	})
-	const summary = await openSavedInvoice(page)
-	assert.ok(summary)
-	assert.deepEqual(
-		nodes(summary)
-			.filter(node => node.type === "dd")
-			.map(text),
-		["₱0.00", "₱75.00"]
+	assert.equal(
+		children.some(node => node.props["data-testid"]?.startsWith("saved-invoice-")),
+		false
 	)
-	assert.equal(page.writes.length, 0)
-})
+	assert.equal(
+		page.invoiceDocumentReads.length,
+		0,
+		"archive loading does not depend on live detail or preview reads"
+	)
+	return dialog
+}
 
-for (const invalidLine of [
-	{ taxType: null, netAmount: "100.00" },
-	{ netAmount: "100.00" },
-	{ taxType: "non_vat", netAmount: undefined },
-	{ taxType: "zero_rated", netAmount: "100.00" },
-	{ taxType: "vat_exempt", netAmount: "100.00", vatAmount: "1.00" },
+for (const [label, changes] of [
+	["issued", { status: "posted", postingStatus: "posted" }],
+	["paid", { status: "paid", postingStatus: "posted", buyerDeliveryStatus: "sent" }],
+	["historical source", { recordOrigin: "historical", paymentStatus: "unconfirmed" }],
+	["legacy unconfirmed tax", { sellerVatRegistrationType: null, withholdingTax: undefined }],
 ]) {
-	test(`saved NON-VAT unknown or conflicting source facts stay unconfirmed: ${JSON.stringify(invalidLine)}`, async () => {
-		const page = await mount({
-			invoices: [savedNonVatInvoice([invalidLine])],
-			taxes: dualExemptionTaxes,
-			templateSettings: { sellerVatRegistrationType: "non_vat" },
-		})
-		const summary = await openSavedInvoice(page)
-		assert.ok(summary)
-		assert.match(text(summary), /classification.*unconfirmed/i)
-		assert.equal(nodes(summary).filter(node => node.type === "dd").length, 0)
+	test(`View opens only the saved ${label} invoice PDF without live preview facts or financial effects`, async () => {
+		const invoice = mixedVatInvoice(changes)
+		const original = JSON.stringify(invoice)
+		const page = await mount({ invoices: [invoice] })
+		await openSavedInvoice(page)
+		const dialog = assertDocumentOnlyView(page, invoice.id)
+		assert.equal(JSON.stringify(invoice), original)
+		assert.equal(page.writes.length, 0)
+		dialog.props.onOpenChange(false)
+		await page.flush()
+		assert.equal(
+			page.nodes().some(node => node.type === "InvoicePdfPreview" && node.props.invoiceId),
+			false
+		)
 		assert.equal(page.writes.length, 0)
 	})
 }
-
-test("a saved invoice with unknown seller registration does not borrow today's NON-VAT breakdown", async () => {
-	const page = await mount({
-		invoices: [
-			savedNonVatInvoice([{ taxType: "non_vat", netAmount: "100.00" }], {
-				sellerVatRegistrationType: null,
-			}),
-		],
-		templateSettings: { sellerVatRegistrationType: "non_vat" },
-	})
-	assert.equal(await openSavedInvoice(page), undefined)
-	assert.equal(
-		page.nodes().some(node => node.props["data-testid"] === "saved-invoice-vat-breakdown"),
-		false
-	)
-	assert.equal(page.writes.length, 0)
-})
 
 for (const sellerVatRegistrationType of ["vat", "non_vat"]) {
 	test(`a ${sellerVatRegistrationType} invoice keeps CWT separate from its discount and tax buckets when created`, async () => {
@@ -3457,102 +3414,7 @@ for (const sellerVatRegistrationType of ["vat", "non_vat"]) {
 		assert.equal(saved.payload.lineItems[0].discountAmount, "11.20")
 		assert.equal(saved.payload.lineItems[0].taxConfigId, Number(taxId))
 	})
-
-	test(`saved ${sellerVatRegistrationType} invoice CWT is a separate recorded deduction and is not subtracted twice`, async () => {
-		const vat = sellerVatRegistrationType === "vat"
-		const invoice = mixedVatInvoice({
-			sellerVatRegistrationType,
-			grossAmount: "112.00",
-			discountAmount: "11.20",
-			vatableAmount: vat ? "90.00" : "0.00",
-			outputVatAmount: vat ? "10.80" : "0.00",
-			vatExemptAmount: vat ? "0.00" : "100.80",
-			zeroRatedAmount: "0.00",
-			netAmount: "100.80",
-			withholdingTax: "5.00",
-			totalAmountDue: "95.80",
-			lineItems: [
-				{
-					...numberedInvoice.lineItems[0],
-					taxType: vat ? "vatable" : "non_vat",
-					vatInclusive: vat,
-					unitPrice: "112.00",
-					discountAmount: "11.20",
-					netAmount: "100.80",
-					vatAmount: vat ? "10.80" : "0.00",
-				},
-			],
-		})
-		const page = await mount({
-			invoices: [invoice],
-			taxes: [
-				{ id: "1", code: "CHANGED", name: "Current tax changed", taxType: "vatable", rate: "0.30" },
-			],
-			templateSettings: { sellerVatRegistrationType: vat ? "non_vat" : "vat" },
-		})
-		await openSavedInvoice(page)
-		const summary = page
-			.nodes()
-			.find(node => node.props["data-testid"] === "saved-invoice-amount-summary")
-		assert.ok(summary)
-		assert.deepEqual(
-			nodes(summary)
-				.filter(node => node.type === "dt")
-				.map(text),
-			[
-				"Net Invoice Amount (before CWT)",
-				"Less: Creditable Withholding Tax (CWT)",
-				"Total Amount Due",
-			]
-		)
-		assert.deepEqual(
-			nodes(summary)
-				.filter(node => node.type === "dd")
-				.map(text),
-			["₱100.80", "₱5.00", "₱95.80"]
-		)
-		assert.equal(text(summary).split("Less: Creditable Withholding Tax (CWT)").length - 1, 1)
-		const buckets = page
-			.nodes()
-			.find(
-				node =>
-					node.props["data-testid"] ===
-					(vat ? "saved-invoice-vat-breakdown" : "saved-invoice-non-vat-breakdown")
-			)
-		assert.ok(buckets)
-		assert.deepEqual(
-			nodes(buckets)
-				.filter(node => node.type === "dd")
-				.map(text),
-			vat ? ["₱90.00", "₱10.80", "₱0.00", "₱0.00"] : ["₱100.80", "₱0.00"]
-		)
-		assert.equal(invoice.withholdingTax, "5.00")
-		assert.equal(invoice.totalAmountDue, "95.80")
-		assert.equal(page.writes.length, 0)
-	})
 }
-
-test("a saved invoice with missing CWT evidence shows Unconfirmed instead of inventing a zero deduction", async () => {
-	const page = await mount({
-		invoices: [
-			savedNonVatInvoice([{ taxType: "non_vat", netAmount: "100.00" }], {
-				withholdingTax: undefined,
-			}),
-		],
-	})
-	await openSavedInvoice(page)
-	const summary = page
-		.nodes()
-		.find(node => node.props["data-testid"] === "saved-invoice-amount-summary")
-	assert.ok(summary)
-	assert.deepEqual(
-		nodes(summary)
-			.filter(node => node.type === "dd")
-			.map(text),
-		["₱100.00", "Unconfirmed", "₱100.00"]
-	)
-	assert.equal(page.writes.length, 0)
-})
 
 const beneficiaryIdCases = [
 	["senior_citizen", "OSCA or SC ID No."],
@@ -3650,7 +3512,7 @@ for (const [type, label] of beneficiaryIdCases) {
 		assert.equal(saved.payload.withholdingTax, "5.00")
 	})
 
-	test(`saved ${type} identification retains its recorded category when viewed and reopened without enabling PWD mode`, async () => {
+	test(`saved ${type} identification retains its recorded category when reopened without enabling PWD mode`, async () => {
 		const invoice = mixedVatInvoice({ beneficiaryIdType: type, beneficiaryIdNo: "0007-A/09" })
 		const page = await mount({
 			series: salesSeries,
@@ -3658,19 +3520,6 @@ for (const [type, label] of beneficiaryIdCases) {
 			taxes: mixedVatTaxes,
 			templateSettings: { sellerVatRegistrationType: "vat" },
 		})
-		await openSavedInvoice(page)
-		const saved = page
-			.nodes()
-			.find(node => node.props["data-testid"] === "saved-invoice-beneficiary-identification")
-		assert.ok(saved)
-		assert.match(text(saved), new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-		assert.deepEqual(
-			nodes(saved)
-				.filter(node => node.type === "dd")
-				.map(text),
-			["0007-A/09"]
-		)
-		assert.doesNotMatch(text(saved), /type not recorded/)
 		await page.edit()
 		assert.equal(page.draft().beneficiaryIdType, type)
 		assert.equal(page.draft().beneficiaryIdNo, "0007-A/09")
@@ -3750,30 +3599,13 @@ test("clearing a saved beneficiary identification sends an explicit null pair an
 	)
 })
 
-test("a legacy OSCA/SC/PWD ID stays untyped in saved details and retains its existing discount mode when reopened", async () => {
+test("a legacy OSCA/SC/PWD ID stays untyped and retains its existing discount mode when reopened", async () => {
 	const page = await mount({
 		series: salesSeries,
 		invoices: [mixedVatInvoice({ oscaPwdIdNo: "LEGACY-0009" })],
 		taxes: mixedVatTaxes,
 		templateSettings: { sellerVatRegistrationType: "vat" },
 	})
-	await openSavedInvoice(page)
-	const saved = page
-		.nodes()
-		.find(node => node.props["data-testid"] === "saved-invoice-beneficiary-identification")
-	assert.ok(saved)
-	assert.deepEqual(
-		nodes(saved)
-			.filter(node => node.type === "dt")
-			.map(text),
-		["OSCA / SC / PWD ID No. (type not recorded)"]
-	)
-	assert.deepEqual(
-		nodes(saved)
-			.filter(node => node.type === "dd")
-			.map(text),
-		["LEGACY-0009"]
-	)
 	await page.edit()
 	assert.equal(page.draft().beneficiaryIdType, "")
 	assert.equal(page.draft().beneficiaryIdNo, "")
@@ -3874,59 +3706,6 @@ test("a new invoice resets the previous draft beneficiary and discount identity"
 	assert.equal(page.draft().oscaPwdIdNo, "")
 	assert.equal(page.preview().props.receipt.beneficiaryIdType, null)
 	assert.equal(page.preview().props.receipt.beneficiaryIdNo, null)
-	assert.equal(page.writes.length, 0)
-})
-
-test("saved per-beneficiary discount IDs remain independently labeled instead of replacing the invoice header identity", async () => {
-	const invoice = mixedVatInvoice({
-		beneficiaryIdType: "solo_parent",
-		beneficiaryIdNo: "SP-HEADER",
-	})
-	const page = await mount({
-		invoices: [invoice],
-		invoicePreview: {
-			invoiceNo: invoice.invoiceNo,
-			beneficiaryIdType: "solo_parent",
-			beneficiaryIdNo: "SP-HEADER",
-			sellerVatRegistrationType: "vat",
-			lineItems: invoice.lineItems,
-			payments: [],
-			summary: {
-				grandTotal: "192.00",
-				balanceDue: "192.00",
-				subtotal: "192.00",
-				discountTotal: "0.00",
-			},
-			discountDetails: [
-				{
-					discountType: "senior_citizen",
-					beneficiaryName: "First beneficiary",
-					beneficiaryIdNo: "SC-0001",
-				},
-				{ discountType: "pwd", beneficiaryName: "Second beneficiary", beneficiaryIdNo: "PWD-0002" },
-				{
-					discountType: "unknown_legacy",
-					beneficiaryName: "Third beneficiary",
-					beneficiaryIdNo: "OLD-0003",
-				},
-			],
-		},
-	})
-	await openSavedInvoice(page)
-	const saved = page
-		.nodes()
-		.find(node => node.props["data-testid"] === "saved-invoice-beneficiary-identification")
-	assert.ok(saved)
-	assert.match(text(saved), /Solo Parent Identification Card No\.SP-HEADER/)
-	const beneficiaries = nodes(saved).filter(
-		node => node.props["data-testid"] === "saved-discount-beneficiary-identification"
-	)
-	assert.deepEqual(beneficiaries.map(text), [
-		"First beneficiaryOSCA or SC ID No.SC-0001",
-		"Second beneficiaryPWD ID No.PWD-0002",
-		"Third beneficiaryBeneficiary ID No. (type not recorded)OLD-0003",
-	])
-	assert.equal(invoice.beneficiaryIdNo, "SP-HEADER")
 	assert.equal(page.writes.length, 0)
 })
 
@@ -4129,40 +3908,6 @@ function invoicePreviewData(invoice, overrides = {}) {
 	}
 }
 
-test("saved automatic discount detail uses stored source rates and amounts despite changed current tax settings", async () => {
-	const invoice = savedAutomaticDiscountInvoice()
-	const page = await mount({
-		invoices: [invoice],
-		taxes: [
-			{ id: "1", code: "CHANGED", name: "Current VAT changed", taxType: "vatable", rate: "0.30" },
-		],
-		templateSettings: { sellerVatRegistrationType: "non_vat" },
-	})
-	await openSavedInvoice(page)
-	const breakdown = discountBreakdown(page, true)
-	assert.ok(breakdown)
-	assert.deepEqual(discountBreakdownValues(breakdown, "statutory"), [
-		["₱100.00", "20%", "₱20.00", "12%", "₱12.00"],
-	])
-	assert.deepEqual(discountBreakdownValues(breakdown, "legacy"), [])
-	assert.deepEqual(discountBreakdownValues(breakdown, "module"), [])
-	assert.equal(invoice.netAmount, "80.00")
-	assert.equal(page.writes.length, 0)
-})
-
-test("saved preview API statutory facts pass through independently of the list fallback", async () => {
-	const recorded = savedAutomaticDiscountInvoice()
-	const page = await mount({
-		invoices: [savedAutomaticDiscountInvoice({ statutoryDiscountBreakdown: null })],
-		invoicePreview: invoicePreviewData(recorded),
-	})
-	await openSavedInvoice(page)
-	assert.deepEqual(discountBreakdownValues(discountBreakdown(page, true), "statutory"), [
-		["₱100.00", "20%", "₱20.00", "12%", "₱12.00"],
-	])
-	assert.equal(page.writes.length, 0)
-})
-
 test("reopening a saved automatic discount restores only its recorded original VAT rate and submits no editable breakdown", async () => {
 	const invoice = savedAutomaticDiscountInvoice()
 	const page = await mount({
@@ -4196,22 +3941,6 @@ test("reopening a saved automatic discount restores only its recorded original V
 	assert.equal(Object.hasOwn(saved.payload, "statutoryDiscountBreakdown"), false)
 })
 
-test("saved legacy discount amounts stay visible without inventing 20% or 12% source rates", async () => {
-	const page = await mount({
-		invoices: [savedAutomaticDiscountInvoice({ statutoryDiscountBreakdown: null })],
-		taxes: mixedVatTaxes,
-		templateSettings: { sellerVatRegistrationType: "vat" },
-	})
-	await openSavedInvoice(page)
-	const breakdown = discountBreakdown(page, true)
-	assert.ok(breakdown)
-	assert.deepEqual(discountBreakdownValues(breakdown, "legacy"), [
-		["Rate not recorded", "₱20.00", "Rate not recorded", "Unconfirmed"],
-	])
-	assert.doesNotMatch(text(breakdown), /12%|20%/)
-	assert.equal(page.writes.length, 0)
-})
-
 test("a saved exemption amount with an unrecorded original VAT rate stays unconfirmed when reopened", async () => {
 	const invoice = savedAutomaticDiscountInvoice()
 	invoice.statutoryDiscountBreakdown[0].vatExemptionRate = null
@@ -4221,53 +3950,12 @@ test("a saved exemption amount with an unrecorded original VAT rate stays unconf
 		taxes: mixedVatTaxes,
 		templateSettings: { sellerVatRegistrationType: "vat" },
 	})
-	await openSavedInvoice(page)
-	assert.deepEqual(discountBreakdownValues(discountBreakdown(page, true), "statutory"), [
-		["₱100.00", "20%", "₱20.00", "Rate not recorded", "₱12.00"],
-	])
 	await page.edit()
 	assert.equal(page.draft().lineItems[0].vatExemptionRate, undefined)
 	assert.equal(page.draft().benefitMode, "recorded")
 	assert.deepEqual(discountBreakdownValues(discountBreakdown(page), "statutory"), [
 		["₱100.00", "20%", "₱20.00", "Rate not recorded", "₱12.00"],
 	])
-	assert.equal(page.writes.length, 0)
-})
-
-test("saved module discounts display recorded 5%, 10%, 20% and reversal amounts with neutral VAT adjustments", async () => {
-	const invoice = mixedVatInvoice()
-	const page = await mount({
-		invoices: [invoice],
-		invoicePreview: invoicePreviewData(invoice, {
-			discountDetails: [
-				{
-					discountType: "national_athlete_coach",
-					rate: "0.0500",
-					amount: "5.00",
-					vatImpactAmount: "0.60",
-				},
-				{ discountType: "solo_parent", rate: "0.1000", amount: "10.00", vatImpactAmount: "1.20" },
-				{ discountType: "pwd", rate: "0.2000", amount: "20.00", vatImpactAmount: "2.40" },
-				{ discountType: "reversal", rate: "-0.1000", amount: "-10.00", vatImpactAmount: "-1.20" },
-				{ discountType: "pwd", rate: undefined, amount: "7.00", vatImpactAmount: "0.00" },
-			],
-		}),
-	})
-	await openSavedInvoice(page)
-	const breakdown = discountBreakdown(page, true)
-	assert.deepEqual(discountBreakdownValues(breakdown, "module"), [
-		["5%", "₱5.00", "₱0.60"],
-		["10%", "₱10.00", "₱1.20"],
-		["20%", "₱20.00", "₱2.40"],
-		["-10%", "-₱10.00", "-₱1.20"],
-		["Rate not recorded", "₱7.00", "₱0.00"],
-	])
-	assert.equal(
-		nodes(breakdown).filter(node => node.type === "dt" && text(node) === "VAT Adjustment").length,
-		5
-	)
-	assert.doesNotMatch(text(breakdown), /VAT Exemption|12%/)
-	assert.equal(invoice.netAmount, "192.00")
 	assert.equal(page.writes.length, 0)
 })
 
@@ -4816,7 +4504,7 @@ test("unconfigured VAT previews leave line classification unknown while explicit
 	)
 })
 
-test("the BIR sandbox gate and history stay scoped to the selected invoice without changing posted facts", async () => {
+test("View keeps BIR status and other workflow panels outside the saved invoice document", async () => {
 	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
 	const original = JSON.stringify(invoice)
 	const page = await mount({ invoices: [invoice] })
@@ -4825,16 +4513,12 @@ test("the BIR sandbox gate and history stay scoped to the selected invoice witho
 		false
 	)
 	await openSavedInvoice(page)
-	const panel = page.nodes().find(node => node.type === "BirEisStatusPanel")
-	assert.ok(panel)
-	assert.equal(panel.props.invoiceId, invoice.id)
-	assert.equal(panel.props.postingStatus, "posted")
-	assert.equal(panel.props.recordOrigin, "system_issued")
+	assertDocumentOnlyView(page, invoice.id)
 	assert.equal(JSON.stringify(invoice), original)
 	assert.equal(page.writes.length, 0)
 })
 
-test("saved offline invoice history keeps the provisional reference, original capture time and server serial separate", async () => {
+test("reopened offline invoices keep the provisional reference, original capture time and server serial separate", async () => {
 	const invoice = mixedVatInvoice({
 		invoiceNo: "000042",
 		primaryDocumentNo: "000042",
@@ -4843,19 +4527,6 @@ test("saved offline invoice history keeps the provisional reference, original ca
 		offlineProvisionalNumber: "000017",
 		finalNumber: "000042",
 	})
-	const page = await mount({ invoices: [invoice] })
-	await openSavedInvoice(page)
-	const history = page
-		.nodes()
-		.find(node => node.props["data-testid"] === "saved-invoice-offline-provenance")
-	assert.ok(history)
-	assert.ok(text(history).includes(`Local reference (provisional)${invoice.offlineReference}`))
-	assert.ok(text(history).includes(`Captured on this device (UTC)${invoice.offlineCreatedAt}`))
-	assert.ok(text(history).includes("Server invoice number000042"))
-	assert.ok(text(history).includes("Captured offline with local reference 000017"))
-	assert.doesNotMatch(text(history), /Issued offline|Offline issuance/)
-	assert.equal(invoice.invoiceNo, "000042")
-	assert.equal(page.writes.length, 0)
 	const editPage = await mount({ invoices: [invoice], series: salesSeries, taxes: mixedVatTaxes })
 	await editPage.edit()
 	assert.equal(editPage.preview().props.receipt.offlineReference, invoice.offlineReference)
@@ -4881,57 +4552,6 @@ test("older offline invoice transaction references do not invent capture metadat
 	assert.equal(page.writes.length, 0)
 })
 
-test("saved mixed line classifications use recorded types despite current tax configuration changes", async () => {
-	const invoice = mixedVatInvoice()
-	const page = await mount({
-		invoices: [invoice],
-		taxes: mixedVatTaxes.map(tax => ({ ...tax, taxType: "vat_exempt", rate: "0" })),
-		templateSettings: { sellerVatRegistrationType: "non_vat" },
-	})
-	await openSavedInvoice(page)
-	assert.ok(
-		page
-			.nodes()
-			.find(node => node.props["data-testid"] === "saved-invoice-line-tax-classifications")
-	)
-	assert.deepEqual(
-		[0, 1, 2].map(index =>
-			text(
-				page
-					.nodes()
-					.find(node => node.props["data-testid"] === `saved-invoice-line-${index}-tax-treatment`)
-			)
-		),
-		["VATable", "VAT Exempt", "Zero-Rated"]
-	)
-	assert.equal(invoice.netAmount, "192.00")
-	assert.equal(page.writes.length, 0)
-})
-
-test("saved preview API line types remain authoritative and null never becomes exempt from zero VAT", async () => {
-	const invoice = mixedVatInvoice()
-	const preview = invoicePreviewData(invoice)
-	preview.lineItems = preview.lineItems.map((line, index) => ({
-		...line,
-		taxType: index === 1 ? null : line.taxType,
-	}))
-	const page = await mount({ invoices: [invoice], invoicePreview: preview, taxes: mixedVatTaxes })
-	await openSavedInvoice(page)
-	assert.deepEqual(
-		[0, 1, 2].map(index =>
-			text(
-				page
-					.nodes()
-					.find(node => node.props["data-testid"] === `saved-invoice-line-${index}-tax-treatment`)
-			)
-		),
-		["VATable", "Review tax treatment", "Zero-Rated"]
-	)
-	assert.equal(invoice.lineItems[1].vatAmount, "0.00")
-	assert.equal(invoice.netAmount, "192.00")
-	assert.equal(page.writes.length, 0)
-})
-
 test("recorded benefit editor keeps its saved effective classification rather than the current tax directory", async () => {
 	const invoice = savedAutomaticDiscountInvoice()
 	const page = await mount({
@@ -4952,39 +4572,6 @@ test("recorded benefit editor keeps its saved effective classification rather th
 		"Effective tax treatment: VAT Exempt"
 	)
 	assert.equal(page.preview().props.receipt.totalAmountDue, 80)
-	assert.equal(page.writes.length, 0)
-})
-
-test("saved legacy zero-VAT lines with no recorded type stay unconfirmed without changing recorded totals", async () => {
-	const invoice = mixedVatInvoice({
-		grossAmount: "100.00",
-		netAmount: "100.00",
-		totalAmountDue: "100.00",
-		withholdingTax: "0.00",
-		vatableAmount: "0.00",
-		outputVatAmount: "0.00",
-		vatExemptAmount: "100.00",
-		zeroRatedAmount: "0.00",
-		lineItems: [{ ...numberedInvoice.lineItems[0], taxType: null, vatAmount: "0.00" }],
-	})
-	const page = await mount({ invoices: [invoice], taxes: mixedVatTaxes })
-	await openSavedInvoice(page)
-	assert.equal(
-		text(
-			page.nodes().find(node => node.props["data-testid"] === "saved-invoice-line-0-tax-treatment")
-		),
-		"Review tax treatment"
-	)
-	const summary = page
-		.nodes()
-		.find(node => node.props["data-testid"] === "saved-invoice-amount-summary")
-	assert.deepEqual(
-		nodes(summary)
-			.filter(node => node.type === "dd")
-			.map(text),
-		["₱100.00", "₱0.00", "₱100.00"]
-	)
-	assert.equal(invoice.lineItems[0].taxType, null)
 	assert.equal(page.writes.length, 0)
 })
 
@@ -5718,7 +5305,7 @@ for (const [status, label] of [
 	["failed", "Failed"],
 	["unknown", "Unknown (legacy)"],
 ]) {
-	test(`buyer delivery ${status ?? "unset"} is separate from the paid invoice in register and detail`, async () => {
+	test(`buyer delivery ${status ?? "unset"} is separate from the paid invoice in the register`, async () => {
 		const invoice = mixedVatInvoice({
 			status: "paid",
 			postingStatus: "posted",
@@ -5748,12 +5335,7 @@ for (const [status, label] of [
 			"viewing the register does not request history"
 		)
 		await openSavedInvoice(page)
-		const detail = page
-			.nodes()
-			.find(node => node.props["data-testid"] === "invoice-detail-buyer-delivery")
-		assert.ok(text(detail).includes(label))
-		assert.match(text(detail), /does not confirm buyer receipt or payment/)
-		if (status === null) assert.doesNotMatch(text(detail), /Not sent|never sent/i)
+		assertDocumentOnlyView(page, invoice.id)
 		assert.equal(
 			JSON.stringify(invoice),
 			original,
@@ -5937,37 +5519,6 @@ test("offline email is disabled and its handler never invokes a send mutation or
 	send.props.onClick()
 	await page.flush()
 	assert.match(page.text(), /Connect to the internet.*Direct email requests are not queued offline/)
-	assert.equal(page.writes.length, 0)
-})
-
-for (const [changes, expected] of [
-	[{ status: "paid", postingStatus: "posted" }, true],
-	[{ status: "refunded", postingStatus: "posted" }, true],
-	[{ status: "paid", postingStatus: "posted", invoiceNo: "", primaryDocumentNo: "" }, false],
-	[{ status: "draft", postingStatus: "not_posted" }, false],
-	[{ status: "posted", postingStatus: "posted", recordOrigin: "historical" }, false],
-	[{ status: "posted", postingStatus: "posted", pendingSync: true }, false],
-]) {
-	test(`embedded invoice credits follow confirmed issuance eligibility: ${JSON.stringify(changes)}`, async () => {
-		const page = await mount({ invoices: [mixedVatInvoice(changes)] })
-		await openSavedInvoice(page)
-		assert.equal(
-			page.nodes().some(node => node.type === "InvoiceCreditPanel"),
-			expected
-		)
-		assert.equal(page.writes.length, 0)
-	})
-}
-
-test("a viewer workspace keeps the embedded credit panel read-only even when the home user is an administrator", async () => {
-	const page = await mount({
-		workspaceReadOnly: true,
-		invoices: [mixedVatInvoice({ status: "paid", postingStatus: "posted" })],
-	})
-	await openSavedInvoice(page)
-	const panel = page.nodes().find(node => node.type === "InvoiceCreditPanel")
-	assert.equal(panel.props.readOnly, true)
-	assert.equal(panel.props.userId, "test-user")
 	assert.equal(page.writes.length, 0)
 })
 

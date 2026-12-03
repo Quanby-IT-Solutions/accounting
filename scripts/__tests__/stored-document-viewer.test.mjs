@@ -245,6 +245,9 @@ async function mount({
 		text() {
 			return text(tree)
 		},
+		nodes() {
+			return nodes(tree)
+		},
 		unmount() {
 			if (mounted) {
 				mounted = false
@@ -259,6 +262,97 @@ async function mount({
 	await flush()
 	return fixture
 }
+
+test("document-only mode shows the selected saved QR copy without archive controls or reconstruction", async () => {
+	const page = await mount({
+		props: {
+			invoiceId: 7,
+			documentOnly: true,
+			legacyInvoicePreview: "CURRENT FACTS MUST NOT APPEAR",
+		},
+		documents: [
+			saved(ids[0], { kind: "invoice", event: "invoice_posted" }),
+			saved(ids[1], { kind: "invoice", event: "invoice_qr_updated" }),
+		],
+	})
+	const frame = page.preview()
+	assert.ok(frame)
+	assert.match(frame.props.src, new RegExp(ids[1]))
+	assert.match(frame.props.src, /#toolbar=0&navpanes=0&scrollbar=0&view=Fit&zoom=page-fit$/)
+	assert.match(frame.props.className, /h-full/)
+	assert.equal(page.nodes().filter(node => ["Button", "select", "a"].includes(node.type)).length, 0)
+	assert.equal(page.text(), "")
+	assert.equal(
+		page.requests.every(request => !request.method || request.method === "GET"),
+		true
+	)
+	assert.equal(page.downloads.length, 0)
+})
+
+test("document-only metadata denial remains an error until an explicit read retry succeeds", async () => {
+	let denied = true
+	const page = await mount({
+		props: {
+			invoiceId: 7,
+			documentOnly: true,
+			readOnly: false,
+			legacyInvoicePreview: "CURRENT FACTS MUST NOT APPEAR",
+		},
+		documents: [saved(ids[0], { kind: "invoice", event: "invoice_posted" })],
+		request(url) {
+			if (url.includes("/documents?") && denied) return { ok: false, status: 403 }
+		},
+	})
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /access|permission|company|branch/i)
+	assert.doesNotMatch(page.text(), /CURRENT FACTS|retention|Saved version|Download/)
+	denied = false
+	await page.click("Retry invoice PDF")
+	assert.ok(page.preview())
+	assert.equal(
+		page.requests.every(request => !request.method || request.method === "GET"),
+		true
+	)
+})
+
+test("document-only empty or pending archives never rebuild current invoice facts or trigger preparation", async () => {
+	for (const documents of [[], [saved(ids[0], { kind: "invoice", status: "pending" })]]) {
+		const page = await mount({
+			props: {
+				invoiceId: 7,
+				documentOnly: true,
+				readOnly: false,
+				legacyInvoicePreview: "CURRENT FACTS MUST NOT APPEAR",
+			},
+			documents,
+		})
+		assert.equal(page.preview(), undefined)
+		assert.match(page.text(), documents.length ? /being prepared/ : /No saved invoice PDF/)
+		assert.doesNotMatch(page.text(), /CURRENT FACTS|Retry PDF preparation/)
+		await page.click("Retry invoice PDF")
+		assert.equal(
+			page.requests.every(request => !request.method || request.method === "GET"),
+			true
+		)
+	}
+})
+
+test("document-only access clears the old PDF when offline or the workspace changes", async () => {
+	const page = await mount({
+		props: { invoiceId: 7, documentOnly: true, workspaceCompanyId: "company-a" },
+		documents: [saved(ids[0], { kind: "invoice", event: "invoice_posted" })],
+	})
+	const original = page.preview().props.src
+	await page.setOnline(false)
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /Connect to the internet/)
+	assert.equal(page.button("Retry invoice PDF"), undefined)
+	await page.props({ workspaceCompanyId: "company-b" })
+	await page.setOnline(true)
+	assert.ok(page.preview())
+	assert.notEqual(page.preview().props.src, original)
+	assert.ok(page.revoked.some(url => original.startsWith(url)))
+})
 
 test("payment scope previews and downloads the same stored receipt bytes without rebuilding the invoice", async t => {
 	const page = await mount({

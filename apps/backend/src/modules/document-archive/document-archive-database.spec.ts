@@ -94,6 +94,86 @@ it("keeps original candidate selection inside the same company/source filter", a
 	)
 })
 
+it("loads raw PostgreSQL archive timestamps with microseconds and short timezone offsets", async () => {
+	const original = {
+		id: "00000000-0000-4000-8000-000000000000",
+		kind: "invoice",
+		event: "invoice_posted",
+		documentNumber: "000001",
+		invoiceId: 1,
+		paymentId: null,
+		status: "ready",
+		createdAt: "2026-11-03 11:47:59.95686+00",
+		readyAt: "2026-11-03 11:48:04.469295+00",
+		attempts: 1,
+		lastErrorCode: null,
+	}
+	const qrCopy = {
+		...original,
+		id: "00000000-0000-4000-8000-000000000001",
+		event: "invoice_qr_updated",
+		createdAt: "2026-12-03 07:59:53.700505+00",
+		readyAt: "2026-12-03 07:59:55.74927+00",
+	}
+	const execute = jest.fn().mockResolvedValue({ rows: [original, qrCopy] })
+	const storage = { getFile: jest.fn(), uploadBuffer: jest.fn() }
+	const service = new DocumentArchiveService(storage as never, { execute } as never)
+	const before = structuredClone([original, qrCopy])
+	const documents = await service.list("company-a", { invoiceId: 1 })
+	expect(documents.map(row => row.id)).toEqual([qrCopy.id, original.id])
+	expect(documents[0]).toMatchObject({
+		createdAt: "2026-12-03T07:59:53.700Z",
+		readyAt: "2026-12-03T07:59:55.749Z",
+		retention: { capturedAt: "2026-12-03T07:59:53.700Z", minimumUntil: "2031-12-03T07:59:53.700Z" },
+	})
+	expect(documents[1]).toMatchObject({
+		createdAt: "2026-11-03T11:47:59.956Z",
+		readyAt: "2026-11-03T11:48:04.469Z",
+	})
+	expect([original, qrCopy]).toEqual(before)
+	expect(execute).toHaveBeenCalledTimes(1)
+	expect(storage.getFile).not.toHaveBeenCalled()
+	expect(storage.uploadBuffer).not.toHaveBeenCalled()
+	expect(new PgDialect().sqlToQuery(execute.mock.calls[0][0]).sql).not.toMatch(
+		/INSERT|UPDATE|DELETE/
+	)
+})
+
+it("normalizes an explicit database timezone offset before sorting and deriving retention", async () => {
+	const execute = jest.fn().mockResolvedValue([
+		{
+			id: "one",
+			kind: "invoice",
+			event: "invoice_posted",
+			createdAt: "2026-12-03 00:30:00.123456+08",
+			readyAt: null,
+		},
+	])
+	const service = new DocumentArchiveService({} as never, { execute } as never)
+	await expect(service.list("company-a", { invoiceId: 1 })).resolves.toEqual([
+		expect.objectContaining({
+			createdAt: "2026-12-02T16:30:00.123Z",
+			readyAt: null,
+			retention: expect.objectContaining({ minimumUntil: "2031-12-02T16:30:00.123Z" }),
+		}),
+	])
+})
+
+it.each([
+	"2026-02-30 07:59:53.700505+00",
+	"2026-12-03 24:00:00+00",
+	"2026-12-03 07:59:53",
+	"not-a-date",
+])("still rejects malformed database timestamp %s without substituting now", async createdAt => {
+	const execute = jest
+		.fn()
+		.mockResolvedValue([{ id: "bad", kind: "invoice", event: "invoice_posted", createdAt }])
+	const service = new DocumentArchiveService({} as never, { execute } as never)
+	await expect(service.list("company-a", { invoiceId: 1 })).rejects.toThrow(
+		/capture timestamp needs review/
+	)
+})
+
 it("keeps existing mixed document histories unchanged when no kind is requested", async () => {
 	const execute = jest.fn().mockResolvedValue([])
 	const service = new DocumentArchiveService({} as never, { execute } as never)

@@ -266,3 +266,27 @@ sample was rendered and its bottom-right QR decoded to the matching invoice.
 Comparison confirmed all 267 invoice/line/payment records and all 320 original
 archive identities, snapshots and PDF hashes unchanged. No other company's QR
 copies were created by this operation.
+
+### Existing-record loading and document-only View
+
+Fixed an archive-list failure caused by raw PostgreSQL timestamps containing a
+space, microsecond precision and a short timezone offset. The archive adapter
+now converts valid driver timestamps to ISO before history sorting and retention
+validation. Invalid dates still fail validation; source, company and branch
+authorization are unchanged. A read-only check loaded metadata for all 81 Quanby
+invoices and confirmed a ready latest QR copy for each, without storage access,
+worker startup, document regeneration or database writes.
+
+The invoice **View** modal now loads the saved document directly by invoice ID.
+It shows only the PDF and a visible close control, with an accessible hidden
+title. Removed its delivery, BIR, tax, amount, credit and archive-information
+panels, visible header/footer and PDF toolbars. Loading, unavailable and retry
+states remain minimal and cannot substitute a live reconstruction for a saved
+document. Other document viewers retain their existing controls and history.
+Desktop/mobile fixtures verified visible PDF rendering under the existing CSP,
+plus offline, denied-access and scope-change cleanup; no CSP change was needed.
+
+Verification passed: 67 focused backend checks, 76 focused View/viewer/export
+checks, both application typechecks and scoped lint/formatting. The complete
+readiness run passed 230 of 232 tests, retaining only its two documented baseline
+failures. No database or invoice-document write was performed for this fix.
