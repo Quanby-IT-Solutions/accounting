@@ -122,7 +122,7 @@ export async function inspectDocumentArchiveSchema(pool: Pick<Pool, "query">) {
 			constraints.every(name => names.has(name)) &&
 			validIndexes &&
 			guarded.rows.length === 1 &&
-			guarded.rows[0].prosrc.trim() === expectedBody
+			guarded.rows[0].prosrc.replace(/\r\n/g, "\n").trim() === expectedBody?.replace(/\r\n/g, "\n")
 				? "compatible"
 				: "incompatible",
 		validColumns: true,

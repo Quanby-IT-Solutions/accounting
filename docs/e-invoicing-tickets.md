@@ -227,3 +227,42 @@ The sidebar's module list now contains only **Dashboard**, **Invoice**, and **Cr
 Added `/accounting/credit-memo` as an invoice-scoped page. It selects an eligible issued invoice, verifies its current company/branch/source facts online and reuses the existing linked credit/refund panel. The page derives access from the existing canonical or legacy invoice grant; a Credit Memo grant alone cannot expose invoice data. Session/workspace changes and uncertain reads hide the workflow, and viewer/read-only access cannot enable financial actions. No new financial backend module or posting calculation was introduced.
 
 Selector reads reject saved offline substitution before parsing data. Credit/refund history reads also bypass generic offline snapshots and fallback; ordinary invoice offline reads and existing credit mutation/replay safeguards are preserved. Verification passed: 111 focused navigation/route/workspace/offline tests, contracts build, backend/web typechecks, scoped lint/formatting and diff checks. Eight synthetic desktop/mobile renders verified the actual navigation/picker and access/offline states; the existing credit-panel body, account/workspace widgets and mobile portal were fixture stubs. No shared schema, live database, financial record, grant or external-service operation was performed.
+
+### Printed QR and saved-copy follow-up
+
+Added a locally generated, black-and-white invoice QR to the bottom-right footer
+across all five invoice templates. It opens the existing authenticated invoice
+lookup and is labeled **View invoice · Sign-in required**. Drafts and payment
+receipts omit it. Future issued captures retain the URL with their document
+facts. Buyer sharing still uses its separate seven-day link.
+
+Added an authorized document-copy endpoint and an explicitly company-scoped
+preview/apply command. QR copies clone retained source facts and append a new
+archive row with source ID/hash and rendition provenance; they do not invoke
+invoice save/post, payments or number allocation. The viewer defaults to the
+latest QR copy and keeps the original selectable. Current void/refund/cancel
+presentation remains conspicuous. Schema inspection now compares Windows/Unix
+line endings equally while continuing to reject a changed immutability guard.
+
+Print verification uses the actual backend HTML/font builder. Its 15-case
+matrix checks all five layouts with one, three and 36 lines, including saved
+discount evidence and both footers. Short invoices stay on one page; longer
+invoices retain their complete contents. QR PDFs use natural content flow and
+a shared compliance/QR footer to prevent an isolated QR page. Earlier diagnostic
+copies remain retained; corrected copies use rendition version 2.
+
+Focused validation passed: 100 QR/preview/export/viewer checks, 84 document
+rendition/worker/command checks, 120 authorization/sharing/PDF/capture checks,
+and the contracts build plus both application typechecks. Existing unrelated
+readiness and legacy-label/page-fixture failures remain unchanged. The requested
+live document refresh is scoped to Quanby Solutions Inc.; verification compares
+the original archive identities/hashes and invoice/line/payment fingerprints.
+No schema push, seed, reset, migration, financial repost or buyer email is part
+of this operation.
+
+Requested live refresh completed: all 81 Quanby Solutions Inc. invoices have a
+ready version-2 QR copy, uploaded and read back with verified size/hash. A saved
+sample was rendered and its bottom-right QR decoded to the matching invoice.
+Comparison confirmed all 267 invoice/line/payment records and all 320 original
+archive identities, snapshots and PDF hashes unchanged. No other company's QR
+copies were created by this operation.

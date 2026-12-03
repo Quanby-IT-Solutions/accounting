@@ -32,6 +32,13 @@ export interface DocumentSnapshot {
 	template: ReceiptTemplateSettings
 	/** Original posting facts, captured only during first issuance; never rebuilt from catalog costs. */
 	postingCosts?: InvoicePostingCosts
+	/** Added only to a new rendition; the referenced frozen source is never updated. */
+	qrRendition?: {
+		protocol: "invoice-qr-rendition-v1" | "invoice-qr-rendition-v2"
+		sourceDocumentId: string
+		sourceSnapshotSha256: string
+		invoiceQrUrl: string
+	}
 	payment?: {
 		id: number
 		amount: string

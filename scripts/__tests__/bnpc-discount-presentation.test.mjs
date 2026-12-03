@@ -1,20 +1,9 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { createRequire } from "node:module"
-import { resolve } from "node:path"
 import test from "node:test"
-import vm from "node:vm"
 
-const root = resolve(import.meta.dirname, "../..")
-const ts = createRequire(resolve(root, "package.json"))("typescript")
-const module = { exports: {} }
-vm.runInNewContext(
-	ts.transpileModule(
-		readFileSync(resolve(root, "packages/contracts/src/receipt-template.ts"), "utf8"),
-		{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
-	).outputText,
-	{ module, exports: module.exports }
-)
+import { loadContractModule } from "../lib/load-contract-module.mjs"
+
+const module = { exports: loadContractModule("receipt-template.ts") }
 const { buildReceiptDocumentMarkup, buildReceiptExportHtml, DEFAULT_RECEIPT_TEMPLATE } =
 	module.exports
 const proof = {

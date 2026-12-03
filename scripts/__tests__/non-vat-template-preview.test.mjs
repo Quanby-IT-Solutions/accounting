@@ -5,6 +5,8 @@ import { resolve } from "node:path"
 import test from "node:test"
 import vm from "node:vm"
 
+import { loadContractModule } from "../lib/load-contract-module.mjs"
+
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
 function evaluate(source, globals = {}) {
@@ -17,9 +19,7 @@ function evaluate(source, globals = {}) {
 	)
 	return module.exports
 }
-const receipt = evaluate(
-	readFileSync(resolve(root, "packages/contracts/src/receipt-template.ts"), "utf8")
-)
+const receipt = loadContractModule("receipt-template.ts")
 const productIdentity = evaluate(
 	readFileSync(resolve(root, "packages/contracts/src/product-identity.ts"), "utf8")
 )

@@ -1,4 +1,5 @@
 import {
+	BadRequestException,
 	Inject,
 	Injectable,
 	Logger,
@@ -31,6 +32,24 @@ import type {
 	InvoicePostingCostLine,
 } from "./archive-types"
 import { ArchiveWorker } from "./archive-worker"
+import {
+	buildInvoiceQrRendition,
+	INVOICE_QR_ISSUED_STATUSES,
+	INVOICE_QR_RENDITION_EVENT,
+	INVOICE_QR_RENDITION_VERSION,
+	invoiceDocumentQrUrl,
+	InvoiceQrSourceReviewError,
+	requireInvoiceDocumentQrUrl,
+} from "./invoice-qr-rendition"
+
+export type InvoiceQrRefreshResult = {
+	id: string
+	invoiceId: number
+	documentNumber: string
+	event: typeof INVOICE_QR_RENDITION_EVENT
+	status: "pending" | "ready"
+	created: boolean
+}
 
 type Transaction = { execute(query: any): Promise<any> }
 const rows = (result: any): any[] => (Array.isArray(result) ? result : result?.rows || [])
@@ -298,6 +317,14 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			kind
 		)
 		snapshot.sourceIdentity = sourceIdentity
+		if (
+			kind === "invoice" &&
+			snapshot.receipt.isDraft !== true &&
+			!source.invoice.manual_serial?.trim()
+		) {
+			const qrUrl = invoiceDocumentQrUrl(invoiceId)
+			if (qrUrl) snapshot.receipt.invoiceQrUrl = qrUrl
+		}
 		const id = randomUUID(),
 			storageKey = `documents/${source.invoice.company_id}/${invoiceId}/${kind}/${id}.pdf`
 		const inserted = rows(
@@ -315,6 +342,120 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)[0]
 		if (!existing) throw new Error("DOCUMENT_CAPTURE_FAILED")
 		return String(existing.id)
+	}
+
+	/** Caller authorizes company/branch write scope; no financial operation is performed here. */
+	async refreshInvoiceQr(
+		companyId: string,
+		invoiceId: number,
+		actorId: string,
+		frontendUrl = process.env.FRONTEND_URL,
+		options: { operatorMarker?: boolean } = {}
+	): Promise<InvoiceQrRefreshResult> {
+		if (
+			!companyId?.trim() ||
+			!actorId?.trim() ||
+			!Number.isSafeInteger(invoiceId) ||
+			invoiceId <= 0
+		)
+			throw new BadRequestException("Select a valid company invoice and operator.")
+		const url = requireInvoiceDocumentQrUrl(invoiceId, frontendUrl)
+		const result = await this.db.transaction(async tx => {
+			await tx.execute(sql`SET LOCAL lock_timeout='3000'`)
+			await tx.execute(sql`SET LOCAL statement_timeout='15000'`)
+			const current = rows(
+				await tx.execute(sql`
+				SELECT id,company_id,branch_id,status,record_origin,manual_serial FROM sales_invoice
+				WHERE id=${invoiceId} AND company_id=${companyId} FOR UPDATE
+			`)
+			)[0]
+			if (!current || current.id !== invoiceId || current.company_id !== companyId)
+				throw new NotFoundException("Invoice not found")
+			if (
+				!INVOICE_QR_ISSUED_STATUSES.includes(current.status) ||
+				current.record_origin === "historical" ||
+				current.manual_serial?.trim()
+			)
+				throw new InvoiceQrSourceReviewError()
+			const source = rows(
+				await tx.execute(sql`
+				SELECT id,company_id AS "companyId",invoice_id AS "invoiceId",document_number AS "documentNumber",event,snapshot
+				FROM transaction_documents WHERE company_id=${companyId} AND invoice_id=${invoiceId}
+				AND kind='invoice' AND payment_id IS NULL AND event<>${INVOICE_QR_RENDITION_EVENT}
+				AND (event='invoice_posted' OR (snapshot->'receipt'->>'isDraft'='false'
+					AND snapshot->'receipt'->>'documentStatus' IN ('posted','paid','partially_paid','voided','refunded','cancelled')))
+				ORDER BY CASE WHEN event='invoice_posted' THEN 0 ELSE 1 END,
+				CASE WHEN event='invoice_posted' THEN created_at END ASC,created_at DESC,id ASC LIMIT 1
+			`)
+			)[0]
+			if (!source) throw new InvoiceQrSourceReviewError()
+			const snapshot = buildInvoiceQrRendition(source, companyId, invoiceId, url, current.status)
+			if (
+				snapshot.sourceIdentity &&
+				snapshot.sourceIdentity.branchId !== (current.branch_id ?? null)
+			)
+				throw new InvoiceQrSourceReviewError()
+			const provenance = snapshot.qrRendition!
+			const existing = rows(
+				await tx.execute(sql`
+				SELECT id,status,document_number FROM transaction_documents
+				WHERE company_id=${companyId} AND invoice_id=${invoiceId} AND kind='invoice'
+				AND event=${INVOICE_QR_RENDITION_EVENT}
+				AND snapshot->'qrRendition'->>'protocol'=${INVOICE_QR_RENDITION_VERSION}
+				AND snapshot->'qrRendition'->>'sourceDocumentId'=${source.id}
+				AND snapshot->'qrRendition'->>'sourceSnapshotSha256'=${provenance.sourceSnapshotSha256}
+				AND snapshot->'qrRendition'->>'invoiceQrUrl'=${url}
+				AND snapshot->'receipt'->>'documentStatus' IS NOT DISTINCT FROM ${snapshot.receipt.documentStatus ?? null}
+				ORDER BY created_at DESC,id DESC LIMIT 1
+			`)
+			)[0]
+			if (existing)
+				return {
+					id: String(existing.id),
+					status: existing.status === "ready" ? "ready" : "pending",
+					created: false,
+					documentNumber: source.documentNumber,
+				} as const
+			const id = randomUUID()
+			const storageKey = `documents/${companyId}/${invoiceId}/invoice/${id}.pdf`
+			await tx.execute(sql`
+				INSERT INTO transaction_documents(id,company_id,invoice_id,payment_id,kind,event,document_number,storage_key,snapshot,actor_id)
+				VALUES(${id}::uuid,${companyId},${invoiceId},NULL,'invoice',${INVOICE_QR_RENDITION_EVENT},${source.documentNumber},${storageKey},${JSON.stringify(snapshot)}::jsonb,${actorId})
+			`)
+			await recordWorkspaceAudit(tx, {
+				companyId,
+				userId: options.operatorMarker ? null : actorId,
+				userName: options.operatorMarker ? actorId : undefined,
+				action: "export",
+				module: "sales-invoice",
+				entityName: "transaction_documents",
+				entityId: id,
+				activity: `Saved a QR document rendition for invoice ${source.documentNumber}`,
+				newValues: {
+					invoiceId,
+					sourceDocumentId: source.id,
+					sourceSnapshotSha256: provenance.sourceSnapshotSha256,
+					rendition: INVOICE_QR_RENDITION_VERSION,
+					...(options.operatorMarker ? { operatorMarker: actorId } : {}),
+				},
+			})
+			return {
+				id,
+				status: "pending",
+				created: true,
+				documentNumber: source.documentNumber,
+			} as const
+		})
+		// A committed queue entry remains retryable if rendering/storage is unavailable.
+		let status: "ready" | "pending" = result.status
+		if (status !== "ready") {
+			try {
+				if (await this.processDocument(companyId, result.id)) status = "ready"
+			} catch {
+				/* durable pending entry retained */
+			}
+		}
+		return { ...result, status, invoiceId, event: INVOICE_QR_RENDITION_EVENT }
 	}
 
 	async list(

@@ -24,6 +24,7 @@ import {
 	MAX_UPLOAD_BYTES,
 } from "@/modules/upload/upload-policy"
 
+import { invoiceDocumentQrUrl } from "../../document-archive/invoice-qr-rendition"
 import { runInvoicePdfJob } from "./invoice-pdf-job"
 
 type Invoice = V1Outputs["salesInvoices"]["get"]
@@ -75,6 +76,9 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		vatAndPercentageTaxExempt: preview.vatAndPercentageTaxExempt,
 		isDraft: invoice.status === "draft",
 		isElectronicInvoice,
+		...(isElectronicInvoice && invoice.status !== "draft"
+			? { invoiceQrUrl: invoiceDocumentQrUrl(invoice.id) ?? undefined }
+			: {}),
 		...(isElectronicInvoice ? { softwareIdentity: PRODUCT_IDENTITY } : {}),
 		documentStatus: invoice.status,
 		companyId: invoice.companyId,
@@ -251,6 +255,34 @@ export async function buildInvoicePdfHtml(
 		.qb-receipt-preview-fit .qb-receipt-lines { flex: 1; }
 		.qb-receipt-preview-fit .qb-receipt-compliance {
 			margin-top: auto; flex-shrink: 0; break-inside: avoid;
+		}
+		/* QR renditions must paginate their complete content. A fixed-height flex
+		   form can paint its footer early and fragment the QR onto a blank page. */
+		.qb-receipt-preview-fit .qb-receipt-document:has(.qb-receipt-invoice-qr) {
+			/* Keep the same 190mm printable width with room for the QR footer. */
+			zoom: 1.25; width: 574px;
+			display: block; height: auto; min-height: 0;
+		}
+		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) {
+			display: block; flex: 0 0 auto; height: auto; min-height: 0;
+		}
+		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-lines {
+			flex: 0 0 auto;
+		}
+		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-header {
+			padding: 12px 16px 6px;
+		}
+		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-title-block {
+			padding-top: 0;
+		}
+		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-number {
+			margin-top: 8px;
+		}
+		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-invoice-qr {
+			padding: 4px 8px 8px 0;
+		}
+		.qb-receipt-preview-fit .qb-receipt-document:has(.qb-receipt-invoice-qr) > .qb-receipt-footer-note {
+			margin-top: 4px;
 		}
 		</style>`
 		)

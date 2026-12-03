@@ -240,7 +240,43 @@ the general upload deletion endpoint cannot delete archived documents.
 
 ## Existing records
 
-This change captures new transactions and subsequent source changes. It does
+### Printed invoice QR copies
+
+Issued electronic invoices include a black-and-white QR at the bottom-right of
+the invoice form. It opens the existing authenticated invoice lookup, using the
+configured `FRONTEND_URL`. The caption says **View invoice · Sign-in required**.
+It does not create a public buyer link or include a seven-day bearer token.
+Drafts and supplementary payment receipts do not print an invoice QR.
+
+An authorized document writer can save an updated copy through
+`POST /api/v1/accounting/documents/:id/qr-copy`. The invoice workspace selects the
+latest QR copy by default; the original remains available under **Saved version**.
+Generated buyer HTML/PDF/email copies also prefer the updated captured invoice.
+Existing source facts, invoice numbers, dates, amounts and original PDF objects
+remain retained. Voided/refunded/cancelled copies keep their current status notice.
+
+The document-only bulk command previews one explicit company by default:
+
+```sh
+pnpm --filter @repo/backend exec tsx -r tsconfig-paths/register \
+  src/modules/document-archive/invoice-qr-refresh-command.ts \
+  --expected-database DATABASE_NAME --company-id COMPANY_ID --actor-id OPERATOR
+```
+
+Add `--apply` to save the requested copies. Use the deployment's existing private
+environment and browser configuration. The operator marker is recorded as such;
+the command does not impersonate a user. Each invoice is locked briefly while a
+new `invoice_qr_updated` snapshot is appended from retained source facts, then
+rendered and uploaded outside the transaction. Repeating the operation reuses a
+matching source/hash, QR destination, presentation status and rendition version.
+Missing or inconsistent saved sources require review. Reported **ready** copies
+have been uploaded and read back with matching size/hash; pending copies remain
+retryable through document preparation. This command does not invoke invoice
+posting, payments, numbering, seeds, resets, schema changes or migrations.
+
+### Capture boundaries
+
+The archive captures new transactions and subsequent source changes. It does
 not invent historical receipt PDFs or silently backfill past payment-time
 balances from today's invoice balance. Older invoices without an archive retain
 a clearly labeled current preview. An older receipt without a saved PDF shows

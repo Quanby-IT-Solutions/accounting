@@ -32,6 +32,7 @@ const eventLabels: Record<string, string> = {
 	draft_updated: "Draft edited",
 	posted: "Issued",
 	invoice_posted: "Issued",
+	invoice_qr_updated: "Updated copy with QR",
 	current_record_preserved: "Current record preserved",
 	payment_recorded: "Payment recorded",
 	payment_reversed: "Payment reversed",
@@ -185,6 +186,7 @@ export function StoredDocumentViewer({
 			: null
 	const selected =
 		documents?.find(item => item.id === selectedId) ??
+		(!payment ? documents?.find(item => item.event === "invoice_qr_updated") : null) ??
 		(!payment ? documents?.find(item => item.event === "invoice_posted") : null) ??
 		(!payment ? documents?.find(item => item.event === "posted") : null) ??
 		(!payment
@@ -454,7 +456,7 @@ export function StoredDocumentViewer({
 	}
 
 	return (
-		<div className="max-w-full min-w-0 space-y-3">
+		<div className="min-w-0 max-w-full space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="text-sm font-medium">Saved {label} PDF</div>
 				<div className="flex items-center gap-2">

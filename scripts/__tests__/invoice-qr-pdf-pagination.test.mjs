@@ -1,0 +1,188 @@
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { readFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { dirname, isAbsolute, resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+import { loadContractModule } from "../lib/load-contract-module.mjs"
+
+const root = resolve(import.meta.dirname, "../..")
+const nodeRequire = createRequire(resolve(root, "apps/backend/package.json"))
+const ts = createRequire(import.meta.url)("typescript")
+const { buildReceiptExportHtml, DEFAULT_RECEIPT_TEMPLATE } =
+	loadContractModule("receipt-template.ts")
+// Explicit opt-in: no browser download, application boot, database or remote endpoint.
+const executablePath = process.env.EINVOICE_QR_PDF_TEST_BROWSER
+
+test(
+	"actual backend QR PDF layout keeps short invoices complete on one page and long invoices intact",
+	{
+		skip:
+			!executablePath &&
+			"Set EINVOICE_QR_PDF_TEST_BROWSER to a reviewed local Chromium executable; pdftotext is also required.",
+	},
+	async () => {
+		assert.ok(isAbsolute(executablePath))
+		const filename = resolve(
+			root,
+			"apps/backend/src/modules/v1/sales-invoice-official-receipt/qlegal-invoice-pdf.ts"
+		)
+		const source = ts.createSourceFile(
+			filename,
+			readFileSync(filename, "utf8"),
+			ts.ScriptTarget.Latest,
+			true,
+			ts.ScriptKind.TS
+		)
+		const builder = source.statements.find(
+			node => ts.isFunctionDeclaration(node) && node.name?.text === "buildInvoicePdfHtml"
+		)
+		assert.ok(builder)
+		const module = { exports: {} }
+		vm.runInNewContext(
+			ts.transpileModule(builder.getText(source), {
+				compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+			}).outputText,
+			{
+				module,
+				exports: module.exports,
+				readFile,
+				resolve,
+				__dirname: dirname(filename),
+				buildReceiptExportHtml,
+				URL,
+				assertCompanyStorageKey() {
+					throw new Error("Storage access is forbidden in this fixture")
+				},
+				S3Service: class {
+					constructor() {
+						throw new Error("Storage access is forbidden in this fixture")
+					}
+				},
+				ConfigService: class {},
+			}
+		)
+		const { chromium } = nodeRequire("playwright")
+		const browser = await chromium.launch({ executablePath, headless: true })
+		try {
+			for (const templateType of [
+				"vat_invoice",
+				"non_vat_invoice",
+				"vat_exempt_invoice",
+				"vat_zero_rated_invoice",
+				"non_vat_mixed_invoice",
+			]) {
+				for (const count of [1, 3, 36]) {
+					const nonvat = templateType.startsWith("non_vat")
+					const taxType =
+						templateType === "vat_exempt_invoice"
+							? "vat_exempt"
+							: templateType === "vat_zero_rated_invoice"
+								? "zero_rated"
+								: nonvat
+									? "non_vat"
+									: "vatable"
+					const receipt = {
+						invoiceQrUrl: "https://example.invalid/accounting/sales-invoice/scan/42",
+						documentNo: "SYNTHETIC-000042",
+						companyId: "synthetic-company",
+						branchId: "21",
+						terminalId: "1",
+						sellerRegisteredName: "Synthetic Registered Seller",
+						sellerTin: "123-456-789-00001",
+						sellerAddress: "Synthetic registered branch address",
+						sellerVatRegistrationType: nonvat ? "non_vat" : "vat",
+						customerName: "Synthetic Buyer",
+						customerTin: "987-654-321-00000",
+						customerAddress: "Synthetic buyer address",
+						transactionDate: "2026-12-03",
+						salesType: "cash",
+						description: "Synthetic QR output fixture",
+						quantity: count,
+						unitPrice: 112,
+						grossAmount: count * 112,
+						discountAmount: 20,
+						vatableSales: taxType === "vatable" ? count * 100 : 0,
+						vatExemptSales: taxType === "vat_exempt" ? count * 112 : 0,
+						vatZeroRatedSales: taxType === "zero_rated" ? count * 112 : 0,
+						nonVatSales: nonvat ? count * 112 : 0,
+						outputVat: taxType === "vatable" ? count * 12 : 0,
+						netAmount: count * 112 - 20,
+						totalAmountDue: count * 112 - 20,
+						isDraft: false,
+						isElectronicInvoice: true,
+						softwareIdentity: "Quanby E-Invoicing — Version 1",
+						statutoryDiscountBreakdown: [
+							{
+								lineNo: 1,
+								description: "Synthetic benefit source",
+								discountRate: "0.20",
+								discountBase: "100.00",
+								discountAmount: "20.00",
+								vatExemptionRate: "1",
+								vatExemptionAmount: "12.00",
+							},
+						],
+						lineItems: Array.from({ length: count }, (_, index) => ({
+							description: `Synthetic line ${index + 1} representative saved description.`,
+							quantity: 1,
+							unitPrice: 112,
+							amount: 112,
+							taxType,
+							vatAmount: taxType === "vatable" ? 12 : 0,
+							vatInclusive: true,
+						})),
+					}
+					const template = {
+						...DEFAULT_RECEIPT_TEMPLATE,
+						templateType,
+						sellerRegisteredName: receipt.sellerRegisteredName,
+						sellerTin: receipt.sellerTin,
+						sellerAddress: receipt.sellerAddress,
+						footerHtml: "Synthetic retained footer.",
+					}
+					const html = await module.exports.buildInvoicePdfHtml(receipt, template)
+					const page = await browser.newPage({
+						javaScriptEnabled: false,
+						viewport: { width: 794, height: 1123 },
+					})
+					const requests = []
+					page.on("request", request => {
+						if (!request.url().startsWith("data:")) requests.push(request.url())
+					})
+					await page.route("**/*", route => route.abort())
+					await page.setContent(html, { waitUntil: "load" })
+					await page.evaluate("document.fonts.ready")
+					const pdf = await page.pdf({
+						format: "A4",
+						printBackground: true,
+						preferCSSPageSize: true,
+					})
+					const pages = pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length ?? 0
+					assert.ok(pages > 0)
+					if (count < 4)
+						assert.equal(
+							pages,
+							1,
+							`${templateType}/${count}: short source, QR and both footers must stay together`
+						)
+					else assert.ok(pages > 1)
+					const extracted = spawnSync("pdftotext", ["-", "-"], { input: pdf, encoding: "utf8" })
+					assert.equal(extracted.status, 0, "pdftotext must be available for this opt-in fixture")
+					assert.equal((extracted.stdout.match(/View invoice · Sign-in required/g) ?? []).length, 1)
+					assert.match(extracted.stdout, /Synthetic retained footer\./)
+					assert.match(extracted.stdout, /Generated by Quanby E-Invoicing/)
+					assert.match(extracted.stdout, /Synthetic benefit source/)
+					assert.match(extracted.stdout, new RegExp(`Synthetic line ${count} representative`))
+					assert.deepEqual(requests, [])
+					await page.close()
+				}
+			}
+		} finally {
+			await browser.close()
+		}
+	}
+)

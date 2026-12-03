@@ -8,7 +8,7 @@ jest.mock("./document-archive.service", () => ({ DocumentArchiveService: class {
 const session = { user: { id: "actor-a" } } as never
 const id = "c4c1bd33-5fd6-456b-bfe1-4f2d532fb8b0"
 function fixture() {
-	const scope = { actor: { id: "actor-a" }, companyId: "company-a" }
+	const scope = { actor: { id: "actor-a" }, companyId: "company-a", invoiceId: 15 }
 	const access = {
 		authorizeList: jest.fn().mockResolvedValue(scope),
 		authorizeDocument: jest.fn().mockResolvedValue(scope),
@@ -19,6 +19,7 @@ function fixture() {
 			.fn()
 			.mockResolvedValue({ bytes: Buffer.from("%PDF-test"), filename: 'payment-"receipt.pdf' }),
 		processDocument: jest.fn().mockResolvedValue(false),
+		refreshInvoiceQr: jest.fn().mockResolvedValue({ id, status: "ready" }),
 	}
 	return {
 		service,
@@ -32,6 +33,16 @@ it("lists only the authenticated company's selected invoice or payment", async (
 	await controller.list(session, "15", "8")
 	expect(access.authorizeList).toHaveBeenCalledWith("actor-a", { invoiceId: 15, paymentId: 8 })
 	expect(service.list).toHaveBeenCalledWith("company-a", { invoiceId: 15, paymentId: 8 })
+})
+
+it("saves a QR copy only after authorizing document write access in the active company", async () => {
+	const { service, access, controller } = fixture()
+	await expect(controller.saveQrCopy(session, id)).resolves.toEqual({ id, status: "ready" })
+	expect(access.authorizeDocument).toHaveBeenCalledWith("actor-a", id, { write: true })
+	expect(service.refreshInvoiceQr).toHaveBeenCalledWith("company-a", 15, "actor-a")
+	access.authorizeDocument.mockRejectedValue(new ForbiddenException())
+	await expect(controller.saveQrCopy(session, id)).rejects.toBeInstanceOf(ForbiddenException)
+	expect(service.refreshInvoiceQr).toHaveBeenCalledTimes(1)
 })
 it.each(["0", "-1", "1.5", "1;DROP", "9007199254740992", ""])(
 	"rejects invalid source %s before reading archives",

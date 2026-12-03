@@ -232,6 +232,6 @@ export class ArchiveAccessService {
 			if (invoiceId !== null && invoiceId !== document.invoiceId) throw notFound()
 		}
 		this.authorizeIdentity(scope, document, source)
-		return scope
+		return { ...scope, invoiceId: document.invoiceId }
 	}
 }

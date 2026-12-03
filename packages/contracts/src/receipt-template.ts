@@ -1,4 +1,5 @@
 import type { InvoiceCalculatedBenefit } from "./invoice-calculation.js"
+import { invoiceDocumentQrMarkup } from "./invoice-document-qr.js"
 import type { StatutoryCategoryCode } from "./statutory-benefits.js"
 
 export type SellerVatRegistrationType = "vat" | "non_vat" | "unconfigured"
@@ -335,6 +336,8 @@ export type ReceiptTemplateSettings = {
 
 export type ReceiptPreviewData = {
 	documentNo: string
+	/** Stable authenticated invoice lookup; no bearer token or automatic link creation. */
+	invoiceQrUrl?: string
 	/** Provisional device capture provenance; never the official invoice serial. */
 	offlineReference?: string | null
 	offlineCreatedAt?: string | null
@@ -1536,6 +1539,13 @@ export function buildReceiptDocumentMarkup(
 		? `<div class="qb-receipt-offline-provenance"><strong>Offline draft reference</strong><span class="qb-receipt-offline-reference">${escapeReceiptHtml(offlineProvenance.reference)}</span><strong>Captured on device</strong><span>${escapeReceiptHtml(offlineProvenance.displayTime)}</span></div>`
 		: ""
 	const offlineProvisionalMarkup = offlineProvisionalCaptionMarkup(receipt)
+	const invoiceQrMarkup =
+		receipt.isDraft === true || receipt.documentStatus === "draft"
+			? ""
+			: invoiceDocumentQrMarkup(receipt.invoiceQrUrl)
+	const invoiceFooterMarkup = invoiceQrMarkup
+		? `<div class="qb-receipt-qr-footer">${looseLeafComplianceMarkup}${invoiceQrMarkup}</div>`
+		: looseLeafComplianceMarkup
 
 	return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
@@ -1621,7 +1631,7 @@ export function buildReceiptDocumentMarkup(
 				${groupAllocationMarkup}
 				${chargeMarkup}
 
-				${looseLeafComplianceMarkup}
+				${invoiceFooterMarkup}
 			</section>
 
 			${footerHtml}
@@ -2258,6 +2268,48 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-footer-note p {
 		margin: 0 0 6px;
+	}
+	.qb-receipt-qr-footer {
+		border-top: 1px solid #000000;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 120px;
+		align-items: end;
+		break-inside: avoid;
+		page-break-inside: avoid;
+	}
+	.qb-receipt-qr-footer > .qb-receipt-compliance {
+		border-top: 0;
+		min-width: 0;
+		align-self: stretch;
+	}
+	.qb-receipt-qr-footer > .qb-receipt-invoice-qr {
+		padding: 8px 8px 12px 0;
+	}
+	.qb-receipt-invoice-qr {
+		break-inside: avoid;
+		page-break-inside: avoid;
+		flex-shrink: 0;
+		display: flex;
+		justify-content: flex-end;
+		padding: 8px 20px 12px;
+	}
+	.qb-receipt-invoice-qr > div {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 3px;
+	}
+	.qb-receipt-invoice-qr svg {
+		display: block;
+		width: 88px;
+		height: 88px;
+		background: #ffffff;
+	}
+	.qb-receipt-invoice-qr span {
+		color: #000000;
+		font-size: 8px;
+		line-height: 1.25;
+		white-space: nowrap;
 	}
 	.qb-receipt-statutory-discounts {
 		border: 1px solid #000000;

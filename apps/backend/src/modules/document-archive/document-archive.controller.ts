@@ -77,4 +77,14 @@ export class DocumentArchiveController {
 		const ready = await this.documents.processDocument(scope.companyId, id)
 		return { status: ready ? "ready" : "pending" }
 	}
+
+	@Post(":id/qr-copy")
+	@Header("Cache-Control", "private, no-store")
+	async saveQrCopy(
+		@Session() session: UserSession,
+		@Param("id", new ParseUUIDPipe({ version: "4" })) id: string
+	) {
+		const scope = await this.access.authorizeDocument(session?.user?.id, id, { write: true })
+		return this.documents.refreshInvoiceQr(scope.companyId, scope.invoiceId, scope.actor.id)
+	}
 }

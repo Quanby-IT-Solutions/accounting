@@ -129,6 +129,8 @@
 			"^@/(.*)$": "<rootDir>/$1",
 			"^@repo/contracts/accounting-audit-schema$": "<rootDir>/../../../packages/contracts/src/modules/v1/accounting-audit/accounting-audit.schema.ts",
 			"^@repo/contracts/receipt-template$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
+			"^\\./invoice-document-qr\\.js$": "<rootDir>/../../../packages/contracts/src/invoice-document-qr.ts",
+			"^\\./vendor/qrcodegen\\.js$": "<rootDir>/../../../packages/contracts/src/vendor/qrcodegen.ts",
 			"^@repo/contracts/src/(.*)$": "<rootDir>/../../../packages/contracts/src/$1.ts",
 			"^@repo/contracts/password-policy$": "<rootDir>/../../../packages/contracts/src/password-policy.ts",
 			"^@repo/contracts/company-readiness$": "<rootDir>/../../../packages/contracts/src/company-readiness.ts",

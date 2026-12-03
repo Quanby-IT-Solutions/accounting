@@ -293,6 +293,21 @@ test("invoice default chooses the original issued copy and allows explicit later
 	assert.ok(page.preview().props.src.includes(ids[1]))
 })
 
+test("the updated QR copy is the default and the original issued PDF remains selectable", async t => {
+	const page = await mount({
+		props: { invoiceId: 10 },
+		documents: [
+			saved(ids[1], { kind: "invoice", event: "invoice_qr_updated" }),
+			saved(ids[0], { kind: "invoice", event: "invoice_posted" }),
+		],
+	})
+	t.after(() => page.unmount())
+	assert.ok(page.preview().props.src.includes(ids[1]))
+	assert.match(page.text(), /Updated copy with QR/)
+	await page.select(ids[0])
+	assert.ok(page.preview().props.src.includes(ids[0]))
+})
+
 test("journal source scope uses only its authorized invoice endpoints for versions and downloads", async t => {
 	let exportCalls = 0
 	const page = await mount({

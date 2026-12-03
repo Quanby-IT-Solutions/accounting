@@ -5172,8 +5172,10 @@ export class SalesInvoiceOfficialReceiptService {
 					await this.db.execute(sql`
 						SELECT snapshot FROM transaction_documents
 						WHERE company_id = ${invoice.companyId} AND invoice_id = ${invoice.id}
-							AND kind = 'invoice' AND event = 'invoice_posted'
-						ORDER BY created_at ASC, id ASC LIMIT 1
+							AND kind = 'invoice' AND event IN ('invoice_posted', 'invoice_qr_updated')
+						ORDER BY CASE WHEN event='invoice_qr_updated' THEN 0 ELSE 1 END,
+							CASE WHEN event='invoice_qr_updated' THEN created_at END DESC,
+							created_at ASC, id ASC LIMIT 1
 					`)
 				)[0]?.snapshot
 				if (stored) {

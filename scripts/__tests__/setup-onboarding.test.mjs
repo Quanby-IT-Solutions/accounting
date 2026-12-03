@@ -5,6 +5,8 @@ import { resolve } from "node:path"
 import test from "node:test"
 import vm from "node:vm"
 
+import { loadContractModule } from "../lib/load-contract-module.mjs"
+
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
 const accounting = "apps/web/app/(site)/(workspace)/accounting"
@@ -17,6 +19,8 @@ function load(
 		throw new Error("Unexpected request")
 	}
 ) {
+	if (path === "packages/contracts/src/receipt-template.ts")
+		return loadContractModule("receipt-template.ts")
 	const module = { exports: {} }
 	vm.runInNewContext(
 		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {

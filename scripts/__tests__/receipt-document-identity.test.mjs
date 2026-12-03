@@ -5,18 +5,11 @@ import { resolve } from "node:path"
 import test from "node:test"
 import vm from "node:vm"
 
+import { loadContractModule } from "../lib/load-contract-module.mjs"
+
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
-const module = { exports: {} }
-vm.runInNewContext(
-	ts.transpileModule(
-		readFileSync(resolve(root, "packages/contracts/src/receipt-template.ts"), "utf8"),
-		{
-			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-		}
-	).outputText,
-	{ module, exports: module.exports }
-)
+const module = { exports: loadContractModule("receipt-template.ts") }
 const {
 	buildReceiptDocumentMarkup,
 	buildReceiptExportHtml,
