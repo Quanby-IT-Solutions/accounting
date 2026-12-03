@@ -103,6 +103,7 @@ async function fixture({
 	online = true,
 	exportResult,
 	branchesReady = true,
+	workspaceBranchId = null,
 } = {}) {
 	const states = [],
 		deps = [],
@@ -121,6 +122,7 @@ async function fixture({
 		userId: "user-a",
 		branches: [{ id: "21", name: "Registered Branch", seriesCode: "001" }],
 		branchesReady,
+		workspaceBranchId,
 	}
 	const hooks = {
 		useState(initial) {
@@ -593,3 +595,13 @@ for (const change of ["filters", "company", "unmount", "offline"]) {
 		assert.equal(page.downloads.length, 0)
 	})
 }
+
+test("a selected branch workspace fixes the report branch and labels the applied totals accurately", async () => {
+	const page = await fixture({ workspaceBranchId: 21 })
+	const branch = page.nodes().find(node => node.props.id === "invoice-report-branch")
+	assert.equal(branch.props.value, "21")
+	assert.equal(branch.props.disabled, true)
+	assert.equal(page.queries.at(-1).input.branchId, 21)
+	assert.match(page.text(), /Registered Branch/)
+	assert.equal(page.exports.length, 0)
+})

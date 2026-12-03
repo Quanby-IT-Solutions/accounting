@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
 	DOWNTIME_INVOICE_REPORT_NAME,
@@ -34,7 +34,6 @@ import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
-import { getQueryClient } from "@/services/tanstack-query/query-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 
@@ -71,6 +70,7 @@ function paperCopyPath(row: PaperCopySource) {
 }
 
 export default function DowntimeInvoicesReportPage() {
+	const queryClient = useQueryClient()
 	const { data: session, isPending: sessionPending } = authClient.useSession()
 	const user = session?.user
 	const companyId =
@@ -225,7 +225,7 @@ export default function DowntimeInvoicesReportPage() {
 	async function download(format: "csv" | "pdf") {
 		setExportError(null)
 		try {
-			const file = await getQueryClient().fetchQuery(
+			const file = await queryClient.fetchQuery(
 				orpc.einvoiceFunctional.downtimeInvoiceExport.queryOptions({
 					input: {
 						from: period.from,

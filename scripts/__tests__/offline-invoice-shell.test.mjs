@@ -63,7 +63,14 @@ class Node {
 	reset() {}
 }
 
-function fixture({ path = "/offline", snapshots = [], allowedRoutes, runtime = true, now } = {}) {
+function fixture({
+	path = "/offline",
+	snapshots = [],
+	allowedRoutes,
+	runtime = true,
+	now,
+	branchId,
+} = {}) {
 	const nodes = new Map()
 	const node = id => {
 		if (!nodes.has(id)) nodes.set(id, new Node("div"))
@@ -88,6 +95,7 @@ function fixture({ path = "/offline", snapshots = [], allowedRoutes, runtime = t
 						getState: async () => ({
 							context: {
 								companyId: "company-1",
+								...(branchId === undefined ? {} : { branchId }),
 								name: "Invoice company",
 								allowedRoutes: allowedRoutes ?? ["/accounting/sales-invoice"],
 							},
@@ -276,3 +284,29 @@ for (const [now, expected] of [
 		assert.equal(f.enqueued.length, 0)
 	})
 }
+
+test("offline shell keeps its captured issuing branch and refuses All branches capture", async () => {
+	const snapshots = [
+		{ url: "/api/v1/customers", data: [{ id: 5, name: "Buyer", status: "Active" }] },
+		{
+			url: "/api/v1/products-services",
+			data: { records: [{ id: 11, name: "Service", unitPrice: "100", status: "Active" }] },
+		},
+	].map(row => ({ ...row, label: row.url, savedAt: "2026-12-02T00:00:00Z" }))
+	for (const branchId of [2, null]) {
+		const f = fixture({ snapshots, branchId })
+		await f.offlineShellBrowser()
+		const row = f.node("sale-lines").children[0]
+		row.querySelector("select").value = "11"
+		row.querySelector('[name="line-price"]').value = "100"
+		f.node("draft-form").listeners.get("submit")({ preventDefault() {} })
+		await new Promise(setImmediate)
+		if (branchId) {
+			assert.equal(f.enqueued.length, 1)
+			assert.equal(f.enqueued[0].payload.branchId, 2)
+		} else {
+			assert.equal(f.enqueued.length, 0)
+			assert.match(f.node("draft-notice").textContent, /Choose an issuing branch workspace/)
+		}
+	}
+})

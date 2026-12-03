@@ -588,3 +588,93 @@ test("Next configuration does not replace the runtime API routes with a frozen p
 		false
 	)
 })
+
+for (const branch of ["2", "all", "invalid-branch"]) {
+	test(`the runtime API proxy preserves branch preference ${branch} for authoritative backend validation`, async () => {
+		const f = routeFixture()
+		const body = '{"branchId":2,"invoiceNo":"OFF-preserved"}'
+		const request = new NextRequest(`${frontend}/api/v1/sales-invoice-official-receipt/invoices`, {
+			method: "POST",
+			headers: {
+				"x-workspace-company-id": "company-a",
+				"x-workspace-user-id": "user-a",
+				"x-workspace-branch-id": branch,
+			},
+			body,
+		})
+		await f.route.POST(request, parameters(["sales-invoice-official-receipt", "invoices"]))
+		assert.equal(f.calls[0][1].headers.get("x-workspace-branch-id"), branch)
+		assert.equal(new TextDecoder().decode(f.calls[0][1].body), body)
+	})
+}
+
+test("actual setup, branch and invoice PDF route handlers forward the same selected branch", async () => {
+	const calls = []
+	const proxy = loadSource(
+		"apps/web/app/api/setup/_lib/proxy.ts",
+		{
+			"next/server": { NextRequest, NextResponse },
+			"@/app/api/_lib/backend-url": { buildVersionedBackendApiBase: () => internalApi },
+		},
+		{
+			fetch: async (...args) => {
+				calls.push(args)
+				return new Response("synthetic")
+			},
+		}
+	)
+	for (const [path, method] of [
+		["apps/web/app/api/setup/module-records/route.ts", "GET"],
+		["apps/web/app/api/setup/document-series/resolve/route.ts", "GET"],
+		["apps/web/app/api/v1/branches/route.ts", "GET"],
+		["apps/web/app/api/accounting/invoice-pdf/route.ts", "POST"],
+	]) {
+		const route = loadSource(path, {
+			"../_lib/proxy": proxy,
+			"../../_lib/proxy": proxy,
+			"../../setup/_lib/proxy": proxy,
+			"@/app/api/setup/_lib/proxy": proxy,
+		})
+		const request = new NextRequest(`${frontend}/api/synthetic`, {
+			method,
+			headers: {
+				"x-workspace-company-id": "company-a",
+				"x-workspace-user-id": "user-a",
+				"x-workspace-branch-id": "2",
+			},
+			...(method === "POST" ? { body: '{"id":42}' } : {}),
+		})
+		await route[method](request)
+		assert.equal(calls.at(-1)[1].headers.get("x-workspace-branch-id"), "2", path)
+		assert.equal(calls.at(-1)[1].cache, "no-store")
+	}
+})
+
+test("server oRPC reads preserve the incoming selected branch with verified company identity", async () => {
+	let options
+	loadSource("apps/web/services/orpc/orpc-server.ts", {
+		"server-only": {},
+		"next/headers": {
+			headers: async () =>
+				new Headers({
+					"x-workspace-company-id": "company-a",
+					"x-workspace-user-id": "user-a",
+					"x-workspace-branch-id": "2",
+				}),
+		},
+		"@orpc/client": {
+			createORPCClient: link => {
+				options = link
+				return {}
+			},
+		},
+		"@/core/lib/cookie-utils": { getCookieHeader: async () => "synthetic" },
+		"@/services/better-auth/auth-server": {
+			getSession: async () => ({ user: { id: "user-a", companyId: "company-a" } }),
+		},
+		"./client": { createOrpcLink: value => value },
+	})
+	const headers = await options.getWorkspaceHeaders()
+	assert.equal(headers["x-workspace-company-id"], "company-a")
+	assert.equal(headers["x-workspace-branch-id"], "2")
+})

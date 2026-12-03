@@ -14,12 +14,19 @@ const link = createOrpcLink({
 		const incoming = await headers()
 		const companyId = incoming.get("x-workspace-company-id")
 		const userId = incoming.get("x-workspace-user-id")
+		const branchId = incoming.get("x-workspace-branch-id")
+		const branch: Record<string, string> =
+			branchId === null ? {} : { "x-workspace-branch-id": branchId }
 		if (companyId || userId)
-			return { "x-workspace-company-id": companyId ?? "", "x-workspace-user-id": userId ?? "" }
+			return {
+				"x-workspace-company-id": companyId ?? "",
+				"x-workspace-user-id": userId ?? "",
+				...branch,
+			}
 		const session = await getSession()
 		const user = session?.user as { id?: string; companyId?: string | null } | undefined
 		return user?.id && user.companyId
-			? { "x-workspace-company-id": user.companyId, "x-workspace-user-id": user.id }
+			? { "x-workspace-company-id": user.companyId, "x-workspace-user-id": user.id, ...branch }
 			: {}
 	},
 })

@@ -174,6 +174,9 @@ export async function POST(request: NextRequest) {
 				headers: {
 					"cookie": request.headers.get("cookie") ?? "",
 					"x-ocr-request-id": id,
+					...(request.headers.has("x-workspace-branch-id")
+						? { "x-workspace-branch-id": request.headers.get("x-workspace-branch-id")! }
+						: {}),
 					...(request.headers.has("x-workspace-company-id")
 						? { "x-workspace-company-id": request.headers.get("x-workspace-company-id")! }
 						: {}),

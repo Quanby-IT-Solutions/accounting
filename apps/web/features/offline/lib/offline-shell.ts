@@ -280,6 +280,7 @@ export async function offlineShellBrowser() {
 		byId<HTMLButtonElement>("save-draft").disabled =
 			!state.ready ||
 			!state.context ||
+			(Object.hasOwn(state.context, "branchId") && !state.context.branchId) ||
 			saving ||
 			(kindInput.value === "sales-draft" && (!customers().length || !products().length))
 	}
@@ -621,6 +622,10 @@ export async function offlineShellBrowser() {
 				const field = (key: string) => String(data.get(key) ?? "").trim()
 				const kind = kindInput.value
 				if (kind !== "sales-draft") throw new Error("Choose a sales invoice draft.")
+				if (state.context && Object.hasOwn(state.context, "branchId") && !state.context.branchId)
+					throw new Error(
+						"Choose an issuing branch workspace online before capturing an offline draft. All branches is a reporting view."
+					)
 				const customerId = Number(field("customerId"))
 				const customer = customers().find(item => Number(item.id) === customerId)
 				if (!customer) throw new Error("Choose a saved active customer.")
@@ -659,6 +664,7 @@ export async function offlineShellBrowser() {
 				})
 				const payload: Row = {
 					companyId: state.context!.companyId,
+					...(state.context!.branchId ? { branchId: state.context!.branchId } : {}),
 					customerId,
 					transactionDate: field("transactionDate"),
 					documentType: field("documentType"),

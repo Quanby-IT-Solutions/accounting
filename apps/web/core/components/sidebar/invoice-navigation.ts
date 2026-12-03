@@ -90,12 +90,6 @@ export const INVOICE_PAGE_DIRECTORY = [
 		description: "Manage staff access to the invoicing workspace.",
 		section: "setup",
 	},
-	{
-		title: "Client Workspaces",
-		href: "/accounting/client-workspaces",
-		description: "Choose a client workspace or manage client staff access.",
-		section: "setup",
-	},
 ] as const
 
 export const INVOICE_NAVIGATION = INVOICE_PAGE_DIRECTORY.filter(item =>

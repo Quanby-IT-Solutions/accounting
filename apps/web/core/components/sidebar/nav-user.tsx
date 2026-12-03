@@ -56,6 +56,16 @@ export function NavUser({
 		"/accounting/company-profile",
 		allowedRoutes
 	)
+	const canManageTeam = canAccessRouteForUser(
+		extractAppRoleOrDefault(session.user),
+		"/accounting/user-management",
+		allowedRoutes
+	)
+	const canManageBranches = canAccessRouteForUser(
+		extractAppRoleOrDefault(session.user),
+		"/settings/branches",
+		allowedRoutes
+	)
 
 	const handleLogout = async () => {
 		signOutMutation.mutate()
@@ -119,6 +129,16 @@ export function NavUser({
 								<DropdownMenuItem onClick={() => router.push("/accounting/company-profile")}>
 									<HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
 									Invoice setup
+								</DropdownMenuItem>
+							) : null}
+							{canManageBranches ? (
+								<DropdownMenuItem onClick={() => router.push("/settings/branches")}>
+									Branches
+								</DropdownMenuItem>
+							) : null}
+							{canManageTeam ? (
+								<DropdownMenuItem onClick={() => router.push("/accounting/user-management")}>
+									Team
 								</DropdownMenuItem>
 							) : null}
 						</DropdownMenuGroup>

@@ -15,7 +15,7 @@ const serializer = new StandardRPCJsonSerializer({ customJsonSerializers: [] })
  * Creates a QueryClient with oRPC-compatible key hashing and dehydration/hydration.
  * Safe for both oRPC and non-oRPC queries (e.g. session).
  */
-export const createQueryClient = () =>
+export const createQueryClient = (workspaceScope?: string) =>
 	new QueryClient({
 		mutationCache: new MutationCache({
 			onMutate: (_variables, mutation) => {
@@ -32,7 +32,9 @@ export const createQueryClient = () =>
 			queries: {
 				networkMode: "offlineFirst",
 				queryKeyHashFn(queryKey) {
-					const [json, meta] = serializer.serialize(queryKey)
+					const [json, meta] = serializer.serialize(
+						workspaceScope ? ["branch-workspace", workspaceScope, ...queryKey] : queryKey
+					)
 					return JSON.stringify({ json, meta })
 				},
 				// With SSR, we usually want to set some default staleTime

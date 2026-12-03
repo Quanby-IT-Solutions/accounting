@@ -11,7 +11,7 @@ import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
 import type { V1Outputs } from "@/services/orpc/contract-types"
-import { useClientWorkspaces } from "@/features/client-workspaces/components/client-workspaces-provider"
+import { useBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 
 import type { SalesInvoice } from "../api/use-sales-invoice-official-receipt"
 import styles from "./credit-memo-workspace.module.css"
@@ -47,13 +47,13 @@ function fresh(query: ReadState) {
 
 export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; userId: string }) {
 	const { data: session, isPending } = authClient.useSession()
-	const workspace = useClientWorkspaces()
+	const workspace = useBranchWorkspaces()
 	const online = useSyncExternalStore(
 		subscribeConnection,
 		connectionSnapshot,
 		serverConnectionSnapshot
 	)
-	const scope = JSON.stringify({ companyId, userId })
+	const scope = JSON.stringify({ companyId, userId, branchId: workspace.branchId })
 	const [search, setSearch] = useState({ scope, draft: "", applied: "" })
 	const [selection, setSelection] = useState<{ scope: string; id: number } | null>(null)
 	const currentSearch = search.scope === scope ? search : { scope, draft: "", applied: "" }
@@ -109,7 +109,7 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 		(directory.data?.actorBranchId === null ||
 			(Number.isSafeInteger(directory.data?.actorBranchId) &&
 				Number(directory.data?.actorBranchId) > 0))
-	const actorBranchId = branchReady ? directory.data!.actorBranchId : null
+	const actorBranchId = branchReady ? (workspace.branchId ?? directory.data!.actorBranchId) : null
 	const listInput = {
 		...(currentSearch.applied ? { search: currentSearch.applied } : {}),
 		...(actorBranchId ? { branchId: actorBranchId } : {}),

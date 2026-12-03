@@ -100,11 +100,18 @@ test("preparation waits for an updated worker and caches only the current page",
 	assert.equal(listeners.size, 0)
 })
 
-function providerFixture({ online = false, company = "company-a", denied = false } = {}) {
+function providerFixture({
+	online = false,
+	company = "company-a",
+	denied = false,
+	branchWorkspace = null,
+	savedBranch,
+} = {}) {
 	const order = []
 	const context = {
 		userId: "user-a",
 		companyId: company,
+		...(savedBranch === undefined ? {} : { branchId: savedBranch }),
 		allowedRoutes: ["/accounting/sales-invoice"],
 		expiresAt: "2030-01-01T00:00:00Z",
 		name: "Synthetic company",
@@ -196,11 +203,15 @@ function providerFixture({ online = false, company = "company-a", denied = false
 				},
 			},
 			"@tanstack/react-query": {
+				useQueryClient: () => client,
 				hydrate(_client, data) {
 					assert.equal(data, saved)
 					order.push("hydrate")
 				},
 				dehydrate: () => saved,
+			},
+			"@/features/branch-workspaces/components/branch-workspaces-provider": {
+				useOptionalBranchWorkspaces: () => branchWorkspace,
 			},
 			"@/services/tanstack-query/query-client": { getQueryClient: () => client },
 			"../lib/offline-runtime": {
@@ -278,4 +289,15 @@ test("network failure retains a prepared matching lease, while an explicit acces
 		if (denied) assert.equal(value.state, null)
 		fixture.cleanup()
 	}
+})
+
+test("a prepared different branch never hydrates the active branch query cache", async () => {
+	const f = providerFixture({ branchWorkspace: { branchId: 2 }, savedBranch: 1 })
+	f.render()
+	await settle()
+	const value = f.render()
+	assert.equal(value.ready, false)
+	assert.equal(value.state, null)
+	assert.equal(f.order.includes("hydrate"), false)
+	f.cleanup()
 })

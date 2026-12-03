@@ -79,6 +79,7 @@ function user(id, overrides = {}) {
 	return {
 		id,
 		companyId: "client-company",
+		branchId: id === "owner" ? null : 11,
 		name: id === "owner" ? "Company Owner" : "Client Accountant",
 		fullname: "",
 		email: `${id}@client.example`,
@@ -150,6 +151,15 @@ function mount({
 		refetch: async () => query,
 	}
 	const workspace = {
+		identity: { userId: actor.id, sessionId: "test-session", companyId: actor.companyId },
+		isAdmin: actor.isAdmin,
+		isStale: false,
+		isSwitching: false,
+		scopeKey: "client-company:all",
+		branches: [
+			{ id: 11, code: "001", name: "North branch" },
+			{ id: 12, code: "002", name: "South branch" },
+		],
 		directory: {
 			homeCompanyId: "client-company",
 			activeCompanyId: "client-company",
@@ -250,6 +260,9 @@ function mount({
 				useUsersQuery: () => query,
 				useCreateUserMutation: () => createMutation,
 				useUpdateUserMutation: () => updateMutation,
+			},
+			"@/features/branch-workspaces/components/branch-workspaces-provider": {
+				useBranchWorkspaces: () => workspace,
 			},
 			"@/features/client-workspaces/components/client-workspaces-provider": {
 				useClientWorkspaces: () => workspace,
@@ -422,7 +435,18 @@ function mount({
 			checkbox.props.onCheckedChange(checked)
 			render()
 		},
+		branch() {
+			return nodes(fixture.dialog()).find(
+				node =>
+					node.type === "Select" && nodes(node).some(child => child.props?.id === "user-branch")
+			)
+		},
+		setBranch(id) {
+			fixture.branch().props.onValueChange(String(id))
+			render()
+		},
 		fill() {
+			if (fixture.branch()) fixture.setBranch(11)
 			fixture.set("email", "  new.user@client.example  ")
 			fixture.set("name", "  New Accountant  ")
 			fixture.set("password", "Ledger!Swift9274")
@@ -513,6 +537,7 @@ test("switching back to Accountant loads Accountant defaults and removes adminis
 	fixture.toggleRoute("/accounting/sales-invoice", false)
 	fixture.setRole("super_administrator")
 	fixture.setRole("accountant")
+	fixture.setBranch(11)
 	assert.equal(fixture.route(routes.USER_MANAGEMENT_ROUTE), undefined)
 	assert.equal(fixture.route("/accounting/sales-invoice").props.checked, true)
 	await fixture.save()
@@ -748,7 +773,7 @@ test("a platform administrator editing itself retains platform routes as read-on
 	})
 	const fixture = mount({ actor })
 	fixture.edit("platform")
-	const platformRoute = routes.APP_ROUTE_PATHS.find(path => path.startsWith("/superadmin/"))
+	const platformRoute = routes.USER_MANAGEMENT_ROUTE
 	assert.ok(platformRoute)
 	assert.equal(fixture.route(platformRoute)?.props.checked, true)
 	assert.equal(fixture.route(platformRoute)?.props.disabled, true)
@@ -891,320 +916,60 @@ test("an invalid temporary password never creates an account or discards the ent
 	assert.match(text(explanation), /password/i)
 })
 
-function clientWorkspace(id, name, overrides = {}) {
-	return {
-		id,
-		name,
-		tradeName: null,
-		tin: "123-456-789",
-		isHome: false,
-		isArchived: false,
-		canEnter: false,
-		canManage: true,
-		onboardingFinished: true,
-		role: null,
-		...overrides,
-	}
-}
-function firmDirectory(workspaces, overrides = {}) {
-	return {
-		homeCompanyId: "client-company",
-		activeCompanyId: "client-company",
-		canManage: true,
-		workspaces,
-		...overrides,
-	}
-}
-const alpha = clientWorkspace("client-a", "Alpha Manufacturing")
-const beta = clientWorkspace("client-b", "Beta Services", { tradeName: "Beta Shop" })
-
-test("create starts unassigned and saves only explicitly chosen active client workspaces", async () => {
-	const fixture = mount({
-		workspaceState: {
-			directory: firmDirectory([
-				alpha,
-				beta,
-				clientWorkspace("client-company", "Home Firm", { isHome: true, canManage: false }),
-				clientWorkspace("archived", "Archived Client", { isArchived: true }),
-			]),
-		},
-	})
+test("staff accounts require an explicit active branch before saving", async () => {
+	const fixture = mount()
 	fixture.openCreate()
 	fixture.fill()
-	assert.equal(fixture.client(alpha.name).props.checked, false)
-	assert.equal(fixture.client(beta.name).props.checked, false)
-	assert.equal(fixture.client("Home Firm"), undefined)
-	assert.equal(fixture.client("Archived Client"), undefined)
-	fixture.toggleClient(alpha.name, true)
-	fixture.toggleClient(beta.name, true)
-	assert.match(text(fixture.dialog()), /2 assigned/)
+	fixture.setBranch("")
 	await fixture.save()
-	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [alpha.id, beta.id])
-})
-
-for (const operation of ["create", "update"]) {
-	test(`${operation} offers only managed clients for staff assignment and saves an ordinary assignment payload`, async () => {
-		const personal = clientWorkspace("personal-root", "Independently Owned Business", {
-			canManage: false,
-			canEnter: true,
-			role: "administrator",
-		})
-		const unverified = clientWorkspace("unverified-client", "Unverified Management", {
-			canManage: undefined,
-		})
-		const fixture = mount({
-			workspaceState: { directory: firmDirectory([alpha, personal, unverified]) },
-		})
-		if (operation === "create") {
-			fixture.openCreate()
-			fixture.fill()
-		} else fixture.edit("staff")
-		assert.ok(fixture.client(alpha.name), "a valid managed client must remain assignable")
-		assert.equal(fixture.client(personal.name), undefined)
-		assert.equal(fixture.client(unverified.name), undefined)
-		fixture.toggleClient(alpha.name, true)
-		await fixture.save()
-		fixture.render()
-		assert.equal(fixture.requests.length, 1)
-		const { kind, input } = fixture.requests[0]
-		assert.equal(kind, operation)
-		assert.deepEqual(input.clientWorkspaceIds, [alpha.id])
-		assert.deepEqual(
-			Object.keys(input).sort(),
-			(operation === "create"
-				? [
-						"email",
-						"password",
-						"name",
-						"position",
-						"role",
-						"isSuspended",
-						"allowedRoutes",
-						"restrictedRedirectPath",
-						"clientWorkspaceIds",
-					]
-				: [
-						"id",
-						"name",
-						"fullname",
-						"username",
-						"position",
-						"restrictedRedirectPath",
-						"clientWorkspaceIds",
-					]
-			).sort(),
-			"staff assignment must not add recovery credentials or tenant overrides"
-		)
-		assert.equal(fixture.dialog(), undefined, "a valid managed-client assignment must save")
-		assert.ok(fixture.messages.some(([kind]) => kind === "success"))
-		assert.ok(!fixture.messages.some(([kind]) => kind === "error"))
-	})
-}
-
-for (const unavailable of [{}, { isLoading: true }, { error: "Client directory unavailable." }]) {
-	test(`an account can be created without clients while the directory is ${unavailable.isLoading ? "loading" : unavailable.error ? "unavailable" : "ready"}`, async () => {
-		const fixture = mount({ workspaceState: { directory: firmDirectory([alpha]), ...unavailable } })
-		fixture.openCreate()
-		fixture.fill()
-		assert.match(text(fixture.dialog()), /Client workspaces\s+Optional/)
-		assert.match(text(fixture.dialog()), /can have no assigned clients/)
-		await fixture.save()
-		assert.equal(fixture.requests.length, 1)
-		assert.equal(fixture.requests[0].kind, "create")
-		assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
-	})
-}
-
-test("deselecting all clients permits account creation even if the client directory then fails", async () => {
-	const fixture = mount({ workspaceState: { directory: firmDirectory([alpha]) } })
-	fixture.openCreate()
-	fixture.fill()
-	fixture.toggleClient(alpha.name, true)
-	fixture.toggleClient(alpha.name, false)
-	fixture.workspace.error = "Unable to refresh clients."
-	fixture.render()
-	await fixture.save()
-	assert.equal(fixture.requests.length, 1)
-	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
-})
-
-test("client search matches legal names, trade names and TIN without changing selections", () => {
-	const fixture = mount({ workspaceState: { directory: firmDirectory([alpha, beta]) } })
-	fixture.openCreate()
-	fixture.toggleClient(alpha.name, true)
-	const search = () =>
-		nodes(fixture.dialog()).find(node => node.props["aria-label"] === "Find a client to assign")
-	search().props.onChange({ target: { value: "Beta Shop" } })
-	fixture.render()
-	assert.equal(fixture.client(alpha.name), undefined)
-	assert.ok(fixture.client(beta.name))
-	assert.match(text(fixture.dialog()), /1 assigned/)
-	search().props.onChange({ target: { value: "123-456" } })
-	fixture.render()
-	assert.equal(fixture.client(alpha.name).props.checked, true)
-	assert.ok(fixture.client(beta.name))
-})
-
-test("opening a different account resets client search so saved assignments stay visible", () => {
-	const fixture = mount({
-		accounts: [user("staff", { clientWorkspaceIds: [alpha.id] })],
-		workspaceState: { directory: firmDirectory([alpha, beta]) },
-	})
-	fixture.openCreate()
-	const search = nodes(fixture.dialog()).find(
-		node => node.props["aria-label"] === "Find a client to assign"
-	)
-	search.props.onChange({ target: { value: "Beta Shop" } })
-	fixture.render()
-	assert.equal(fixture.client(alpha.name), undefined)
-	fixture.dialog().props.onOpenChange(false)
-	fixture.render()
-	fixture.edit("staff")
-	assert.equal(fixture.client(alpha.name).props.checked, true)
-})
-
-test("edit populates assigned clients but identity-only saves omit assignments", async () => {
-	const fixture = mount({
-		accounts: [
-			user("staff", {
-				clientWorkspaceIds: [alpha.id],
-				clientWorkspaces: [{ ...alpha, role: "accountant" }],
-			}),
-		],
-		workspaceState: { directory: firmDirectory([alpha, beta]) },
-	})
-	assert.match(text(fixture.row("staff")), /1 assigned client workspace/)
-	fixture.edit("staff")
-	assert.equal(fixture.client(alpha.name).props.checked, true)
-	fixture.query.data.find(account => account.id === "staff").clientWorkspaceIds = [
-		alpha.id,
-		beta.id,
-	]
-	fixture.render()
-	fixture.set("name", "Updated identity")
-	await fixture.save()
-	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
-})
-
-test("explicitly clearing all clients sends an empty replacement list", async () => {
-	const fixture = mount({
-		accounts: [user("staff", { clientWorkspaceIds: [alpha.id] })],
-		workspaceState: { directory: firmDirectory([alpha]) },
-	})
-	fixture.edit("staff")
-	fixture.toggleClient(alpha.name, false)
-	await fixture.save()
-	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [])
-})
-
-for (const unavailable of [{ isLoading: true }, { error: "Client directory is offline." }]) {
-	test(`directory ${unavailable.isLoading ? "loading" : "failure"} preserves existing assignments on identity save`, async () => {
-		const fixture = mount({
-			accounts: [user("staff", { clientWorkspaceIds: [alpha.id] })],
-			workspaceState: { directory: undefined, ...unavailable },
-		})
-		fixture.edit("staff")
-		assert.match(text(fixture.dialog()), /1 assigned/)
-		fixture.set("name", "Still assigned")
-		await fixture.save()
-		assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
-	})
-}
-
-test("a failed directory refresh blocks edited assignments and retains selections for retry", async () => {
-	const fixture = mount({
-		accounts: [user("staff", { clientWorkspaceIds: [alpha.id] })],
-		workspaceState: { directory: firmDirectory([alpha, beta]) },
-	})
-	fixture.edit("staff")
-	fixture.toggleClient(beta.name, true)
-	fixture.workspace.error = "Unable to refresh clients."
-	fixture.render()
-	await fixture.save()
-	fixture.render()
 	assert.equal(fixture.requests.length, 0)
-	assert.match(text(fixture.dialog()), /2 assigned/)
-	assert.match(text(fixture.dialog()), /Reload client workspaces before saving assignment changes/)
-	fixture.workspace.error = null
 	fixture.render()
-	assert.equal(fixture.client(beta.name).props.checked, true)
-	await fixture.save()
-	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [alpha.id, beta.id])
+	assert.match(text(fixture.dialog()), /Select one active branch/)
 })
 
-test("asynchronously loading a sole client never grants it or resets entered account details", async () => {
-	const fixture = mount({ workspaceState: { directory: undefined, isLoading: true } })
+test("company admins have all company branches and send a null assignment", async () => {
+	const fixture = mount()
 	fixture.openCreate()
 	fixture.fill()
-	fixture.workspace.directory = firmDirectory([alpha])
-	fixture.workspace.isLoading = false
-	fixture.render()
-	assert.equal(fixture.client(alpha.name).props.checked, false)
-	assert.equal(fixture.field("name").props.value, "  New Accountant  ")
+	fixture.setRole("super_administrator")
+	assert.equal(fixture.branch(), undefined)
+	assert.match(text(fixture.dialog()), /all branches in this company/)
 	await fixture.save()
-	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+	assert.equal(fixture.requests[0].input.branchId, null)
 })
 
-test("client-context administration cannot assign the firm's clients", async () => {
-	const fixture = mount({
-		workspaceState: { directory: firmDirectory([alpha], { activeCompanyId: alpha.id }) },
-	})
-	fixture.openCreate()
-	fixture.fill()
-	assert.equal(fixture.client(alpha.name), undefined)
-	assert.match(text(fixture.dialog()), /switch to your home company using the client picker/)
-	await fixture.save()
-	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
-})
-
-for (const change of ["admin", "inactive"]) {
-	test(`changing a pending Accountant to ${change} cannot grant selected client access`, async () => {
-		const fixture = mount({ workspaceState: { directory: firmDirectory([alpha]) } })
-		fixture.openCreate()
-		fixture.fill()
-		fixture.toggleClient(alpha.name, true)
-		if (change === "admin") fixture.setRole("super_administrator")
-		else fixture.setActive(false)
-		await fixture.save()
-		assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
-	})
-}
-
-test("unavailable saved client memberships are not silently dropped from assignment edits", async () => {
-	const archived = clientWorkspace("archived", "Archived Client", { isArchived: true })
-	const fixture = mount({
-		accounts: [
-			user("staff", {
-				clientWorkspaceIds: [archived.id],
-				clientWorkspaces: [{ ...archived, role: "accountant" }],
-			}),
-		],
-		workspaceState: { directory: firmDirectory([alpha, archived]) },
-	})
+test("identity-only edits preserve the branch and legacy membership fields", async () => {
+	const fixture = mount({ accounts: [user("staff", { clientWorkspaceIds: ["legacy-client"] })] })
 	fixture.edit("staff")
-	assert.match(text(fixture.dialog()), /Archived Client/)
-	fixture.toggleClient(alpha.name, true)
+	fixture.set("name", "Updated staff")
 	await fixture.save()
-	fixture.render()
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "branchId"), false)
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+})
+
+test("changing staff branch submits exactly one active company branch", async () => {
+	const fixture = mount()
+	fixture.edit("staff")
+	fixture.setBranch(12)
+	await fixture.save()
+	assert.equal(fixture.requests[0].input.branchId, 12)
+})
+
+test("unavailable or foreign branch cannot be saved", async () => {
+	const fixture = mount()
+	fixture.openCreate()
+	fixture.fill()
+	fixture.setBranch(999)
+	await fixture.save()
 	assert.equal(fixture.requests.length, 0)
-	assert.match(text(fixture.dialog()), /Remove unavailable client workspaces/)
-	fixture.button("Remove unavailable client Archived Client", fixture.dialog()).props.onClick()
 	fixture.render()
-	await fixture.save()
-	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [alpha.id])
+	assert.match(text(fixture.dialog()), /Select one active branch/)
 })
 
-test("unverified saved assignments remain read-only and are omitted from identity updates", async () => {
-	const fixture = mount({
-		accounts: [user("staff", { clientWorkspaceIds: undefined })],
-		workspaceState: { directory: firmDirectory([alpha]) },
-	})
-	fixture.edit("staff")
-	assert.equal(fixture.client(alpha.name), undefined)
-	assert.match(text(fixture.dialog()), /saved assignments could not be verified/)
-	fixture.set("name", "Keep prior memberships")
-	await fixture.save()
-	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+test("stale branch authority hides account data and disables account creation", () => {
+	const fixture = mount({ workspaceState: { isStale: true } })
+	assert.equal(fixture.row("staff"), undefined)
+	assert.equal(fixture.button("Create Account").props.disabled, true)
 })
 
 test("successful create/update invalidate client directory and member summaries", async () => {
@@ -1454,4 +1219,16 @@ test("create publishes its scoped result immediately and awaits invalidations wi
 	await operation
 	assert.equal(finished, true)
 	assert.equal(queryClient.entries.get(JSON.stringify(defaultUsersKey))[0], created)
+})
+
+test("staff branch assignment replaces cross-company client assignments", async () => {
+	const fixture = mount()
+	fixture.openCreate()
+	assert.ok(fixture.branch(), "staff must have an active branch selector")
+	assert.doesNotMatch(text(fixture.dialog()), /Client workspaces|Client workspace assignments/)
+	fixture.fill()
+	fixture.setBranch(12)
+	await fixture.save()
+	assert.equal(fixture.requests[0].input.branchId, 12)
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
 })

@@ -166,6 +166,7 @@ test("normal OCR preserves multipart bytes, backend status, workspace scope and 
 		assert.equal(options.headers.cookie, "session=private-cookie")
 		assert.equal(options.headers["x-workspace-company-id"], "company-private")
 		assert.equal(options.headers["x-workspace-user-id"], "user-private")
+		assert.equal(options.headers["x-workspace-branch-id"], "2")
 		assert.equal(options.body.get("file").name, "private-invoice.pdf")
 		assert.equal(await options.body.get("file").text(), "%PDF-1.7\nprivate invoice content")
 		assert.equal(options.signal.aborted, false)
@@ -179,6 +180,7 @@ test("normal OCR preserves multipart bytes, backend status, workspace scope and 
 				"cookie": "session=private-cookie",
 				"x-workspace-company-id": "company-private",
 				"x-workspace-user-id": "user-private",
+				"x-workspace-branch-id": "2",
 				"x-ocr-request-id": "untrusted-caller-id",
 			},
 		})

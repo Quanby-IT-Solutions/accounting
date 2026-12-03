@@ -79,6 +79,7 @@ function fixture() {
 			},
 		},
 		workspace: {
+			branchId: null,
 			identity: { userId: "user-a", companyId: "company-a" },
 			isSwitching: false,
 			isStale: false,
@@ -136,8 +137,8 @@ function fixture() {
 			},
 		},
 		"@/services/better-auth/auth-client": { authClient: { useSession: () => state.auth } },
-		"@/features/client-workspaces/components/client-workspaces-provider": {
-			useClientWorkspaces: () => state.workspace,
+		"@/features/branch-workspaces/components/branch-workspaces-provider": {
+			useBranchWorkspaces: () => state.workspace,
 		},
 		"@/core/lib/app-access": { extractAppRole: user => user?.role ?? null },
 		"@/core/lib/utils": { getApiUrl: () => "/api/v1" },

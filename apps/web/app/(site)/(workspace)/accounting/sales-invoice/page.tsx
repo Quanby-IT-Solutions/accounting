@@ -83,6 +83,7 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
+import { useOptionalBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
 import { preparedOfflineInvoiceContext } from "@/features/offline/lib/offline-invoice-context"
@@ -1291,6 +1292,14 @@ function canShareBuyerInvoice(invoice: SalesInvoiceRow) {
 
 export default function SalesInvoicePage() {
 	const queryClient = useQueryClient()
+	const branchWorkspace = useOptionalBranchWorkspaces()
+	function preferredWorkspaceBranch(options: InvoiceSetupOptions) {
+		return branchWorkspace
+			? branchWorkspace.branchId === null
+				? ""
+				: String(branchWorkspace.branchId)
+			: preferredInvoiceBranchId(options)
+	}
 	const { data: session, isPending: isSessionPending } = authClient.useSession()
 	const offline = useOfflineWorkspace()
 	const router = useRouter()
@@ -1884,6 +1893,16 @@ export default function SalesInvoicePage() {
 		loadInvoiceSetupOptions(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]))
 			.then(options => {
 				if (cancelled) return
+				if (branchWorkspace?.branchId)
+					options = {
+						...options,
+						branches: options.branches.filter(
+							branch => branch.id === String(branchWorkspace.branchId)
+						),
+						terminals: options.terminals.filter(
+							terminal => terminal.branchId === String(branchWorkspace.branchId)
+						),
+					}
 				setSetupOptions(options)
 				setSetupOptionsError(null)
 				if (editorActive.current) {
@@ -1894,7 +1913,7 @@ export default function SalesInvoicePage() {
 						const terminal = options.terminals.find(
 							item => !prev.branchId || item.branchId === prev.branchId
 						)
-						const branchId = prev.branchId || preferredInvoiceBranchId(options)
+						const branchId = prev.branchId || preferredWorkspaceBranch(options)
 						return {
 							...prev,
 							branchId,
@@ -1910,9 +1929,10 @@ export default function SalesInvoicePage() {
 				if (setupOptionsInitialized.current) return
 				setupOptionsInitialized.current = true
 				setFormState(prev => {
-					const preferredBranchId = prev.branchId || preferredInvoiceBranchId(options)
+					const preferredBranchId = prev.branchId || preferredWorkspaceBranch(options)
 					const firstBranch =
-						options.branches.find(branch => branch.id === preferredBranchId) ?? options.branches[0]
+						options.branches.find(branch => branch.id === preferredBranchId) ??
+						(branchWorkspace ? undefined : options.branches[0])
 					const firstTerminal =
 						options.terminals.find(terminal => terminal.id === prev.terminalId) ??
 						options.terminals.find(terminal => terminal.branchId === preferredBranchId) ??
@@ -2276,18 +2296,20 @@ export default function SalesInvoicePage() {
 		? registeredBranchSuffix.padStart(5, "0")
 		: ""
 	const draftBranchIdentityError =
-		usesCurrentDraftBranchIdentity &&
-		!setupOptionsLoading &&
-		!setupOptionsError &&
-		formState.branchId &&
-		!selectedBranch
-			? "This invoice's issuing branch is no longer available. Choose an active issuing branch before saving."
+		branchWorkspace && usesCurrentDraftBranchIdentity && !formState.branchId
+			? "Choose an issuing branch. All branches is a reporting view and cannot issue an invoice."
 			: usesCurrentDraftBranchIdentity &&
-				  selectedBranch &&
-				  !selectedBranchIsHeadOffice &&
-				  (!registeredBranchAddress || !previewBranchSuffix)
-				? "Complete this issuing branch's registered address and TIN branch suffix in Branch settings before saving."
-				: null
+				  !setupOptionsLoading &&
+				  !setupOptionsError &&
+				  formState.branchId &&
+				  !selectedBranch
+				? "This invoice's issuing branch is no longer available. Choose an active issuing branch before saving."
+				: usesCurrentDraftBranchIdentity &&
+					  selectedBranch &&
+					  !selectedBranchIsHeadOffice &&
+					  (!registeredBranchAddress || !previewBranchSuffix)
+					? "Complete this issuing branch's registered address and TIN branch suffix in Branch settings before saving."
+					: null
 	const firstEditorLine = formState.lineItems[0] ?? createSalesInvoiceEditorLine()
 	const selectedTax = invoiceTaxOptions.find(
 		tax => tax.id === (formState.taxConfigId || firstEditorLine.taxConfigId)
@@ -2778,10 +2800,10 @@ export default function SalesInvoicePage() {
 		setFormMode("create")
 		setEditingId(null)
 		setFormError(null)
-		const preferredBranchId = preferredInvoiceBranchId(setupOptions)
+		const preferredBranchId = preferredWorkspaceBranch(setupOptions)
 		const firstBranch =
 			setupOptions.branches.find(branch => branch.id === preferredBranchId) ??
-			setupOptions.branches[0]
+			(branchWorkspace ? undefined : setupOptions.branches[0])
 		const firstTerminal =
 			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ?? null
 		const documentType = allowedDocumentTypes.some(
@@ -2799,7 +2821,7 @@ export default function SalesInvoicePage() {
 			historicalSellerVatRegistrationType: "",
 			documentType,
 			invoiceNo: "",
-			branchId: firstBranch?.id || prev.branchId,
+			branchId: branchWorkspace ? (firstBranch?.id ?? "") : firstBranch?.id || prev.branchId,
 			terminalId: firstTerminal?.id || "",
 			customerId: "",
 			customerName: "",
@@ -3236,6 +3258,10 @@ export default function SalesInvoicePage() {
 		const branchId = formState.branchId
 			? toPositiveNumber(formState.branchId, "Branch ID")
 			: undefined
+		if (branchWorkspace && !branchId)
+			throw new Error("Choose a concrete issuing branch before saving the invoice.")
+		if (branchWorkspace?.branchId && branchId !== branchWorkspace.branchId)
+			throw new Error("The invoice branch does not match the active branch workspace.")
 		const terminalId = formState.terminalId
 			? toPositiveNumber(formState.terminalId, "Terminal ID")
 			: undefined
@@ -4466,7 +4492,7 @@ export default function SalesInvoicePage() {
 												) : (
 													<Select
 														value={formState.branchId}
-														disabled={isRecordedBenefitMode}
+														disabled={isRecordedBenefitMode || Boolean(branchWorkspace?.branchId)}
 														onValueChange={value => updateForm("branchId", value ?? "")}
 													>
 														<SelectTrigger id="invoice-branch" className="h-9 w-full">
@@ -4491,7 +4517,9 @@ export default function SalesInvoicePage() {
 													</Select>
 												)}
 												<p className="text-muted-foreground text-xs">
-													Defaults to your branch and selects its invoice numbering series.
+													{branchWorkspace?.branchId
+														? "This invoice uses the active branch workspace and its numbering series."
+														: "Choose the issuing branch and its invoice numbering series."}
 												</p>
 												{draftBranchIdentityError ? (
 													<p role="alert" className="text-destructive text-xs">

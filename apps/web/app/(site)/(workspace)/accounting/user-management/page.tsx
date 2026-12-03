@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import {
 	Add01Icon,
 	Edit02Icon,
@@ -69,8 +69,7 @@ import { APP_ROLE_OPTIONS, getAppRoleDefaultPosition, getAppRoleLabel } from "@/
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 import { PasswordInput } from "@/features/auth/components/password-input"
-import type { ClientWorkspace } from "@/features/client-workspaces/api/client-workspaces"
-import { useClientWorkspaces } from "@/features/client-workspaces/components/client-workspaces-provider"
+import { useBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 import {
 	useCreateUserMutation,
 	useUpdateUserMutation,
@@ -103,21 +102,14 @@ type UserFormState = {
 	role: UserRole
 	isActive: boolean
 	allowedRoutes: AppRoutePath[]
-	clientWorkspaceIds: string[]
+	branchId: string
 }
-type FormErrors = Partial<
-	Record<"email" | "name" | "password" | "clientWorkspaceIds" | "form", string>
->
-type ClientAssignmentOptions = {
-	workspaces: ClientWorkspace[]
-	canManage: boolean
-	isHomeContext: boolean
-	isLoading: boolean
+type FormErrors = Partial<Record<"email" | "name" | "password" | "branchId" | "form", string>>
+type BranchAssignmentOptions = {
+	branches: { id: number; code: string; name: string }[]
+	ready: boolean
 	error: string | null
-	assignmentsKnown: boolean
-	reload: () => Promise<unknown>
-	names: Record<string, string>
-	homeName: string
+	reload: () => void
 }
 
 function effectiveRoutes(user: UserRecord): AppRoutePath[] {
@@ -161,14 +153,14 @@ const DEFAULT_FORM: UserFormState = {
 	role: "accountant",
 	isActive: true,
 	allowedRoutes: ACCOUNTANT_APP_ROUTE_PATHS,
-	clientWorkspaceIds: [],
+	branchId: "",
 }
 
 function resetFormState(): UserFormState {
 	return {
 		...DEFAULT_FORM,
 		allowedRoutes: [...DEFAULT_FORM.allowedRoutes],
-		clientWorkspaceIds: [],
+		branchId: "",
 	}
 }
 
@@ -205,7 +197,7 @@ function buildFormFromUser(user: UserRecord): UserFormState {
 		role: user.role,
 		isActive: !user.isSuspended,
 		allowedRoutes,
-		clientWorkspaceIds: [...(user.clientWorkspaceIds ?? [])],
+		branchId: typeof user.branchId === "number" ? String(user.branchId) : "",
 	}
 }
 
@@ -214,7 +206,7 @@ export default function UserManagementPage() {
 	const createMutation = useCreateUserMutation()
 	const updateMutation = useUpdateUserMutation()
 	const { data: session } = authClient.useSession()
-	const workspaceAccess = useClientWorkspaces()
+	const workspaceAccess = useBranchWorkspaces()
 
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all")
@@ -224,8 +216,7 @@ export default function UserManagementPage() {
 	const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null)
 	const [roleChanged, setRoleChanged] = useState(false)
 	const [routesChanged, setRoutesChanged] = useState(false)
-	const [clientAssignmentsChanged, setClientAssignmentsChanged] = useState(false)
-	const [clientAssignmentsKnown, setClientAssignmentsKnown] = useState(true)
+	const [branchChanged, setBranchChanged] = useState(false)
 	const [errors, setErrors] = useState<FormErrors>({})
 	const [isSubmitting, setIsSubmitting] = useState(false)
 	const [roleFilter, setRoleFilter] = useState("all")
@@ -233,7 +224,17 @@ export default function UserManagementPage() {
 	const editingActive = useRef(true)
 	const editingEmail = useRef("")
 
-	const users = usersQuery.data ?? []
+	const workspaceReady =
+		!workspaceAccess.isLoading &&
+		!workspaceAccess.error &&
+		!workspaceAccess.isStale &&
+		!workspaceAccess.isSwitching
+	const users = workspaceReady
+		? (usersQuery.data ?? []).filter(
+				user =>
+					user.id === session?.user.id || user.companyId === workspaceAccess.identity.companyId
+			)
+		: []
 	const currentUser = users.find(user => user.id === session?.user.id)
 	const platformAdmin = currentUser?.isPlatformAdmin === true
 	const canManageUsers = platformAdmin || Boolean(currentUser?.isAdmin && currentUser.companyId)
@@ -249,22 +250,11 @@ export default function UserManagementPage() {
 		!roleChanged
 	)
 	const busy = isSubmitting || createMutation.isPending || updateMutation.isPending
-	const directory = workspaceAccess.directory
-	const isHomeContext = Boolean(
-		directory?.homeCompanyId &&
-		directory.activeCompanyId === directory.homeCompanyId &&
-		currentUser?.companyId === directory.homeCompanyId
-	)
-	const clientWorkspaces = (directory?.workspaces ?? []).filter(
-		workspace => !workspace.isHome && !workspace.isArchived && workspace.canManage === true
-	)
-	const canAssignClients = Boolean(
-		canManageUsers &&
-		directory?.canManage &&
-		isHomeContext &&
-		!workspaceAccess.isLoading &&
-		!workspaceAccess.error
-	)
+	useEffect(() => {
+		setDialogMode(null)
+		setDeleteTarget(null)
+		setErrors({})
+	}, [workspaceAccess.scopeKey])
 
 	const filteredUsers = useMemo(() => {
 		const needle = search.trim().toLowerCase()
@@ -320,8 +310,7 @@ export default function UserManagementPage() {
 		editingEmail.current = ""
 		setRoleChanged(false)
 		setRoutesChanged(false)
-		setClientAssignmentsChanged(false)
-		setClientAssignmentsKnown(true)
+		setBranchChanged(false)
 		setErrors({})
 		setEditingUserId("")
 		setDialogMode("create")
@@ -334,8 +323,7 @@ export default function UserManagementPage() {
 		editingEmail.current = user.email.trim().toLowerCase()
 		setRoleChanged(false)
 		setRoutesChanged(false)
-		setClientAssignmentsChanged(false)
-		setClientAssignmentsKnown(Array.isArray(user.clientWorkspaceIds))
+		setBranchChanged(false)
 		setErrors({})
 		setEditingUserId(user.id)
 		setDialogMode("edit")
@@ -370,28 +358,24 @@ export default function UserManagementPage() {
 		}
 		if (isSelf && (form.role !== editingUser?.role || !form.isActive))
 			nextErrors.form = "You cannot change your own role or deactivate your own account."
-		const assignmentEligible =
-			form.role === "accountant" && form.isActive && !editingUser?.isPlatformAdmin
-		const savingClientAssignments =
-			assignmentEligible &&
-			(dialogMode === "create" ? form.clientWorkspaceIds.length > 0 : clientAssignmentsChanged)
-		if (savingClientAssignments) {
-			if (!canAssignClients || !clientAssignmentsKnown)
-				nextErrors.clientWorkspaceIds =
-					"Reload client workspaces before saving assignment changes. Your selections are preserved."
-			else if (
-				form.clientWorkspaceIds.some(id => !clientWorkspaces.some(client => client.id === id))
-			)
-				nextErrors.clientWorkspaceIds =
-					"Remove unavailable client workspaces before saving assignment changes."
-		}
+		if (!workspaceReady) nextErrors.form = "Reload the company and branch directory before saving."
+		if (
+			form.role === "accountant" &&
+			!legacyReadonly &&
+			!editingUser?.isPlatformAdmin &&
+			!workspaceAccess.branches.some(branch => String(branch.id) === form.branchId)
+		)
+			nextErrors.branchId = "Select one active branch in this company."
+
 		setErrors(nextErrors)
 		if (Object.keys(nextErrors).length) return
 		submitting.current = true
 		setIsSubmitting(true)
-		const clientAssignmentInput =
-			savingClientAssignments && canAssignClients && clientAssignmentsKnown
-				? { clientWorkspaceIds: [...form.clientWorkspaceIds] }
+		const branchInput =
+			!legacyReadonly &&
+			!editingUser?.isPlatformAdmin &&
+			(dialogMode === "create" || roleChanged || branchChanged)
+				? { branchId: form.role === "super_administrator" ? null : Number(form.branchId) }
 				: {}
 
 		try {
@@ -407,7 +391,7 @@ export default function UserManagementPage() {
 					isSuspended: !form.isActive,
 					allowedRoutes,
 					restrictedRedirectPath,
-					...clientAssignmentInput,
+					...branchInput,
 				})
 				setSearch("")
 				setStatusFilter("all")
@@ -427,7 +411,7 @@ export default function UserManagementPage() {
 						? { allowedRoutes }
 						: {}),
 					restrictedRedirectPath,
-					...clientAssignmentInput,
+					...branchInput,
 				})
 				toast.success("User account updated.")
 			}
@@ -555,7 +539,7 @@ export default function UserManagementPage() {
 						<div className="relative">
 							<HugeiconsIcon
 								icon={Search01Icon}
-								className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+								className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2"
 							/>
 							<Input
 								id="user-search"
@@ -622,7 +606,7 @@ export default function UserManagementPage() {
 				) : null}
 				<section
 					aria-label="Team directory"
-					className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"
+					className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border"
 				>
 					<Table
 						sizing="natural"
@@ -640,22 +624,22 @@ export default function UserManagementPage() {
 						</colgroup>
 						<TableHeader>
 							<TableRow>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									User
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Role
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Workspace access
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Last Login
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -731,6 +715,12 @@ export default function UserManagementPage() {
 												</Badge>
 												<div className="text-muted-foreground text-xs">
 													{user.position || getAppRoleDefaultPosition(user.role)}
+													<span className="block text-xs">
+														{user.isAdmin
+															? "All company branches"
+															: workspaceAccess.branches.find(branch => branch.id === user.branchId)
+																	?.name || "Branch assignment required"}
+													</span>
 												</div>
 											</div>
 										</TableCell>
@@ -743,7 +733,7 @@ export default function UserManagementPage() {
 															? "text-muted-foreground"
 															: user.lockedAt
 																? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-																: "border-emerald-600/20 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
+																: "bg-emerald-500/8 border-emerald-600/20 text-emerald-700 dark:text-emerald-300"
 													}
 												>
 													<span
@@ -771,14 +761,6 @@ export default function UserManagementPage() {
 												<div className="text-muted-foreground text-xs">
 													{user.isAdmin ? "Includes team management" : "Assigned workspace pages"}
 												</div>
-												{user.role === "accountant" &&
-												!user.isAdmin &&
-												Array.isArray(user.clientWorkspaceIds) ? (
-													<p className="text-muted-foreground mt-1 text-xs">
-														{user.clientWorkspaceIds.length} assigned client{" "}
-														{user.clientWorkspaceIds.length === 1 ? "workspace" : "workspaces"}
-													</p>
-												) : null}
 											</div>
 										</TableCell>
 										<TableCell data-label="Last Login" className="px-4 py-3 align-top">
@@ -854,22 +836,12 @@ export default function UserManagementPage() {
 						setRoutesChanged(true)
 					}}
 					onRoutesChange={() => setRoutesChanged(true)}
-					onClientAssignmentsChange={() => setClientAssignmentsChanged(true)}
-					clientAssignments={{
-						workspaces: clientWorkspaces,
-						canManage: directory?.canManage === true && canManageUsers,
-						isHomeContext,
-						isLoading: workspaceAccess.isLoading,
+					onBranchChange={() => setBranchChanged(true)}
+					branchAssignments={{
+						branches: workspaceAccess.branches,
+						ready: workspaceReady,
 						error: workspaceAccess.error,
-						assignmentsKnown: clientAssignmentsKnown,
 						reload: workspaceAccess.reload,
-						homeName: directory?.firm?.name || "your home company",
-						names: Object.fromEntries(
-							(editingUser?.clientWorkspaces ?? []).map(client => [
-								client.id,
-								client.tradeName || client.name,
-							])
-						),
 					}}
 					onClearError={key =>
 						setErrors(current => ({ ...current, [key]: undefined, form: undefined }))
@@ -934,8 +906,8 @@ function UserDialog({
 	errors,
 	onRoleChange,
 	onRoutesChange,
-	onClientAssignmentsChange,
-	clientAssignments,
+	onBranchChange,
+	branchAssignments,
 	onClearError,
 }: {
 	mode: "create" | "edit" | null
@@ -951,13 +923,12 @@ function UserDialog({
 	errors: FormErrors
 	onRoleChange: () => void
 	onRoutesChange: () => void
-	onClientAssignmentsChange: () => void
-	clientAssignments: ClientAssignmentOptions
+	onBranchChange: () => void
+	branchAssignments: BranchAssignmentOptions
 	onClearError: (key: keyof FormErrors) => void
 }) {
 	const open = Boolean(mode)
 	const [routeSearch, setRouteSearch] = useState("")
-	const [clientSearch, setClientSearch] = useState("")
 	const readOnlyAccess = legacyReadonly || isPlatformTarget || form.role === "super_administrator"
 	const allowedRoleRoutes = isPlatformTarget
 		? APP_ROUTE_PATHS
@@ -1004,33 +975,6 @@ function UserDialog({
 				allowedRoutes,
 			}
 		})
-	}
-	const clientAssignmentsDisabled =
-		isSaving ||
-		!clientAssignments.canManage ||
-		!clientAssignments.isHomeContext ||
-		clientAssignments.isLoading ||
-		Boolean(clientAssignments.error) ||
-		!clientAssignments.assignmentsKnown ||
-		!form.isActive
-	const visibleClients = clientAssignments.workspaces.filter(client =>
-		`${client.name} ${client.tradeName ?? ""} ${client.tin ?? ""}`
-			.toLowerCase()
-			.includes(clientSearch.trim().toLowerCase())
-	)
-	const unavailableClientIds = form.clientWorkspaceIds.filter(
-		id => !clientAssignments.workspaces.some(client => client.id === id)
-	)
-	function toggleClient(id: string, checked: boolean) {
-		if (clientAssignmentsDisabled) return
-		onClientAssignmentsChange()
-		onClearError("clientWorkspaceIds")
-		setForm(previous => ({
-			...previous,
-			clientWorkspaceIds: checked
-				? Array.from(new Set([...previous.clientWorkspaceIds, id]))
-				: previous.clientWorkspaceIds.filter(value => value !== id),
-		}))
 	}
 
 	return (
@@ -1219,6 +1163,7 @@ function UserDialog({
 										setForm(prev => ({
 											...prev,
 											role: nextRole,
+											branchId: nextRole === "super_administrator" ? "" : prev.branchId,
 											allowedRoutes: [
 												...(nextRole === "accountant"
 													? ACCOUNTANT_APP_ROUTE_PATHS
@@ -1282,159 +1227,64 @@ function UserDialog({
 								</p>
 							) : null}
 						</div>
-						{form.role === "accountant" && !legacyReadonly && !isPlatformTarget ? (
-							<section
-								className="space-y-3 rounded-lg border p-3"
-								aria-label="Client workspace assignments"
-							>
-								<div className="flex items-center justify-between gap-3">
-									<h2 className="text-sm font-semibold">
-										Client workspaces{" "}
-										<span className="text-muted-foreground ml-1 text-xs font-normal">Optional</span>
-									</h2>
-									<Badge variant="secondary">
-										{clientAssignments.assignmentsKnown
-											? `${form.clientWorkspaceIds.length} assigned`
-											: "Not verified"}
-									</Badge>
-								</div>
-								<p className="text-muted-foreground text-xs leading-5">
-									This account can have no assigned clients. Choose clients now or assign them
-									later.
-								</p>
-								<p className="text-muted-foreground text-xs leading-5">
-									Manage existing Viewer and Client Administrator access in{" "}
-									<a
-										href="/accounting/client-workspaces"
-										className="text-primary underline underline-offset-4"
-									>
-										Client Workspaces
-									</a>
-									.
-								</p>
-								{errors.clientWorkspaceIds ? (
-									<p role="alert" className="text-destructive text-xs">
-										{errors.clientWorkspaceIds}
-									</p>
-								) : null}
-								{clientAssignments.isLoading ? (
-									<p role="status" className="text-muted-foreground text-sm">
-										Loading client workspaces… Existing assignments are preserved.
-									</p>
-								) : clientAssignments.error ? (
-									<div role="alert" className="space-y-2 text-sm">
-										<p>{clientAssignments.error} Existing assignments are preserved.</p>
-										<Button
-											type="button"
-											size="sm"
-											variant="outline"
-											disabled={isSaving}
-											onClick={() => void clientAssignments.reload()}
-										>
-											Reload client workspaces
-										</Button>
-									</div>
-								) : !clientAssignments.isHomeContext || !clientAssignments.canManage ? (
-									<p className="text-muted-foreground text-xs leading-5">
-										{clientAssignments.canManage
-											? `To assign clients, switch to ${clientAssignments.homeName} using the client picker, then open User Management.`
-											: "Only your firm’s administrator can assign clients to firm staff."}
-									</p>
-								) : !clientAssignments.assignmentsKnown ? (
-									<p role="alert" className="text-muted-foreground text-sm">
-										The saved assignments could not be verified. Reload user accounts and reopen
-										Edit; existing assignments will stay unchanged.
+						{!legacyReadonly && !isPlatformTarget ? (
+							<section className="space-y-3 rounded-lg border p-3" aria-label="Branch assignment">
+								<h2 className="text-sm font-semibold">Branch access</h2>
+								{form.role === "super_administrator" ? (
+									<p className="text-muted-foreground text-sm">
+										Company administrators can manage all branches in this company.
 									</p>
 								) : (
 									<>
-										{!form.isActive ? (
-											<p className="text-muted-foreground text-xs">
-												Reactivate this Accountant to change client assignments. Inactive accounts
-												cannot enter client workspaces.
-											</p>
-										) : null}
-										{clientAssignments.workspaces.length ? (
-											<>
-												<Input
-													aria-label="Find a client to assign"
-													value={clientSearch}
-													onChange={event => setClientSearch(event.target.value)}
-													placeholder="Find a client by name or TIN"
-													disabled={clientAssignmentsDisabled}
-												/>
-												<div className="max-h-56 space-y-2 overflow-y-auto">
-													{visibleClients.map(client => (
-														<label
-															key={client.id}
-															className="hover:bg-muted/40 flex items-start gap-3 rounded-lg border p-3"
-														>
-															<Checkbox
-																aria-label={`Assign ${client.name}`}
-																checked={form.clientWorkspaceIds.includes(client.id)}
-																disabled={clientAssignmentsDisabled}
-																onCheckedChange={checked =>
-																	toggleClient(client.id, checked === true)
-																}
-															/>
-															<span className="min-w-0 text-sm">
-																<span className="block font-medium">
-																	{client.tradeName || client.name}
-																</span>
-																{client.tradeName && client.tradeName !== client.name ? (
-																	<span className="text-muted-foreground block text-xs">
-																		{client.name}
-																	</span>
-																) : null}
-																<span className="text-muted-foreground block text-xs">
-																	{client.tin ? `TIN ${client.tin}` : "Client workspace"}
-																</span>
-															</span>
-														</label>
-													))}
-													{!visibleClients.length ? (
-														<p className="text-muted-foreground py-3 text-center text-sm">
-															No clients match this search.
-														</p>
-													) : null}
-												</div>
-											</>
-										) : (
-											<p className="text-muted-foreground text-xs">
-												No active client workspaces yet. Create clients in{" "}
-												<a
-													href="/accounting/client-workspaces"
-													className="text-primary underline underline-offset-4"
-												>
-													Client Workspaces
-												</a>
-												, then return to assign them.
-											</p>
-										)}
-										{unavailableClientIds.map(id => (
-											<div
-												key={id}
-												className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 p-3 text-xs"
+										<Label htmlFor="user-branch">Assigned branch</Label>
+										<Select
+											value={form.branchId}
+											disabled={isSaving || !branchAssignments.ready}
+											onValueChange={value => {
+												onBranchChange()
+												onClearError("branchId")
+												setValue("branchId", value ?? "")
+											}}
+										>
+											<SelectTrigger
+												id="user-branch"
+												aria-label="Assigned branch"
+												className="w-full"
 											>
-												<p>
-													{clientAssignments.names[id] || "Previously assigned client"}
-													<span className="text-muted-foreground block">
-														Archived or unavailable. Preserved unless you remove it.
-													</span>
-												</p>
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													disabled={clientAssignmentsDisabled}
-													aria-label={`Remove unavailable client ${clientAssignments.names[id] || id}`}
-													onClick={() => toggleClient(id, false)}
-												>
-													Remove
-												</Button>
-											</div>
-										))}
+												<SelectValue placeholder="Select an active branch" />
+											</SelectTrigger>
+											<SelectContent>
+												{branchAssignments.branches.map(branch => (
+													<SelectItem key={branch.id} value={String(branch.id)}>
+														{branch.name} ({branch.code})
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+										<p className="text-muted-foreground text-xs">
+											Staff can access only their assigned active branch.
+										</p>
 									</>
 								)}
+								{errors.branchId ? (
+									<p role="alert" className="text-destructive text-xs">
+										{errors.branchId}
+									</p>
+								) : null}
+								{!branchAssignments.ready ? (
+									<div role="alert" className="text-sm">
+										<p>{branchAssignments.error || "Loading active company branches…"}</p>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											disabled={isSaving}
+											onClick={branchAssignments.reload}
+										>
+											Reload branches
+										</Button>
+									</div>
+								) : null}
 							</section>
 						) : null}
 					</section>
@@ -1527,7 +1377,7 @@ function UserDialog({
 													onCheckedChange={checked => toggleRoute(route.path, checked === true)}
 												/>
 												<span>
-													<span className="block leading-none font-medium">{route.label}</span>
+													<span className="block font-medium leading-none">{route.label}</span>
 													{route.path === DASHBOARD_ROUTE ? (
 														<span className="text-muted-foreground text-[10px]">
 															Always included

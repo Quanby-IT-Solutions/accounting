@@ -1,6 +1,8 @@
 export type OfflineContext = {
 	userId: string
 	companyId: string
+	/** Verified selected branch; null is an administrator reporting scope. Older contexts omit it. */
+	branchId?: number | null
 	name: string
 	allowedRoutes: string[]
 	expiresAt: string

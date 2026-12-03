@@ -14,6 +14,7 @@ const FORWARDED_REQUEST_HEADERS = [
 	"x-qlegal-api-key",
 	"x-workspace-company-id",
 	"x-workspace-user-id",
+	"x-workspace-branch-id",
 ] as const
 
 const SKIPPED_RESPONSE_HEADERS = new Set([

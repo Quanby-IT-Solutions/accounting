@@ -779,3 +779,57 @@ test("archive retries cannot queue or replay an old request", async () => {
 		false
 	)
 })
+
+test("branch workspace changes isolate saved snapshots and query caches while keeping queued wire data", async () => {
+	const f = fixture()
+	f.context.branchId = 1
+	await f.runtime.activate(f.context)
+	const firstScope = `${f.context.userId}:${f.context.companyId}:branch:1`
+	f.database.stores
+		.get("snapshots")
+		.set(`${firstScope}:/api/v1/customers`, {
+			key: `${firstScope}:/api/v1/customers`,
+			scope: firstScope,
+			url: "/api/v1/customers",
+			label: "Customers",
+			data: [{ id: 1, name: "Branch one buyer" }],
+			savedAt: new Date().toISOString(),
+		})
+	await f.runtime.writeQueryCache(`query:${firstScope}`, { branch: 1 })
+	const draft = await f.runtime.enqueue({
+		kind: "sales-draft",
+		title: "Branch one original",
+		payload: { branchId: 1, customerId: 1, transactionDate: "2026-12-03", lineItems: [] },
+	})
+	const original = JSON.stringify(f.database.stores.get("mutations").get(draft.id))
+	assert.equal((await f.runtime.listSnapshots()).length, 1)
+	await f.runtime.activate({ ...f.context, branchId: 2 })
+	assert.equal((await f.runtime.listSnapshots()).length, 0)
+	assert.equal((await f.runtime.listMutations()).length, 0)
+	assert.equal(await f.runtime.readQueryCache(`query:${firstScope}`), null)
+	await assert.rejects(
+		f.runtime.enqueue({ kind: "sales-draft", title: "Wrong branch", payload: { branchId: 1 } }),
+		/active branch workspace/
+	)
+	await f.runtime.activate({ ...f.context, branchId: 1 })
+	assert.equal((await f.runtime.listMutations())[0].id, draft.id)
+	assert.equal(JSON.stringify(f.database.stores.get("mutations").get(draft.id)), original)
+	assert.equal((await f.runtime.readQueryCache(`query:${firstScope}`)).branch, 1)
+})
+
+test("All branches cannot silently create an offline invoice without a concrete original branch", async () => {
+	const f = fixture()
+	f.context.branchId = null
+	await f.runtime.activate(f.context)
+	await assert.rejects(
+		f.runtime.enqueue({ kind: "sales-draft", title: "Unassigned", payload: { customerId: 1 } }),
+		/concrete issuing branch/
+	)
+	assert.equal((await f.runtime.listMutations()).length, 0)
+	const draft = await f.runtime.enqueue({
+		kind: "sales-draft",
+		title: "Explicit branch",
+		payload: { branchId: 2, customerId: 1 },
+	})
+	assert.equal(draft.payload.branchId, 2)
+})

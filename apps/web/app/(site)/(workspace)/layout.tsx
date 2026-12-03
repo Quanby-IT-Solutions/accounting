@@ -1,7 +1,6 @@
 import { type CSSProperties } from "react"
 import type { Route } from "next"
 import { headers } from "next/headers"
-import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { isRouteAllowedByUser, USER_MANAGEMENT_ROUTE } from "@repo/contracts"
@@ -17,7 +16,6 @@ import {
 	loginRedirectPath,
 	passwordChangeRedirectPath,
 	safeReturnPath,
-	withReturnQuery,
 } from "@/core/lib/return-path"
 import { requiresPasswordChange } from "@/core/lib/security-policy"
 import {
@@ -30,6 +28,10 @@ import { getSession, SessionVerificationError } from "@/services/better-auth/aut
 import { RealtimeProvider } from "@/services/realtime/realtime-provider"
 import { SessionActivity } from "@/features/auth/components/session-activity"
 import { SessionRecovery } from "@/features/auth/components/session-recovery"
+import {
+	BranchWorkspacesProvider,
+	BranchWorkspaceSwitcher,
+} from "@/features/branch-workspaces/components/branch-workspaces-provider"
 import {
 	ClientWorkspacesProvider,
 	ClientWorkspaceSwitcher,
@@ -69,16 +71,24 @@ export default async function RootLayout({
 		workspaceAccessUnavailable?: boolean
 	}
 	const isClientDirectory = pathname === "/accounting/client-workspaces"
+	const isPlatformAdmin = "isPlatformAdmin" in user && user.isPlatformAdmin === true
+	if (isClientDirectory && !isPlatformAdmin)
+		redirect(user.companyId ? "/dashboard" : SETUP_START_PATH)
 	const expectedCompanyId = requestHeaders.get("x-workspace-company-id")
 	const expectedUserId = requestHeaders.get("x-workspace-user-id")
 	const workspaceBindingMismatch =
 		(expectedCompanyId && expectedCompanyId !== user.companyId) ||
 		(expectedUserId && expectedUserId !== user.id)
-	const resumeWorkspace = (path: string) => redirect(withReturnQuery(path, returnTo) as Route)
-	if (!isClientDirectory && workspaceBindingMismatch)
-		resumeWorkspace("/accounting/client-workspaces")
-	if (user.workspaceAccessUnavailable && !isClientDirectory)
-		resumeWorkspace("/accounting/client-workspaces")
+	const workspaceRecovery = (
+		<main role="alert" className="space-y-3 p-6 text-sm">
+			<p>Your company access changed. Reload before continuing.</p>
+			<a className="text-primary underline" href="/dashboard">
+				Reload company workspace
+			</a>
+		</main>
+	)
+	if (!isClientDirectory && (workspaceBindingMismatch || user.workspaceAccessUnavailable))
+		return workspaceRecovery
 	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
 	if (isClientDirectory) {
 		// Keep the account-level directory available without entering an unavailable
@@ -101,6 +111,7 @@ export default async function RootLayout({
 					Skip to content
 				</a>
 				<AppSidebar
+					workspaceSwitcher={<ClientWorkspaceSwitcher />}
 					session={session}
 					allowedRoutes={[
 						"/accounting/client-workspaces",
@@ -156,8 +167,7 @@ export default async function RootLayout({
 		getSetupCompletionState({ userId: user.id, companyId: user.companyId ?? null }),
 		getUserRouteAccess(session.user.id, isCompanyAdmin, user.companyId ?? null),
 	])
-	if ((user.companyId ?? null) !== setupState.companyId)
-		resumeWorkspace("/accounting/client-workspaces")
+	if ((user.companyId ?? null) !== setupState.companyId) return workspaceRecovery
 	if (
 		pathname === "/accounting/users-roles" &&
 		userRouteAccess.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
@@ -177,7 +187,7 @@ export default async function RootLayout({
 
 	if (needsOnboarding && isSetupRoute(pathname)) {
 		return (
-			<ClientWorkspacesProvider
+			<BranchWorkspacesProvider
 				key={`${session.user.id}:${session.session.id}:${setupState.companyId ?? "none"}`}
 				identity={{
 					userId: session.user.id,
@@ -193,25 +203,19 @@ export default async function RootLayout({
 							className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6"
 						>
 							<QAccountingBrand />
-							<Link
-								href="/accounting/client-workspaces"
-								className="text-primary text-sm font-medium underline-offset-4 hover:underline"
-							>
-								Client workspaces
-							</Link>
-							<ClientWorkspaceSwitcher compact />
+							<BranchWorkspaceSwitcher compact />
 						</header>
 						<div className="flex min-w-0">
 							<div className="min-w-0 flex-1">{children}</div>
 						</div>
 					</SetupOnboardingProvider>
 				</RealtimeProvider>
-			</ClientWorkspacesProvider>
+			</BranchWorkspacesProvider>
 		)
 	}
 
 	return (
-		<ClientWorkspacesProvider
+		<BranchWorkspacesProvider
 			key={`${session.user.id}:${session.session.id}:${setupState.companyId ?? "none"}`}
 			identity={{
 				userId: session.user.id,
@@ -264,6 +268,6 @@ export default async function RootLayout({
 					</OfflineProvider>
 				</SetupOnboardingProvider>
 			</RealtimeProvider>
-		</ClientWorkspacesProvider>
+		</BranchWorkspacesProvider>
 	)
 }

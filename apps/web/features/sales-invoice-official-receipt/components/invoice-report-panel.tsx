@@ -97,15 +97,21 @@ export function InvoiceReportPanel({
 	userId,
 	branches,
 	branchesReady = true,
+	workspaceBranchId = null,
 }: {
 	companyId: string
 	userId: string
 	branches: readonly BranchOption[]
 	branchesReady?: boolean
+	workspaceBranchId?: number | null
 }) {
 	const queryClient = useQueryClient()
-	const [form, setForm] = useState<FilterForm>(initialFilters)
-	const [applied, setApplied] = useState<ReportInput>(() => filterInput(initialFilters()))
+	const defaultFilters = () => ({
+		...initialFilters(),
+		branch: workspaceBranchId ? String(workspaceBranchId) : "",
+	})
+	const [form, setForm] = useState<FilterForm>(defaultFilters)
+	const [applied, setApplied] = useState<ReportInput>(() => filterInput(defaultFilters()))
 	const [online, setOnline] = useState(true)
 	const [filterError, setFilterError] = useState<string | null>(null)
 	const [exportError, setExportError] = useState<string | null>(null)
@@ -395,7 +401,7 @@ export function InvoiceReportPanel({
 							id="invoice-report-branch"
 							className={selectClass}
 							value={form.branch}
-							disabled={!branchesReady}
+							disabled={Boolean(workspaceBranchId) || !branchesReady}
 							onChange={event => setForm(current => ({ ...current, branch: event.target.value }))}
 						>
 							<option value="">All available branches</option>

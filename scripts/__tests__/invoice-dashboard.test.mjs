@@ -28,6 +28,7 @@ function fixture() {
 			data: { user: { id: "user-a", companyId: "company-a" } },
 		},
 		workspace: {
+			branchId: null,
 			identity: { userId: "user-a", companyId: "company-a" },
 			isSwitching: false,
 			isStale: false,
@@ -74,8 +75,8 @@ function fixture() {
 				},
 			},
 		},
-		"@/features/client-workspaces/components/client-workspaces-provider": {
-			useClientWorkspaces: () => state.workspace,
+		"@/features/branch-workspaces/components/branch-workspaces-provider": {
+			useBranchWorkspaces: () => state.workspace,
 		},
 		"@/features/sales-invoice-official-receipt/components/invoice-report-panel": {
 			InvoiceReportPanel: "InvoiceReportPanel",
@@ -196,4 +197,15 @@ test("branch errors offer an explicit retry without changing the report's compan
 	await retry.props.onClick()
 	assert.equal(f.refetches, 1)
 	assert.equal(f.panel(tree).props.companyId, "company-a")
+})
+
+test("an administrator selected branch limits dashboard choices and binds the report workspace", () => {
+	const f = fixture()
+	f.workspace.branchId = 2
+	const panel = f.panel(f.render())
+	assert.deepEqual(
+		panel.props.branches.map(branch => branch.id),
+		[2]
+	)
+	assert.equal(panel.props.workspaceBranchId, 2)
 })

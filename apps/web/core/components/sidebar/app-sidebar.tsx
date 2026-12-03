@@ -20,7 +20,7 @@ import {
 } from "@/core/components/ui/sidebar"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
-import { ClientWorkspaceSwitcher } from "@/features/client-workspaces/components/client-workspaces-provider"
+import { BranchWorkspaceSwitcher } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 
 import { INVOICE_NAVIGATION } from "./invoice-navigation"
 import { NavMain, type NavMainItem } from "./nav-main"
@@ -30,7 +30,7 @@ import styles from "./workspace-sidebar.module.css"
 export function AppSidebar({
 	session,
 	allowedRoutes,
-	workspaceSwitcher = <ClientWorkspaceSwitcher />,
+	workspaceSwitcher = <BranchWorkspaceSwitcher />,
 }: {
 	session: AuthSession
 	allowedRoutes: readonly string[]

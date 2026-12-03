@@ -1,0 +1,419 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+function load(path, imports = {}, globals = {}) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			URL,
+			Request,
+			Headers,
+			AbortController,
+			AbortSignal,
+			...globals,
+			require(name) {
+				assert.ok(Object.hasOwn(imports, name), `Unexpected ${name}`)
+				return imports[name]
+			},
+		}
+	)
+	return module.exports
+}
+function nodes(v) {
+	return Array.isArray(v)
+		? v.flatMap(nodes)
+		: v && typeof v === "object"
+			? [v, ...nodes(v.props?.children)]
+			: []
+}
+function text(v) {
+	return Array.isArray(v)
+		? v.map(text).join("")
+		: v == null || typeof v === "boolean"
+			? ""
+			: typeof v === "object"
+				? text(v.props?.children)
+				: String(v)
+}
+const sessionImports = {
+	"@/features/client-workspaces/lib/workspace-session": {
+		isWorkspaceApi: (url, origin) =>
+			url.origin === origin && url.pathname.startsWith("/api/") && !url.pathname.includes("/auth/"),
+	},
+}
+const policy = load(
+	"apps/web/features/branch-workspaces/lib/branch-workspace-session.ts",
+	sessionImports
+)
+const directory = {
+	companyId: "company-a",
+	isAdmin: true,
+	assignedBranchId: null,
+	branches: [
+		{ id: 1, name: "Head office", code: "000", isHeadOffice: true },
+		{ id: 2, name: "Branch two", code: "002", isHeadOffice: false },
+	],
+}
+
+test("branch preferences and query scopes cannot select a foreign or malformed branch", () => {
+	for (const value of [0, -1, 3, "2", {}, Infinity])
+		assert.equal(policy.validBranchPreference(value, [1, 2]), null)
+	assert.equal(policy.validBranchPreference(2, [1, 2]), 2)
+	const identity = { userId: "u", companyId: "a", sessionId: "s" }
+	assert.notEqual(policy.branchWorkspaceKey(identity, 1), policy.branchWorkspaceKey(identity, 2))
+	assert.notEqual(
+		policy.branchWorkspaceKey(identity, 1),
+		policy.branchWorkspaceKey({ ...identity, companyId: "b" }, 1)
+	)
+})
+test("the tab guard binds company and selected branch without changing queued request bytes", async () => {
+	const requests = []
+	let branch = 2
+	const original = async (input, options) => {
+		requests.push({ input, options })
+		return new Response("ok")
+	}
+	const host = {
+		fetch: original,
+		location: { href: "https://app.test/accounting/sales-invoice", origin: "https://app.test" },
+	}
+	const stop = policy.installBranchWorkspaceGuard(
+		host,
+		{ userId: "u", companyId: "c" },
+		() => branch
+	)
+	const body = '{"branchId":1,"invoiceNo":"OFF-original"}'
+	await host.fetch("/api/v1/invoices", {
+		method: "POST",
+		body,
+		headers: { "x-workspace-branch-id": "999" },
+	})
+	assert.equal(requests[0].options.body, body)
+	assert.equal(requests[0].options.headers.get("x-workspace-branch-id"), "2")
+	assert.equal(requests[0].options.headers.get("x-workspace-company-id"), "c")
+	branch = null
+	await host.fetch("/api/v1/invoice-reports")
+	assert.equal(requests[1].options.headers.get("x-workspace-branch-id"), "all")
+	await host.fetch("https://other.test/api/v1/invoices")
+	assert.equal(requests[2].options, undefined)
+	stop()
+	assert.equal(host.fetch, original)
+})
+test("branch directory rejects cached, malformed or denied responses", async () => {
+	for (const response of [
+		new Response("{}", { status: 403 }),
+		Response.json(directory, { headers: { "X-QAcctg-Offline-Data": "1" } }),
+		Response.json({ ...directory, branches: [{ id: 0 }] }),
+	]) {
+		const api = load(
+			"apps/web/features/branch-workspaces/api/branch-workspaces.ts",
+			{},
+			{ fetch: async () => response }
+		)
+		await assert.rejects(api.loadBranchWorkspaces(), /verified/)
+	}
+	const requests = []
+	const api = load(
+		"apps/web/features/branch-workspaces/api/branch-workspaces.ts",
+		{},
+		{
+			fetch: async (url, options) => {
+				requests.push({ url, options })
+				return Response.json(directory)
+			},
+		}
+	)
+	assert.equal((await api.loadBranchWorkspaces(undefined, 2)).companyId, "company-a")
+	assert.equal(requests[0].options.cache, "no-store")
+	assert.equal(requests[0].options.headers["x-workspace-branch-id"], "2")
+})
+async function mount({ data = directory, preference, online = true, fail = false } = {}) {
+	let cursor = 0,
+		effectCursor = 0,
+		dirty = false,
+		tree
+	const slots = [],
+		deps = [],
+		effects = [],
+		cleanups = [],
+		calls = [],
+		events = [],
+		preferences = new Map()
+	let context
+	const navigator = { onLine: online }
+	if (preference !== undefined)
+		preferences.set("qei:branch-workspace:user-a:company-a", JSON.stringify(preference))
+	const runtime = {
+		getState: async () => ({
+			syncing: false,
+			context: { userId: "user-a", companyId: "company-a", branchId: 1, expiresAt: "2030-01-01" },
+		}),
+		suspend: async () => events.push("suspend"),
+		activate: async () => events.push("activate"),
+	}
+	const hooks = {
+		createContext: () => (context = { Provider: "BranchContext", value: null }),
+		useContext: c => c.value,
+		useState(initial) {
+			const i = cursor++
+			if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial
+			return [
+				slots[i],
+				v => {
+					slots[i] = typeof v === "function" ? v(slots[i]) : v
+					dirty = true
+				},
+			]
+		},
+		useRef(initial) {
+			const i = cursor++
+			if (!(i in slots)) slots[i] = { current: initial }
+			return slots[i]
+		},
+		useCallback: fn => fn,
+		useMemo(fn, next) {
+			const i = cursor++
+			if (!slots[i] || next.some((v, k) => !Object.is(v, slots[i].deps[k])))
+				slots[i] = { value: fn(), deps: next }
+			return slots[i].value
+		},
+		useLayoutEffect(fn, next) {
+			const i = effectCursor++
+			if (!deps[i] || next.some((v, k) => !Object.is(v, deps[i][k]))) {
+				deps[i] = next
+				effects.push(() => {
+					cleanups[i]?.()
+					cleanups[i] = fn()
+				})
+			}
+		},
+	}
+	const jsx = (type, props) => {
+		if (type === "BranchContext") context.value = props.value
+		return { type, props }
+	}
+	const imports = {
+		"react": hooks,
+		"react/jsx-runtime": { jsx, jsxs: jsx },
+		"@tanstack/react-query": { QueryClientProvider: "QueryClientProvider" },
+		"@/core/components/ui/button": { Button: "Button" },
+		"@/core/components/ui/alert-dialog": new Proxy({}, { get: (_, key) => key }),
+		"@/services/tanstack-query/query-client": {
+			createQueryClient: scope => ({
+				scope,
+				cancelQueries: async () => events.push("cancel"),
+				clear: () => events.push("clear"),
+			}),
+		},
+		"@/features/client-workspaces/lib/workspace-session": {
+			installWorkspaceSessionGuard: () => ({ stop() {} }),
+		},
+		"@/features/offline/lib/offline-runtime": { startOfflineRuntime: () => runtime },
+		"../api/branch-workspaces": {
+			loadBranchWorkspaces: async (signal, selected) => {
+				calls.push(selected)
+				if (fail) throw new Error("Access denied")
+				return structuredClone(data)
+			},
+		},
+		"../lib/branch-workspace-session": { ...policy, installBranchWorkspaceGuard: () => () => {} },
+	}
+	const mod = load(
+		"apps/web/features/branch-workspaces/components/branch-workspaces-provider.tsx",
+		imports,
+		{
+			navigator,
+			window: {
+				qacctgOffline: runtime,
+				location: {
+					reload() {
+						events.push("reload")
+					},
+				},
+			},
+			sessionStorage: {
+				getItem: key => preferences.get(key) ?? null,
+				setItem: (key, value) => preferences.set(key, value),
+			},
+		}
+	)
+	const input = {
+		identity: { userId: "user-a", sessionId: "session-a", companyId: "company-a" },
+		children: { type: "InvoicePage", props: { children: "Invoice contents" } },
+	}
+	function render() {
+		dirty = false
+		cursor = effectCursor = 0
+		tree = mod.BranchWorkspacesProvider(input)
+		for (const fn of effects.splice(0)) fn()
+	}
+	async function flush() {
+		for (let i = 0; i < 15; i++) {
+			await Promise.resolve()
+			if (dirty) render()
+		}
+	}
+	render()
+	await flush()
+	return {
+		calls,
+		events,
+		navigator,
+		input,
+		preferences,
+		render,
+		flush,
+		get value() {
+			return context.value
+		},
+		get tree() {
+			return tree
+		},
+		switcher: () => mod.BranchWorkspaceSwitcher({}),
+		async confirm() {
+			const button = nodes(tree).find(n => n.type === "AlertDialogAction")
+			button.props.onClick()
+			await flush()
+		},
+		async cancel() {
+			nodes(tree)
+				.find(n => n.type === "AlertDialog")
+				.props.onOpenChange(false)
+			await flush()
+		},
+	}
+}
+test("administrators see only company branch choices and All branches is reporting scope", async () => {
+	const f = await mount()
+	assert.equal(f.value.branchId, null)
+	assert.equal(f.value.isAdmin, true)
+	const options = nodes(f.switcher()).filter(n => n.type === "option")
+	assert.deepEqual(
+		options.map(n => n.props.value),
+		["all", 1, 2]
+	)
+	assert.match(text(options[0]), /reporting/)
+	f.value.switchTo(2)
+	await f.flush()
+	assert.equal(f.value.branchId, null)
+	assert.equal(f.events.length, 0)
+	await f.cancel()
+	assert.equal(f.events.length, 0)
+	f.value.switchTo(2)
+	await f.flush()
+	await f.confirm()
+	assert.equal(f.value.branchId, 2)
+	assert.deepEqual(f.events, ["suspend", "cancel", "clear"])
+	assert.equal(f.calls.at(-1), 2)
+	assert.match(f.value.scopeKey, /company-a:branch:2/)
+})
+test("staff have a fixed assigned branch and cannot open another branch or All branches", async () => {
+	const f = await mount({
+		data: { ...directory, isAdmin: false, assignedBranchId: 2, branches: [directory.branches[1]] },
+	})
+	assert.equal(f.value.branchId, 2)
+	assert.equal(
+		nodes(f.switcher()).some(n => n.type === "select"),
+		false
+	)
+	f.value.switchTo(null)
+	f.value.switchTo(1)
+	await f.flush()
+	assert.equal(f.value.branchId, 2)
+	assert.equal(f.events.length, 0)
+})
+test("restored branch choices are server verified and invalid preferences never select another branch", async () => {
+	const f = await mount({ preference: 2 })
+	assert.equal(f.value.branchId, 2)
+	assert.deepEqual(f.calls, [undefined, 2])
+	const bad = await mount({ preference: 99 })
+	assert.equal(bad.value.branchId, null)
+})
+test("offline switching and rejected directory reads cannot replace the active invoice context", async () => {
+	const f = await mount({ preference: 1 })
+	f.navigator.onLine = false
+	f.value.switchTo(2)
+	await f.flush()
+	await f.confirm()
+	assert.equal(f.value.branchId, 1)
+	assert.equal(f.events.length, 0)
+	assert.match(f.value.error, /Connect/)
+	const denied = await mount({ fail: true })
+	assert.equal(
+		nodes(denied.tree).some(n => n.type === "InvoicePage"),
+		false
+	)
+	assert.match(text(denied.tree), /could not be verified/)
+})
+
+test("a revoked selected branch invalidates the rendered workspace instead of leaving cached data visible", async () => {
+	let stale = false
+	const host = {
+		location: { href: "https://app.test/dashboard", origin: "https://app.test" },
+		fetch: async () =>
+			Response.json(
+				{ message: "The selected branch is not active in this company workspace." },
+				{ status: 403 }
+			),
+	}
+	policy.installBranchWorkspaceGuard(
+		host,
+		{ userId: "u", companyId: "c" },
+		() => 2,
+		() => {
+			stale = true
+		}
+	)
+	await host.fetch("/api/v1/invoices")
+	assert.equal(stale, true)
+})
+
+test("identical query keys hash separately for different company and branch workspaces", () => {
+	const module = load("apps/web/services/tanstack-query/query-client.ts", {
+		"react": { cache: fn => fn },
+		"@orpc/client/standard": {
+			StandardRPCJsonSerializer: class {
+				serialize(value) {
+					return [value, null]
+				}
+			},
+		},
+		"@tanstack/react-query": {
+			defaultShouldDehydrateQuery: () => false,
+			isServer: false,
+			MutationCache: class {},
+			QueryClient: class {
+				constructor(options) {
+					this.options = options
+				}
+			},
+		},
+		"./mutation-toast": {
+			notifyMutationError() {},
+			notifyMutationPending() {},
+			notifyMutationSuccess() {},
+		},
+	})
+	const hash = scope =>
+		module
+			.createQueryClient(scope)
+			.options.defaultOptions.queries.queryKeyHashFn(["invoice-list", {}])
+	assert.notEqual(hash("u:company-a:branch:1"), hash("u:company-a:branch:2"))
+	assert.notEqual(hash("u:company-a:branch:1"), hash("u:company-b:branch:1"))
+	assert.equal(hash("u:company-a:branch:1"), hash("u:company-a:branch:1"))
+})

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { runInNewContext } from "node:vm"
 
 test(
-	"user client assignments are explicit, home-firm authorized, transactional and preserve other access roles",
+	"legacy platform client assignments are explicit, home-firm authorized, transactional and preserve other access roles",
 	{ skip: !process.env.WORKSPACE_TEST_PGLITE_MODULE },
 	async t => {
 		const { PGlite } = await import(pathToFileURL(process.env.WORKSPACE_TEST_PGLITE_MODULE).href)
@@ -22,6 +22,7 @@ test(
 		for (const table of [
 			schema.users,
 			schema.companies,
+			schema.branches,
 			schema.accounts,
 			schema.passwordHistory,
 			schema.userPageAccess,
@@ -73,6 +74,7 @@ test(
 		let liveHomeActor = homeActor
 		const effectiveActor = {
 			...homeActor,
+			homeCompanyId: "firm-a",
 			companyId: "client-a",
 			workspaceRole: "administrator",
 			isClientWorkspace: true,
@@ -113,6 +115,24 @@ test(
 				workspaceStatus: status,
 			})),
 		])
+		await db.insert(schema.branches).values([
+			{
+				id: 11,
+				companyId: "firm-a",
+				code: "001",
+				name: "Firm branch",
+				isActive: true,
+				status: "active",
+			},
+			{
+				id: 22,
+				companyId: "ordinary-business",
+				code: "001",
+				name: "Client branch",
+				isActive: true,
+				status: "active",
+			},
+		])
 		const ts = require("typescript"),
 			module = { exports: {} }
 		const path = new URL(
@@ -142,7 +162,7 @@ test(
 						return {
 							requireHomeActor: async () => liveHomeActor,
 							requireCurrentActor: async () => effectiveActor,
-							isPlatformAdministrator: () => false,
+							isPlatformAdministrator: id => id === homeActor.id,
 							isCompanyAdministrator: actor => Boolean(actor.companyId && actor.isAdmin),
 							assertManagedCompanyUser: (actor, target) => {
 								if (!actor.isAdmin || actor.companyId !== target.companyId)
@@ -172,6 +192,7 @@ test(
 			email: "accountant@example.invalid",
 			name: "Accountant",
 			role: "accountant",
+			branchId: 11,
 			password: "Synthetic-password-only",
 			allowedRoutes: ["/dashboard"],
 			restrictedRedirectPath: "/dashboard",
@@ -283,12 +304,17 @@ test(
 			)
 		)
 		assert.equal((await engine.query("SELECT count(*)::int n FROM users")).rows[0].n, beforeUsers)
-		assert.equal(emails, 1)
+		assert.equal(emails, 0)
 		effectiveActor.companyId = "ordinary-business"
 		liveHomeActor = { ...homeActor, companyId: "ordinary-business" }
 		for (const [index, optionalAssignments] of [{}, { clientWorkspaceIds: [] }].entries()) {
 			const unassigned = await service.create(
-				{ ...input, email: `unassigned-${index}@example.invalid`, ...optionalAssignments },
+				{
+					...input,
+					branchId: 22,
+					email: `unassigned-${index}@example.invalid`,
+					...optionalAssignments,
+				},
 				homeActor.id
 			)
 			assert.equal(unassigned.companyId, "ordinary-business")

@@ -30,3 +30,11 @@ The seed creates two synthetic clients with two branches each, plus a platform d
 | branch-1@south.demo.quanby.example | South Branch staff |
 
 Unique random passwords are delivered only to the requested private credentials file (mode `0600`); plaintext passwords are not committed or printed. Reruns preserve the original passwords. Add the returned platform user ID to `PLATFORM_ADMIN_USER_IDS` in both backend and web server environments, then restart those processes. Keep demo accounts separate from real client registrations and remove their platform allowlist entry when no longer needed.
+
+## Verification on December 3, 2026
+
+The schema was applied to the verified `invoicing` database (124 tables), and all seven demo accounts signed in through the real API. Forty-seven live read-only checks passed for branch directories, invoice lists, manual/offline reads, reports and cross-client restrictions. Browser checks covered administrator switching, fixed staff workspaces, Team permissions, explicit issuing-branch selection and mobile layout. The repeat seed preserved passwords, assignments and counters. No financial test invoices were posted.
+
+Backend access checks passed 466 tests; authentication passed 25 tests with four optional database checks skipped, and first-sign-in checks passed all three cases. Database tests passed 114 with 25 optional checks skipped. The changed frontend test files passed 254 checks with one optional check skipped. Backend build and backend/web/contracts type checks passed.
+
+Broader legacy suites retain four unrelated assertion failures: two supplier contract fixtures omit the existing required company ID, and two invoice-readiness assertions expect an older setup-error message and omit the existing `ownBilling: false` default. The new branch, proxy, offline and Team checks pass; these legacy failures do not change the active invoicing route catalog.

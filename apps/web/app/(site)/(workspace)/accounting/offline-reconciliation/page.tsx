@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { OFFLINE_SYNC_ADJUSTMENT_DOCUMENT_NAME } from "@repo/contracts/offline-serial-reconcile"
 
@@ -16,7 +16,6 @@ import {
 	TableRow,
 } from "@/core/components/ui/table"
 import { orpc } from "@/services/orpc/client"
-import { getQueryClient } from "@/services/tanstack-query/query-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
 
@@ -32,6 +31,7 @@ function when(value: string | null | undefined) {
 }
 
 export default function OfflineReconciliationPage() {
+	const queryClient = useQueryClient()
 	const offline = useOfflineWorkspace()
 	const report = useQuery(orpc.einvoiceFunctional.offlineReconciliation.queryOptions())
 	const [pdfError, setPdfError] = useState<string | null>(null)
@@ -47,7 +47,7 @@ export default function OfflineReconciliationPage() {
 	async function downloadNotice(id: number, documentNo: string) {
 		setPdfError(null)
 		try {
-			const file = await getQueryClient().fetchQuery(
+			const file = await queryClient.fetchQuery(
 				orpc.einvoiceFunctional.offlineSyncNoticePdf.queryOptions({ input: { id } })
 			)
 			const bytes = Uint8Array.from(atob(file.pdfBase64), char => char.charCodeAt(0))

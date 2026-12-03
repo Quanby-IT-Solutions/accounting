@@ -259,6 +259,64 @@ export function offlineRuntimeFactory(
 	function scope() {
 		return context ? `${context.userId}:${context.companyId}` : ""
 	}
+	function dataScope() {
+		return context && Object.hasOwn(context, "branchId")
+			? `${scope()}:branch:${context.branchId ?? "all"}`
+			: scope()
+	}
+	function mutationBranch(
+		row: OfflineMutation,
+		rows: OfflineMutation[],
+		seen = new Set<string>()
+	): number | undefined {
+		if (seen.has(row.id)) return undefined
+		seen.add(row.id)
+		const rawBody = row.kind === "request" ? row.payload.body : row.payload
+		const body =
+			rawBody &&
+			typeof rawBody === "object" &&
+			"json" in rawBody &&
+			rawBody.json &&
+			typeof rawBody.json === "object"
+				? rawBody.json
+				: rawBody
+		if (body && typeof body === "object" && "branchId" in body) {
+			const value = Number(body.branchId)
+			if (Number.isSafeInteger(value) && value > 0) return value
+		}
+		const encoded = JSON.stringify(row.payload)
+		const parent = rows.find(
+			item =>
+				item.id !== row.id &&
+				typeof item.payload.tempId === "string" &&
+				encoded.includes(item.payload.tempId)
+		)
+		return parent ? mutationBranch(parent, rows, seen) : undefined
+	}
+	function inBranch(row: OfflineMutation, rows: OfflineMutation[]) {
+		return (
+			!context ||
+			!Object.hasOwn(context, "branchId") ||
+			context.branchId === null ||
+			mutationBranch(row, rows) === context.branchId
+		)
+	}
+	function validateInvoiceBranch(body: unknown) {
+		if (
+			body &&
+			typeof body === "object" &&
+			"json" in body &&
+			body.json &&
+			typeof body.json === "object"
+		)
+			body = body.json
+		if (!context || !Object.hasOwn(context, "branchId")) return
+		const value = body && typeof body === "object" && "branchId" in body ? Number(body.branchId) : 0
+		if (!Number.isSafeInteger(value) || value <= 0)
+			throw new Error("Choose a concrete issuing branch before saving an offline invoice draft.")
+		if (context.branchId !== null && value !== context.branchId)
+			throw new Error("The offline invoice must keep the active branch workspace.")
+	}
 	function state(): OfflineState {
 		return {
 			context: valid(context) ? context : null,
@@ -276,17 +334,24 @@ export function offlineRuntimeFactory(
 	}
 	async function all<T extends { scope: string }>(name: string): Promise<T[]> {
 		if (!valid(context)) return []
-		const current = scope()
-		const rows = await store<T[]>(name, "readonly", store => store.getAll())
-		return rows.filter(row => row.scope === current)
+		const current = name === "snapshots" ? dataScope() : scope()
+		const rows = (await store<T[]>(name, "readonly", store => store.getAll())).filter(
+			row => row.scope === current
+		)
+		return name === "mutations"
+			? rows.filter(row =>
+					inBranch(row as unknown as OfflineMutation, rows as unknown as OfflineMutation[])
+				)
+			: rows
 	}
 	async function counts() {
 		const currentScope = scope()
 		const rows = (
 			await store<OfflineMutation[]>("mutations", "readonly", store => store.getAll())
 		).filter(row => row.scope === currentScope)
-		pending = rows.filter(row => row.status === "pending").length
-		failed = rows.filter(row => row.status === "failed").length
+		const visible = rows.filter(row => inBranch(row, rows))
+		pending = visible.filter(row => row.status === "pending").length
+		failed = visible.filter(row => row.status === "failed").length
 	}
 	async function notify() {
 		await counts()
@@ -317,6 +382,11 @@ export function offlineRuntimeFactory(
 		if (context?.userId && context.companyId) {
 			headers.set("x-workspace-user-id", context.userId)
 			headers.set("x-workspace-company-id", context.companyId)
+			if (Object.hasOwn(context, "branchId"))
+				headers.set(
+					"x-workspace-branch-id",
+					context.branchId === null ? "all" : String(context.branchId)
+				)
 		}
 		return fetchOnline(path, {
 			...init,
@@ -347,7 +417,8 @@ export function offlineRuntimeFactory(
 		if (
 			!context ||
 			verified.userId !== context.userId ||
-			verified.companyId !== context.companyId
+			verified.companyId !== context.companyId ||
+			(Object.hasOwn(context, "branchId") && verified.branchId !== context.branchId)
 		) {
 			generation++
 			context = null
@@ -369,6 +440,8 @@ export function offlineRuntimeFactory(
 	// never enter the snapshot cache, and a denied response never falls back to data.
 	function source(url: URL): { label: string; route: string } | null {
 		const path = url.pathname
+		if (path === "/api/v1/branch-workspaces" || path.startsWith("/api/v1/branch-workspaces/"))
+			return null
 		// Saved archive metadata and verified bytes require live authorization.
 		if (path === "/api/v1/accounting/documents" || path.startsWith("/api/v1/accounting/documents/"))
 			return null
@@ -525,7 +598,11 @@ export function offlineRuntimeFactory(
 		)
 			return
 		const text = await response.text()
-		if (text.length > 3_000_000 || expectedScope !== scope() || expectedGeneration !== generation)
+		if (
+			text.length > 3_000_000 ||
+			expectedScope !== dataScope() ||
+			expectedGeneration !== generation
+		)
 			return
 		const data: unknown = JSON.parse(text)
 		if (url.pathname.includes("sales-invoice")) {
@@ -618,7 +695,7 @@ export function offlineRuntimeFactory(
 				"Connect to the internet to send invoice email. Direct email requests are not queued offline."
 			)
 		const watched = method === "GET" && url.origin === location.origin && source(url) !== null
-		const currentScope = scope(),
+		const currentScope = dataScope(),
 			currentGeneration = generation
 		const requestHeaders = new Headers(
 			init?.headers ?? (input instanceof Request ? input.headers : undefined)
@@ -626,6 +703,11 @@ export function offlineRuntimeFactory(
 		if (watched && valid(context)) {
 			requestHeaders.set("x-workspace-user-id", context.userId)
 			requestHeaders.set("x-workspace-company-id", context.companyId)
+			if (Object.hasOwn(context, "branchId"))
+				requestHeaders.set(
+					"x-workspace-branch-id",
+					context.branchId === null ? "all" : String(context.branchId)
+				)
 		}
 		const rawBody =
 			typeof init?.body === "string"
@@ -737,7 +819,13 @@ export function offlineRuntimeFactory(
 			await initialized
 			if (!valid(next))
 				throw new Error("A current online session is required to enable offline mode.")
-			if (context && scope() !== `${next.userId}:${next.companyId}`) generation++
+			if (
+				context &&
+				(scope() !== `${next.userId}:${next.companyId}` ||
+					context.branchId !== next.branchId ||
+					Object.hasOwn(context, "branchId") !== Object.hasOwn(next, "branchId"))
+			)
+				generation++
 			context = next
 			error = null
 			await store("meta", "readwrite", store => store.put({ key: "context", value: next }))
@@ -768,6 +856,7 @@ export function offlineRuntimeFactory(
 		async enqueue(input) {
 			await initialized
 			if (input.kind === "sales-draft") {
+				validateInvoiceBranch(input.payload)
 				const message = onlineOnlyRequestMessage(
 					"/api/v1/sales-invoice-official-receipt/invoices",
 					input.payload
@@ -1119,7 +1208,7 @@ export function offlineRuntimeFactory(
 						paths.push(`/api/v1/bir-forms?formType=${route.split("/").at(-1)!.toUpperCase()}`)
 				}
 			const refreshGeneration = generation,
-				refreshScope = scope()
+				refreshScope = dataScope()
 			let unavailable = 0
 			for (const path of [...new Set(paths)]) {
 				if (generation !== refreshGeneration || !navigator.onLine) break
@@ -1133,7 +1222,7 @@ export function offlineRuntimeFactory(
 						if (savedReplacement && path === "/api/v1/bir-forms") {
 							// Retire per-form copies only after saving their scoped replacement.
 							for (const saved of await all<OfflineSnapshot>("snapshots")) {
-								if (generation !== refreshGeneration || scope() !== refreshScope) break
+								if (generation !== refreshGeneration || dataScope() !== refreshScope) break
 								const savedUrl = new URL(saved.url, location.origin)
 								if (
 									saved.scope === refreshScope &&
@@ -1166,7 +1255,7 @@ export function offlineRuntimeFactory(
 		},
 		async readQueryCache(key) {
 			await initialized
-			if (!valid(context) || key !== `query:${scope()}`) return null
+			if (!valid(context) || key !== `query:${dataScope()}`) return null
 			const row = await store<{ key: string; value: unknown } | undefined>(
 				"meta",
 				"readonly",
@@ -1176,11 +1265,11 @@ export function offlineRuntimeFactory(
 		},
 		async writeQueryCache(key, value) {
 			await initialized
-			if (!valid(context) || key !== `query:${scope()}`) return
+			if (!valid(context) || key !== `query:${dataScope()}`) return
 			const text = JSON.stringify(value)
 			if (text.length > 4_000_000) return
 			await store("meta", "readwrite", store =>
-				store.put({ key, scope: scope(), value: JSON.parse(text) })
+				store.put({ key, scope: dataScope(), value: JSON.parse(text) })
 			)
 		},
 		async enqueueRequest(input: {
@@ -1190,6 +1279,11 @@ export function offlineRuntimeFactory(
 			title: string
 		}) {
 			await initialized
+			if (
+				createsCollection(input.method.toUpperCase(), input.url) &&
+				/sales-invoice-official-receipt\/invoices(?:\?|$)/.test(input.url)
+			)
+				validateInvoiceBranch(input.body)
 			const paperMessage = onlineOnlyRequestMessage(input.url, input.body)
 			if (paperMessage) throw new Error(paperMessage)
 			if (liveCreditRequest(input.url)) throw new Error(creditOnlineMessage)

@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Button } from "@/core/components/ui/button"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
-import { useClientWorkspaces } from "@/features/client-workspaces/components/client-workspaces-provider"
+import { useBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 import { InvoiceReportPanel } from "@/features/sales-invoice-official-receipt/components/invoice-report-panel"
 
 import styles from "./invoice-dashboard.module.css"
@@ -25,7 +25,7 @@ const serverConnectionSnapshot = () => false
 
 export function InvoiceDashboard({ companyId, userId }: { companyId: string; userId: string }) {
 	const { data: session, isPending } = authClient.useSession()
-	const workspace = useClientWorkspaces()
+	const workspace = useBranchWorkspaces()
 	const online = useSyncExternalStore(
 		subscribeConnection,
 		connectionSnapshot,
@@ -47,7 +47,7 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 	const branchOptions = orpc.einvoiceFunctional.branchDirectory.queryOptions()
 	const directory = useQuery({
 		...branchOptions,
-		queryKey: [...branchOptions.queryKey, { companyId, userId }],
+		queryKey: [...branchOptions.queryKey, { companyId, userId, branchId: workspace.branchId }],
 		enabled: identityReady && online,
 		retry: false,
 		networkMode: "always",
@@ -64,10 +64,9 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 		!directory.isPlaceholderData &&
 		directory.fetchStatus !== "paused"
 	)
+	const activeBranchId = workspace.branchId ?? directory.data?.actorBranchId
 	const branches = branchesReady
-		? directory.data!.branches.filter(
-				branch => !directory.data!.actorBranchId || branch.id === directory.data!.actorBranchId
-			)
+		? directory.data!.branches.filter(branch => !activeBranchId || branch.id === activeBranchId)
 		: []
 
 	return (
@@ -112,9 +111,10 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 						</div>
 					) : null}
 					<InvoiceReportPanel
-						key={`${userId}:${companyId}`}
+						key={`${userId}:${companyId}:${workspace.branchId ?? "all"}`}
 						companyId={companyId}
 						userId={userId}
+						workspaceBranchId={workspace.branchId}
 						branches={branches}
 						branchesReady={branchesReady}
 					/>

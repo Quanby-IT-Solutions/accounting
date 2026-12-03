@@ -145,6 +145,7 @@ async function mount({
 	templateSettings = {},
 	templateQueryState = {},
 	issuingScope = "goods_and_services",
+	branchWorkspace = null,
 	seriesByType = {},
 	delay,
 	fail,
@@ -444,6 +445,9 @@ async function mount({
 				getAccountingCategorySlug: () => "sales",
 			},
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": api,
+			"@/features/branch-workspaces/components/branch-workspaces-provider": {
+				useOptionalBranchWorkspaces: () => branchWorkspace,
+			},
 			"@/features/offline/components/offline-provider": { useOfflineWorkspace: () => null },
 			"@/features/offline/lib/offline-invoice-context": load(
 				"apps/web/features/offline/lib/offline-invoice-context.ts"
@@ -5562,5 +5566,40 @@ test("archive preview receives viewer restrictions and the active authenticated 
 	assert.equal(typeof preview.props.workspaceCompanyId, "string")
 	assert.ok(preview.props.workspaceUserId.length > 0)
 	assert.ok(preview.props.workspaceCompanyId.length > 0)
+	assert.equal(page.writes.length, 0)
+})
+
+for (const isAdmin of [false, true]) {
+	test(`a ${isAdmin ? "selected administrator" : "staff assigned"} branch workspace fixes the issuing branch without changing saved facts`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			branches: registeredInvoiceBranches,
+			branchWorkspace: { branchId: 22, isAdmin },
+		})
+		await page.create()
+		assert.equal(page.draft().branchId, "22")
+		const picker = page
+			.nodes()
+			.find(
+				node =>
+					node.type === "Select" && nodes(node).some(child => child.props.id === "invoice-branch")
+			)
+		assert.equal(picker.props.disabled, true)
+		assert.equal(page.writes.length, 0)
+	})
+}
+test("All branches requires an explicit issuing branch and cannot print a misleading head office draft", async () => {
+	const page = await mount({
+		series: salesSeries,
+		branches: registeredInvoiceBranches,
+		branchWorkspace: { branchId: null, isAdmin: true },
+	})
+	await page.create()
+	assert.equal(page.draft().branchId, "")
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /All branches is a reporting view/)
+	await page.select("invoice-branch", "22")
+	assert.equal(page.draft().branchId, "22")
+	assert.ok(page.preview())
 	assert.equal(page.writes.length, 0)
 })

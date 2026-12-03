@@ -229,6 +229,7 @@ async function fixture({
 			"@/services/orpc/client": { orpc },
 			"@/services/tanstack-query/query-client": { getQueryClient: () => queryClient },
 			"@tanstack/react-query": {
+				useQueryClient: () => queryClient,
 				useQuery(options) {
 					return {
 						data: data[options.action],

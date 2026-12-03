@@ -1,9 +1,9 @@
 "use client"
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
-import { dehydrate, hydrate } from "@tanstack/react-query"
+import { dehydrate, hydrate, useQueryClient } from "@tanstack/react-query"
 
-import { getQueryClient } from "@/services/tanstack-query/query-client"
+import { useOptionalBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 
 import { hasSavedOfflinePage, prepareOfflineShell } from "../lib/offline-preparation"
 import { startOfflineRuntime } from "../lib/offline-runtime"
@@ -39,6 +39,10 @@ export function OfflineProvider({
 	companyId: string | null
 	children: ReactNode
 }) {
+	const branchWorkspace = useOptionalBranchWorkspaces()
+	const queryClient = useQueryClient()
+	const branchId = branchWorkspace?.branchId
+	const hasBranchScope = Boolean(branchWorkspace)
 	const [state, setState] = useState<RuntimeState | null>(null)
 	const [drafts, setDrafts] = useState<OfflineMutation[]>([])
 	const [shellReady, setShellReady] = useState(false)
@@ -54,10 +58,13 @@ export function OfflineProvider({
 		let restored = false
 		const controller = new AbortController()
 		const runtime = startOfflineRuntime()
-		const client = getQueryClient()
-		const key = `query:${userId}:${companyId}`
+		const client = queryClient
+		const key = `query:${userId}:${companyId}${hasBranchScope ? `:branch:${branchId ?? "all"}` : ""}`
 		const matches = (next: RuntimeState) =>
-			next.context?.userId === userId && next.context.companyId === companyId
+			next.context?.userId === userId &&
+			next.context.companyId === companyId &&
+			(!hasBranchScope ||
+				(Object.hasOwn(next.context, "branchId") && next.context.branchId === branchId))
 		setShellReady(false)
 		setError(null)
 		setBusy(true)
@@ -134,7 +141,12 @@ export function OfflineProvider({
 				const context = (
 					payload && typeof payload === "object" && "context" in payload ? payload.context : payload
 				) as OfflineContext | null
-				if (!context || context.userId !== userId || context.companyId !== companyId) {
+				if (
+					!context ||
+					context.userId !== userId ||
+					context.companyId !== companyId ||
+					(hasBranchScope && context.branchId !== branchId)
+				) {
 					throw new Error("Offline access could not be verified for this workspace.")
 				}
 				if (cancelled) return
@@ -175,27 +187,30 @@ export function OfflineProvider({
 			unsubscribe?.()
 			unsubscribeCache?.()
 		}
-	}, [companyId, userId])
+	}, [companyId, userId, branchId, hasBranchScope, queryClient])
 
-	const discard = useCallback(async (id: string) => {
-		const runtime = window.qacctgOffline
-		if (!runtime) return
-		setBusy(true)
-		setError(null)
-		try {
-			await runtime.discard(id)
-			setState(await runtime.getState())
-			setDrafts((await runtime.listMutations()).filter(row => row.status !== "synced"))
-			await getQueryClient().invalidateQueries({
-				predicate: query =>
-					!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
-			})
-		} catch (cause) {
-			setError(errorMessage(cause))
-		} finally {
-			setBusy(false)
-		}
-	}, [])
+	const discard = useCallback(
+		async (id: string) => {
+			const runtime = window.qacctgOffline
+			if (!runtime) return
+			setBusy(true)
+			setError(null)
+			try {
+				await runtime.discard(id)
+				setState(await runtime.getState())
+				setDrafts((await runtime.listMutations()).filter(row => row.status !== "synced"))
+				await queryClient.invalidateQueries({
+					predicate: query =>
+						!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
+				})
+			} catch (cause) {
+				setError(errorMessage(cause))
+			} finally {
+				setBusy(false)
+			}
+		},
+		[queryClient]
+	)
 	const perform = useCallback(async (action: "sync" | "refresh") => {
 		const runtime = window.qacctgOffline
 		if (!runtime) {
