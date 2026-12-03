@@ -87,6 +87,7 @@
 		"seed": "tsx src/seed-cas-invoices.ts",
 		"seed:invoicing": "tsx src/seed-invoicing.ts",
 		"seed:cas-invoices": "tsx src/seed-cas-invoices.ts",
+		"seed:cas-accounts": "tsx src/seed-cas-accounts.ts",
 		"drop": "tsx src/drop.ts",
 		"fresh": "pnpm drop && pnpm push && pnpm seed",
 		"seed:empty": "tsx src/seed-empty-accounts.ts",
