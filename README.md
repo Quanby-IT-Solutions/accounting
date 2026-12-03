@@ -12,13 +12,15 @@ The sidebar contains **Dashboard**, **Invoice**, and **Credit Memo**. Credit Mem
 
 The **Dashboard** menu opens the dedicated `/dashboard` page for invoice totals, status counts, period/branch/email filters and CSV export. Sales Invoice keeps the invoice register and its actions; the report container is no longer embedded there. Dashboard figures use the existing invoice access and company/branch scope.
 
+See the current [system flow, architecture and ERD](docs/system-flow-architecture-erd.md) for client accounts, branch workspaces, invoice processing and the core data relationships.
+
 See the [implementation tickets](docs/e-invoicing-tickets.md), [Version 1 demonstration evidence](docs/e-invoicing-demo-evidence.md) and [demonstration checklist](docs/e-invoicing-demo-checklist.md). The evidence pack distinguishes source and synthetic checks from an actual deployment, approved BIR integration, IP filing and operational recovery proof. The November 29 CAS demonstration artifacts are historical.
 
 The [commercial decision packet](docs/e-invoicing-commercial-decisions.md) records the unconfirmed pricing, buyer/subscriber access and offboarding terms. It activates no subscription billing, commercial termination, notification or deletion policy.
 
 ## Shared database
 
-`packages/db` and its schema remain unchanged. Use the existing database configuration. This branch does not require database initialization, schema push, seeds, resets, or migrations as part of its setup.
+The application retains the shared schema and legacy CAS structures while using the configured `invoicing` database. Client/branch support and additive original-data imports have been applied through explicitly authorized operations; routine startup does not initialize, reset or reseed the database. See the [client/branch model](docs/invoicing-client-branches.md) and [invoice/account import guide](docs/cas-invoice-seed.md) for those separate operations.
 
 Historical module grants are ignored by this app and remain stored in the shared database. Editing invoice page permissions updates only this app's active grants.
 
