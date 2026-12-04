@@ -51,12 +51,10 @@ export function invoiceDocumentQrSvg(value: unknown): string {
 			paths.push(`M${start + quiet},${y + quiet}h${length}v1h-${length}z`)
 		}
 	}
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88" viewBox="0 0 ${size} ${size}" role="img" aria-label="Invoice lookup QR code; sign-in required" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${paths.join("")}" fill="#000"/></svg>`
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 ${size} ${size}" role="img" aria-label="Invoice lookup QR code; sign-in required" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${paths.join("")}" fill="#000"/></svg>`
 }
 
 export function invoiceDocumentQrMarkup(value: unknown): string {
 	const svg = invoiceDocumentQrSvg(value)
-	return svg
-		? `<section class="qb-receipt-invoice-qr"><div>${svg}<span>View invoice · Sign-in required</span></div></section>`
-		: ""
+	return svg ? `<section class="qb-receipt-invoice-qr"><div>${svg}</div></section>` : ""
 }

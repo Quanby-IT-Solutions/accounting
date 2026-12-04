@@ -2290,15 +2290,9 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-invoice-qr svg {
 		display: block;
-		width: 88px;
-		height: 88px;
+		width: 56px;
+		height: 56px;
 		background: #ffffff;
-	}
-	.qb-receipt-invoice-qr span {
-		color: #000000;
-		font-size: 8px;
-		line-height: 1.25;
-		white-space: nowrap;
 	}
 	.qb-receipt-statutory-discounts {
 		border: 1px solid #000000;

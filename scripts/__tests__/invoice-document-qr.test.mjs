@@ -118,7 +118,7 @@ for (const templateType of templates)
 			const html = render({ ...receipt, invoiceQrUrl: url }, template)
 			assert.equal((html.match(/class="qb-receipt-invoice-qr"/g) || []).length, 1)
 			assert.equal((html.match(/<svg /g) || []).length, 1)
-			assert.match(html, /View invoice · Sign-in required/)
+			assert.doesNotMatch(html, /View invoice · Sign-in required/)
 			const received = html.indexOf("Received the amount of")
 			const qr = html.indexOf('class="qb-receipt-invoice-qr"')
 			const rightSummary = html.indexOf('class="qb-receipt-right-summary"')
@@ -177,7 +177,7 @@ test("SVG has four light modules on each side and matches the existing installed
 		for (let y = 0; y < actual.length; y++)
 			for (let x = 0; x < actual.length; x++)
 				assert.equal(actual[y][x], expected.getModule(x - 4, y - 4), `module ${x},${y}`)
-		assert.match(svg, /width="88" height="88"/)
+		assert.match(svg, /width="56" height="56"/)
 		assert.match(svg, /fill="#fff"/)
 		assert.match(svg, /fill="#000"/)
 		assert.doesNotMatch(
@@ -212,6 +212,6 @@ test("QR positioning keeps the received amount and printable QR together", () =>
 	)
 	assert.match(
 		RECEIPT_DOCUMENT_CSS,
-		/\.qb-receipt-invoice-qr svg\s*\{[^}]*width: 88px;[^}]*height: 88px;/
+		/\.qb-receipt-invoice-qr svg\s*\{[^}]*width: 56px;[^}]*height: 56px;/
 	)
 })

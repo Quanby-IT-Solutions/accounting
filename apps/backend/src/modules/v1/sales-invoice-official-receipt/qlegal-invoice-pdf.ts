@@ -256,18 +256,21 @@ export async function buildInvoicePdfHtml(
 		.qb-receipt-preview-fit .qb-receipt-compliance {
 			margin-top: auto; flex-shrink: 0; break-inside: avoid;
 		}
-		/* QR renditions must paginate their complete content. A fixed-height flex
-		   form can fragment the acknowledgement QR onto a blank page. */
+		/* Fill the printable A4 height for short invoices, while allowing longer
+		   documents to grow and paginate without clipping their acknowledgement. */
 		.qb-receipt-preview-fit .qb-receipt-document:has(.qb-receipt-invoice-qr) {
-			/* Keep the same 190mm printable width with room for the acknowledgement QR. */
-			zoom: 1.25; width: 574px;
-			display: block; height: auto; min-height: 0;
+			zoom: 1.3397; width: 536px;
+			display: flex; flex-direction: column; height: auto; min-height: 781.2px;
 		}
 		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) {
-			display: block; flex: 0 0 auto; height: auto; min-height: 0;
+			display: flex; flex-direction: column;
+			flex: 1 0 auto; height: auto; min-height: 0;
+		}
+		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) > * {
+			flex-shrink: 0;
 		}
 		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-lines {
-			flex: 0 0 auto;
+			flex: 1 0 auto;
 		}
 		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-header {
 			padding: 12px 16px 6px;

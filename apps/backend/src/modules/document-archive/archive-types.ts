@@ -34,7 +34,11 @@ export interface DocumentSnapshot {
 	postingCosts?: InvoicePostingCosts
 	/** Added only to a new rendition; the referenced frozen source is never updated. */
 	qrRendition?: {
-		protocol: "invoice-qr-rendition-v1" | "invoice-qr-rendition-v2" | "invoice-qr-rendition-v3"
+		protocol:
+			| "invoice-qr-rendition-v1"
+			| "invoice-qr-rendition-v2"
+			| "invoice-qr-rendition-v3"
+			| "invoice-qr-rendition-v4"
 		sourceDocumentId: string
 		sourceSnapshotSha256: string
 		invoiceQrUrl: string

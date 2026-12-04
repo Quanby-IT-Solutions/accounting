@@ -1,6 +1,6 @@
 # Printed QR codes on imported invoices
 
-The QR belongs inside the invoice document, directly below the received-amount line in the left acknowledgement area. It opens the configured application's authenticated invoice lookup. Access still requires the correct company and branch permissions. This QR is separate from an optional buyer sharing link.
+Short invoice documents fill the printable A4 page height. A small QR sits directly below the received-amount line in the left acknowledgement area, without a visible caption. It opens the configured application's authenticated invoice lookup. Access still requires the correct company and branch permissions. This QR is separate from an optional buyer sharing link.
 
 An imported PDF retains the exact document saved by the old system. Importing or restoring company access does not rewrite those bytes. A company-scoped QR refresh creates a new saved rendition from the original issued snapshot, retaining the earlier PDF. The document viewer automatically selects the QR rendition when one is available.
 
@@ -24,10 +24,10 @@ An explicitly configured `INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH` is also supporte
 
 ## Verification
 
-On 4 December 2026 all **866 issued invoices** in the approved 86-company Keystar/Quanby cohort received the layout with the QR below the received-amount/signature line in the left acknowledgement area. Rendition v3 creates a new saved copy instead of reusing a PDF with the earlier footer placement. Earlier versions remain available; repeats reuse the matching v3 copy. The 13 drafts retain their separate document rules.
+On 4 December 2026 all **866 issued invoices** in the approved 86-company Keystar/Quanby cohort received the full-height layout with a small QR below the received-amount/signature line and no visible QR caption. Short invoices fill the printable A4 height; longer documents grow and paginate naturally. Rendition v4 creates a new saved copy instead of reusing an earlier layout. Earlier versions remain available, and repeats reuse a matching v4 copy. The 13 drafts retain their separate document rules.
 
-All regenerated PDF checksums and frozen-source snapshots passed verification. All 4,452 pre-existing archived rows and eight checked financial tables remained unchanged. No schema command or financial posting was run.
+All regenerated PDF checksums and frozen-source snapshots passed verification. All 5,318 pre-existing archived rows and eight checked financial tables remained unchanged. No schema command or financial posting was run.
 
-The actual invoice `000298` was checked on one A4 page: its QR is in the left acknowledgement, above the separate compliance footer, with the original number, seller, buyer and amounts. The rendered QR decoded to the configured authenticated lookup for that invoice. A fresh browser session automatically opened the new copy in the document-only modal.
+Actual VAT and Non-VAT samples were checked on one A4 page each: the forms fill the page, the 56px QR remains below the acknowledgement, and the former visible caption is absent. Both smaller QR codes decoded to their correct authenticated invoice lookups. Original seller, buyer, number and amount fields were retained. Fresh browser sessions automatically opened both new copies in the document-only modal. The running API preview renderer also produced the full-height, small-QR layout.
 
-Viewer/template checks passed 70 tests, backend QR checks passed 58 tests, and the renderer regression generated 15 PDFs across five templates. Geometry checks cover placement below the received label and amount/signature line, within the left column and above the compliance footer. Contract/backend builds and web typechecking passed.
+Viewer/template checks passed 70 tests, backend QR checks passed 60 tests, and the renderer regression generated 15 PDFs across five templates. Geometry checks cover short-page height, footer position, small QR dimensions, caption absence and placement beneath the acknowledgement. Long-document checks preserve pagination and final content. Contract/backend builds and web typechecking passed.
