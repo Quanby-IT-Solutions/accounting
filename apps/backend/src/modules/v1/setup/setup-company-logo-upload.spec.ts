@@ -7,6 +7,7 @@ import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { SetupController } from "./setup.controller"
 import { SetupService } from "./setup.service"
 
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/common/security/actor-policy", () => ({ requireCurrentActor: jest.fn() }))
 jest.mock("@/common/security/workspace-context", () => ({ getWorkspaceActor: jest.fn() }))

@@ -11,9 +11,9 @@ describe("durable offline receipts", () => {
 	}
 	const result = {
 		mutationId: identity.mutationId,
-		kind: "schedule" as const,
-		recordId: "record",
-		referenceNo: "SCH-2026-123",
+		kind: "sales-draft" as const,
+		recordId: "123",
+		referenceNo: "000123",
 		syncedAt: "2026-10-17T01:00:00.000Z",
 	}
 	function database(payload: unknown) {
@@ -70,6 +70,18 @@ describe("durable offline receipts", () => {
 			findOfflineReceipt(db, { ...identity, requestHash: "b".repeat(64) })
 		).rejects.toMatchObject({ status: 409 })
 	})
+
+	it.each(["backup-plan", "schedule"])(
+		"keeps a historical %s receipt from being replayed as an invoice",
+		async kind => {
+			const db = database({
+				version: 1,
+				requestHash: identity.requestHash,
+				result: { ...result, kind },
+			})
+			await expect(findOfflineReceipt(db, identity)).rejects.toMatchObject({ status: 409 })
+		}
+	)
 
 	it("does not silently replace invalid receipts or fabricate uncommitted results", async () => {
 		expect(await findOfflineReceipt(database(undefined), identity)).toBeNull()

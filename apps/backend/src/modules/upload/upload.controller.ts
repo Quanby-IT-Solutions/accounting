@@ -19,8 +19,11 @@ import {
 import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
-import { requireCompanyActor, requireHomeActor } from "@/common/security/actor-policy"
-import { assertActionPageAccess } from "@/common/security/page-access"
+import {
+	isPlatformAdministrator,
+	requireCompanyActor,
+	requireHomeActor,
+} from "@/common/security/actor-policy"
 
 import { S3Service } from "../s3/s3.service"
 import { StorageAccessService } from "./storage-access.service"
@@ -73,6 +76,13 @@ export class UploadController {
 			purpose === "signatures" ? await requireHomeActor(userId) : await requireCompanyActor(userId)
 		if (!actor.companyId)
 			throw new ForbiddenException("A home company is required for personal signatures")
+		if (
+			purpose === "payment-proofs" &&
+			(actor.isClientWorkspace || !isPlatformAdministrator(actor.id))
+		)
+			throw new ForbiddenException(
+				"Payment proof uploads are restricted to platform administrators in their home workspace."
+			)
 		return { ...actor, companyId: actor.companyId }
 	}
 
@@ -86,12 +96,6 @@ export class UploadController {
 	) {
 		const purpose = resolveUploadFolder(folder)
 		const actor = await this.uploadActor(session.user.id, purpose)
-		if (purpose === "payment-proofs")
-			await assertActionPageAccess(
-				actor,
-				{ routes: ["/accounting/payments", "/accounting/accounts-payable"] },
-				{}
-			)
 		validateUpload(file, purpose)
 		this.budget.consume(actor.companyId, file.buffer.length)
 		const storageFolder = purpose === "signatures" ? `users/${actor.id}/signatures` : purpose
@@ -112,12 +116,6 @@ export class UploadController {
 	) {
 		const purpose = resolveUploadFolder(folder)
 		const actor = await this.uploadActor(session.user.id, purpose)
-		if (purpose === "payment-proofs")
-			await assertActionPageAccess(
-				actor,
-				{ routes: ["/accounting/payments", "/accounting/accounts-payable"] },
-				{}
-			)
 		if (!files?.length || files.length > 4)
 			throw new BadRequestException("Provide between one and four files")
 		for (const file of files) validateUpload(file, purpose)

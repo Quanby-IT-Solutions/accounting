@@ -64,16 +64,15 @@ function loadSource(path, modules, fetch) {
 function serverFixture(status = "Active") {
 	let rows = [
 		{
-			id: "account-custom",
-			referenceNo: "COA-42",
+			id: "tax-custom",
+			referenceNo: "TAX-42",
 			status,
-			accountCode: "4200",
-			accountName: "Custom Revenue",
-			accountType: "Income",
-			normalBalance: "Credit",
-			isPostingAccount: "Yes",
-			isSystemRequired: "No",
-			accountNotes: "Keep these notes and all account fields.",
+			name: "Custom classification",
+			code: "C-OOS",
+			taxType: "Out of Scope",
+			rate: "0",
+			effectiveFrom: "2026-01-01",
+			isDefault: "No",
 		},
 	]
 	const requests = []
@@ -88,11 +87,11 @@ function serverFixture(status = "Active") {
 			const request = { url, method: options.method ?? "GET" }
 			if (options.body) request.body = JSON.parse(options.body)
 			requests.push(request)
-			if (url === "/api/setup/module-records?module=chart-of-accounts") {
+			if (url === "/api/setup/module-records?module=tax-configuration") {
 				assert.equal(options.cache, "no-store")
 				return { ok: true, json: async () => ({ records: clone(rows) }) }
 			}
-			assert.match(url, /^\/api\/v1\/setup\/records\/(accounts|tax)\/account-custom\/status$/)
+			assert.match(url, /^\/api\/v1\/setup\/records\/tax\/tax-custom\/status$/)
 			assert.equal(options.method, "PATCH")
 			assert.equal(options.headers["Content-Type"], "application/json")
 			assert.deepEqual(Object.keys(request.body), ["status"])
@@ -155,15 +154,14 @@ async function mount(server, overrides = {}) {
 	}
 	const runtime = { jsx, jsxs: jsx, Fragment: "Fragment" }
 	const props = loadSource(
-		`${setupDirectory}/chart-of-accounts/page.tsx`,
+		`${setupDirectory}/tax-configuration/page.tsx`,
 		{
 			"react/jsx-runtime": runtime,
 			"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
-			"./chart-of-account-records": { CHART_OF_ACCOUNT_RECORDS: [] },
 		},
 		server.fetch
 	).default().props
-	assert.equal(props.onArchive, undefined, "exercise the chart's missing custom callback")
+	assert.equal(props.onArchive, undefined, "exercise the default tax status adapter")
 	assert.equal(props.onRestore, undefined)
 	const { SetupModulePage } = loadSource(
 		`${setupDirectory}/components/setup-module-page.tsx`,
@@ -171,7 +169,7 @@ async function mount(server, overrides = {}) {
 			"react": hooks,
 			"react/jsx-runtime": runtime,
 			"next/navigation": {
-				usePathname: () => "/accounting/chart-of-accounts",
+				usePathname: () => "/accounting/tax-configuration",
 				useRouter: () => ({ push() {}, refresh() {} }),
 			},
 			"@/core/lib/app-access": {
@@ -230,7 +228,7 @@ async function mount(server, overrides = {}) {
 	return fixture
 }
 
-test("chart archive persists through an authoritative reload and a fresh page mount", async () => {
+test("tax archive persists through an authoritative reload and a fresh page mount", async () => {
 	const server = serverFixture()
 	const original = server.rows[0]
 	const page = await mount(server)
@@ -250,7 +248,7 @@ test("chart archive persists through an authoritative reload and a fresh page mo
 	assert.equal((await mount(server)).row().status, "Archived")
 })
 
-test("chart restore persists Active status and describes its active availability", async () => {
+test("tax restore persists Active status and describes its active availability", async () => {
 	const server = serverFixture("Archived")
 	const page = await mount(server)
 	page.openAction("Restore")
@@ -269,7 +267,7 @@ test("tax setup uses the same persisted status action", async () => {
 	await page.confirm()
 	page.render()
 	assert.equal(page.row().status, "Archived")
-	assert.equal(server.requests[1].url, "/api/v1/setup/records/tax/account-custom/status")
+	assert.equal(server.requests[1].url, "/api/v1/setup/records/tax/tax-custom/status")
 })
 
 for (const failure of ["http", "network"]) {
@@ -318,20 +316,6 @@ test("archive waits for persistence and keeps its original status while the requ
 	assert.equal(page.row().status, "Archived")
 })
 
-test("system-required accounts retain the archive guard without sending a mutation", async () => {
-	const server = serverFixture()
-	const page = await mount(server, {
-		initialLoad: async () => [{ ...server.rows[0], isSystemRequired: "Yes" }],
-	})
-	page.openAction("Archive")
-	await page.confirm()
-	page.render()
-	assert.equal(page.row().status, "Active")
-	assert.match(page.alert(), /system-required account/)
-	assert.ok(page.pending())
-	assert.equal(server.requests.length, 0)
-})
-
 test("explicit custom archive and restore callbacks retain ownership of persistence", async () => {
 	for (const action of ["Archive", "Restore"]) {
 		const server = serverFixture(action === "Archive" ? "Active" : "Archived")
@@ -346,7 +330,7 @@ test("explicit custom archive and restore callbacks retain ownership of persiste
 		await page.confirm()
 		page.render()
 		assert.equal(calls.length, 1)
-		assert.equal(calls[0].id, "account-custom")
+		assert.equal(calls[0].id, "tax-custom")
 		assert.match(page.alert(), /Custom validation prevented/)
 		assert.deepEqual(
 			server.requests.map(request => request.method),
@@ -426,7 +410,7 @@ for (const restoredStatus of ["Draft", "Active"]) {
 			saves.map(save => save.draft.status),
 			["Archived", restoredStatus]
 		)
-		assert.equal(stored.accountName, "Custom Revenue")
+		assert.equal(stored.name, "Custom classification")
 		assert.equal(server.requests.length, 0, "the supplied save adapter owns persistence")
 	})
 }

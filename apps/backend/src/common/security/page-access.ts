@@ -16,10 +16,8 @@ import type { PageAccessRequirement } from "./require-any-page"
 
 const SETUP_PAGES: Record<string, AppRoutePath> = {
 	company: "/accounting/company-profile",
-	accounts: "/accounting/chart-of-accounts",
 	tax: "/accounting/tax-configuration",
 	template: "/accounting/receipt-template",
-	opening: "/accounting/opening-trial-balance",
 }
 
 function object(value: unknown): Record<string, unknown> {

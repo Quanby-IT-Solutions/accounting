@@ -8,19 +8,13 @@ import {
 	offlineReceiptKey,
 	offlineRequestHash,
 	offlineSyncSchema,
-	parseOfflinePlan,
 } from "./offline.model"
 
 describe("offline operation identity and safety", () => {
 	const mutationId = "b8d1b910-ccf7-41cd-926f-52a376388e11"
 	const createdAt = "2026-11-28T07:30:45.123Z"
 	const offlineReference = formatOfflineInvoiceReference(createdAt, mutationId)
-	const schedule = {
-		scheduleType: "Inventory Listing",
-		period: "October 2026",
-		owner: "Accounting",
-		status: "Scheduled",
-	}
+	const draft = { customerId: 1 }
 
 	it("canonicalizes nested property order without changing array order", () => {
 		expect(canonicalOfflineJson({ z: [{ b: 2, a: 1 }], a: "x" })).toBe(
@@ -29,23 +23,15 @@ describe("offline operation identity and safety", () => {
 		expect(canonicalOfflineJson([1, 2])).not.toBe(canonicalOfflineJson([2, 1]))
 	})
 
-	it("binds the operation hash to user, company, UUID, kind, and full payload", () => {
-		const hash = (
-			user = "u",
-			company = "c",
-			id = mutationId,
-			kind: "schedule" | "backup-plan" = "schedule",
-			data = schedule
-		) => offlineRequestHash(user, company, id, kind, data)
+	it("binds the operation hash to user, company, UUID and full payload", () => {
+		const hash = (user = "u", company = "c", id = mutationId, data = draft) =>
+			offlineRequestHash(user, company, id, "sales-draft", data)
 		const original = hash()
 		expect(original).toMatch(/^[a-f0-9]{64}$/)
 		expect(hash("other")).not.toBe(original)
 		expect(hash("u", "other")).not.toBe(original)
 		expect(hash("u", "c", "different")).not.toBe(original)
-		expect(hash("u", "c", mutationId, "backup-plan")).not.toBe(original)
-		expect(hash("u", "c", mutationId, "schedule", { ...schedule, owner: "Other" })).not.toBe(
-			original
-		)
+		expect(hash("u", "c", mutationId, { customerId: 2 })).not.toBe(original)
 	})
 
 	it("uses one receipt key across kinds, scoped to the company and user", () => {
@@ -64,22 +50,22 @@ describe("offline operation identity and safety", () => {
 					companyId: "c",
 					mutationId,
 					kind: "sales-draft",
-					payload: schedule,
+					payload: draft,
 				})
 			)
 			.digest("hex")
-		expect(offlineRequestHash("u", "c", mutationId, "sales-draft", schedule)).toBe(legacy)
+		expect(offlineRequestHash("u", "c", mutationId, "sales-draft", draft)).toBe(legacy)
 		const metadata = { offlineReference, offlineCreatedAt: createdAt }
-		const stamped = offlineRequestHash("u", "c", mutationId, "sales-draft", schedule, metadata)
+		const stamped = offlineRequestHash("u", "c", mutationId, "sales-draft", draft, metadata)
 		expect(stamped).not.toBe(legacy)
 		expect(
-			offlineRequestHash("u", "c", mutationId, "sales-draft", schedule, {
+			offlineRequestHash("u", "c", mutationId, "sales-draft", draft, {
 				...metadata,
 				offlineCreatedAt: "2026-11-28T07:30:45.124Z",
 			})
 		).not.toBe(stamped)
 		expect(
-			offlineRequestHash("u", "c", mutationId, "sales-draft", schedule, {
+			offlineRequestHash("u", "c", mutationId, "sales-draft", draft, {
 				...metadata,
 				offlineReference: `${offlineReference}0`,
 			})
@@ -128,47 +114,20 @@ describe("offline operation identity and safety", () => {
 			offlineSyncSchema.parse({
 				companyId: "c",
 				mutationId: mutationId.toUpperCase(),
-				kind: "schedule",
-				payload: schedule,
+				kind: "sales-draft",
+				payload: draft,
 			}).mutationId
 		).toBe(mutationId)
 		expect(() =>
 			offlineSyncSchema.parse({
 				companyId: "c",
 				mutationId: "arbitrary",
-				kind: "schedule",
-				payload: schedule,
+				kind: "sales-draft",
+				payload: draft,
 			})
 		).toThrow()
 		expect(() =>
 			offlineSyncSchema.parse({ companyId: "c", mutationId, kind: "payment", payload: {} })
 		).toThrow()
-	})
-
-	it("allows planned work without marking filings or backups as completed offline", () => {
-		expect(parseOfflinePlan("schedule", schedule).status).toBe("Scheduled")
-		expect(
-			parseOfflinePlan("backup-plan", { jobNo: "Recovery plan", status: "Scheduled" }).jobNo
-		).toBe("Recovery plan")
-		expect(() => parseOfflinePlan("schedule", { ...schedule, status: "Filed" })).toThrow("online")
-		expect(() =>
-			parseOfflinePlan("backup-plan", {
-				jobNo: "Recovery",
-				status: "Reviewed",
-				started: "09:00",
-				completed: "10:00",
-				restoreResult: "Passed",
-			})
-		).toThrow("online")
-	})
-
-	it("rejects existing-record edits and missing required fields", () => {
-		expect(() => parseOfflinePlan("schedule", { ...schedule, id: mutationId })).toThrow(
-			"new records"
-		)
-		expect(() =>
-			parseOfflinePlan("schedule", { ...schedule, updatedAt: new Date().toISOString() })
-		).toThrow("new records")
-		expect(() => parseOfflinePlan("schedule", { ...schedule, owner: " " })).toThrow("required")
 	})
 })

@@ -13,7 +13,6 @@ import {
 	RecordQlegalSalesInvoiceSchema,
 	RecordQlegalServiceInvoiceSchema,
 	RecordSalesInvoicePrintSchema,
-	RecordSalesPaymentSchema,
 	SalesInvoiceIdSchema,
 	SalesInvoiceReceiptPreviewSchema,
 	SalesInvoiceSchema,
@@ -72,16 +71,6 @@ export const salesInvoicesContract = {
 			tags: [SALES_INVOICE_TAG],
 		})
 		.input(PostSalesInvoiceSchema)
-		.output(SalesInvoiceSchema),
-
-	recordPayment: oc
-		.route({
-			method: "POST",
-			path: "/sales-invoice-official-receipt/invoices/{id}/payments",
-			summary: "Record payment for a posted sales invoice",
-			tags: [SALES_INVOICE_TAG],
-		})
-		.input(RecordSalesPaymentSchema)
 		.output(SalesInvoiceSchema),
 
 	recordQlegalPlatformFee: oc

@@ -2,7 +2,6 @@ import { journalBatchAuditEvents, journalBatches, journalBatchLines } from "@rep
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
 
-import { AccountingEngineService } from "./accounting-engine.service"
 import { CanonicalPostingService } from "./canonical-posting.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
@@ -58,72 +57,6 @@ beforeEach(() => {
 })
 
 describe("journal source and review authorization", () => {
-	it.each(["sales-invoice", "payments", "accounts-payable", "unknown-module"])(
-		"rejects caller claims to %s even with an approved status",
-		async sourceModule => {
-			const service = new AccountingEngineService({} as never)
-			await expect(
-				service.generateBatch(
-					{
-						sourceModule,
-						companyId: "company-a",
-						sourceRecordId: "foreign-id",
-						sourceStatus: "approved",
-						description: "Forged source",
-						lines,
-					} as never,
-					admin.id,
-					"super_administrator"
-				)
-			).rejects.toThrow("source document module")
-		}
-	)
-
-	it("does not let a forged super-administrator role grant manual permission", async () => {
-		jest.mocked(requireCompanyActor).mockResolvedValue({ ...admin, isAdmin: false } as never)
-		const service = new AccountingEngineService({} as never)
-		await expect(
-			service.generateBatch(
-				{ sourceModule: "manual", lines } as never,
-				admin.id,
-				"super_administrator"
-			)
-		).rejects.toThrow("Company accounting access")
-	})
-
-	it.each(["queued", "exception"])("cannot post an unreviewed %s batch", async status => {
-		const canonical = { post: jest.fn() }
-		const service = new AccountingEngineService(canonical as never) as any
-		service.getBatchRowForActor = jest.fn(async () => ({ ...batch, status }))
-		await expect(service.postBatch({ id: batch.id }, admin.id)).rejects.toThrow(
-			"independent review"
-		)
-		expect(canonical.post).not.toHaveBeenCalled()
-	})
-
-	it("retry cannot turn an old unapproved source proposal into a postable manual batch", async () => {
-		const service = new AccountingEngineService({} as never) as any
-		service.getBatchRowForActor = jest.fn(async () => ({
-			...batch,
-			sourceModule: "sales-invoice",
-			status: "exception",
-		}))
-		await expect(
-			service.retryBatch({ id: batch.id, reason: "retry", lines }, admin.id)
-		).rejects.toThrow("source document module")
-	})
-
-	it("rejects a generator reviewing their own batch inside the locked transaction", async () => {
-		const service = new AccountingEngineService({} as never) as any
-		const tx = transaction(
-			new Map([[journalBatches, [{ ...batch, status: "queued", generatedById: admin.id }]]])
-		)
-		service.db = { transaction: (work: (tx: unknown) => unknown) => work(tx) }
-		await expect(
-			service.setBatchStatus({ id: batch.id, status: "reviewed" }, admin.id)
-		).rejects.toThrow("different company reviewer")
-	})
-
 	it.each([
 		[{ ...batch, status: "queued" }, "reviewer-a", lines, "no longer reviewed"],
 		[batch, batch.generatedById, lines, "independent review"],

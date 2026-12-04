@@ -175,7 +175,7 @@ function ChartPanel({ tall = false }: { tall?: boolean }) {
 					<div key={index} className="relative flex min-w-0 flex-1 items-end">
 						<Skeleton
 							style={{ height: `${height}%` }}
-							className="min-h-3 w-full rounded-t-md rounded-b-none"
+							className="min-h-3 w-full rounded-b-none rounded-t-md"
 						/>
 					</div>
 				))}
@@ -270,23 +270,6 @@ export function WorkspaceSkeletonContent({ spec }: { spec: WorkspaceLoadingSpec 
 					</div>
 				</div>
 			)
-		case "analytics":
-			return (
-				<div className="space-y-5">
-					<Filters count={spec.filters} />
-					<Metrics count={spec.metrics} />
-					<Tabs count={spec.tabs} />
-					<div className="grid min-w-0 gap-5 lg:grid-cols-3">
-						{Array.from({ length: spec.cards ?? 3 }, (_, index) => (
-							<SummaryList key={index} count={2} />
-						))}
-					</div>
-					<div className="grid min-w-0 gap-5 xl:grid-cols-2">
-						<ChartPanel />
-						<ChartPanel />
-					</div>
-				</div>
-			)
 		case "catalog":
 			return (
 				<div
@@ -302,99 +285,6 @@ export function WorkspaceSkeletonContent({ spec }: { spec: WorkspaceLoadingSpec 
 							<Skeleton className="mt-5 h-4 w-20" />
 						</div>
 					))}
-				</div>
-			)
-		case "source-links":
-			return (
-				<div data-loading-layout="source-links" className="grid min-w-0 gap-4 sm:grid-cols-2">
-					{Array.from({ length: spec.cards ?? 2 }, (_, index) => (
-						<div
-							key={index}
-							className="bg-card flex min-w-0 items-center gap-5 rounded-2xl border p-6"
-						>
-							<div className="min-w-0 flex-1 space-y-3">
-								<Skeleton className="h-5 w-48 max-w-full" />
-								<Skeleton className="h-3 w-full" />
-							</div>
-							<Skeleton className="size-5 shrink-0" />
-						</div>
-					))}
-				</div>
-			)
-		case "receivables":
-			return (
-				<div className="min-w-0 space-y-5">
-					<Metrics count={spec.metrics} />
-					<Tabs count={spec.tabs} />
-					<Filters count={spec.filters} />
-					<div
-						data-loading-layout="receivables-entry-forms"
-						className="grid min-w-0 items-start gap-4 lg:grid-cols-3"
-					>
-						<FormPanel fields={8} columns />
-						<FormPanel fields={5} />
-						<FormPanel fields={5} />
-					</div>
-					<TablePanel columns={spec.columns} heading />
-					<div className="grid min-w-0 gap-5 xl:grid-cols-2">
-						<TablePanel columns={6} rows={4} heading />
-						<TablePanel columns={6} rows={4} heading />
-					</div>
-					<TablePanel columns={3} rows={5} pagination={false} heading />
-				</div>
-			)
-		case "ledger":
-			return (
-				<div className="min-w-0 space-y-5">
-					<Metrics count={spec.metrics} />
-					<Tabs count={spec.tabs} />
-					<div className="bg-card rounded-xl border p-4">
-						<Filters count={spec.filters} />
-					</div>
-					<TablePanel columns={spec.columns} rows={10} />
-				</div>
-			)
-		case "statement":
-			return (
-				<div className="min-w-0 space-y-5">
-					<Metrics count={spec.metrics} />
-					<Filters count={spec.filters} />
-					<div data-loading-layout="statement-runs">
-						<TablePanel columns={spec.columns} heading />
-					</div>
-				</div>
-			)
-		case "treasury":
-			return (
-				<div className="min-w-0 space-y-5">
-					<Metrics count={spec.metrics} />
-					<Tabs count={spec.tabs} />
-					<div
-						data-loading-layout="treasury-dashboard"
-						className="grid min-w-0 items-start gap-5 xl:grid-cols-2"
-					>
-						<TablePanel columns={4} rows={5} pagination={false} heading />
-						<TablePanel columns={5} rows={5} pagination={false} heading />
-					</div>
-				</div>
-			)
-		case "reconciliation":
-			return (
-				<div className="min-w-0 space-y-5">
-					<Metrics count={spec.metrics} />
-					<section className="bg-card space-y-5 rounded-xl border p-5">
-						<PanelHeading action />
-						<Filters count={spec.filters} />
-					</section>
-					<Tabs count={spec.tabs} />
-					<TablePanel columns={spec.columns} />
-					<div
-						data-loading-layout="reconciliation-sources"
-						className="grid min-w-0 gap-5 xl:grid-cols-2"
-					>
-						<TablePanel columns={5} rows={4} pagination={false} heading />
-						<TablePanel columns={5} rows={4} pagination={false} heading />
-					</div>
 				</div>
 			)
 		case "settings":
@@ -471,64 +361,6 @@ export function WorkspaceSkeletonContent({ spec }: { spec: WorkspaceLoadingSpec 
 						</div>
 					</section>
 					<FormPanel fields={3} />
-				</div>
-			)
-		case "bir-returns":
-			return (
-				<div data-loading-layout="saved-tax-returns" className="min-w-0 space-y-5">
-					{spec.metrics ? <Metrics count={spec.metrics} plain /> : null}
-					<Filters count={spec.filters} />
-					<TablePanel columns={spec.columns} />
-				</div>
-			)
-		case "inventory":
-			return (
-				<div data-loading-layout="inventory-report" className="min-w-0 space-y-5">
-					<Tabs count={2} />
-					<div className="flex min-w-0 flex-wrap items-end justify-between gap-4">
-						<div className="w-48 max-w-full">
-							<Filters count={1} />
-						</div>
-						<div className="flex flex-wrap gap-2">
-							<Skeleton className="h-9 w-24 rounded-lg" />
-							<Skeleton className="h-9 w-28 rounded-lg" />
-							<Skeleton className="h-9 w-28 rounded-lg" />
-						</div>
-					</div>
-					<Metrics count={spec.metrics} plain />
-					<Tabs count={spec.tabs} />
-					<Filters count={spec.filters} />
-					<TablePanel columns={spec.columns} />
-				</div>
-			)
-		case "approval":
-			return (
-				<div data-loading-layout="approval-workflow" className="min-w-0 space-y-5">
-					<section className="bg-card min-w-0 space-y-5 rounded-xl border p-4">
-						<Filters count={spec.filters} />
-						<DataTableSkeleton
-							columnCount={spec.columns}
-							rowCount={3}
-							showPagination={false}
-							announce={false}
-						/>
-						<div className="flex gap-2">
-							<Skeleton className="h-10 w-24 rounded-lg" />
-							<Skeleton className="h-10 w-32 rounded-lg" />
-						</div>
-					</section>
-					<TablePanel columns={5} rows={5} pagination={false} heading />
-				</div>
-			)
-		case "compile-reports":
-			return (
-				<div data-loading-layout="report-compilation" className="min-w-0 space-y-5">
-					<section className="bg-card space-y-4 rounded-xl border p-4">
-						<Filters count={spec.filters} />
-						<Metrics count={spec.metrics} />
-					</section>
-					<TablePanel columns={spec.columns} rows={8} pagination={false} heading />
-					<TablePanel columns={5} rows={5} heading />
 				</div>
 			)
 		case "information":

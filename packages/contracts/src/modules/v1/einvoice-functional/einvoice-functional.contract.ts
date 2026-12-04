@@ -27,8 +27,6 @@ import {
 	SaveBranchSeriesSchema,
 	SchemaStatusSchema,
 	SendBuyerInvoiceSchema,
-	StatutoryBookQuerySchema,
-	StatutoryBookRowSchema,
 	SyncOfflineSerialResultSchema,
 	SyncOfflineSerialSchema,
 } from "./einvoice-functional.schema.js"
@@ -44,16 +42,6 @@ export const einvoiceFunctionalContract = {
 			tags: [TAG],
 		})
 		.output(SchemaStatusSchema),
-
-	statutoryBook: oc
-		.route({
-			method: "GET",
-			path: "/einvoice/statutory-books",
-			summary: "Statutory beneficiary sales book",
-			tags: [TAG],
-		})
-		.input(StatutoryBookQuerySchema)
-		.output(z.array(StatutoryBookRowSchema)),
 
 	manualInvoices: oc
 		.route({
@@ -121,16 +109,6 @@ export const einvoiceFunctionalContract = {
 		})
 		.input(SaveBranchSchema)
 		.output(BranchRecordSchema),
-
-	sendReceipt: oc
-		.route({
-			method: "POST",
-			path: "/einvoice/send-receipt",
-			summary: "Email a payment receipt PDF to the buyer",
-			tags: [TAG],
-		})
-		.input(SendBuyerInvoiceSchema)
-		.output(BuyerDeliveryResultSchema),
 
 	sendToBuyer: oc
 		.route({

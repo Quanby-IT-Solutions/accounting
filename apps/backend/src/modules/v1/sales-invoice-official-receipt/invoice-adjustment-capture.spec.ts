@@ -1,9 +1,8 @@
-import { refundTransactions, salesInvoices, salesReturns, voidTransactions } from "@repo/db/schema"
+import { refundTransactions, salesInvoices, salesReturns } from "@repo/db/schema"
 
 import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
 import { RefundTransactionsService } from "@/modules/v1/refund-transactions/refund-transactions.service"
 import { SalesReturnsService } from "@/modules/v1/sales-returns/sales-returns.service"
-import { VoidTransactionsService } from "@/modules/v1/void-transactions/void-transactions.service"
 
 jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
@@ -15,14 +14,6 @@ jest.mock("@/modules/v1/adjustment-documents/adjustment-document.factory", () =>
 }))
 
 const kinds = [
-	{
-		Service: VoidTransactionsService,
-		table: voidTransactions,
-		timestamp: "voidedAt",
-		event: "invoice_voided",
-		entryMethod: "createVoidReversalEntry",
-		status: "voided",
-	},
 	{
 		Service: RefundTransactionsService,
 		table: refundTransactions,
@@ -37,7 +28,7 @@ const kinds = [
 		timestamp: "returnedAt",
 		event: "sales_return",
 		entryMethod: "createReturnReversalEntry",
-		status: "refunded",
+		status: "paid",
 	},
 ] as const
 
@@ -62,7 +53,6 @@ function fixture(kind: (typeof kinds)[number], raced = false) {
 			salesInvoiceId: 5,
 			originalJournalEntryId: 20,
 			reversalJournalEntryId: null as number | null,
-			voidedAt: new Date(0),
 			refundedAt: new Date(0),
 			returnedAt: new Date(0),
 			refundAmount: "50.00",
@@ -131,15 +121,10 @@ function fixture(kind: (typeof kinds)[number], raced = false) {
 			state.documents.push({ invoiceId, event, invoice: structuredClone(state.invoice) })
 		}),
 	}
-	const service: any = new kind.Service(
-		{} as never,
-		archive as never,
-		{ reverseWithinTransaction: jest.fn() } as never
-	)
+	const service: any = new kind.Service({} as never, archive as never)
 	Object.defineProperty(service, "db", { value: { transaction, select } })
 	service.getInvoice = jest.fn(async () => structuredClone(state.invoice))
 	service.assertInvoiceWorkspace = jest.fn(async () => structuredClone(state.invoice))
-	service.assertInvoiceCanBeVoided = jest.fn(async () => [])
 	service.assertInvoiceCanBeRefunded = jest.fn()
 	service.assertInvoiceCanBeReturned = jest.fn()
 	service.getRefundableBalance = jest.fn(async () => 100)
@@ -158,9 +143,9 @@ function fixture(kind: (typeof kinds)[number], raced = false) {
 		service.validateInvoiceReferences = jest.fn()
 		service.validateRefundReferences = jest.fn()
 		service.getOwnedJournal = jest.fn()
-		service.getLinkedReturn = jest.fn(async () => null)
+		service.getLinkedReturn = jest.fn(async () => ({ returnedAt: new Date(1) }))
 		service.refundFinancialState = jest.fn(async () => ({
-			postedReturns: 0,
+			postedReturns: 50,
 			postedStandaloneRefunds: 0,
 		}))
 	}
@@ -199,13 +184,12 @@ describe.each(kinds)("$event document capture", kind => {
 				tx,
 				true
 			)
-		else if (kind.Service === SalesReturnsService)
+		else
 			expect(service.getInvoice).toHaveBeenCalledWith(
 				5,
 				expect.objectContaining({ companyId: "company-a", client: tx }),
 				true
 			)
-		else expect(service.getInvoice).toHaveBeenCalledWith(5, tx, true)
 		expect(service.getInvoice.mock.invocationCallOrder.at(-1)).toBeLessThan(
 			service[kind.entryMethod].mock.invocationCallOrder[0]
 		)
@@ -214,7 +198,11 @@ describe.each(kinds)("$event document capture", kind => {
 			expect.objectContaining({
 				invoiceId: 5,
 				event: kind.event,
-				invoice: expect.objectContaining({ status: kind.status }),
+				invoice: expect.objectContaining({
+					status: kind.status,
+					amountPaid: kind.Service === RefundTransactionsService ? "50.00" : "100.00",
+					balanceDue: "0.00",
+				}),
 			}),
 		])
 		expect(state.journals).toEqual([77])

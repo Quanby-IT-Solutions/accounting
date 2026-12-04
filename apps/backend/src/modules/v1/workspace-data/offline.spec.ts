@@ -16,7 +16,6 @@ jest.mock("@repo/contracts", () => ({
 jest.mock("../sales-invoice-official-receipt/sales-invoice-official-receipt.service", () => ({
 	SalesInvoiceOfficialReceiptService: class {},
 }))
-jest.mock("./accounting-records", () => ({ SAVE: jest.fn() }))
 jest.mock("./offline-receipts", () => ({ findOfflineReceipt: jest.fn() }))
 
 describe("authenticated offline sync", () => {
@@ -59,6 +58,19 @@ describe("authenticated offline sync", () => {
 			.mocked(requireCompanyBranchScope)
 			.mockResolvedValue({ companyId: "company", branchId: 1, actor: { id: "user" } } as never)
 	})
+
+	it.each(["schedule", "backup-plan"])(
+		"rejects retired %s operations before accessing receipts or invoices",
+		async kind => {
+			const { service, create, get } = fixture()
+			await expect(service.sync({ user: { id: "user" } }, { ...body, kind })).rejects.toThrow(
+				"Unsupported offline operation"
+			)
+			expect(findOfflineReceipt).not.toHaveBeenCalled()
+			expect(create).not.toHaveBeenCalled()
+			expect(get).not.toHaveBeenCalled()
+		}
+	)
 
 	it("rechecks branch authority before returning a completed offline acknowledgement", async () => {
 		const { service, get } = fixture()

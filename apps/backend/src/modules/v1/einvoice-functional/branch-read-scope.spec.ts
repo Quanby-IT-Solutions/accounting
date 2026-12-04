@@ -31,9 +31,6 @@ jest.mock(
 	"@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service",
 	() => ({ SalesInvoiceOfficialReceiptService: class {} })
 )
-jest.mock("@/modules/v1/sales-summary/sales-summary.service", () => ({
-	SalesSummaryService: class {},
-}))
 
 const dialect = new PgDialect()
 function fixture(branchId: number | null = 3, isAdmin = false, code = "001") {

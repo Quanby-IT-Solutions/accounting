@@ -1,7 +1,6 @@
 import { z } from "zod"
 
 import { APP_ROLES } from "../../../app-roles.js"
-import { ApprovalRoleSchema } from "../approval-sequence/approval-sequence.schema.js"
 
 const NotificationAudienceValues = ["all", ...APP_ROLES] as const
 
@@ -14,7 +13,7 @@ export const AppNotificationSchema = z.object({
 	createdAt: z.string(),
 	audience: NotificationAudienceSchema,
 	// Retained only to render historic records. New read state is per user.
-	readByRoles: z.array(ApprovalRoleSchema).default([]),
+	readByRoles: z.array(z.enum(APP_ROLES)).default([]),
 	readByUserIds: z.array(z.string()).default([]),
 	deepLink: z.string().optional(),
 	context: z.record(z.string(), z.unknown()).optional(),

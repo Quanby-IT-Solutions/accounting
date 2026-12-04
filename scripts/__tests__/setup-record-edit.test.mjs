@@ -73,70 +73,15 @@ function loadSource(path, modules, fetch, globals = {}) {
 	return module.exports
 }
 
-function serverFixture(status = "Active") {
-	let row = {
-		id: "42",
-		referenceNo: "COA-42",
-		accountCode: "4200",
-		accountName: "Custom Revenue",
-		accountType: "Income",
-		normalBalance: "Credit",
-		isPostingAccount: "Yes",
-		isSystemRequired: "No",
-		accountNotes: "Original account notes.",
-	}
-	let accountStatus = status.toLowerCase().replaceAll(" ", "_")
-	let isActive = accountStatus === "active"
-	const records = () => [
-		{
-			...row,
-			status:
-				{ draft: "Draft", active: "Active", for_review: "For Review", archived: "Archived" }[
-					accountStatus
-				] ?? (isActive ? "Active" : "Archived"),
-		},
-	]
+function serverFixture() {
 	const requests = []
-	const server = {
+	return {
 		requests,
-		failure: null,
-		nextRead: null,
-		nextReadFailure: null,
-		beforePatch: null,
-		get rows() {
-			return clone(records())
-		},
 		async fetch(url, options = {}) {
-			const request = { url, method: options.method ?? "GET" }
-			if (options.body) request.body = JSON.parse(options.body)
-			requests.push(request)
-			if (url === "/api/setup/module-records?module=chart-of-accounts") {
-				const snapshot = clone(records())
-				const read = server.nextRead
-				const failure = server.nextReadFailure
-				server.nextRead = null
-				server.nextReadFailure = null
-				if (read) await read
-				if (failure === "http")
-					return { ok: false, status: 503, json: async () => ({ message: "Read unavailable." }) }
-				return { ok: true, json: async () => ({ records: snapshot }) }
-			}
-			assert.equal(url, "/api/v1/setup/records/accounts/42")
-			assert.equal(options.method, "PATCH")
-			assert.equal(options.headers["Content-Type"], "application/json")
-			if (server.beforePatch) await server.beforePatch
-			if (server.failure === "network") throw new Error("Network unavailable")
-			if (server.failure === "http")
-				return { ok: false, json: async () => ({ message: "Account code already exists." }) }
-			const { status: nextStatus, ...fields } = request.body
-			row = { ...row, ...fields }
-			// Match the backend's explicit account lifecycle and posting eligibility.
-			accountStatus = nextStatus.toLowerCase().replaceAll(" ", "_")
-			isActive = accountStatus === "active"
-			return { ok: true, json: async () => ({ ok: true }) }
+			requests.push({ url, method: options.method ?? "GET" })
+			throw new Error("Unexpected request from company profile fixture")
 		},
 	}
-	return server
 }
 
 function nodes(value) {
@@ -173,7 +118,7 @@ function visibleNodes(value) {
 async function mount(
 	server,
 	overrides = {},
-	pageSlug = "chart-of-accounts",
+	pageSlug = "tax-configuration",
 	onboarding = false,
 	drafts = {},
 	progressOptions = {}
@@ -222,7 +167,6 @@ async function mount(
 			"react/jsx-runtime": runtime,
 			"@/core/lib/api-error": { getApiErrorMessage: (data, fallback) => data?.message ?? fallback },
 			"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
-			"./chart-of-account-records": { CHART_OF_ACCOUNT_RECORDS: [] },
 		},
 		server.fetch
 	).default().props
@@ -1132,212 +1076,6 @@ test("invalid initial Company wizard Save makes no API writes", async () => {
 	assert.equal(server.row.status, "Draft")
 })
 
-test("chart edit saves every editable account field through an authoritative reload", async () => {
-	const server = serverFixture()
-	const page = await mount(server)
-	page.edit()
-	const edits = {
-		accountCode: "6100",
-		accountName: "Office Expenses",
-		accountType: "Expense",
-		normalBalance: "Debit",
-		isPostingAccount: "No",
-		isSystemRequired: "Yes",
-		accountNotes: "Updated chart of accounts notes.",
-		status: "Active",
-	}
-	for (const [key, value] of Object.entries(edits)) page.set(key, value)
-	await page.save()
-	page.render()
-	assert.equal(page.pending(), undefined)
-	for (const [key, value] of Object.entries(edits)) assert.equal(page.row()[key], value, key)
-	assert.deepEqual(
-		server.requests.map(request => request.method),
-		["GET", "PATCH", "GET"]
-	)
-	assert.equal(server.requests[1].body.id, "42")
-	const reloaded = await mount(server)
-	for (const [key, value] of Object.entries(edits)) assert.equal(reloaded.row()[key], value, key)
-})
-
-for (const [accountType, normalBalance, accountNotes] of [
-	["Contra Asset", "Credit", "Accumulated depreciation"],
-	["Contra Equity", "Debit", "Treasury shares"],
-])
-	test(`${accountType} is available when adding an account and retains its normal balance after save and reload`, async () => {
-		const server = serverFixture()
-		const page = await mount(server)
-		page.create()
-		assert.ok(
-			nodes(page.field("accountType")).some(
-				node => node.type === "option" && node.props.value === accountType
-			)
-		)
-		assert.equal(page.field("normalBalance").props.value, "Debit")
-		page.set("normalBalance", normalBalance === "Credit" ? "Debit" : "Credit")
-		page.set("accountType", accountType)
-		assert.equal(page.field("normalBalance").props.value, normalBalance)
-		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
-
-		page.edit()
-		page.set("normalBalance", normalBalance === "Credit" ? "Debit" : "Credit")
-		page.set("accountType", accountType)
-		await page.save()
-		const reloaded = await mount(server)
-		assert.equal(reloaded.row().accountType, accountType)
-		assert.equal(reloaded.row().normalBalance, normalBalance)
-		reloaded.edit()
-		reloaded.set("accountNotes", accountNotes)
-		assert.equal(reloaded.field("normalBalance").props.value, normalBalance)
-	})
-
-test("editing an archived account can restore Active while changing account information", async () => {
-	const server = serverFixture("Archived")
-	const page = await mount(server)
-	page.edit()
-	page.set("accountName", "Restored Revenue")
-	page.set("status", "Active")
-	await page.save()
-	page.render()
-	assert.equal(page.row().status, "Active")
-	assert.equal((await mount(server)).row().accountName, "Restored Revenue")
-})
-
-test("account persistence does not depend on showing onboarding seed records", async () => {
-	const server = serverFixture()
-	const page = await mount(server, { showOnboardingRecords: false })
-	page.edit()
-	page.set("accountName", "Company account edit")
-	await page.save()
-	page.render()
-	assert.equal(page.row().accountName, "Company account edit")
-	assert.deepEqual(
-		server.requests.map(request => request.method),
-		["GET", "PATCH", "GET"]
-	)
-	assert.equal((await mount(server)).row().accountName, "Company account edit")
-})
-
-for (const failure of ["http", "network"]) {
-	test(`chart edit ${failure} failure retains the existing row and unsaved fields`, async () => {
-		const server = serverFixture()
-		const original = server.rows[0]
-		server.failure = failure
-		const page = await mount(server)
-		page.edit()
-		page.set("accountName", "Unsaved account")
-		await page.save()
-		page.render()
-		assert.deepEqual(clone(page.row()), original)
-		assert.ok(page.pending())
-		assert.equal(page.field("accountName").props.value, "Unsaved account")
-		assert.match(
-			page.text(),
-			failure === "http" ? /Account code already exists/ : /Network unavailable/
-		)
-	})
-}
-
-test("a realtime read started before Save Changes cannot revert the successful edit", async () => {
-	const server = serverFixture()
-	const page = await mount(server)
-	page.edit()
-	page.set("accountName", "Saved account name")
-	const staleRead = deferred()
-	server.nextRead = staleRead.promise
-	const refresh = page.refresh()
-	await page.save()
-	page.render()
-	assert.equal(page.row().accountName, "Saved account name")
-	staleRead.resolve()
-	await refresh
-	page.render()
-	assert.equal(page.row().accountName, "Saved account name")
-	assert.equal((await mount(server)).row().accountName, "Saved account name")
-})
-
-test("post-save HTTP refresh failure keeps the committed fields visible with a reload warning", async () => {
-	const server = serverFixture()
-	const page = await mount(server)
-	page.edit()
-	page.set("accountName", "Committed account name")
-	page.set("accountNotes", "Committed account notes")
-	page.set("status", "For Review")
-	server.nextReadFailure = "http"
-	await page.save()
-	page.render()
-	assert.equal(page.pending(), undefined)
-	assert.equal(page.row().accountName, "Committed account name")
-	assert.equal(page.row().accountNotes, "Committed account notes")
-	assert.equal(page.row().status, "For Review")
-	assert.match(page.text(), /Saved successfully, but the table could not refresh\. Please reload\./)
-	assert.deepEqual(
-		server.requests.map(request => request.method),
-		["GET", "PATCH", "GET"]
-	)
-	const reloaded = await mount(server)
-	assert.equal(reloaded.row().accountName, "Committed account name")
-	assert.equal(reloaded.row().accountNotes, "Committed account notes")
-	assert.equal(reloaded.row().status, "For Review")
-})
-
-test("a custom account save callback owns persistence without an additional setup PATCH", async () => {
-	const server = serverFixture()
-	const calls = []
-	const page = await mount(server, {
-		onSave: async (draft, mode) => {
-			calls.push({ draft: clone(draft), mode })
-			return null
-		},
-	})
-	page.edit()
-	page.set("accountName", "Custom save account")
-	await page.save()
-	page.render()
-	assert.equal(calls.length, 1)
-	assert.equal(calls[0].mode, "edit")
-	assert.equal(calls[0].draft.accountName, "Custom save account")
-	assert.equal(server.requests.filter(request => request.method === "PATCH").length, 0)
-	assert.equal(server.requests.filter(request => request.method === "GET").length, 2)
-})
-
-test("repeated Save Changes clicks send only one account mutation", async () => {
-	const server = serverFixture()
-	const page = await mount(server)
-	page.edit()
-	page.set("accountName", "Saved once")
-	const pendingPatch = deferred()
-	server.beforePatch = pendingPatch.promise
-	const firstSave = page.save()
-	const secondSave = page.save()
-	assert.equal(server.requests.filter(request => request.method === "PATCH").length, 1)
-	pendingPatch.resolve()
-	await Promise.all([firstSave, secondSave])
-	page.render()
-	assert.equal(page.row().accountName, "Saved once")
-	assert.equal(server.requests.filter(request => request.method === "GET").length, 2)
-})
-
-for (const status of ["Draft", "For Review", "Archived"]) {
-	test(`chart edit persists ${status} status and edited fields after reload`, async () => {
-		const server = serverFixture()
-		const page = await mount(server)
-		page.edit()
-		const options = nodes(page.field("status"))
-			.filter(node => node.type === "option")
-			.map(node => node.props.value)
-		assert.ok(options.includes(status), `${status} must be available for account editing`)
-		page.set("status", status)
-		page.set("accountName", `${status} account name`)
-		await page.save()
-		page.render()
-		assert.equal(page.row().status, status)
-		const reloaded = await mount(server)
-		assert.equal(reloaded.row().status, status)
-		assert.equal(reloaded.row().accountName, `${status} account name`)
-	})
-}
-
 function taxServerFixture() {
 	const createdRows = []
 	let record = {
@@ -1408,9 +1146,7 @@ test("tax edit saves every editable field by record ID and preserves its percent
 		name: "Updated rule",
 		taxType: "VATable",
 		rate: "0.5000",
-		outputVatAccount: "2110 - Tax Control",
-		birPaymentTaxTypeCode: "PT",
-		birPaymentAtc: "PT010",
+
 		effectiveFrom: "2026-02-01",
 		effectiveTo: "2027-01-31",
 		isDefault: "Yes",
@@ -1460,23 +1196,10 @@ test("tax notes and expiry can be cleared and remain cleared after reload", asyn
 		assert.equal(reloaded.row()[key], "")
 })
 
-test("VATable tax requires an explicit posting account rather than restoring a cleared mapping", async () => {
+test("exempt sales save without an output VAT mapping", async () => {
 	const server = taxServerFixture()
 	const page = await mountTax(server)
 	page.edit()
-	page.set("outputVatAccount", "")
-	await page.save()
-	page.render()
-	assert.ok(page.pending())
-	assert.match(page.text(), /Output VAT Account is required/)
-	assert.equal(server.requests.length, 1)
-})
-
-test("exempt sales can clear the output VAT mapping and save without one", async () => {
-	const server = taxServerFixture()
-	const page = await mountTax(server)
-	page.edit()
-	page.set("outputVatAccount", "")
 	page.set("taxType", "VAT Exempt")
 	page.set("rate", "0")
 	assert.equal(page.field("outputVatAccount"), undefined)
@@ -1485,7 +1208,7 @@ test("exempt sales can clear the output VAT mapping and save without one", async
 	assert.equal(page.pending(), undefined)
 	const reloaded = await mountTax(server)
 	assert.equal(reloaded.row().taxType, "VAT Exempt")
-	assert.equal(reloaded.row().outputVatAccount, "")
+	assert.equal(reloaded.row().rate, "0")
 })
 
 for (const failure of ["network", "http"]) {
@@ -1559,18 +1282,7 @@ test("a saved tax create with a failed reload never fabricates an unusable local
 	const page = await mountTax(server)
 	page.create()
 	const draft = { ...server.rows[0], code: "NEW-TAX", name: "New tax rule", status: "Draft" }
-	for (const key of [
-		"code",
-		"name",
-		"taxType",
-		"rate",
-		"outputVatAccount",
-		"birPaymentTaxTypeCode",
-		"birPaymentAtc",
-		"effectiveFrom",
-		"isDefault",
-		"status",
-	])
+	for (const key of ["code", "name", "taxType", "rate", "effectiveFrom", "isDefault", "status"])
 		page.set(key, draft[key])
 	server.nextReadFailure = true
 	await page.save()
@@ -1608,12 +1320,6 @@ function onboardingRecordServer() {
 }
 
 for (const [module, slug, nextHref, guidance] of [
-	[
-		"accounts",
-		"chart-of-accounts",
-		"/accounting/tax-configuration",
-		/activate an account with Posting Account set to Yes/,
-	],
 	[
 		"tax",
 		"tax-configuration",
@@ -1670,29 +1376,16 @@ for (const [module, slug, nextHref, guidance] of [
 			const page = await setup(server, async () => readiness(status === "Active"), {
 				showOnboardingRecords: false,
 			})
-			const values =
-				module === "accounts"
-					? {
-							accountCode: "4201",
-							accountName: "Reviewed service revenue",
-							accountType: "Income",
-							normalBalance: "Credit",
-							isPostingAccount: "Yes",
-							isSystemRequired: "No",
-							status,
-						}
-					: {
-							code: "VAT12-REVIEW",
-							name: "Reviewed VAT code",
-							taxType: "VATable",
-							rate: "12.0000",
-							outputVatAccount: "2100 - Output VAT Payable",
-							birPaymentTaxTypeCode: "VAT",
-							birPaymentAtc: "VT010",
-							effectiveFrom: "2026-11-16",
-							isDefault: "No",
-							status,
-						}
+			const values = {
+				code: "VAT12-REVIEW",
+				name: "Reviewed VAT code",
+				taxType: "VATable",
+				rate: "12.0000",
+
+				effectiveFrom: "2026-11-16",
+				isDefault: "No",
+				status,
+			}
 			for (const [key, value] of Object.entries(values)) page.set(key, value)
 			await page.continue()
 			page.render()

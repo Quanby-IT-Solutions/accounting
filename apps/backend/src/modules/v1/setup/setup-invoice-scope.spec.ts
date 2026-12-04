@@ -31,6 +31,7 @@ describe("invoice setup API scope", () => {
 	it("rejects chart mutations for administrators before calling the service", async () => {
 		const { controller, service } = fixture()
 		const operations = [
+			// @ts-expect-error Historical clients can still submit this retired setup step.
 			() => controller.saveStep({ step: "accounts", draft: {} }, session),
 			() => controller.initializeRecords({ module: "accounts" }, session),
 			() => controller.updateRecord("accounts", "4", { accountName: "Changed" }, session),

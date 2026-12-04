@@ -13,7 +13,7 @@ type StoredRecord = Record<string, unknown> & {
 	isSystemRequired: boolean
 }
 
-function fixture(moduleKey = "accounts", overrides: Partial<StoredRecord> = {}) {
+function fixture(moduleKey = "tax", overrides: Partial<StoredRecord> = {}) {
 	const service = new SetupService()
 	const record: StoredRecord = {
 		id: 4,
@@ -69,21 +69,18 @@ function fixture(moduleKey = "accounts", overrides: Partial<StoredRecord> = {}) 
 }
 
 describe("persisted setup record archive and restore", () => {
-	it.each(["accounts", "tax"])(
-		"keeps %s archived after an authoritative reload",
-		async moduleKey => {
-			const { service, record, listModule } = fixture(moduleKey)
-			await expect(service.updateRecordStatus(moduleKey, 4, "Archived", "actor")).resolves.toEqual({
-				ok: true,
-			})
-			expect(record.isActive).toBe(false)
-			expect((await service.listModuleRecords("actor", listModule)).records).toEqual([
-				expect.objectContaining({ id: "4", status: "Archived" }),
-			])
-		}
-	)
+	it.each(["tax"])("keeps %s archived after an authoritative reload", async moduleKey => {
+		const { service, record, listModule } = fixture(moduleKey)
+		await expect(service.updateRecordStatus(moduleKey, 4, "Archived", "actor")).resolves.toEqual({
+			ok: true,
+		})
+		expect(record.isActive).toBe(false)
+		expect((await service.listModuleRecords("actor", listModule)).records).toEqual([
+			expect.objectContaining({ id: "4", status: "Archived" }),
+		])
+	})
 
-	it.each(["accounts", "tax"])("restores %s as active after a reload", async moduleKey => {
+	it.each(["tax"])("restores %s as active after a reload", async moduleKey => {
 		const { service, record, listModule } = fixture(moduleKey, { isActive: false })
 		await service.updateRecordStatus(moduleKey, 4, "Active", "actor")
 		expect(record.isActive).toBe(true)
@@ -92,7 +89,7 @@ describe("persisted setup record archive and restore", () => {
 		])
 	})
 
-	it.each(["accounts", "tax"])(
+	it.each(["tax"])(
 		"updates only the %s status without replacing server details",
 		async moduleKey => {
 			const { service, record, queries } = fixture(moduleKey)
@@ -115,7 +112,7 @@ describe("persisted setup record archive and restore", () => {
 		}
 	)
 
-	it.each(["accounts", "tax"])("cannot archive another company's %s record", async moduleKey => {
+	it.each(["tax"])("cannot archive another company's %s record", async moduleKey => {
 		const { service, record, execute } = fixture(moduleKey, { companyId: "other-company" })
 		await expect(service.updateRecordStatus(moduleKey, 4, "Archived", "actor")).rejects.toThrow(
 			"Record not found in your company."
@@ -126,36 +123,18 @@ describe("persisted setup record archive and restore", () => {
 
 	it("does not create or modify an absent record", async () => {
 		const { service, record, execute } = fixture()
-		await expect(service.updateRecordStatus("accounts", 99, "Archived", "actor")).rejects.toThrow(
+		await expect(service.updateRecordStatus("tax", 99, "Archived", "actor")).rejects.toThrow(
 			"Record not found in your company."
 		)
 		expect(record.isActive).toBe(true)
 		expect(execute).toHaveBeenCalledTimes(1)
 	})
 
-	it("rejects system-required account archive using the stored flag", async () => {
-		const { service, record, execute } = fixture("accounts", { isSystemRequired: true })
-		await expect(service.updateRecordStatus("accounts", 4, "Archived", "actor")).rejects.toThrow(
-			"System-required accounts cannot be archived."
-		)
-		expect(record.isActive).toBe(true)
-		expect(execute).toHaveBeenCalledTimes(1)
-	})
-
-	it("can restore a system-required account", async () => {
-		const { service, record } = fixture("accounts", {
-			isActive: false,
-			isSystemRequired: true,
-		})
-		await service.updateRecordStatus("accounts", 4, "Active", "actor")
-		expect(record.isActive).toBe(true)
-	})
-
 	it.each([undefined, null, "", "Draft", "Inactive", "archived", true, {}])(
 		"rejects invalid status %p before accessing the database",
 		async status => {
 			const { service, execute, transaction, getCompany } = fixture()
-			await expect(service.updateRecordStatus("accounts", 4, status, "actor")).rejects.toThrow(
+			await expect(service.updateRecordStatus("tax", 4, status, "actor")).rejects.toThrow(
 				"Choose Active or Archived status."
 			)
 			expect(getCompany).not.toHaveBeenCalled()
@@ -168,7 +147,7 @@ describe("persisted setup record archive and restore", () => {
 		"rejects unsafe record ID %p",
 		async id => {
 			const { service, transaction, getCompany } = fixture()
-			await expect(service.updateRecordStatus("accounts", id, "Archived", "actor")).rejects.toThrow(
+			await expect(service.updateRecordStatus("tax", id, "Archived", "actor")).rejects.toThrow(
 				"Invalid setup record."
 			)
 			expect(getCompany).not.toHaveBeenCalled()
@@ -188,7 +167,7 @@ describe("persisted setup record archive and restore", () => {
 	it("requires the authenticated actor's company", async () => {
 		const { service, transaction, getCompany } = fixture()
 		getCompany.mockResolvedValue(null)
-		await expect(service.updateRecordStatus("accounts", 4, "Archived", "actor")).rejects.toThrow(
+		await expect(service.updateRecordStatus("tax", 4, "Archived", "actor")).rejects.toThrow(
 			"Save Company Profile first."
 		)
 		expect(getCompany).toHaveBeenCalledWith("actor")
@@ -201,7 +180,7 @@ describe("persisted setup record archive and restore", () => {
 			const { service, record, execute } = fixture()
 			if (operation === "write") execute.mockImplementationOnce(execute.getMockImplementation()!)
 			execute.mockRejectedValueOnce(new Error("Database unavailable"))
-			await expect(service.updateRecordStatus("accounts", 4, "Archived", "actor")).rejects.toThrow(
+			await expect(service.updateRecordStatus("tax", 4, "Archived", "actor")).rejects.toThrow(
 				"Database unavailable"
 			)
 			expect(record.isActive).toBe(true)

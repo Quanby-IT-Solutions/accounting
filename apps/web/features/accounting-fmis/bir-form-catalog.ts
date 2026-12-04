@@ -284,40 +284,6 @@ export const BIR_FORM_CATALOG = [
 	},
 ] as const
 
-export type BirFormSlug = (typeof BIR_FORM_CATALOG)[number]["slug"]
-export type BirFormCatalogEntry = (typeof BIR_FORM_CATALOG)[number]
-export type BirFormAutomation =
-	"automated" | "available_when_configured" | "report_linked" | "manual_source_required"
-
-export function birFormAutomation(formNo: string): BirFormAutomation {
-	if (formNo === "2550Q") return "automated"
-	if (formNo === "2551Q") return "available_when_configured"
-	if (formNo === "0605") return "report_linked"
-	return "manual_source_required"
-}
-
-export function birFormAutomationLabel(formNo: string) {
-	const labels: Record<BirFormAutomation, string> = {
-		automated: "Automated",
-		available_when_configured: "Available when configured",
-		report_linked: "Report-linked",
-		manual_source_required: "Manual entry",
-	}
-	return labels[birFormAutomation(formNo)]
-}
-
-export function isBirFormSlug(value: string): value is BirFormSlug {
-	return BIR_FORM_CATALOG.some(form => form.slug === value)
-}
-
-export function getBirFormCatalogEntry(slug: BirFormSlug) {
-	return BIR_FORM_CATALOG.find(form => form.slug === slug) as BirFormCatalogEntry
-}
-
-export function birFormPath(slug: BirFormSlug) {
-	return `/accounting/bir-forms/${slug}` as const
-}
-
 export function getBirFormGroups() {
 	return BIR_FORM_CATEGORIES.map(category => ({
 		...category,
@@ -329,14 +295,4 @@ export function getBirFormGroups() {
 export function findBirForm(value: string) {
 	const key = value.trim().toUpperCase().replace(/[\s-]/g, "")
 	return BIR_FORM_CATALOG.find(form => form.formNo.replace(/-/g, "") === key)
-}
-
-export function getCompanyBirFormGroups(formCodes: readonly string[] = []) {
-	const registered = new Set(formCodes.map(code => findBirForm(code)?.slug).filter(Boolean))
-	return getBirFormGroups()
-		.map(group => ({
-			...group,
-			forms: group.forms.filter(form => registered.has(form.slug)),
-		}))
-		.filter(group => group.forms.length > 0)
 }

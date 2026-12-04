@@ -5,10 +5,7 @@ import { bindWorkspaceActor, runWorkspaceContext } from "@/common/security/works
 import { workspaceCompanySql } from "@/common/security/workspace-sql"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 
-import { AccountsPayableService } from "../accounts-payable-ap/accounts-payable-ap.service"
-import { FinancialStatementsService } from "../financial-statements/financial-statements.service"
 import { SetupService } from "../setup/setup.service"
-import { TrialBalanceService } from "../trial-balance/trial-balance.service"
 
 const home = {
 	id: "firm-staff",
@@ -53,34 +50,6 @@ describe("accounting consumers use the selected client", () => {
 		}
 		return instance
 	}
-
-	it("keeps simultaneous client requests for the same firm user separate and drops the firm branch", async () => {
-		const payable = service(AccountsPayableService.prototype)
-		const companies = await Promise.all(
-			["client-a", "client-b"].map(companyId =>
-				inClient(companyId, async () => {
-					await Promise.resolve()
-					return payable.resolveUserWorkspace(home.id)
-				})
-			)
-		)
-		expect(companies).toEqual([
-			{ companyId: "client-a", branchId: null },
-			{ companyId: "client-b", branchId: null },
-		])
-		expect(payable.db.select).not.toHaveBeenCalled()
-	})
-
-	it("binds financial reports to the selected client and rejects a foreign trial-balance company", async () => {
-		const statements = service(FinancialStatementsService.prototype)
-		const trial = service(TrialBalanceService.prototype)
-		await inClient("client-a", async () => {
-			await expect(statements.resolveActorCompanyId(home.id)).resolves.toBe("client-a")
-			await expect(trial.resolveCompanyId("client-b", home.id)).rejects.toThrow(
-				/outside the active workspace/
-			)
-		})
-	})
 
 	it("continues client setup without changing the staff user's home-company assignment", async () => {
 		const setup = service(SetupService.prototype)
@@ -128,26 +97,6 @@ describe("accounting consumers use the selected client", () => {
 			expect(current.lockedAt).toBe(lockedAt)
 			expect(current.mustChangePassword).toBe(true)
 		})
-	})
-
-	it("attributes branchless supplier audits to the client without inheriting the firm branch", async () => {
-		const payable = service(AccountsPayableService.prototype)
-		const values = jest.fn(async (_input: unknown) => undefined)
-		payable.db.insert = jest.fn(() => ({ values }))
-		await inClient("client-a", () =>
-			payable.writeAudit({
-				companyId: "client-a",
-				userId: home.id,
-				action: "create",
-				entityName: "Invoice",
-				entityId: "1",
-				activity: "Created invoice",
-			})
-		)
-		expect(payable.db.select).not.toHaveBeenCalled()
-		expect(values).toHaveBeenCalledWith(
-			expect.objectContaining({ companyId: "client-a", branchId: null })
-		)
 	})
 
 	it("uses the selected client in legacy SQL handlers, with home lookup only outside a bound request", () => {

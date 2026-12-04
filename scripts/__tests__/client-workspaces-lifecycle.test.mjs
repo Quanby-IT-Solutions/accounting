@@ -524,7 +524,7 @@ test("real offline suspend preserves both clients' snapshots and drafts and perm
 	const context = {
 		...identity,
 		name: "Home",
-		allowedRoutes: ["/accounting/bir-forms"],
+		allowedRoutes: ["/accounting/customers"],
 		expiresAt: new Date(Date.now() + 3600000).toISOString(),
 	}
 	await runtime.activate(context)
@@ -538,10 +538,10 @@ test("real offline suspend preserves both clients' snapshots and drafts and perm
 	indexedDB.stores.get("snapshots").set("snapshot-a", {
 		key: "snapshot-a",
 		scope: "user-a:company-a",
-		url: "/api/v1/bir-forms",
+		url: "/api/v1/customers",
 		data: [{ id: "return-a" }],
 		savedAt: new Date().toISOString(),
-		label: "BIR Forms",
+		label: "Customers",
 	})
 	await runtime.suspend()
 	assert.equal((await runtime.getState()).context, null)
@@ -560,7 +560,7 @@ test("offline refresh and public-shell fetches bind their own identity and never
 		userId: "user-a",
 		companyId: "company-a",
 		name: "Client A",
-		allowedRoutes: ["/accounting/bir-forms"],
+		allowedRoutes: ["/accounting/customers"],
 		expiresAt: new Date(Date.now() + 3600000).toISOString(),
 	}
 	const requests = []
@@ -593,14 +593,14 @@ test("offline refresh and public-shell fetches bind their own identity and never
 	await runtime.refresh()
 	assert.deepEqual(
 		requests.map(request => request.path),
-		["/api/v1/offline/context", "/api/v1/bir-forms"]
+		["/api/v1/offline/context", "/api/v1/customers"]
 	)
 	for (const request of requests) {
 		assert.equal(request.headers.get("x-workspace-company-id"), "company-a")
 		assert.equal(request.headers.get("x-workspace-user-id"), "user-a")
 	}
 	assert.equal((await runtime.listSnapshots()).length, 0)
-	const denied = await window.fetch("/api/v1/bir-forms")
+	const denied = await window.fetch("/api/v1/customers")
 	assert.equal(denied.status, 403)
 	await new Promise(resolve => setImmediate(resolve))
 	assert.equal((await runtime.listSnapshots()).length, 0)

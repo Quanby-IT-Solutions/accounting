@@ -26,9 +26,6 @@ function fixture(state: Partial<SetupCompletionState> = {}, useRealReadiness = f
 	const ensureCompany = jest
 		.spyOn(service as any, "ensureCompanyForUser")
 		.mockResolvedValue("selected-client")
-	const saveAccounts = jest
-		.spyOn(service as any, "ensureRequiredAccounts")
-		.mockResolvedValue(undefined)
 	const saveTax = jest.spyOn(service as any, "ensureTaxConfigurations").mockResolvedValue(undefined)
 	const markSaved = jest.spyOn(service as any, "markSavedSetupStep").mockResolvedValue(undefined)
 	if (!useRealReadiness)
@@ -38,14 +35,11 @@ function fixture(state: Partial<SetupCompletionState> = {}, useRealReadiness = f
 			requirements,
 			...state,
 		})
-	return { service, execute, ensureCompany, saveAccounts, saveTax, markSaved }
+	return { service, execute, ensureCompany, saveTax, markSaved }
 }
 
 describe("continuing account and tax setup without a new record", () => {
-	it.each([
-		["accounts", "Activate at least one posting account"],
-		["tax", "Add and activate the required tax configurations"],
-	] as const)(
+	it.each([["tax", "Add and activate the required tax configurations"]] as const)(
 		"rejects empty %s Continue for a client with 41 Draft / 6 For Review accounts and no tax rules",
 		async (step, message) => {
 			// This is the live readiness projection for the affected workspace: its
@@ -56,17 +50,13 @@ describe("continuing account and tax setup without a new record", () => {
 				"Skip for now"
 			)
 			expect(f.ensureCompany).not.toHaveBeenCalled()
-			expect(f.saveAccounts).not.toHaveBeenCalled()
 			expect(f.saveTax).not.toHaveBeenCalled()
 			expect(f.markSaved).not.toHaveBeenCalled()
 			expect(f.execute).not.toHaveBeenCalled()
 		}
 	)
 
-	it.each([
-		["accounts", "chartOfAccounts"],
-		["tax", "taxConfiguration"],
-	] as const)(
+	it.each([["tax", "taxConfiguration"]] as const)(
 		"continues already-ready %s without creating records or marking another save",
 		async (step, key) => {
 			const f = fixture({ requirements: { ...requirements, [key]: true } })
@@ -76,14 +66,13 @@ describe("continuing account and tax setup without a new record", () => {
 				step,
 			})
 			expect(f.ensureCompany).not.toHaveBeenCalled()
-			expect(f.saveAccounts).not.toHaveBeenCalled()
 			expect(f.saveTax).not.toHaveBeenCalled()
 			expect(f.markSaved).not.toHaveBeenCalled()
 			expect(f.execute).not.toHaveBeenCalled()
 		}
 	)
 
-	it.each(["accounts", "tax"] as const)(
+	it.each(["tax"] as const)(
 		"does not substitute an old completion marker for live %s records",
 		async step => {
 			const f = fixture({ isComplete: true })
@@ -95,25 +84,19 @@ describe("continuing account and tax setup without a new record", () => {
 		}
 	)
 
-	it.each(["accounts", "tax"] as const)(
-		"cannot continue %s when there is no selected company",
-		async step => {
-			const f = fixture({
-				companyId: null,
-				requirements: { ...requirements, chartOfAccounts: true, taxConfiguration: true },
-			})
-			await expect(f.service.saveStep({ step }, "accountant")).rejects.toMatchObject({
-				status: 409,
-			})
-			expect(f.ensureCompany).not.toHaveBeenCalled()
-			expect(f.markSaved).not.toHaveBeenCalled()
-		}
-	)
+	it.each(["tax"] as const)("cannot continue %s when there is no selected company", async step => {
+		const f = fixture({
+			companyId: null,
+			requirements: { ...requirements, chartOfAccounts: true, taxConfiguration: true },
+		})
+		await expect(f.service.saveStep({ step }, "accountant")).rejects.toMatchObject({
+			status: 409,
+		})
+		expect(f.ensureCompany).not.toHaveBeenCalled()
+		expect(f.markSaved).not.toHaveBeenCalled()
+	})
 
 	it.each([
-		["accounts", { accountCode: "4010" }],
-		["accounts", { accountName: "Service Revenue" }],
-		["accounts", { status: "Draft" }],
 		["tax", { code: "VAT12" }],
 		["tax", { name: "VAT 12%" }],
 		["tax", { code: " ", name: "VAT 12%" }],
@@ -125,24 +108,9 @@ describe("continuing account and tax setup without a new record", () => {
 				status: 400,
 			})
 			expect(f.ensureCompany).not.toHaveBeenCalled()
-			expect(f.saveAccounts).not.toHaveBeenCalled()
 			expect(f.saveTax).not.toHaveBeenCalled()
 			expect(f.markSaved).not.toHaveBeenCalled()
 			expect(f.execute).not.toHaveBeenCalled()
-		}
-	)
-
-	it.each(["Draft", "For Review"])(
-		"still saves an explicitly entered %s account without activating it",
-		async status => {
-			const f = fixture()
-			const draft = { accountCode: "4010", accountName: "Service Revenue", status }
-			await expect(
-				f.service.saveStep({ step: "accounts", draft }, "accountant")
-			).resolves.toMatchObject({ ok: true })
-			expect(f.saveAccounts).toHaveBeenCalledWith("selected-client", draft)
-			expect(draft.status).toBe(status)
-			expect(f.markSaved).toHaveBeenCalledWith("selected-client", "accountant", "accounts")
 		}
 	)
 
@@ -163,7 +131,7 @@ describe("continuing account and tax setup without a new record", () => {
 		expect(f.markSaved).toHaveBeenCalledWith("selected-client", "accountant", "tax")
 	})
 
-	it.each(["accounts", "tax"] as const)(
+	it.each(["tax"] as const)(
 		"checks the active client for %s rather than the accountant's ready home",
 		async step => {
 			const f = fixture({}, true)

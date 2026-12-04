@@ -2,7 +2,6 @@ import {
 	BadRequestException,
 	ConflictException,
 	ForbiddenException,
-	HttpException,
 	Injectable,
 	UnauthorizedException,
 } from "@nestjs/common"
@@ -26,16 +25,12 @@ import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { workspaceUser } from "@/common/security/workspace-user"
 
 import { SalesInvoiceOfficialReceiptService } from "../sales-invoice-official-receipt/sales-invoice-official-receipt.service"
-import { SAVE } from "./accounting-records"
 import { findOfflineReceipt } from "./offline-receipts"
 import {
 	canonicalOfflineJson,
 	offlineLeaseExpiresAt,
-	offlinePermissions,
-	offlinePlanModule,
 	offlineRequestHash,
 	offlineSyncSchema,
-	parseOfflinePlan,
 	type OfflineMutationIdentity,
 	type OfflineSyncResult,
 } from "./offline.model"
@@ -143,10 +138,15 @@ export class OfflineService {
 
 	async sync(session: OfflineSession, body: unknown): Promise<OfflineSyncResult> {
 		const parsed = offlineSyncSchema.safeParse(body)
-		if (!parsed.success)
+		if (!parsed.success) {
+			if (parsed.error.issues.some(issue => issue.path[0] === "kind"))
+				throw new BadRequestException(
+					"Unsupported offline operation. Only invoice drafts can sync."
+				)
 			throw new BadRequestException(
 				"Invalid offline operation. Reload the offline workspace and retry."
 			)
+		}
 		const input = parsed.data
 		if (canonicalOfflineJson(input.payload).length > 128 * 1024)
 			throw new BadRequestException("This offline draft is too large to sync.")
@@ -155,21 +155,18 @@ export class OfflineService {
 			throw new ForbiddenException(
 				"Sign in to the company that created this offline draft before syncing."
 			)
-		const permission = offlinePermissions[input.kind]
 		if (
-			!workspace.allowedRoutes.some(route => route === permission.route) ||
-			!roleHasCapability(workspace.role, permission.capability)
+			!workspace.allowedRoutes.some(route => route === "/accounting/sales-invoice") ||
+			!roleHasCapability(workspace.role, "sales.invoice_receipt")
 		)
 			throw new ForbiddenException("This accounting page is no longer enabled for your account.")
 
-		let payload: Record<string, unknown>
+		let payload: ReturnType<typeof CreateSalesInvoiceSchema.parse>
 		try {
-			if (input.kind === "sales-draft") {
-				payload = CreateSalesInvoiceSchema.strict().parse(input.payload)
-				if (payload.companyId !== workspace.companyId)
-					throw new Error("The invoice belongs to another company workspace.")
-				payload.cashierId = workspace.actor.id
-			} else payload = parseOfflinePlan(input.kind, input.payload)
+			payload = CreateSalesInvoiceSchema.strict().parse(input.payload)
+			if (payload.companyId !== workspace.companyId)
+				throw new Error("The invoice belongs to another company workspace.")
+			payload.cashierId = workspace.actor.id
 		} catch (error) {
 			throw new BadRequestException(
 				error instanceof Error ? error.message : "Invalid offline draft."
@@ -193,80 +190,54 @@ export class OfflineService {
 				? { offlineCreatedAt: input.createdAt, offlineReference: input.offlineReference }
 				: {}),
 		}
-		if (input.kind === "sales-draft")
-			await requireCompanyBranchScope(
-				workspace.actor.id,
-				{
-					write: true,
-					requestedBranchId: payload.branchId as number | undefined,
-					requireConcrete: true,
-				},
-				this.db
-			)
+		await requireCompanyBranchScope(
+			workspace.actor.id,
+			{
+				write: true,
+				requestedBranchId: payload.branchId ?? undefined,
+				requireConcrete: true,
+			},
+			this.db
+		)
 		// Permissions are checked before looking up a receipt, including on retries.
 		const completed = await findOfflineReceipt(this.db, identity)
 		if (completed) {
-			if (input.kind === "sales-draft")
-				await this.invoices.get(Number(completed.recordId), workspace.actor.id)
+			await this.invoices.get(Number(completed.recordId), workspace.actor.id)
 			return completed
 		}
 
-		if (input.kind === "sales-draft") {
-			const transactionNo = `OFFLINE-${input.mutationId}`
-			const existing = await this.findSalesDraft(transactionNo, identity)
-			if (existing) return existing
-			try {
-				await this.invoices.create(
-					CreateSalesInvoiceSchema.parse(payload),
-					{
-						transactionNo,
-						qlegalRequestHash: identity.requestHash,
-						draftOnly: true,
-						offlineReceipt: identity,
-					},
-					workspace.actor.id
-				)
-			} catch (error) {
-				// Unique-key races and a lost connection after COMMIT both replay the
-				// receipt. No retry ever invokes the posting/payment workflow.
-				const receipt = await findOfflineReceipt(this.db, identity)
-				if (receipt) {
-					await this.invoices.get(Number(receipt.recordId), workspace.actor.id)
-					return receipt
-				}
-				const duplicate = await this.findSalesDraft(transactionNo, identity)
-				if (duplicate) return duplicate
-				throw error
-			}
+		const transactionNo = `OFFLINE-${input.mutationId}`
+		const existing = await this.findSalesDraft(transactionNo, identity)
+		if (existing) return existing
+		try {
+			await this.invoices.create(
+				payload,
+				{
+					transactionNo,
+					qlegalRequestHash: identity.requestHash,
+					draftOnly: true,
+					offlineReceipt: identity,
+				},
+				workspace.actor.id
+			)
+		} catch (error) {
+			// Unique-key races and a lost connection after COMMIT both replay the
+			// receipt. No retry ever invokes the posting/payment workflow.
 			const receipt = await findOfflineReceipt(this.db, identity)
-			if (!receipt)
-				throw new ConflictException(
-					"The draft sync result could not be confirmed. Retry the same draft."
-				)
-			return receipt
+			if (receipt) {
+				await this.invoices.get(Number(receipt.recordId), workspace.actor.id)
+				return receipt
+			}
+			const duplicate = await this.findSalesDraft(transactionNo, identity)
+			if (duplicate) return duplicate
+			throw error
 		}
-
-		const response = await SAVE(
-			session,
-			offlinePlanModule(input.kind),
-			new Request("http://backend/offline/sync", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(payload),
-			}),
-			identity
-		)
-		const result = (await response.json()) as { message?: string; offlineSync?: OfflineSyncResult }
-		if (!response.ok)
-			throw new HttpException(
-				result.message ?? "The offline plan could not be synced.",
-				response.status
-			)
-		if (!result.offlineSync)
+		const receipt = await findOfflineReceipt(this.db, identity)
+		if (!receipt)
 			throw new ConflictException(
-				"The plan sync result could not be confirmed. Retry the same draft."
+				"The draft sync result could not be confirmed. Retry the same draft."
 			)
-		return result.offlineSync
+		return receipt
 	}
 
 	private async findSalesDraft(

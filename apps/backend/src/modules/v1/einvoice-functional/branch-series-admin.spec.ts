@@ -23,9 +23,6 @@ jest.mock(
 	"@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service",
 	() => ({ SalesInvoiceOfficialReceiptService: class {} })
 )
-jest.mock("@/modules/v1/sales-summary/sales-summary.service", () => ({
-	SalesSummaryService: class {},
-}))
 
 type Row = Record<string, any>
 const input = {

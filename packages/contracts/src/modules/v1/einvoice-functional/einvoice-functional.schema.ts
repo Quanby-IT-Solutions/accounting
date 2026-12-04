@@ -9,56 +9,6 @@ export const SchemaStatusSchema = z.object({
 	branchSeries: z.boolean(),
 })
 
-export const StatutoryBookSchema = z.enum([
-	"senior_citizen",
-	"pwd",
-	"national_athlete_coach",
-	"solo_parent",
-	"mov",
-])
-
-const optionalBookDate = z
-	.string()
-	.regex(/^\d{4}-\d{2}-\d{2}$/)
-	.optional()
-
-function blankToUndefined(value: unknown) {
-	if (typeof value !== "string") return value
-	const trimmed = value.trim()
-	return trimmed === "" ? undefined : trimmed
-}
-
-export const StatutoryBookQuerySchema = z.preprocess(
-	value => {
-		const record =
-			value && typeof value === "object" && !Array.isArray(value)
-				? (value as Record<string, unknown>)
-				: {}
-		return {
-			book: record.book,
-			from: blankToUndefined(record.from ?? record.dateFrom),
-			to: blankToUndefined(record.to ?? record.dateTo),
-		}
-	},
-	z.object({
-		book: StatutoryBookSchema,
-		from: optionalBookDate,
-		to: optionalBookDate,
-	})
-)
-
-export const StatutoryBookRowSchema = z.object({
-	transactionDate: z.string(),
-	beneficiaryName: z.string(),
-	idNo: z.string(),
-	tin: z.string().nullable(),
-	invoiceNo: z.string(),
-	grossSales: z.string(),
-	vatExemptAmount: z.string(),
-	discount: z.string(),
-	net: z.string(),
-})
-
 export const ManualInvoiceQuerySchema = z.object({
 	from: z
 		.string()

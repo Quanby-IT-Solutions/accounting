@@ -2,23 +2,10 @@ import { expect, test, type APIRequestContext } from "@playwright/test"
 import { z } from "zod"
 
 import {
-	BirFormRecordSchema,
-	BirReportRunSchema,
-} from "../../../packages/contracts/src/modules/v1/bir-compliance/bir-compliance.schema"
-import { FinancialStatementRunSummarySchema } from "../../../packages/contracts/src/modules/v1/financial-statements/financial-statements.schema"
-import {
-	GlChartAccountSchema,
-	GlCurrencySchema,
-	GlJournalEntrySchema,
-	GlPeriodSchema,
-} from "../../../packages/contracts/src/modules/v1/general-ledger/general-ledger.schema"
-import { LooseleafBookPayloadSchema } from "../../../packages/contracts/src/modules/v1/looseleaf-books/looseleaf-books.schema"
-import {
 	ReceiptTemplateSchema,
 	SalesInvoiceReceiptPreviewSchema,
 	SalesInvoiceSchema,
 } from "../../../packages/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
-import { TrialBalanceRunSummarySchema } from "../../../packages/contracts/src/modules/v1/trial-balance/trial-balance.schema"
 
 // Read-only smoke checks for a local or deployed web origin. The only POST is
 // the public Complete demo sign-in; no financial records are created or changed.
@@ -179,7 +166,7 @@ test("route access belongs to the authenticated user and includes core module ro
 	)
 	expect(access.userId).toBe(userId)
 	expect(access.allowedRoutes).toEqual(
-		expect.arrayContaining(["/dashboard", "/accounting/sales-invoice", "/accounting/bir-forms"])
+		expect.arrayContaining(["/dashboard", "/accounting/sales-invoice"])
 	)
 })
 
@@ -285,86 +272,5 @@ for (const [module, schema] of [
 	})
 	test(`the invoice form's browser ${module} alias returns typed company records`, async () => {
 		await read(`/api/v1/${module}`, z.object({ records: z.array(schema) }))
-	})
-}
-
-test("inventory listing returns the current company and reconciliation totals", async () => {
-	const inventory = await read(
-		"/api/v1/workspace-data/products-services/inventory-listing",
-		z.object({
-			company: z.object({ id: z.string(), name: z.string(), tin: z.string() }),
-			asOf: z.string(),
-			currency: z.literal("PHP"),
-			summary: z.object({
-				productCount: z.number().int(),
-				knownInventoryValue: z.number(),
-				variance: z.number().nullable(),
-			}),
-			items: z.array(z.object({ id: z.number(), name: z.string() })),
-			reconciliation: z.array(z.object({ accountCode: z.string(), status: z.string() })),
-			notes: z.array(z.string()),
-		})
-	)
-	expect(inventory.company.id).toBe(companyId)
-	expect(inventory.summary.productCount).toBe(inventory.items.length)
-})
-
-test("opening trial balance returns posting accounts and saved balances", async () => {
-	await read(
-		"/api/v1/accounting/opening-trial-balance",
-		z.object({
-			accounts: z.array(
-				z.object({ id: z.string(), accountCode: z.string(), accountName: z.string() })
-			),
-			rows: z.array(z.object({ accountCode: z.string(), debit: z.string(), credit: z.string() })),
-			savedAt: z.string().nullable(),
-		})
-	)
-})
-
-for (const registerModule of ["schedules", "backup-disaster-recovery"] as const) {
-	test(`${registerModule} evidence register loads saved records`, async () => {
-		const register = await read(
-			`/api/v1/accounting-records/${registerModule}`,
-			z.object({
-				module: z.literal(registerModule),
-				records: z.array(record.extend({ createdAt: z.string(), updatedAt: z.string() })),
-			})
-		)
-		expect(register.module).toBe(registerModule)
-	})
-}
-
-for (const [documentType, journalKind] of [
-	["sale", "sales_book"],
-	["sale", "cash_receipts"],
-	["purchase", "purchases_book"],
-	["purchase", "cash_disbursements"],
-] as const) {
-	test(`${journalKind} book returns company-scoped source documents`, async () => {
-		const query = new URLSearchParams({ companyId, documentType, journalKind })
-		const book = await read(
-			`/api/v1/looseleaf-books/source-documents?${query}`,
-			LooseleafBookPayloadSchema
-		)
-		expect(book.company.id).toBe(companyId)
-		for (const source of book.records)
-			expect(source).toMatchObject({ companyId, documentType, journalKind })
-	})
-}
-
-for (const [path, schema] of [
-	["general-ledger/chart-accounts", GlChartAccountSchema],
-	["general-ledger/journal-entries", GlJournalEntrySchema],
-	["general-ledger/periods", GlPeriodSchema],
-	["general-ledger/currencies", GlCurrencySchema],
-	["trial-balance/runs", TrialBalanceRunSummarySchema],
-	["financial-statements/runs", FinancialStatementRunSummarySchema],
-	["bir-reports", BirReportRunSchema],
-	["bir-forms", BirFormRecordSchema],
-] as const) {
-	test(`${path} saved list satisfies its shared API contract`, async () => {
-		const records = await read(`/api/v1/${path}`, z.array(schema))
-		for (const item of records) if ("companyId" in item) expect(item.companyId).toBe(companyId)
 	})
 }

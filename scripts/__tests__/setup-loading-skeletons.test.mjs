@@ -52,10 +52,6 @@ const { DataTableSkeleton } = load("apps/web/core/components/data-table/data-tab
 		])
 	),
 })
-const { TableSkeletonRows } = load(`${accounting}/components/table-skeleton-rows.tsx`, {
-	"@/core/components/ui/skeleton": { Skeleton },
-})
-
 function setup(onboarding) {
 	return load(`${accounting}/components/setup-loading-skeleton.tsx`, {
 		"@/core/components/brand/qaccounting-brand": { QAccountingBrand: "QAccountingBrand" },
@@ -129,13 +125,6 @@ test("table placeholders preserve requested columns and rows and remain silent w
 		).length,
 		0
 	)
-	const rows = expand(TableSkeletonRows({ columnCount: 14, rowCount: 3 }))
-	assert.equal(rows.filter(node => node.type === "td").length, 42)
-	assert.equal(
-		rows.filter(node => node.type === "tr" && node.props["aria-hidden"] === "true").length,
-		3
-	)
-	assert.equal(rows.filter(node => node.props.role === "status").length, 0)
 })
 
 test("every individual placeholder is hidden from assistive technology and respects reduced motion", () => {

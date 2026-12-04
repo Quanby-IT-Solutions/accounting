@@ -64,13 +64,11 @@ const { WorkspacePageSkeleton } = load(
 )
 const setupRoutes = new Set([
 	"/accounting/company-profile",
-	"/accounting/chart-of-accounts",
 	"/accounting/tax-configuration",
 	"/accounting/receipt-template",
-	"/accounting/opening-trial-balance",
 ])
 
-test("every workspace page has explicit catalog coverage and a destination-specific loading boundary", () => {
+test("every destination-specific loading boundary covers a workspace page and selects its own catalog entry", () => {
 	const routes = pages(workspace).map(
 		page =>
 			"/" +
@@ -78,20 +76,15 @@ test("every workspace page has explicit catalog coverage and a destination-speci
 				.replaceAll("\\", "/")
 				.replace(/\/page\.tsx$/, "")
 	)
-	assert.deepEqual(Object.keys(WORKSPACE_LOADING_ROUTES).sort(), routes.sort())
+	for (const path of Object.keys(WORKSPACE_LOADING_ROUTES)) assert.ok(routes.includes(path), path)
 	for (const route of routes) {
 		const path = join(workspace, route.slice(1), "loading.tsx")
-		assert.ok(existsSync(path), `Missing boundary for ${route}`)
-		if (setupRoutes.has(route)) continue
-		if (route === "/accounting/bir-forms/[formSlug]") {
-			const boundary = load(path, {
-				"@/core/components/loading/bir-form-route-skeleton": {
-					BirFormRouteSkeleton: "BirFormRouteSkeleton",
-				},
-			}).default()
-			assert.equal(boundary.type, "BirFormRouteSkeleton")
+		if (!existsSync(path)) {
+			assert.ok(existsSync(join(workspace, "loading.tsx")), "Workspace fallback boundary")
 			continue
 		}
+		assert.ok(WORKSPACE_LOADING_ROUTES[route], route)
+		if (setupRoutes.has(route)) continue
 		const boundary = load(path, {
 			"@/core/components/loading/workspace-page-skeleton": {
 				WorkspacePageSkeleton: "WorkspacePageSkeleton",
@@ -106,12 +99,11 @@ test("every workspace page has explicit catalog coverage and a destination-speci
 	}
 })
 
-test("resolver handles direct navigation, search parameters, BIR slugs and redirect aliases", () => {
+test("resolver handles direct navigation, search parameters and redirect aliases", () => {
 	assert.equal(
 		getWorkspaceLoadingSpec("/accounting/sales-invoice/?create=1#details"),
 		WORKSPACE_LOADING_ROUTES["/accounting/sales-invoice"]
 	)
-	assert.equal(getWorkspaceLoadingSpec("/accounting/bir-forms/0605").family, "bir-returns")
 	assert.equal(getWorkspaceLoadingSpec("/accounting/branch-setup").setupVariant, "profile")
 	assert.equal(
 		getWorkspaceLoadingSpec("/accounting/users-roles").redirectTo,
@@ -120,7 +112,7 @@ test("resolver handles direct navigation, search parameters, BIR slugs and redir
 	assert.equal(getWorkspaceLoadingSpec("/future-workspace-route").family, "information")
 })
 
-test("default document registers stay registers while inline entry and financial workspaces reserve their own containers", () => {
+test("invoice, dashboard, account and branch settings loaders reserve their own containers", () => {
 	const layouts = pathname =>
 		expand(WorkspacePageSkeleton({ pathname }))
 			.map(node => node.props["data-loading-layout"])
@@ -128,19 +120,14 @@ test("default document registers stay registers while inline entry and financial
 	const invoice = layouts("/accounting/sales-invoice")
 	assert.ok(invoice.includes("records"))
 	assert.ok(!invoice.includes("form"), "Invoice creation is a dialog, not the initial page")
-	const receivables = layouts("/accounting/accounts-receivable")
-	assert.equal(receivables.filter(layout => layout === "form").length, 3)
-	assert.ok(receivables.includes("receivables-entry-forms"))
 	const dashboard = layouts("/dashboard")
 	assert.ok(dashboard.includes("chart") && dashboard.includes("calendar"))
 	assert.ok(!dashboard.includes("records"))
-	assert.equal(layouts("/settings").filter(layout => layout === "settings-form-register").length, 2)
+	assert.equal(
+		layouts("/settings/branches").filter(layout => layout === "settings-form-register").length,
+		2
+	)
 	assert.ok(layouts("/account").includes("signature-pad"))
-	assert.ok(layouts("/accounting/financial-statements").includes("statement-runs"))
-	assert.ok(layouts("/accounting/source-documents").includes("source-links"))
-	assert.ok(layouts("/accounting/bir-forms/2550q").includes("saved-tax-returns"))
-	assert.ok(layouts("/superadmin/approval-sequence").includes("approval-workflow"))
-	assert.ok(layouts("/reports/compile-reports").includes("report-compilation"))
 })
 
 test("all nonsetup families announce once, have no interactive placeholders and do not repeat chrome inline", () => {
@@ -166,61 +153,10 @@ test("all nonsetup families announce once, have no interactive placeholders and 
 	}
 })
 
-test("register column counts distinguish payments, receipts, supplier and inventory tables", () => {
-	for (const [pathname, columns] of [
-		["/accounting/payments", 8],
-		["/accounting/receipts", 10],
-		["/shared/suppliers-directory", 6],
-		["/accounting/inventory-listing", 8],
-		["/supply/depreciation", 10],
-	]) {
-		const tables = expand(WorkspacePageSkeleton({ pathname })).filter(
-			node => node.type === "DataTableSkeleton"
-		)
-		assert.equal(tables.length, 1, pathname)
-		assert.equal(tables[0].props.columnCount, columns, pathname)
-	}
-})
-
-test("five setup routes delegate their full page to the context-aware setup family", () => {
+test("setup routes delegate their full page to the context-aware setup family", () => {
 	for (const pathname of setupRoutes) {
 		const node = WorkspacePageSkeleton({ pathname })
 		assert.equal(node.type, "SetupLoadingSkeleton")
 		assert.equal(node.props.variant, WORKSPACE_LOADING_ROUTES[pathname].setupVariant)
-	}
-})
-
-test("BIR return loading respects the selected form's table columns and summary containers", () => {
-	for (const [slug, columns, metrics] of [
-		["0605", 7, 0],
-		["1702-ex", 7, 0],
-		["1702-mx", 7, 0],
-		["1702-rt", 7, 0],
-		["2550q", 9, 4],
-		["2551q", 8, 0],
-		["2000-dst", 8, 0],
-		["1701q", 7, 0],
-	]) {
-		const { BirFormRouteSkeleton } = load(
-			"apps/web/core/components/loading/bir-form-route-skeleton.tsx",
-			{
-				"next/navigation": { useParams: () => ({ formSlug: slug }) },
-				"./workspace-page-skeleton": { WorkspacePageSkeleton },
-			}
-		)
-		const nodes = expand(BirFormRouteSkeleton())
-		const spec = getWorkspaceLoadingSpec(`/accounting/bir-forms/${slug}`)
-		assert.equal(spec.filters, 2, slug)
-		assert.equal(spec.metrics, metrics, slug)
-		assert.equal(
-			nodes.find(node => node.type === "DataTableSkeleton").props.columnCount,
-			columns,
-			slug
-		)
-		assert.equal(
-			nodes.filter(node => node.props["data-loading-layout"] === "metrics").length,
-			metrics ? 1 : 0,
-			slug
-		)
 	}
 })

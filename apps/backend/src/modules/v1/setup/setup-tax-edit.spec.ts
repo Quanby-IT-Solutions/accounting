@@ -310,8 +310,7 @@ describe("persisted tax configuration edits", () => {
 		"creates %s tax configuration in one complete write",
 		async status => {
 			const { service, record, queries } = fixture()
-			jest.spyOn(service as any, "ensureRequiredAccounts").mockResolvedValue(undefined)
-			jest.spyOn(service as any, "initializeCompanyRecords").mockResolvedValue(undefined)
+			jest.spyOn(service as any, "initializeTaxRecords").mockResolvedValue(undefined)
 			await (service as any).ensureTaxConfigurations("own-company", { ...editedDraft, status })
 			expect(queries.filter(query => /INSERT|UPDATE/.test(query.sql))).toHaveLength(1)
 			expect(record.isActive).toBe(status === "Active")

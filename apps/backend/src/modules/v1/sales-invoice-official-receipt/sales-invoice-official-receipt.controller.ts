@@ -158,11 +158,7 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.recordPrint)
-	@RequireAnyPage(
-		"/accounting/sales-invoice",
-		"/accounting/sales-invoice-official-receipt",
-		"/accounting/receipts"
-	)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	async recordPrint(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.recordPrint).handler(async ({ input }) =>
 			templateResponse(this.service.recordPrint(input, session.user.id))

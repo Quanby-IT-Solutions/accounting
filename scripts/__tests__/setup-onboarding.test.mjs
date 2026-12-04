@@ -854,6 +854,7 @@ class SessionVerificationError extends Error {
 async function workspaceFixture({
 	role = "accountant",
 	isAdmin = false,
+	isPlatformAdmin = false,
 	companyId = "company-a",
 	onboardingFinished = false,
 	pathname = "/dashboard",
@@ -923,7 +924,14 @@ async function workspaceFixture({
 					? null
 					: {
 							session: { id: "session-1" },
-							user: { id: "user-1", role, isAdmin, companyId, workspaceAccessUnavailable },
+							user: {
+								id: "user-1",
+								role,
+								isAdmin,
+								isPlatformAdmin,
+								companyId,
+								workspaceAccessUnavailable,
+							},
 						}
 			},
 		},
@@ -935,6 +943,10 @@ async function workspaceFixture({
 			PlatformNoticeBanner: "PlatformNoticeBanner",
 		},
 		"@/features/offline/components/offline-provider": { OfflineProvider: "OfflineProvider" },
+		"@/features/branch-workspaces/components/branch-workspaces-provider": {
+			BranchWorkspacesProvider: "BranchWorkspacesProvider",
+			BranchWorkspaceSwitcher: "BranchWorkspaceSwitcher",
+		},
 		"@/features/client-workspaces/components/client-workspaces-provider": {
 			ClientWorkspacesProvider: "ClientWorkspacesProvider",
 			ClientWorkspaceSwitcher: "ClientWorkspaceSwitcher",
@@ -1018,16 +1030,19 @@ test("a signed-out invoice scan path is preserved through login", async () => {
 	)
 })
 
-test("a company switch required by an invoice link keeps that link", async () => {
+function assertWorkspaceRecovery(tree) {
+	assert.equal(tree.props.role, "alert")
+	assert.equal(nodes(tree).find(node => node.type === "a").props.href, "/dashboard")
+	assert.ok(!nodes(tree).some(node => node.type === "PageContent"))
+}
+
+test("an invoice scan with mismatched company setup shows only workspace recovery", async () => {
 	const fixture = await workspaceFixture({
 		companyId: "company-a",
 		setupCompanyId: "company-b",
 		pathname: "/accounting/sales-invoice/scan/42",
 	})
-	await assert.rejects(
-		fixture.render(),
-		/REDIRECT:\/accounting\/client-workspaces\?redirect=%2Faccounting%2Fsales-invoice%2Fscan%2F42/
-	)
+	assertWorkspaceRecovery(await fixture.render())
 })
 
 test("assigned Accountant enters granted workspace while company setup is unfinished", async () => {
@@ -1068,31 +1083,46 @@ test("actual company Admin can enter setup before their first company is provisi
 	assert.ok(!nodes(tree).some(node => node.type === "AppSidebar"))
 	assert.equal(nodes(tree).filter(node => node.type === "SessionActivity").length, 1)
 	assert.ok(
-		nodes(tree).some(node => node.type === "ClientWorkspaceSwitcher"),
-		"unfinished client setup must not trap its administrator"
+		nodes(tree).some(node => node.type === "BranchWorkspaceSwitcher"),
+		"the administrator can select the issuing branch during setup"
 	)
 })
 
-test("an unavailable selected client redirects to recovery before any tenant setup or page-grant checks", async () => {
+test("an unavailable selected client shows recovery before any tenant setup or page-grant checks", async () => {
 	const fixture = await workspaceFixture({ companyId: null, workspaceAccessUnavailable: true })
-	await assert.rejects(fixture.render(), /REDIRECT:\/accounting\/client-workspaces/)
+	assertWorkspaceRecovery(await fixture.render())
 	assert.deepEqual(fixture.calls, [])
 })
 
-test("stale client-bound page navigation returns to the directory before tenant reads", async () => {
+test("stale client-bound page navigation shows recovery before tenant reads", async () => {
 	const fixture = await workspaceFixture({
 		companyId: "company-b",
 		expectedCompanyId: "company-a",
 		expectedUserId: "user-1",
 	})
-	await assert.rejects(fixture.render(), /REDIRECT:\/accounting\/client-workspaces/)
+	assertWorkspaceRecovery(await fixture.render())
 	assert.deepEqual(fixture.calls, [])
 })
 
 test("a concurrent company switch cannot mix verified session identity with another setup context", async () => {
 	const fixture = await workspaceFixture({ companyId: "company-a", setupCompanyId: "company-b" })
-	await assert.rejects(fixture.render(), /REDIRECT:\/accounting\/client-workspaces/)
+	assertWorkspaceRecovery(await fixture.render())
 	assert.deepEqual(fixture.accessArguments, [["user-1", false, "company-a"]])
+})
+
+test("company administration alone cannot open the platform client directory", async () => {
+	for (const [companyId, redirect] of [
+		["company-a", "/dashboard"],
+		[null, "/accounting/company-profile"],
+	]) {
+		const fixture = await workspaceFixture({
+			pathname: "/accounting/client-workspaces",
+			companyId,
+			isAdmin: true,
+		})
+		await assert.rejects(fixture.render(), { message: `REDIRECT:${redirect}` })
+		assert.deepEqual(fixture.calls, [])
+	}
 })
 
 test("the client directory keeps recovery navigation without reading an unavailable company", async () => {
@@ -1105,6 +1135,7 @@ test("the client directory keeps recovery navigation without reading an unavaila
 	]) {
 		const fixture = await workspaceFixture({
 			pathname: "/accounting/client-workspaces",
+			isPlatformAdmin: true,
 			allowedRoutes: [],
 			...context,
 		})
@@ -1134,6 +1165,7 @@ test("the client directory keeps recovery navigation without reading an unavaila
 test("a selected client's restricted page grants do not hide its account-level directory", async () => {
 	const fixture = await workspaceFixture({
 		pathname: "/accounting/client-workspaces",
+		isPlatformAdmin: true,
 		companyId: "client-b",
 		allowedRoutes: ["/dashboard"],
 	})
@@ -1155,16 +1187,17 @@ test("a selected client's restricted page grants do not hide its account-level d
 test("the directory shows company navigation without forcing an administrator into onboarding", async () => {
 	const fixture = await workspaceFixture({
 		pathname: "/accounting/client-workspaces",
+		isPlatformAdmin: true,
 		isAdmin: true,
 		onboardingFinished: false,
-		allowedRoutes: ["/accounting/company-profile", "/accounting/trial-balance"],
+		allowedRoutes: ["/accounting/company-profile", "/accounting/sales-invoice"],
 	})
 	const tree = await fixture.render()
 	const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
 	assert.deepEqual(clone(sidebar.props.allowedRoutes), [
 		"/accounting/client-workspaces",
 		"/accounting/company-profile",
-		"/accounting/trial-balance",
+		"/accounting/sales-invoice",
 	])
 	assert.equal(
 		nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active,
@@ -1176,6 +1209,7 @@ test("the directory shows company navigation without forcing an administrator in
 test("a directory setup identity mismatch retains recovery navigation without a redirect loop", async () => {
 	const fixture = await workspaceFixture({
 		pathname: "/accounting/client-workspaces",
+		isPlatformAdmin: true,
 		companyId: "company-a",
 		setupCompanyId: "company-b",
 		allowedRoutes: ["/dashboard"],

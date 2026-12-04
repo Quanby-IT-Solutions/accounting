@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { join } from "node:path"
 
 describe("pending BIR migrations do not break current accounting", () => {
-	it("runs company profile, invoice, receipt, and books on PGlite before and after the migrations", () => {
+	it("runs company profile, invoice, and receipt checks on PGlite before and after the migrations", () => {
 		if (!process.env.WORKSPACE_TEST_PGLITE_MODULE) {
 			return
 		}

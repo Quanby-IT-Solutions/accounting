@@ -18,11 +18,7 @@ import { resolveCompanyBranchScope } from "@/common/security/company-branch-scop
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 
-const PAGES = [
-	"/accounting/sales-invoice",
-	"/accounting/sales-invoice-official-receipt",
-	"/accounting/receipts",
-] as const
+const PAGES = ["/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt"] as const
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 type Scope = { actor: CurrentActor; companyId: string; branchId: number | null }
 type Source = { id: number; companyId: string; branchId: number | null }

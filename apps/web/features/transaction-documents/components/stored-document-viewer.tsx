@@ -5,8 +5,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/core/components/ui/button"
 import { getApiUrl } from "@/core/lib/utils"
 
-export type InvoiceBookKind = "sales-book-journal" | "cash-receipts-journal"
-
 interface StoredDocument {
 	id: string
 	kind: "invoice" | "payment-receipt" | "refund-receipt"
@@ -128,8 +126,6 @@ function readDocuments(payload: unknown, payment: boolean): StoredDocument[] {
 export function StoredDocumentViewer({
 	invoiceId,
 	paymentId,
-	bookSourceId,
-	bookKind = "sales-book-journal",
 	onExport,
 	legacyInvoicePreview,
 	readOnly = true,
@@ -139,8 +135,6 @@ export function StoredDocumentViewer({
 }: {
 	invoiceId?: number
 	paymentId?: number
-	bookSourceId?: number
-	bookKind?: InvoiceBookKind
 	onExport?: () => Promise<unknown>
 	legacyInvoicePreview?: ReactNode
 	readOnly?: boolean
@@ -148,18 +142,11 @@ export function StoredDocumentViewer({
 	workspaceCompanyId?: string
 	documentOnly?: boolean
 }) {
-	const book = bookSourceId !== undefined
-	const payment = !book && typeof paymentId === "number"
-	const recordScope = book
-		? `${bookKind}/bookSourceId=${bookSourceId}`
-		: payment
-			? `paymentId=${paymentId}`
-			: `invoiceId=${invoiceId}`
+	const payment = typeof paymentId === "number"
+	const recordScope = payment ? `paymentId=${paymentId}` : `invoiceId=${invoiceId}`
 	const scope = `${JSON.stringify({ workspaceUserId, workspaceCompanyId })}/${recordScope}`
-	const documentsBase = book
-		? `${getApiUrl()}/looseleaf-books${bookKind === "cash-receipts-journal" ? "/cash-receipts" : ""}/source-documents/${bookSourceId}/invoice-documents`
-		: `${getApiUrl()}/accounting/documents`
-	const listUrl = book ? documentsBase : `${documentsBase}?${recordScope}`
+	const documentsBase = `${getApiUrl()}/accounting/documents`
+	const listUrl = `${documentsBase}?${recordScope}`
 	const label = payment ? "receipt" : "invoice"
 	const [list, setList] = useState<{
 		scope: string
@@ -379,7 +366,6 @@ export function StoredDocumentViewer({
 			readOnly ||
 			!connected ||
 			!navigator.onLine ||
-			book ||
 			!selected ||
 			!current ||
 			current.retrying ||
@@ -427,7 +413,7 @@ export function StoredDocumentViewer({
 		setFileError(null)
 		let timeout: ReturnType<typeof setTimeout> | undefined
 		try {
-			if (onExport && !book && !readOnly)
+			if (onExport && !readOnly)
 				await Promise.race([
 					onExport(),
 					new Promise<never>((_, reject) => {
@@ -498,7 +484,7 @@ export function StoredDocumentViewer({
 	}
 
 	return (
-		<div className="max-w-full min-w-0 space-y-3">
+		<div className="min-w-0 max-w-full space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="text-sm font-medium">Saved {label} PDF</div>
 				<div className="flex items-center gap-2">
@@ -591,7 +577,7 @@ export function StoredDocumentViewer({
 						The transaction is saved. Its {label} PDF is being prepared and will appear here when
 						ready.
 					</p>
-					{book || readOnly ? (
+					{readOnly ? (
 						<p className="text-muted-foreground mt-2">
 							Use Refresh to check when the saved invoice is ready.
 						</p>

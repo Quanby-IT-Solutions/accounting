@@ -278,6 +278,10 @@ test("the rendered sidebar has just the requested module links and no setup or c
 		"@/core/components/ui/sidebar": names,
 		"@/core/lib/app-access": { extractAppRoleOrDefault: () => "accountant" },
 		"@/core/lib/route-access": permitted,
+		"@/features/branch-workspaces/components/branch-workspaces-provider": {
+			BranchWorkspacesProvider: "BranchWorkspacesProvider",
+			BranchWorkspaceSwitcher: "BranchWorkspaceSwitcher",
+		},
 		"@/features/client-workspaces/components/client-workspaces-provider": {
 			ClientWorkspaceSwitcher: "WorkspaceSwitcher",
 		},

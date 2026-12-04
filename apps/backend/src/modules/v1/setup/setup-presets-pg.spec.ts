@@ -138,33 +138,6 @@ integration("setup presets persist through actual PostgreSQL transactions", () =
 	})
 
 	it.each(["vat", "nonvat"])(
-		"persists the %s account preset on a fresh independent read",
-		async regime => {
-			const company = `company-${regime}`
-			expect(await readAccounts(company)).toEqual([])
-			expect(await service.initializeRecords("accounts", `${regime}-actor`)).toEqual({
-				ok: true,
-				companyId: company,
-				added: 13,
-			})
-			const records = await readAccounts(company)
-			expect(records).toHaveLength(13)
-			expect(
-				records.every(row => row.is_active && row.status === "active" && row.is_posting_account)
-			).toBe(true)
-			expect(records.some(row => row.account_code === "1310")).toBe(regime === "vat")
-			expect(records.some(row => row.account_code === "2100")).toBe(regime === "vat")
-			expect(records.some(row => row.account_code === "2190")).toBe(regime === "nonvat")
-			expect((await readCompany(company)).accounts_initialized_at).toBeInstanceOf(Date)
-			expect(await readTaxes(company)).toEqual([])
-			expect(await service.initializeRecords("accounts", `${regime}-actor`)).toMatchObject({
-				added: 0,
-			})
-			expect(await readAccounts(company)).toEqual(records)
-			expect(await readAccounts("company-other")).toEqual([])
-		}
-	)
-	it.each(["vat", "nonvat"])(
 		"persists the %s tax preset with the right account mapping and invoice rate",
 		async regime => {
 			await customAccount("company-other", "2100")
@@ -200,19 +173,6 @@ integration("setup presets persist through actual PostgreSQL transactions", () =
 			expect(await readTaxes("company-other")).toEqual([])
 		}
 	)
-	it("keeps archived/custom account fields and another company's rows intact on repeated apply", async () => {
-		await customAccount("company-nonvat", "1010", false)
-		await customAccount("company-nonvat", "CUSTOM")
-		await customAccount("company-other", "1010")
-		const before = await readAccounts("company-nonvat"),
-			foreign = await readAccounts("company-other")
-		expect(await service.initializeRecords("accounts", "nonvat-actor")).toMatchObject({ added: 12 })
-		expect(await service.initializeRecords("accounts", "nonvat-actor")).toMatchObject({ added: 0 })
-		const after = await readAccounts("company-nonvat")
-		expect(after).toHaveLength(14)
-		for (const record of before) expect(after.find(row => row.id === record.id)).toEqual(record)
-		expect(await readAccounts("company-other")).toEqual(foreign)
-	})
 	it.each(["vat", "nonvat"])(
 		"preserves existing %s tax defaults, archived codes, dates, notes and mappings",
 		async regime => {
@@ -232,33 +192,19 @@ integration("setup presets persist through actual PostgreSQL transactions", () =
 			])
 		}
 	)
-	it.each(["accounts", "tax"])(
+	it.each(["tax"])(
 		"serializes concurrent %s applications without duplicate records or defaults",
 		async module => {
 			const results = await Promise.all(
 				Array.from({ length: 5 }, () => service.initializeRecords(module, "vat-actor"))
 			)
-			const expected = module === "accounts" ? 13 : 5
+			const expected = 5
 			expect(results.map(row => row.added).sort((a, b) => b - a)).toEqual([expected, 0, 0, 0, 0])
-			const records = module === "accounts" ? await readAccounts() : await readTaxes()
+			const records = await readTaxes()
 			expect(records).toHaveLength(expected)
 			if (module === "tax") expect(records.filter(row => row.is_default)).toHaveLength(1)
 		}
 	)
-	it("rolls back all earlier account inserts and the initialization flag when a later insert fails", async () => {
-		await writer.query(
-			"ALTER TABLE chart_of_accounts ADD CONSTRAINT synthetic_account_failure CHECK(account_code<>'4000')"
-		)
-		try {
-			await expect(service.initializeRecords("accounts", "vat-actor")).rejects.toMatchObject({
-				cause: { code: "23514" },
-			})
-			expect(await readAccounts()).toEqual([])
-			expect((await readCompany()).accounts_initialized_at).toBeNull()
-		} finally {
-			await writer.query("ALTER TABLE chart_of_accounts DROP CONSTRAINT synthetic_account_failure")
-		}
-	})
 	it("rolls back the newly required VAT account and prior tax inserts when a later tax insert fails", async () => {
 		await writer.query(
 			"ALTER TABLE tax_configurations ADD CONSTRAINT synthetic_tax_failure CHECK(code<>'VATEX')"
@@ -284,7 +230,7 @@ integration("setup presets persist through actual PostgreSQL transactions", () =
 		expect(await readTaxes()).toEqual([])
 		expect((await readCompany()).tax_codes_initialized_at).toBeNull()
 	})
-	it.each(["accounts", "tax"])(
+	it.each(["tax"])(
 		"rejects an unconfigured %s preset before saving rows or initialization flags",
 		async module => {
 			await expect(service.initializeRecords(module, "unconfigured-actor")).rejects.toThrow(

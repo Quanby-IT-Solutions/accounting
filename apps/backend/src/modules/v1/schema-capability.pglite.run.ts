@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { drizzle } from "drizzle-orm/node-postgres"
 
-import { salesInvoices, salesPayments } from "@repo/db/schema"
+import { salesPayments } from "@repo/db/schema"
 
 const BASE = readFileSync(join(__dirname, "schema-capability.pglite.sql"), "utf8")
 
@@ -196,20 +196,6 @@ async function main() {
 	assert.equal(Number(paymentCount.rows[0]?.n), 1)
 	await payments.list({}, "user-a")
 
-	const { EinvoiceFunctionalService } =
-		require("./einvoice-functional/einvoice-functional.service.ts") as {
-			EinvoiceFunctionalService: new (invoices: object) => {
-				statutoryBook: (input: object, actor: string) => Promise<unknown[]>
-			}
-		}
-	const books = new EinvoiceFunctionalService(invoices)
-	assert.deepEqual(
-		await books.statutoryBook(
-			{ book: "senior_citizen", from: "2026-11-01", to: "2026-11-30" },
-			"user-a"
-		),
-		[]
-	)
 	await assert.rejects(
 		() =>
 			invoices.create(

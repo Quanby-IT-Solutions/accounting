@@ -557,14 +557,6 @@ export const PostSalesInvoiceSchema = z.object({
 	id: z.number().int().positive(),
 })
 
-export const RecordSalesPaymentSchema = z.object({
-	id: z.number().int().positive(),
-	paymentMethod: SalesPaymentMethodSchema,
-	amount: MoneyStringSchema,
-	referenceNo: z.string().optional(),
-	receivedById: z.string().optional(),
-})
-
 export const MeetingFeeBreakdownSchema = z.object({
 	notarialFeePhp: z.number().int().nonnegative(),
 	convenienceFeePhp: z.number().int().nonnegative(),

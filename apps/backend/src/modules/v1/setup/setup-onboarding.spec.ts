@@ -408,17 +408,6 @@ describe("company onboarding progress", () => {
 		})
 		expect(queries.every(query => !/INSERT|UPDATE|DELETE/.test(query.sql))).toBe(true)
 	})
-	it("returns an empty opening preview for a user without a saved company", async () => {
-		const { service, execute } = fixture()
-		jest.spyOn(service as any, "getUserCompanyId").mockResolvedValue(null)
-		await expect(service.getOpeningBalances("owner")).resolves.toEqual({
-			accounts: [],
-			rows: [],
-			savedAt: null,
-			status: null,
-		})
-		expect(execute).not.toHaveBeenCalled()
-	})
 })
 
 describe("company registered forms in setup state", () => {

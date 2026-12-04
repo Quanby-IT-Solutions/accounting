@@ -32,7 +32,6 @@ import { requireCompanyBranchScope } from "@/common/security/company-branch-scop
 import type { V1Inputs } from "@/config/contract-types"
 import { assertOfflineFinalIssuanceAllowed } from "@/modules/v1/sales-controls/paper-recovery-policy"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
-import { SalesSummaryService } from "@/modules/v1/sales-summary/sales-summary.service"
 
 import {
 	assertNoPrintedSeriesCollision,
@@ -47,20 +46,8 @@ const checkOfflineFinalIssuance: () => void = assertOfflineFinalIssuanceAllowed
 @Injectable()
 export class EinvoiceFunctionalService {
 	private readonly db = createDBClient()
-	private readonly salesSummary = new SalesSummaryService()
 
 	constructor(private readonly invoices: SalesInvoiceOfficialReceiptService) {}
-
-	statutoryBook(
-		input: {
-			book: "senior_citizen" | "pwd" | "national_athlete_coach" | "solo_parent" | "mov"
-			from?: string | null
-			to?: string | null
-		},
-		actorId: string
-	) {
-		return this.salesSummary.statutoryBook(actorId, input)
-	}
 
 	async manualInvoices(input: V1Inputs["einvoiceFunctional"]["manualInvoices"], actorId: string) {
 		const scope = await requireCompanyBranchScope(actorId, {}, this.db)
@@ -910,10 +897,6 @@ export class EinvoiceFunctionalService {
 
 	async schemaStatus() {
 		return schemaCapability(this.db)
-	}
-
-	sendReceipt(paymentId: number, actorId: string) {
-		return this.invoices.deliverPaymentReceipt(paymentId, actorId)
 	}
 
 	sendToBuyer(id: number, actorId: string) {

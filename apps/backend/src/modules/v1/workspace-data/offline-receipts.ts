@@ -7,7 +7,6 @@ import type { DBClient } from "@repo/db/client"
 import { gamPageCollections } from "@repo/db/schema"
 
 import {
-	offlineMutationKinds,
 	offlineReceiptKey,
 	type OfflineMutationIdentity,
 	type OfflineSyncResult,
@@ -22,7 +21,7 @@ const receiptSchema = z.object({
 	result: z
 		.object({
 			mutationId: z.uuid(),
-			kind: z.enum(offlineMutationKinds),
+			kind: z.enum(["sales-draft", "schedule", "backup-plan"]),
 			recordId: z.string().min(1),
 			referenceNo: z.string().min(1),
 			syncedAt: z.iso.datetime(),
@@ -63,12 +62,15 @@ export async function findOfflineReceipt(
 	const receipt = receiptSchema.safeParse(row.payload)
 	if (!receipt.success)
 		throw new InternalServerErrorException("The offline sync receipt could not be verified.")
-	if (receipt.data.requestHash !== identity.requestHash) {
+	if (
+		receipt.data.result.kind !== "sales-draft" ||
+		receipt.data.requestHash !== identity.requestHash
+	) {
 		throw new ConflictException(
 			"This offline operation was already used with different details. Keep the original operation or create a new draft."
 		)
 	}
-	return receipt.data.result
+	return { ...receipt.data.result, kind: "sales-draft" as const }
 }
 
 /** Must be called inside the transaction creating the business record. */

@@ -78,10 +78,6 @@ import {
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
-import {
-	ACCOUNTING_MODULES,
-	getAccountingCategorySlug,
-} from "@/features/accounting-fmis/accounting-modules"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { useOptionalBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -160,8 +156,8 @@ import {
 
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 
-const moduleSlug = "sales-invoice"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
+const invoiceDescription =
+	"Create primary sales invoice drafts, post one compliant invoice number, and review invoice-first transaction details."
 const statusFilters = [
 	"all",
 	"submitted",
@@ -2195,8 +2191,8 @@ export default function SalesInvoicePage() {
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby E-Invoicing", href: "/accounting" },
 		{
-			label: accountingModule.category,
-			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
+			label: "Sales",
+			href: "/accounting?category=sales",
 		},
 		{ label: documentTitle },
 	]
@@ -2239,10 +2235,7 @@ export default function SalesInvoicePage() {
 		return (
 			<PsmsModulePage
 				title={documentTitle}
-				description={accountingModule.description.replaceAll(
-					"invoice",
-					documentTitle.toLowerCase()
-				)}
+				description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
 				breadcrumbs={breadcrumbs}
 			>
 				<ModuleLoadingSkeleton />
@@ -2250,17 +2243,11 @@ export default function SalesInvoicePage() {
 		)
 	}
 
-	if (
-		!offlineInvoiceContext &&
-		!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])
-	) {
+	if (!offlineInvoiceContext && !canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])) {
 		return (
 			<PsmsModulePage
 				title={documentTitle}
-				description={accountingModule.description.replaceAll(
-					"invoice",
-					documentTitle.toLowerCase()
-				)}
+				description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="bg-card text-muted-foreground rounded-lg border p-8 text-sm">
@@ -3775,7 +3762,7 @@ export default function SalesInvoicePage() {
 	return (
 		<PsmsModulePage
 			title={documentTitle}
-			description={accountingModule.description.replaceAll("invoice", documentTitle.toLowerCase())}
+			description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
@@ -3938,34 +3925,34 @@ export default function SalesInvoicePage() {
 						</colgroup>
 						<TableHeader className="dark:bg-muted/35 bg-gray-50">
 							<TableRow className="hover:bg-transparent">
-								<TableHead className="text-muted-foreground px-4 py-3 text-xs font-semibold tracking-wide uppercase">
+								<TableHead className="text-muted-foreground px-4 py-3 text-xs font-semibold uppercase tracking-wide">
 									QR
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									{documentTitle} No.
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									{documentTitle} Date
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Type
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Customer
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Net
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Balance
 								</TableHead>
-								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Buyer delivery
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -4059,7 +4046,7 @@ export default function SalesInvoicePage() {
 													<div>
 														<Badge
 															variant="outline"
-															className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
+															className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
 														>
 															{invoice.recordOrigin === "historical" &&
 															invoice.evidenceType === "client_ledger_extract"
@@ -4100,7 +4087,7 @@ export default function SalesInvoicePage() {
 												<TableCell className="min-w-32" data-label="Status">
 													<div>
 														<span
-															className={`inline-flex max-w-full rounded-full px-2 py-1 text-xs leading-snug font-medium wrap-normal whitespace-normal capitalize ${statusClass(visibleStatus)}`}
+															className={`wrap-normal inline-flex max-w-full whitespace-normal rounded-full px-2 py-1 text-xs font-medium capitalize leading-snug ${statusClass(visibleStatus)}`}
 														>
 															{invoice.recordOrigin === "historical" &&
 															!invoice.historicalFactsConfirmed

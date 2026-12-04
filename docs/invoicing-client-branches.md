@@ -15,19 +15,19 @@ pnpm --filter @repo/db push
 pnpm --filter @repo/db seed:invoicing --credentials-file /private/tmp/quanby-invoicing-demo-accounts.json
 ```
 
-The invoicing seed checks the connected database name before writing and refuses any database other than `invoicing`. It is additive: existing passwords, branch assignments, invoice serials and business records are preserved. The previous CAS seed is retained as historical source and is no longer the default `seed` command. No reset or cleanup is needed.
+The invoicing seed checks the connected database name before writing and refuses any database other than `invoicing`. It is additive: existing passwords, branch assignments, invoice serials and business records are preserved. The retired CAS seed and legacy password-reset demo commands have been removed. The current invoice import, original-account restoration and invoicing demo seed remain explicit commands; routine startup never runs them.
 
 The seed creates two synthetic clients with two branches each, plus a platform demo account and its own company. It also configures customers, a service, tax codes, posting accounts, templates and separate branch series. North Trading Demo is VAT registered; South Services Demo is Non-VAT. Permit and registration values are explicitly synthetic, and templates identify demo invoices as test data. BIR integration stays gated.
 
-| Login | Access |
-| --- | --- |
-| platform@demo.quanby.example | Platform administrator; explicit allowlist required |
-| admin@north.demo.quanby.example | North client administrator, all North branches |
-| head-office@north.demo.quanby.example | North Head Office staff |
-| branch-1@north.demo.quanby.example | North Branch staff |
-| admin@south.demo.quanby.example | South client administrator, all South branches |
-| head-office@south.demo.quanby.example | South Head Office staff |
-| branch-1@south.demo.quanby.example | South Branch staff |
+| Login                                 | Access                                              |
+| ------------------------------------- | --------------------------------------------------- |
+| platform@demo.quanby.example          | Platform administrator; explicit allowlist required |
+| admin@north.demo.quanby.example       | North client administrator, all North branches      |
+| head-office@north.demo.quanby.example | North Head Office staff                             |
+| branch-1@north.demo.quanby.example    | North Branch staff                                  |
+| admin@south.demo.quanby.example       | South client administrator, all South branches      |
+| head-office@south.demo.quanby.example | South Head Office staff                             |
+| branch-1@south.demo.quanby.example    | South Branch staff                                  |
 
 Unique random passwords are delivered only to the requested private credentials file (mode `0600`); plaintext passwords are not committed or printed. Reruns preserve the original passwords. Add the returned platform user ID to `PLATFORM_ADMIN_USER_IDS` in both backend and web server environments, then restart those processes. Keep demo accounts separate from real client registrations and remove their platform allowlist entry when no longer needed.
 

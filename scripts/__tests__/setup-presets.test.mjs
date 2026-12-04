@@ -265,9 +265,8 @@ test("an in-flight preset cannot be submitted twice or dismissed before its resu
 	assert.equal(fixture.refreshes, 1)
 })
 
-test("account previews use natural code order without changing the source preset; tax order stays curated", () => {
+test("tax previews preserve the curated source order", () => {
 	for (const [module, codes, expected] of [
-		["accounts", ["5000", "4010", "1100", "900"], ["900", "1100", "4010", "5000"]],
 		[
 			"tax",
 			["VAT12", "VATEX", "ZERO", "NONVAT", "OOS"],
@@ -297,18 +296,11 @@ test("account previews use natural code order without changing the source preset
 test("tax setup offers presets while loading only company records", async () => {
 	for (const [page, module, count] of [["tax-configuration", "tax", 5]]) {
 		const requests = []
-		const accounts = Array.from({ length: 13 }, (_, index) => ({
-			accountCode: String(index),
-			accountName: `Account ${index}`,
-			accountType: "Asset",
-			normalBalance: "Debit",
-		}))
 		const loaded = source(
 			`${accounting}/${page}/page.tsx`,
 			{
 				"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
 				"../components/setup-preset-panel": { SetupPresetPanel: "SetupPresetPanel" },
-				"./chart-of-account-records": { CHART_OF_ACCOUNT_RECORDS: accounts },
 				"@/features/company-profile/api/use-company-tax-registration": {
 					useCompanyTaxRegistration: () => ({ regime: "vat", error: null }),
 				},
@@ -335,16 +327,11 @@ function registrationPage(
 	regime,
 	fetch = async () => ({ ok: true, json: async () => ({ records: [] }) })
 ) {
-	const accounts = source(
-		`${accounting}/chart-of-accounts/chart-of-account-records.ts`,
-		{}
-	).CHART_OF_ACCOUNT_RECORDS
 	return source(
 		`${accounting}/${page}/page.tsx`,
 		{
 			"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
 			"../components/setup-preset-panel": { SetupPresetPanel: "SetupPresetPanel" },
-			"./chart-of-account-records": { CHART_OF_ACCOUNT_RECORDS: accounts },
 			"@/features/company-profile/api/use-company-tax-registration": {
 				useCompanyTaxRegistration: () => ({ regime, error: null }),
 			},
@@ -394,7 +381,10 @@ test("NON-VAT sales classifications need no output VAT account or payment-form m
 	assert.match(props.validateDraft({ ...draft, rate: "3" }, []), /zero-tax/)
 	assert.match(props.validateDraft({ ...draft, taxType: "VATable" }, []), /NON-VAT companies/)
 	assert.match(props.validateDraft({ ...draft, taxType: "Zero Rated" }, []), /NON-VAT companies/)
-	assert.equal(props.fields.some(field => field.key === "outputVatAccount"), false)
+	assert.equal(
+		props.fields.some(field => field.key === "outputVatAccount"),
+		false
+	)
 	const requirements = props.requirements([draft])
 	assert.equal(requirements.find(item => item.label === "NON-VAT sales classification").met, true)
 	assert.equal(requirements.find(item => item.label === "No VAT sales rules").met, true)
@@ -558,16 +548,16 @@ test("a successful older backend response cannot claim the preview was saved whe
 			return { ok: true, json: async () => ({ ok: true, added: 0 }) }
 		},
 		{
-			module: "accounts",
-			rows: [{ code: "2190", name: "Percentage tax payable", detail: "Liability" }],
-			onApplied: async () => [{ accountCode: "2100", status: "Active" }],
+			module: "tax",
+			rows: [{ code: "NONVAT", name: "Non-VAT", detail: "0%" }],
+			onApplied: async () => [{ code: "VAT12", status: "Active" }],
 		}
 	)
 	button(fixture.render(), "Preview preset").props.onClick()
 	button(fixture.render(), "Apply preset to my company").props.onClick()
 	await settle()
 	assert.equal(fixture.render().props.open, true)
-	assert.match(text(fixture.render()), /Missing codes: 2190/)
+	assert.match(text(fixture.render()), /Missing codes: NONVAT/)
 	assert.match(text(fixture.render()), /different versions/)
 	assert.doesNotMatch(text(fixture.render()), /already saved/)
 	button(fixture.render(), "Retry saved records").props.onClick()

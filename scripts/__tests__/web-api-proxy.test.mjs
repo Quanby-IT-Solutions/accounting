@@ -155,37 +155,37 @@ test("the invoice PDF proxy preserves the backend's retryable timeout response",
 	assert.equal((await response.json()).message, message)
 })
 
-test("supplier BIR upload preserves the multipart file, boundary and authenticated session", async () => {
-	const bytes = Buffer.from("%PDF-1.7\nSynthetic supplier registration document\n%%EOF")
+test("invoice OCR upload preserves the multipart file, boundary and authenticated session", async () => {
+	const bytes = Buffer.from("%PDF-1.7\nSynthetic sales invoice\n%%EOF")
 	const form = new FormData()
-	form.append("file", new Blob([bytes], { type: "application/pdf" }), "BIR Form 2303.pdf")
-	const cookie = "quanby-accounting.session_token=synthetic-supplier-session"
+	form.append("file", new Blob([bytes], { type: "application/pdf" }), "Synthetic sales invoice.pdf")
+	const cookie = "quanby-accounting.session_token=synthetic-invoice-session"
 	const fixture = routeFixture({
 		fetchImpl: async (url, options) => {
 			const forwarded = new Request(url, options)
 			const received = (await forwarded.formData()).get("file")
-			assert.equal(received.name, "BIR Form 2303.pdf")
+			assert.equal(received.name, "Synthetic sales invoice.pdf")
 			assert.equal(received.type, "application/pdf")
 			assert.deepEqual(Buffer.from(await received.arrayBuffer()), bytes)
 			assert.equal(forwarded.headers.get("cookie"), cookie)
-			return Response.json({ id: 42, bir2303FileName: received.name })
+			return Response.json({ fileName: received.name })
 		},
 	})
-	const request = new NextRequest(`${frontend}/api/v1/suppliers/42/bir2303`, {
+	const request = new NextRequest(`${frontend}/api/v1/ocr/source-document?type=invoices`, {
 		method: "POST",
 		body: form,
 		headers: { cookie, origin: frontend },
 	})
-	const response = await fixture.route.POST(request, parameters(["suppliers", "42", "bir2303"]))
+	const response = await fixture.route.POST(request, parameters(["ocr", "source-document"]))
 	assert.equal(response.status, 200)
-	assert.deepEqual(await response.json(), { id: 42, bir2303FileName: "BIR Form 2303.pdf" })
+	assert.deepEqual(await response.json(), { fileName: "Synthetic sales invoice.pdf" })
 	assert.equal(fixture.calls.length, 1)
-	assert.equal(fixture.calls[0][0], `${internalApi}/suppliers/42/bir2303`)
+	assert.equal(fixture.calls[0][0], `${internalApi}/ocr/source-document?type=invoices`)
 	assert.equal(fixture.calls[0][1].headers.get("content-type"), request.headers.get("content-type"))
 	assert.match(request.headers.get("content-type"), /^multipart\/form-data; boundary=/)
 })
 
-test("supplier BIR upload returns validation and access failures without a false success", async () => {
+test("invoice OCR upload returns validation and access failures without a false success", async () => {
 	for (const status of [400, 401, 403, 413]) {
 		const message = status === 413 ? "File is too large" : "Upload rejected"
 		const fixture = routeFixture({
@@ -194,8 +194,11 @@ test("supplier BIR upload returns validation and access failures without a false
 		const form = new FormData()
 		form.append("file", new Blob(["synthetic"], { type: "application/pdf" }), "registration.pdf")
 		const response = await fixture.route.POST(
-			new NextRequest(`${frontend}/api/v1/suppliers/42/bir2303`, { method: "POST", body: form }),
-			parameters(["suppliers", "42", "bir2303"])
+			new NextRequest(`${frontend}/api/v1/ocr/source-document?type=invoices`, {
+				method: "POST",
+				body: form,
+			}),
+			parameters(["ocr", "source-document"])
 		)
 		assert.equal(response.status, status)
 		assert.deepEqual(await response.json(), { message })
@@ -372,19 +375,20 @@ test("a transient renewal failure retains the browser cookie and never fabricate
 	}
 })
 
-test("shared collection reads and mutations preserve expected workspace identity through the API proxy", async () => {
-	for (const method of ["GET", "PUT"]) {
+test("invoice reads and edits preserve expected workspace identity through the API proxy", async () => {
+	for (const method of ["GET", "PATCH"]) {
 		const fixture = routeFixture()
-		const request = new NextRequest(`${frontend}/api/v1/gam/state/reports-ris/rows`, {
-			method,
-			headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "user-a" },
-			...(method === "PUT"
-				? { body: JSON.stringify({ payload: [], expectedUpdatedAt: null }) }
-				: {}),
-		})
+		const request = new NextRequest(
+			`${frontend}/api/v1/sales-invoice-official-receipt/invoices/42`,
+			{
+				method,
+				headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "user-a" },
+				...(method === "PATCH" ? { body: JSON.stringify({ remarks: "Updated invoice" }) } : {}),
+			}
+		)
 		const response = await fixture.route[method](
 			request,
-			parameters(["gam", "state", "reports-ris", "rows"])
+			parameters(["sales-invoice-official-receipt", "invoices", "42"])
 		)
 		assert.equal(response.status, 200)
 		assert.equal(fixture.calls[0][1].headers.get("x-workspace-company-id"), "company-a")
@@ -515,10 +519,6 @@ test("production resolution prefers runtime private backend settings over baked 
 			NEXT_PUBLIC_API_VERSION: "v1",
 		})
 		assert.equal(resolver.buildVersionedBackendApiBase(), internalApi)
-		assert.equal(
-			resolver.buildInspectionAndAcceptanceReportsUrl(),
-			`${internalApi}/inspection-and-acceptance-reports`
-		)
 	}
 })
 
@@ -550,7 +550,6 @@ test("the production guard runs before resolving an unconfigured backend", () =>
 		"@/env": { env: { NODE_ENV: "production", NEXT_PUBLIC_API_BASE_URL: frontend } },
 	})
 	assert.throws(() => resolver.buildVersionedBackendApiBase())
-	assert.throws(() => resolver.buildInspectionAndAcceptanceReportsUrl())
 	assert.equal(lookups, 0)
 })
 

@@ -7,7 +7,6 @@
 export * from "./contracts.js"
 export * from "./app-roles.js"
 export * from "./app-routes.js"
-export * from "./accounting-schedule-types.js"
 export * from "./ocr-upload.js"
 export * from "./invoice-calculation.js"
 export * from "./bir-functional.js"

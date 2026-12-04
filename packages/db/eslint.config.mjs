@@ -8,7 +8,7 @@ export default defineConfig(
 	},
 	packageConfig,
 	{
-		files: ["src/seed.ts", "src/fix-enum.ts"],
+		files: ["src/fix-enum.ts"],
 		rules: {
 			"no-console": "off",
 			"@typescript-eslint/no-explicit-any": "off",

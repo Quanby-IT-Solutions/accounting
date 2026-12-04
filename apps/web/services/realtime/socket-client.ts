@@ -2,8 +2,6 @@
 
 import { io, type Socket } from "socket.io-client"
 
-import type { V1Outputs } from "@/services/orpc/contract-types"
-
 export type RealtimeCollectionUpdatedEvent = {
 	moduleKey: string
 	collectionKey: string
@@ -11,7 +9,7 @@ export type RealtimeCollectionUpdatedEvent = {
 	actorId?: string | null
 	companyId?: string
 }
-export type RealtimeNotificationEvent = V1Outputs["notifications"]["list"][number]
+export type RealtimeNotificationEvent = { context?: { companyId?: string | null } | null }
 export type RealtimeIdentity = { userId: string; companyId: string }
 export type RealtimeConnectionState =
 	"idle" | "connecting" | "connected" | "reconnecting" | "disconnected"

@@ -33,26 +33,6 @@
 			"types": "./dist/invoice-calculation.d.ts",
 			"default": "./dist/invoice-calculation.js"
 		},
-		"./bir-2307": {
-			"types": "./dist/bir-2307.d.ts",
-			"default": "./dist/bir-2307.js"
-		},
-		"./bir-1604f": {
-			"types": "./dist/bir-1604f.d.ts",
-			"default": "./dist/bir-1604f.js"
-		},
-		"./bir-1601fq": {
-			"types": "./dist/bir-1601fq.d.ts",
-			"default": "./dist/bir-1601fq.js"
-		},
-		"./bir-0619f": {
-			"types": "./dist/bir-0619f.d.ts",
-			"default": "./dist/bir-0619f.js"
-		},
-		"./bir-2550q": {
-			"types": "./dist/bir-2550q.d.ts",
-			"default": "./dist/bir-2550q.js"
-		},
 		"./company-bi": {
 			"types": "./dist/company-bi.d.ts",
 			"default": "./dist/company-bi.js"
@@ -88,22 +68,6 @@
 		"./bir-filing": {
 			"types": "./dist/bir-filing.d.ts",
 			"default": "./dist/bir-filing.js"
-		},
-		"./bir-deadline-adjustments": {
-			"types": "./dist/bir-deadline-adjustments.d.ts",
-			"default": "./dist/bir-deadline-adjustments.js"
-		},
-		"./accounting-schedule-types": {
-			"types": "./dist/accounting-schedule-types.d.ts",
-			"default": "./dist/accounting-schedule-types.js"
-		},
-		"./expanding-withholding-tax": {
-			"types": "./dist/expanding-withholding-tax.d.ts",
-			"default": "./dist/expanding-withholding-tax.js"
-		},
-		"./withholding-amount": {
-			"types": "./dist/withholding-amount.d.ts",
-			"default": "./dist/withholding-amount.js"
 		},
 		"./invoice-report": {
 			"types": "./dist/invoice-report.d.ts",

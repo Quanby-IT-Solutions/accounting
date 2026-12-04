@@ -84,11 +84,13 @@ test("explicit historical DDL commands adapt identifiers while application boots
 			readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8"),
 			/adaptInvoiceTableSql\(/
 		)
-	const seeds = readFileSync(new URL("../src/seed.ts", import.meta.url), "utf8")
-	assert.doesNotMatch(
-		seeds,
-		/\b(?:sales_invoices|sales_invoice_lines|ap_supplier_invoices|ap_supplier_invoice_lines)\b/
-	)
+	for (const name of ["cas-invoice-seed.ts", "cas-invoice-selection.ts", "seed-invoicing.ts"]) {
+		const source = readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8")
+		assert.doesNotMatch(
+			source,
+			/\b(?:sales_invoices|sales_invoice_lines|ap_supplier_invoices|ap_supplier_invoice_lines)\b/
+		)
+	}
 })
 
 test(

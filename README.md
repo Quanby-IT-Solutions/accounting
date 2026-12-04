@@ -8,6 +8,8 @@ The app opens directly to invoices. It retains invoice creation, posting, PDF pr
 
 Standalone purchasing, payments, accounting books, general financial reports, tax filing, payroll, inventory management, and legacy adjustment modules are not registered in this app. Internal posting, settlement and invoice-linked adjustment services remain where invoicing depends on them. Recorded refunds do not initiate an external bank payment.
 
+Unused legacy CAS application files and contracts have also been physically removed. See the [source cleanup record](docs/invoicing-source-cleanup.md) for the removal scope, retained dependencies and verification.
+
 The sidebar contains **Dashboard**, **Invoice**, and **Credit Memo**. Credit Memo (`/accounting/credit-memo`) selects an authorized issued invoice and reuses its existing linked credit/refund workflow. Supporting setup and downtime pages remain available through header search and existing direct links; their permissions and records are preserved.
 
 The **Dashboard** menu opens the dedicated `/dashboard` page for invoice totals, status counts, period/branch/email filters and CSV export. Sales Invoice keeps the invoice register and its actions; the report container is no longer embedded there. Dashboard figures use the existing invoice access and company/branch scope.

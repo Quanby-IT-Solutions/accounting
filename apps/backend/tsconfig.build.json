@@ -6,9 +6,6 @@
 		"dist",
 		"**/*spec.ts",
 		"src/metadata.ts",
-		"src/modules/v1/integration-capabilities/**",
-		"src/modules/v1/suppliers/**",
-		"src/modules/v1/task-manager/**",
 		"src/modules/v1/users/**"
 	]
 }

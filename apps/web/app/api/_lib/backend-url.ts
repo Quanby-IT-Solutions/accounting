@@ -7,7 +7,3 @@ export function buildVersionedBackendApiBase() {
 	}
 	return getApiUrl()
 }
-
-export function buildInspectionAndAcceptanceReportsUrl() {
-	return `${buildVersionedBackendApiBase()}/inspection-and-acceptance-reports`
-}

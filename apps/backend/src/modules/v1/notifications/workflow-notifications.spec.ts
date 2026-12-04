@@ -1,9 +1,6 @@
-import { PATH_METADATA } from "@nestjs/common/constants"
-
 import { requireCompanyActor, requireCurrentActor } from "@/common/security/actor-policy"
 
 import { NotificationsService } from "./notifications.service"
-import { WorkflowNotificationsController } from "./workflow-notifications.controller"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/common/realtime/realtime.service", () => ({ RealtimeService: class {} }))
@@ -124,21 +121,5 @@ describe("authenticated workflow notifications", () => {
 			role: "super_administrator",
 		} as any)
 		await expect(service.list({}, "actor-b")).resolves.toEqual([])
-	})
-
-	it("registers the versioned workflow route and forwards only the session identity", async () => {
-		const { service, publish } = fixture()
-		const controller = new WorkflowNotificationsController(service)
-		expect(Reflect.getMetadata(PATH_METADATA, WorkflowNotificationsController)).toBe(
-			"notifications"
-		)
-		expect(
-			Reflect.getMetadata(PATH_METADATA, WorkflowNotificationsController.prototype.publish)
-		).toBe("workflow")
-		await controller.publish(notification, { user: { id: "actor-a" } } as any)
-		expect(publish).toHaveBeenCalledTimes(1)
-		await expect(controller.publish(notification, null as any)).rejects.toMatchObject({
-			status: 401,
-		})
 	})
 })

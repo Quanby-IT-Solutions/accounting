@@ -4,13 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
-import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type SalesInvoice = V1Outputs["salesInvoices"]["list"][number]
 export type SalesInvoiceListInput = V1Inputs["salesInvoices"]["list"]
 export type CreateSalesInvoiceInput = V1Inputs["salesInvoices"]["create"]
 export type UpdateSalesInvoiceInput = V1Inputs["salesInvoices"]["update"]
-export type RecordSalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
 export type RecordSalesInvoicePrintInput = V1Inputs["salesInvoices"]["recordPrint"]
 export type RecordQlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
 export type RecordQlegalSalesInvoiceInput = V1Inputs["salesInvoices"]["recordQlegalSalesInvoice"]
@@ -19,7 +17,7 @@ export type UpdateReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTempla
 export type ReceiptTemplateType = ReceiptTemplate["templateType"]
 
 async function invalidateSalesInvoiceQueries(queryClient: ReturnType<typeof useQueryClient>) {
-	await invalidateAccountingPostingQueries(queryClient)
+	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
 }
 
 export function useSalesInvoicesQuery(input?: SalesInvoiceListInput, enabled = true) {
@@ -84,15 +82,6 @@ export function usePostSalesInvoiceMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(
 		orpc.salesInvoices.post.mutationOptions({
-			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
-		})
-	)
-}
-
-export function useRecordSalesPaymentMutation() {
-	const queryClient = useQueryClient()
-	return useMutation(
-		orpc.salesInvoices.recordPayment.mutationOptions({
 			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
 		})
 	)

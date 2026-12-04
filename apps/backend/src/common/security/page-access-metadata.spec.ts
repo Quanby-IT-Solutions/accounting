@@ -45,61 +45,6 @@ function policy(prototype: Record<string, object>, method: string) {
 }
 
 describe("critical accounting mutations declare page authorization", () => {
-	it("requires BI page access for every company dashboard endpoint", () => {
-		const companyBi = controller(
-			"modules/v1/bi-analytics/company-bi.controller.ts",
-			"CompanyBiController"
-		)
-		expect(Reflect.getMetadata(decorators.REQUIRED_PAGE_ACCESS, companyBi.constructor)).toEqual({
-			routes: ["/accounting/bi-analytics"],
-		})
-		for (const method of ["definition", "saveDefinition", "data", "records", "exportDashboard"])
-			expect(companyBi[method]).toBeDefined()
-	})
-	it("allows supplier lookup from purchase pages and limits directory mutations to the supplier page", () => {
-		const suppliers = controller(
-			"modules/v1/suppliers/suppliers.controller.ts",
-			"SuppliersController"
-		)
-		for (const method of ["list", "get"])
-			expect(policy(suppliers, method).routes).toEqual([
-				"/shared/suppliers-directory",
-				"/accounting/accounts-payable",
-				"/accounting/purchase-orders",
-			])
-		for (const method of ["create", "update", "remove", "uploadBir2303"])
-			expect(policy(suppliers, method).routes).toEqual(["/shared/suppliers-directory"])
-	})
-	it("separates paid purchase capture, unpaid orders and manual supplier payments", () => {
-		const ap = controller(
-			"modules/v1/accounts-payable-ap/accounts-payable-ap.controller.ts",
-			"AccountsPayableApController"
-		)
-		for (const method of ["createPurchaseOrder", "approvePurchaseOrder"])
-			expect(policy(ap, method).routes).toEqual(["/accounting/purchase-orders"])
-		for (const method of [
-			"createInvoice",
-			"approveInvoice",
-			"disputeInvoice",
-			"postInvoice",
-			"cancelInvoice",
-		])
-			expect(policy(ap, method).routes).toEqual(["/accounting/accounts-payable"])
-		for (const method of ["createVoucher", "payVoucher", "reverseVoucher"])
-			expect(policy(ap, method).routes).toEqual(["/accounting/payments"])
-		for (const method of ["listPurchaseOrders", "getPurchaseOrder"])
-			expect(policy(ap, method).routes).toEqual([
-				"/accounting/accounts-payable",
-				"/accounting/purchase-orders",
-				"/accounting/payments",
-			])
-		for (const method of ["listInvoices", "getInvoice"])
-			expect(policy(ap, method).routes).toEqual([
-				"/accounting/accounts-payable",
-				"/accounting/payments",
-			])
-		expect(policy(ap, "listVouchers").routes).toEqual(["/accounting/payments"])
-	})
 	it("protects invoice writes and template changes without restricting shared preview reads", () => {
 		const invoices = controller(
 			"modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.controller.ts",
@@ -115,20 +60,12 @@ describe("critical accounting mutations declare page authorization", () => {
 		])
 			expect(policy(invoices, method).routes).toContain("/accounting/sales-invoice")
 		expect(policy(invoices, "updateTemplate").routes).toEqual(["/accounting/receipt-template"])
-		expect(policy(invoices, "recordPayment").routes).toEqual(["/accounting/receipts"])
 		expect(policy(invoices, "recordPrint").routes).toEqual([
 			"/accounting/sales-invoice",
 			"/accounting/sales-invoice-official-receipt",
-			"/accounting/receipts",
 		])
 		for (const method of ["list", "get", "preview", "getTemplate"])
 			expect(policy(invoices, method)).toBeUndefined()
-	})
-	it("requires customer Receipts access for collection mutations while preserving read dependencies", () => {
-		const payments = controller("modules/v1/payments/payments.controller.ts", "PaymentsController")
-		for (const method of ["create", "reverse", "updateReconciliation", "recordQlegalPayment"])
-			expect(policy(payments, method).routes).toEqual(["/accounting/receipts"])
-		for (const method of ["list", "get"]) expect(policy(payments, method)).toBeUndefined()
 	})
 	it("requires the exact setup step or module on every setup-record mutation", () => {
 		const setup = controller("modules/v1/setup/setup.controller.ts", "SetupController")
@@ -139,33 +76,6 @@ describe("critical accounting mutations declare page authorization", () => {
 		for (const method of ["prepareCompanyLogoUpload", "complete", "skipStep", "finishOnboarding"])
 			expect(policy(setup, method).routes).toEqual(["/accounting/company-profile"])
 		for (const method of ["moduleRecords", "state"]) expect(policy(setup, method)).toBeUndefined()
-		const opening = controller(
-			"modules/v1/setup/opening-trial-balance.controller.ts",
-			"OpeningTrialBalanceController"
-		)
-		expect(policy(opening, "saveOpeningBalances").routes).toEqual([
-			"/accounting/opening-trial-balance",
-		])
-		expect(policy(opening, "getOpeningBalances")).toBeUndefined()
-	})
-	it("protects BIR saves and state changes including prefill that may create a report", () => {
-		const bir = controller(
-			"modules/v1/bir-compliance/bir-compliance.controller.ts",
-			"BirComplianceController"
-		)
-		for (const method of [
-			"generateReport",
-			"setReportStatus",
-			"reviewReport",
-			"finalizeReport",
-			"exportReport",
-			"recordReportOutput",
-		])
-			expect(policy(bir, method).routes).toEqual(["/accounting/bir-forms"])
-		for (const method of ["saveForm", "prefillForm", "setFormStatus", "exportForm"])
-			expect(policy(bir, method).routes).toEqual(["/accounting/bir-forms"])
-		for (const method of ["preview2550Q", "listReports", "getReport", "listForms", "getForm"])
-			expect(policy(bir, method)).toBeUndefined()
 	})
 	it("preserves invoice entry's numbering and customer actions without widening setup edits", () => {
 		const workspace = controller(
@@ -181,10 +91,6 @@ describe("critical accounting mutations declare page authorization", () => {
 		])
 		expect(policy(workspace, "branches_POST").routes).toEqual(["/accounting/company-profile"])
 		expect(policy(workspace, "pos_terminals_POST").routes).toEqual(["/accounting/pos-terminals"])
-		expect(policy(workspace, "inventory_counts_POST").routes).toEqual([
-			"/accounting/inventory-listing",
-			"/accounting/products-services",
-		])
 		expect(policy(workspace, "customers_POST")).toEqual({ customerMutation: true })
 		expect(policy(workspace, "products_services_POST").routes).toEqual([
 			"/accounting/products-services",

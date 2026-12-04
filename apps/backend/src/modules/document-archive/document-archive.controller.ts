@@ -24,11 +24,7 @@ function recordId(value: string | undefined) {
 }
 
 @Controller({ path: "accounting/documents", version: "1" })
-@RequireAnyPage(
-	"/accounting/sales-invoice",
-	"/accounting/sales-invoice-official-receipt",
-	"/accounting/receipts"
-)
+@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 export class DocumentArchiveController {
 	constructor(
 		private readonly documents: DocumentArchiveService,

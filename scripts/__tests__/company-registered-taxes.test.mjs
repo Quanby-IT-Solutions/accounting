@@ -270,19 +270,21 @@ test("supported form selection fills and locks frequency without changing certif
 	assert.match(view.rows[0].filingDueDate, /10th day/)
 })
 
-test("company form groups match exact codes, deduplicate aliases and never expand categories", () => {
-	const forms = codes =>
-		catalogModule.exports
-			.getCompanyBirFormGroups(codes)
-			.flatMap(group => group.forms.map(form => form.formNo))
-			.join(",")
-	assert.equal(
-		forms(["2550Q", "2550-q", " 0619e ", "Expanded Withholding", "unknown"]),
-		"0619-E,2550Q"
-	)
-	assert.equal(forms(["2551Q"]), "2551Q")
-	assert.equal(forms([]), "")
-	assert.equal(catalogModule.exports.BIR_FORM_CATALOG.length, 21)
+test("the registered-tax picker recognizes exact form codes and their printed variations", () => {
+	const { findBirForm, getBirFormGroups } = catalogModule.exports
+	for (const [input, expected] of [
+		["2550Q", "2550Q"],
+		["2550-q", "2550Q"],
+		[" 0619e ", "0619-E"],
+		["2551Q", "2551Q"],
+	]) {
+		assert.equal(findBirForm(input)?.formNo, expected)
+	}
+	for (const value of ["Expanded Withholding", "unknown", ""])
+		assert.equal(findBirForm(value), undefined)
+	const codes = getBirFormGroups().flatMap(group => group.forms.map(form => form.formNo))
+	assert.equal(codes.length, 21)
+	assert.equal(new Set(codes).size, codes.length)
 })
 
 test("existing certificate frequency is not silently replaced by the catalog", () => {

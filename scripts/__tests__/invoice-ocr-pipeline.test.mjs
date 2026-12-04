@@ -10,7 +10,7 @@ const require = createRequire(resolve(root, "package.json"))
 const ts = require("typescript")
 const modules = new Map()
 
-// Exercise the actual parser and both form adapters together, without a database
+// Exercise the actual parser and the sales form adapter together, without a database
 // or native OCR installation. These fixtures represent measured OCR boxes.
 function sourceModule(path) {
 	if (modules.has(path)) return modules.get(path).exports
@@ -25,8 +25,14 @@ function sourceModule(path) {
 			module,
 			exports: module.exports,
 			require(name) {
-				if (name === "@repo/contracts/invoice-calculation")
-					return sourceModule(resolve(root, "packages/contracts/src/invoice-calculation.ts"))
+				if (
+					["@repo/contracts/invoice-calculation", "@repo/contracts/statutory-benefits"].includes(
+						name
+					)
+				)
+					return sourceModule(
+						resolve(root, "packages/contracts/src", name.split("/").at(-1) + ".ts")
+					)
 				assert.ok(name.startsWith("."), `Unexpected runtime dependency: ${name}`)
 				return sourceModule(resolve(dirname(path), `${name.replace(/\.js$/, "")}.ts`))
 			},
@@ -43,9 +49,6 @@ const { parsePaddleOcrResult } = sourceModule(
 )
 const { normalizeSalesInvoiceOcr } = sourceModule(
 	resolve(root, "apps/web/features/sales-invoice-official-receipt/lib/sales-invoice-form-model.ts")
-)
-const { normalizePurchaseInvoiceOcr } = sourceModule(
-	resolve(root, "apps/web/features/accounts-payable/lib/purchase-invoice-ocr.ts")
 )
 const plain = value => JSON.parse(JSON.stringify(value))
 
@@ -128,21 +131,15 @@ function rotateDocument(raw, turns) {
 }
 
 for (const turns of [0, 1, 2, 3]) {
-	test(`recognized invoice at ${turns * 90} degrees fills both forms with the same line items`, () => {
+	test(`recognized invoice at ${turns * 90} degrees fills the sales form with the recognized line items`, () => {
 		const raw = rotateDocument(recognizedInvoice(), turns)
 		const sales = normalizeSalesInvoiceOcr(parsePaddleOcrResult(raw, "invoices"))
-		const purchase = normalizePurchaseInvoiceOcr(parsePaddleOcrResult(raw, "purchase-invoices"))
 		assert.equal(sales.invoiceNumber, "SI-0042")
-		assert.equal(purchase.invoiceNo, "SI-0042")
 		assert.equal(sales.transactionDate, "2026-11-02")
-		assert.equal(purchase.invoiceDate, "2026-11-02")
 		assert.equal(sales.customerName, "Acacia Buyer Ltd.")
 		assert.equal(sales.customerTin, "987-654-321-000")
-		assert.equal(purchase.supplierName, "Cedar Supply Co.")
-		assert.equal(purchase.supplierTin, "123-456-789-000")
 		assert.equal(sales.totalAmountDue, "1120.00")
 		assert.equal(sales.vatAmount, "120.00")
-		assert.deepEqual(plain(purchase.sourceAmounts), { total: "1120.00", vat: "120.00" })
 		assert.deepEqual(
 			plain(
 				sales.lines.map(({ description, quantity, unitPrice }) => ({
@@ -156,29 +153,13 @@ for (const turns of [0, 1, 2, 3]) {
 				{ description: "Pens", quantity: "3", unitPrice: "100.00" },
 			]
 		)
-		assert.deepEqual(
-			plain(
-				purchase.lines.map(({ description, quantity, unitCost }) => ({
-					description,
-					quantity,
-					unitCost,
-				}))
-			),
-			[
-				{ description: "Paper", quantity: "2", unitCost: "350.00" },
-				{ description: "Pens", quantity: "3", unitCost: "100.00" },
-			]
-		)
 	})
 }
 
-test("an ambiguous recognized date remains flagged for review in both invoice forms", () => {
+test("an ambiguous recognized date remains flagged for review in the sales invoice form", () => {
 	const raw = recognizedInvoice("03/04/2026")
 	const sales = normalizeSalesInvoiceOcr(parsePaddleOcrResult(raw, "invoices"))
-	const purchase = normalizePurchaseInvoiceOcr(parsePaddleOcrResult(raw, "purchase-invoices"))
 	assert.equal(sales.transactionDate, "")
-	assert.equal(purchase.invoiceDate, "")
 	assert.equal(sales.dateNeedsReview, true)
-	assert.equal(purchase.dateNeedsReview, true)
 	assert.equal(sales.invoiceNumber, "SI-0042")
 })

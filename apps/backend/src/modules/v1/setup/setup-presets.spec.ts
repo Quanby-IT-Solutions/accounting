@@ -89,49 +89,14 @@ function fixture(businessTaxRegime = "vat") {
 }
 
 describe("explicit company setup presets", () => {
-	it.each(["accounts", "tax"])(
-		"requires explicit tax registration before applying %s preset",
-		async module => {
-			const { service, accounts, taxes } = fixture("unconfigured")
-			await expect(service.initializeRecords(module, "a")).rejects.toThrow(
-				"Choose Business Tax Registration"
-			)
-			expect(accounts).toHaveLength(0)
-			expect(taxes).toHaveLength(0)
-		}
-	)
-	it("includes Input VAT only when the VAT accounts preset is explicitly applied", async () => {
-		const { service, accounts } = fixture("vat")
-		expect(accounts).toEqual([])
-		await service.initializeRecords("accounts", "a")
-		expect(accounts.find(row => row.account_code === "1310")).toMatchObject({
-			account_name: "Input VAT",
-			account_type: "asset",
-			normal_balance: "debit",
-			is_posting_account: true,
-		})
-		await expect(service.initializeRecords("accounts", "a")).resolves.toMatchObject({ added: 0 })
+	it.each(["tax"])("requires explicit tax registration before applying %s preset", async module => {
+		const { service, accounts, taxes } = fixture("unconfigured")
+		await expect(service.initializeRecords(module, "a")).rejects.toThrow(
+			"Choose Business Tax Registration"
+		)
+		expect(accounts).toHaveLength(0)
+		expect(taxes).toHaveLength(0)
 	})
-
-	it("uses a NON-VAT chart without an output VAT account and keeps percentage tax accounts optional", async () => {
-		const { service, accounts } = fixture("non_vat")
-		await expect(service.initializeRecords("accounts", "a")).resolves.toMatchObject({ added: 13 })
-		expect(accounts.some(row => ["1310", "2100"].includes(String(row.account_code)))).toBe(false)
-		expect(accounts.filter(row => ["2190", "5100"].includes(String(row.account_code)))).toEqual([
-			expect.objectContaining({
-				account_code: "2190",
-				account_name: "Percentage Tax Payable",
-				is_system_required: false,
-			}),
-			expect.objectContaining({
-				account_code: "5100",
-				account_name: "Percentage Tax Expense",
-				is_system_required: false,
-			}),
-		])
-		await expect(service.initializeRecords("accounts", "a")).resolves.toMatchObject({ added: 0 })
-	})
-
 	it("adds zero-tax NON-VAT classifications without creating VAT accounts or changing historical VAT codes", async () => {
 		const { service, accounts, taxes } = fixture("non_vat")
 		taxes.push({
@@ -191,23 +156,6 @@ describe("explicit company setup presets", () => {
 		expect(taxes).toHaveLength(1)
 	})
 
-	it("creates exactly one custom account in an empty company without any defaults", async () => {
-		const { service, accounts, taxes, queries } = fixture()
-		await (service as any).ensureRequiredAccounts("a-company", {
-			accountCode: "CUSTOM",
-			accountName: "Custom account",
-			accountType: "Asset",
-			normalBalance: "Debit",
-			status: "Active",
-		})
-		expect(accounts).toHaveLength(1)
-		expect(accounts[0]).toEqual(
-			expect.objectContaining({ company_id: "a-company", account_code: "CUSTOM" })
-		)
-		expect(taxes).toHaveLength(0)
-		expect(queries).toHaveLength(1)
-	})
-
 	it("creates exactly one custom tax code and never initializes a chart", async () => {
 		const { service, accounts, taxes } = fixture()
 		accounts.push({
@@ -247,45 +195,6 @@ describe("explicit company setup presets", () => {
 			records: [],
 		})
 		expect(queries.every(query => /^\s*SELECT/.test(query.sql))).toBe(true)
-	})
-
-	it("applies account presets explicitly, preserving custom and archived rows across repeated requests", async () => {
-		const { service, accounts, taxes } = fixture()
-		accounts.push({
-			id: 70,
-			company_id: "a-company",
-			account_code: "1010",
-			account_name: "Archived customized cash",
-			is_active: false,
-			status: "archived",
-		})
-		accounts.push({
-			id: 71,
-			company_id: "a-company",
-			account_code: "CUSTOM",
-			account_name: "Custom",
-		})
-		accounts.push({
-			id: 72,
-			company_id: "b-company",
-			account_code: "1010",
-			account_name: "Other company cash",
-		})
-		const preserved = structuredClone(accounts)
-		await expect(service.initializeRecords("accounts", "a")).resolves.toEqual({
-			ok: true,
-			companyId: "a-company",
-			added: 12,
-		})
-		expect(accounts).toHaveLength(15)
-		await expect(service.initializeRecords("accounts", "a")).resolves.toEqual({
-			ok: true,
-			companyId: "a-company",
-			added: 0,
-		})
-		expect(accounts).toHaveLength(15)
-		expect(accounts.slice(0, 3)).toEqual(preserved)
-		expect(taxes).toHaveLength(0)
 	})
 
 	it("tax presets use only the actor's company account and preserve existing defaults and archived tax codes", async () => {
@@ -356,26 +265,6 @@ describe("explicit company setup presets", () => {
 		)
 		expect(accounts).toEqual(before)
 		expect(taxes).toHaveLength(0)
-	})
-
-	it("rejects a duplicate custom create without replacing an existing record", async () => {
-		const { service, accounts } = fixture()
-		accounts.push({
-			id: 1,
-			company_id: "a-company",
-			account_code: "CUSTOM",
-			account_name: "Keep me",
-			status: "archived",
-			is_active: false,
-		})
-		const before = structuredClone(accounts)
-		await expect(
-			(service as any).ensureRequiredAccounts("a-company", {
-				accountCode: "CUSTOM",
-				accountName: "Replace me",
-			})
-		).rejects.toThrow("already exists")
-		expect(accounts).toEqual(before)
 	})
 
 	it("rejects an invalid module before creating a company or applying records", async () => {

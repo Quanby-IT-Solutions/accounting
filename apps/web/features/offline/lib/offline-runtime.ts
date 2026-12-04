@@ -468,16 +468,7 @@ export function offlineRuntimeFactory(
 				[...url.searchParams.keys()].every(key => key === "module"))
 		)
 			return { label: "Invoice setup", route: "/accounting/sales-invoice" }
-		if (path === "/api/v1/general-ledger/journal-entries")
-			return ["general", "manual"].includes(url.searchParams.get("journalScope") ?? "")
-				? { label: "General Journal", route: "/accounting/general-journal" }
-				: { label: "Ledger Journal Entries", route: "/accounting/general-ledger" }
 		const sources: [string, string, string][] = [
-			[
-				"/api/v1/products-services/inventory-listing",
-				"Inventory Listing",
-				"/accounting/inventory-listing",
-			],
 			["/api/v1/products-services", "Products and Services", "/accounting/products-services"],
 			["/api/v1/customers", "Customers", "/accounting/customers"],
 			["/api/v1/branches", "Branches", "/accounting/branch-setup"],
@@ -488,28 +479,7 @@ export function offlineRuntimeFactory(
 				"Sales Invoices",
 				"/accounting/sales-invoice",
 			],
-			["/api/v1/ap/supplier-invoices", "Purchase Invoices", "/accounting/accounts-payable"],
-			["/api/v1/ap/purchase-orders", "Purchase Orders", "/accounting/purchase-orders"],
-			["/api/v1/payments", "Payments", "/accounting/payments"],
-			["/api/v1/trial-balance/runs", "Trial Balance", "/accounting/trial-balance"],
-			[
-				"/api/v1/financial-statements/runs",
-				"Financial Statements",
-				"/accounting/financial-statements",
-			],
-			["/api/v1/bir-reports", "BIR Form Sources", "/accounting/bir-forms"],
-			["/api/v1/accounting-records/schedules", "Schedules", "/accounting/schedules"],
-			[
-				"/api/v1/accounting-records/backup-disaster-recovery",
-				"Backup Plans",
-				"/accounting/backup-disaster-recovery",
-			],
 		]
-		if (path === "/api/v1/bir-forms") {
-			const form = url.searchParams.get("formType")
-			if (!form) return { label: "BIR Forms", route: "/accounting/bir-forms" }
-			return { label: `BIR ${form}`, route: `/accounting/bir-forms/${form.toLowerCase()}` }
-		}
 		const item = sources.find(([endpoint]) => path === endpoint || path.startsWith(`${endpoint}/`))
 		if (item) return { label: item[1], route: item[2] }
 		if (
@@ -532,15 +502,7 @@ export function offlineRuntimeFactory(
 					"/accounting/branch-setup",
 					"/accounting/pos-terminals",
 				].includes(route) &&
-					context.allowedRoutes.includes("/accounting/sales-invoice")) ||
-				(route.startsWith("/accounting/bir-forms/") &&
-					context.allowedRoutes.includes("/accounting/bir-forms")) ||
-				(route === "/accounting/inventory-listing" &&
-					context.allowedRoutes.includes("/accounting/products-services")) ||
-				(route === "/accounting/purchase-orders" &&
-					context.allowedRoutes.includes("/accounting/accounts-payable")) ||
-				(route === "/accounting/payments" &&
-					context.allowedRoutes.includes("/accounting/receipts")))
+					context.allowedRoutes.includes("/accounting/sales-invoice")))
 		)
 	}
 	function deviceId() {
@@ -772,13 +734,7 @@ export function offlineRuntimeFactory(
 						: "The request outcome could not be confirmed. Refresh the affected records before retrying."
 				)
 			}
-			// The summary screen and its PDF must not fall back to an older saved
-			// copy while this browser is online. A failed read stays an error.
-			const liveSummary =
-				navigator.onLine &&
-				(url.pathname === "/api/v1/adjustment-summary" ||
-					url.pathname === "/api/v1/adjustment-summary/export")
-			if (watched && valid(context) && !liveSummary) {
+			if (watched && valid(context)) {
 				const saved = await offlineDocument(url)
 				if (saved) return saved
 			}
@@ -1168,21 +1124,10 @@ export function offlineRuntimeFactory(
 			if (!navigator.onLine || !valid(context))
 				throw new Error("Connect and sign in before refreshing saved data.")
 			await verify()
-			const date = new Date()
-			const asOf = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
 			const paths = [
 				"/products-services",
 				"/customers",
 				"/sales-invoice-official-receipt/invoices",
-				"/ap/supplier-invoices",
-				"/ap/purchase-orders",
-				"/payments",
-				"/general-ledger/journal-entries?journalScope=manual",
-				"/trial-balance/runs",
-				"/financial-statements/runs",
-				"/accounting-records/schedules",
-				"/accounting-records/backup-disaster-recovery",
-				`/products-services/inventory-listing?asOf=${asOf}`,
 			].map(path => `/api/v1${path}`)
 			if (allowed("/accounting/sales-invoice")) {
 				paths.push(
@@ -1199,14 +1144,6 @@ export function offlineRuntimeFactory(
 						`/api/v1/sales-invoice-official-receipt/receipt-template/${encodeURIComponent(context!.companyId)}?templateType=${templateType}`
 					)
 			}
-			// The broad list returns only registered forms. Limited grants refresh
-			// their explicit pages, allowing the server to recheck registration.
-			if (context!.allowedRoutes.includes("/accounting/bir-forms")) paths.push("/api/v1/bir-forms")
-			else
-				for (const route of context!.allowedRoutes) {
-					if (/^\/accounting\/bir-forms\/[a-z0-9-]+$/.test(route))
-						paths.push(`/api/v1/bir-forms?formType=${route.split("/").at(-1)!.toUpperCase()}`)
-				}
 			const refreshGeneration = generation,
 				refreshScope = dataScope()
 			let unavailable = 0
@@ -1218,20 +1155,7 @@ export function offlineRuntimeFactory(
 				try {
 					const response = await request(path)
 					if (response.ok) {
-						const savedReplacement = await snapshot(url, response, refreshScope, refreshGeneration)
-						if (savedReplacement && path === "/api/v1/bir-forms") {
-							// Retire per-form copies only after saving their scoped replacement.
-							for (const saved of await all<OfflineSnapshot>("snapshots")) {
-								if (generation !== refreshGeneration || dataScope() !== refreshScope) break
-								const savedUrl = new URL(saved.url, location.origin)
-								if (
-									saved.scope === refreshScope &&
-									savedUrl.pathname === "/api/v1/bir-forms" &&
-									savedUrl.searchParams.has("formType")
-								)
-									await store("snapshots", "readwrite", store => store.delete(saved.key))
-							}
-						}
+						await snapshot(url, response, refreshScope, refreshGeneration)
 					} else {
 						unavailable++
 						if (response.status === 401 || response.status === 403)

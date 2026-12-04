@@ -151,55 +151,20 @@ export class FreshActorGuard implements CanActivate {
 		if (actor.mustChangePassword && !isPasswordChange && !isOwnProfileRead) {
 			throw new ForbiddenException("Change your password before continuing")
 		}
-		// Exporting an existing certificate validates the saved snapshot and writes only an audit.
-		const isCreditableCertificateOutput =
-			request.method === "POST" &&
-			/^\/bir-forms\/creditable-withholding\/[1-9]\d*\/output$/.test(pathname ?? "")
-		if (isCreditableCertificateOutput) {
-			if (!actor.companyId) throw new ForbiddenException("Company workspace access is required")
-			await assertActionPageAccess(
-				actor,
-				{ routes: ["/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases"] },
-				request
-			)
-		}
-		// These POST handlers render existing data without saving runs or changing their status.
-		const isFinancialStatementPreview =
-			request.method === "POST" &&
-			(pathname === "/financial-statements/preview" ||
-				pathname === "/financial-statements/preview-document" ||
-				/^\/financial-statements\/runs\/[1-9]\d*\/export-preview$/.test(pathname ?? ""))
-		if (isFinancialStatementPreview) {
-			if (!actor.companyId) throw new ForbiddenException("Company workspace access is required")
-			await assertActionPageAccess(actor, { routes: ["/accounting/financial-statements"] }, request)
-		}
 		if (
 			actor.workspaceRole === "viewer" &&
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!isOwnAccountChange &&
-			!isWorkspaceManagement &&
-			!isCreditableCertificateOutput &&
-			!isFinancialStatementPreview
+			!isWorkspaceManagement
 		)
 			throw new ForbiddenException("This client workspace is read-only")
-		// This POST only records an export audit/snapshot; it never changes accounting data.
-		// Require the fresh company and BI grant here even if handler metadata is absent.
-		const isCompanyBiExport =
-			request.method === "POST" && pathname === "/bi-analytics/company-dashboard/export"
-		if (isCompanyBiExport) {
-			if (!actor.companyId) throw new ForbiddenException("Company workspace access is required")
-			await assertActionPageAccess(actor, { routes: ["/accounting/bi-analytics"] }, request)
-		}
 		if (
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!actor.isAdmin &&
 			!canWriteCompanyAccounting(actor) &&
 			!isPlatformAdministrator(actor.id) &&
 			!isOwnAccountChange &&
-			!isWorkspaceManagement &&
-			!isCompanyBiExport &&
-			!isCreditableCertificateOutput &&
-			!isFinancialStatementPreview
+			!isWorkspaceManagement
 		) {
 			throw new ForbiddenException("This account has read-only company access")
 		}

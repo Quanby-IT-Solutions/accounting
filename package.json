@@ -32,8 +32,6 @@
 		"postinstall": "pnpm lint:ws",
 		"test:e2e": "turbo run test:e2e",
 		"typecheck": "turbo run typecheck",
-		"db:seed:empty": "pnpm --filter @repo/db seed:empty",
-		"db:seed:demo": "pnpm --filter @repo/db seed:demo",
 		"backup:prepare": "node scripts/einvoice-backup.mjs prepare",
 		"backup:encrypted": "node scripts/einvoice-backup.mjs backup",
 		"backup:verify-files": "node scripts/einvoice-backup.mjs verify",

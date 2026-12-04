@@ -1,7 +1,8 @@
-import { ForbiddenException } from "@nestjs/common"
-
-import { requireCompanyActor, requireHomeActor } from "@/common/security/actor-policy"
-import { assertActionPageAccess } from "@/common/security/page-access"
+import {
+	isPlatformAdministrator,
+	requireCompanyActor,
+	requireHomeActor,
+} from "@/common/security/actor-policy"
 
 import { StorageAccessService } from "./storage-access.service"
 import { UploadController } from "./upload.controller"
@@ -9,9 +10,9 @@ import { UploadController } from "./upload.controller"
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/common/security/actor-policy", () => ({
 	requireCompanyActor: jest.fn(),
+	isPlatformAdministrator: jest.fn(),
 	requireHomeActor: jest.fn(),
 }))
-jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => {} }))
 jest.mock("../s3/s3.service", () => ({ S3Service: class {} }))
 const session = { user: { id: "user-a" } } as any
@@ -19,7 +20,7 @@ const foreign = "companies/company-b/profile/22222222-2222-4222-8222-22222222222
 
 function setup() {
 	jest.mocked(requireHomeActor).mockResolvedValue({ id: "user-a", companyId: "company-a" } as never)
-	jest.mocked(assertActionPageAccess).mockReset().mockResolvedValue(undefined)
+	jest.mocked(isPlatformAdministrator).mockReturnValue(false)
 	jest
 		.mocked(requireCompanyActor)
 		.mockResolvedValue({ id: "user-a", companyId: "company-a" } as never)
@@ -142,9 +143,9 @@ describe("upload HTTP operations", () => {
 		const result = await controller.uploadSingle(session, valid, "profile")
 		expect(storage.uploadFile).toHaveBeenCalledWith(valid, "companies/company-a/profile")
 		expect(result.url).toBe(`/upload/file?key=${encodeURIComponent(result.key)}`)
-		expect(assertActionPageAccess).not.toHaveBeenCalled()
+		expect(isPlatformAdministrator).not.toHaveBeenCalled()
 	})
-	it("uploads evidence only to the authenticated company after checking a payment capture page grant", async () => {
+	it("allows a home platform administrator to upload historical payment evidence", async () => {
 		const { controller, storage } = setup()
 		const key = "companies/company-a/payment-proofs/11111111-1111-4111-8111-111111111111.pdf"
 		const bytes = Buffer.from("%PDF-1.4 transfer confirmation")
@@ -154,21 +155,15 @@ describe("upload HTTP operations", () => {
 			mimetype: "application/pdf",
 		} as Express.Multer.File
 		storage.uploadFile.mockResolvedValue({ key, url: "https://storage.example/key" })
+		jest.mocked(isPlatformAdministrator).mockReturnValue(true)
 		const result = await controller.uploadSingle(session, original, "payment-proofs")
-		expect(assertActionPageAccess).toHaveBeenCalledWith(
-			{ id: "user-a", companyId: "company-a" },
-			{ routes: ["/accounting/payments", "/accounting/accounts-payable"] },
-			{}
-		)
+		expect(isPlatformAdministrator).toHaveBeenCalledWith("user-a")
 		expect(storage.uploadFile).toHaveBeenCalledWith(original, "companies/company-a/payment-proofs")
 		expect(result.url).toBe(`/upload/file?key=${encodeURIComponent(key)}`)
 	})
-	it("denies single and batch proof uploads before storage when neither payment capture page is available", async () => {
+	it("denies single and batch payment proof uploads to ordinary company users", async () => {
 		for (const operation of ["single", "multiple"]) {
 			const { controller, storage } = setup()
-			jest
-				.mocked(assertActionPageAccess)
-				.mockRejectedValue(new ForbiddenException("Missing payments access"))
 			const bytes = Buffer.from("%PDF-1.4 transfer confirmation")
 			const original = {
 				buffer: bytes,
@@ -183,8 +178,28 @@ describe("upload HTTP operations", () => {
 			expect(storage.uploadFile).not.toHaveBeenCalled()
 		}
 	})
+	it("denies a home platform administrator's payment proof upload in a client workspace", async () => {
+		const { controller, storage } = setup()
+		jest.mocked(isPlatformAdministrator).mockReturnValue(true)
+		jest.mocked(requireCompanyActor).mockResolvedValue({
+			id: "user-a",
+			companyId: "client-a",
+			isClientWorkspace: true,
+		} as never)
+		const bytes = Buffer.from("%PDF-1.4 transfer confirmation")
+		const file = {
+			buffer: bytes,
+			size: bytes.length,
+			mimetype: "application/pdf",
+		} as Express.Multer.File
+		await expect(controller.uploadSingle(session, file, "payment-proofs")).rejects.toMatchObject({
+			status: 403,
+		})
+		expect(storage.uploadFile).not.toHaveBeenCalled()
+	})
 	it("validates every proof in a batch before writing the first object", async () => {
 		const { controller, storage } = setup()
+		jest.mocked(isPlatformAdministrator).mockReturnValue(true)
 		const pdf = Buffer.from("%PDF-1.4 transfer confirmation")
 		const unsupported = Buffer.from("<script>fake proof</script>")
 		await expect(
@@ -201,7 +216,7 @@ describe("upload HTTP operations", () => {
 				"payment-proofs"
 			)
 		).rejects.toThrow()
-		expect(assertActionPageAccess).toHaveBeenCalledTimes(1)
+		expect(isPlatformAdministrator).toHaveBeenCalledWith("user-a")
 		expect(storage.uploadFile).not.toHaveBeenCalled()
 	})
 	it("blocks generic payment-proof reads, presigned URLs, listing and deletion before storage access", async () => {
