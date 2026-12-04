@@ -40,6 +40,7 @@ export interface DocumentSnapshot {
 			| "invoice-qr-rendition-v3"
 			| "invoice-qr-rendition-v4"
 			| "invoice-qr-rendition-v5"
+			| "invoice-qr-rendition-v6"
 		sourceDocumentId: string
 		sourceSnapshotSha256: string
 		invoiceQrUrl: string

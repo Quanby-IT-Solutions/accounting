@@ -2749,28 +2749,31 @@ export default function SalesInvoicePage() {
 						? Number(groupInvoice.statutoryDiscount)
 						: parseMoney(editorTotals.scPwdDiscount),
 				}
-	const draftReceiptPreview: ReceiptPreviewData = usesCurrentDraftBranchIdentity
-		? {
-				...draftReceiptData,
-				isElectronicInvoice: true,
-				softwareIdentity: PRODUCT_IDENTITY,
-				sellerSoftwareVersion: PRODUCT_VERSION_LABEL,
-				sellerRegisteredName: receiptTemplate.sellerRegisteredName,
-				sellerTradeName: receiptTemplate.brandName,
-				sellerTin: registeredSellerTin(
-					receiptTemplate.sellerTin,
-					previewBranchSuffix || (!selectedBranch || selectedBranchIsHeadOffice ? "00000" : "")
-				),
-				sellerAddress:
-					registeredBranchAddress ||
-					(!selectedBranch || selectedBranchIsHeadOffice ? receiptTemplate.sellerAddress : ""),
-				sellerBranchCode:
-					previewBranchSuffix || (!selectedBranch || selectedBranchIsHeadOffice ? "00000" : ""),
-				branchId: formState.branchId,
-				branchName: selectedBranch?.name || "",
-				branchAddress: registeredBranchAddress,
-			}
-		: draftReceiptData
+	const draftReceiptPreview: ReceiptPreviewData = {
+		...(usesCurrentDraftBranchIdentity
+			? {
+					...draftReceiptData,
+					isElectronicInvoice: true,
+					softwareIdentity: PRODUCT_IDENTITY,
+					sellerSoftwareVersion: PRODUCT_VERSION_LABEL,
+					sellerRegisteredName: receiptTemplate.sellerRegisteredName,
+					sellerTradeName: receiptTemplate.brandName,
+					sellerTin: registeredSellerTin(
+						receiptTemplate.sellerTin,
+						previewBranchSuffix || (!selectedBranch || selectedBranchIsHeadOffice ? "00000" : "")
+					),
+					sellerAddress:
+						registeredBranchAddress ||
+						(!selectedBranch || selectedBranchIsHeadOffice ? receiptTemplate.sellerAddress : ""),
+					sellerBranchCode:
+						previewBranchSuffix || (!selectedBranch || selectedBranchIsHeadOffice ? "00000" : ""),
+					branchId: formState.branchId,
+					branchName: selectedBranch?.name || "",
+					branchAddress: registeredBranchAddress,
+				}
+			: draftReceiptData),
+		...(!isHistoricalRecord ? { isDraft: true, documentStatus: "draft" as const } : {}),
+	}
 	const invoiceSettingsError =
 		issuingScopeError ||
 		setupOptionsError ||

@@ -872,6 +872,7 @@ describe("draft invoice PDF watermark", () => {
 				{ ...DEFAULT_RECEIPT_TEMPLATE, showDraftBadge: false }
 			)
 			expect(html).toContain("DRAFT - NOT ISSUED")
+			expect(html.match(/DRAFT - NOT ISSUED/g)).toHaveLength(1)
 			expect(html).toContain("position:fixed")
 		}
 	)

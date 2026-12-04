@@ -23,10 +23,11 @@ export function ReceiptDocument({
 	const containerRef = useRef<HTMLDivElement>(null)
 	const canvasRef = useRef<HTMLDivElement>(null)
 	const markup = buildReceiptDocumentMarkup(receipt, template)
+	const showDraftWatermark = receipt.isDraft || receipt.documentStatus === "draft"
 	const [geometry, setGeometry] = useState({
 		scale: fitToContainer ? 0 : 1,
-		width: fitToContainer ? 484 : 620,
-		height: fitToContainer ? 0 : 880,
+		width: 536,
+		height: 781.2,
 	})
 
 	useEffect(() => {
@@ -38,10 +39,10 @@ export function ReceiptDocument({
 			if (!active) return
 			// Measure the untransformed canvas, including content beyond the first page.
 			// A small allowance keeps fractional layout pixels inside the fitted viewport.
-			const width = fitToContainer ? Math.max(484, canvas.scrollWidth, canvas.offsetWidth) + 2 : 620
+			const width = fitToContainer ? Math.max(536, canvas.scrollWidth, canvas.offsetWidth) + 2 : 536
 			const height = fitToContainer
-				? Math.max(0, canvas.scrollHeight, canvas.offsetHeight) + 2
-				: 880
+				? Math.max(781.2, canvas.scrollHeight, canvas.offsetHeight) + 2
+				: 781.2
 			const scale = Math.max(
 				0,
 				fitToContainer
@@ -74,14 +75,20 @@ export function ReceiptDocument({
 	const canvas = (
 		<div
 			ref={canvasRef}
-			className={`qb-receipt-responsive-canvas shrink-0 ${fitToContainer ? "absolute top-0 left-0" : "mx-auto"}`}
+			className={`qb-receipt-responsive-canvas shrink-0 ${fitToContainer ? "absolute top-0 left-0" : "relative mx-auto"}`}
 			style={
 				fitToContainer
-					? { width: 484, transform: `scale(${geometry.scale})`, transformOrigin: "top left" }
-					: { width: 620, zoom: geometry.scale }
+					? { width: 536, transform: `scale(${geometry.scale})`, transformOrigin: "top left" }
+					: { width: 536, zoom: geometry.scale }
 			}
-			dangerouslySetInnerHTML={{ __html: markup }}
-		/>
+		>
+			<div dangerouslySetInnerHTML={{ __html: markup }} />
+			{showDraftWatermark ? (
+				<div className="qb-receipt-live-draft-watermark" aria-hidden>
+					DRAFT - NOT ISSUED
+				</div>
+			) : null}
+		</div>
 	)
 
 	return (
@@ -89,26 +96,26 @@ export function ReceiptDocument({
 			ref={containerRef}
 			data-slot="receipt-document-preview"
 			data-fit-to-container={fitToContainer || undefined}
-			className={`qb-receipt-responsive-document w-full max-w-full min-w-0 overflow-hidden ${fitToContainer ? "flex h-full min-h-0 items-center justify-center" : ""} ${className}`}
+			className={`qb-receipt-preview-fit qb-receipt-responsive-document w-full max-w-full min-w-0 overflow-hidden ${fitToContainer ? "flex h-full min-h-0 items-center justify-center" : ""} ${className}`}
 		>
 			<style>
 				{`${RECEIPT_DOCUMENT_CSS}
 				@media screen {
 					.qb-receipt-responsive-document .qb-receipt-document {
-						box-sizing: border-box;
-						width: 620px;
-						max-width: none;
-						min-height: 880px;
-						margin: 0;
-						padding: 24px 42px;
 						zoom: 1;
-						overflow: visible;
 					}
-						.qb-receipt-responsive-document[data-fit-to-container] .qb-receipt-document {
-							width: 484px;
-							min-height: 0;
-							padding: 8px 12px;
-						}
+				}
+				.qb-receipt-live-draft-watermark {
+					position: absolute;
+					top: 43%;
+					left: 50%;
+					transform: translateX(-50%) rotate(-25deg);
+					font: bold 34px Arial, sans-serif;
+					color: #64748b;
+					opacity: 0.14;
+					white-space: nowrap;
+					pointer-events: none;
+					z-index: 10;
 				}
 				@media print {
 					.qb-receipt-responsive-document { overflow: visible !important; }

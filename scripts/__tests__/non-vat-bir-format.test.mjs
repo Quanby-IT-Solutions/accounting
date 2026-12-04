@@ -33,8 +33,6 @@ const receipt = {
 	calculationComplete: true,
 }
 const template = { ...DEFAULT_RECEIPT_TEMPLATE, templateType: "non_vat_invoice" }
-const categoryRows = /Percentage Tax \(SSPT\)|Exempt Sales<\/th>|Non-VAT Sales<\/th>/
-
 for (const [name, fields] of [
 	[
 		"empty",
@@ -51,12 +49,13 @@ for (const [name, fields] of [
 	["ordinary exempt category", { nonVatSales: 0, exemptSales: 3000 }],
 	["stale confirmed mixed flag", { taxTreatment: "mixed", nonVatSales: 3000, exemptSales: 0 }],
 ]) {
-	test(`${name} uses the ordinary B2 face without a B5 category table`, () => {
+	test(`${name} retains both recorded Non-VAT sales categories`, () => {
 		const facts = { ...receipt, ...fields },
 			before = structuredClone(facts)
 		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
 			const html = render(facts, template)
-			assert.doesNotMatch(html, categoryRows)
+			assert.match(html, /Percentage Tax \(SSPT\)<\/th>/)
+			assert.match(html, /Exempt Sales<\/th>/)
 			assert.match(html, /THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX/)
 			assert.match(html, /Received the amount of/)
 			assert.ok(
@@ -72,12 +71,13 @@ for (const [name, fields] of [
 	})
 }
 
-test("an empty ordinary draft does not invent a mixed category table while calculating", () => {
+test("an empty ordinary draft retains pending sales categories while calculating", () => {
 	const html = buildReceiptDocumentMarkup(
 		{ ...receipt, nonVatSales: 0, exemptSales: 0, calculationComplete: false, isDraft: true },
 		template
 	)
-	assert.doesNotMatch(html, categoryRows)
+	assert.match(html, /Percentage Tax \(SSPT\)<\/th><td>Pending<\/td>/)
+	assert.match(html, /Exempt Sales<\/th><td>Pending<\/td>/)
 	assert.match(html, /Received the amount of/)
 	assert.match(html, /TOTAL AMOUNT DUE<\/th><td>Pending<\/td>/)
 })

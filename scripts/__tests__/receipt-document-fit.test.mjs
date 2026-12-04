@@ -33,7 +33,7 @@ function nodes(value) {
 function fixture({
 	width = 500,
 	height = 400,
-	contentWidth = 484,
+	contentWidth = 536,
 	contentHeight = 880,
 	fitToContainer = true,
 } = {}) {
@@ -155,7 +155,9 @@ function fixture({
 		imageListeners,
 		render,
 		tree: () => tree,
-		canvas: () => nodes(tree).find(node => node.props.dangerouslySetInnerHTML),
+		canvas: () =>
+			nodes(tree).find(node => node.props.className?.includes("qb-receipt-responsive-canvas")),
+		markup: () => nodes(tree).find(node => node.props.dangerouslySetInnerHTML),
 		stage: () =>
 			nodes(tree).find(node => node.props.className?.includes("qb-receipt-responsive-stage")),
 		resize(target) {
@@ -196,8 +198,8 @@ for (const bounds of [
 	test(`fit uses both viewport dimensions without clipping ${JSON.stringify(bounds)}`, () => {
 		const f = fixture(bounds)
 		const scale = contained(f)
-		assert.equal(scale, Math.min(bounds.width / 486, bounds.height / 882))
-		assert.match(f.canvas().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
+		assert.equal(scale, Math.min(bounds.width / 538, bounds.height / 882))
+		assert.match(f.markup().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
 		assert.match(f.tree().props.className, /h-full.*min-h-0/)
 		f.unmount()
 	})
@@ -205,7 +207,7 @@ for (const bounds of [
 test("the entire long document fits rather than clipping to its first page", () => {
 	const f = fixture({ height: 550, contentHeight: 2900 })
 	assert.equal(contained(f), 550 / 2902)
-	assert.match(f.canvas().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
+	assert.match(f.markup().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
 	assert.equal(f.canvas().props.style.height, undefined)
 	f.unmount()
 })
@@ -228,7 +230,7 @@ test("available width and height changes refit the same complete document", () =
 	f.viewport.clientWidth = 220
 	f.viewport.clientHeight = 600
 	f.resize(f.viewport)
-	assert.equal(contained(f), 220 / 486)
+	assert.equal(contained(f), 220 / 538)
 	f.viewport.clientWidth = 700
 	f.viewport.clientHeight = 180
 	f.resize(f.viewport)
@@ -266,7 +268,7 @@ test("new markup is measured immediately and disconnects the previous observer",
 	f.render({ receipt: { marker: "updated-last-line" } })
 	assert.equal(previous.disconnected, true)
 	assert.equal(contained(f), 400 / 1752)
-	assert.match(f.canvas().props.dangerouslySetInnerHTML.__html, /updated-last-line/)
+	assert.match(f.markup().props.dangerouslySetInnerHTML.__html, /updated-last-line/)
 	f.unmount()
 })
 
@@ -281,7 +283,7 @@ test("zero-size viewports recover without infinite scale or hidden document rema
 })
 
 test("default legacy previews retain width-only zoom and no bounded stage", () => {
-	const f = fixture({ width: 310, height: 50, contentHeight: 4000, fitToContainer: false })
+	const f = fixture({ width: 268, height: 50, contentHeight: 4000, fitToContainer: false })
 	f.render({ fitToContainer: undefined })
 	assert.equal(f.canvas().props.style.zoom, 0.5)
 	assert.equal(f.canvas().props.style.transform, undefined)
@@ -293,30 +295,46 @@ test("default legacy previews retain width-only zoom and no bounded stage", () =
 
 test("enabling fit opts into height observation without changing captured markup", () => {
 	const f = fixture({ fitToContainer: false })
-	const markup = f.canvas().props.dangerouslySetInnerHTML.__html
+	const markup = f.markup().props.dangerouslySetInnerHTML.__html
 	f.render({ fitToContainer: true })
 	assert.ok(contained(f) < 1)
-	assert.equal(f.canvas().props.dangerouslySetInnerHTML.__html, markup)
+	assert.equal(f.markup().props.dangerouslySetInnerHTML.__html, markup)
 	assert.deepEqual(f.observers.at(-1).targets, [f.viewport, f.content])
 	f.unmount()
 })
 
-test("a short invoice uses natural content height and enlarges when both dimensions allow", () => {
+test("a short invoice retains the full printable page instead of collapsing to its content", () => {
 	const f = fixture({ width: 650, height: 550, contentHeight: 420 })
-	assert.equal(contained(f), Math.min(650 / 486, 550 / 422))
-	assert.ok(contained(f) > 1)
-	assert.equal(f.canvas().props.style.width, 484)
-	assert.match(f.canvas().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
+	assert.equal(contained(f), 550 / 783.2)
+	assert.equal(f.canvas().props.style.width, 536)
+	assert.match(f.markup().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
 	assert.equal(f.stage().props.style.height, 550)
 	f.unmount()
 })
 
 test("wide content and an expanding footer remain wholly inside the fitted viewport", () => {
-	const f = fixture({ width: 600, height: 450, contentWidth: 780, contentHeight: 560 })
+	const f = fixture({ width: 600, height: 900, contentWidth: 780, contentHeight: 560 })
 	assert.equal(contained(f), 600 / 782)
-	f.content.scrollHeight = f.content.offsetHeight = 1000
+	f.content.scrollHeight = f.content.offsetHeight = 1500
 	f.resize(f.content)
-	assert.equal(contained(f), 450 / 1002)
-	assert.match(f.canvas().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
+	assert.equal(contained(f), 900 / 1502)
+	assert.match(f.markup().props.dangerouslySetInnerHTML.__html, /whole-document-footer/)
+	f.unmount()
+})
+
+test("live draft watermark follows draft status without modifying the invoice markup", () => {
+	const f = fixture()
+	const markup = f.markup().props.dangerouslySetInnerHTML.__html
+	const watermark = () =>
+		nodes(f.tree()).find(node => node.props.className === "qb-receipt-live-draft-watermark")
+	assert.equal(watermark(), undefined)
+	f.render({ receipt: { marker: "whole-document-footer", isDraft: true } })
+	assert.equal(watermark().props.children, "DRAFT - NOT ISSUED")
+	assert.equal(watermark().props["aria-hidden"], true)
+	assert.equal(f.markup().props.dangerouslySetInnerHTML.__html, markup)
+	f.render({ receipt: { marker: "whole-document-footer", documentStatus: "draft" } })
+	assert.ok(watermark())
+	f.render({ receipt: { marker: "whole-document-footer", documentStatus: "posted" } })
+	assert.equal(watermark(), undefined)
 	f.unmount()
 })

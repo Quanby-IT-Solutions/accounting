@@ -1108,9 +1108,14 @@ export function buildReceiptDocumentMarkup(
 				.join("")
 		: `
 						<tr>
-							<td class="qb-receipt-muted" colspan="5">No items entered</td>
+							<td class="qb-receipt-muted">No items entered</td><td></td><td></td><td></td><td></td>
 						</tr>
 			`
+	const blankLineRows = Array.from(
+		{ length: Math.max(4 - Math.max(previewLines.length, 1), 0) },
+		() =>
+			'<tr class="qb-receipt-blank-line" aria-hidden="true"><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>'
+	).join("")
 	const compactBenefitDetails =
 		(statutoryBreakdown.length > 1 && statutoryBreakdown.some(isRecordedBnpcDiscount)) ||
 		(statutoryBreakdown.length > 0 && regularDiscounts?.hasRegularDiscount === true)
@@ -1458,12 +1463,13 @@ export function buildReceiptDocumentMarkup(
 		receipt.taxTreatment === "mixed" && receipt.calculationComplete === false
 	const hasRecordedVatAmounts =
 		receipt.outputVat > 0 || receipt.vatableSales > 0 || (receipt.vatZeroRatedSales ?? 0) > 0
-	// B2 has no two-category table. Keep B5 for recorded/selected mixed sales,
-	// and retain the prior category display when contradictory VAT facts need review.
+	// Keep the recorded Non-VAT categories visible, including zero balances.
+	// Unclassified legacy snapshots retain their combined recorded sales total.
 	const showNonVatCategorySummary =
 		isMixedNonVat ||
 		nonVatHasBothCategories ||
 		pendingExplicitMixedNonVat ||
+		hasVerifiedNonVatBreakdown ||
 		(hasRecordedVatAmounts && (isNonVat || hasNonVatBreakdown))
 	const nonVatSubtitle =
 		sellerIsNonVat && (isMixedNonVat || nonVatHasBothCategories) ? "MIXED SALES TRANSACTION" : ""
@@ -1493,15 +1499,13 @@ export function buildReceiptDocumentMarkup(
 					)
 				)
 			: !recordedVat && sellerIsNonVat
-				? hasVerifiedNonVatBreakdown && !hasRecordedVatAmounts
-					? receivedAmountMarkup
-					: nonVatSalesSummaryMarkup(
-							`<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`
-						)
+				? nonVatSalesSummaryMarkup(
+						`<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`
+					)
 				: isVatExempt || isZeroRated
-					? invoiceQrMarkup
-						? receivedAmountMarkup
-						: ""
+					? nonVatSalesSummaryMarkup(
+							`<tr><th>${isVatExempt ? "VAT Exempt Sales" : "Zero-Rated Sales"}</th><td>${calculatedCurrency(isVatExempt ? (receipt.vatExemptSales ?? 0) : (receipt.vatZeroRatedSales ?? 0))}</td></tr>`
+						)
 					: vatSalesSummaryMarkup
 	const groupOrdinary = Number(receipt.groupDiscountAllocation?.ordinaryDiscount || 0)
 	const groupStatutory = Number(receipt.groupDiscountAllocation?.totalDiscount || 0)
@@ -1515,10 +1519,7 @@ export function buildReceiptDocumentMarkup(
 		receipt.discountBase !== null
 			? discountBase
 			: Math.max(discountBase, scPwdDiscount)
-	const standingDiscountRow =
-		!sellerIsNonVat || netOfVatStatutory > 0
-			? `<tr><th>${discountLabel}</th><td>${calculatedCurrency(netOfVatStatutory)}</td></tr>`
-			: ""
+	const standingDiscountRow = `<tr><th>${discountLabel}</th><td>${calculatedCurrency(netOfVatStatutory)}</td></tr>`
 	const discountRowsMarkup = groupAllocation.length
 		? `${groupOrdinary > 0 ? `<tr><th>Less: Regular discount<br /><small>(before statutory)</small></th><td>${calculatedCurrency(groupOrdinary)}</td></tr>` : ""}${!sellerIsNonVat || groupStatutory > 0 ? `<tr><th>${groupDiscountLabel}</th><td>${calculatedCurrency(groupStatutory)}</td></tr>` : ""}`
 		: regularDiscounts?.hasRegularDiscount
@@ -1580,6 +1581,7 @@ export function buildReceiptDocumentMarkup(
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(invoiceRegistration)}${taxTreatmentHeaderMarkup}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
+							${branchIdentityMarkup}
 						</div>
 					</div>
 					<div class="qb-receipt-title-block">
@@ -1608,6 +1610,9 @@ export function buildReceiptDocumentMarkup(
 					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>TIN</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerTin || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
+					${receipt.businessStyle?.trim() ? `<div class="qb-receipt-buyer-row"><span>Business Style</span><strong>:</strong><em>${escapeReceiptHtml(receipt.businessStyle.trim())}</em></div>` : ""}
+					${receipt.customerAccountNo?.trim() ? `<div class="qb-receipt-buyer-row"><span>Account No.</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAccountNo.trim())}</em></div>` : ""}
+					${receipt.terms?.trim() ? `<div class="qb-receipt-buyer-row"><span>Terms</span><strong>:</strong><em>${escapeReceiptHtml(receipt.terms.trim())}</em></div>` : ""}
 					${beneficiaryIdMarkup}
 				</section>
 
@@ -1622,7 +1627,7 @@ export function buildReceiptDocumentMarkup(
 						</tr>
 					</thead>
 					<tbody>
-						${lineRows}
+						${lineRows}${blankLineRows}
 					</tbody>
 				</table>
 
@@ -2009,12 +2014,13 @@ export const RECEIPT_DOCUMENT_CSS = `
 	.qb-receipt-preview-fit .qb-receipt-document {
 		box-sizing: border-box;
 		max-width: none;
-		min-height: 0;
+		min-height: 781.2px;
 		margin: 0;
-		padding-left: 42px;
-		padding-right: 42px;
-		zoom: 0.78;
-		width: 620px;
+		padding: 0;
+		zoom: 1;
+		width: 536px;
+		display: flex;
+		flex-direction: column;
 	}
 	.qb-receipt-preview-fit {
 		display: flex;
@@ -2023,6 +2029,21 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-preview-fit .qb-receipt-form {
 		width: 100%;
+	}
+	.qb-receipt-preview-fit .qb-receipt-form:not(.qb-payment-receipt-form) {
+		display: flex;
+		flex-direction: column;
+		flex: 1 0 auto;
+		min-height: 0;
+	}
+	.qb-receipt-preview-fit .qb-receipt-form:not(.qb-payment-receipt-form) > * {
+		flex-shrink: 0;
+	}
+	.qb-receipt-preview-fit .qb-receipt-form:not(.qb-payment-receipt-form) .qb-receipt-lines {
+		flex: 1 0 auto;
+	}
+	.qb-receipt-preview-fit .qb-receipt-form:not(.qb-payment-receipt-form) .qb-receipt-compliance {
+		margin-top: auto;
 	}
 	.qb-receipt-preview-fit .qb-receipt-lines,
 	.qb-receipt-preview-fit .qb-receipt-lower-grid {
@@ -2300,6 +2321,9 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-footer-note p {
 		margin: 0 0 6px;
+	}
+	.qb-receipt-footer-note + .qb-receipt-footer-note {
+		margin-top: 4px;
 	}
 	.qb-receipt-invoice-qr {
 		break-inside: avoid;

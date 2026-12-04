@@ -220,7 +220,7 @@ test("a non-VAT seller with SSPT and exempt lines uses the mixed invoice and pri
 	assert.ok(!html.includes("VAT Amount"))
 	assert.ok(!html.includes("Operated by"))
 	assert.ok(!html.includes("Tax treatment: MIXED TAX TREATMENTS"))
-	assert.ok(!html.includes("Less: Discount"))
+	assert.match(html, /Less: Discount/)
 	assert.ok(!html.includes("Less: VAT"))
 	assert.ok(!html.includes("Zero-Rated Sales"))
 	assert.match(html, /NON-VAT REG TIN/)
@@ -231,7 +231,7 @@ test("a non-VAT seller with SSPT and exempt lines uses the mixed invoice and pri
 	assert.match(html, /qb-receipt-totals/)
 })
 
-test("a plain non-VAT invoice uses the B2 face without a mixed subtitle or category table", () => {
+test("a plain non-VAT invoice retains both sales categories without a mixed subtitle", () => {
 	const html = buildReceiptDocumentMarkup(
 		{
 			...receipt,
@@ -253,10 +253,11 @@ test("a plain non-VAT invoice uses the B2 face without a mixed subtitle or categ
 	assert.ok(!html.includes("Tax treatment: MIXED TAX TREATMENTS"))
 	assert.ok(!html.includes("Operated by"))
 	assert.ok(!html.includes("INTERNAL QA TEST"))
-	assert.ok(!html.includes("Less: Discount"))
+	assert.match(html, /Less: Discount/)
 	assert.ok(!html.includes("VATable Sales"))
 	assert.ok(!html.includes("Less: VAT"))
-	assert.doesNotMatch(html, /Percentage Tax \(SSPT\)|Exempt Sales<\/th>/)
+	assert.match(html, /Percentage Tax \(SSPT\)<\/th><td>1,500\.00<\/td>/)
+	assert.match(html, /Exempt Sales<\/th><td>0\.00<\/td>/)
 	assert.match(html, /Received the amount of/)
 	assert.match(html, /TOTAL AMOUNT DUE<\/th><td>1,120\.00<\/td>/)
 	assert.match(html, /Less: Creditable Withholding Tax \(CWT\)/)

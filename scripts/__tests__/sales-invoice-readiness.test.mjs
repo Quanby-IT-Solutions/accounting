@@ -968,6 +968,15 @@ test("new invoice previews pad serials to the company's selected digit count", a
 	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "000000000001 to 999999999999")
 })
 
+test("a new live invoice preview is explicitly a draft review copy", async () => {
+	const page = await mount({ series: { prefix: "", nextNo: 42, startNo: 1, endNo: 100 } })
+	await page.create()
+	assert.equal(page.preview().props.receipt.isDraft, true)
+	assert.equal(page.preview().props.receipt.documentStatus, "draft")
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.writes.length, 0)
+})
+
 test("opening a new invoice refreshes cached template digits before displaying its number", async () => {
 	const refresh = deferred()
 	const templateSettings = { invoiceNumberDigits: 6 }
@@ -1611,6 +1620,8 @@ for (const [invoiceNo, currentDigits, expectedRange] of [
 		await page.edit()
 		assert.equal(page.preview().props.receipt.documentNo, invoiceNo)
 		assert.equal(page.preview().props.receipt.approvedInclusiveSeries, expectedRange)
+		assert.equal(page.preview().props.receipt.isDraft, true)
+		assert.equal(page.preview().props.receipt.documentStatus, "draft")
 	})
 }
 
@@ -4810,10 +4821,9 @@ test("a new invoice starts blank and prices inclusive VAT only after the user en
 	)
 	const emptyLines = emptyHtml.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
 	assert.match(emptyLines, /No items entered/)
-	assert.doesNotMatch(
-		emptyLines,
-		/Sample Widget|Demo catalog item|Product \/ Service|<td>&nbsp;<\/td>/
-	)
+	assert.doesNotMatch(emptyLines, /Sample Widget|Demo catalog item|Product \/ Service/)
+	assert.equal((emptyLines.match(/<tr(?:\s|>)/g) ?? []).length, 5, "one header and four ruled item rows")
+	assert.equal((emptyLines.match(/class="qb-receipt-blank-line"/g) ?? []).length, 3)
 
 	page.input("invoice-customer-name", directoryCustomerA.name)
 	await page.submit("Create & Post Invoice")
@@ -4841,7 +4851,7 @@ test("a new invoice starts blank and prices inclusive VAT only after the user en
 	const lines = html.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
 	assert.match(lines, /Entered item/)
 	assert.equal((lines.match(/<tr>/g) ?? []).length, 2)
-	assert.doesNotMatch(lines, /Sample Widget|Product \/ Service|No items entered|<td>&nbsp;<\/td>/)
+	assert.doesNotMatch(lines, /Sample Widget|Product \/ Service|No items entered/)
 })
 
 for (const [now, expected] of [

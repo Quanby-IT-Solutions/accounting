@@ -256,33 +256,21 @@ export async function buildInvoicePdfHtml(
 		.qb-receipt-preview-fit .qb-receipt-compliance {
 			margin-top: auto; flex-shrink: 0; break-inside: avoid;
 		}
-		/* Fill the printable A4 height for short invoices, while allowing longer
-		   documents to grow and paginate without clipping their acknowledgement. */
-		.qb-receipt-preview-fit .qb-receipt-document:has(.qb-receipt-invoice-qr) {
+		/* Issued invoices and unsaved drafts share the same full-page geometry.
+		   Longer invoices grow naturally rather than compressing their header or rows. */
+		.qb-receipt-preview-fit .qb-receipt-document:has(.qb-receipt-form:not(.qb-payment-receipt-form)) {
 			zoom: 1.3397; width: 536px;
 			display: flex; flex-direction: column; height: auto; min-height: 781.2px;
 		}
-		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) {
+		.qb-receipt-preview-fit .qb-receipt-form:not(.qb-payment-receipt-form) {
 			display: flex; flex-direction: column;
 			flex: 1 0 auto; height: auto; min-height: 0;
 		}
-		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) > * {
+		.qb-receipt-preview-fit .qb-receipt-form:not(.qb-payment-receipt-form) > * {
 			flex-shrink: 0;
 		}
-		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-lines {
+		.qb-receipt-preview-fit .qb-receipt-form:not(.qb-payment-receipt-form) .qb-receipt-lines {
 			flex: 1 0 auto;
-		}
-		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-header {
-			padding: 12px 16px 6px;
-		}
-		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-title-block {
-			padding-top: 0;
-		}
-		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-number {
-			margin-top: 8px;
-		}
-		.qb-receipt-preview-fit .qb-receipt-document:has(.qb-receipt-invoice-qr) > .qb-receipt-footer-note {
-			margin-top: 4px;
 		}
 		</style>`
 		)
