@@ -156,6 +156,54 @@ test(
 					await page.route("**/*", route => route.abort())
 					await page.setContent(html, { waitUntil: "load" })
 					await page.evaluate("document.fonts.ready")
+					const geometry = await page.evaluate(() => {
+						const qr = document.querySelector(".qb-receipt-invoice-qr")
+						const received = qr?.closest(".qb-receipt-received, .qb-receipt-non-vat-received")
+						const label = received?.querySelector("label")
+						const line = received?.querySelector(".qb-receipt-sign-line, .qb-receipt-paid-amount")
+						const left = document.querySelector(".qb-receipt-left-summary")
+						const compliance = document.querySelector(".qb-receipt-compliance")
+						const rect = el =>
+							el
+								? {
+										x: el.getBoundingClientRect().x,
+										y: el.getBoundingClientRect().y,
+										right: el.getBoundingClientRect().right,
+										bottom: el.getBoundingClientRect().bottom,
+									}
+								: null
+						return {
+							qr: rect(qr),
+							label: rect(label),
+							line: rect(line),
+							left: rect(left),
+							compliance: rect(compliance),
+							received: !!received,
+							hasFooterQr: document.querySelectorAll(".qb-receipt-qr-footer").length,
+							insideLeft: !!left?.contains(qr),
+						}
+					})
+					assert.ok(
+						geometry.received && geometry.insideLeft,
+						`${templateType}/${count}: QR belongs inside received acknowledgement in left summary`
+					)
+					assert.equal(geometry.hasFooterQr, 0)
+					assert.ok(
+						geometry.qr.y >= geometry.label.bottom,
+						`${templateType}/${count}: QR below acknowledgement label`
+					)
+					assert.ok(
+						geometry.qr.y >= geometry.line.bottom,
+						`${templateType}/${count}: QR below retained acknowledgement line`
+					)
+					assert.ok(
+						geometry.qr.x >= geometry.left.x - 1 && geometry.qr.right <= geometry.left.right + 1,
+						`${templateType}/${count}: QR inside left column`
+					)
+					assert.ok(
+						geometry.qr.bottom <= geometry.compliance.y + 1,
+						`${templateType}/${count}: QR above compliance footer`
+					)
 					const pdf = await page.pdf({
 						format: "A4",
 						printBackground: true,
@@ -167,7 +215,7 @@ test(
 						assert.equal(
 							pages,
 							1,
-							`${templateType}/${count}: short source, QR and both footers must stay together`
+							`${templateType}/${count}: short source, acknowledgement QR and footers must stay together`
 						)
 					else assert.ok(pages > 1)
 					const extracted = spawnSync("pdftotext", ["-", "-"], { input: pdf, encoding: "utf8" })

@@ -257,9 +257,9 @@ export async function buildInvoicePdfHtml(
 			margin-top: auto; flex-shrink: 0; break-inside: avoid;
 		}
 		/* QR renditions must paginate their complete content. A fixed-height flex
-		   form can paint its footer early and fragment the QR onto a blank page. */
+		   form can fragment the acknowledgement QR onto a blank page. */
 		.qb-receipt-preview-fit .qb-receipt-document:has(.qb-receipt-invoice-qr) {
-			/* Keep the same 190mm printable width with room for the QR footer. */
+			/* Keep the same 190mm printable width with room for the acknowledgement QR. */
 			zoom: 1.25; width: 574px;
 			display: block; height: auto; min-height: 0;
 		}
@@ -277,9 +277,6 @@ export async function buildInvoicePdfHtml(
 		}
 		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-number {
 			margin-top: 8px;
-		}
-		.qb-receipt-preview-fit .qb-receipt-form:has(.qb-receipt-invoice-qr) .qb-receipt-invoice-qr {
-			padding: 4px 8px 8px 0;
 		}
 		.qb-receipt-preview-fit .qb-receipt-document:has(.qb-receipt-invoice-qr) > .qb-receipt-footer-note {
 			margin-top: 4px;

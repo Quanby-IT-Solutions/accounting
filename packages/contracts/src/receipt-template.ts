@@ -1417,6 +1417,10 @@ export function buildReceiptDocumentMarkup(
 		receipt.outputVat === 0 &&
 		(receipt.vatZeroRatedSales ?? 0) === 0 &&
 		(receipt.vatExemptSales ?? 0) > 0
+	const invoiceQrMarkup =
+		receipt.isDraft === true || receipt.documentStatus === "draft"
+			? ""
+			: invoiceDocumentQrMarkup(receipt.invoiceQrUrl)
 	const vatSalesSummaryMarkup = `
 						<table class="qb-receipt-small-table qb-receipt-vat-breakdown">
 							<tbody>
@@ -1433,6 +1437,7 @@ export function buildReceiptDocumentMarkup(
 						<div class="qb-receipt-received ${paymentRecorded ? "qb-receipt-payment-made" : ""}">
 							<label><span class="qb-receipt-checkbox ${paymentRecorded ? "is-checked" : ""}"></span> ${paymentRecorded ? "Payment already made" : "Received the amount of"}</label>
 							${paymentRecorded ? `<div class="qb-receipt-paid-amount">${formatReceiptCurrency(amountPaid || lineNetAmount)}</div>` : '<div class="qb-receipt-sign-line"></div>'}
+							${invoiceQrMarkup}
 						</div>
 					`
 	const percentageAndExemptRows = (pending: boolean) =>
@@ -1448,6 +1453,7 @@ export function buildReceiptDocumentMarkup(
 						<div class="qb-receipt-received ${paymentRecorded ? "qb-receipt-payment-made" : ""}">
 							<label><span class="qb-receipt-checkbox ${paymentRecorded ? "is-checked" : ""}"></span> ${paymentRecorded ? "Payment already made" : "Received the amount of"}</label>
 							${paymentRecorded ? `<div class="qb-receipt-paid-amount">${formatReceiptCurrency(amountPaid || lineNetAmount)}</div>` : '<div class="qb-receipt-sign-line"></div>'}
+							${invoiceQrMarkup}
 						</div>
 					`
 	const nonVatSalesSummaryMarkup = (rows: string) => `
@@ -1473,7 +1479,9 @@ export function buildReceiptDocumentMarkup(
 						`<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`
 					)
 				: isVatExempt || isZeroRated
-					? ""
+					? invoiceQrMarkup
+						? receivedAmountMarkup
+						: ""
 					: vatSalesSummaryMarkup
 	const groupOrdinary = Number(receipt.groupDiscountAllocation?.ordinaryDiscount || 0)
 	const groupStatutory = Number(receipt.groupDiscountAllocation?.totalDiscount || 0)
@@ -1539,13 +1547,6 @@ export function buildReceiptDocumentMarkup(
 		? `<div class="qb-receipt-offline-provenance"><strong>Offline draft reference</strong><span class="qb-receipt-offline-reference">${escapeReceiptHtml(offlineProvenance.reference)}</span><strong>Captured on device</strong><span>${escapeReceiptHtml(offlineProvenance.displayTime)}</span></div>`
 		: ""
 	const offlineProvisionalMarkup = offlineProvisionalCaptionMarkup(receipt)
-	const invoiceQrMarkup =
-		receipt.isDraft === true || receipt.documentStatus === "draft"
-			? ""
-			: invoiceDocumentQrMarkup(receipt.invoiceQrUrl)
-	const invoiceFooterMarkup = invoiceQrMarkup
-		? `<div class="qb-receipt-qr-footer">${looseLeafComplianceMarkup}${invoiceQrMarkup}</div>`
-		: looseLeafComplianceMarkup
 
 	return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
@@ -1631,7 +1632,7 @@ export function buildReceiptDocumentMarkup(
 				${groupAllocationMarkup}
 				${chargeMarkup}
 
-				${invoiceFooterMarkup}
+				${looseLeafComplianceMarkup}
 			</section>
 
 			${footerHtml}
@@ -2081,6 +2082,10 @@ export const RECEIPT_DOCUMENT_CSS = `
 		margin-top: 34px;
 		padding-left: 18px;
 	}
+	.qb-receipt-received:has(.qb-receipt-invoice-qr) {
+		break-inside: avoid;
+		page-break-inside: avoid;
+	}
 	.qb-receipt-compact-benefits .qb-receipt-received {
 		margin-top: 18px;
 	}
@@ -2269,29 +2274,13 @@ export const RECEIPT_DOCUMENT_CSS = `
 	.qb-receipt-footer-note p {
 		margin: 0 0 6px;
 	}
-	.qb-receipt-qr-footer {
-		border-top: 1px solid #000000;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 120px;
-		align-items: end;
-		break-inside: avoid;
-		page-break-inside: avoid;
-	}
-	.qb-receipt-qr-footer > .qb-receipt-compliance {
-		border-top: 0;
-		min-width: 0;
-		align-self: stretch;
-	}
-	.qb-receipt-qr-footer > .qb-receipt-invoice-qr {
-		padding: 8px 8px 12px 0;
-	}
 	.qb-receipt-invoice-qr {
 		break-inside: avoid;
 		page-break-inside: avoid;
 		flex-shrink: 0;
 		display: flex;
-		justify-content: flex-end;
-		padding: 8px 20px 12px;
+		justify-content: center;
+		padding: 10px 0 0;
 	}
 	.qb-receipt-invoice-qr > div {
 		display: flex;

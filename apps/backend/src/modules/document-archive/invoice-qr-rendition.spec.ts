@@ -184,8 +184,9 @@ function fixture() {
 		if (compiled.sql.includes("SELECT id,status,document_number"))
 			return inserted.filter(
 				row =>
+					compiled.params.includes(row.snapshot.qrRendition?.protocol) &&
 					row.snapshot.receipt.documentStatus ===
-					(current.status === "paid" ? "posted" : current.status)
+						(current.status === "paid" ? "posted" : current.status)
 			)
 		if (compiled.sql.includes("INSERT INTO transaction_documents")) {
 			const json = compiled.params.find(
@@ -298,6 +299,44 @@ describe("append-only QR rendition save", () => {
 		expect([a.created, b.created]).toEqual([true, false])
 		expect(f.inserted).toHaveLength(1)
 		expect(recordWorkspaceAudit).toHaveBeenCalledTimes(1)
+	})
+	it("retains the footer-layout v2 copy and saves the received-amount v3 layout once", async () => {
+		const f = fixture()
+		const previous = buildInvoiceQrRendition(source(), company, invoiceId, url, "paid")
+		previous.qrRendition!.protocol = "invoice-qr-rendition-v2"
+		const legacy = {
+			id: "e84887b9-5f6c-4e23-a52b-dd73b6d278bb",
+			status: "ready",
+			snapshot: previous,
+			document_number: "BR-000042",
+		}
+		f.inserted.push(legacy)
+		const original = structuredClone(legacy)
+
+		const updated = await f.service.refreshInvoiceQr(
+			company,
+			invoiceId,
+			"op",
+			"https://invoices.example.test/app"
+		)
+		expect(updated.created).toBe(true)
+		expect(updated.id).not.toBe(legacy.id)
+		expect(f.inserted).toHaveLength(2)
+		expect(f.inserted[0]).toEqual(original)
+		expect(f.inserted[1]!.snapshot.qrRendition!.protocol).toBe("invoice-qr-rendition-v3")
+		expect(f.inserted[1]!.snapshot.receipt).toEqual(previous.receipt)
+
+		const repeated = await f.service.refreshInvoiceQr(
+			company,
+			invoiceId,
+			"op",
+			"https://invoices.example.test/app"
+		)
+		expect(repeated).toMatchObject({ id: updated.id, created: false })
+		expect(f.inserted).toHaveLength(2)
+		expect(recordWorkspaceAudit).toHaveBeenCalledTimes(1)
+		const match = f.queries.find(query => query.sql.includes("SELECT id,status,document_number"))!
+		expect(match.params).toContain("invoice-qr-rendition-v3")
 	})
 	it("keeps ready retries read-only and reports successful processing after commit", async () => {
 		const f = fixture()

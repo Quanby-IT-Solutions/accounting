@@ -112,17 +112,25 @@ for (const value of [
 	})
 
 for (const templateType of templates)
-	test(`${templateType} renders the invoice QR inside the bottom-right form in HTML and PDF markup`, () => {
+	test(`${templateType} places the invoice QR below the received amount in HTML and PDF markup`, () => {
 		const template = { ...DEFAULT_RECEIPT_TEMPLATE, templateType, footerHtml: "SAVED FOOTER" }
 		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
 			const html = render({ ...receipt, invoiceQrUrl: url }, template)
 			assert.equal((html.match(/class="qb-receipt-invoice-qr"/g) || []).length, 1)
 			assert.equal((html.match(/<svg /g) || []).length, 1)
 			assert.match(html, /View invoice · Sign-in required/)
+			const received = html.indexOf("Received the amount of")
+			const qr = html.indexOf('class="qb-receipt-invoice-qr"')
+			const rightSummary = html.indexOf('class="qb-receipt-right-summary"')
+			const compliance = html.indexOf('class="qb-receipt-compliance')
+			assert.ok(received > html.indexOf('class="qb-receipt-left-summary"'))
+			assert.ok(qr > received && qr < rightSummary, "QR belongs below the left acknowledgement")
+			assert.ok(compliance > rightSummary, "compliance remains after both summaries")
 			assert.match(
 				html,
-				/class="qb-receipt-qr-footer">[\s\S]*class="qb-receipt-compliance[\s\S]*class="qb-receipt-invoice-qr"[\s\S]*<\/section><\/div>\s*<\/section>\s*<div class="qb-receipt-footer-note">SAVED FOOTER/
+				/Received the amount of<\/label>\s*<div class="qb-receipt-sign-line"><\/div>\s*<section class="qb-receipt-invoice-qr">/
 			)
+			assert.doesNotMatch(html, /class="qb-receipt-qr-footer"/)
 			assert.doesNotMatch(html, /src="https?:|<script|onload=|buyer-invoice\//i)
 			assert.ok(html.includes(invoiceDocumentQrSvg(url)))
 			assert.equal(html.includes("BR-000042"), true)
@@ -180,14 +188,27 @@ test("SVG has four light modules on each side and matches the existing installed
 	}
 })
 
-test("QR positioning remains a printable unbroken bottom-right block", () => {
+test("paid acknowledgements keep the recorded amount above the QR", () => {
+	for (const templateType of templates) {
+		const html = buildReceiptDocumentMarkup(
+			{ ...receipt, invoiceQrUrl: url, paymentRecorded: true, amountPaid: 112 },
+			{ ...DEFAULT_RECEIPT_TEMPLATE, templateType }
+		)
+		assert.match(
+			html,
+			/Payment already made<\/label>\s*<div class="qb-receipt-paid-amount">112\.00<\/div>\s*<section class="qb-receipt-invoice-qr">/
+		)
+	}
+})
+
+test("QR positioning keeps the received amount and printable QR together", () => {
 	assert.match(
 		RECEIPT_DOCUMENT_CSS,
-		/\.qb-receipt-qr-footer\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) 120px;[^}]*break-inside: avoid;/
+		/\.qb-receipt-received:has\(\.qb-receipt-invoice-qr\)\s*\{[^}]*break-inside: avoid;[^}]*page-break-inside: avoid;/
 	)
 	assert.match(
 		RECEIPT_DOCUMENT_CSS,
-		/\.qb-receipt-invoice-qr\s*\{[^}]*break-inside: avoid;[^}]*justify-content: flex-end;/
+		/\.qb-receipt-invoice-qr\s*\{[^}]*break-inside: avoid;[^}]*justify-content: center;/
 	)
 	assert.match(
 		RECEIPT_DOCUMENT_CSS,

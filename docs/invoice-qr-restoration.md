@@ -1,6 +1,6 @@
 # Printed QR codes on imported invoices
 
-The QR belongs inside the invoice document, at the bottom right beside the compliance footer. It opens the configured application's authenticated invoice lookup. Access still requires the correct company and branch permissions. This QR is separate from an optional buyer sharing link.
+The QR belongs inside the invoice document, directly below the received-amount line in the left acknowledgement area. It opens the configured application's authenticated invoice lookup. Access still requires the correct company and branch permissions. This QR is separate from an optional buyer sharing link.
 
 An imported PDF retains the exact document saved by the old system. Importing or restoring company access does not rewrite those bytes. A company-scoped QR refresh creates a new saved rendition from the original issued snapshot, retaining the earlier PDF. The document viewer automatically selects the QR rendition when one is available.
 
@@ -24,8 +24,10 @@ An explicitly configured `INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH` is also supporte
 
 ## Verification
 
-Invoice `000298` for 4M-JAR Trucking Services was traced to a retained imported PDF without a QR rendition. A new rendition was created from its frozen issued snapshot. The resulting one-page A4 document has the QR at the bottom right and retains the invoice number, seller, buyer, amounts and original archived document.
+On 4 December 2026 all **866 issued invoices** in the approved 86-company Keystar/Quanby cohort received the layout with the QR below the received-amount/signature line in the left acknowledgement area. Rendition v3 creates a new saved copy instead of reusing a PDF with the earlier footer placement. Earlier versions remain available; repeats reuse the matching v3 copy. The 13 drafts retain their separate document rules.
 
-On 4 December 2026 the approved 86-company Keystar/Quanby cohort was refreshed: all **866 issued invoices** have ready QR PDFs. This created 785 new renditions and reused 81 matching copies. The 13 drafts retain the draft-document rules. All PDF checksums and regenerated snapshots passed verification; all 3,667 pre-existing archived rows and eight checked financial tables were unchanged.
+All regenerated PDF checksums and frozen-source snapshots passed verification. All 4,452 pre-existing archived rows and eight checked financial tables remained unchanged. No schema command or financial posting was run.
 
-The actual rendered QR on invoice `000298` decoded to the configured authenticated lookup for invoice ID `836`. A live Keystar browser session selected the new PDF automatically in the document-only modal. Viewer/template checks passed 69 tests, backend QR checks passed 57 tests, and the pagination regression rendered 15 PDFs across five templates. The missing Playwright Chromium dependency was restored locally. No schema command or financial posting was run.
+The actual invoice `000298` was checked on one A4 page: its QR is in the left acknowledgement, above the separate compliance footer, with the original number, seller, buyer and amounts. The rendered QR decoded to the configured authenticated lookup for that invoice. A fresh browser session automatically opened the new copy in the document-only modal.
+
+Viewer/template checks passed 70 tests, backend QR checks passed 58 tests, and the renderer regression generated 15 PDFs across five templates. Geometry checks cover placement below the received label and amount/signature line, within the left column and above the compliance footer. Contract/backend builds and web typechecking passed.
