@@ -23,7 +23,11 @@ export class EinvoiceFunctionalController {
 	) {}
 
 	@Implement(v1.einvoiceFunctional.schemaStatus)
-	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile")
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/company-profile",
+		"/accounting/invoice-setup"
+	)
 	async schemaStatus() {
 		return implement(v1.einvoiceFunctional.schemaStatus).handler(async () =>
 			this.service.schemaStatus()
@@ -63,7 +67,11 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.branchSeries)
-	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile")
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/company-profile",
+		"/accounting/invoice-setup"
+	)
 	async branchSeries(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.branchSeries).handler(async () =>
 			this.service.branchSeries(session.user.id)
@@ -71,7 +79,11 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.branchDirectory)
-	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile")
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/company-profile",
+		"/accounting/invoice-setup"
+	)
 	async branchDirectory(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.branchDirectory).handler(async () =>
 			this.service.branchDirectory(session.user.id)

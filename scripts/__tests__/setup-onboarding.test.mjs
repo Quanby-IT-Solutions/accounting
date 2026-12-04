@@ -269,6 +269,11 @@ async function templateFixture(
 		savedVatRegistrationType,
 		uploadLogo = async () => "/upload/file?key=new-template-logo",
 		role = "company_admin",
+		pathname = "/accounting/receipt-template",
+		onboarding = true,
+		readOnlyWorkspace = false,
+		companyId: scopedCompanyId,
+		templateResponsesByType = {},
 	} = {}
 ) {
 	const runtime = hooks(),
@@ -302,7 +307,23 @@ async function templateFixture(
 		data: storedTemplate
 			? { ...defaults, id: 7, companyId: "company-a", ...storedTemplate }
 			: undefined,
+		refetch: async () => undefined,
 	}
+	const companyScope = scopedCompanyId ?? (storedTemplate ? query.data.companyId : null)
+	const typedQueries = Object.fromEntries(
+		Object.entries(templateResponsesByType).map(([type, value]) => [
+			type,
+			{
+				...query,
+				...value,
+				data: Object.hasOwn(value, "data")
+					? value.data === undefined
+						? undefined
+						: { ...defaults, id: 7, companyId: companyScope, templateType: type, ...value.data }
+					: query.data,
+			},
+		])
+	)
 	const { ReceiptTemplateEditor } = load(
 		"apps/web/features/sales-invoice-official-receipt/components/receipt-template-editor.tsx",
 		{
@@ -322,6 +343,7 @@ async function templateFixture(
 		{
 			"react": runtime.api,
 			"next/navigation": {
+				usePathname: () => pathname,
 				useRouter: () => ({
 					push: href => routed.push(href),
 					refresh: () => refreshes.push("refresh"),
@@ -347,28 +369,32 @@ async function templateFixture(
 			},
 			"@/services/better-auth/auth-client": {
 				authClient: {
-					useSession: () => ({ data: { user: { id: "current-user" } }, isPending: false }),
+					useSession: () => ({
+						data: { user: { id: "current-user", isReadOnlyWorkspace: readOnlyWorkspace } },
+						isPending: false,
+					}),
 				},
 			},
 			"@/services/realtime/use-realtime-refresh": { useRealtimeRefresh() {} },
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": {
 				useReceiptTemplateQuery: (_companyId, _enabled, requestedType = "vat_invoice") => {
 					requestedTemplateTypes.push(requestedType)
-					return query
+					return typedQueries[requestedType] ?? query
 				},
 				useUpdateReceiptTemplateMutation: () => ({
 					isPending: false,
 					mutateAsync: async input => {
 						mutations.push(input)
-						query.isSuccess = true
-						query.data = {
+						const savedQuery = typedQueries[input.templateType] ?? query
+						savedQuery.isSuccess = true
+						savedQuery.data = {
 							...input,
 							id: 1,
 							...(savedVatRegistrationType !== undefined
 								? { sellerVatRegistrationType: savedVatRegistrationType }
 								: {}),
 						}
-						return query.data
+						return savedQuery.data
 					},
 				}),
 			},
@@ -377,6 +403,9 @@ async function templateFixture(
 			},
 			"@/features/sales-invoice-official-receipt/components/receipt-template-editor": {
 				ReceiptTemplateEditor,
+			},
+			"@/features/invoice-setup/components/invoice-setup-overview": {
+				InvoiceSetupOverview: "InvoiceSetupOverview",
 			},
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": {
 				...receiptTemplate,
@@ -387,7 +416,7 @@ async function templateFixture(
 			"../components/setup-module-page": { SetupOnboardingShell: "SetupOnboardingShell" },
 			"../components/setup-step-navigation": { SkipSetupStepButton: "SkipSetupStepButton" },
 			"../components/setup-onboarding-context": {
-				useSetupOnboardingMode: () => true,
+				useSetupOnboardingMode: () => onboarding,
 				useSetupProgress: () => ({
 					state: clone(progress.EMPTY_SETUP_PROGRESS),
 					drafts: companyDraft ? { company: companyDraft } : {},
@@ -405,17 +434,18 @@ async function templateFixture(
 			return {
 				ok: true,
 				json: async () => ({
-					companyId: storedTemplate ? query.data.companyId : null,
+					companyId: companyScope,
 					companyName: "",
 					issuingScope: "goods_and_services",
 				}),
 			}
 		}
 	)
-	runtime.render(Page)
-	await settle()
-	let tree = renderUi(runtime.render(Page))
-	tree = renderUi(runtime.render(Page))
+	let tree
+	for (let index = 0; index < 6; index++) {
+		tree = renderUi(runtime.render(Page))
+		await settle()
+	}
 	return {
 		requests,
 		requestedTemplateTypes,
@@ -424,6 +454,24 @@ async function templateFixture(
 		skipped,
 		routed,
 		refreshes,
+		editor: () => nodes(runtime.render(Page)).find(node => node.type === ReceiptTemplateEditor),
+		overview: () => nodes(tree).find(node => node.type === "InvoiceSetupOverview"),
+		async reloadType(type, patch) {
+			Object.assign(typedQueries[type], patch)
+			if (patch.data)
+				typedQueries[type].data = {
+					...defaults,
+					id: 7,
+					companyId: companyScope,
+					templateType: type,
+					...patch.data,
+				}
+			for (let index = 0; index < 5; index++) {
+				tree = renderUi(runtime.render(Page))
+				await settle()
+			}
+			return tree
+		},
 		beginLogoUpload(file) {
 			const editor = nodes(runtime.render(Page)).find(node => node.type === ReceiptTemplateEditor)
 			assert.ok(editor)
@@ -447,6 +495,184 @@ async function templateFixture(
 		field: id => nodes(tree).find(node => node.props?.id === id),
 		button: label => nodes(tree).find(node => node.type === "Button" && text(node) === label),
 	}
+}
+
+test("Invoice Setup starts read-only and reuses the existing editor without company-wide footer controls", async () => {
+	const fixture = await templateFixture(
+		undefined,
+		{
+			brandName: "Verified business",
+			sellerVatRegistrationType: "vat",
+		},
+		{ pathname: "/accounting/invoice-setup", onboarding: false }
+	)
+	const tree = fixture.render()
+	assert.equal(
+		nodes(tree).find(node => node.type === "PsmsModulePage").props.title,
+		"Invoice Setup"
+	)
+	assert.ok(fixture.overview())
+	assert.equal(
+		nodes(tree).some(node => node.type === "InvoiceFooterSettings"),
+		false
+	)
+	const editor = fixture.editor().props
+	assert.equal(editor.readOnly, true)
+	assert.equal(editor.canSaveTemplate, false)
+	assert.equal(editor.receipt.vatableSales, 1428.57)
+	assert.equal(editor.receipt.outputVat, 171.43)
+	assert.equal(editor.receipt.branchName, "")
+	editor.onTemplateChange({ brandName: "Blocked brand" })
+	editor.onDocumentTitleChange("Service Invoice")
+	editor.onReset()
+	await editor.onLogoUpload(new File(["sample"], "sample.png"))
+	await editor.onSave()
+	assert.equal(fixture.editor().props.template.brandName, "Verified business")
+	assert.equal(fixture.editor().props.documentTitle, "Sales Invoice")
+	assert.deepEqual(fixture.mutations, [])
+	assert.deepEqual(fixture.logoUploads, [])
+})
+
+test("verified Invoice Setup write access uses the existing save path and can be revoked", async () => {
+	const fixture = await templateFixture(
+		undefined,
+		{
+			brandName: "Verified business",
+			sellerVatRegistrationType: "vat",
+			invoiceNumberDigits: 8,
+		},
+		{ pathname: "/accounting/invoice-setup", onboarding: false }
+	)
+	fixture.overview().props.onWriteAccessChange(true)
+	fixture.render()
+	assert.equal(fixture.editor().props.readOnly, false)
+	assert.equal(fixture.overview().props.invoiceNumberDigits, 8)
+	assert.equal(fixture.overview().props.documentType, "sales_invoice")
+	fixture.editor().props.onTemplateChange({ brandName: "Edited business" })
+	fixture.render()
+	await fixture.editor().props.onSave()
+	assert.equal(fixture.mutations.length, 1)
+	assert.equal(fixture.mutations[0].companyId, "company-a")
+	assert.equal(fixture.mutations[0].brandName, "Edited business")
+	fixture.overview().props.onWriteAccessChange(false)
+	fixture.render()
+	assert.equal(fixture.editor().props.readOnly, true)
+	fixture.editor().props.onTemplateChange({ brandName: "Blocked later" })
+	await fixture.editor().props.onSave()
+	assert.equal(fixture.mutations.length, 1)
+	assert.equal(fixture.editor().props.template.brandName, "Edited business")
+	assert.deepEqual(fixture.skipped, [])
+})
+
+for (const readOnlyWorkspace of [false, true]) {
+	test(`Invoice Setup ${readOnlyWorkspace ? "read-only session overrides verified writes" : "non-admin stays read-only without verified writes"}`, async () => {
+		const fixture = await templateFixture(
+			undefined,
+			{
+				brandName: "Verified business",
+				sellerVatRegistrationType: "vat",
+			},
+			{
+				pathname: "/accounting/invoice-setup",
+				onboarding: false,
+				readOnlyWorkspace,
+				role: "accountant",
+			}
+		)
+		fixture.overview().props.onWriteAccessChange(readOnlyWorkspace)
+		fixture.render()
+		assert.equal(fixture.overview().props.readOnly, readOnlyWorkspace)
+		assert.equal(fixture.editor().props.readOnly, true)
+		await fixture.editor().props.onSave()
+		assert.deepEqual(fixture.mutations, [])
+	})
+}
+
+test("Invoice Setup resolves the company's Non-VAT format before showing any legacy VAT branding", async () => {
+	const correct = {
+		id: null,
+		brandName: "Keystar",
+		sellerRegisteredName: "Kishine Padios",
+		sellerVatRegistrationType: "non_vat",
+	}
+	const fixture = await templateFixture(
+		{
+			tradeName: "Retained other client",
+			legalName: "Other client legal",
+			businessTaxRegime: "VAT registered",
+		},
+		{
+			brandName: "4M-JAR",
+			sellerRegisteredName: "4M-JAR",
+			sellerVatRegistrationType: "non_vat",
+		},
+		{
+			pathname: "/accounting/invoice-setup",
+			onboarding: false,
+			templateResponsesByType: {
+				non_vat_invoice: { data: correct },
+				non_vat_mixed_invoice: { data: correct },
+			},
+		}
+	)
+	let preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.templateType, "non_vat_invoice")
+	assert.equal(preview.props.template.brandName, "Keystar")
+	assert.equal(preview.props.receipt.outputVat, 0)
+	assert.equal(preview.props.receipt.nonVatSales, 1600)
+	assert.equal(preview.props.receipt.exemptSales, 0)
+	assert.equal(preview.props.receipt.branchName, "")
+	assert.equal(preview.props.receipt.sellerBranchCode, "")
+	fixture.overview().props.onWriteAccessChange(true)
+	fixture.render()
+	fixture.editor().props.onTemplateTypeChange("non_vat_mixed_invoice")
+	await fixture.reloadType("non_vat_mixed_invoice", {})
+	preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.templateType, "non_vat_mixed_invoice")
+	assert.equal(preview.props.receipt.nonVatSales, 800)
+	assert.equal(preview.props.receipt.exemptSales, 800)
+	assert.equal(preview.props.receipt.outputVat, 0)
+	assert.deepEqual(fixture.mutations, [])
+})
+
+test("Invoice Setup waits for its correct typed template rather than hydrating stale VAT branding", async () => {
+	const fixture = await templateFixture(
+		undefined,
+		{
+			brandName: "4M-JAR",
+			sellerVatRegistrationType: "non_vat",
+		},
+		{
+			pathname: "/accounting/invoice-setup",
+			onboarding: false,
+			templateResponsesByType: { non_vat_invoice: { isFetching: true, data: undefined } },
+		}
+	)
+	assert.equal(fixture.editor(), undefined)
+	assert.equal(fixture.overview(), undefined)
+	await fixture.reloadType("non_vat_invoice", {
+		isFetching: false,
+		data: { brandName: "Keystar", sellerVatRegistrationType: "non_vat" },
+	})
+	assert.equal(fixture.editor().props.template.brandName, "Keystar")
+	assert.deepEqual(fixture.mutations, [])
+})
+
+for (const wrong of [{ companyId: "another-company" }, { templateType: "non_vat_invoice" }]) {
+	test(`Invoice Setup rejects a template with mismatched ${Object.keys(wrong)[0]}`, async () => {
+		const fixture = await templateFixture(
+			undefined,
+			{
+				brandName: "Wrong template",
+				sellerVatRegistrationType: "vat",
+				...wrong,
+			},
+			{ pathname: "/accounting/invoice-setup", onboarding: false, companyId: "company-a" }
+		)
+		assert.equal(fixture.editor(), undefined)
+		assert.ok(fixture.button("Retry"))
+		assert.deepEqual(fixture.mutations, [])
+	})
 }
 
 for (const existingCompany of [false, true]) {

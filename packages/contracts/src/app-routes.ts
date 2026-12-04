@@ -1,6 +1,7 @@
 export const DASHBOARD_ROUTE = "/dashboard" as const
 export const USER_MANAGEMENT_ROUTE = "/accounting/user-management" as const
 export const INVOICE_ROUTE = "/accounting/sales-invoice" as const
+export const INVOICE_SETUP_ROUTE = "/accounting/invoice-setup" as const
 export const CREDIT_MEMO_ROUTE = "/accounting/credit-memo" as const
 
 const CORE_VISITABLE_APP_ROUTES = [
@@ -8,6 +9,7 @@ const CORE_VISITABLE_APP_ROUTES = [
 	{ path: "/account", label: "My Account", category: "Workspace" },
 	{ path: "/accounting", label: "Accounting", category: "Workspace" },
 	{ path: "/accounting/company-profile", label: "Company Profile", category: "Setup" },
+	{ path: INVOICE_SETUP_ROUTE, label: "Invoice Setup", category: "Setup" },
 	{ path: "/accounting/client-workspaces", label: "Client Workspaces", category: "Setup" },
 	{ path: "/accounting/tax-configuration", label: "Tax Configuration", category: "Setup" },
 	{ path: "/accounting/products-services", label: "Products and Services", category: "Setup" },
@@ -106,6 +108,17 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 	const hasInvoiceGrant =
 		allowedRoutes.includes(INVOICE_ROUTE) ||
 		allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
+	if (pathname === INVOICE_SETUP_ROUTE)
+		return (
+			hasInvoiceGrant ||
+			[
+				INVOICE_SETUP_ROUTE,
+				"/accounting/receipt-template",
+				"/accounting/company-profile",
+				"/accounting/branch-setup",
+				"/accounting/tax-configuration",
+			].some(route => allowedRoutes.includes(route))
+		)
 	if (
 		pathname === INVOICE_ROUTE ||
 		pathname === CREDIT_MEMO_ROUTE ||

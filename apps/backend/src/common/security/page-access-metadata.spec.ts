@@ -28,7 +28,8 @@ function controller(path: string, exportName: string) {
 				if (name === "@nestjs/platform-express") return { FileInterceptor }
 				if (name === "@/common/security/require-any-page") return decorators
 				if (name === "@orpc/nest") return { Implement: noDecorator }
-				if (name === "@thallesp/nestjs-better-auth") return { Session: noDecorator }
+				if (name === "@thallesp/nestjs-better-auth")
+					return { Session: noDecorator, AllowAnonymous: noDecorator }
 				if (name === "@/common/qlegal/qlegal-access")
 					return { QlegalAccess: noDecorator, QlegalActor: noDecorator }
 				if (name === "@/config/api-versions.config") return { v1: stub }
@@ -45,6 +46,30 @@ function policy(prototype: Record<string, object>, method: string) {
 }
 
 describe("critical accounting mutations declare page authorization", () => {
+	it("allows canonical Invoice Setup readers on scoped lookup endpoints without granting mutations", () => {
+		const functional = controller(
+			"modules/v1/einvoice-functional/einvoice-functional.controller.ts",
+			"EinvoiceFunctionalController"
+		)
+		const reads = ["schemaStatus", "branchSeries", "branchDirectory"]
+		for (const method of reads)
+			expect(policy(functional, method).routes).toEqual([
+				"/accounting/sales-invoice",
+				"/accounting/company-profile",
+				"/accounting/invoice-setup",
+			])
+		for (const method of Object.getOwnPropertyNames(functional)) {
+			if (method === "constructor" || reads.includes(method)) continue
+			expect(
+				Reflect.getMetadata(decorators.REQUIRED_PAGE_ACCESS, functional[method]!)?.routes ?? []
+			).not.toContain("/accounting/invoice-setup")
+		}
+		expect(policy(functional, "saveBranchSeries").routes).toEqual([
+			"/accounting/sales-invoice",
+			"/accounting/company-profile",
+		])
+		expect(policy(functional, "saveBranch").routes).toEqual(["/accounting/company-profile"])
+	})
 	it("protects invoice writes and template changes without restricting shared preview reads", () => {
 		const invoices = controller(
 			"modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.controller.ts",

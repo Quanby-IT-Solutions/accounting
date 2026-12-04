@@ -66,6 +66,7 @@ const setupRoutes = new Set([
 	"/accounting/company-profile",
 	"/accounting/tax-configuration",
 	"/accounting/receipt-template",
+	"/accounting/invoice-setup",
 ])
 
 test("every destination-specific loading boundary covers a workspace page and selects its own catalog entry", () => {

@@ -19,6 +19,12 @@ export const INVOICE_PAGE_DIRECTORY = [
 		section: "invoice",
 	},
 	{
+		title: "Invoice Setup",
+		href: "/accounting/invoice-setup",
+		description: "Review your company, issuing branch, numbering, and invoice template.",
+		section: "setup",
+	},
+	{
 		title: "Manual Invoices During Downtime",
 		href: "/accounting/manual-invoices",
 		description: "Record pre-printed invoices issued during downtime.",
@@ -93,5 +99,10 @@ export const INVOICE_PAGE_DIRECTORY = [
 ] as const
 
 export const INVOICE_NAVIGATION = INVOICE_PAGE_DIRECTORY.filter(item =>
-	["/dashboard", "/accounting/sales-invoice", "/accounting/credit-memo"].includes(item.href)
+	[
+		"/dashboard",
+		"/accounting/sales-invoice",
+		"/accounting/credit-memo",
+		"/accounting/invoice-setup",
+	].includes(item.href)
 )

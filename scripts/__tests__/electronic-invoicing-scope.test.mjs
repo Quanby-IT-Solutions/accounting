@@ -231,7 +231,7 @@ test("dashboard fails closed before tenant reads when a company assignment is mi
 	}
 })
 
-test("sidebar navigation contains only Dashboard, Invoice and Credit Memo while search retains supporting pages", () => {
+test("sidebar navigation contains the requested invoicing pages and Invoice Setup while search retains supporting pages", () => {
 	const { INVOICE_NAVIGATION: items, INVOICE_PAGE_DIRECTORY: directory } = load(
 		"apps/web/core/components/sidebar/invoice-navigation.ts"
 	)
@@ -246,6 +246,7 @@ test("sidebar navigation contains only Dashboard, Invoice and Credit Memo while 
 		["Dashboard", "/dashboard"],
 		["Invoice", invoice],
 		["Credit Memo", "/accounting/credit-memo"],
+		["Invoice Setup", "/accounting/invoice-setup"],
 	])
 	for (const href of [
 		"/accounting/company-profile",
@@ -264,7 +265,7 @@ test("sidebar navigation contains only Dashboard, Invoice and Credit Memo while 
 	}
 })
 
-test("the rendered sidebar has just the requested module links and no setup or create-invoice group", () => {
+test("the rendered sidebar has the requested module links without an extra create-invoice group", () => {
 	const navigation = load("apps/web/core/components/sidebar/invoice-navigation.ts")
 	const permitted = load("apps/web/core/lib/route-access.ts", {
 		"@repo/contracts": { ...routes, roleHasAnyCapability: () => true },
@@ -306,6 +307,7 @@ test("the rendered sidebar has just the requested module links and no setup or c
 			"Dashboard",
 			"Invoice",
 			"Credit Memo",
+			"Invoice Setup",
 		])
 		assert.doesNotMatch(text(tree), /Create invoice|Invoice setup|Settings/)
 	}

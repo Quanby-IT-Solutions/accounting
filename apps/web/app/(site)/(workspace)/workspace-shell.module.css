@@ -107,7 +107,7 @@
 	justify-self: center;
 }
 
-.search > div {
+.search > div:not([class~="sr-only"]) {
 	max-width: none;
 	flex: none;
 	width: 100%;

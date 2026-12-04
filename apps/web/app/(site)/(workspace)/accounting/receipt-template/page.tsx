@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { usePathname, useRouter } from "next/navigation"
 
 import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
 
@@ -19,6 +19,7 @@ import { companyDraftTemplateDefaults } from "@/core/lib/setup-progress"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { uploadCompanyLogo } from "@/features/company-profile/api/upload-company-logo"
+import { InvoiceSetupOverview } from "@/features/invoice-setup/components/invoice-setup-overview"
 import {
 	useReceiptTemplateQuery,
 	useUpdateReceiptTemplateMutation,
@@ -61,11 +62,11 @@ const sampleReceipt: ReceiptPreviewData = {
 	sellerTradeName: "",
 	sellerTin: "",
 	sellerAddress: "",
-	sellerBranchCode: "00000",
+	sellerBranchCode: "",
 	sellerSoftwareVersion: PRODUCT_VERSION_LABEL,
 	softwareIdentity: PRODUCT_IDENTITY,
 	branchId: "",
-	branchName: "Branch name",
+	branchName: "",
 	branchAddress: "",
 	terminalId: "",
 	terminalCode: "",
@@ -96,8 +97,14 @@ function sampleReceiptForTitle(
 	template: ReceiptTemplateSettings,
 	series: InvoiceNumbering | null
 ): ReceiptPreviewData {
-	const suppressVat =
-		template.sellerVatRegistrationType === "non_vat" || templateType !== "vat_invoice"
+	const sellerIsNonVat = template.sellerVatRegistrationType === "non_vat"
+	const exempt = templateType === "vat_exempt_invoice"
+	const zeroRated = !sellerIsNonVat && templateType === "vat_zero_rated_invoice"
+	const mixedNonVat = sellerIsNonVat && templateType === "non_vat_mixed_invoice"
+	const taxableVat = template.sellerVatRegistrationType === "vat" && !exempt && !zeroRated
+	const vatAmount = taxableVat ? sampleReceipt.outputVat : 0
+	const nonVatSales = sellerIsNonVat ? (exempt ? 0 : mixedNonVat ? 800 : 1600) : undefined
+	const exemptSales = sellerIsNonVat ? (exempt ? 1600 : mixedNonVat ? 800 : 0) : undefined
 	const documentType =
 		documentTitle === "Service Invoice"
 			? "service_invoice"
@@ -137,8 +144,33 @@ function sampleReceiptForTitle(
 							: documentTitle === "Commercial Invoice"
 								? "Commercial goods"
 								: "Product / Service Line",
-		vatableSales: suppressVat ? 0 : sampleReceipt.vatableSales,
-		outputVat: suppressVat ? 0 : sampleReceipt.outputVat,
+		taxTreatment: sellerIsNonVat
+			? mixedNonVat
+				? "mixed"
+				: exempt
+					? "vat_exempt"
+					: "non_vat"
+			: exempt
+				? "vat_exempt"
+				: zeroRated
+					? "zero_rated"
+					: taxableVat
+						? "vatable"
+						: undefined,
+		vatableSales: taxableVat ? sampleReceipt.vatableSales : 0,
+		vatExemptSales: !sellerIsNonVat && exempt ? 1600 : 0,
+		vatZeroRatedSales: zeroRated ? 1600 : 0,
+		nonVatSales,
+		exemptSales,
+		outputVat: vatAmount,
+		totalSalesVatInclusive: 1600,
+		lessVat: vatAmount,
+		amountNetOfVat: taxableVat ? sampleReceipt.vatableSales : 1600,
+		additionalVat: vatAmount,
+		totalAmountDue: 1600,
+		withholdingTax: 0,
+		scPwdDiscount: 0,
+		calculationComplete: true,
 	}
 }
 
@@ -165,7 +197,9 @@ function templateSnapshot(template: ReceiptTemplateSettings) {
 export default function ReceiptTemplatePage() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
+	const pathname = usePathname()
 	const isOnboarding = useSetupOnboardingMode()
+	const isInvoiceSetupView = pathname === "/accounting/invoice-setup" && !isOnboarding
 	const setupProgress = useSetupProgress()
 	const companyDraft = setupProgress.drafts.company
 	const [saveError, setSaveError] = useState<string | null>(null)
@@ -180,6 +214,8 @@ export default function ReceiptTemplatePage() {
 	const [template, setTemplate] = useState<ReceiptTemplateSettings>(emptyTemplate)
 	const [footerSeries, setFooterSeries] = useState<InvoiceNumbering | null>(null)
 	const [templateType, setTemplateType] = useState<ReceiptTemplateType>("vat_invoice")
+	const [defaultFormatCompanyId, setDefaultFormatCompanyId] = useState("")
+	const [writeAccess, setWriteAccess] = useState({ companyId: "", canWrite: false })
 	const [issuingScope, setIssuingScope] = useState(DEFAULT_ISSUING_SCOPE)
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
@@ -189,15 +225,39 @@ export default function ReceiptTemplatePage() {
 	const [isUploadingLogo, setIsUploadingLogo] = useState(false)
 	const canAccessPage = canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])
 	const activeDocumentTitle = documentTitle
+	const readOnlySession = Boolean(
+		session?.user &&
+		"isReadOnlyWorkspace" in session.user &&
+		session.user.isReadOnlyWorkspace === true
+	)
+	const templateReadOnly =
+		isInvoiceSetupView &&
+		(readOnlySession || writeAccess.companyId !== companyId || !writeAccess.canWrite)
+	const handleWriteAccessChange = useCallback(
+		(canWrite: boolean) => setWriteAccess({ companyId, canWrite }),
+		[companyId]
+	)
 	const templateQuery = useReceiptTemplateQuery(
 		companyId,
 		!isPending && !companyLoading && canAccessPage,
 		templateType
 	)
 	const updateTemplateMutation = useUpdateReceiptTemplateMutation()
-	const hasSavedTemplate = Boolean(templateQuery.data?.id)
+	const matchingTemplate = Boolean(
+		templateQuery.data?.companyId === companyId && templateQuery.data?.templateType === templateType
+	)
+	const defaultFormatResolved =
+		!isInvoiceSetupView || !companyId || defaultFormatCompanyId === companyId
+	const hasSavedTemplate = Boolean(matchingTemplate && templateQuery.data?.id)
 	const canSaveTemplate =
-		!companyLoading && (!companyId || (templateQuery.isSuccess && !templateQuery.isFetching))
+		!templateReadOnly &&
+		!companyLoading &&
+		defaultFormatResolved &&
+		(!companyId ||
+			(templateQuery.isSuccess &&
+				!templateQuery.isFetching &&
+				matchingTemplate &&
+				hydratedTemplateKey === `${companyId}:${templateType}`))
 	const hasUnsavedChanges = useMemo(
 		() => templateSnapshot(template) !== savedSnapshot,
 		[template, savedSnapshot]
@@ -211,7 +271,11 @@ export default function ReceiptTemplatePage() {
 				companyName?: string
 				issuingScope?: string
 			}
-			setIssuingScope(normalizeIssuingScope(companyDraft?.issuingScope || data.issuingScope))
+			setIssuingScope(
+				normalizeIssuingScope(
+					isInvoiceSetupView ? data.issuingScope : companyDraft?.issuingScope || data.issuingScope
+				)
+			)
 			setCompanyId(data.companyId ?? "")
 			setCompanyName(data.companyName ?? "")
 		},
@@ -234,6 +298,18 @@ export default function ReceiptTemplatePage() {
 			templateQuery.data.templateType !== templateType
 		)
 			return
+		if (isInvoiceSetupView && defaultFormatCompanyId !== companyId) {
+			const defaultType =
+				templateQuery.data.sellerVatRegistrationType === "non_vat"
+					? "non_vat_invoice"
+					: "vat_invoice"
+			setDefaultFormatCompanyId(companyId)
+			if (templateType !== defaultType) {
+				setHydratedTemplateKey("")
+				setTemplateType(defaultType)
+				return
+			}
+		}
 		const savedTitle = templateQuery.data.documentTitle
 		const nextTitle = ["Sales Invoice", "Service Invoice", "Commercial Invoice"].includes(
 			savedTitle
@@ -258,7 +334,9 @@ export default function ReceiptTemplatePage() {
 			footerHtml: templateQuery.data.footerHtml,
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
 			showDraftBadge: templateQuery.data.showDraftBadge,
-			...(!templateQuery.data.id ? companyDraftTemplateDefaults(companyDraft) : {}),
+			...(!templateQuery.data.id && !isInvoiceSetupView
+				? companyDraftTemplateDefaults(companyDraft)
+				: {}),
 			// A saved company profile is authoritative, even before its first template is saved.
 			sellerVatRegistrationType: templateQuery.data.sellerVatRegistrationType,
 		}
@@ -268,6 +346,8 @@ export default function ReceiptTemplatePage() {
 		setTemplateType(templateQuery.data.templateType)
 	}, [
 		issuingScope,
+		isInvoiceSetupView,
+		defaultFormatCompanyId,
 		companyId,
 		templateType,
 		companyLoading,
@@ -299,19 +379,27 @@ export default function ReceiptTemplatePage() {
 					} | null
 				) => {
 					if (cancelled) return
-					const scope = normalizeIssuingScope(companyDraft?.issuingScope || data?.issuingScope)
+					const scope = normalizeIssuingScope(
+						isInvoiceSetupView
+							? data?.issuingScope
+							: companyDraft?.issuingScope || data?.issuingScope
+					)
 					setIssuingScope(scope)
 					const nextTitle =
 						scope === "goods_and_services" ? "Sales Invoice" : birDocumentTitleForScope(scope)
 					setDocumentTitle(nextTitle)
 					setTemplate(prev => ({ ...prev, documentTitle: nextTitle }))
 					setCompanyId(data?.companyId ?? "")
-					setCompanyName(companyDraft?.legalName || data?.companyName || "")
+					setCompanyName(
+						isInvoiceSetupView
+							? data?.companyName || ""
+							: companyDraft?.legalName || data?.companyName || ""
+					)
 					if (!data?.companyId) {
 						// Show a draft preview without creating a company or a template on a read.
 						const preview = {
 							...emptyTemplate,
-							...companyDraftTemplateDefaults(companyDraft),
+							...(isInvoiceSetupView ? {} : companyDraftTemplateDefaults(companyDraft)),
 							documentTitle: nextTitle,
 							templateType,
 						}
@@ -330,13 +418,16 @@ export default function ReceiptTemplatePage() {
 		return () => {
 			cancelled = true
 		}
-	}, [isPending, session?.user?.id, loadAttempt])
+	}, [isPending, session?.user?.id, loadAttempt, isInvoiceSetupView])
 
-	const pageTitle = birTemplateTitleForScope(documentTitle)
+	const pageTitle = isInvoiceSetupView ? "Invoice Setup" : birTemplateTitleForScope(documentTitle)
+	const pageDescription = isInvoiceSetupView
+		? "Review company details, branch numbering, taxes, and the invoice document in one place."
+		: `Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby E-Invoicing", href: "/accounting" },
-		{ label: "Setup", href: "/accounting?category=setup" },
+		...(!isInvoiceSetupView ? [{ label: "Setup", href: "/accounting?category=setup" }] : []),
 		{ label: pageTitle },
 	]
 
@@ -366,8 +457,16 @@ export default function ReceiptTemplatePage() {
 
 	const loadError =
 		companyError ||
-		(templateQuery.isError ? "Unable to load your company template. Please try again." : null)
-	if (companyLoading || loadError || hydratedTemplateKey !== `${companyId}:${templateType}`) {
+		(templateQuery.isError ? "Unable to load your company template. Please try again." : null) ||
+		(companyId && templateQuery.data && !templateQuery.isFetching && !matchingTemplate
+			? "The returned template does not match this company and invoice format. Please retry."
+			: null)
+	if (
+		companyLoading ||
+		loadError ||
+		!defaultFormatResolved ||
+		hydratedTemplateKey !== `${companyId}:${templateType}`
+	) {
 		if (!loadError)
 			return (
 				<SetupLoadingSkeleton
@@ -417,11 +516,16 @@ export default function ReceiptTemplatePage() {
 	}
 
 	function updateTemplate(patch: Partial<ReceiptTemplateSettings>) {
+		if (templateReadOnly) return
 		setTemplate(prev => ({ ...prev, ...patch, accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR }))
+	}
+	function handleDocumentTitleChange(value: string) {
+		if (templateReadOnly) return
+		setDocumentTitle(value)
 	}
 
 	function handleTemplateTypeChange(value: ReceiptTemplateType | null) {
-		if (!value || value === templateType || value === "payment_receipt") return
+		if (templateReadOnly || !value || value === templateType || value === "payment_receipt") return
 		setHydratedTemplateKey(companyId ? "" : `:${value}`)
 		setTemplateType(value)
 		setTemplate(prev => ({
@@ -500,7 +604,7 @@ export default function ReceiptTemplatePage() {
 	}
 
 	async function handleLogoUpload(file: File | undefined) {
-		if (!file) return
+		if (templateReadOnly || !file) return
 
 		setIsUploadingLogo(true)
 		setLogoUploadError(null)
@@ -521,6 +625,7 @@ export default function ReceiptTemplatePage() {
 	}
 
 	function handleReset() {
+		if (templateReadOnly) return
 		const saved = JSON.parse(savedSnapshot) as ReceiptTemplateSettings
 		setTemplate(saved)
 		setDocumentTitle(saved.documentTitle)
@@ -528,6 +633,22 @@ export default function ReceiptTemplatePage() {
 
 	const templateBody = (
 		<>
+			{isInvoiceSetupView ? (
+				<InvoiceSetupOverview
+					companyId={companyId}
+					companyName={companyName}
+					readOnly={readOnlySession}
+					documentType={
+						activeDocumentTitle === "Service Invoice"
+							? "service_invoice"
+							: activeDocumentTitle === "Commercial Invoice"
+								? "commercial_invoice"
+								: "sales_invoice"
+					}
+					invoiceNumberDigits={template.invoiceNumberDigits}
+					onWriteAccessChange={handleWriteAccessChange}
+				/>
+			) : null}
 			{!hasSavedTemplate ? (
 				<p className="bg-muted/50 mb-4 rounded-lg border p-3 text-sm">
 					This is an unsaved template preview. Company details come from your saved profile or the
@@ -561,6 +682,7 @@ export default function ReceiptTemplatePage() {
 				isPreparingSave={isPreparingSave}
 				isSaving={updateTemplateMutation.isPending}
 				canSaveTemplate={canSaveTemplate}
+				readOnly={templateReadOnly}
 				isUploadingLogo={isUploadingLogo}
 				logoUploadError={logoUploadError}
 				error={
@@ -570,13 +692,13 @@ export default function ReceiptTemplatePage() {
 						: null)
 				}
 				onTemplateChange={updateTemplate}
-				onDocumentTitleChange={setDocumentTitle}
+				onDocumentTitleChange={handleDocumentTitleChange}
 				onTemplateTypeChange={handleTemplateTypeChange}
 				onLogoUpload={handleLogoUpload}
 				onReset={handleReset}
 				onSave={handleSave}
 			/>
-			{companyId ? (
+			{companyId && !isInvoiceSetupView ? (
 				<InvoiceFooterSettings
 					key={`${companyId}:${activeDocumentTitle}`}
 					companyId={companyId}
@@ -633,7 +755,7 @@ export default function ReceiptTemplatePage() {
 	return (
 		<PsmsModulePage
 			title={pageTitle}
-			description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
+			description={pageDescription}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">

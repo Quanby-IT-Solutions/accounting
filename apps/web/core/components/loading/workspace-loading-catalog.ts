@@ -68,6 +68,9 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	"/accounting/receipt-template": workspace("setup", "Invoice Template", {
 		setupVariant: "template",
 	}),
+	"/accounting/invoice-setup": workspace("setup", "Invoice Setup", {
+		setupVariant: "template",
+	}),
 	"/accounting/sales-invoice": register("Sales Invoice", 4, 9, 4, 0, 2),
 	"/accounting/sales-invoice-official-receipt": register(
 		"Sales Invoice / Official Receipt",

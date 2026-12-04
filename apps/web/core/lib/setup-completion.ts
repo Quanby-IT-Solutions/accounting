@@ -15,6 +15,7 @@ const SETUP_ROUTE_PREFIXES = [
 	SETUP_START_PATH,
 	"/accounting/tax-configuration",
 	"/accounting/receipt-template",
+	"/accounting/invoice-setup",
 	"/accounting/products-services",
 	"/accounting/customers",
 	"/accounting/user-management",

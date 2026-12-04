@@ -51,9 +51,9 @@ export function NavUser({
 	const avatarUrl = session.user?.image || undefined
 	const displayName = session.user?.name ?? ""
 	const isDarkMode = theme === "system" ? resolvedTheme === "dark" : theme === "dark"
-	const canManageInvoiceSetup = canAccessRouteForUser(
+	const canViewInvoiceSetup = canAccessRouteForUser(
 		extractAppRoleOrDefault(session.user),
-		"/accounting/company-profile",
+		"/accounting/invoice-setup",
 		allowedRoutes
 	)
 	const canManageTeam = canAccessRouteForUser(
@@ -125,10 +125,10 @@ export function NavUser({
 								<HugeiconsIcon icon={BadgeCheck} strokeWidth={2} />
 								Account
 							</DropdownMenuItem>
-							{canManageInvoiceSetup ? (
-								<DropdownMenuItem onClick={() => router.push("/accounting/company-profile")}>
+							{canViewInvoiceSetup ? (
+								<DropdownMenuItem onClick={() => router.push("/accounting/invoice-setup")}>
 									<HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
-									Invoice setup
+									Invoice Setup
 								</DropdownMenuItem>
 							) : null}
 							{canManageBranches ? (
