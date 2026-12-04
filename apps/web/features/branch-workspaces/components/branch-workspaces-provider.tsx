@@ -30,8 +30,8 @@ import { startOfflineRuntime } from "@/features/offline/lib/offline-runtime"
 import { loadBranchWorkspaces, type BranchWorkspaceDirectory } from "../api/branch-workspaces"
 import {
 	branchWorkspaceKey,
+	initialAdminBranchSelection,
 	installBranchWorkspaceGuard,
-	validBranchPreference,
 	type BranchSelection,
 } from "../lib/branch-workspace-session"
 
@@ -101,23 +101,21 @@ export function BranchWorkspacesProvider({
 				if (cancelled) return
 				if (result.companyId !== identity.companyId)
 					throw new Error("Your company workspace changed. Reload before continuing.")
-				let preference: unknown = null
+				let preference: unknown
 				try {
-					preference = JSON.parse(sessionStorage.getItem(preferenceKey) ?? "null")
+					const saved = sessionStorage.getItem(preferenceKey)
+					if (saved !== null) preference = JSON.parse(saved)
 				} catch {
 					/* Unavailable browser preferences never grant access. */
 				}
 				const next = result.isAdmin
-					? validBranchPreference(
-							preference,
-							result.branches.map(branch => branch.id)
-						)
+					? initialAdminBranchSelection(preference, result.branches)
 					: result.assignedBranchId
 				if (!result.isAdmin && (!next || !result.branches.some(branch => branch.id === next)))
 					throw new Error(
 						"Ask your company administrator to assign an active branch before continuing."
 					)
-				// Validate a restored administrator preference through the same server boundary.
+				// Validate restored and default administrator selections before mounting the workspace.
 				if (result.isAdmin && next !== null) await loadBranchWorkspaces(controller.signal, next)
 				if (cancelled) return
 				selection.current = next

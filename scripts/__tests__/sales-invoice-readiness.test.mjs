@@ -4822,7 +4822,11 @@ test("a new invoice starts blank and prices inclusive VAT only after the user en
 	const emptyLines = emptyHtml.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
 	assert.match(emptyLines, /No items entered/)
 	assert.doesNotMatch(emptyLines, /Sample Widget|Demo catalog item|Product \/ Service/)
-	assert.equal((emptyLines.match(/<tr(?:\s|>)/g) ?? []).length, 5, "one header and four ruled item rows")
+	assert.equal(
+		(emptyLines.match(/<tr(?:\s|>)/g) ?? []).length,
+		5,
+		"one header and four ruled item rows"
+	)
 	assert.equal((emptyLines.match(/class="qb-receipt-blank-line"/g) ?? []).length, 3)
 
 	page.input("invoice-customer-name", directoryCustomerA.name)
@@ -5643,17 +5647,32 @@ for (const isAdmin of [false, true]) {
 		})
 		await page.create()
 		assert.equal(page.draft().branchId, "22")
-		const picker = page
-			.nodes()
-			.find(
-				node =>
-					node.type === "Select" && nodes(node).some(child => child.props.id === "invoice-branch")
-			)
-		assert.equal(picker.props.disabled, true)
+		const branchDisplay = page.nodes().find(node => node.props.id === "invoice-branch")
+		assert.equal(branchDisplay.type, "Input")
+		assert.equal(branchDisplay.props.readOnly, true)
+		assert.match(branchDisplay.props.value, /Second issuing branch/)
 		assert.equal(page.writes.length, 0)
 	})
 }
-test("All branches requires an explicit issuing branch and cannot print a misleading head office draft", async () => {
+test("a concrete workspace branch is retained when a draft opens before branch setup finishes", async () => {
+	const delay = { ...deferred(), url: "/api/v1/products-services" }
+	const page = await mount({
+		delay,
+		series: salesSeries,
+		branches: registeredInvoiceBranches,
+		branchWorkspace: { branchId: 22, isAdmin: true },
+	})
+	await page.create()
+	assert.equal(page.draft().branchId, "22")
+	assert.doesNotMatch(page.text(), /All branches is a reporting view/)
+	assert.equal(page.preview(), undefined)
+	delay.resolve()
+	await page.flush()
+	assert.equal(page.draft().branchId, "22")
+	assert.equal(page.preview().props.receipt.branchId, "22")
+	assert.equal(page.writes.length, 0)
+})
+test("All branches directs branch selection to the workspace and cannot issue a draft", async () => {
 	const page = await mount({
 		series: salesSeries,
 		branches: registeredInvoiceBranches,
@@ -5663,8 +5682,68 @@ test("All branches requires an explicit issuing branch and cannot print a mislea
 	assert.equal(page.draft().branchId, "")
 	assert.equal(page.preview(), undefined)
 	assert.match(page.text(), /All branches is a reporting view/)
-	await page.select("invoice-branch", "22")
-	assert.equal(page.draft().branchId, "22")
-	assert.ok(page.preview())
+	const branchDisplay = page.nodes().find(node => node.props.id === "invoice-branch")
+	assert.equal(branchDisplay.type, "Input")
+	assert.equal(branchDisplay.props.readOnly, true)
+	assert.match(page.text(), /Branch workspace/)
+	await page.submitBlocked()
+	// An old form value cannot turn the reporting scope into an issuing workspace.
+	page.draft().branchId = "22"
+	await page.flush()
+	assert.equal(
+		page.nodes().find(node => node.props.id === "invoice-branch").props.value,
+		"All branches (reporting only)"
+	)
+	assert.equal(page.preview(), undefined)
+	await page.submitBlocked()
+	assert.equal(page.writes.length, 0)
+})
+
+test("a new invoice payload uses the active workspace branch and its terminal without a second branch selection", async () => {
+	const page = await mount({
+		series: salesSeries,
+		branches: registeredInvoiceBranches,
+		terminals: [
+			{ id: "31", branchId: "21", terminalCode: "OTHER", status: "Active" },
+			{ id: "32", branchId: "22", terminalCode: "CURRENT", status: "Active" },
+		],
+		customers: [directoryCustomerA],
+		branchWorkspace: { branchId: 22, isAdmin: true },
+		onCreate: async payload => ({
+			...numberedInvoice,
+			...payload,
+			status: "paid",
+			postingStatus: "posted",
+		}),
+	})
+	await page.create()
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	page.input("invoice-line-0-articles", "Workspace-scoped invoice")
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "100")
+	await page.submit("Create & Post Invoice")
+	const created = page.writes.find(write => write.kind === "create")
+	assert.ok(created)
+	assert.equal(created.payload.companyId, "test-company")
+	assert.equal(created.payload.branchId, 22)
+	assert.equal(created.payload.terminalId, 32)
+	assert.equal(page.writes.filter(write => write.kind === "create").length, 1)
+})
+
+test("a saved draft keeps its recorded branch when another workspace branch is active", async () => {
+	const page = await mount({
+		series: salesSeries,
+		branches: registeredInvoiceBranches,
+		branchWorkspace: {
+			branchId: 22,
+			isAdmin: true,
+			branches: [{ id: 22, code: "002", name: "Second issuing branch" }],
+		},
+		invoices: [{ ...numberedInvoice, postingStatus: "draft", branchId: 21 }],
+	})
+	await page.edit()
+	assert.equal(page.draft().branchId, "21")
+	const branchDisplay = page.nodes().find(node => node.props.id === "invoice-branch")
+	assert.equal(branchDisplay.props.value, "Recorded branch 21")
 	assert.equal(page.writes.length, 0)
 })

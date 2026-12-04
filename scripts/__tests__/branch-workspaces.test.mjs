@@ -144,7 +144,7 @@ test("branch directory rejects cached, malformed or denied responses", async () 
 	assert.equal(requests[0].options.cache, "no-store")
 	assert.equal(requests[0].options.headers["x-workspace-branch-id"], "2")
 })
-async function mount({ data = directory, preference, online = true, fail = false } = {}) {
+async function mount({ data = directory, preference, online = true, fail = false, onLoad } = {}) {
 	let cursor = 0,
 		effectCursor = 0,
 		dirty = false,
@@ -230,7 +230,7 @@ async function mount({ data = directory, preference, online = true, fail = false
 			loadBranchWorkspaces: async (signal, selected) => {
 				calls.push(selected)
 				if (fail) throw new Error("Access denied")
-				return structuredClone(data)
+				return onLoad ? onLoad(selected) : structuredClone(data)
 			},
 		},
 		"../lib/branch-workspace-session": { ...policy, installBranchWorkspaceGuard: () => () => {} },
@@ -301,7 +301,7 @@ async function mount({ data = directory, preference, online = true, fail = false
 	}
 }
 test("administrators see only company branch choices and All branches is reporting scope", async () => {
-	const f = await mount()
+	const f = await mount({ preference: null })
 	assert.equal(f.value.branchId, null)
 	assert.equal(f.value.isAdmin, true)
 	const options = nodes(f.switcher()).filter(n => n.type === "option")
@@ -326,6 +326,7 @@ test("administrators see only company branch choices and All branches is reporti
 })
 test("staff have a fixed assigned branch and cannot open another branch or All branches", async () => {
 	const f = await mount({
+		preference: 1,
 		data: { ...directory, isAdmin: false, assignedBranchId: 2, branches: [directory.branches[1]] },
 	})
 	assert.equal(f.value.branchId, 2)
@@ -339,12 +340,93 @@ test("staff have a fixed assigned branch and cannot open another branch or All b
 	assert.equal(f.value.branchId, 2)
 	assert.equal(f.events.length, 0)
 })
-test("restored branch choices are server verified and invalid preferences never select another branch", async () => {
+test("restored branch choices are server verified and invalid preferences use the unique head office", async () => {
 	const f = await mount({ preference: 2 })
 	assert.equal(f.value.branchId, 2)
 	assert.deepEqual(f.calls, [undefined, 2])
 	const bad = await mount({ preference: 99 })
-	assert.equal(bad.value.branchId, null)
+	assert.equal(bad.value.branchId, 1)
+	assert.deepEqual(bad.calls, [undefined, 1])
+})
+
+test("a new administrator defaults to the sole active branch and verifies it before opening invoices", async () => {
+	const single = { ...directory, branches: [directory.branches[1]] }
+	let accept
+	const verification = new Promise(resolve => {
+		accept = resolve
+	})
+	const f = await mount({
+		data: single,
+		onLoad: selected => (selected === undefined ? structuredClone(single) : verification),
+	})
+	assert.deepEqual(f.calls, [undefined, 2])
+	assert.equal(f.value.isLoading, true)
+	assert.equal(
+		nodes(f.tree).some(node => node.type === "InvoicePage"),
+		false
+	)
+	accept(single)
+	await f.flush()
+	assert.equal(f.value.branchId, 2)
+	assert.equal(f.value.isLoading, false)
+	assert.equal(
+		nodes(f.tree).some(node => node.type === "InvoicePage"),
+		true
+	)
+})
+
+test("a new administrator with several branches defaults only to a unique head office", async () => {
+	const f = await mount()
+	assert.equal(f.value.branchId, 1)
+	assert.deepEqual(f.calls, [undefined, 1])
+	for (const branches of [
+		directory.branches.map(branch => ({ ...branch, isHeadOffice: false })),
+		directory.branches.map(branch => ({ ...branch, isHeadOffice: true })),
+		[],
+	]) {
+		const ambiguous = await mount({ data: { ...directory, branches } })
+		assert.equal(ambiguous.value.branchId, null)
+		assert.deepEqual(ambiguous.calls, [undefined])
+	}
+})
+
+test("an explicit saved All branches choice stays reporting scope even with a sole branch", async () => {
+	const f = await mount({
+		preference: null,
+		data: { ...directory, branches: [directory.branches[1]] },
+	})
+	assert.equal(f.value.branchId, null)
+	assert.deepEqual(f.calls, [undefined])
+})
+
+test("rejected default verification never mounts invoice content", async () => {
+	const f = await mount({
+		onLoad: selected => {
+			if (selected !== undefined) throw new Error("Default branch access could not be verified")
+			return structuredClone(directory)
+		},
+	})
+	assert.deepEqual(f.calls, [undefined, 1])
+	assert.equal(
+		nodes(f.tree).some(node => node.type === "InvoicePage"),
+		false
+	)
+	assert.match(text(f.tree), /Branch access could not be verified/)
+})
+
+test("an offline directory failure preserves the captured branch instead of defaulting to another", async () => {
+	const f = await mount({
+		online: false,
+		fail: true,
+		data: { ...directory, branches: [directory.branches[1]] },
+	})
+	assert.equal(f.value.branchId, 1, "the prepared context captured branch 1")
+	assert.equal(f.value.assignedBranchId, 1)
+	assert.deepEqual(f.calls, [undefined])
+	assert.equal(
+		nodes(f.tree).some(node => node.type === "InvoicePage"),
+		true
+	)
 })
 test("offline switching and rejected directory reads cannot replace the active invoice context", async () => {
 	const f = await mount({ preference: 1 })

@@ -12,6 +12,22 @@ export function validBranchPreference(value: unknown, allowed: readonly number[]
 		? value
 		: null
 }
+
+/** Keep an explicit reporting choice; otherwise prefer an unambiguous issuing workspace. */
+export function initialAdminBranchSelection(
+	preference: unknown,
+	branches: readonly { id: number; isHeadOffice: boolean }[]
+): BranchSelection {
+	if (preference === null) return null
+	const restored = validBranchPreference(
+		preference,
+		branches.map(branch => branch.id)
+	)
+	if (restored !== null) return restored
+	if (branches.length === 1) return branches[0]!.id
+	const headOffices = branches.filter(branch => branch.isHeadOffice)
+	return headOffices.length === 1 ? headOffices[0]!.id : null
+}
 /** A tab preference is only a hint: the server validates this header on every request. */
 export function installBranchWorkspaceGuard(
 	host: Window,

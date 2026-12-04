@@ -13,6 +13,10 @@ A firm administrator selects the seller first, then a branch. The directory coun
 
 The session stores the company selection. Branch selection is tab-local. The API validates `x-workspace-branch-id` against fresh company and branch authority. Administrators can read across the selected company's branches. Issuing an invoice requires a concrete branch. Offline data is scoped by user, company and branch. Changing a staff assignment invalidates their sessions. Old memberships and saved foreign selections do not grant ordinary accounts cross-company access.
 
+Without a valid saved preference, an administrator's workspace opens the sole active branch or the unique head office. A saved **All branches** reporting choice remains selected; an ambiguous directory without a head office also stays in reporting view until a branch is chosen in the workspace. Staff always open their assigned branch. The server verifies a concrete selection before workspace pages mount. New invoices inherit that workspace branch directly, including while branch details are loading; the invoice form displays it read-only. Change the branch through **Branch workspace**, rather than choosing a second issuing branch inside the invoice. Switching workspaces closes unsaved forms and leaves saved invoices and offline drafts with their original branches.
+
+The workspace fix passed 14 provider checks, six invoice-branch checks, 37 existing backend scope checks and web typechecking. Fresh Keystar and Quanby administrator sessions verified the head-office default, inherited invoice branch, explicit reporting choice, reload persistence and switching back to an issuing workspace. No financial requests were attempted. The broader readiness suite retains its two previously verified unrelated failures.
+
 ## Restore the original CAS portfolios
 
 The mapping applied on 4 December 2026 covers 86 original sellers, including the two firm home companies. Keystar has 28 sellers and 253 invoices. Quanby has 58 sellers and 626 invoices. Together they account for all 879 imported invoices. The approved mapping assigns each otherwise unlinked client group to Quanby.

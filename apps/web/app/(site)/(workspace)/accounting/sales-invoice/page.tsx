@@ -2282,11 +2282,26 @@ export default function SalesInvoicePage() {
 		customer => customer.status === "Active" && customer.arStatus !== "Blocked"
 	)
 	const selectedBranch = lookupById(setupOptions.branches, formState.branchId)
+	const activeWorkspaceBranch = branchWorkspace?.branches?.find(
+		branch => branch.id === branchWorkspace.branchId
+	)
 	const selectedTerminal = lookupById(setupOptions.terminals, formState.terminalId)
 	const usesCurrentDraftBranchIdentity =
 		!isSourceDatedRecord &&
 		(formMode === "create" ||
 			(editingSourceInvoice?.status === "draft" && editingSourceInvoice.postingStatus !== "posted"))
+	const workspaceIssuingBranchLabel =
+		branchWorkspace?.branchId === null && usesCurrentDraftBranchIdentity
+			? "All branches (reporting only)"
+			: selectedBranch
+				? `${selectedBranch.seriesCode || selectedBranch.code} · ${selectedBranch.name}`
+				: activeWorkspaceBranch && formState.branchId === String(branchWorkspace?.branchId)
+					? `${activeWorkspaceBranch.code} · ${activeWorkspaceBranch.name}`
+					: formState.branchId
+						? `Recorded branch ${formState.branchId}`
+						: branchWorkspace?.branchId === null
+							? "All branches (reporting only)"
+							: "Loading active branch workspace…"
 	const selectedBranchIsHeadOffice =
 		selectedBranch?.seriesCode === "000" ||
 		selectedBranch?.code === "000" ||
@@ -2296,21 +2311,28 @@ export default function SalesInvoicePage() {
 	const previewBranchSuffix = /^\d{3,5}$/.test(registeredBranchSuffix)
 		? registeredBranchSuffix.padStart(5, "0")
 		: ""
+	const draftBranchIdentityLoading =
+		Boolean(branchWorkspace?.branchId) && usesCurrentDraftBranchIdentity && setupOptionsLoading
 	const draftBranchIdentityError =
-		branchWorkspace && usesCurrentDraftBranchIdentity && !formState.branchId
-			? "Choose an issuing branch. All branches is a reporting view and cannot issue an invoice."
-			: usesCurrentDraftBranchIdentity &&
+		branchWorkspace && usesCurrentDraftBranchIdentity && branchWorkspace.branchId === null
+			? "Choose a branch in Branch workspace. All branches is a reporting view and cannot issue an invoice."
+			: branchWorkspace &&
+				  usesCurrentDraftBranchIdentity &&
 				  !setupOptionsLoading &&
-				  !setupOptionsError &&
-				  formState.branchId &&
-				  !selectedBranch
-				? "This invoice's issuing branch is no longer available. Choose an active issuing branch before saving."
+				  !formState.branchId
+				? "This draft has no issuing branch. Reopen it from the correct Branch workspace before saving."
 				: usesCurrentDraftBranchIdentity &&
-					  selectedBranch &&
-					  !selectedBranchIsHeadOffice &&
-					  (!registeredBranchAddress || !previewBranchSuffix)
-					? "Complete this issuing branch's registered address and TIN branch suffix in Branch settings before saving."
-					: null
+					  !setupOptionsLoading &&
+					  !setupOptionsError &&
+					  formState.branchId &&
+					  !selectedBranch
+					? "This invoice's issuing branch is no longer available. Choose an active issuing branch before saving."
+					: usesCurrentDraftBranchIdentity &&
+						  selectedBranch &&
+						  !selectedBranchIsHeadOffice &&
+						  (!registeredBranchAddress || !previewBranchSuffix)
+						? "Complete this issuing branch's registered address and TIN branch suffix in Branch settings before saving."
+						: null
 	const firstEditorLine = formState.lineItems[0] ?? createSalesInvoiceEditorLine()
 	const selectedTax = invoiceTaxOptions.find(
 		tax => tax.id === (formState.taxConfigId || firstEditorLine.taxConfigId)
@@ -2825,7 +2847,7 @@ export default function SalesInvoicePage() {
 			historicalSellerVatRegistrationType: "",
 			documentType,
 			invoiceNo: "",
-			branchId: branchWorkspace ? (firstBranch?.id ?? "") : firstBranch?.id || prev.branchId,
+			branchId: branchWorkspace ? preferredBranchId : firstBranch?.id || prev.branchId,
 			terminalId: firstTerminal?.id || "",
 			customerId: "",
 			customerName: "",
@@ -3262,8 +3284,11 @@ export default function SalesInvoicePage() {
 		const branchId = formState.branchId
 			? toPositiveNumber(formState.branchId, "Branch ID")
 			: undefined
-		if (branchWorkspace && !branchId)
-			throw new Error("Choose a concrete issuing branch before saving the invoice.")
+		if (
+			branchWorkspace &&
+			(!branchId || (usesCurrentDraftBranchIdentity && branchWorkspace.branchId === null))
+		)
+			throw new Error("Choose a concrete branch in Branch workspace before saving the invoice.")
 		if (branchWorkspace?.branchId && branchId !== branchWorkspace.branchId)
 			throw new Error("The invoice branch does not match the active branch workspace.")
 		const terminalId = formState.terminalId
@@ -4480,7 +4505,13 @@ export default function SalesInvoicePage() {
 											</div>
 											<div className="min-w-0 space-y-2 md:col-span-2">
 												<Label htmlFor="invoice-branch">Issuing branch</Label>
-												{setupOptionsLoading ? (
+												{branchWorkspace ? (
+													<Input
+														id="invoice-branch"
+														readOnly
+														value={workspaceIssuingBranchLabel}
+													/>
+												) : setupOptionsLoading ? (
 													<p role="status" className="text-muted-foreground text-sm">
 														Loading branches…
 													</p>
@@ -4499,7 +4530,7 @@ export default function SalesInvoicePage() {
 												) : (
 													<Select
 														value={formState.branchId}
-														disabled={isRecordedBenefitMode || Boolean(branchWorkspace?.branchId)}
+														disabled={isRecordedBenefitMode}
 														onValueChange={value => updateForm("branchId", value ?? "")}
 													>
 														<SelectTrigger id="invoice-branch" className="h-9 w-full">
@@ -4524,16 +4555,20 @@ export default function SalesInvoicePage() {
 													</Select>
 												)}
 												<p className="text-muted-foreground text-xs">
-													{branchWorkspace?.branchId
-														? "This invoice uses the active branch workspace and its numbering series."
+													{branchWorkspace
+														? branchWorkspace.branchId === null
+															? "Choose a branch using Branch workspace before creating an invoice."
+															: "This invoice uses the active branch workspace and its numbering series."
 														: "Choose the issuing branch and its invoice numbering series."}
 												</p>
 												{draftBranchIdentityError ? (
 													<p role="alert" className="text-destructive text-xs">
 														{draftBranchIdentityError}{" "}
-														<a className="underline" href="/settings/branches">
-															Open Branch settings
-														</a>
+														{branchWorkspace?.branchId !== null ? (
+															<a className="underline" href="/settings/branches">
+																Open Branch settings
+															</a>
+														) : null}
 													</p>
 												) : null}
 												{branchSeriesQuery.isError ? (
@@ -6247,6 +6282,8 @@ export default function SalesInvoicePage() {
 													Payment status is unconfirmed. This save does not establish a collection.
 												</p>
 											</div>
+										) : draftBranchIdentityLoading ? (
+											<p role="status">Loading the active branch workspace…</p>
 										) : draftBranchIdentityError ? (
 											<p
 												role="status"
