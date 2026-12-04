@@ -231,6 +231,14 @@ test(
 						`${templateType}/${count}: QR inside left column`
 					)
 					assert.ok(
+						Math.abs(geometry.svg.x - geometry.left.x) <= 1,
+						`${templateType}/${count}: QR aligns flush with the left summary edge`
+					)
+					assert.ok(
+						Math.abs(geometry.svg.bottom - geometry.left.bottom) <= 1,
+						`${templateType}/${count}: QR anchors at the bottom of the left summary`
+					)
+					assert.ok(
 						geometry.qr.bottom <= geometry.compliance.y + 1,
 						`${templateType}/${count}: QR above compliance footer`
 					)

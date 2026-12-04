@@ -144,6 +144,8 @@ async function mount({
 	customers = [],
 	templateSettings = {},
 	templateQueryState = {},
+	templateSettingsByType = {},
+	templateQueryStateByType = {},
 	issuingScope = "goods_and_services",
 	branchWorkspace = null,
 	seriesByType = {},
@@ -288,23 +290,28 @@ async function mount({
 			invoiceDocumentReads.push({ kind: "preview", id, enabled })
 			return { ...emptyQuery(), data: enabled && id ? invoicePreview : undefined }
 		},
-		useReceiptTemplateQuery: companyId => ({
-			data:
-				templateQueryState.isLoading || templateQueryState.isError
-					? undefined
-					: {
-							...template.DEFAULT_RECEIPT_TEMPLATE,
-							companyId,
-							sellerRegisteredName: "Test Business",
-							sellerTin: "123-456-789-00000",
-							sellerAddress: "Saved business address",
-							...templateSettings,
-						},
-			isLoading: templateQueryState.isLoading ?? false,
-			isPending: templateQueryState.isLoading ?? false,
-			isError: templateQueryState.isError ?? false,
-			refetch: refetchTemplate,
-		}),
+		useReceiptTemplateQuery: (companyId, _enabled, requestedType = "vat_invoice") => {
+			const queryState = templateQueryStateByType[requestedType] ?? templateQueryState
+			return {
+				data:
+					queryState.isLoading || queryState.isError
+						? undefined
+						: {
+								...template.DEFAULT_RECEIPT_TEMPLATE,
+								companyId,
+								sellerRegisteredName: "Test Business",
+								sellerTin: "123-456-789-00000",
+								sellerAddress: "Saved business address",
+								...templateSettings,
+								templateType: requestedType,
+								...templateSettingsByType[requestedType],
+							},
+				isLoading: queryState.isLoading ?? false,
+				isPending: queryState.isLoading ?? false,
+				isError: queryState.isError ?? false,
+				refetch: refetchTemplate,
+			}
+		},
 		useCreateSalesInvoiceMutation: () => mutation("create"),
 		useUpdateSalesInvoiceMutation: () => mutation("update"),
 		usePostSalesInvoiceMutation: () => mutation("post"),
@@ -1035,6 +1042,54 @@ test("a template response for another company cannot supply invoice numbering", 
 	assert.match(page.text(), /Unable to load invoice template settings for this company/)
 	await page.submitBlocked()
 })
+
+test("a pending NON-VAT template cannot inherit branding from the cached VAT template", async () => {
+	const typedState = { isLoading: true }
+	const page = await mount({
+		series: { prefix: "", nextNo: 42, startNo: 1, endNo: 100 },
+		templateSettings: {
+			sellerVatRegistrationType: "non_vat",
+			brandName: "Unrelated VAT brand",
+			sellerRegisteredName: "Unrelated VAT seller",
+		},
+		templateSettingsByType: {
+			non_vat_invoice: { brandName: "Keystar", sellerRegisteredName: "Kishine Padios" },
+		},
+		templateQueryStateByType: { non_vat_invoice: typedState },
+	})
+	await page.create()
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /Loading invoice template settings/)
+	await page.submitBlocked()
+	typedState.isLoading = false
+	await page.flush()
+	assert.equal(page.preview().props.template.templateType, "non_vat_invoice")
+	assert.equal(page.preview().props.template.brandName, "Keystar")
+	assert.equal(page.preview().props.receipt.sellerRegisteredName, "Kishine Padios")
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+})
+
+for (const [name, settings, state] of [
+	["failed", {}, { isError: true }],
+	["wrong company", { companyId: "another-company" }, {}],
+	["wrong type", { templateType: "vat_invoice" }, {}],
+]) {
+	test(`a ${name} NON-VAT template blocks preview and creation`, async () => {
+		const page = await mount({
+			series: { prefix: "", nextNo: 42, startNo: 1, endNo: 100 },
+			templateSettings: {
+				sellerVatRegistrationType: "non_vat",
+				sellerRegisteredName: "Unrelated VAT seller",
+			},
+			templateSettingsByType: { non_vat_invoice: settings },
+			templateQueryStateByType: { non_vat_invoice: state },
+		})
+		await page.create()
+		assert.equal(page.preview(), undefined)
+		assert.match(page.text(), /Unable to load invoice template settings for this company/)
+		await page.submitBlocked()
+	})
+}
 
 test("twelve-digit invoice previews preserve the serial exactly", async () => {
 	const page = await mount({

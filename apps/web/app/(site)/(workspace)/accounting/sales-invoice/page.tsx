@@ -1798,6 +1798,7 @@ export default function SalesInvoicePage() {
 		!isPending && previewLayoutType !== "vat_invoice",
 		previewLayoutType
 	)
+	const refetchLayoutTemplate = layoutTemplateQuery.refetch
 	const previewTemplate = useMemo(
 		() =>
 			previewLayoutType === "vat_invoice"
@@ -1805,9 +1806,7 @@ export default function SalesInvoicePage() {
 				: layoutTemplateQuery.data?.companyId === templateCompanyId &&
 					  layoutTemplateQuery.data.templateType === previewLayoutType
 					? layoutTemplateQuery.data
-					: matchingTemplate
-						? { ...matchingTemplate, templateType: previewLayoutType, showVatBreakdown: false }
-						: undefined,
+					: undefined,
 		[previewLayoutType, matchingTemplate, layoutTemplateQuery.data, templateCompanyId]
 	)
 	const invoiceTaxOptions = (
@@ -1852,7 +1851,10 @@ export default function SalesInvoicePage() {
 		})
 	}, [sellerIsNonVat, setupOptions.taxes, isHistoricalRecord, formState.benefitMode])
 	const templateSettingsError =
-		templateQuery.isError || (templateQuery.data && !matchingTemplate)
+		templateQuery.isError ||
+		(templateQuery.data && !matchingTemplate) ||
+		(previewLayoutType !== "vat_invoice" &&
+			(layoutTemplateQuery.isError || (layoutTemplateQuery.data && !previewTemplate)))
 			? "Unable to load invoice template settings for this company. Please retry."
 			: null
 	const templateSettingsLoading =
@@ -1860,8 +1862,10 @@ export default function SalesInvoicePage() {
 		!templateSettingsError &&
 		(templateQuery.isLoading ||
 			templateQuery.isPending ||
+			(previewLayoutType !== "vat_invoice" &&
+				(layoutTemplateQuery.isLoading || layoutTemplateQuery.isPending)) ||
 			(formMode === "create" && isFormOpen && templateRefreshing) ||
-			!matchingTemplate)
+			!previewTemplate)
 
 	useEffect(() => {
 		if (!isFormOpen || formMode !== "create" || !templateCompanyId) return
@@ -1869,13 +1873,23 @@ export default function SalesInvoicePage() {
 		setTemplateRefreshing(true)
 		// Recheck the company setting whenever a draft opens, including changes
 		// saved from Invoice Template in another tab while this page stays mounted.
-		void refetchTemplate({ cancelRefetch: false }).finally(() => {
+		const refreshes = [refetchTemplate({ cancelRefetch: false })]
+		if (previewLayoutType !== "vat_invoice")
+			refreshes.push(refetchLayoutTemplate({ cancelRefetch: false }))
+		void Promise.all(refreshes).finally(() => {
 			if (!cancelled) setTemplateRefreshing(false)
 		})
 		return () => {
 			cancelled = true
 		}
-	}, [isFormOpen, formMode, templateCompanyId, refetchTemplate])
+	}, [
+		isFormOpen,
+		formMode,
+		templateCompanyId,
+		previewLayoutType,
+		refetchTemplate,
+		refetchLayoutTemplate,
+	])
 	const createMutation = useCreateSalesInvoiceMutation()
 	const updateMutation = useUpdateSalesInvoiceMutation()
 	const postMutation = usePostSalesInvoiceMutation()
@@ -4247,8 +4261,11 @@ export default function SalesInvoicePage() {
 												variant="outline"
 												size="sm"
 												onClick={() => {
-													if (templateSettingsError) void templateQuery.refetch()
-													else if (issuingScopeError || setupOptionsError)
+													if (templateSettingsError) {
+														void templateQuery.refetch()
+														if (previewLayoutType !== "vat_invoice")
+															void layoutTemplateQuery.refetch()
+													} else if (issuingScopeError || setupOptionsError)
 														setSettingsAttempt(value => value + 1)
 													else setNumberingAttempt(value => value + 1)
 												}}

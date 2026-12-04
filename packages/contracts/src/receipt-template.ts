@@ -1447,6 +1447,24 @@ export function buildReceiptDocumentMarkup(
 		(((nonVatSales ?? 0) > 0 && (exemptSales ?? 0) > 0) ||
 			(recordedLineTaxTypes.has("non_vat") &&
 				(recordedLineTaxTypes.has("vat_exempt") || recordedLineTaxTypes.has("out_of_scope"))))
+	const hasVerifiedNonVatBreakdown =
+		typeof nonVatSales === "number" &&
+		Number.isFinite(nonVatSales) &&
+		nonVatSales >= 0 &&
+		typeof exemptSales === "number" &&
+		Number.isFinite(exemptSales) &&
+		exemptSales >= 0
+	const pendingExplicitMixedNonVat =
+		receipt.taxTreatment === "mixed" && receipt.calculationComplete === false
+	const hasRecordedVatAmounts =
+		receipt.outputVat > 0 || receipt.vatableSales > 0 || (receipt.vatZeroRatedSales ?? 0) > 0
+	// B2 has no two-category table. Keep B5 for recorded/selected mixed sales,
+	// and retain the prior category display when contradictory VAT facts need review.
+	const showNonVatCategorySummary =
+		isMixedNonVat ||
+		nonVatHasBothCategories ||
+		pendingExplicitMixedNonVat ||
+		(hasRecordedVatAmounts && (isNonVat || hasNonVatBreakdown))
 	const nonVatSubtitle =
 		sellerIsNonVat && (isMixedNonVat || nonVatHasBothCategories) ? "MIXED SALES TRANSACTION" : ""
 	const receivedAmountMarkup = `
@@ -1466,7 +1484,7 @@ export function buildReceiptDocumentMarkup(
 					`
 	const vatSummaryMarkup = requiresMixedVatBreakdown
 		? vatSalesSummaryMarkup
-		: sellerIsNonVat && (isNonVat || isMixedNonVat || hasNonVatBreakdown)
+		: sellerIsNonVat && showNonVatCategorySummary
 			? nonVatSalesSummaryMarkup(
 					percentageAndExemptRows(
 						isMixedNonVat
@@ -1475,9 +1493,11 @@ export function buildReceiptDocumentMarkup(
 					)
 				)
 			: !recordedVat && sellerIsNonVat
-				? nonVatSalesSummaryMarkup(
-						`<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`
-					)
+				? hasVerifiedNonVatBreakdown && !hasRecordedVatAmounts
+					? receivedAmountMarkup
+					: nonVatSalesSummaryMarkup(
+							`<tr><th>Non-VAT Sales</th><td>${calculatedCurrency(legacyNonVatSales)}</td></tr>`
+						)
 				: isVatExempt || isZeroRated
 					? invoiceQrMarkup
 						? receivedAmountMarkup
@@ -2082,7 +2102,14 @@ export const RECEIPT_DOCUMENT_CSS = `
 		margin-top: 34px;
 		padding-left: 18px;
 	}
+	.qb-receipt-left-summary:has(.qb-receipt-invoice-qr) {
+		display: flex;
+		flex-direction: column;
+	}
 	.qb-receipt-received:has(.qb-receipt-invoice-qr) {
+		display: flex;
+		flex-direction: column;
+		flex: 1 0 auto;
 		break-inside: avoid;
 		page-break-inside: avoid;
 	}
@@ -2279,13 +2306,18 @@ export const RECEIPT_DOCUMENT_CSS = `
 		page-break-inside: avoid;
 		flex-shrink: 0;
 		display: flex;
-		justify-content: center;
+		justify-content: flex-start;
 		padding: 10px 0 0;
+	}
+	.qb-receipt-received .qb-receipt-invoice-qr {
+		/* Align the QR with the summary edge, without moving the acknowledgement. */
+		margin-top: auto;
+		margin-left: -18px;
 	}
 	.qb-receipt-invoice-qr > div {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
+		align-items: flex-start;
 		gap: 3px;
 	}
 	.qb-receipt-invoice-qr svg {

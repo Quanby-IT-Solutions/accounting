@@ -304,7 +304,8 @@ describe("append-only QR rendition save", () => {
 		"invoice-qr-rendition-v1",
 		"invoice-qr-rendition-v2",
 		"invoice-qr-rendition-v3",
-	] as const)("retains %s and saves the full-page v4 layout once", async protocol => {
+		"invoice-qr-rendition-v4",
+	] as const)("retains %s and saves the hard-left v5 layout once", async protocol => {
 		const f = fixture()
 		const previous = buildInvoiceQrRendition(source(), company, invoiceId, url, "paid")
 		previous.qrRendition!.protocol = protocol
@@ -327,7 +328,7 @@ describe("append-only QR rendition save", () => {
 		expect(updated.id).not.toBe(legacy.id)
 		expect(f.inserted).toHaveLength(2)
 		expect(f.inserted[0]).toEqual(original)
-		expect(f.inserted[1]!.snapshot.qrRendition!.protocol).toBe("invoice-qr-rendition-v4")
+		expect(f.inserted[1]!.snapshot.qrRendition!.protocol).toBe("invoice-qr-rendition-v5")
 		expect(f.inserted[1]!.snapshot.receipt).toEqual(previous.receipt)
 
 		const repeated = await f.service.refreshInvoiceQr(
@@ -340,7 +341,7 @@ describe("append-only QR rendition save", () => {
 		expect(f.inserted).toHaveLength(2)
 		expect(recordWorkspaceAudit).toHaveBeenCalledTimes(1)
 		const match = f.queries.find(query => query.sql.includes("SELECT id,status,document_number"))!
-		expect(match.params).toContain("invoice-qr-rendition-v4")
+		expect(match.params).toContain("invoice-qr-rendition-v5")
 	})
 	it("keeps ready retries read-only and reports successful processing after commit", async () => {
 		const f = fixture()

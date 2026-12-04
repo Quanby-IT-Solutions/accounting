@@ -5,7 +5,7 @@ import type { DocumentSnapshot } from "./archive-types"
 
 export const INVOICE_QR_RENDITION_EVENT = "invoice_qr_updated" as const
 // Rendering changes require a new append-only copy of saved PDFs.
-export const INVOICE_QR_RENDITION_VERSION = "invoice-qr-rendition-v4" as const
+export const INVOICE_QR_RENDITION_VERSION = "invoice-qr-rendition-v5" as const
 export const INVOICE_QR_ISSUED_STATUSES = [
 	"posted",
 	"paid",

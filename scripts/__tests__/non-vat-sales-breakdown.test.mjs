@@ -231,7 +231,7 @@ test("a non-VAT seller with SSPT and exempt lines uses the mixed invoice and pri
 	assert.match(html, /qb-receipt-totals/)
 })
 
-test("a plain non-VAT invoice uses the VAT face without a mixed subtitle or a zero discount", () => {
+test("a plain non-VAT invoice uses the B2 face without a mixed subtitle or category table", () => {
 	const html = buildReceiptDocumentMarkup(
 		{
 			...receipt,
@@ -256,8 +256,9 @@ test("a plain non-VAT invoice uses the VAT face without a mixed subtitle or a ze
 	assert.ok(!html.includes("Less: Discount"))
 	assert.ok(!html.includes("VATable Sales"))
 	assert.ok(!html.includes("Less: VAT"))
-	assert.match(html, /Percentage Tax \(SSPT\)<\/th><td>1,500\.00<\/td>/)
-	assert.match(html, /Exempt Sales<\/th><td>0\.00<\/td>/)
+	assert.doesNotMatch(html, /Percentage Tax \(SSPT\)|Exempt Sales<\/th>/)
+	assert.match(html, /Received the amount of/)
+	assert.match(html, /TOTAL AMOUNT DUE<\/th><td>1,120\.00<\/td>/)
 	assert.match(html, /Less: Creditable Withholding Tax \(CWT\)/)
 })
 

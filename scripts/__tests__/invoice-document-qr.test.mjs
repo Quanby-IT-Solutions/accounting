@@ -201,14 +201,22 @@ test("paid acknowledgements keep the recorded amount above the QR", () => {
 	}
 })
 
-test("QR positioning keeps the received amount and printable QR together", () => {
+test("QR positioning keeps the received amount and printable QR together at the hard left", () => {
 	assert.match(
 		RECEIPT_DOCUMENT_CSS,
-		/\.qb-receipt-received:has\(\.qb-receipt-invoice-qr\)\s*\{[^}]*break-inside: avoid;[^}]*page-break-inside: avoid;/
+		/\.qb-receipt-left-summary:has\(\.qb-receipt-invoice-qr\)\s*\{[^}]*display: flex;[^}]*flex-direction: column;/
 	)
 	assert.match(
 		RECEIPT_DOCUMENT_CSS,
-		/\.qb-receipt-invoice-qr\s*\{[^}]*break-inside: avoid;[^}]*justify-content: center;/
+		/\.qb-receipt-received:has\(\.qb-receipt-invoice-qr\)\s*\{[^}]*display: flex;[^}]*flex-direction: column;[^}]*flex: 1 0 auto;[^}]*break-inside: avoid;[^}]*page-break-inside: avoid;/
+	)
+	assert.match(
+		RECEIPT_DOCUMENT_CSS,
+		/\.qb-receipt-invoice-qr\s*\{[^}]*break-inside: avoid;[^}]*justify-content: flex-start;/
+	)
+	assert.match(
+		RECEIPT_DOCUMENT_CSS,
+		/\.qb-receipt-received \.qb-receipt-invoice-qr\s*\{[^}]*margin-top: auto;[^}]*margin-left: -18px;/
 	)
 	assert.match(
 		RECEIPT_DOCUMENT_CSS,
