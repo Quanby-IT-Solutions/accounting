@@ -35,6 +35,8 @@ pnpm --filter @repo/db seed:cas-client-portfolios --cas-backup "$cas_backup" --f
 
 This operation uses the existing schema, restores the company type and management links, records its completion manifest and invalidates affected sessions. Repeats validate the management assignments and return the original completion evidence without reapplying it; current invoice counts come from the live directory. Seller IDs, branch ownership, invoice numbers and amounts, payments, journals and saved document evidence stay with their original records.
 
+Imported PDFs retain their original bytes. To add the printed QR after importing a backup, run the separate [document-only QR refresh](invoice-qr-restoration.md) for each approved seller.
+
 ## Portfolio restoration verification on December 4, 2026
 
 The approved mapping was applied to `invoicing` without a schema change. Both original firm logins were verified against every selected seller: Quanby opened 58 companies containing 626 invoices; Keystar opened 28 companies containing 253. Attempts to switch into the other firm’s portfolio were denied. A repeated apply made no further changes. Original credentials remain valid; firm administrators must sign in again after their old sessions were invalidated. Browser checks confirmed both client selectors, the branch controls, three navigation pages and portfolio totals. Representative preview and archive reads returned the correct seller, including the newly assigned Apostol Dental, ABC and QA clients.
