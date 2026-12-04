@@ -166,7 +166,6 @@ test("only the selected branch's saved serials are displayed without changing co
 for (const [name, input] of [
 	["staff", { data: { ...directory, canWrite: false } }],
 	["read-only workspace", { props: { readOnly: true } }],
-	["refresh pending", { query: { isFetching: true } }],
 	["failed permission refresh", { query: { isError: true } }],
 	["different company", { companyId: "other-seller" }],
 ]) {
@@ -180,6 +179,53 @@ for (const [name, input] of [
 		}
 	})
 }
+
+test("a verified administrator keeps settings navigation during refresh while setup writes stay blocked", () => {
+	const page = mount({ query: { isFetching: true } })
+	assert.deepEqual(page.access, [false])
+	assert.deepEqual(
+		nodes(page.tree)
+			.filter(node => node.type === "Link")
+			.map(node => node.props.href),
+		[
+			"/accounting/sales-invoice",
+			"/accounting/company-profile",
+			"/accounting/tax-configuration",
+			"/settings/branches",
+		]
+	)
+	assert.match(text(page.tree), /Refreshing saved branch settings/)
+	assert.doesNotMatch(text(page.tree), /Administrator access required/)
+})
+
+test("an initial setup permission read shows verification instead of an administrator denial", () => {
+	const page = mount({
+		data: undefined,
+		query: { data: undefined, isLoading: true, isFetching: true },
+	})
+	assert.deepEqual(page.access, [false])
+	assert.equal(nodes(page.tree).filter(node => node.type === "Link").length, 0)
+	assert.match(text(page.tree), /Checking setup access/)
+	assert.doesNotMatch(text(page.tree), /Administrator access required/)
+})
+
+test("a failed permission check shows retry guidance without claiming the administrator was denied", () => {
+	const page = mount({ query: { isError: true } })
+	assert.deepEqual(page.access, [false])
+	assert.match(text(page.tree), /Setup access could not be verified/)
+	assert.doesNotMatch(text(page.tree), /Administrator access required/)
+	assert.equal(nodes(page.tree).filter(node => node.type === "Link").length, 0)
+})
+
+test("a confirmed staff denial and read-only workspace have distinct truthful explanations", () => {
+	assert.match(
+		text(mount({ data: { ...directory, canWrite: false } }).tree),
+		/Administrator access required/
+	)
+	const readOnly = mount({ props: { readOnly: true } })
+	assert.match(text(readOnly.tree), /This workspace is read-only/)
+	assert.doesNotMatch(text(readOnly.tree), /Administrator access required/)
+})
 
 test("failed setup reads provide a retry without creating or resetting a series", () => {
 	const page = mount({ query: { isError: true } })

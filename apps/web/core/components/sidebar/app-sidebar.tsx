@@ -2,7 +2,7 @@
 
 import { type ReactNode } from "react"
 import Link from "next/link"
-import { DashboardSquare01Icon, Invoice01Icon } from "@hugeicons/core-free-icons"
+import { DashboardSquare01Icon, Invoice01Icon, Settings01Icon } from "@hugeicons/core-free-icons"
 
 import type { AuthSession } from "@repo/auth"
 import { PRODUCT_IDENTITY } from "@repo/contracts/product-identity"
@@ -22,7 +22,7 @@ import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { BranchWorkspaceSwitcher } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 
-import { INVOICE_NAVIGATION } from "./invoice-navigation"
+import { INVOICE_NAVIGATION, INVOICE_SETUP_NAVIGATION } from "./invoice-navigation"
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
 import styles from "./workspace-sidebar.module.css"
@@ -45,6 +45,16 @@ export function AppSidebar({
 		description: item.description,
 		icon: item.href === "/dashboard" ? DashboardSquare01Icon : Invoice01Icon,
 	}))
+	const setupItems: NavMainItem[] = INVOICE_SETUP_NAVIGATION.filter(item =>
+		canAccessRouteForUser(userRole, item.href, allowedRoutes)
+	).map(item => ({
+		title: item.title,
+		url: item.href,
+		description: item.description,
+		icon: Settings01Icon,
+	}))
+	if (setupItems.length)
+		visibleItems.push({ title: "Setup", icon: Settings01Icon, items: setupItems })
 
 	return (
 		<Sidebar collapsible="icon" variant="sidebar" className={styles.sidebar}>

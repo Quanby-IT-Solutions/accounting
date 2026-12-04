@@ -55,9 +55,10 @@ export function InvoiceSetupOverview({
 		staleTime: 0,
 	})
 	const data = matchesWorkspace ? directory.data : undefined
-	const canWrite = Boolean(
-		matchesWorkspace && !readOnly && !directory.isError && !directory.isFetching && data?.canWrite
+	const canNavigateSettings = Boolean(
+		matchesWorkspace && !readOnly && !directory.isError && data?.canWrite
 	)
+	const canWrite = canNavigateSettings && !directory.isFetching
 	useEffect(() => {
 		onWriteAccessChange(canWrite)
 		return () => onWriteAccessChange(false)
@@ -78,6 +79,17 @@ export function InvoiceSetupOverview({
 				? "Commercial Invoice"
 				: "Sales Invoice"
 	const canStartCompany = !companyId && !workspace?.identity.companyId && !readOnly
+	const accessMessage = !companyId
+		? "Complete the company profile first."
+		: readOnly
+			? "This workspace is read-only."
+			: !matchesWorkspace
+				? "Checking workspace access…"
+				: directory.isError
+					? "Setup access could not be verified. Try again above."
+					: directory.isLoading || directory.isFetching || !data
+						? "Checking setup access…"
+						: "Administrator access required to change settings."
 
 	return (
 		<section className="mb-6 space-y-5" aria-labelledby="invoice-setup-workspace-title">
@@ -91,7 +103,7 @@ export function InvoiceSetupOverview({
 							Company settings apply to this seller. Branch numbering follows Branch workspace.
 						</p>
 					</div>
-					{canWrite ? (
+					{canNavigateSettings ? (
 						<Link
 							href="/accounting/sales-invoice"
 							className={buttonVariants({ variant: "outline" })}
@@ -122,12 +134,17 @@ export function InvoiceSetupOverview({
 						</dd>
 					</div>
 				</dl>
+				{matchesWorkspace && directory.isFetching && !directory.isLoading ? (
+					<p role="status" className="text-muted-foreground mt-4 text-sm">
+						Refreshing saved branch settings…
+					</p>
+				) : null}
 
 				{matchesWorkspace && directory.isLoading ? (
 					<p role="status" className="text-muted-foreground mt-4 text-sm">
 						Loading saved branch settings…
 					</p>
-				) : directory.isError ? (
+				) : matchesWorkspace && directory.isError ? (
 					<div role="alert" className="mt-4 space-y-2 text-sm">
 						<p>{getApiErrorMessage(directory.error, "Unable to verify invoice setup access.")}</p>
 						<Button type="button" variant="outline" onClick={() => void directory.refetch()}>
@@ -197,7 +214,7 @@ export function InvoiceSetupOverview({
 							<p className="text-muted-foreground mt-1 flex-1 text-sm leading-relaxed">
 								{step.description}
 							</p>
-							{canWrite || (index === 0 && canStartCompany) ? (
+							{canNavigateSettings || (index === 0 && canStartCompany) ? (
 								<Link
 									href={step.href}
 									className={`${buttonVariants({ variant: "outline" })} mt-4 self-start`}
@@ -205,11 +222,7 @@ export function InvoiceSetupOverview({
 									{step.action}
 								</Link>
 							) : (
-								<p className="text-muted-foreground mt-4 text-xs">
-									{!companyId
-										? "Complete the company profile first."
-										: "Administrator access required to change settings."}
-								</p>
+								<p className="text-muted-foreground mt-4 text-xs">{accessMessage}</p>
 							)}
 						</section>
 					))}

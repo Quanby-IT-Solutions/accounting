@@ -231,10 +231,12 @@ test("dashboard fails closed before tenant reads when a company assignment is mi
 	}
 })
 
-test("sidebar navigation contains the requested invoicing pages and Invoice Setup while search retains supporting pages", () => {
-	const { INVOICE_NAVIGATION: items, INVOICE_PAGE_DIRECTORY: directory } = load(
-		"apps/web/core/components/sidebar/invoice-navigation.ts"
-	)
+test("top-level navigation keeps the three invoicing pages while setup children and search retain supporting pages", () => {
+	const {
+		INVOICE_NAVIGATION: items,
+		INVOICE_SETUP_NAVIGATION: setup,
+		INVOICE_PAGE_DIRECTORY: directory,
+	} = load("apps/web/core/components/sidebar/invoice-navigation.ts")
 	assert.deepEqual(asJSON(items[0]), {
 		title: "Dashboard",
 		href: "/dashboard",
@@ -246,8 +248,11 @@ test("sidebar navigation contains the requested invoicing pages and Invoice Setu
 		["Dashboard", "/dashboard"],
 		["Invoice", invoice],
 		["Credit Memo", "/accounting/credit-memo"],
-		["Invoice Setup", "/accounting/invoice-setup"],
 	])
+	assert.equal(
+		setup.some(item => item.href === "/accounting/invoice-setup"),
+		true
+	)
 	for (const href of [
 		"/accounting/company-profile",
 		"/settings/branches",
@@ -307,7 +312,12 @@ test("the rendered sidebar has the requested module links without an extra creat
 			"Dashboard",
 			"Invoice",
 			"Credit Memo",
+			"Setup",
+		])
+		assert.deepEqual(asJSON(groups[0].props.items[3].items.map(item => item.title)), [
+			"Company Profile",
 			"Invoice Setup",
+			"Branch & Numbering",
 		])
 		assert.doesNotMatch(text(tree), /Create invoice|Invoice setup|Settings/)
 	}

@@ -1,6 +1,6 @@
 # Invoice Setup
 
-Open **Invoice Setup** in the sidebar or account menu at `/accounting/invoice-setup`.
+Open **Setup → Invoice Setup** in the sidebar, or **Invoice Setup** in the account menu, at `/accounting/invoice-setup`. The Setup menu also links to Company Profile, Tax Settings, Branch & Numbering, Terminals, Customers, Products and Services, and User Management, according to your page access.
 
 1. Check the current company and **Branch workspace** at the top of the page.
 2. Open **Edit company profile** to configure the seller identity, business tax registration and e-invoice permit details.

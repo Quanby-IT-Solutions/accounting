@@ -1,6 +1,6 @@
 # Invoicing client accounts and branch workspaces
 
-Each seller is an independent company with its own legal identity, branches and invoice register. The sidebar contains Dashboard, Invoice and Credit Memo. Company setup, branches and team management are available from account controls.
+Each seller is an independent company with its own legal identity, branches and invoice register. Dashboard, Invoice and Credit Memo remain at the top level of the sidebar. The expandable Setup menu contains Company Profile, Invoice Setup, Tax Settings, Branch & Numbering, Terminals, Customers, Products and Services, and User Management, filtered by the user's existing access. The older Invoice Template destination remains available through search and saved links.
 
 | Account                                    | Company selection                                                                               | Branches                                                           |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |

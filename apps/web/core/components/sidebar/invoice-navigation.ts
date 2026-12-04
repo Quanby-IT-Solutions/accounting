@@ -1,4 +1,4 @@
-// Supporting pages remain discoverable through search without filling the sidebar.
+// Search keeps every supported destination, including compatible legacy bookmarks.
 export const INVOICE_PAGE_DIRECTORY = [
 	{
 		title: "Dashboard",
@@ -99,10 +99,22 @@ export const INVOICE_PAGE_DIRECTORY = [
 ] as const
 
 export const INVOICE_NAVIGATION = INVOICE_PAGE_DIRECTORY.filter(item =>
-	[
-		"/dashboard",
-		"/accounting/sales-invoice",
-		"/accounting/credit-memo",
-		"/accounting/invoice-setup",
-	].includes(item.href)
+	["/dashboard", "/accounting/sales-invoice", "/accounting/credit-memo"].includes(item.href)
 )
+
+const SETUP_LINKS = [
+	["/accounting/company-profile", "Company Profile"],
+	["/accounting/invoice-setup", "Invoice Setup"],
+	["/accounting/tax-configuration", "Tax Settings"],
+	["/settings/branches", "Branch & Numbering"],
+	["/accounting/pos-terminals", "Terminals"],
+	["/accounting/customers", "Customers"],
+	["/accounting/products-services", "Products and Services"],
+	["/accounting/user-management", "User Management"],
+] as const
+
+export const INVOICE_SETUP_NAVIGATION = SETUP_LINKS.map(([href, title]) => ({
+	...INVOICE_PAGE_DIRECTORY.find(item => item.href === href)!,
+	href,
+	title,
+}))

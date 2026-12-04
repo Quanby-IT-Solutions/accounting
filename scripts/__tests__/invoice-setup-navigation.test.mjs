@@ -79,16 +79,19 @@ test("Invoice Setup is a view grant and cannot reopen editing pages or unrelated
 	assert.equal(access.canAccessRouteForUser(null, setup, [setup]), false)
 })
 
-test("the requested Invoice Setup link joins the sidebar and supporting search directory", () => {
-	const { INVOICE_NAVIGATION, INVOICE_PAGE_DIRECTORY } = load(
+test("Invoice Setup is grouped with setup pages while remaining a searchable canonical destination", () => {
+	const { INVOICE_NAVIGATION, INVOICE_SETUP_NAVIGATION, INVOICE_PAGE_DIRECTORY } = load(
 		"apps/web/core/components/sidebar/invoice-navigation.ts"
 	)
 	assert.deepEqual(json(INVOICE_NAVIGATION.map(item => [item.title, item.href])), [
 		["Dashboard", "/dashboard"],
 		["Invoice", "/accounting/sales-invoice"],
 		["Credit Memo", "/accounting/credit-memo"],
-		["Invoice Setup", setup],
 	])
+	assert.equal(
+		INVOICE_SETUP_NAVIGATION.some(item => item.href === setup),
+		true
+	)
 	assert.equal(INVOICE_PAGE_DIRECTORY.filter(item => item.href === setup).length, 1)
 	for (const old of [
 		"/accounting/receipt-template",
