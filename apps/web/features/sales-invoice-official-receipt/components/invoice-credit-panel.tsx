@@ -244,7 +244,12 @@ export function InvoiceCreditPanel({
 			)
 		: false
 	const historiesReady =
-		!credits.isLoading && !refunds.isLoading && !credits.isError && !refunds.isError
+		!credits.isLoading &&
+		!refunds.isLoading &&
+		!credits.isFetching &&
+		!refunds.isFetching &&
+		!credits.isError &&
+		!refunds.isError
 	const blocked = !eligible || readOnly || !userId || !online || busy || !historiesReady
 	const creditLocked = intent?.kind === "credit"
 	const refundLocked = intent?.kind === "refund"
@@ -266,6 +271,10 @@ export function InvoiceCreditPanel({
 			setError(
 				"Connect to the internet before recording invoice credits or refunds. These requests are never queued offline."
 			)
+			return false
+		}
+		if (!historiesReady) {
+			setError("Wait for credit and refund history to finish refreshing before continuing.")
 			return false
 		}
 		return true
@@ -602,7 +611,7 @@ export function InvoiceCreditPanel({
 							</div>
 							<p className="text-muted-foreground text-xs">
 								{memo.memoKind === "price_reduction"
-									? "Price / amount reduction"
+									? "Price reduction"
 									: `Quantity return: ${memo.quantityReturned}`}{" "}
 								· {memo.itemName}
 							</p>
@@ -675,10 +684,15 @@ export function InvoiceCreditPanel({
 					<DialogHeader>
 						<DialogTitle>Request credit memo</DialogTitle>
 						<DialogDescription>
-							Use the original invoice line. Saved prices and VAT remain unchanged; the server
-							confirms remaining credit and tax amounts.
+							Request a sales credit for a return or agreed price reduction on the original invoice
+							line. The original invoice stays unchanged; the server confirms the remaining sales
+							credit and applicable VAT.
 						</DialogDescription>
 					</DialogHeader>
+					<p className="text-muted-foreground text-xs">
+						Withholding-tax-only (CWT) corrections need separate handling. Do not enter them as a
+						sales return or price reduction: they must not reduce sales or output VAT.
+					</p>
 					<form
 						className="space-y-4"
 						data-testid="credit-request-form"
@@ -710,9 +724,7 @@ export function InvoiceCreditPanel({
 									}
 								>
 									<option value="quantity_return">Quantity return</option>
-									<option value="price_reduction">
-										Price / amount reduction (no goods returned)
-									</option>
+									<option value="price_reduction">Price reduction (no goods returned)</option>
 								</select>
 							</div>
 							<div className="space-y-2">
@@ -806,7 +818,7 @@ export function InvoiceCreditPanel({
 								</p>
 							)}
 							<div className="space-y-2">
-								<Label htmlFor="credit-amount">Gross credit amount (including VAT)</Label>
+								<Label htmlFor="credit-amount">Gross sales credit (including any VAT)</Label>
 								<Input
 									id="credit-amount"
 									type="number"

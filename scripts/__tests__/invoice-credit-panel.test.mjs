@@ -633,6 +633,32 @@ test("history failure blocks new requests until a read refresh succeeds", async 
 	assert.equal(page.button("Request credit memo").props.disabled, false)
 })
 
+for (const history of ["listCreditMemos", "listRefunds"]) {
+	test(`${history} refreshing freezes credit and refund writes, including invoked handlers`, async () => {
+		const page = await fixture({
+			memos: [
+				memo({ approvalStatus: "approved" }),
+				memo({ id: 10, returnNo: "CM-000010", approvalStatus: "posted", postingStatus: "posted" }),
+			],
+			refunds: [refund()],
+			queryState: { [history]: { isFetching: true } },
+		})
+		assert.equal(page.button("Request credit memo").props.disabled, true)
+		assert.equal(page.button("Record refund").props.disabled, true)
+		const post = page.button("Post credit memo", page.row("credit-memo-7"))
+		const approve = page.button("Approve", page.row("refund-8"))
+		assert.equal(post.props.disabled, true)
+		assert.equal(approve.props.disabled, true)
+		await post.props.onClick()
+		await approve.props.onClick()
+		await page.submit()
+		await page.submit("refund")
+		await page.flush()
+		assert.equal(page.writes.length, 0)
+		assert.match(page.text(), /history to finish refreshing/)
+	})
+}
+
 test("posted memo PDF downloads the issued memo without a financial mutation", async () => {
 	const page = await fixture({
 		memos: [memo({ approvalStatus: "posted", postingStatus: "posted" })],

@@ -182,7 +182,12 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 				<p className={styles.eyebrow}>Invoice adjustments</p>
 				<h1 className={styles.title}>Credit Memo</h1>
 				<p className={styles.description}>
-					Select an issued invoice to review its linked credit memos and refund records.
+					A Credit Memo reduces an issued invoice for a sales return or agreed price reduction.
+					Select the original invoice to request, approve and post the adjustment.
+				</p>
+				<p className={styles.hint}>
+					This screen does not support withholding-tax-only (CWT) corrections. They need separate
+					handling and must not reduce sales or output VAT.
 				</p>
 			</header>
 			{!identityReady ? (
