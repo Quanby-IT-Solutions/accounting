@@ -62,6 +62,7 @@ const access = {
 	isAdmin: false,
 	isClientWorkspace: true,
 	workspaceRole: "accountant",
+	isFirmAdmin: false,
 	isReadOnlyWorkspace: false,
 } as const
 function selection(rows: unknown[]) {
@@ -77,7 +78,7 @@ function fixture(rows: unknown[][]) {
 	const writes: { table: unknown; operation: string; values?: any; filter?: any }[] = []
 	const db: any = {
 		select: jest.fn(),
-		execute: jest.fn(),
+		execute: jest.fn().mockResolvedValue([]),
 		insert: (table: unknown) => ({
 			values: (values: unknown) => {
 				writes.push({ table, operation: "insert", values })
@@ -195,6 +196,7 @@ describe("separate client workspace administration", () => {
 				role: activeRole === "viewer" ? "super_administrator" : "accountant",
 				workspaceRole: activeRole,
 				isAdmin: false,
+				isFirmAdmin: false,
 				isReadOnlyWorkspace: activeRole === "viewer",
 			})
 			const directory = await service.list(actor.id, "session")
@@ -1143,9 +1145,78 @@ describe("separate client workspace administration", () => {
 	)
 })
 
+describe("firm portfolio directory", () => {
+	it("reports invoice counts while keeping lifecycle and membership actions disabled", async () => {
+		const { service, db } = fixture([[{ ...firm, managingFirmCompanyId: "platform-home" }]])
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue({ ...access, isFirmAdmin: true })
+		db.execute.mockResolvedValue([
+			{ ...firm, invoiceCount: 2 },
+			{ ...client, invoiceCount: 3 },
+		])
+		const directory = await service.list(actor.id, "session")
+		expect(directory).toMatchObject({
+			portfolioInvoiceCount: 5,
+			canSelectClients: true,
+			canManage: false,
+			canCreate: false,
+			staff: [],
+			selectorPolicy: { activeClientCount: 1, mode: "firm_admin" },
+		})
+		expect(directory.workspaces[1]).toMatchObject({
+			canEnter: true,
+			canManage: false,
+			canDelete: false,
+			invoiceCount: 3,
+		})
+		const { sql } = new PgDialect().sqlToQuery(db.execute.mock.calls[0][0])
+		expect(sql).toContain("seller.managing_firm_company_id=firm.id")
+		expect(sql).toContain("i.company_id=seller.id")
+	})
+})
+
+describe("directory invoice counts", () => {
+	it("limits platform counts to companies the caller can enter", async () => {
+		const archived = { ...client, id: "archived", workspaceStatus: "archived" }
+		const { service, db } = fixture([[firm], [client, archived], [], [], [], []])
+		db.execute.mockResolvedValue([
+			{ companyId: firm.id, count: 2 },
+			{ companyId: client.id, count: 4 },
+		])
+		const result = await service.list(actor.id, "session")
+		expect(result.portfolioInvoiceCount).toBe(6)
+		expect(result.workspaces.map(row => [row.id, row.invoiceCount])).toEqual([
+			[firm.id, 2],
+			[client.id, 4],
+			["archived", 0],
+		])
+		expect(new PgDialect().sqlToQuery(db.execute.mock.calls[0][0]).params).toEqual([
+			firm.id,
+			client.id,
+		])
+	})
+	it("limits ordinary staff counts to their active home branch", async () => {
+		const { service, db } = fixture([[client]])
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		jest
+			.mocked(requireHomeActor)
+			.mockResolvedValue({ ...actor, companyId: client.id, isAdmin: false } as never)
+		db.execute.mockResolvedValue([{ companyId: client.id, count: 3 }])
+		const result = await service.list(actor.id, "session")
+		expect(result).toMatchObject({
+			portfolioInvoiceCount: 3,
+			canSelectClients: false,
+			workspaces: [{ id: client.id, invoiceCount: 3 }],
+		})
+		const query = new PgDialect().sqlToQuery(db.execute.mock.calls[0][0])
+		expect(query.params).toEqual([client.id, actor.id])
+		expect(query.sql).toContain("b.id=i.branch_id")
+	})
+})
+
 describe("ordinary client isolation", () => {
 	it("does not expose another company through legacy memberships", async () => {
-		const { service } = fixture([[firm]])
+		const { service } = fixture([[{ ...firm, workspaceType: "business" }]])
 		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
 		const result = await service.list(actor.id, "session")
 		expect(result.canManage).toBe(false)
@@ -1154,12 +1225,17 @@ describe("ordinary client isolation", () => {
 		expect(result.selectorPolicy.visible).toBe(false)
 	})
 	it("denies client-company management without explicit platform authority", async () => {
-		const { service, writes } = fixture([])
+		const { service, writes } = fixture([[{ id: "session" }]])
 		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
 		await expect(service.create(actor.id, { legalName: "Another company" })).rejects.toThrow(
 			"platform"
 		)
-		await expect(service.switch(actor.id, "session", client.id)).rejects.toThrow("platform")
+		jest
+			.mocked(resolveCompanyWorkspaceAccess)
+			.mockRejectedValue(new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED"))
+		await expect(service.switch(actor.id, "session", client.id)).rejects.toMatchObject({
+			status: 403,
+		})
 		await expect(service.members(actor.id, client.id)).rejects.toThrow("platform")
 		expect(writes).toEqual([])
 	})

@@ -94,6 +94,23 @@ describe("single-company branch authority", () => {
 			resolveCompanyBranchScope(actor({ isAdmin: true, workspaceBranchId: 3 }), {}, client as never)
 		).rejects.toMatchObject({ status: 403 })
 	})
+	it("validates a firm administrator's branch inside the selected seller", async () => {
+		const client = db()
+		const user = actor({
+			companyId: "seller",
+			homeCompanyId: "firm",
+			isFirmAdmin: true,
+			isAdmin: true,
+			isClientWorkspace: true,
+			workspaceRole: "administrator",
+			branchId: null,
+		})
+		await resolveCompanyBranchScope(user, { requestedBranchId: 3 }, client as never)
+		expect(new PgDialect().sqlToQuery(client.execute.mock.calls[0]![0] as never).params).toEqual([
+			3,
+			"seller",
+		])
+	})
 	it("does not promote ordinary client admin authority into another company", async () => {
 		await expect(
 			resolveCompanyBranchScope(actor({ isAdmin: true, homeCompanyId: "other" }), {}, db() as never)

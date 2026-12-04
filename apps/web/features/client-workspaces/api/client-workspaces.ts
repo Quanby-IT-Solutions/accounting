@@ -7,6 +7,7 @@ export type ClientWorkspaceSelectorPolicy = {
 	activeClientCount: number
 }
 export type ClientWorkspace = {
+	invoiceCount: number
 	id: string
 	name: string
 	tradeName: string | null
@@ -21,6 +22,8 @@ export type ClientWorkspace = {
 	canDelete?: boolean
 }
 export type ClientWorkspaceDirectory = {
+	canSelectClients: boolean
+	portfolioInvoiceCount: number
 	homeCompanyId: string | null
 	activeCompanyId: string | null
 	canCreate: boolean

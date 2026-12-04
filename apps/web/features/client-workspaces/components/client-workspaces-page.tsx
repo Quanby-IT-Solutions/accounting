@@ -174,7 +174,8 @@ export function ClientWorkspacesPage() {
 							onChange={event => setSearch(event.target.value)}
 						/>
 						<span className="text-muted-foreground text-sm">
-							{visible.length} workspace{visible.length === 1 ? "" : "s"}
+							{directory?.portfolioInvoiceCount} portfolio invoices · {visible.length} workspace
+							{visible.length === 1 ? "" : "s"}
 						</span>
 					</div>
 					<div className="overflow-x-auto rounded-xl border">
@@ -182,6 +183,7 @@ export function ClientWorkspacesPage() {
 							<thead className="bg-muted/50">
 								<tr>
 									<th className="p-4">Company</th>
+									<th className="p-4">Invoices</th>
 									<th className="p-4">TIN</th>
 									<th className="p-4">Your access</th>
 									<th className="p-4">Status</th>
@@ -200,6 +202,7 @@ export function ClientWorkspacesPage() {
 												{workspace.isHome ? "Home company" : "Client workspace"}
 											</p>
 										</td>
+										<td className="p-4 tabular-nums">{workspace.invoiceCount}</td>
 										<td className="p-4 tabular-nums">{workspace.tin || "Not configured"}</td>
 										<td className="p-4">
 											{workspace.role

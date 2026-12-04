@@ -68,9 +68,11 @@ const Context = createContext<WorkspaceContext | null>(null)
 
 export function ClientWorkspacesProvider({
 	identity,
+	canSelectClients = true,
 	children,
 }: {
 	identity: WorkspaceIdentity
+	canSelectClients?: boolean
 	children: ReactNode
 }) {
 	const [ready, setReady] = useState(false)
@@ -104,7 +106,7 @@ export function ClientWorkspacesProvider({
 	}, [identity.userId, identity.sessionId, identity.companyId])
 	const query = useQuery({
 		queryKey: ["client-workspaces", identity.userId, identity.sessionId, identity.companyId],
-		enabled: ready && !stale,
+		enabled: canSelectClients && ready && !stale,
 		queryFn: ({ signal }) => loadClientWorkspaces(signal),
 		staleTime: 30_000,
 		retry: false,
@@ -270,8 +272,14 @@ export function ClientWorkspacesProvider({
 							: "Your saved records and offline drafts stay with their client. Please wait while we open your workspace."}
 					</DialogDescription>
 					{stale ? (
-						<Button onClick={() => window.location.assign("/accounting/client-workspaces")}>
-							Reload client workspaces
+						<Button
+							onClick={() =>
+								window.location.assign(
+									canSelectClients ? "/accounting/client-workspaces" : "/dashboard"
+								)
+							}
+						>
+							{canSelectClients ? "Reload client workspaces" : "Reload workspace"}
 						</Button>
 					) : null}
 				</DialogContent>
@@ -294,6 +302,12 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 	const selector = clientWorkspaceSelector(directory)
 	const active = directory?.workspaces.find(workspace => workspace.id === identity.companyId)
 	const canChooseClients = selector.visible
+	if (!directory && error && !isLoading)
+		return (
+			<Link href="/accounting/client-workspaces" className="text-sm underline">
+				Open client directory
+			</Link>
+		)
 	if (!canChooseClients && (!active?.canEnter || active.isArchived)) return null
 	const activeName = active?.tradeName || active?.name || "Select workspace"
 	const modalTitle = canChooseClients ? "Switch workspace" : "Company workspace"
@@ -344,6 +358,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 											: "Continue setup"}
 					</span>
 				</span>
+				<span className="text-muted-foreground text-xs">{workspace.invoiceCount} invoices</span>
 				{current ? (
 					<span className="bg-primary/10 text-primary shrink-0 rounded-md px-2 py-1 text-[10px] leading-4 font-medium">
 						Current
@@ -377,7 +392,9 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 					</span>
 					<span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
 						<span className="block truncate text-[13px] leading-5 font-semibold">{activeName}</span>
-						<span className="text-muted-foreground block text-[11px] leading-4">{modalTitle}</span>
+						<span className="text-muted-foreground block text-[11px] leading-4">
+							{active?.invoiceCount} invoices · {modalTitle}
+						</span>
 					</span>
 					<HugeiconsIcon
 						icon={UnfoldMoreIcon}
@@ -394,7 +411,8 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 								<>
 									Choose a company to continue. {selector.clients.length} active{" "}
 									{selector.clients.length === 1 ? "client" : "clients"}{" "}
-									{selector.mode === "firm_admin" ? "managed by your company" : "assigned to you"}.
+									{selector.mode === "firm_admin" ? "managed by your company" : "assigned to you"}.{" "}
+									{directory?.portfolioInvoiceCount} invoices across your portfolio.
 								</>
 							) : (
 								"You are working in this company workspace."

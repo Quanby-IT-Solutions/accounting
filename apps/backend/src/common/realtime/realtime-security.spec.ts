@@ -60,6 +60,7 @@ describe("authenticated company realtime delivery", () => {
 			isAdmin: Boolean(actors[input.userId].isAdmin),
 			isClientWorkspace: Boolean(actors[input.userId].workspaceRole),
 			workspaceRole: actors[input.userId].workspaceRole ?? null,
+			isFirmAdmin: false,
 			isReadOnlyWorkspace: actors[input.userId].workspaceRole === "viewer",
 		}))
 	})

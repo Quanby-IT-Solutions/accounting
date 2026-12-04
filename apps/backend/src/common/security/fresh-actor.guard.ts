@@ -93,23 +93,13 @@ export class FreshActorGuard implements CanActivate {
 		let actor = homeActor
 		let resolvedWorkspace = false
 		try {
-			const access = isPlatformAdministrator(homeActor.id)
-				? await resolveWorkspaceAccess(createDBClient(), {
-						userId: homeActor.id,
-						sessionId: activeSession.id,
-						homeCompanyId: homeActor.companyId,
-						homeRole: homeActor.role,
-						homeIsAdmin: homeActor.isAdmin,
-					})
-				: {
-						companyId: homeActor.companyId,
-						homeCompanyId: homeActor.companyId,
-						role: homeActor.role,
-						isAdmin: homeActor.isAdmin,
-						isClientWorkspace: false,
-						workspaceRole: null,
-						isReadOnlyWorkspace: false,
-					}
+			const access = await resolveWorkspaceAccess(createDBClient(), {
+				userId: homeActor.id,
+				sessionId: activeSession.id,
+				homeCompanyId: homeActor.companyId,
+				homeRole: homeActor.role,
+				homeIsAdmin: homeActor.isAdmin,
+			})
 			actor = {
 				...homeActor,
 				...access,
@@ -118,6 +108,7 @@ export class FreshActorGuard implements CanActivate {
 			resolvedWorkspace = true
 		} catch (error) {
 			if (!(error instanceof WorkspaceAccessError)) throw error
+			actor = { ...homeActor, isFirmAdmin: error.isFirmAdmin }
 			if (error.statusCode === 401) throw new UnauthorizedException("Your session has expired")
 			if (!isWorkspaceManagement && !isOwnProfileRead && !isOwnAccountChange)
 				throw new ForbiddenException(

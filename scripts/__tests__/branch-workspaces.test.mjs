@@ -111,6 +111,8 @@ test("the tab guard binds company and selected branch without changing queued re
 	assert.equal(requests[1].options.headers.get("x-workspace-branch-id"), "all")
 	await host.fetch("https://other.test/api/v1/invoices")
 	assert.equal(requests[2].options, undefined)
+	await host.fetch("/api/v1/client-workspaces/switch", { method: "POST" })
+	assert.equal(new Headers(requests[3].options.headers).has("x-workspace-branch-id"), false)
 	stop()
 	assert.equal(host.fetch, original)
 })

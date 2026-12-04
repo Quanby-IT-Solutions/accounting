@@ -33,7 +33,12 @@ export async function authenticateSocketWorkspace(client: Pick<Socket, "handshak
 	})
 	if (!access.companyId) throw new Error("Company assignment required")
 	return {
-		actor: { ...home, ...access, companyId: access.companyId },
+		actor: {
+			...home,
+			...access,
+			branchId: access.isClientWorkspace ? null : home.branchId,
+			companyId: access.companyId,
+		},
 		sessionId: session.session.id,
 	}
 }

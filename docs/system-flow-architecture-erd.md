@@ -1,19 +1,24 @@
 # Quanby E-Invoicing: system flow, architecture and ERD
 
-Updated **4 December 2026** from the `electronic-invoicing` implementation, including the client/branch changes and original-account restoration. This describes the current application. Optional services are shown as supported components; the diagrams do not certify a particular production deployment.
+Updated **4 December 2026** from the `electronic-invoicing` implementation, including firm portfolio selection, branch scope and original-account restoration. This describes the current application. Optional services are shown as supported components; the diagrams do not certify a particular production deployment.
 
 ## 1. Client accounts and branch workspaces
 
 A **client is a company account** represented by `companies`. Each client has its own branches, users, customers, configuration and invoices. Clients share one PostgreSQL database and schema; their records are separated by company ownership and application authorization.
 
-| Actor                  | Company access                          | Branch access                                      | Main responsibility                                                                            |
-| ---------------------- | --------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Platform administrator | Explicit platform management of clients | Authorized selected-client branches                | Provision/manage client companies; platform authority requires a server-side user-ID allowlist |
-| Client administrator   | Own company                             | All own branches for reads, or one selected branch | Company setup, numbering, team and invoicing                                                   |
-| Staff                  | Own company                             | One active assigned branch                         | Work within assigned page grants and branch                                                    |
-| Buyer                  | No staff workspace                      | Only the invoice authorized by a valid buyer link  | View/download a shared invoice                                                                 |
+| Actor                         | Company access                                                | Branch access                                                      | Main responsibility                                                                            |
+| ----------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Platform administrator        | Explicit platform management of clients                       | Authorized selected-client branches                                | Provision/manage client companies; platform authority requires a server-side user-ID allowlist |
+| Accounting firm administrator | Active firm home and directly managed active business clients | All active branches of the selected seller, or one selected branch | Select the seller and operate its invoice workspace                                            |
+| Client administrator          | Own company                                                   | All own branches for reads, or one selected branch                 | Company setup, numbering, team and invoicing                                                   |
+| Staff                         | Own company                                                   | One active assigned branch                                         | Work within assigned page grants and branch                                                    |
+| Buyer                         | No staff workspace                                            | Only the invoice authorized by a valid buyer link                  | View/download a shared invoice                                                                 |
 
-Normal users cannot switch from their company into another client. Their home company comes from the current user record, regardless of old CAS memberships or a saved session's active-company field. Administrators must select a concrete issuing branch before creating an invoice; **All branches** is a read scope. Changing a staff assignment invalidates their sessions.
+An active `accounting_firm` home and the fresh user's `isAdmin` flag authorize firm selection even when the firm itself has a platform parent. The directory counts all invoice statuses per seller and across the eligible portfolio. Selecting a seller scopes the register, documents, branch list and numbering to that company. An ordinary business admin or staff member stays in their home company despite legacy memberships or a stored foreign selection. Staff use one active assigned branch. Administrators select a concrete issuing branch when creating an invoice.
+
+The platform's explicitly authorized root administrator can enter a directly managed active firm and its active business children. Entry leaves existing lifecycle ownership rules in force. Firm admins receive no client provisioning, assignment, archival or deletion privileges from portfolio selection.
+
+The original mapping applied on 4 December 2026 gives Keystar 253 invoices across 28 sellers and Quanby 626 across 58. The 86 sellers include both firm homes. All 879 invoices retain their original seller IDs, branch facts, numbers, payments and document evidence. The explicit portfolio command and review steps are in the [client account guide](invoicing-client-branches.md#restore-the-original-cas-portfolios).
 
 The current stored role labels are `super_administrator` and `accountant`, with a separate `isAdmin` flag. Client administration follows the verified admin flag; a role label alone does not confer platform access. Restored original accounts retain those original flags, password hashes/history and security restrictions.
 
@@ -23,9 +28,13 @@ The sidebar contains only **Dashboard**, **Invoice**, and **Credit Memo**. Suppo
 
 ```mermaid
 flowchart TD
-    Login[Sign in] --> Tenant[Resolve own client company]
+    Login[Sign in] --> Tenant[Verify home company and current user]
     Tenant --> Access{Access level}
-    Access -->|Client administrator| Admin[All own branches or selected branch]
+    Access -->|Firm administrator| Seller[Select home firm or an active direct business client]
+    Access -->|Platform administrator| Authorized[Select authorized company]
+    Seller --> Admin[All selected seller branches or one branch]
+    Authorized --> Admin
+    Access -->|Client administrator| Admin
     Access -->|Staff| Staff[One assigned active branch]
     Admin --> Menu[Dashboard / Invoice / Credit Memo]
     Staff --> Menu
@@ -149,6 +158,7 @@ These three views describe the **25 core invoicing entities**, not every retaine
 
 ```mermaid
 erDiagram
+    companies o|--o{ companies : manages
     companies ||--o{ branches : owns
     companies o|..o{ users : "home company - logical"
     branches o|..o{ users : "staff assignment - logical"
@@ -156,7 +166,7 @@ erDiagram
     users ||--o{ sessions : opens
     users ||--o{ password_history : retains
     users ||--o{ user_page_access : receives
-    companies o|--o{ sessions : "legacy active selection"
+    companies o|--o{ sessions : "selected seller"
 
     companies {
         text id PK
@@ -206,7 +216,7 @@ erDiagram
     }
 ```
 
-`accounts` has the composite primary key `(provider_id, account_id)`; its `id` column is not its primary key. The company's optional `managing_firm_company_id` is a self-reference retained for management compatibility. Neither that field nor legacy `company_workspace_memberships` grants an ordinary user cross-client access. `users.company_id` and `users.branch_id` are logical fields, validated by the application rather than physical FKs. General MFA, security-event and audit tables remain supporting structures outside this focused view.
+`accounts` has the composite primary key `(provider_id, account_id)`; its `id` column is not its primary key. The nullable `companies.managing_firm_company_id` physically references `companies.id` with `ON DELETE RESTRICT`. Each managed company has one parent and each parent can manage many companies. The resolver checks this relationship with the fresh home company type, admin flag and workspace status. Neither that field nor legacy `company_workspace_memberships` grants an ordinary user cross-client access. `users.company_id` and `users.branch_id` are logical fields, validated by the application rather than physical FKs. General MFA, security-event and audit tables remain supporting structures outside this focused view.
 
 ### 4.2 Invoice configuration and financial facts
 
@@ -408,7 +418,7 @@ The retained EIS constraints currently permit one `invoice_posted`/`certificatio
 | `downtime_paper_invoices`                                       | Migration-owned register of original paper facts; logical company ownership and unique company/booklet serial; no reliable branch field. Its PDF copy does not create a new `sales_invoice`.                                     |
 | `offline_sync_adjustment_notices`, `offline_sync_notice_series` | Retained synchronization acknowledgement/provenance and notice numbering. Their legacy names do not authorize renumbering issued invoices.                                                                                       |
 | `offline_number_blocks`, `offline_number_usage`                 | Retained reservation structures; new official disconnected issuance remains gated.                                                                                                                                               |
-| `invoicing_seed_imports`                                        | Completed invoice-import/account-restoration manifests. Separate operation keys make repeat imports/restorations preserve later business/account changes.                                                                        |
+| `invoicing_seed_imports`                                        | Completed invoice import, account restoration and portfolio restoration manifests. Separate operation keys make repeat imports/restorations preserve later business/account changes.                                             |
 | Legacy CAS module tables                                        | Preserved for compatibility and retained evidence; table presence does not activate a module/controller.                                                                                                                         |
 
 ## 5. Source references

@@ -9,7 +9,12 @@ import {
 	resolveWorkspaceAccess,
 	WorkspaceAccessError,
 } from "../dist/workspace-access.js"
-import { createWorkspaceDatabase, hasWorkspacePostgres, migration } from "./workspace-fixture.mjs"
+import {
+	createWorkspaceDatabase,
+	grantPlatformForTest,
+	hasWorkspacePostgres,
+	migration,
+} from "./workspace-fixture.mjs"
 
 const owner = {
 	userId: "owner",
@@ -30,7 +35,8 @@ const unauthenticated = error =>
 test(
 	"accountants automatically use exactly one active assigned client and admins can enter only their own firm's clients",
 	{ skip: !hasWorkspacePostgres },
-	async () => {
+	async t => {
+		grantPlatformForTest(t, "staff")
 		const fixture = await createWorkspaceDatabase()
 		const { postgres, db } = fixture
 		const staff = {
@@ -103,6 +109,7 @@ test(
 	"workspace SQL and authorization preserve books across independent sessions",
 	{ skip: !hasWorkspacePostgres },
 	async t => {
+		grantPlatformForTest(t, "owner,viewer")
 		const fixture = await createWorkspaceDatabase()
 		const { postgres, db } = fixture
 		try {
@@ -304,6 +311,7 @@ test(
 							homeCompanyId: "standalone",
 							role: "accountant",
 							isAdmin: false,
+							isFirmAdmin: false,
 							isClientWorkspace: false,
 							workspaceRole: null,
 							isReadOnlyWorkspace: false,
@@ -408,6 +416,7 @@ test(
 					homeIsAdmin: false,
 				},
 			]
+			grantPlatformForTest(t, cases.map(input => input.userId).join(","))
 			const originalUsers = (
 				await postgres.query('SELECT id,company_id,role,"isAdmin" FROM users ORDER BY id')
 			).rows
@@ -432,6 +441,7 @@ test(
 							homeCompanyId: input.homeCompanyId,
 							role: "super_administrator",
 							isAdmin: true,
+							isFirmAdmin: false,
 							isClientWorkspace: true,
 							workspaceRole: "administrator",
 							isReadOnlyWorkspace: false,
@@ -560,6 +570,103 @@ test(
 					await assert.rejects(direct({}), unauthenticated)
 					await postgres.exec("UPDATE users SET locked_at=NULL WHERE id='staff'")
 				}
+			)
+		} finally {
+			await fixture.close()
+		}
+	}
+)
+
+test("nested firm authority requires a live direct active business child", async () => {
+	const row = {
+		activeCompanyId: "seller",
+		effectiveCompanyId: "seller",
+		homeCompanyId: "firm-a",
+		homeId: "firm-a",
+		homeRole: owner.homeRole,
+		homeIsAdmin: true,
+		homeType: "accounting_firm",
+		homeFirmId: "platform",
+		homeStatus: "active",
+		targetId: "seller",
+		targetType: "business",
+		targetFirmId: "firm-a",
+		targetStatus: "active",
+		membershipRole: "administrator",
+		targetCreatedById: owner.userId,
+		targetHasFirmOrigin: true,
+	}
+	const db = { execute: async () => [row] }
+	const input = { ...owner, userId: "firm-boundary-test", companyId: "seller" }
+	assert.equal((await resolveCompanyWorkspaceAccess(db, input)).isFirmAdmin, true)
+	for (const change of [
+		{ targetFirmId: "other" },
+		{ targetFirmId: null },
+		{ targetStatus: "archived" },
+		{ targetType: "accounting_firm" },
+	]) {
+		await assert.rejects(
+			resolveCompanyWorkspaceAccess({ execute: async () => [{ ...row, ...change }] }, input),
+			denied
+		)
+	}
+})
+
+test("platform access follows a verified active intermediate firm; firm admins cannot traverse it", async t => {
+	grantPlatformForTest(t, "root-admin")
+	const row = {
+		homeRole: owner.homeRole,
+		homeIsAdmin: true,
+		homeId: "root",
+		homeCompanyId: "root",
+		homeStatus: "active",
+		homeType: "business",
+		homeFirmId: null,
+		effectiveCompanyId: "seller",
+		targetId: "seller",
+		targetFirmId: "intermediate",
+		targetType: "business",
+		targetStatus: "active",
+		targetParentIsHomeFirm: true,
+	}
+	const db = { execute: async () => [row] }
+	const input = {
+		...owner,
+		userId: "root-admin",
+		homeCompanyId: row.homeId,
+		companyId: row.targetId,
+	}
+	assert.equal((await resolveCompanyWorkspaceAccess(db, input)).companyId, row.targetId)
+	row.homeType = "accounting_firm"
+	await assert.rejects(
+		resolveCompanyWorkspaceAccess(db, { ...input, userId: "firm-admin" }),
+		denied
+	)
+	row.targetParentIsHomeFirm = false
+	await assert.rejects(resolveCompanyWorkspaceAccess(db, input), denied)
+})
+
+test(
+	"ordinary staff stay in the assigned company even with a stale selection and membership",
+	{ skip: !hasWorkspacePostgres },
+	async () => {
+		const fixture = await createWorkspaceDatabase()
+		try {
+			await fixture.seedClients()
+			await fixture.postgres.exec(
+				"UPDATE sessions SET active_company_id='client-a' WHERE id='staff-a'"
+			)
+			const staff = {
+				userId: "staff",
+				sessionId: "staff-a",
+				homeCompanyId: "firm-a",
+				homeRole: "accountant",
+				homeIsAdmin: false,
+			}
+			assert.equal((await resolveWorkspaceAccess(fixture.db, staff)).companyId, "firm-a")
+			await assert.rejects(
+				resolveCompanyWorkspaceAccess(fixture.db, { ...staff, companyId: "client-a" }),
+				denied
 			)
 		} finally {
 			await fixture.close()

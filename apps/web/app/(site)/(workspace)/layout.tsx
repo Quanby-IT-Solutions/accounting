@@ -72,7 +72,8 @@ export default async function RootLayout({
 	}
 	const isClientDirectory = pathname === "/accounting/client-workspaces"
 	const isPlatformAdmin = "isPlatformAdmin" in user && user.isPlatformAdmin === true
-	if (isClientDirectory && !isPlatformAdmin)
+	const canSelectClients = isPlatformAdmin || ("isFirmAdmin" in user && user.isFirmAdmin === true)
+	if (isClientDirectory && !canSelectClients)
 		redirect(user.companyId ? "/dashboard" : SETUP_START_PATH)
 	const expectedCompanyId = requestHeaders.get("x-workspace-company-id")
 	const expectedUserId = requestHeaders.get("x-workspace-user-id")
@@ -82,8 +83,11 @@ export default async function RootLayout({
 	const workspaceRecovery = (
 		<main role="alert" className="space-y-3 p-6 text-sm">
 			<p>Your company access changed. Reload before continuing.</p>
-			<a className="text-primary underline" href="/dashboard">
-				Reload company workspace
+			<a
+				className="text-primary underline"
+				href={canSelectClients ? "/accounting/client-workspaces" : "/dashboard"}
+			>
+				{canSelectClients ? "Choose a client workspace" : "Reload company workspace"}
 			</a>
 		</main>
 	)
@@ -185,89 +189,101 @@ export default async function RootLayout({
 		redirect(SETUP_START_PATH)
 	}
 
-	if (needsOnboarding && isSetupRoute(pathname)) {
+	const identity = {
+		userId: user.id,
+		sessionId: session.session.id,
+		companyId: setupState.companyId,
+	}
+	function companyShell(content: React.ReactNode) {
 		return (
-			<BranchWorkspacesProvider
-				key={`${session.user.id}:${session.session.id}:${setupState.companyId ?? "none"}`}
-				identity={{
-					userId: session.user.id,
-					sessionId: session.session.id,
-					companyId: setupState.companyId,
-				}}
+			<ClientWorkspacesProvider
+				key={JSON.stringify(identity)}
+				identity={identity}
+				canSelectClients={canSelectClients}
 			>
-				<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
-					<SessionActivity />
-					<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
-						<header
-							data-qacctg-workspace=""
-							className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6"
-						>
-							<QAccountingBrand />
-							<BranchWorkspaceSwitcher compact />
-						</header>
-						<div className="flex min-w-0">
-							<div className="min-w-0 flex-1">{children}</div>
-						</div>
-					</SetupOnboardingProvider>
-				</RealtimeProvider>
-			</BranchWorkspacesProvider>
+				<BranchWorkspacesProvider identity={identity} canSelectClients={canSelectClients}>
+					{content}
+				</BranchWorkspacesProvider>
+			</ClientWorkspacesProvider>
+		)
+	}
+	function switchers(compact = false) {
+		return (
+			<>
+				{canSelectClients ? <ClientWorkspaceSwitcher compact={compact} /> : null}
+				<BranchWorkspaceSwitcher compact={compact} />
+			</>
+		)
+	}
+	if (needsOnboarding && isSetupRoute(pathname)) {
+		return companyShell(
+			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+				<SessionActivity />
+				<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
+					<header
+						data-qacctg-workspace=""
+						className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6"
+					>
+						<QAccountingBrand />
+						{switchers(true)}
+					</header>
+					<div className="flex min-w-0">
+						<div className="min-w-0 flex-1">{children}</div>
+					</div>
+				</SetupOnboardingProvider>
+			</RealtimeProvider>
 		)
 	}
 
-	return (
-		<BranchWorkspacesProvider
-			key={`${session.user.id}:${session.session.id}:${setupState.companyId ?? "none"}`}
-			identity={{
-				userId: session.user.id,
-				sessionId: session.session.id,
-				companyId: setupState.companyId,
-			}}
-		>
-			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
-				<SessionActivity />
-				<SetupOnboardingProvider key={session.user.id} active={false} initialState={setupState}>
-					<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
-						<SidebarProvider
-							className={styles.workspace}
-							style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
-						>
-							<a href="#workspace-content" className={styles.skipLink}>
-								Skip to content
-							</a>
-							<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
-							<SidebarInset className={styles.inset}>
-								<header data-qacctg-workspace="" className={styles.header}>
-									<div className={styles.headerInner}>
-										<div className={styles.context}>
-											<SidebarTrigger className={styles.sidebarTrigger} />
-											<Separator
-												orientation="vertical"
-												className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
-											/>
-											<div className={styles.pageContext}>
-												<span className={styles.workspaceLabel}>Invoicing</span>
-												<span className={styles.crumbSlash} aria-hidden="true">
-													/
-												</span>
-												<WorkspaceBreadcrumbs />
-											</div>
-										</div>
-										<div className={styles.search}>
-											<HeaderSearch allowedRoutes={userRouteAccess.allowedRoutes} />
-										</div>
-										<div className={styles.actions}>
-											<ConnectionStatus />
+	return companyShell(
+		<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+			<SessionActivity />
+			<SetupOnboardingProvider key={session.user.id} active={false} initialState={setupState}>
+				<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
+					<SidebarProvider
+						className={styles.workspace}
+						style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
+					>
+						<a href="#workspace-content" className={styles.skipLink}>
+							Skip to content
+						</a>
+						<AppSidebar
+							workspaceSwitcher={switchers()}
+							session={session}
+							allowedRoutes={userRouteAccess.allowedRoutes}
+						/>
+						<SidebarInset className={styles.inset}>
+							<header data-qacctg-workspace="" className={styles.header}>
+								<div className={styles.headerInner}>
+									<div className={styles.context}>
+										<SidebarTrigger className={styles.sidebarTrigger} />
+										<Separator
+											orientation="vertical"
+											className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
+										/>
+										<div className={styles.pageContext}>
+											<span className={styles.workspaceLabel}>Invoicing</span>
+											<span className={styles.crumbSlash} aria-hidden="true">
+												/
+											</span>
+											<WorkspaceBreadcrumbs />
 										</div>
 									</div>
-								</header>
-								<div id="workspace-content" tabIndex={-1} className={styles.content}>
-									{children}
+									<div className={styles.search}>
+										<HeaderSearch allowedRoutes={userRouteAccess.allowedRoutes} />
+									</div>
+									<div className={styles.actions}>
+										<ConnectionStatus />
+									</div>
 								</div>
-							</SidebarInset>
-						</SidebarProvider>
-					</OfflineProvider>
-				</SetupOnboardingProvider>
-			</RealtimeProvider>
-		</BranchWorkspacesProvider>
+							</header>
+							<div id="workspace-content" tabIndex={-1} className={styles.content}>
+								{children}
+							</div>
+						</SidebarInset>
+					</SidebarProvider>
+				</OfflineProvider>
+			</SetupOnboardingProvider>
+		</RealtimeProvider>
 	)
 }

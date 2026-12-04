@@ -1,17 +1,51 @@
 # Invoicing client accounts and branch workspaces
 
-Each client is an independent company account. Client administrators can access all active branches in their company. Staff have one active branch assignment. The main navigation remains Dashboard, Invoice and Credit Memo; company setup, branches and team management are available from the account menu.
+Each seller is an independent company with its own legal identity, branches and invoice register. The sidebar contains Dashboard, Invoice and Credit Memo. Company setup, branches and team management are available from account controls.
 
-Branch selection is tab-local. The API validates `x-workspace-branch-id` on every request against the authenticated user's current company and branch assignment. `all` is available to client administrators for company-wide reads; issuing an invoice requires a concrete branch. Offline queries and cached data are isolated by user, company and branch. Changing a staff assignment invalidates their sessions.
+| Account                                    | Company selection                                                                               | Branches                                                           |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Administrator of an active accounting firm | Home company or a directly managed active business client                                       | All active branches of the selected seller, or one selected branch |
+| Administrator of an ordinary business      | Home company                                                                                    | All active home branches, or one selected branch                   |
+| Staff, including staff employed by a firm  | Home company                                                                                    | One active assigned branch                                         |
+| Explicit platform administrator            | Authorized companies, including directly managed active firms and their active business clients | Within the selected company                                        |
 
-Normal client accounts cannot switch to another client, create additional companies or grant platform privileges. An unassigned newly registered owner may onboard their first company. Platform client management requires a user ID explicitly listed in server-side `PLATFORM_ADMIN_USER_IDS`; the legacy administrator role alone does not grant that access.
+A firm administrator selects the seller first, then a branch. The directory counts invoices across all statuses for each authorized seller and totals the home company and active clients. The invoice register, saved PDFs and issuing configuration use the selected seller. Firm selection gives no company creation, client membership, archive or deletion permissions. Platform access requires the server-side `PLATFORM_ADMIN_USER_IDS` allowlist. Entering a nested seller does not create direct ownership for platform lifecycle actions.
 
-## Apply schema and seed the invoicing database
+The session stores the company selection. Branch selection is tab-local. The API validates `x-workspace-branch-id` against fresh company and branch authority. Administrators can read across the selected company's branches. Issuing an invoice requires a concrete branch. Offline data is scoped by user, company and branch. Changing a staff assignment invalidates their sessions. Old memberships and saved foreign selections do not grant ordinary accounts cross-company access.
 
-Run these commands only after configuring `packages/db/.env` and the app environment to point to the intended `invoicing` database:
+## Restore the original CAS portfolios
+
+The mapping applied on 4 December 2026 covers 86 original sellers, including the two firm home companies. Keystar has 28 sellers and 253 invoices. Quanby has 58 sellers and 626 invoices. Together they account for all 879 imported invoices. The approved mapping assigns each otherwise unlinked client group to Quanby.
+
+Run the read-only review against the completed original invoice import, using the same CAS backup. Replace the backup path and configure the database connection for `invoicing`.
 
 ```sh
-pnpm --filter @repo/db push
+keystar_id=a39c208a-1ec2-4f68-99e1-e85f72cbc59b
+quanby_id=61d903f6-691a-44d1-bc63-130c144751ec
+cas_backup=/path/to/backup.sql
+
+pnpm --filter @repo/db seed:cas-client-portfolios --cas-backup "$cas_backup" --firm-id "$keystar_id" --firm-id "$quanby_id" --unlinked-firm "$quanby_id" --report-file /private/tmp/cas-portfolio-review.json
+```
+
+After reviewing the seller assignments and totals in the private report, apply the same mapping to the explicitly named database.
+
+```sh
+pnpm --filter @repo/db seed:cas-client-portfolios --cas-backup "$cas_backup" --firm-id "$keystar_id" --firm-id "$quanby_id" --unlinked-firm "$quanby_id" --report-file /private/tmp/cas-portfolio-apply.json --apply --expected-database invoicing
+```
+
+This operation uses the existing schema, restores the company type and management links, records its completion manifest and invalidates affected sessions. Repeats validate the management assignments and return the original completion evidence without reapplying it; current invoice counts come from the live directory. Seller IDs, branch ownership, invoice numbers and amounts, payments, journals and saved document evidence stay with their original records.
+
+## Portfolio restoration verification on December 4, 2026
+
+The approved mapping was applied to `invoicing` without a schema change. Both original firm logins were verified against every selected seller: Quanby opened 58 companies containing 626 invoices; Keystar opened 28 companies containing 253. Attempts to switch into the other firm’s portfolio were denied. A repeated apply made no further changes. Original credentials remain valid; firm administrators must sign in again after their old sessions were invalidated. Browser checks confirmed both client selectors, the branch controls, three navigation pages and portfolio totals. Representative preview and archive reads returned the correct seller, including the newly assigned Apostol Dental, ABC and QA clients.
+
+Row counts and complete-row fingerprints matched before and after restoration across invoices, invoice lines, payments, returns, refunds, credit documents, journals, journal lines and archived transaction documents. All 879 original seller-owned invoices remain in place. No invoice was duplicated or reissued. A local PostgreSQL rehearsal verified read-only review, apply, repeat protection and refusal to overwrite later management changes. Shared workspace/auth integration checks passed 93 tests using in-memory PostgreSQL, and four backend authorization/directory suites passed 179 tests.
+
+## Separate synthetic demo seed
+
+For the seven-account demo on an already configured invoicing database, run the explicit demo seed.
+
+```sh
 pnpm --filter @repo/db seed:invoicing --credentials-file /private/tmp/quanby-invoicing-demo-accounts.json
 ```
 

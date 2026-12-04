@@ -9,7 +9,12 @@ import {
 	resolveWorkspaceAccess,
 	WorkspaceAccessError,
 } from "../dist/workspace-access.js"
-import { createWorkspaceDatabase, hasWorkspacePostgres, migration } from "./workspace-fixture.mjs"
+import {
+	createWorkspaceDatabase,
+	grantPlatformForTest,
+	hasWorkspacePostgres,
+	migration,
+} from "./workspace-fixture.mjs"
 
 const deletionMigrationName = "20261112120000_client_workspace_deletion.sql"
 const deletionMigration = readFileSync(
@@ -46,6 +51,7 @@ test(
 	"workspace deletion migration preserves records and denies access to deleted clients",
 	{ skip: !hasWorkspacePostgres },
 	async t => {
+		grantPlatformForTest(t, "owner,staff,viewer,other-owner,unassigned")
 		const fixture = await createWorkspaceDatabase()
 		const { postgres, db } = fixture
 		async function snapshot() {

@@ -42,7 +42,13 @@ export async function resolveCompanyBranchScope(
 		!actor.companyId ||
 		(actor.homeCompanyId &&
 			actor.homeCompanyId !== actor.companyId &&
-			!isPlatformAdministrator(actor.id))
+			!isPlatformAdministrator(actor.id) &&
+			!(
+				actor.isFirmAdmin &&
+				actor.isClientWorkspace &&
+				actor.isAdmin &&
+				actor.workspaceRole === "administrator"
+			))
 	)
 		throw new ForbiddenException("Return to your own company workspace before continuing.")
 	if (options.write && (!canWriteCompanyAccounting(actor) || actor.workspaceRole === "viewer"))

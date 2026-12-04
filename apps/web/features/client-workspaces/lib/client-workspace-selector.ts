@@ -20,7 +20,7 @@ export function clientWorkspaceSelector(directory: ClientWorkspaceDirectory | un
 			policy?.visible &&
 			clients.length >= minimum &&
 			policy.activeClientCount >= minimum &&
-			(policy.mode !== "firm_admin" || directory?.canManage)
+			directory?.canSelectClients === true
 		),
 		mode: policy?.mode ?? "hidden",
 		clients,

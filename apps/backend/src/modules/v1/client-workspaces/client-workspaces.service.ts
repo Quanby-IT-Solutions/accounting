@@ -206,16 +206,107 @@ export class ClientWorkspacesService {
 		})
 	}
 
+	private async invoiceCounts(ids: string[], staff?: CurrentActor) {
+		if (!ids.length) return new Map<string, number>()
+		const branchScope = staff
+			? sql`AND EXISTS (SELECT 1 FROM users u JOIN branches b ON b.id=u.branch_id
+			WHERE u.id=${staff.id} AND u.company_id=i.company_id AND b.company_id=i.company_id
+			AND b.is_active=true AND b.status='active' AND b.id=i.branch_id)`
+			: sql``
+		const result = await this.db.execute<{ companyId: string; count: number }>(sql`
+			SELECT i.company_id AS "companyId", count(*)::int AS count FROM sales_invoice i
+			WHERE i.company_id IN (${sql.join(
+				ids.map(id => sql`${id}`),
+				sql`, `
+			)}) ${branchScope}
+			GROUP BY i.company_id`)
+		const rows = Array.isArray(result) ? result : result.rows
+		return new Map(rows.map(row => [row.companyId, row.count]))
+	}
+	private async firmDirectory(actor: CurrentActor, home: Home, sessionId: string) {
+		let activeCompanyId: string | null = null
+		try {
+			const access = await resolveWorkspaceAccess(this.db, this.accessInput(actor, sessionId))
+			if (!access.isFirmAdmin) throw new ForbiddenException("Firm access is no longer available.")
+			activeCompanyId = access.companyId
+		} catch (error) {
+			if (!(error instanceof WorkspaceAccessError) || !error.isFirmAdmin) this.accessError(error)
+		}
+		const result = await this.db.execute<{
+			id: string
+			name: string
+			tradeName: string | null
+			tin: string
+			invoiceCount: number
+			onboardingFinished: boolean
+		}>(sql`
+			SELECT seller.id, seller.legal_name AS name, seller.trade_name AS "tradeName", seller.tin,
+				(SELECT count(*)::int FROM sales_invoice i WHERE i.company_id=seller.id) AS "invoiceCount",
+				(progress.finished_at IS NOT NULL) AS "onboardingFinished"
+			FROM sessions s JOIN users u ON u.id=s.user_id JOIN companies firm ON firm.id=u.company_id
+			JOIN companies seller ON (seller.id=firm.id OR
+				(seller.managing_firm_company_id=firm.id AND seller.workspace_type='business'))
+			LEFT JOIN company_onboarding_progress progress ON progress.company_id=seller.id
+			WHERE s.id=${sessionId} AND s.expires_at>now() AND u.id=${actor.id} AND u."isAdmin"
+				AND NOT u.is_suspended AND u.locked_at IS NULL AND firm.id=${home.id}
+				AND firm.workspace_type='accounting_firm' AND firm.workspace_status='active'
+				AND seller.workspace_status='active'
+			ORDER BY (seller.id=firm.id) DESC,seller.legal_name,seller.id
+		`)
+		const rows = Array.isArray(result) ? result : result.rows
+		if (!rows.length) throw new ForbiddenException("Firm access is no longer available.")
+		const workspaces = rows.map(row => ({
+			...row,
+			tin: row.tin.startsWith("PENDING:") ? "" : row.tin,
+			isHome: row.id === home.id,
+			role: "administrator" as const,
+			canEnter: true,
+			isArchived: false,
+			canManage: false,
+			canDelete: false,
+		}))
+		const activeClientCount = workspaces.filter(row => !row.isHome).length
+		return {
+			homeCompanyId: home.id,
+			activeCompanyId,
+			canManage: false,
+			canCreate: false,
+			canSelectClients: true,
+			portfolioInvoiceCount: workspaces.reduce((sum, row) => sum + row.invoiceCount, 0),
+			creationScope: "standalone" as const,
+			selectorPolicy: {
+				visible: activeClientCount > 0,
+				mode: "firm_admin" as const,
+				activeClientCount,
+			},
+			firm: { id: home.id, name: home.legalName || home.tradeName, enabled: true },
+			workspaces,
+			staff: [],
+		}
+	}
 	async list(userId: string, sessionId: string) {
 		const actor = await this.identity(userId)
 		const home = await this.home(actor)
 		if (!isPlatformAdministrator(actor.id)) {
+			if (
+				home?.workspaceType === "accounting_firm" &&
+				home.workspaceStatus === "active" &&
+				actor.isAdmin
+			)
+				return this.firmDirectory(actor, home, sessionId)
+			const counts = await this.invoiceCounts(
+				home?.workspaceStatus === "active" ? [home.id] : [],
+				actor.isAdmin ? undefined : actor
+			)
+			const invoiceCount = home ? (counts.get(home.id) ?? 0) : 0
 			const role = actor.isAdmin ? ("administrator" as const) : ("accountant" as const)
 			return {
 				homeCompanyId: actor.companyId,
 				activeCompanyId: actor.companyId,
 				canManage: false,
 				canCreate: this.canCreate(actor),
+				canSelectClients: false,
+				portfolioInvoiceCount: invoiceCount,
 				creationScope: "standalone" as const,
 				selectorPolicy: { visible: false, mode: "hidden" as const, activeClientCount: 0 },
 				firm: home ? { id: home.id, name: home.legalName || home.tradeName, enabled: false } : null,
@@ -223,6 +314,7 @@ export class ClientWorkspacesService {
 					? [
 							{
 								id: home.id,
+								invoiceCount,
 								name: home.legalName || home.tradeName,
 								tradeName: home.tradeName,
 								tin: home.tin.startsWith("PENDING:") ? "" : home.tin,
@@ -250,7 +342,19 @@ export class ClientWorkspacesService {
 		const canManage = this.canManage(actor, home)
 		const canCreate = this.canCreate(actor)
 		const firmClients = home
-			? await this.db.select().from(companies).where(eq(companies.managingFirmCompanyId, home.id))
+			? await this.db
+					.select()
+					.from(companies)
+					.where(
+						or(
+							eq(companies.managingFirmCompanyId, home.id),
+							canManage
+								? sql`${companies.workspaceType}='business' AND EXISTS (SELECT 1 FROM companies parent
+				WHERE parent.id=${companies.managingFirmCompanyId} AND parent.managing_firm_company_id=${home.id}
+				AND parent.workspace_type='accounting_firm' AND parent.workspace_status='active')`
+								: undefined
+						)
+					)
 			: []
 		const originClients =
 			canManage && home && ["business", "accounting_firm"].includes(home.workspaceType)
@@ -370,7 +474,10 @@ export class ClientWorkspacesService {
 								(isHome ||
 									(Boolean(role) &&
 										clientManagementEnabled &&
-										company.workspaceType === "business"))
+										(company.workspaceType === "business" ||
+											(canManage &&
+												company.workspaceType === "accounting_firm" &&
+												company.managingFirmCompanyId === home.id))))
 							)),
 				}
 			})
@@ -401,11 +508,16 @@ export class ClientWorkspacesService {
 			const homeWorkspace = workspaces.find(workspace => workspace.isHome)
 			if (homeWorkspace) homeWorkspace.canEnter = false
 		}
+		const counts = await this.invoiceCounts(
+			workspaces.filter(row => row.canEnter).map(row => row.id)
+		)
 		return {
 			homeCompanyId: home?.id ?? null,
 			activeCompanyId,
 			canManage,
 			canCreate,
+			canSelectClients: selectorMode !== "hidden",
+			portfolioInvoiceCount: [...counts.values()].reduce((sum, count) => sum + count, 0),
 			creationScope: this.canCreateManagedClient(actor, home)
 				? ("firm" as const)
 				: ("standalone" as const),
@@ -424,7 +536,7 @@ export class ClientWorkspacesService {
 						enabled: clientManagementEnabled,
 					}
 				: null,
-			workspaces,
+			workspaces: workspaces.map(row => ({ ...row, invoiceCount: counts.get(row.id) ?? 0 })),
 			staff,
 		}
 	}
@@ -510,12 +622,6 @@ export class ClientWorkspacesService {
 
 	async switch(userId: string, sessionId: string, companyId: string) {
 		const actor = await this.identity(userId)
-		// Returning to the fixed home is allowed for first-company onboarding and
-		// clearing legacy selections; it cannot grant another company's authority.
-		if (!isPlatformAdministrator(actor.id) && companyId !== actor.companyId)
-			throw new ForbiddenException(
-				"Company switching requires explicit platform administrator access."
-			)
 		return this.db.transaction(async tx => {
 			const [current] = await tx
 				.select()

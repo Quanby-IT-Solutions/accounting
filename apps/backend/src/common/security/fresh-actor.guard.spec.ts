@@ -46,6 +46,7 @@ function fixture(
 		isAdmin: input.homeIsAdmin,
 		isClientWorkspace: false,
 		workspaceRole: null,
+		isFirmAdmin: false,
 		isReadOnlyWorkspace: false,
 	}))
 	const session = { user: { id: "a", role: "super_administrator" }, session: { id: "session-a" } }
@@ -230,6 +231,7 @@ describe("fresh session state guard", () => {
 			isAdmin: workspaceRole === "administrator",
 			isClientWorkspace: true,
 			workspaceRole,
+			isFirmAdmin: false,
 			isReadOnlyWorkspace: workspaceRole === "viewer",
 		}
 	}

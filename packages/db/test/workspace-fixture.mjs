@@ -58,3 +58,12 @@ export async function createWorkspaceDatabase() {
 		close: () => postgres.close(),
 	}
 }
+
+export function grantPlatformForTest(t, ids) {
+	const previous = process.env.PLATFORM_ADMIN_USER_IDS
+	process.env.PLATFORM_ADMIN_USER_IDS = ids
+	t.after(() => {
+		if (previous === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS
+		else process.env.PLATFORM_ADMIN_USER_IDS = previous
+	})
+}

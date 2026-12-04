@@ -60,6 +60,7 @@ function directory(mode = "firm_admin", clients = [client("a")], changes = {}) {
 		homeCompanyId: "home",
 		activeCompanyId: "home",
 		canCreate: true,
+		canSelectClients: true,
 		canManage: mode === "firm_admin",
 		firm: { id: "home", name: "Example Firm", enabled: true },
 		selectorPolicy: { visible: true, mode, activeClientCount: clients.length },
@@ -88,7 +89,7 @@ test("only verified firm admins with active clients or accountants with multiple
 	assert.equal(
 		policy.clientWorkspaceSelector(directory("firm_admin", [client("a")], { canManage: false }))
 			.visible,
-		false
+		true
 	)
 	assert.equal(
 		policy.clientWorkspaceSelector(
@@ -452,10 +453,10 @@ test("verified firm administration keeps every authorized managed client visible
 		"firm_admin",
 		[
 			client("a", { role: "viewer" }),
-			client("b", { role: null, canManage: false }),
+			client("b", { role: null, canManage: false, invoiceCount: 31 }),
 			client("c", { role: "accountant" }),
 		],
-		{ activeCompanyId: "a", staff: [] }
+		{ activeCompanyId: "a", staff: [], canManage: false, portfolioInvoiceCount: 253 }
 	)
 	const app = picker({
 		directory: data,
@@ -470,7 +471,9 @@ test("verified firm administration keeps every authorized managed client visible
 		["home", "a", "b", "c"]
 	)
 	assert.match(text(app.find("DialogDescription")[0]), /managed by your company/)
-	assert.match(text(app.find("DialogContent")[0]), /Manage clients/)
+	assert.match(text(app.find("DialogDescription")[0]), /253 invoices across your portfolio/)
+	assert.match(text(app.find("DialogContent")[0]), /31 invoices/)
+	assert.match(text(app.find("DialogContent")[0]), /View assigned clients/)
 	app
 		.find("CommandItem")
 		.find(option => option.props.value.startsWith("b "))

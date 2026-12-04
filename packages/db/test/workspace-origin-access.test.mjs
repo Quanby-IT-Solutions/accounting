@@ -8,7 +8,11 @@ import {
 	resolveWorkspaceAccess,
 	WorkspaceAccessError,
 } from "../dist/workspace-access.js"
-import { createWorkspaceDatabase, hasWorkspacePostgres } from "./workspace-fixture.mjs"
+import {
+	createWorkspaceDatabase,
+	grantPlatformForTest,
+	hasWorkspacePostgres,
+} from "./workspace-fixture.mjs"
 
 const clientId = "staff-origin-client"
 const owner = {
@@ -34,6 +38,7 @@ test(
 	"firm-origin client access requires exact durable creation proof and never changes ownership",
 	{ skip: !hasWorkspacePostgres },
 	async t => {
+		grantPlatformForTest(t, "owner,staff,viewer,other-owner,unassigned")
 		const fixture = await createWorkspaceDatabase()
 		const { postgres, db } = fixture
 		const direct = input =>
@@ -84,6 +89,7 @@ test(
 						isAdmin: true,
 						isClientWorkspace: true,
 						workspaceRole: "administrator",
+						isFirmAdmin: true,
 						isReadOnlyWorkspace: false,
 					})
 					await postgres.query("UPDATE sessions SET active_company_id=$1 WHERE id='owner-a'", [
@@ -284,6 +290,7 @@ test(
 	"root business company administrators can discover exact company-origin clients without converting the company during reads",
 	{ skip: !hasWorkspacePostgres },
 	async t => {
+		grantPlatformForTest(t, "owner,staff,viewer,other-owner,unassigned")
 		const fixture = await createWorkspaceDatabase()
 		const { postgres, db } = fixture
 		const ids = Array.from(

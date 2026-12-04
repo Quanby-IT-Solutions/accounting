@@ -20,11 +20,13 @@ export function installBranchWorkspaceGuard(
 	onStale?: () => void
 ) {
 	const original = host.fetch
+	let disposed = false
 	const guarded: typeof fetch = async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input), host.location.href)
 		if (
+			disposed ||
 			!isWorkspaceApi(url, host.location.origin) ||
-			/\/api\/v\d+\/branch-workspaces\/?$/.test(url.pathname)
+			/\/api\/v\d+\/(?:branch-workspaces\/?$|client-workspaces(?:\/|$))/.test(url.pathname)
 		)
 			return original.call(host, input, init)
 		const headers = new Headers(
@@ -55,6 +57,7 @@ export function installBranchWorkspaceGuard(
 	}
 	host.fetch = guarded
 	return () => {
+		disposed = true
 		if (host.fetch === guarded) host.fetch = original
 	}
 }

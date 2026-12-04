@@ -88,6 +88,7 @@
 		"seed:invoicing": "tsx src/seed-invoicing.ts",
 		"seed:cas-invoices": "tsx src/seed-cas-invoices.ts",
 		"seed:cas-accounts": "tsx src/seed-cas-accounts.ts",
+		"seed:cas-client-portfolios": "tsx src/seed-cas-client-portfolios.ts",
 		"drop": "tsx src/drop.ts",
 		"fresh": "pnpm drop && pnpm push && pnpm seed",
 		"test": "pnpm build && node --test test/*.test.mjs"

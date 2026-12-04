@@ -24,10 +24,7 @@ import {
 } from "@/core/components/ui/alert-dialog"
 import { Button } from "@/core/components/ui/button"
 import { createQueryClient } from "@/services/tanstack-query/query-client"
-import {
-	installWorkspaceSessionGuard,
-	type WorkspaceIdentity,
-} from "@/features/client-workspaces/lib/workspace-session"
+import type { WorkspaceIdentity } from "@/features/client-workspaces/lib/workspace-session"
 import { startOfflineRuntime } from "@/features/offline/lib/offline-runtime"
 
 import { loadBranchWorkspaces, type BranchWorkspaceDirectory } from "../api/branch-workspaces"
@@ -64,9 +61,11 @@ export function useBranchWorkspaces() {
 
 export function BranchWorkspacesProvider({
 	identity,
+	canSelectClients = false,
 	children,
 }: {
 	identity: WorkspaceIdentity
+	canSelectClients?: boolean
 	children: ReactNode
 }) {
 	const [directory, setDirectory] = useState<BranchWorkspaceDirectory | null>(null)
@@ -83,17 +82,12 @@ export function BranchWorkspacesProvider({
 	const scopeKey = branchWorkspaceKey(identity, branchId)
 	const client = useMemo(() => createQueryClient(scopeKey), [scopeKey])
 	useLayoutEffect(() => {
-		const sessionGuard = installWorkspaceSessionGuard(window, identity, () => setStale(true))
-		const stopBranch = installBranchWorkspaceGuard(
+		return installBranchWorkspaceGuard(
 			window,
 			identity,
 			() => selection.current,
 			() => setStale(true)
 		)
-		return () => {
-			stopBranch()
-			sessionGuard.stop()
-		}
 	}, [identity.userId, identity.sessionId, identity.companyId])
 	useLayoutEffect(() => {
 		if (!identity.companyId) return
@@ -249,6 +243,11 @@ export function BranchWorkspacesProvider({
 								? "Your company access changed. Reload before continuing."
 								: "Verifying your branch workspace…")}
 					</p>
+					{canSelectClients && (error || isStale) ? (
+						<a className="block underline" href="/accounting/client-workspaces">
+							Choose a client workspace
+						</a>
+					) : null}
 					{error || isStale ? (
 						<Button variant="outline" onClick={() => window.location.reload()}>
 							Reload workspace

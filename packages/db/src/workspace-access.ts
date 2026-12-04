@@ -11,6 +11,7 @@ export type WorkspaceAccess = {
 	homeCompanyId: string | null
 	role: HomeRole
 	isAdmin: boolean
+	isFirmAdmin: boolean
 	isClientWorkspace: boolean
 	workspaceRole: CompanyWorkspaceRole | null
 	isReadOnlyWorkspace: boolean
@@ -26,7 +27,10 @@ export type WorkspaceAccessInput = {
 
 export class WorkspaceAccessError extends Error {
 	readonly statusCode: 401 | 403
-	constructor(readonly code: "SESSION_UNAVAILABLE" | "WORKSPACE_ACCESS_DENIED") {
+	constructor(
+		readonly code: "SESSION_UNAVAILABLE" | "WORKSPACE_ACCESS_DENIED",
+		readonly isFirmAdmin = false
+	) {
 		super(
 			code === "SESSION_UNAVAILABLE"
 				? "Your session is unavailable."
@@ -56,6 +60,7 @@ type AccessRow = {
 	targetStatus: string | null
 	membershipRole: string | null
 	targetHasFirmOrigin: boolean
+	targetParentIsHomeFirm: boolean
 }
 
 type WorkspaceDatabase = Pick<DBClient, "execute">
@@ -89,9 +94,15 @@ async function resolveAccess(
 	target?: { companyId: string | null }
 ): Promise<WorkspaceAccess> {
 	if (!input.userId || !input.sessionId) throw new WorkspaceAccessError("SESSION_UNAVAILABLE")
+	const platform = (process.env.PLATFORM_ADMIN_USER_IDS ?? "")
+		.split(",")
+		.some(id => id.trim() === input.userId)
 	const selection = target
 		? sql`${target.companyId}`
-		: sql`CASE WHEN EXISTS (
+		: !platform
+			? sql`CASE WHEN u."isAdmin" AND home.workspace_type='accounting_firm' AND home.workspace_status='active'
+				THEN coalesce(s.active_company_id,u.company_id) ELSE u.company_id END`
+			: sql`CASE WHEN EXISTS (
 				SELECT 1 FROM companies selected
 				WHERE selected.id = s.active_company_id
 					AND selected.id IS DISTINCT FROM u.company_id
@@ -114,6 +125,9 @@ async function resolveAccess(
 			home.id AS "homeId", home.workspace_type AS "homeType", home.workspace_status AS "homeStatus", home.managing_firm_company_id AS "homeFirmId",
 			target.id AS "targetId", target.managing_firm_company_id AS "targetFirmId", target.created_by_id AS "targetCreatedById",
 			target.workspace_type AS "targetType", target.workspace_status AS "targetStatus",
+			EXISTS (SELECT 1 FROM companies parent WHERE parent.id=target.managing_firm_company_id
+				AND parent.managing_firm_company_id=home.id AND parent.workspace_type='accounting_firm'
+				AND parent.workspace_status='active') AS "targetParentIsHomeFirm",
 			membership.role AS "membershipRole", (${firmOriginClientCondition({ id: sql`target.id`, createdById: sql`target.created_by_id`, managingFirmCompanyId: sql`target.managing_firm_company_id`, workspaceType: sql`target.workspace_type` }, sql`home.id`)}) AS "targetHasFirmOrigin"
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
@@ -134,12 +148,19 @@ async function resolveAccess(
 	) {
 		throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
 	}
+	const isFirmAdmin = Boolean(
+		row.homeIsAdmin &&
+		row.homeId &&
+		row.homeType === "accounting_firm" &&
+		row.homeStatus === "active"
+	)
 	const selectedCompanyId = row.effectiveCompanyId
 	const home = {
 		companyId: row.homeCompanyId,
 		homeCompanyId: row.homeCompanyId,
 		role: row.homeRole,
 		isAdmin: row.homeIsAdmin,
+		isFirmAdmin,
 		isClientWorkspace: false,
 		workspaceRole: null,
 		isReadOnlyWorkspace: false,
@@ -147,6 +168,7 @@ async function resolveAccess(
 	// Independent workspaces require both the original creator and a current admin grant.
 	// A stored standalone selection is validated here even when its grant was revoked.
 	if (
+		platform &&
 		selectedCompanyId &&
 		selectedCompanyId !== row.homeCompanyId &&
 		row.targetId === selectedCompanyId &&
@@ -161,6 +183,7 @@ async function resolveAccess(
 			homeCompanyId: row.homeCompanyId,
 			role: "super_administrator",
 			isAdmin: true,
+			isFirmAdmin,
 			isClientWorkspace: true,
 			workspaceRole: "administrator",
 			isReadOnlyWorkspace: false,
@@ -171,20 +194,27 @@ async function resolveAccess(
 			throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
 		return home
 	}
-	if (
-		!row.homeCompanyId ||
-		!["business", "accounting_firm"].includes(row.homeType ?? "") ||
-		row.homeFirmId !== null ||
-		row.homeStatus !== "active" ||
-		row.targetId !== selectedCompanyId ||
-		(row.targetFirmId !== row.homeCompanyId &&
-			!(row.homeIsAdmin && row.homeFirmId === null && row.targetHasFirmOrigin)) ||
-		row.targetType !== "business" ||
-		row.targetStatus !== "active" ||
-		(!row.homeIsAdmin &&
-			!["administrator", "accountant", "viewer"].includes(row.membershipRole ?? ""))
-	) {
-		throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
+	const activeTarget = row.targetId === selectedCompanyId && row.targetStatus === "active"
+	const direct = row.targetFirmId === row.homeCompanyId
+	const business = row.targetType === "business"
+	const portfolioChild = isFirmAdmin && direct && business
+	const platformRoot =
+		platform &&
+		row.homeId &&
+		row.homeStatus === "active" &&
+		row.homeFirmId === null &&
+		(row.homeType === "business" || row.homeType === "accounting_firm")
+	const platformManaged =
+		platformRoot &&
+		business &&
+		((direct &&
+			(row.homeIsAdmin ||
+				["administrator", "accountant", "viewer"].includes(row.membershipRole ?? ""))) ||
+			(row.homeIsAdmin && (row.targetHasFirmOrigin || row.targetParentIsHomeFirm)))
+	const platformFirm =
+		platformRoot && row.homeIsAdmin && direct && row.targetType === "accounting_firm"
+	if (!activeTarget || !(portfolioChild || platformManaged || platformFirm)) {
+		throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED", isFirmAdmin)
 	}
 	const workspaceRole: CompanyWorkspaceRole = row.homeIsAdmin
 		? "administrator"
@@ -194,6 +224,7 @@ async function resolveAccess(
 		homeCompanyId: row.homeCompanyId,
 		role: workspaceRole === "accountant" ? "accountant" : "super_administrator",
 		isAdmin: workspaceRole === "administrator",
+		isFirmAdmin,
 		isClientWorkspace: true,
 		workspaceRole,
 		isReadOnlyWorkspace: workspaceRole === "viewer",

@@ -22,6 +22,7 @@ export type CurrentActor = Pick<
 	branchId?: number | null
 	/** Verified per-request selection; never changes the user's assigned branch. */
 	workspaceBranchId?: number | null
+	isFirmAdmin?: boolean
 	isClientWorkspace?: boolean
 	workspaceRole?: "administrator" | "accountant" | "viewer" | null
 }

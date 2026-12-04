@@ -12,7 +12,7 @@ test("ordinary client session ignores legacy selected companies and preserves as
 			execute: async statement => {
 				const query = new PgDialect().sqlToQuery(statement)
 				assert.doesNotMatch(query.sql, /CASE WHEN EXISTS/)
-				assert.equal(query.params[0], "own-company")
+				assert.match(query.sql, /ELSE u.company_id END/)
 				return [
 					{
 						homeCompanyId: "own-company",
@@ -57,7 +57,7 @@ test("company administrator role and incoming flags cannot grant platform access
 			execute: async statement => {
 				const query = new PgDialect().sqlToQuery(statement)
 				assert.doesNotMatch(query.sql, /CASE WHEN EXISTS/)
-				assert.equal(query.params[0], "own-company")
+				assert.match(query.sql, /ELSE u.company_id END/)
 				return [
 					{
 						homeCompanyId: "own-company",
@@ -92,4 +92,47 @@ test("company administrator role and incoming flags cannot grant platform access
 		if (previous === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS
 		else process.env.PLATFORM_ADMIN_USER_IDS = previous
 	}
+})
+
+test("firm projection clears home branch and keeps verified home recovery after reparenting", async () => {
+	const payload = {
+		user: {
+			id: "portfolio-user",
+			companyId: "firm",
+			role: "accountant",
+			isAdmin: true,
+			branchId: 7,
+			officeId: 3,
+		},
+		session: { id: "firm-session" },
+	}
+	const row = {
+		homeCompanyId: "firm",
+		homeId: "firm",
+		homeType: "accounting_firm",
+		homeFirmId: "platform",
+		homeStatus: "active",
+		homeIsAdmin: true,
+		homeRole: "accountant",
+		activeCompanyId: "seller",
+		effectiveCompanyId: "seller",
+		targetId: "seller",
+		targetFirmId: "firm",
+		targetStatus: "active",
+		targetType: "business",
+	}
+	const db = { execute: async () => [row] }
+	const selected = await projectWorkspaceSession(db, payload)
+	assert.equal(selected.user.isFirmAdmin, true)
+	assert.equal(selected.user.isPlatformAdmin, false)
+	assert.equal(selected.user.companyId, "seller")
+	assert.equal(selected.user.branchId, null)
+	assert.equal(selected.user.officeId, null)
+	row.targetFirmId = "other"
+	const revoked = await projectWorkspaceSession(db, payload)
+	assert.equal(revoked.user.companyId, null)
+	assert.equal(revoked.user.isAdmin, false)
+	assert.equal(revoked.user.isFirmAdmin, true)
+	assert.equal(revoked.user.homeCompanyId, "firm")
+	assert.equal(revoked.user.workspaceAccessUnavailable, true)
 })

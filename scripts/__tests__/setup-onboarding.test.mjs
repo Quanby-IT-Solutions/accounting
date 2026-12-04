@@ -855,6 +855,7 @@ async function workspaceFixture({
 	role = "accountant",
 	isAdmin = false,
 	isPlatformAdmin = false,
+	isFirmAdmin = false,
 	companyId = "company-a",
 	onboardingFinished = false,
 	pathname = "/dashboard",
@@ -929,6 +930,7 @@ async function workspaceFixture({
 								role,
 								isAdmin,
 								isPlatformAdmin,
+								isFirmAdmin,
 								companyId,
 								workspaceAccessUnavailable,
 							},
@@ -1287,4 +1289,43 @@ test("registered form state is company-scoped and malformed lists fail closed", 
 		clone(progress.normalizeSetupProgress({ companyId: "b" }).registeredBirForms),
 		[]
 	)
+})
+
+test("a verified firm administrator can recover through the client directory", async () => {
+	const fixture = await workspaceFixture({
+		pathname: "/accounting/client-workspaces",
+		isFirmAdmin: true,
+		companyId: null,
+		workspaceAccessUnavailable: true,
+	})
+	const tree = await fixture.render()
+	assert.equal(tree.type, "ClientWorkspacesProvider")
+	assert.deepEqual(fixture.calls, [])
+})
+
+test("seller selection precedes branch selection in the workspace and during setup", async () => {
+	for (const onboarding of [false, true]) {
+		for (const isFirmAdmin of [false, true]) {
+			const fixture = await workspaceFixture({
+				isFirmAdmin,
+				isAdmin: true,
+				pathname: onboarding ? "/accounting/company-profile" : "/dashboard",
+				onboardingFinished: !onboarding,
+				allowedRoutes: ["/dashboard", "/accounting/company-profile"],
+			})
+			const tree = await fixture.render()
+			assert.equal(tree.type, "ClientWorkspacesProvider")
+			assert.equal(tree.props.canSelectClients, isFirmAdmin)
+			const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
+			const selectors = nodes(onboarding ? tree : sidebar.props.workspaceSwitcher)
+				.map(node => node.type)
+				.filter(type => ["ClientWorkspaceSwitcher", "BranchWorkspaceSwitcher"].includes(type))
+			assert.deepEqual(
+				selectors,
+				isFirmAdmin
+					? ["ClientWorkspaceSwitcher", "BranchWorkspaceSwitcher"]
+					: ["BranchWorkspaceSwitcher"]
+			)
+		}
+	}
 })
