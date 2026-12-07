@@ -43,6 +43,14 @@ Invoice PDF previews and downloads require Playwright's Chromium browser. Produc
 pnpm --filter @repo/backend exec playwright install chromium
 ```
 
+## Lint and format
+
+`pnpm lint` and `pnpm format` only check; they never rewrite files. Use `pnpm lint:fix` and `pnpm format:fix` to apply fixes. The Node version for CI and `nvm` is in `.nvmrc`. CI (`.github/workflows/ci.yml`) runs Typecheck, Lint and Format on every pull request into `electronic-invoicing`. These checks don't block merges yet (see `docs/TICKETS.md` CI-6 and CI-7).
+
+## Template sync
+
+This repository was copied from `turbo-template` at `453b7fa4` and shares no git history with it. Template changes are ported selectively, never merged. [`docs/TEMPLATE-SYNC.md`](docs/TEMPLATE-SYNC.md) records every template file since that baseline, its status and its ticket. It also lists the opt-in settings and explains how to take the next template update. The rules every port follows are in [`docs/PRD.md`](docs/PRD.md), the binding names are in [`docs/DOMAIN-MODEL.md`](docs/DOMAIN-MODEL.md), and the work items are in [`docs/TICKETS.md`](docs/TICKETS.md).
+
 ## Verification
 
 These checks compile code or use mocked data; they do not modify the shared database:

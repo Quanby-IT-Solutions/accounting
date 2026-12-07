@@ -1,0 +1,818 @@
+# Template sync ledger: turbo-template → Quanby E-Invoicing
+
+Records which template changes `electronic-invoicing` has taken. Baseline (the commit accounting was copied from): `453b7fa4` (12 Feb 2026). Current template head: `94c9e2c` (7 Dec 2026). Seeded on 7 Dec 2026 from the full template diff `453b7fa4..94c9e2c`: **753 files, 0 unassigned**. Decision IDs (D5 to D26) are in `docs/PRD.md`; tickets are in `docs/TICKETS.md`.
+
+## Status values
+`candidate` → `port` / `adapt` / `skip` → `in_progress` → `ported` → `verified` (or `reopened`). Each ticket PR updates its own rows only.
+
+## Opt-in settings
+Every default keeps today's behaviour. Operators choose per deployment.
+
+| Key | App | Default (= today) | Recommended when hardening | Ticket |
+|---|---|---|---|---|
+| `AUTH_SECRET_ENFORCE` | auth, backend | `false`: missing, placeholder or short secret only **warns** | `true` (fails on missing or placeholder) | AUTH-1 |
+| `CORS_ORIGINS`, `BETTER_AUTH_TRUSTED_ORIGINS` (existing) | backend, auth | unchanged; malformed entries are only **warned** about | fix the warned entries | AUTH-5 |
+| `AUTH_CLIENT_ADDRESS_MODE` | backend, auth | `legacy` (today's `extractRequestIp`) | `trusted` | AUTH-2 |
+| `FORWARD_CLIENT_ADDRESS` | web | `false` | `true` (with `trusted`) | AUTH-2 |
+| `TRUSTED_PROXY_CIDRS` (existing) | backend | unchanged | gateway and web container addresses | AUTH-2 |
+| `AUTH_BODY_LIMIT_BYTES` | backend | unset (no extra cap) | `102400` | AUTH-3 |
+| `LOG_FORMAT` | backend | `nest` (today's logger and output) | `json` | OBS-1, AUTH-4 |
+| `LOG_LEVEL` | backend | `info` (applies only when `LOG_FORMAT=json`) | `info` | OBS-1 |
+| `SECURITY_HEADERS_PROFILE` | backend | `current` (today's four headers, set where they are today) | `strict` | API-1 |
+| `ENABLE_HSTS` | backend | `false` (applies only to `strict`) | `true` on HTTPS-only deployments | API-1 |
+| `ENABLE_API_DOCS` | backend | `true` (today: docs always on) | `false` in production | API-2 |
+| `HEALTH_DETAILS` | backend | `full` (today's body) | `minimal` in production | API-2 |
+| `CLIENT_ERROR_JSON` | backend | `false` (today's body-parser error output) | `true` | API-3 |
+| `THROTTLE_ENABLED` | backend | `false` | `true` | API-4 |
+| `THROTTLE_TTL` / `THROTTLE_LIMIT` | backend | `60000` / `600` (used only when enabled) | same | API-4 |
+| `THROTTLE_STRICT_TTL` / `THROTTLE_STRICT_LIMIT` | backend | `60000` / `10` (used only when enabled) | same | API-4 |
+| `NEXT_PUBLIC_SHOW_ERROR_REFERENCE` | web | `false` | `true` after product sign-off | OBS-2 |
+| `REDIS_URL` | backend, auth | unset (in-memory) | set only with several backend replicas | RED-1 |
+| `REDIS_KEY_PREFIX` | backend, auth | `qeinvoicing` | same | RED-1 |
+| `SENTRY_ENABLED`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | backend | `false`, unset, `NODE_ENV`, `0` | per deployment (D3) | OBS-3 |
+| `NEXT_PUBLIC_SENTRY_ENABLED`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_ENVIRONMENT`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | web (build time) | `false`, unset, `NODE_ENV`, `0` | per deployment (D3) | OBS-3 |
+| `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | backend | `false`, unset, `qeinvoicing-backend` | per deployment | OBS-4 |
+| `POSTHOG_ENABLED`, `POSTHOG_TOKEN`, `POSTHOG_HOST`, `POSTHOG_FEATURE_FLAGS_SECRET_KEY` | backend | `false`, unset, unset, unset | per deployment (D3) | OBS-5 |
+| `NEXT_PUBLIC_POSTHOG_ENABLED`, `NEXT_PUBLIC_POSTHOG_TOKEN`, `NEXT_PUBLIC_POSTHOG_HOST` | web (build time) | `false`, unset, unset | per deployment (D3) | OBS-5 |
+| `SEED_PROTECTED_DATABASES` | db | `invoicing` (comma list) | add any other shared or production names | E2E-1 |
+| `SEED_ALLOW_PROTECTED_DATABASE` | db | unset; must equal the exact database name to override (logged) | never in routine work | E2E-1 |
+| `E2E_BASE_URL`, `E2E_BACKEND_URL`, `E2E_NO_WEBSERVER` | e2e-web | `http://localhost:3001`, `http://localhost:3000`, unset. There is no database URL key: the harness owns its database, and credentials come from the demo seed's temp credentials file. | n/a | E2E-2 |
+| `API_BASE_URL` (Flutter `--dart-define`) | mobile | none; release builds require `https://` | n/a | MOB-1 |
+| `SENTRY_DSN`, `POSTHOG_TOKEN`, `POSTHOG_HOST` (Flutter `--dart-define`) | mobile | unset, which means off | per deployment (D3) | MOB-4 |
+
+## Taking the next template update
+1. `git fetch` the template and diff it from the head recorded above: `git diff --name-status <head>..<new-head>`.
+2. Add one row per changed file below, with status `candidate`.
+3. Assign each row to an existing ticket, a new ticket, or a PRD skip decision. Never merge the template history.
+4. Port through tickets that follow the zero-impact rule (`docs/PRD.md`), then update the head above.
+5. Before bumping a dependency the template has bumped, read its tracked-upgrade notes (template `docs/UPGRADES.md`). For example, the Drizzle beta.20 migrations-table alter is DEP-3's zero-diff proof. Coverage floors from the template's `docs/QA-SETUP-CHANGES.md` are minimums: CI-6 sets accounting's own floors at the measured value and never lowers them.
+6. Keep each port to one concern per PR, so it can be reverted on its own. Record the PR's default-mode diff (SYNC-2) in its description.
+
+## Summary
+| Destination | Files |
+|---|---|
+| Ported by a ticket | 447 |
+| Shared wiring (lines added by the owning ticket) | 25 |
+| Skipped with a PRD decision | 281 |
+| **Total** | **753** |
+
+Template deletions: the 14 deleted files that still exist in accounting are all `skip`, so **no accounting file is deleted**. The 28 deletions assigned to tickets are in `.ruler/` and `apps/mobile/`, which accounting no longer has, so porting the current template version deletes nothing.
+
+Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreBuildErrors` removal is ported conditionally (CI-6); the switch of env validation in CI to `SKIP_ENV_VALIDATION` is `skip`, pending a team decision.
+
+## Ledger
+| item | template_source | status | ticket | accounting_paths | notes |
+|---|---|---|---|---|---|
+| `.claude/agents/backend-developer.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.claude/agents/code-reviewer.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.claude/agents/devops-infra.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.claude/agents/fullstack-developer.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.claude/agents/web-frontend-developer.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.qwen/settings.json` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/AGENTS.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/agent-skill-utilization.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/backend-rules.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/packages-rules.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/project-rules.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/ruler.toml` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/aws-infrastructure/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/better-auth/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/ci-cd-pipelines/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/code-review-and-quality/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/code-review-and-quality/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/code-review-and-quality/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/code-review-and-quality/references/shared/performance-checklist.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/code-review-and-quality/references/shared/security-checklist.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/docker-deployment/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/drizzle-postgres/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/error-handling-logging/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/grilling/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/grilling/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/grilling/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/grilling/agents/openai.yaml` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/mobile-store-release/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/REFERENCE.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/SKILL.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/VALIDATION.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/examples/README.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/examples/better-auth-session-guard.example.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/examples/contract-first-crud.example.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/examples/jwt-authentication.example.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/examples/user-management-crud.example.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/TEST-RESULTS.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/contract.template.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/controller.template.ts` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/dto.template.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/entity.template.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/module.template.ts` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/repository.template.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/service.spec.template.ts` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/service.template.ts` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/table.template.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nestjs-framework/templates/test-templates.js` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nextjs-app-router/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/nginx-proxy/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/observability-sentry/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/orpc-contracts/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/planning-and-task-breakdown/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/planning-and-task-breakdown/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/planning-and-task-breakdown/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/planning-and-task-breakdown/references/shared/definition-of-done.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/redis-caching/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/security-hardening/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/spec-driven-development/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/spec-driven-development/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/spec-driven-development/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/systematic-debugging/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/systematic-debugging/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/systematic-debugging/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/systematic-debugging/condition-based-waiting-example.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/systematic-debugging/condition-based-waiting.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/systematic-debugging/defense-in-depth.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/systematic-debugging/find-polluter.sh` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/systematic-debugging/root-cause-tracing.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/tailwind-shadcn/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/tanstack-query-orpc/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/test-driven-development/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/test-driven-development/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/test-driven-development/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/test-driven-development/writing-good-tests.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/testing-strategies/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/ticket-to-pr-flow/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/turborepo-monorepo/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/vercel-react-best-practices/SKILL.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/verification-before-completion/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/verification-before-completion/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/verification-before-completion/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/web-rules.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `apps/backend/src/config/scalar-bundle.spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
+| `apps/backend/src/config/scalar-bundle.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
+| `apps/backend/src/config/security-headers.config.spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
+| `apps/backend/src/config/security-headers.config.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
+| `apps/backend/test/api-docs-csp.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
+| `apps/backend/src/config/api-docs.config.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `apps/backend/src/config/docs-page.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `apps/backend/src/config/docs-page.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `apps/backend/src/config/swagger.config.ts` | `453b7fa4..94c9e2c` modified | adapt | API-2 | same path (exists) |  |
+| `apps/backend/src/modules/v1/health/health.service.ts` | `453b7fa4..94c9e2c` modified | adapt | API-2 | same path (exists) |  |
+| `apps/backend/src/utils/health-check.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `apps/backend/src/utils/health-check.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `apps/backend/src/utils/openapi.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `apps/backend/src/utils/openapi.ts` | `453b7fa4..94c9e2c` modified | adapt | API-2 | same path (exists) |  |
+| `packages/auth/src/api-docs.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `packages/auth/src/api-docs.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `apps/backend/src/common/filters/client-request-error.spec.ts` | `453b7fa4..94c9e2c` added | port | API-3 | new |  |
+| `apps/backend/src/common/filters/client-request-error.ts` | `453b7fa4..94c9e2c` added | port | API-3 | new |  |
+| `apps/backend/src/common/filters/http-exception.filter.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-3 | same path (exists) |  |
+| `apps/backend/src/common/filters/http-exception.filter.ts` | `453b7fa4..94c9e2c` modified | adapt | API-3 | same path (exists) |  |
+| `apps/backend/src/shared/decorators/strict-throttle.decorator.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
+| `apps/backend/src/shared/guards/throttler-proxy.guard.spec.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
+| `apps/backend/src/shared/guards/throttler-proxy.guard.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
+| `packages/auth/src/secret-schema.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-1 | new |  |
+| `packages/auth/src/secret-schema.ts` | `453b7fa4..94c9e2c` added | port | AUTH-1 | new |  |
+| `apps/backend/src/config/auth-client-address.runner.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
+| `apps/backend/src/config/auth-client-address.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
+| `apps/backend/src/config/auth-path-boundary.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
+| `apps/web/core/lib/forwarded-for.test.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
+| `apps/web/core/lib/server-utils.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
+| `packages/auth/src/client-address.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
+| `apps/backend/src/common/auth-body-limit.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-3 | new |  |
+| `apps/backend/src/common/auth-body-limit.ts` | `453b7fa4..94c9e2c` added | port | AUTH-3 | new |  |
+| `apps/backend/src/config/body-limits.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-3 | new |  |
+| `packages/auth/src/auth-logger.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-4 | new |  |
+| `packages/auth/src/auth-logger.ts` | `453b7fa4..94c9e2c` added | port | AUTH-4 | new |  |
+| `packages/auth/src/safe-database-errors.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-4 | new |  |
+| `packages/auth/src/safe-database-errors.ts` | `453b7fa4..94c9e2c` added | port | AUTH-4 | new |  |
+| `packages/auth/src/origin-list.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-5 | new |  |
+| `packages/auth/src/origin-list.ts` | `453b7fa4..94c9e2c` added | port | AUTH-5 | new |  |
+| `packages/auth/README.md` | `453b7fa4..94c9e2c` modified | port | CI-1 | new | test wiring / docs |
+| `packages/auth/package.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
+| `packages/auth/turbo.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
+| `packages/auth/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-1 | new | test wiring / docs |
+| `packages/db/.env.example` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
+| `packages/db/README.md` | `453b7fa4..94c9e2c` modified | port | CI-1 | new | test wiring / docs |
+| `packages/db/package.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
+| `packages/db/turbo.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
+| `packages/db/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-1 | new | test wiring / docs |
+| `TESTING.md` | `453b7fa4..94c9e2c` added | port | CI-1/CI-2 | new |  |
+| `turbo.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1/CI-2 | same path (exists) |  |
+| `vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-1/CI-2 | new |  |
+| `apps/web/test-tailwind.tsx` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
+| `apps/web/test/server-only-stub.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
+| `apps/web/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
+| `apps/web/vitest.setup.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
+| `.husky/pre-push` | `453b7fa4..94c9e2c` added | port | CI-4 | new |  |
+| `.github/workflows/auto-draft-pr.yml` | `453b7fa4..94c9e2c` added | port | CI-5 | new |  |
+| `scripts/tickets-to-issues.mjs` | `453b7fa4..94c9e2c` added | port | CI-5 | new |  |
+| `.github/workflows/release-changelog.yml` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
+| `docs/RELEASE-AND-CHANGELOG.md` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
+| `packages/auth/src/auth-cli.config.ts` | `453b7fa4..94c9e2c` added | port | DEP-1 | new |  |
+| `patches/deepmerge@4.3.1.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
+| `patches/glob@10.5.0.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
+| `patches/glob@13.0.7.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
+| `pnpm-lock.yaml` | `453b7fa4..94c9e2c` modified | adapt | DEP-1/DEP-2 | same path (exists) |  |
+| `pnpm-workspace.yaml` | `453b7fa4..94c9e2c` modified | adapt | DEP-1/DEP-2 | same path (exists) |  |
+| `packages/db/src/seed-guard.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-1 | new |  |
+| `packages/db/src/seed-guard.ts` | `453b7fa4..94c9e2c` added | port | E2E-1 | new |  |
+| `packages/e2e-web/backend-throttle.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/constants.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/e2e-env.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/fixtures.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/global-setup.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/global-teardown.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/global.setup.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/package.json` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/playwright.config.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/seed-hint.test.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/service-worker.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/session-read-recovery.test.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/session-read-recovery.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/tests/api-docs.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/tests/auth-negative.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/tests/auth.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/tests/authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/tests/cache-isolation.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
+| `packages/e2e-web/tests/security-headers.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
+| `packages/e2e-web/tests/sw-navigation-5xx.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
+| `packages/e2e-web/tests/sw-rsc-error-cache.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
+| `packages/e2e-web/tests/sw-token-exclusion.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
+| `packages/e2e-web/tests/sw-update-reload.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
+| `docs/CRITICAL-JOURNEYS.md` | `453b7fa4..94c9e2c` added | port | E2E-5 | new |  |
+| `apps/backend/jest.setup.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/src/testing/db-ready.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/src/testing/db-ready.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/src/testing/e2e-admin-password.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/app.e2e-spec.ts` | `453b7fa4..94c9e2c` modified | port | E2E-6 | new |  |
+| `apps/backend/test/auth-body-limit.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/e2e-admin-password.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/feature-preview.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/health.e2e-spec.ts` | `453b7fa4..94c9e2c` modified | adapt | E2E-6 | same path (exists) |  |
+| `apps/backend/test/jest-e2e.json` | `453b7fa4..94c9e2c` modified | adapt | E2E-6 | same path (exists) |  |
+| `apps/backend/test/request-parsing.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/session-cookie.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/session-read-count.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/setup-env.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/telemetry-modes.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/test/user-throttle.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/mobile/.env.example` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/.gitignore` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/.metadata` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/README.md` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/android/app/build.gradle.kts` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/android/app/src/debug/AndroidManifest.xml` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/android/app/src/main/AndroidManifest.xml` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/android/app/src/main/kotlin/com/quanbyit/turbotemplate/MainActivity.kt` | `453b7fa4..94c9e2c` renamed | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/android/key.properties.example` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/devtools_options.yaml` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/.gitignore` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Flutter/AppFrameworkInfo.plist` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Flutter/Debug.xcconfig` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Flutter/Release.xcconfig` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Podfile` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Podfile.lock` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcodeproj/project.pbxproj` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/contents.xcworkspacedata` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcworkspace/contents.xcworkspacedata` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/AppDelegate.swift` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Base.lproj/LaunchScreen.storyboard` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Base.lproj/Main.storyboard` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Info.plist` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/PrivacyInfo.xcprivacy` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/Runner-Bridging-Header.h` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/Runner/SceneDelegate.swift` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/ios/RunnerTests/RunnerTests.swift` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/app.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/constants/api_constants.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/constants/posthog_constants.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/constants/redacted_fields.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/constants/sentry_constants.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/extensions/context_extensions.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/navigation/app_router.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/navigation/app_router.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/navigation/nav_bar_config.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/navigation/navigation_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/navigation/navigation_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/navigation/persistent_nav_bar.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/theme/app_colors.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/theme/app_styles.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/theme/app_theme.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/theme/flex_theme_config.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/theme/theme_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/theme/theme_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/utils/validators.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/widgets/startup_screen.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/core/widgets/tour_item.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/data/auth_repository.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/data/auth_repository.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/data/models/session_model.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/data/models/session_model.freezed.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/data/models/session_model.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/data/models/user_model.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/data/models/user_model.freezed.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/data/models/user_model.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/presentation/providers/auth_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/presentation/providers/auth_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/presentation/screens/login_screen.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/presentation/screens/register_screen.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/presentation/utils/auth_error_message.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/presentation/utils/auth_validation.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/presentation/widgets/auth_form_field.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/auth/presentation/widgets/social_login_buttons.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/dashboard/presentation/screens/dashboard_screen.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/home/presentation/providers/tour_provider.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/home/presentation/providers/tour_provider.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/home/presentation/screens/home_screen.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/home/presentation/widgets/dashboard_tab.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/home/presentation/widgets/notification_settings_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/home/presentation/widgets/preview_features_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/home/presentation/widgets/settings_tab.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/notifications/presentation/providers/notification_provider.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/notifications/presentation/screens/notification_settings_screen.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/onboarding/presentation/providers/onboarding_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/onboarding/presentation/providers/onboarding_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/onboarding/presentation/screens/onboarding_screen.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/profile/presentation/screens/profile_screen.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/profile/presentation/widgets/delete_account_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/settings/presentation/screens/appearance_screen.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/settings/presentation/screens/settings_screen.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/data/models/todo_model.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/data/models/todo_model.freezed.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/data/models/todo_model.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/data/todos_repository.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/data/todos_repository.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/presentation/providers/todos_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/presentation/providers/todos_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/presentation/screens/todos_screen.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/presentation/widgets/create_todo_dialog.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/presentation/widgets/edit_todo_dialog.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/features/todos/presentation/widgets/todo_card.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/main.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/analytics/analytics_identity_marker.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/analytics/analytics_screens.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/analytics/analytics_service.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/analytics/feature_flags.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/api/api_client.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/api/api_client.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/api/api_interceptors.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/notifications/notification_service.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/snackbar/snackbar_service.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/storage/onboarding_storage_service.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/storage/onboarding_storage_service.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/storage/secure_storage_service.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/storage/secure_storage_service.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/storage/theme_storage_service.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/storage/theme_storage_service.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/storage/tour_storage_service.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/services/toast/toast_service.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/dialogs/confirm_dialog.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/app_button.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/app_card.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/app_text_field.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/custom_switch.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/empty_state.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/error_display.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/loading_indicator.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/section_header.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/settings_group.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/task_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/lib/shared/widgets/theme_mode_toggle.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/package.json` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/pubspec.lock` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/pubspec.yaml` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/scripts/flutter-test.mjs` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/analytics_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/analytics_identity_marker_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/analytics_screens_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/analytics_scrub_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/api_config_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/app_redirect_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/auth_hardening_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/auth_log_redaction_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/cookie_jar_purge_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/delete_account_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/feature_flags_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/notification_permission_ask_once_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/notification_permission_startup_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/posthog_constants_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/privacy_manifest_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/sentry_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/sentry_redaction_parity_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/test/widget_test.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/turbo.json` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `scripts/check-apk-assets.sh` | `453b7fa4..94c9e2c` added | port | MOB-3 | new |  |
+| `.env.example` | `453b7fa4..94c9e2c` added | adapt | MULTI | same path (exists) | lines added by the owning ticket |
+| `.gitignore` | `453b7fa4..94c9e2c` modified | adapt | MULTI | same path (exists) | lines added by the owning ticket |
+| `README.md` | `453b7fa4..94c9e2c` modified | adapt | MULTI | same path (exists) | lines added by the owning ticket |
+| `package.json` | `453b7fa4..94c9e2c` modified | adapt | MULTI | same path (exists) | lines added by the owning ticket |
+| `apps/backend/src/app.module.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (AUTH/API/OBS) | same path (exists) | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/bootstrap.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (AUTH/API/OBS) | same path (exists) | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/common/orpc/orpc.module.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (AUTH/API/OBS) | same path (exists) | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/config/app.config.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (AUTH/API/OBS) | same path (exists) | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/config/auth.config.spec.ts` | `453b7fa4..94c9e2c` added | adapt | MULTI (AUTH/API/OBS) | new | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/config/auth.config.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (AUTH/API/OBS) | same path (exists) | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/config/env.config.spec.ts` | `453b7fa4..94c9e2c` added | adapt | MULTI (AUTH/API/OBS) | new | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/config/env.config.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (AUTH/API/OBS) | same path (exists) | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/main.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (AUTH/API/OBS) | same path (exists) | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/backend/src/modules/v1/v1.module.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (AUTH/API/OBS) | same path (exists) | wiring edited by the ticket that needs it; slot rules in DOMAIN-MODEL |
+| `apps/web/.env.example` | `453b7fa4..94c9e2c` modified | adapt | MULTI (CI-6/OBS-3/OBS-5/CI-2) | same path (exists) | lines added by the owning ticket |
+| `apps/web/README.md` | `453b7fa4..94c9e2c` modified | adapt | MULTI (CI-6/OBS-3/OBS-5/CI-2) | new | lines added by the owning ticket |
+| `apps/web/env.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (CI-6/OBS-3/OBS-5/CI-2) | same path (exists) | lines added by the owning ticket |
+| `apps/web/next.config.ts` | `453b7fa4..94c9e2c` modified | adapt | MULTI (CI-6/OBS-3/OBS-5/CI-2) | same path (exists) | lines added by the owning ticket |
+| `apps/web/package.json` | `453b7fa4..94c9e2c` modified | adapt | MULTI (CI-6/OBS-3/OBS-5/CI-2) | same path (exists) | lines added by the owning ticket |
+| `apps/web/tsconfig.json` | `453b7fa4..94c9e2c` modified | adapt | MULTI (CI-6/OBS-3/OBS-5/CI-2) | same path (exists) | lines added by the owning ticket |
+| `apps/backend/.env.example` | `453b7fa4..94c9e2c` modified | adapt | MULTI (DEP/OBS/API) | same path (exists) | dependency and docs lines added by the owning ticket |
+| `apps/backend/README.md` | `453b7fa4..94c9e2c` modified | adapt | MULTI (DEP/OBS/API) | new | dependency and docs lines added by the owning ticket |
+| `apps/backend/eslint.config.mjs` | `453b7fa4..94c9e2c` modified | adapt | MULTI (DEP/OBS/API) | same path (exists) | dependency and docs lines added by the owning ticket |
+| `apps/backend/package.json` | `453b7fa4..94c9e2c` modified | adapt | MULTI (DEP/OBS/API) | same path (exists) | dependency and docs lines added by the owning ticket |
+| `apps/backend/tsconfig.build.json` | `453b7fa4..94c9e2c` modified | adapt | MULTI (DEP/OBS/API) | same path (exists) | dependency and docs lines added by the owning ticket |
+| `apps/backend/src/app.module.logger-route.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `apps/backend/src/config/pino-logger.config.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `apps/backend/src/config/pino-logger.config.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `apps/backend/src/config/request-id.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `apps/backend/src/utils/log-redaction.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `apps/backend/src/utils/request-id.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `apps/backend/src/utils/unlogged-request-headers.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/eslint.config.mjs` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/package.json` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/src/analytics-scrub.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/src/analytics-scrub.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/src/index.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/src/redaction-manifest.json` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/src/redaction.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/src/redaction.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/tsconfig.json` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/turbo.json` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `packages/observability/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `apps/backend/src/common/filters/sentry-exception.filter.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/backend/src/common/filters/sentry-exception.filter.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/backend/src/config/sentry-request-id.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/backend/src/config/sentry-request-id.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/backend/src/instrument.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/backend/src/instrument.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/web/core/lib/sentry-config.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/web/core/lib/sentry-config.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/web/instrumentation-client.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-3 | same path (exists) |  |
+| `apps/web/instrumentation.ts` | `453b7fa4..94c9e2c` modified | adapt | OBS-3 | same path (exists) |  |
+| `apps/web/sentry.edge.config.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `apps/web/sentry.server.config.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
+| `docs/opentelemetry.md` | `453b7fa4..94c9e2c` added | port | OBS-3/4/5 | new |  |
+| `docs/posthog.md` | `453b7fa4..94c9e2c` added | port | OBS-3/4/5 | new |  |
+| `docs/sentry.md` | `453b7fa4..94c9e2c` added | port | OBS-3/4/5 | new |  |
+| `apps/backend/src/config/otel-config.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/config/otel-config.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry/instrumentations.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry/instrumentations.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry/pino-trace-ids.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry/scrubbing-span-exporter.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry/scrubbing-span-exporter.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry/setup.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry/setup.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/telemetry/telemetry.lifecycle.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/common/analytics/analytics.module.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/backend/src/common/analytics/feature-flags.service.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/backend/src/common/analytics/feature-flags.service.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/backend/src/common/analytics/posthog.provider.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/backend/src/common/analytics/posthog.provider.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/backend/src/shared/decorators/feature-flag.decorator.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/backend/src/shared/guards/feature-flag.guard.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/backend/src/shared/guards/feature-flag.guard.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/app/ingest/[...path]/route.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/app/ingest/[...path]/route.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/hooks/use-feature-flag.lazy.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/hooks/use-feature-flag.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/hooks/use-feature-flag.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/lib/posthog-client.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/lib/posthog-client.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/lib/posthog-config.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/lib/posthog-config.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/lib/posthog-proxy.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/core/lib/posthog-proxy.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/services/analytics/analytics-identity-stamp.test.tsx` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/services/analytics/analytics-identity-stamp.tsx` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/services/analytics/posthog-identity.lazy.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/services/analytics/posthog-identity.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/web/services/analytics/posthog-identity.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
+| `apps/backend/src/common/redis/auth-rate-limit.storage.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `apps/backend/src/common/redis/auth-rate-limit.storage.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `apps/backend/src/common/redis/redis.module.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `apps/backend/src/common/redis/redis.module.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `apps/backend/src/common/redis/redis.provider.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `apps/backend/src/common/redis/redis.provider.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `packages/auth/src/rate-limit-storage.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `packages/auth/src/rate-limit-storage.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `apps/backend/src/common/redis/resilient-throttler.storage.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-2 | new |  |
+| `apps/backend/src/common/redis/resilient-throttler.storage.ts` | `453b7fa4..94c9e2c` added | port | RED-2 | new |  |
+| `docs/QA-SETUP-CHANGES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |
+| `docs/UPGRADES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |
+| `.github/workflows/ci.yml` | `453b7fa4..94c9e2c` modified | in_progress | SYNC-1/CI-1/CI-3 | new | SYNC-1: Typecheck/Lint/Format jobs (Anton's jobs; template concurrency) |
+| `.github/workflows/codeql.yml` | `453b7fa4..94c9e2c` added | port | SYNC-1/CI-1/CI-3 | new |  |
+| `.github/workflows/deploy-production.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | n/a | template deployment / template-specific watch |
+| `.github/workflows/deploy-staging.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | n/a | template deployment / template-specific watch |
+| `.github/workflows/infrastructure.yml` | `453b7fa4..94c9e2c` deleted | skip | D10 | n/a | template deployment / template-specific watch |
+| `.github/workflows/picomatch-advisory-watch.yml` | `453b7fa4..94c9e2c` added | skip | D10 | n/a | template deployment / template-specific watch |
+| `Dockerfile` | `453b7fa4..94c9e2c` deleted | skip | D10 | same path (exists) | template deployment stack |
+| `aws/ecs/task-definition-backend-staging.json` | `453b7fa4..94c9e2c` deleted | skip | D10 | same path (exists) | template deployment stack |
+| `aws/ecs/task-definition-backend.json` | `453b7fa4..94c9e2c` deleted | skip | D10 | same path (exists) | template deployment stack |
+| `aws/ecs/task-definition-web-staging.json` | `453b7fa4..94c9e2c` deleted | skip | D10 | same path (exists) | template deployment stack |
+| `aws/ecs/task-definition-web.json` | `453b7fa4..94c9e2c` deleted | skip | D10 | same path (exists) | template deployment stack |
+| `aws/monitoring/cloudwatch-alarms.json` | `453b7fa4..94c9e2c` deleted | skip | D10 | same path (exists) | template deployment stack |
+| `aws/monitoring/create-alarms.sh` | `453b7fa4..94c9e2c` deleted | skip | D10 | same path (exists) | template deployment stack |
+| `aws/setup-guide.md` | `453b7fa4..94c9e2c` deleted | skip | D10 | same path (exists) | template deployment stack |
+| `docker-compose.production.yml` | `453b7fa4..94c9e2c` added | skip | D10 | n/a | template deployment stack |
+| `docker-compose.staging.yml` | `453b7fa4..94c9e2c` added | skip | D10 | n/a | template deployment stack |
+| `docker-compose.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | same path (exists) | template deployment stack |
+| `nginx/certbot/.gitkeep` | `453b7fa4..94c9e2c` added | skip | D10 | n/a | template deployment stack |
+| `nginx/certs/.gitkeep` | `453b7fa4..94c9e2c` added | skip | D10 | n/a | template deployment stack |
+| `nginx/nginx.conf` | `453b7fa4..94c9e2c` added | skip | D10 | n/a | template deployment stack |
+| `nginx/nginx.dev.conf` | `453b7fa4..94c9e2c` added | skip | D10 | n/a | template deployment stack |
+| `scripts/smoke-tls.sh` | `453b7fa4..94c9e2c` added | skip | D10 | n/a | template deployment stack |
+| `apps/backend/src/common/maintenance/expiry-cleanup.service.ts` | `453b7fa4..94c9e2c` added | skip | D13 | n/a | expired-row cleanup on shared tables |
+| `apps/backend/src/common/maintenance/expiry-cleanup.spec.ts` | `453b7fa4..94c9e2c` added | skip | D13 | n/a | expired-row cleanup on shared tables |
+| `apps/backend/src/common/maintenance/maintenance.module.ts` | `453b7fa4..94c9e2c` added | skip | D13 | n/a | expired-row cleanup on shared tables |
+| `apps/web/app/(site)/error.test.tsx` | `453b7fa4..94c9e2c` added | skip | D20 | n/a | UI change deferred (request-id forwarding is in OBS-2) |
+| `apps/web/app/(site)/error.tsx` | `453b7fa4..94c9e2c` added | skip | D20 | same path (exists) | UI change deferred (request-id forwarding is in OBS-2) |
+| `apps/web/app/global-error.tsx` | `453b7fa4..94c9e2c` added | skip | D20 | n/a | UI change deferred (request-id forwarding is in OBS-2) |
+| `apps/web/core/lib/api-error.ts` | `453b7fa4..94c9e2c` added | skip | D20 | same path (exists) | UI change deferred (request-id forwarding is in OBS-2) |
+| `apps/web/app/(auth)/auth-pages-analytics.test.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/app/(auth)/forgot-password/page.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/app/(auth)/layout.tsx` | `453b7fa4..94c9e2c` modified | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/app/(auth)/login/page.tsx` | `453b7fa4..94c9e2c` modified | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/app/(auth)/register/page.tsx` | `453b7fa4..94c9e2c` modified | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/app/(auth)/reset-password/page.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/app/(auth)/session/page.tsx` | `453b7fa4..94c9e2c` modified | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/app/(auth)/verify-email/page.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/core/hooks/use-rate-limit-countdown.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/core/hooks/use-rate-limit-toast.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/core/lib/rate-limit-utils.test.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/core/lib/rate-limit-utils.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/api/better-fetch-rate-limit-mock.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/api/session.hooks.test.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/api/session.hooks.ts` | `453b7fa4..94c9e2c` modified | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/components/password-input.test.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/components/rate-limit-banner.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/components/server-session.tsx` | `453b7fa4..94c9e2c` deleted | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/forgot-password/api/forgot-password.hooks.test.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/forgot-password/api/forgot-password.hooks.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/forgot-password/api/forgot-password.schema.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/forgot-password/components/forgot-password-form.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/login/api/login.hooks.test.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/login/api/login.hooks.ts` | `453b7fa4..94c9e2c` modified | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/login/components/login-form.test.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/login/components/login-form.tsx` | `453b7fa4..94c9e2c` modified | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/register/api/register.hooks.test.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/register/api/register.hooks.ts` | `453b7fa4..94c9e2c` modified | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/register/components/check-your-email-view.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/register/components/register-form.tsx` | `453b7fa4..94c9e2c` modified | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/reset-password/api/reset-password.hooks.test.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/reset-password/api/reset-password.hooks.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/reset-password/api/reset-password.schema.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/reset-password/components/reset-password-form.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/verify-email/api/verify-email.hooks.test.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/verify-email/api/verify-email.hooks.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/verify-email/components/resend-verification-form.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/features/auth/verify-email/components/verify-email-view.tsx` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/services/better-auth/auth-server.test.ts` | `453b7fa4..94c9e2c` added | skip | D21 | n/a | template auth screens / session handling; accounting has its own |
+| `apps/web/services/better-auth/auth-server.ts` | `453b7fa4..94c9e2c` modified | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/web/services/better-auth/context/auth-provider.tsx` | `453b7fa4..94c9e2c` modified | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/web/services/better-auth/lib/utils.ts` | `453b7fa4..94c9e2c` modified | skip | D21 | same path (exists) | template auth screens / session handling; accounting has its own |
+| `apps/backend/Dockerfile` | `453b7fa4..94c9e2c` modified | skip | D22 | same path (exists) | build-cache tweak; Dockerfiles are production paths |
+| `apps/web/Dockerfile` | `453b7fa4..94c9e2c` modified | skip | D22 | same path (exists) | build-cache tweak |
+| `packages/db/drizzle.config.ts` | `453b7fa4..94c9e2c` modified | skip | D23 | same path (exists) | template schema |
+| `packages/db/src/migrations/20260608075354_baseline/migration.sql` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260608075354_baseline/snapshot.json` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260608075420_rbac/migration.sql` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260608075420_rbac/snapshot.json` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260701101735_broken_maria_hill/migration.sql` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260701101735_broken_maria_hill/snapshot.json` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260812004554_curly_peter_quill/migration.sql` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260812004554_curly_peter_quill/snapshot.json` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260812014716_wooden_may_parker/migration.sql` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260812014716_wooden_may_parker/snapshot.json` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260812043833_hy2_verifications_expiry_idx/migration.sql` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20260812043833_hy2_verifications_expiry_idx/snapshot.json` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20261125031718_delete_account_verifications_value_idx/migration.sql` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/migrations/20261125031718_delete_account_verifications_value_idx/snapshot.json` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template schema migrations (shared DB untouched) |
+| `packages/db/src/orphaned-user-rows.spec.ts` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template data cleanup / template seed (accounting uses seed:invoicing) |
+| `packages/db/src/orphaned-user-rows.ts` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template data cleanup / template seed (accounting uses seed:invoicing) |
+| `packages/db/src/schema.ts` | `453b7fa4..94c9e2c` modified | skip | D23 | same path (exists) | template schema |
+| `packages/db/src/seed-e2e-users.spec.ts` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template data cleanup / template seed (accounting uses seed:invoicing) |
+| `packages/db/src/seed-e2e-users.ts` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template data cleanup / template seed (accounting uses seed:invoicing) |
+| `packages/db/src/seed.ts` | `453b7fa4..94c9e2c` added | skip | D23 | n/a | template data cleanup / template seed (accounting uses seed:invoicing) |
+| `packages/contracts/package.json` | `453b7fa4..94c9e2c` modified | skip | D24 | same path (exists) | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/src/common/common.contract.ts` | `453b7fa4..94c9e2c` added | skip | D24 | n/a | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/src/common/health.contract.ts` | `453b7fa4..94c9e2c` added | skip | D24 | n/a | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/src/contracts.ts` | `453b7fa4..94c9e2c` modified | skip | D24 | same path (exists) | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/src/modules/v1/health/health.schema.ts` | `453b7fa4..94c9e2c` modified | skip | D24 | same path (exists) | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/src/modules/v1/v1.contract.ts` | `453b7fa4..94c9e2c` modified | skip | D24 | same path (exists) | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/src/utils/dto-generator.ts` | `453b7fa4..94c9e2c` added | skip | D24 | n/a | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/src/utils/transform.ts` | `453b7fa4..94c9e2c` added | skip | D24 | n/a | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/src/utils/types.ts` | `453b7fa4..94c9e2c` added | skip | D24 | n/a | template contract refactors (accounting contracts diverged) |
+| `packages/contracts/vitest.config.ts` | `453b7fa4..94c9e2c` added | skip | D24 | n/a | template contract refactors (accounting contracts diverged) |
+| `tooling/eslint/next.mjs` | `453b7fa4..94c9e2c` modified | skip | D25 | same path (exists) | accounting tooling already diverged; template change is cosmetic (baseUrl/path.join) |
+| `tooling/eslint/package.json` | `453b7fa4..94c9e2c` modified | skip | D25 | same path (exists) | accounting tooling already diverged; template change is cosmetic (baseUrl/path.join) |
+| `tooling/typescript/next.json` | `453b7fa4..94c9e2c` modified | skip | D25 | same path (exists) | accounting tooling already diverged; template change is cosmetic (baseUrl/path.join) |
+| `.claude/settings.local.json` | `453b7fa4..94c9e2c` modified | skip | D5 | n/a | local editor settings stay untracked/unchanged |
+| `.github/workflows/auto-draft-pr-linear.yml` | `453b7fa4..94c9e2c` added | skip | D5 | n/a | Linear not used |
+| `.qwen/settings.json.orig` | `453b7fa4..94c9e2c` added | skip | D5 | n/a | stray editor backup file in the template |
+| `.vscode/settings.json` | `453b7fa4..94c9e2c` modified | skip | D5 | same path (exists) | local editor settings stay untracked/unchanged |
+| `scripts/tickets-to-linear.mjs` | `453b7fa4..94c9e2c` added | skip | D5 | n/a |  |
+| `apps/backend/src/common/rbac/privilege-guards.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/common/rbac/rbac-cache.service.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/common/rbac/rbac-cache.service.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/common/rbac/rbac.module.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/common/rbac/rbac.service.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/common/rbac/rbac.service.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/modules/v1/diagnostics/diagnostics.controller.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/diagnostics/diagnostics.module.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/examples/examples.module.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/examples/feature-preview/feature-preview.controller.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/examples/feature-preview/feature-preview.module.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/examples/todos/todos-ownership.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/examples/todos/todos.controller.spec.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/examples/todos/todos.controller.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/examples/todos/todos.module.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/examples/todos/todos.service.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/me/me.controller.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/me/me.controller.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/me/me.module.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/rbac/directory-permission.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/rbac/rbac-admin.service.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/rbac/rbac.controller.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/rbac/rbac.module.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/tickets/tickets.controller.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/tickets/tickets.controller.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/tickets/tickets.module.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/tickets/tickets.service.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/modules/v1/tickets/tickets.service.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC / Sentry diagnostics modules |
+| `apps/backend/src/shared/decorators/require-permissions.decorator.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/shared/guards/rbac.guard.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/shared/guards/rbac.guard.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/shared/guards/resolve-request-session.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/shared/guards/session-auth.guard.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/backend/src/shared/guards/session-auth.guard.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template RBAC / session guard; accounting has FreshActorGuard + page grants |
+| `apps/web/app/(home)/examples/todos/page.tsx` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(home)/layout.tsx` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(home)/page.tsx` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/(protected)/account/page.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/(protected)/dashboard/page.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/(protected)/layout.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/(protected)/submit-ticket/page.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/(protected)/todos/page.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/(protected)/user-management/page.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/dashboard/page.tsx` | `453b7fa4..94c9e2c` deleted | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/layout.tsx` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/(site)/privacy/page.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/layout.tsx` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/app/sentry-diagnostics/page.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template Sentry diagnostics demo page |
+| `apps/web/core/components/feature-preview-badge.test.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/feature-preview-badge.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/page-header.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/sidebar/app-sidebar.tsx` | `453b7fa4..94c9e2c` deleted | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/sidebar/nav-main.tsx` | `453b7fa4..94c9e2c` deleted | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/sidebar/nav-projects.tsx` | `453b7fa4..94c9e2c` deleted | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/sidebar/nav-secondary.tsx` | `453b7fa4..94c9e2c` deleted | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/sidebar/nav-user.tsx` | `453b7fa4..94c9e2c` deleted | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/theme-toggle.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/ui/sidebar.tsx` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/components/ui/switch.tsx` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/hooks/use-mobile.test.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/lib/app-config.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/lib/cookie-utils.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/lib/date-transform.ts` | `453b7fa4..94c9e2c` deleted | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/lib/utils.test.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/core/lib/utils.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/dashboard/components/app-sidebar.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/dashboard/components/coming-soon-page.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/dashboard/components/dashboard-overview.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/dashboard/components/site-header.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/dashboard/lib/access.test.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/dashboard/lib/access.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/dashboard/lib/nav-items.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/dashboard/server/get-access.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/legal/privacy-policy.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/sentry-diagnostics/components/sentry-diagnostics-panel.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template Sentry diagnostics demo page |
+| `apps/web/features/tickets/api/tickets.hooks.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/tickets/repo-hygiene.test.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/todos/api/todos.hooks.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/todos/components/add-todo-form.tsx` | `453b7fa4..94c9e2c` deleted | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/todos/components/todo-item.tsx` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/todos/components/todos-list.tsx` | `453b7fa4..94c9e2c` deleted | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/todos/components/todos-view.test.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/todos/components/todos-view.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/user-management/api/rbac.hooks.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/user-management/components/audit-log-panel.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/user-management/components/permission-checklist.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/user-management/components/role-form-dialog.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/user-management/components/roles-panel.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/user-management/components/user-management-view.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/features/user-management/components/users-panel.tsx` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/public/favicon.ico` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/services/orpc/client.ts` | `453b7fa4..94c9e2c` deleted | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/services/orpc/contract-types.ts` | `453b7fa4..94c9e2c` deleted | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `apps/web/services/orpc/orpc-server.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template demo pages, dashboard, sidebar, legal, theme (UI) |
+| `packages/auth/src/auth-plugins.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template auth config/cookie policy; accounting has its own (deployment.ts, cookie-isolation tests) |
+| `packages/auth/src/config.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template auth config/cookie policy; accounting has its own (deployment.ts, cookie-isolation tests) |
+| `packages/auth/src/cookie-domain-schema.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template auth config/cookie policy; accounting has its own (deployment.ts, cookie-isolation tests) |
+| `packages/auth/src/cookie-domain-schema.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template auth config/cookie policy; accounting has its own (deployment.ts, cookie-isolation tests) |
+| `packages/auth/src/index.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | same path (exists) | template auth config/cookie policy; accounting has its own (deployment.ts, cookie-isolation tests) |
+| `packages/contracts/src/modules/v1/examples/feature-preview/feature-preview.contract.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/examples/todos/todos.schema.test.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/examples/todos/todos.schema.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/examples/v1.example.ts` | `453b7fa4..94c9e2c` modified | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/me/me.contract.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/me/me.schema.test.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/me/me.schema.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/rbac/rbac.catalog.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/rbac/rbac.contract.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/rbac/rbac.schema.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/tickets/tickets.contract.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/tickets/tickets.schema.test.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/contracts/src/modules/v1/tickets/tickets.schema.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo / RBAC contracts |
+| `packages/e2e-web/tests/home.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo journeys |
+| `packages/e2e-web/tests/navigation.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo journeys |
+| `packages/e2e-web/tests/submit-ticket.spec.ts` | `453b7fa4..94c9e2c` added | skip | D6 | n/a | template demo journeys |
+| `apps/backend/src/common/audit/audit.module.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | accounting has its own audit + idempotency |
+| `apps/backend/src/common/audit/audit.service.spec.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | accounting has its own audit + idempotency |
+| `apps/backend/src/common/audit/audit.service.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | accounting has its own audit + idempotency |
+| `apps/backend/src/shared/interceptors/idempotency-key.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | accounting has its own audit + idempotency |
+| `apps/backend/src/shared/interceptors/idempotency.interceptor.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | accounting has its own audit + idempotency |
+| `apps/backend/src/shared/interceptors/idempotency.spec.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | accounting has its own audit + idempotency |
+| `apps/web/app/manifest.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/app/serwist/[path]/route.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/app/sw.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/app/~offline/page.tsx` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/components/install-button.tsx` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/components/network-status-indicator.tsx` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/components/offline-view.tsx` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/components/serwist-provider.tsx` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/online-manager-bridge.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/rsc-cache.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/rsc-cache.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/sw-exclusions.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/sw-exclusions.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/sw-reload.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/sw-reload.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/sw-rsc-routes.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/sw-update.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/use-install-prompt.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/use-online-status.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/features/pwa/lib/use-online-status.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/public/icons/apple-touch-icon.png` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/public/icons/favicon.ico` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/public/icons/icon-192.png` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/public/icons/icon-512-maskable.png` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/public/icons/icon-512.png` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/public/icons/pwa-source.svg` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/scripts/generate-pwa-icons.mjs` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/cache-identity.test.tsx` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/cache-identity.tsx` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/cache-persistence.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/cache-persistence.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/paused-mutation-identity.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/paused-mutation-identity.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/persisted-cache-restore.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/persisted-cache-restore.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/provider.tsx` | `453b7fa4..94c9e2c` modified | skip | D7 | same path (exists) | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/query-client.test.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/query-client.ts` | `453b7fa4..94c9e2c` modified | skip | D7 | same path (exists) | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/use-query-loading.test.tsx` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `apps/web/services/tanstack-query/use-query-loading.ts` | `453b7fa4..94c9e2c` added | skip | D7 | n/a | Serwist PWA / cache persistence; accounting has its own offline worker |
+| `packages/auth/src/mailer/bool-schema.spec.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `packages/auth/src/mailer/bool-schema.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `packages/auth/src/mailer/reset-error-path.spec.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `packages/auth/src/mailer/send-mail.spec.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `packages/auth/src/mailer/send-mail.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `packages/auth/src/mailer/templates/reset-password-email.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `packages/auth/src/mailer/templates/verification-email.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `packages/auth/src/mailer/transport-factory.spec.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `packages/auth/src/mailer/transport-factory.ts` | `453b7fa4..94c9e2c` added | skip | D8 | n/a | template mailer |
+| `scripts/check-public-ids.sh` | `453b7fa4..94c9e2c` added | skip | D9 | n/a |  |

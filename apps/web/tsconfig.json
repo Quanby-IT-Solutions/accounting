@@ -9,5 +9,5 @@
 		"plugins": [{ "name": "next" }]
 	},
 	"include": [".", ".next/types/**/*.ts"],
-	"exclude": ["node_modules", ".next-*/**"]
+	"exclude": ["node_modules", ".next-*/**", "e2e"]
 }

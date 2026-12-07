@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [electronic-invoicing]
+  push:
+    branches: [electronic-invoicing]
+  workflow_dispatch:
+
+# Template `.github/workflows/ci.yml` concurrency block.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+# Non-blocking on purpose (PRD D15). These job names are not required status
+# checks, so a red run does not block merge. `continue-on-error` is left unset
+# so each job's conclusion stays the real pass or fail. CI-6 and CI-7 decide
+# when checks become required.
+#
+# Ownership (docs/DOMAIN-MODEL.md): SYNC-1 owns this file. Later tickets add a
+# new job and do not edit the jobs below. No secrets, and no job connects to a
+# database.
+
+jobs:
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck # turbo; builds ^deps first
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm format
