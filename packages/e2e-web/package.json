@@ -1,0 +1,13 @@
+{
+	"name": "@repo/e2e-web",
+	"version": "0.0.0",
+	"private": true,
+	"scripts": {
+		"e2e": "node scripts/run-e2e.mjs",
+		"test:e2e": "playwright test",
+		"show-report": "playwright show-report"
+	},
+	"devDependencies": {
+		"@playwright/test": "catalog:"
+	}
+}

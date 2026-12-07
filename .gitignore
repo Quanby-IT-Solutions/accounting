@@ -131,3 +131,8 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 /output/
 /outputs/
 /tmp/
+
+# web e2e (E2E-2): stored sessions, demo credentials and reports
+packages/e2e-web/.auth/
+packages/e2e-web/playwright-report/
+packages/e2e-web/test-results/

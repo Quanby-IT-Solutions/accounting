@@ -227,23 +227,23 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `pnpm-workspace.yaml` | `453b7fa4..94c9e2c` modified | adapt | DEP-1/DEP-2 | same path (exists) |  |
 | `packages/db/src/seed-guard.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-1 | new | E2E-1: as packages/db/test/seed-guard.test.mjs (node --test) |
 | `packages/db/src/seed-guard.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-1 | new | E2E-1: adapted: name-based (SEED_PROTECTED_DATABASES) instead of the template's local-host check; root wrapper scripts/guard-db.mjs |
-| `packages/e2e-web/backend-throttle.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/constants.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/e2e-env.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/fixtures.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/global-setup.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/global-teardown.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/global.setup.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/package.json` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/playwright.config.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/seed-hint.test.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/service-worker.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/session-read-recovery.test.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/session-read-recovery.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/tests/api-docs.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/tests/auth-negative.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/tests/auth.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
-| `packages/e2e-web/tests/authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
+| `packages/e2e-web/backend-throttle.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: deferred to API-4: checks the template throttler, which accounting doesn't have until API-4 |
+| `packages/e2e-web/constants.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
+| `packages/e2e-web/e2e-env.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: replaced: passwords come from seed:invoicing's credentials file, not E2E_*_PASSWORD keys |
+| `packages/e2e-web/fixtures.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
+| `packages/e2e-web/global-setup.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
+| `packages/e2e-web/global-teardown.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: not needed: template limiter idle-gap bookkeeping; one sign-in per run here |
+| `packages/e2e-web/global.setup.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
+| `packages/e2e-web/package.json` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
+| `packages/e2e-web/playwright.config.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
+| `packages/e2e-web/seed-hint.test.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: replaced: passwords come from seed:invoicing's credentials file, not E2E_*_PASSWORD keys |
+| `packages/e2e-web/service-worker.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new | E2E-2: moved to E2E-3 (offline-worker helpers) |
+| `packages/e2e-web/session-read-recovery.test.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: not ported: tests the template's web session recovery (D21); accounting keeps its own |
+| `packages/e2e-web/session-read-recovery.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: not ported: tests the template's web session recovery (D21); accounting keeps its own |
+| `packages/e2e-web/tests/api-docs.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new | E2E-2: moved to API-2 (docs switch) |
+| `packages/e2e-web/tests/auth-negative.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
+| `packages/e2e-web/tests/auth.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
+| `packages/e2e-web/tests/authenticated.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
 | `packages/e2e-web/tests/cache-isolation.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
 | `packages/e2e-web/tests/security-headers.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
 | `packages/e2e-web/tests/sw-navigation-5xx.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
@@ -546,7 +546,7 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/src/common/redis/resilient-throttler.storage.ts` | `453b7fa4..94c9e2c` added | port | RED-2 | new |  |
 | `docs/QA-SETUP-CHANGES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |
 | `docs/UPGRADES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |
-| `.github/workflows/ci.yml` | `453b7fa4..94c9e2c` modified | in_progress | SYNC-1/CI-1/CI-3 | new | SYNC-1: Typecheck/Lint/Format jobs (Anton's jobs; template concurrency); CI-1: Unit tests job |
+| `.github/workflows/ci.yml` | `453b7fa4..94c9e2c` modified | in_progress | SYNC-1/CI-1/CI-3 | new | SYNC-1: Typecheck/Lint/Format jobs (Anton's jobs; template concurrency); CI-1: Unit tests job; E2E-2: Web e2e job |
 | `.github/workflows/codeql.yml` | `453b7fa4..94c9e2c` added | port | SYNC-1/CI-1/CI-3 | new |  |
 | `.github/workflows/deploy-production.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | n/a | template deployment / template-specific watch |
 | `.github/workflows/deploy-staging.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | n/a | template deployment / template-specific watch |

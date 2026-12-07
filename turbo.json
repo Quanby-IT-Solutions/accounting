@@ -53,7 +53,8 @@
 		},
 		"test:e2e": {
 			"cache": false,
-			"persistent": false
+			"persistent": false,
+			"passThroughEnv": ["E2E_*", "PLAYWRIGHT_*", "CI"]
 		},
 		"clean": {
 			"cache": false
