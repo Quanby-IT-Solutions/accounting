@@ -230,8 +230,8 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/web/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
 | `apps/web/vitest.setup.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
 | `.husky/pre-push` | `453b7fa4..94c9e2c` added | port | CI-4 | new |  |
-| `.github/workflows/auto-draft-pr.yml` | `453b7fa4..94c9e2c` added | port | CI-5 | new |  |
-| `scripts/tickets-to-issues.mjs` | `453b7fa4..94c9e2c` added | port | CI-5 | new |  |
+| `.github/workflows/auto-draft-pr.yml` | `453b7fa4..94c9e2c` added | in_progress | CI-5 | new | CI-5: same-line Also touches labels fixed; draft PRs target electronic-invoicing, copy issue labels, branch name only via env |
+| `scripts/tickets-to-issues.mjs` | `453b7fa4..94c9e2c` added | in_progress | CI-5 | new | CI-5: same-line Also touches labels fixed; draft PRs target electronic-invoicing, copy issue labels, branch name only via env |
 | `.github/workflows/release-changelog.yml` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
 | `docs/RELEASE-AND-CHANGELOG.md` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
 | `packages/auth/src/auth-cli.config.ts` | `453b7fa4..94c9e2c` added | in_progress | DEP-1 | new | DEP-1: CLI entry for pnpm auth:generate; script uses an unreachable DATABASE_URL so it can't connect |

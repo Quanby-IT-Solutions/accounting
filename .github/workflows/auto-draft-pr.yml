@@ -1,0 +1,52 @@
+name: Auto Draft PR
+
+# CI-5: when a branch created from an issue (`<number>-<slug>`) is pushed,
+# open a draft PR into electronic-invoicing that closes the issue and copies
+# its labels. Other branches never match.
+#
+# Needs the org's PR bot GitHub App: repo variable PR_BOT_APP_ID and secret
+# PR_BOT_APP_PRIVATE_KEY (contents, pull-requests and issues: write). Without
+# them the job fails harmlessly and no PR is opened.
+on:
+  push:
+    branches: ['[0-9]+-**']
+
+concurrency:
+  group: auto-draft-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege; the App token carries its own permissions.
+permissions:
+  contents: read
+
+jobs:
+  draft-pr:
+    name: Open draft PR for issue branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.PR_BOT_APP_ID }}
+          private-key: ${{ secrets.PR_BOT_APP_PRIVATE_KEY }}
+
+      # The branch name is caller-controlled, so it only ever reaches the
+      # shell through env, never through ${{ }} interpolation in `run`.
+      - name: Open the draft PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ISSUE="${BRANCH%%-*}"
+          case "$ISSUE" in ''|*[!0-9]*) echo "Not an issue branch: $BRANCH"; exit 0 ;; esac
+          OPEN=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length' --repo "$REPO")
+          if [ "$OPEN" != "0" ]; then echo "A PR is already open for $BRANCH"; exit 0; fi
+          TITLE=$(gh issue view "$ISSUE" --json title --jq '.title' --repo "$REPO")
+          LABELS=$(gh issue view "$ISSUE" --json labels --jq '[.labels[].name] | join(",")' --repo "$REPO")
+          ARGS=(--draft --base electronic-invoicing --head "$BRANCH" --title "$TITLE" --body "Closes #$ISSUE" --repo "$REPO")
+          if [ -n "$LABELS" ]; then ARGS+=(--label "$LABELS"); fi
+          gh pr create "${ARGS[@]}"
