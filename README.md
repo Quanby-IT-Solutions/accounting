@@ -75,6 +75,7 @@ Agent instructions are managed with [Ruler](https://github.com/intellectronica/r
 - After you change a rule, run `pnpm dlx @intellectronica/ruler apply`. It regenerates the root `AGENTS.md`, which is committed so tools that don't run Ruler still read it. Never edit the root `AGENTS.md` by hand.
 - The other generated per-agent files (`CLAUDE.md`, `.clinerules`, `.aider.conf.yml`, `.gemini/`, `.qwen/`, ...) and `.claude/settings.local.json` are git-ignored. The Claude Code agents in `.claude/agents/` are committed.
 - `apps/web/AGENTS.md` is Next.js's own file, written by `next dev`. Ruler never writes it; leave it alone.
+- Workflow and stack skills (planning, TDD, verification, debugging, code review, NestJS, Next.js and others, AGT-2) live in `.ruler/skills/`, adapted to accounting's commands and rules. `pnpm dlx @intellectronica/ruler apply` copies them into each agent's native skills folder (`.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.gemini/skills/`, `.windsurf/skills/`, `.github/skills/`); those copies are git-ignored, so edit only `.ruler/skills/`. `.ruler/agent-skill-utilization.md` lists them.
 
 ## Structured logs
 

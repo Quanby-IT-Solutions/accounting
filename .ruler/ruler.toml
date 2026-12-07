@@ -6,8 +6,8 @@
 #
 # Root AGENTS.md is generated AND committed (AGT-1, PRD D5) so tools that don't run
 # Ruler still see the rules. Every other generated file (CLAUDE.md, .clinerules,
-# .aider.conf.yml, .gemini/, .qwen/, ...) is git-ignored by the hand-written block in
-# .gitignore.
+# .aider.conf.yml, .gemini/, .qwen/, the */skills/ copies, ...) is git-ignored by the
+# hand-written block in .gitignore.
 #
 # Outputs must stay at the repo root. Ruler must never write apps/web/AGENTS.md
 # (owned by `next dev`) or .vscode/settings.json (never modified, DOMAIN-MODEL.md).
@@ -84,9 +84,12 @@ output_path = "AGENTS.md"
 enabled = false
 
 # --- Skills ---
-# Off until AGT-2 adds .ruler/skills/ and turns this on.
+# AGT-2: copies .ruler/skills/* into each agent's native skills directory
+# (.claude/skills, .agents/skills, .cursor/skills, .gemini/skills, .windsurf/skills,
+# .github/skills). Those copies are git-ignored by the hand-written block in .gitignore;
+# .ruler/skills/ is the committed source. Skills are not concatenated into AGENTS.md.
 [skills]
-enabled = false
+enabled = true
 
 # --- Gitignore ---
 # Off: Ruler's own block would add /AGENTS.md to .gitignore, but root AGENTS.md is

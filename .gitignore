@@ -151,3 +151,9 @@ packages/auth/auth-schema.generated.ts
 /.windsurf/
 /.github/copilot-instructions.md
 /.claude/settings.local.json
+
+# AGT-2 skills: ruler apply copies .ruler/skills/ (committed) into each agent's skills
+# folder. .claude/skills/, .cursor/skills/, .gemini/skills/ and .windsurf/skills/ are
+# already covered above; these two folders are not. .github/workflows/ stays committed.
+/.agents/skills/
+/.github/skills/

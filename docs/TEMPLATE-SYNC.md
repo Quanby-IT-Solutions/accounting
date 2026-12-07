@@ -110,80 +110,80 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `.claude/agents/web-frontend-developer.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
 | `.qwen/settings.json` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
 | `.ruler/AGENTS.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/agent-skill-utilization.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new | AGT-1: left for AGT-2; it only maps skills |
+| `.ruler/agent-skill-utilization.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-1: left for AGT-2; it only maps skills; AGT-2: lists only the ported skills |
 | `.ruler/backend-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
 | `.ruler/packages-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
 | `.ruler/project-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
 | `.ruler/ruler.toml` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
-| `.ruler/skills/aws-infrastructure/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/better-auth/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/ci-cd-pipelines/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/code-review-and-quality/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/code-review-and-quality/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/code-review-and-quality/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/code-review-and-quality/references/shared/performance-checklist.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/code-review-and-quality/references/shared/security-checklist.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/docker-deployment/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/drizzle-postgres/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/error-handling-logging/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/grilling/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/grilling/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/grilling/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/grilling/agents/openai.yaml` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/mobile-store-release/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/REFERENCE.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/SKILL.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/VALIDATION.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/examples/README.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/examples/better-auth-session-guard.example.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/examples/contract-first-crud.example.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/examples/jwt-authentication.example.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/examples/user-management-crud.example.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/TEST-RESULTS.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/contract.template.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/controller.template.ts` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/dto.template.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/entity.template.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/module.template.ts` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/repository.template.ts` | `453b7fa4..94c9e2c` deleted | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/service.spec.template.ts` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/service.template.ts` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/table.template.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nestjs-framework/templates/test-templates.js` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nextjs-app-router/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/nginx-proxy/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/observability-sentry/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/orpc-contracts/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/planning-and-task-breakdown/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/planning-and-task-breakdown/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/planning-and-task-breakdown/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/planning-and-task-breakdown/references/shared/definition-of-done.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/redis-caching/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/security-hardening/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/spec-driven-development/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/spec-driven-development/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/spec-driven-development/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/systematic-debugging/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/systematic-debugging/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/systematic-debugging/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/systematic-debugging/condition-based-waiting-example.ts` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/systematic-debugging/condition-based-waiting.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/systematic-debugging/defense-in-depth.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/systematic-debugging/find-polluter.sh` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/systematic-debugging/root-cause-tracing.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/tailwind-shadcn/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/tanstack-query-orpc/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/test-driven-development/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/test-driven-development/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/test-driven-development/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/test-driven-development/writing-good-tests.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/testing-strategies/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/ticket-to-pr-flow/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/turborepo-monorepo/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/vercel-react-best-practices/SKILL.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/verification-before-completion/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/verification-before-completion/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/skills/verification-before-completion/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.ruler/skills/aws-infrastructure/SKILL.md` | `453b7fa4..94c9e2c` added | skip | AGT-1/AGT-2 | new | D10: template deployment stack |
+| `.ruler/skills/better-auth/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/ci-cd-pipelines/SKILL.md` | `453b7fa4..94c9e2c` added | skip | AGT-1/AGT-2 | new | D10: template deployment stack |
+| `.ruler/skills/code-review-and-quality/LICENSE` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/code-review-and-quality/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/code-review-and-quality/SOURCE.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/code-review-and-quality/references/shared/performance-checklist.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/code-review-and-quality/references/shared/security-checklist.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/docker-deployment/SKILL.md` | `453b7fa4..94c9e2c` added | skip | AGT-1/AGT-2 | new | D10: template deployment stack |
+| `.ruler/skills/drizzle-postgres/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/error-handling-logging/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/grilling/LICENSE` | `453b7fa4..94c9e2c` added | skip | AGT-1/AGT-2 | new | AGT-2 out of scope (ticket) |
+| `.ruler/skills/grilling/SKILL.md` | `453b7fa4..94c9e2c` added | skip | AGT-1/AGT-2 | new | AGT-2 out of scope (ticket) |
+| `.ruler/skills/grilling/SOURCE.md` | `453b7fa4..94c9e2c` added | skip | AGT-1/AGT-2 | new | AGT-2 out of scope (ticket) |
+| `.ruler/skills/grilling/agents/openai.yaml` | `453b7fa4..94c9e2c` added | skip | AGT-1/AGT-2 | new | AGT-2 out of scope (ticket) |
+| `.ruler/skills/mobile-store-release/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new | AGT-2: deferred until MOB-1..4, RED-1/2 and OBS-3..5 land |
+| `.ruler/skills/nestjs-framework/REFERENCE.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/SKILL.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/VALIDATION.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/examples/README.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/examples/better-auth-session-guard.example.ts` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/examples/contract-first-crud.example.ts` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/examples/jwt-authentication.example.ts` | `453b7fa4..94c9e2c` deleted | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/examples/user-management-crud.example.ts` | `453b7fa4..94c9e2c` deleted | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/TEST-RESULTS.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/contract.template.ts` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/controller.template.ts` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/dto.template.ts` | `453b7fa4..94c9e2c` deleted | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/entity.template.ts` | `453b7fa4..94c9e2c` deleted | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/module.template.ts` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/repository.template.ts` | `453b7fa4..94c9e2c` deleted | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/service.spec.template.ts` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/service.template.ts` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/table.template.ts` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nestjs-framework/templates/test-templates.js` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nextjs-app-router/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/nginx-proxy/SKILL.md` | `453b7fa4..94c9e2c` added | skip | AGT-1/AGT-2 | new | D10: template deployment stack |
+| `.ruler/skills/observability-sentry/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new | AGT-2: deferred until MOB-1..4, RED-1/2 and OBS-3..5 land |
+| `.ruler/skills/orpc-contracts/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/planning-and-task-breakdown/LICENSE` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/planning-and-task-breakdown/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/planning-and-task-breakdown/SOURCE.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/planning-and-task-breakdown/references/shared/definition-of-done.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/redis-caching/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new | AGT-2: deferred until MOB-1..4, RED-1/2 and OBS-3..5 land |
+| `.ruler/skills/security-hardening/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/spec-driven-development/LICENSE` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/spec-driven-development/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/spec-driven-development/SOURCE.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/systematic-debugging/LICENSE` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/systematic-debugging/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/systematic-debugging/SOURCE.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/systematic-debugging/condition-based-waiting-example.ts` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/systematic-debugging/condition-based-waiting.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/systematic-debugging/defense-in-depth.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/systematic-debugging/find-polluter.sh` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/systematic-debugging/root-cause-tracing.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/tailwind-shadcn/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/tanstack-query-orpc/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/test-driven-development/LICENSE` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/test-driven-development/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/test-driven-development/SOURCE.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/test-driven-development/writing-good-tests.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/testing-strategies/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/ticket-to-pr-flow/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/turborepo-monorepo/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/vercel-react-best-practices/SKILL.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/verification-before-completion/LICENSE` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/verification-before-completion/SKILL.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
+| `.ruler/skills/verification-before-completion/SOURCE.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-2: ported and edited to match accounting (commands, guarded db commands, page grants, oRPC; 'Accounting:' notes) |
 | `.ruler/web-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
 | `apps/backend/src/config/scalar-bundle.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | API-1 | new | API-1: bundle pin checks folded into security-headers.config.spec.ts |
 | `apps/backend/src/config/scalar-bundle.ts` | `453b7fa4..94c9e2c` added | in_progress | API-1 | new | API-1: pinned CDN bundle with SRI, as in the template; the local-bundle option was rejected (adds 427 packages to the production install for an off-by-default feature) |

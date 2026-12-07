@@ -106,5 +106,6 @@ Ruler appends these files after this one. Read the file for the area you are wor
 | `tailwind.md`        | `size-*` utility preference in `apps/web/`                               |
 | `no-barrel-files.md` | Ban on new re-export `index.ts` files in apps                            |
 | `co-locate-types.md` | Keep types next to their usage                                           |
+| `agent-skill-utilization.md` | Which skill or agent to load for a task                          |
 
-Workflow and stack skills (`.ruler/skills/`) are not installed yet (ticket AGT-2). Mobile rules arrive with MOB-1.
+Workflow and stack skills live in `.ruler/skills/` (AGT-2); `ruler apply` copies them into each agent's native skills folder. Mobile rules arrive with MOB-1.
