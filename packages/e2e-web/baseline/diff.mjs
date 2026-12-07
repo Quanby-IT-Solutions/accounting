@@ -80,4 +80,5 @@ report += `| invoice list (1 call) | ${lb.invoiceListMs ?? "?"} ms | ${lh.invoic
 report += differences === 0 ? "**Result: empty.** Default mode behaves exactly like the merge base.\n" : `**Result: ${differences} difference(s).** Explain every line in the PR description.\n`
 
 console.log(report)
-process.exit(differences === 0 ? 0 : 1)
+// exitCode, not exit(): exit() can drop the tail of a large report written to a pipe.
+process.exitCode = differences === 0 ? 0 : 1
