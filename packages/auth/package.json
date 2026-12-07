@@ -28,6 +28,10 @@
 		"./client-address": {
 			"types": "./dist/client-address.d.ts",
 			"default": "./dist/client-address.js"
+		},
+		"./auth-logger": {
+			"types": "./dist/auth-logger.d.ts",
+			"default": "./dist/auth-logger.js"
 		}
 	},
 	"scripts": {
@@ -44,6 +48,7 @@
 	"dependencies": {
 		"@repo/contracts": "workspace:*",
 		"@repo/db": "workspace:*",
+		"@repo/observability": "workspace:*",
 		"@t3-oss/env-core": "catalog:",
 		"better-auth": "catalog:",
 		"drizzle-orm": "catalog:",

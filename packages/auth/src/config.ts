@@ -223,19 +223,31 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 	const mail = getMailDeliveryConfiguration(process.env)
 	const transporter = mail ? nodemailer.createTransport(mail.transport) : null
 
+	// AUTH-4: set only with LOG_FORMAT=json by the backend (auth-logger.ts). Read from
+	// globalThis because tests load this file with a fixed import list. Unset = today.
+	const structuredLogging = (globalThis as Record<symbol, unknown>)[
+		Symbol.for("quanby.auth.structured-logging-hooks")
+	] as
+		| { logger: NonNullable<BetterAuthOptions["logger"]>; wrapAdapter: <T extends object>(adapter: T) => T }
+		| undefined
+	const adapter = drizzleAdapter(db, {
+		provider: "pg",
+		schema: {
+			users,
+			sessions,
+			accounts,
+			verifications,
+			twoFactors,
+		},
+		usePlural: true,
+	})
+
 	return betterAuth<BetterAuthOptions>({
 		appName: PRODUCT_NAME,
-		database: drizzleAdapter(db, {
-			provider: "pg",
-			schema: {
-				users,
-				sessions,
-				accounts,
-				verifications,
-				twoFactors,
-			},
-			usePlural: true,
-		}),
+		database: structuredLogging
+			? (options: Parameters<typeof adapter>[0]) => structuredLogging.wrapAdapter(adapter(options))
+			: adapter,
+		...(structuredLogging ? { logger: structuredLogging.logger } : {}),
 		basePath: AUTH_BASE_PATH,
 		advanced: {
 			...getAuthCookieSettings(process.env),

@@ -2,6 +2,7 @@ import { Logger, type INestApplication } from "@nestjs/common"
 import * as express from "express"
 import pinoHttp from "pino-http"
 
+import { authRequestContext } from "@repo/auth/auth-logger"
 import { createClientAddressStamp, getAuthClientAddressMode } from "@repo/auth/client-address"
 
 import { createAuthBodyLimit, resolveAuthBodyLimit } from "@/common/auth-body-limit"
@@ -99,6 +100,10 @@ export function configureApp(app: INestApplication): void {
 	// Slot ③ (OBS-1): registered only with LOG_FORMAT=json; default adds nothing.
 	if (resolveLogFormat(env.LOG_FORMAT) === "json") {
 		app.getHttpAdapter().use(pinoHttp(buildPinoHttpOptions({ level: resolveLogLevel(env.LOG_LEVEL) })))
+		// AUTH-4: Better Auth log lines carry this request's ID.
+		app.getHttpAdapter().use((req: { id?: unknown }, _res: unknown, next: () => void) =>
+			authRequestContext.run({ requestId: req.id != null ? String(req.id) : undefined }, next)
+		)
 	}
 	// Slot ④ (API-1): registered only for the strict profile; default adds nothing.
 	if (resolveSecurityHeadersProfile(env.SECURITY_HEADERS_PROFILE) === "strict") {
