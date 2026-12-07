@@ -85,6 +85,7 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 | API-3 | `974b4057` → API-3 | **empty** | With `CLIENT_ERROR_JSON=true` on the head: only `malformed json` (400) and `oversized json` (413) change body shape, from today's `{ success, error, timestamp }` to `{ statusCode, code, message }`; same statuses and headers. |
 | OBS-2 | `0778820d` → OBS-2 | **empty** | JSON-mode check through the web proxy: inbound `X-Request-Id: browser-trace-0001` (sign-in) and `browser-trace-0002` (invoice list) were reused and echoed to the browser; an invalid `bad id!` was replaced with a UUID. The toast reference line is behind `NEXT_PUBLIC_SHOW_ERROR_REFERENCE` (build time) and is off by default. |
 | API-4 | `88bc53d2` → API-4 | **empty** | Full-stack check with `THROTTLE_ENABLED=true`, trusted addresses and limits lowered to 5 (default) and 3 (strict): the 6th authenticated call from one client got 429 with `Retry-After: 60`; another client got 200; the 4th buyer-link call got 429; 12 rapid health calls were never throttled. |
+| DEP-2 (overrides) | `50ea9fd9` → DEP-2 overrides | **empty** | `pnpm audit --prod` went from 1 critical and 8 high to 0 and 0; 11 moderates remain (7 in Next 16.4.1, then minimatch, terser and glob 7.2.3). Only body-parser 2.3.0→2.4.0, cross-spawn 7.0.6→7.1.2, dompurify 3.4.17→3.5.1, engine.io 6.6.11→6.6.13, multer 2.4.0→2.5.0 and ws 8.21.3→8.23.1 changed version. Unit tests and the web e2e suite pass. Image builds not run locally (CI `DIFF_IMAGES=1`). |
 
 ## Summary
 | Destination | Files |
@@ -245,9 +246,9 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `.github/workflows/release-changelog.yml` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
 | `docs/RELEASE-AND-CHANGELOG.md` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
 | `packages/auth/src/auth-cli.config.ts` | `453b7fa4..94c9e2c` added | in_progress | DEP-1 | new | DEP-1: CLI entry for pnpm auth:generate; script uses an unreachable DATABASE_URL so it can't connect |
-| `patches/deepmerge@4.3.1.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
-| `patches/glob@10.5.0.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
-| `patches/glob@13.0.7.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
+| `patches/deepmerge@4.3.1.patch` | `453b7fa4..94c9e2c` added | adapt | DEP-1/DEP-2 | new | DEP-2: not applied: they fix moderate advisories, and the only remaining glob finding is glob@7.2.3, which they don't target. High and critical are 0 without them |
+| `patches/glob@10.5.0.patch` | `453b7fa4..94c9e2c` added | adapt | DEP-1/DEP-2 | new | DEP-2: not applied: they fix moderate advisories, and the only remaining glob finding is glob@7.2.3, which they don't target. High and critical are 0 without them |
+| `patches/glob@13.0.7.patch` | `453b7fa4..94c9e2c` added | adapt | DEP-1/DEP-2 | new | DEP-2: not applied: they fix moderate advisories, and the only remaining glob finding is glob@7.2.3, which they don't target. High and critical are 0 without them |
 | `pnpm-lock.yaml` | `453b7fa4..94c9e2c` modified | in_progress | DEP-1/DEP-2 | same path (exists) | DEP-1: better-auth 1.7.15, auth CLI 1.7.15, cross-env (the rest is DEP-2) |
 | `pnpm-workspace.yaml` | `453b7fa4..94c9e2c` modified | in_progress | DEP-1/DEP-2 | same path (exists) | DEP-1: better-auth 1.7.15, auth CLI 1.7.15, cross-env (the rest is DEP-2) |
 | `packages/db/src/seed-guard.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-1 | new | E2E-1: as packages/db/test/seed-guard.test.mjs (node --test) |

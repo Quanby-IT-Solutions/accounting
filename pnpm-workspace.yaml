@@ -79,9 +79,18 @@ overrides:
   "@types/react-dom": 19.2.3
   js-yaml@>=4 <5.4.1: 5.4.1
   lodash@<4.18.0: ^4.18.0
-  multer: 2.4.0
+  # DEP-2: high/critical advisories accounting actually resolves (pnpm audit --prod),
+  # each bounded to its current major. From the template unless noted.
+  "body-parser@<2.4.0": ">=2.4.0 <3"
+  "cross-spawn@>=7 <7.1.1": ">=7.1.1 <8"
+  "dompurify@<3.5.0": ">=3.5.0 <4"
+  # Accounting only (socket.io); the template has no socket.io.
+  "engine.io@<6.6.13": ">=6.6.13 <7"
+  # Replaces the earlier exact pin multer: 2.4.0, which is itself vulnerable (<2.5.0).
+  "multer@<2.5.0": ">=2.5.0 <3"
   uuid@>=8 <11.1.1: 11.1.1
-  ws@>=8 <8.21.0: ^8.21.0
+  # Replaces ws@>=8 <8.21.0: ^8.21.0; 8.21.x is still vulnerable (<8.23.0).
+  "ws@>=8 <8.23.0": ">=8.23.0 <9"
 
 patchedDependencies:
   braces@3.0.3: patches/braces@3.0.3.patch
