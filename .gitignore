@@ -138,4 +138,7 @@ packages/e2e-web/playwright-report/
 packages/e2e-web/test-results/
 
 # SYNC-2 default-mode diff output
-.default-mode-diff/
+.default-mode-diff*/
+
+# Better Auth CLI reference output (DEP-1); compare with packages/db/src/schema.ts
+packages/auth/auth-schema.generated.ts

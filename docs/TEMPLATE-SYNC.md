@@ -65,7 +65,9 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 | Ticket(s) | Merge base → head | Result | Explanation |
 |---|---|---|---|
 | SYNC-1, CI-1, E2E-1, E2E-2 (with SYNC-2 tooling) | `4d83d028` → `596b1f81` + SYNC-2 | 1 line: client chunk `5507` → `6475` | Same code; only webpack's numeric module and chunk IDs and the module order differ (checked by comparing the two chunks with numbers stripped; 50 chunks on each side). Cause: adding `@playwright/test` (E2E-2) re-keyed `next`'s peer set in the lockfile, so `better-auth` resolves `next` through a different store path, and webpack derives IDs from module paths. No behaviour change. Responses, startup log, routes and bundle check are identical. |
+| DEP-1 | `e3f6787c` → DEP-1 | 1 line: client chunk `6475` → `5756` | The Better Auth client chunk changed because the library changed (class D, expected). Responses are identical, including the sign-in `set-cookie` names and attributes and the `get-session` shape. The web e2e suite passes. `auth:generate` output has every column in `schema.ts` (users, sessions, accounts, verifications, two_factors), so no schema change. Soak on staging for 2 working days before production. |
 
+## Summary
 | Destination | Files |
 |---|---|
 | Ported by a ticket | 447 |
@@ -223,12 +225,12 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `scripts/tickets-to-issues.mjs` | `453b7fa4..94c9e2c` added | port | CI-5 | new |  |
 | `.github/workflows/release-changelog.yml` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
 | `docs/RELEASE-AND-CHANGELOG.md` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
-| `packages/auth/src/auth-cli.config.ts` | `453b7fa4..94c9e2c` added | port | DEP-1 | new |  |
+| `packages/auth/src/auth-cli.config.ts` | `453b7fa4..94c9e2c` added | in_progress | DEP-1 | new | DEP-1: CLI entry for pnpm auth:generate; script uses an unreachable DATABASE_URL so it can't connect |
 | `patches/deepmerge@4.3.1.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
 | `patches/glob@10.5.0.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
 | `patches/glob@13.0.7.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
-| `pnpm-lock.yaml` | `453b7fa4..94c9e2c` modified | adapt | DEP-1/DEP-2 | same path (exists) |  |
-| `pnpm-workspace.yaml` | `453b7fa4..94c9e2c` modified | adapt | DEP-1/DEP-2 | same path (exists) |  |
+| `pnpm-lock.yaml` | `453b7fa4..94c9e2c` modified | in_progress | DEP-1/DEP-2 | same path (exists) | DEP-1: better-auth 1.7.15, auth CLI 1.7.15, cross-env (the rest is DEP-2) |
+| `pnpm-workspace.yaml` | `453b7fa4..94c9e2c` modified | in_progress | DEP-1/DEP-2 | same path (exists) | DEP-1: better-auth 1.7.15, auth CLI 1.7.15, cross-env (the rest is DEP-2) |
 | `packages/db/src/seed-guard.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-1 | new | E2E-1: as packages/db/test/seed-guard.test.mjs (node --test) |
 | `packages/db/src/seed-guard.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-1 | new | E2E-1: adapted: name-based (SEED_PROTECTED_DATABASES) instead of the template's local-host check; root wrapper scripts/guard-db.mjs |
 | `packages/e2e-web/backend-throttle.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: deferred to API-4: checks the template throttler, which accounting doesn't have until API-4 |

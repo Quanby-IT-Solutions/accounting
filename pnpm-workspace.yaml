@@ -4,6 +4,8 @@ packages:
   - tooling/*
 
 catalog:
+  # The Better Auth CLI (`pnpm auth:generate`). Keep it on the same version as better-auth.
+  auth: 1.7.15
   "@eslint/js": ^9.39.5
   "@nestjs/common": ^11.2.7
   "@nestjs/core": ^11.2.7
@@ -17,11 +19,12 @@ catalog:
   "@tanstack/react-form": ^1.33.5
   "@tanstack/react-query": ^5.104.5
   "@turbo/gen": ^2.11.10
+  cross-env: ^10.1.0
   "@types/node": ^22.20.5
   "@types/pg": ^8.23.1
   "@types/react": 19.2.7
   "@types/react-dom": 19.2.3
-  better-auth: 1.7.12
+  better-auth: 1.7.15
   dotenv: ^16.6.1
   drizzle-orm: 1.0.0-beta.9-e89174b
   eslint: ^9.39.5

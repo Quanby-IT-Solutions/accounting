@@ -26,7 +26,7 @@
 		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\"",
 		"lint:fix": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
 		"typecheck": "tsc --noEmit",
-		"generate": "better-auth generate",
+		"generate": "cross-env DOTENV_CONFIG_PATH=../../apps/backend/.env DATABASE_URL=postgres://auth-generate@127.0.0.1:1/no_connection auth generate --config src/auth-cli.config.ts --output auth-schema.generated.ts --yes",
 		"test": "pnpm build && node --test test/*.test.mjs"
 	},
 	"dependencies": {
@@ -44,6 +44,8 @@
 		"@repo/tsconfig": "workspace:*",
 		"@types/node": "catalog:",
 		"@types/nodemailer": "^7.0.12",
+		"auth": "catalog:",
+		"cross-env": "catalog:",
 		"eslint": "catalog:",
 		"prettier": "catalog:",
 		"typescript": "catalog:"
