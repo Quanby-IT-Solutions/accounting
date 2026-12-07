@@ -33,6 +33,8 @@ Set `E2E_NO_WEBSERVER=1` and run `pnpm --filter @repo/e2e-web test:e2e`. The spe
 | `tests/auth-negative.spec.ts` | Wrong credentials show the generic error and set no session cookie |
 | `tests/authenticated.spec.ts` | A stored session opens the dashboard without signing in again |
 | `tests/offline-worker.authenticated.spec.ts` | E2E-3: auth and buyer-link responses never reach Cache Storage; a 5xx navigation isn't cached and the fresh page returns after recovery; saving the dashboard offline is `fixme` (OFF-1) |
+| `tests/security-headers.authenticated.spec.ts` | E2E-4: header set through the web app and direct, for the active profile; CI also runs it with `SECURITY_HEADERS_PROFILE=strict` |
+| `tests/workspace-isolation.spec.ts` | E2E-4: after North signs out and South signs in, no North customer appears in the page, API, IndexedDB or Cache Storage; branch staff editing `x-workspace-branch-id` get 403 and the UI shows a denied state |
 | `tests/offline-worker-signout.spec.ts` | E2E-3: sign-out clears the user's offline workspace context; the saved-pages half of P03 is `fixme` (OFF-1) |
 
 ## Secrets in reports

@@ -112,3 +112,19 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm --filter @repo/e2e-web backend-e2e
+
+  # E2E-4. Non-blocking. The browser header spec again, with the API-1 strict
+  # profile switched on for the harness backend.
+  web-e2e-strict-headers:
+    name: Web e2e (strict headers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @repo/e2e-web exec playwright install --with-deps chromium
+      - run: pnpm --filter @repo/e2e-web e2e tests/security-headers.authenticated.spec.ts
+        env:
+          SECURITY_HEADERS_PROFILE: strict
