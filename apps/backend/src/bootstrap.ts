@@ -10,6 +10,7 @@ import { configureApp } from "@/config/app.config"
 import { setupBetterAuth } from "@/config/auth.config"
 import { env } from "@/config/env.config"
 import { resolveLogFormat } from "@/config/pino-logger.config"
+import { resolveThrottleSettings } from "@/common/throttle/throttle.config"
 import { setupSwagger } from "@/config/swagger.config"
 
 const logger = new Logger("Bootstrap")
@@ -85,6 +86,9 @@ export async function bootstrap(): Promise<void> {
 		// AUTH-2: trusted mode without trusted proxies shares one limit between everyone.
 		const clientAddressWarning = clientAddressStartupWarning(process.env)
 		if (clientAddressWarning) logger.warn(clientAddressWarning)
+		// API-4: THROTTLE_ENABLED without trusted client addresses stays off, with one warning.
+		const throttle = resolveThrottleSettings(process.env)
+		if (!throttle.enabled && throttle.warning) logger.warn(throttle.warning)
 		const app = await createApplication()
 		await startApplication(app)
 	} catch (error) {

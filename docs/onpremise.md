@@ -163,3 +163,7 @@ By default, sign-in rate limits and `security_events.ip_address` use the leftmos
 4. Restart, then fail one sign-in on purpose and check that `security_events` records your workstation's address, not a container address.
 
 If the backend starts in `trusted` mode with `NODE_ENV=production` and an empty `TRUSTED_PROXY_CIDRS`, it logs a warning: every request would then share one sign-in limit. To switch back, unset the three keys and restore the nginx line; no code change or migration is involved.
+
+## Optional API throttling
+
+`THROTTLE_ENABLED=true` (API-4, off by default) adds a per-client limit to the API: 600 requests per minute by default (`THROTTLE_LIMIT`, `THROTTLE_TTL` in ms), and 10 per minute on public buyer links and their PDFs (`THROTTLE_STRICT_LIMIT`, `THROTTLE_STRICT_TTL`). Offline sync, OCR, upload and health are never throttled. It requires `AUTH_CLIENT_ADDRESS_MODE=trusted` ("Enabling trusted client address" above). Without it, the throttler stays off and startup logs a warning, because every request through the web proxy would otherwise share one limit. Throttled calls get 429 with `Retry-After`, which the web app already shows as "Too many attempts".

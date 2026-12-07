@@ -2,6 +2,7 @@ import { Module, type MiddlewareConsumer, type NestModule } from "@nestjs/common
 import { ConfigModule } from "@nestjs/config"
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core"
 import { ScheduleModule } from "@nestjs/schedule"
+import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler"
 import { AuthModule } from "@thallesp/nestjs-better-auth"
 import { LoggerModule } from "nestjs-pino"
 import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod"
@@ -14,6 +15,7 @@ import { IdempotencyInterceptor } from "@/common/interceptors/idempotency.interc
 import { RealtimeModule } from "@/common/realtime/realtime.module"
 import { FreshActorGuard } from "@/common/security/fresh-actor.guard"
 import { WorkspaceContextMiddleware } from "@/common/security/workspace-context"
+import { buildThrottlerOptions, resolveThrottleSettings } from "@/common/throttle/throttle.config"
 import { OcrModule } from "@/modules/ocr/ocr.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { UploadModule } from "@/modules/upload/upload.module"
@@ -22,6 +24,9 @@ import { V1Module } from "@/modules/v1/v1.module"
 import { ORPCCommonModule } from "./common/orpc/orpc.module"
 import { env } from "./config/env.config"
 import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "./config/pino-logger.config"
+
+// API-4: resolved once; disabled (default) registers neither the module nor the guard.
+const throttle = resolveThrottleSettings(env as unknown as Readonly<Record<string, string | undefined>>)
 
 @Module({
 	imports: [
@@ -32,6 +37,7 @@ import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "./confi
 			load: [() => env],
 		}),
 		ScheduleModule.forRoot(),
+		...(throttle.enabled ? [ThrottlerModule.forRoot(buildThrottlerOptions(throttle))] : []),
 		// OBS-1: only with LOG_FORMAT=json. Routes `new Logger(...)` calls through pino.
 		// autoLogging is off; the slot ③ middleware writes the one request line.
 		...(resolveLogFormat(env.LOG_FORMAT) === "json"
@@ -73,6 +79,8 @@ import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "./confi
 			provide: APP_FILTER,
 			useClass: HttpExceptionFilter,
 		},
+		// Slot ⑪ (API-4): appended after the existing guard, only when enabled.
+		...(throttle.enabled ? [{ provide: APP_GUARD, useClass: ThrottlerGuard }] : []),
 	],
 })
 export class AppModule implements NestModule {

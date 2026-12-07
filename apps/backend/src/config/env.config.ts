@@ -72,6 +72,13 @@ export const env = createEnv({
 
 		// API-3: unset = today's body-parser error output; "true" = { statusCode, code, message } for 400/413
 		CLIENT_ERROR_JSON: z.string().optional(),
+
+		// API-4: unset = no global throttler (today); "true" needs AUTH_CLIENT_ADDRESS_MODE=trusted
+		THROTTLE_ENABLED: z.string().optional(),
+		THROTTLE_TTL: z.string().optional(),
+		THROTTLE_LIMIT: z.string().optional(),
+		THROTTLE_STRICT_TTL: z.string().optional(),
+		THROTTLE_STRICT_LIMIT: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",
