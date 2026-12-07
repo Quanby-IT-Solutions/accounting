@@ -61,7 +61,11 @@ These tests already failed on `electronic-invoicing@4d83d028`, before any port. 
 
 Integration specs that need a real database (`*.integration.spec.ts`, `packages/db/test/*.integration.ts`) are already skipped by their own guards. They run only in the E2E-2 stack.
 
-## Summary
+## Default-mode diff record
+| Ticket(s) | Merge base → head | Result | Explanation |
+|---|---|---|---|
+| SYNC-1, CI-1, E2E-1, E2E-2 (with SYNC-2 tooling) | `4d83d028` → `596b1f81` + SYNC-2 | 1 line: client chunk `5507` → `6475` | Same code; only webpack's numeric module and chunk IDs and the module order differ (checked by comparing the two chunks with numbers stripped; 50 chunks on each side). Cause: adding `@playwright/test` (E2E-2) re-keyed `next`'s peer set in the lockfile, so `better-auth` resolves `next` through a different store path, and webpack derives IDs from module paths. No behaviour change. Responses, startup log, routes and bundle check are identical. |
+
 | Destination | Files |
 |---|---|
 | Ported by a ticket | 447 |
