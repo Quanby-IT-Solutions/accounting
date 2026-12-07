@@ -187,8 +187,8 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/src/shared/decorators/strict-throttle.decorator.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
 | `apps/backend/src/shared/guards/throttler-proxy.guard.spec.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
 | `apps/backend/src/shared/guards/throttler-proxy.guard.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
-| `packages/auth/src/secret-schema.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-1 | new |  |
-| `packages/auth/src/secret-schema.ts` | `453b7fa4..94c9e2c` added | port | AUTH-1 | new |  |
+| `packages/auth/src/secret-schema.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | AUTH-1 | new | AUTH-1: as packages/auth/test/secret-schema.test.mjs (node --test) |
+| `packages/auth/src/secret-schema.ts` | `453b7fa4..94c9e2c` added | in_progress | AUTH-1 | new | AUTH-1: adapted: warns by default and fails only with AUTH_SECRET_ENFORCE=true (D11); env schemas keep z.string(); checked in backend bootstrap |
 | `apps/backend/src/config/auth-client-address.runner.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
 | `apps/backend/src/config/auth-client-address.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
 | `apps/backend/src/config/auth-path-boundary.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |

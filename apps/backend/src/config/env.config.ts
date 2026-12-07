@@ -48,6 +48,9 @@ export const env = createEnv({
 		// OAuth (optional)
 		GOOGLE_CLIENT_ID: z.string().optional(),
 		GOOGLE_CLIENT_SECRET: z.string().optional(),
+
+		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret
+		AUTH_SECRET_ENFORCE: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

@@ -16,6 +16,10 @@
 		"./deployment": {
 			"types": "./dist/deployment.d.ts",
 			"default": "./dist/deployment.js"
+		},
+		"./secret-schema": {
+			"types": "./dist/secret-schema.d.ts",
+			"default": "./dist/secret-schema.js"
 		}
 	},
 	"scripts": {

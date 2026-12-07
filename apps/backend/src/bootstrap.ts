@@ -1,5 +1,6 @@
 import { Logger, VersioningType, type INestApplication } from "@nestjs/common"
 import { NestFactory } from "@nestjs/core"
+import { enforceAuthSecretPolicy } from "@repo/auth/secret-schema"
 
 import { AppModule } from "@/app.module"
 import { configureApp } from "@/config/app.config"
@@ -49,6 +50,8 @@ async function startApplication(app: INestApplication): Promise<void> {
  */
 export async function bootstrap(): Promise<void> {
 	try {
+		// AUTH-1: warn (default) or exit 1 (AUTH_SECRET_ENFORCE=true) before anything listens.
+		enforceAuthSecretPolicy(process.env, logger)
 		const app = await createApplication()
 		await startApplication(app)
 	} catch (error) {

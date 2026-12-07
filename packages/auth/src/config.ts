@@ -85,6 +85,10 @@ export const authEnv = createEnv({
 		// OAuth Providers (Google)
 		GOOGLE_CLIENT_ID: z.string().optional(),
 		GOOGLE_CLIENT_SECRET: z.string().optional(),
+
+		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret.
+		// Checked by the backend at startup with ./secret-schema.ts (not imported here).
+		AUTH_SECRET_ENFORCE: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",
