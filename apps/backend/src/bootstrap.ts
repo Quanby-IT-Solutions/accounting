@@ -1,6 +1,7 @@
 import { Logger, VersioningType, type INestApplication } from "@nestjs/common"
 import { NestFactory } from "@nestjs/core"
 import { Logger as PinoLogger } from "nestjs-pino"
+import { clientAddressStartupWarning } from "@repo/auth/client-address"
 import { warnAboutOriginLists } from "@repo/auth/origin-list"
 import { enforceAuthSecretPolicy } from "@repo/auth/secret-schema"
 
@@ -81,6 +82,9 @@ export async function bootstrap(): Promise<void> {
 		enforceAuthSecretPolicy(process.env, logger)
 		// AUTH-5: diagnostic only; entries are still used exactly as written.
 		warnAboutOriginLists(process.env, message => logger.warn(message))
+		// AUTH-2: trusted mode without trusted proxies shares one limit between everyone.
+		const clientAddressWarning = clientAddressStartupWarning(process.env)
+		if (clientAddressWarning) logger.warn(clientAddressWarning)
 		const app = await createApplication()
 		await startApplication(app)
 	} catch (error) {

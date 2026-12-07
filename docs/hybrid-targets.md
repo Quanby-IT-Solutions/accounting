@@ -486,3 +486,14 @@ records that automatically merge later. Until the replication and writer routing
 are configured, losing Internet access on the laptop interrupts database-backed
 accounting and login even when local file copies are present. Local-only
 deployment remains available separately through the on-premise profile.
+
+## Enabling trusted client address
+
+By default, sign-in rate limits and `security_events.ip_address` use the leftmost `X-Forwarded-For` value, which the caller controls (AUTH-2). To switch to the address your gateway actually saw:
+
+1. In your gateway nginx, apply `docker/nginx/trusted-client-address.conf.example`. It overwrites `X-Forwarded-For` with `$remote_addr` instead of appending to it. Add the `set_real_ip_from` block only if another proxy sits in front of the gateway. `docker/nginx/default.conf` itself is not changed.
+2. Backend: set `AUTH_CLIENT_ADDRESS_MODE=trusted` and `TRUSTED_PROXY_CIDRS` to the gateway and web container addresses (for example, the Compose network range).
+3. Web: set `FORWARD_CLIENT_ADDRESS=true`. The web proxy and server-side calls then forward one address: the rightmost `X-Forwarded-For` entry, which the gateway set.
+4. Restart, then fail one sign-in on purpose and check that `security_events` records your workstation's address, not a container address.
+
+If the backend starts in `trusted` mode with `NODE_ENV=production` and an empty `TRUSTED_PROXY_CIDRS`, it logs a warning: every request would then share one sign-in limit. To switch back, unset the three keys and restore the nginx line; no code change or migration is involved.

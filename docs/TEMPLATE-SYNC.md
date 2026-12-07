@@ -68,6 +68,7 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 | DEP-1 | `e3f6787c` → DEP-1 | 1 line: client chunk `6475` → `5756` | The Better Auth client chunk changed because the library changed (class D, expected). Responses are identical, including the sign-in `set-cookie` names and attributes and the `get-session` shape. The web e2e suite passes. `auth:generate` output has every column in `schema.ts` (users, sessions, accounts, verifications, two_factors), so no schema change. Soak on staging for 2 working days before production. |
 | AUTH-1, API-1 | `046d7757` → API-1 | **empty** | With `SECURITY_HEADERS_PROFILE=strict` on the head: CSP `default-src 'none'; frame-ancestors 'self'` and CORP `same-site` on every backend endpoint; the docs page gets its own CSP (nonce + pinned Scalar bundle); one startup line `Strict security-header profile enabled`. The signed-in invoice list through the web proxy shows CORP only, because the proxy doesn't forward the API CSP and Next.js owns page CSP. |
 | OBS-1 | `5d9a1d44` → OBS-1 | **empty** | With `LOG_FORMAT=json` on the head: `X-Request-Id` on every response; Nest's startup lines move to pino JSON. Checked in the real run's log: 220 request lines, exactly one per request ID, each with `requestId`, `method`, `route`, `status` and `durationMs`; `set-cookie` and cookies `[redacted]`; no password or session token anywhere. **Known risk:** the unreferenced root `Dockerfile` copies a fixed list of `package.json` files and doesn't include `packages/observability`, so its build is likely to fail. The production images use `turbo prune` and include it. Dockerfiles are off-limits (PRD), so this is for the team to decide. |
+| AUTH-5, AUTH-2 | `072a1840` → AUTH-2 | **empty** | Default mode unchanged, including the web build; `web-api-proxy.test.mjs` passes unmodified. Trusted mode was checked on a full stack (`AUTH_CLIENT_ADDRESS_MODE=trusted`, `TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128`, `FORWARD_CLIENT_ADDRESS=true`). Through the web proxy, the forged `X-Forwarded-For: 1.2.3.4, 198.51.100.7` recorded `198.51.100.7`. A forged `x-auth-client-address: 9.9.9.9` was ignored. Client A's 11th failed sign-in got 429 while client B got 401. |
 
 ## Summary
 | Destination | Files |
@@ -191,12 +192,12 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/src/shared/guards/throttler-proxy.guard.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
 | `packages/auth/src/secret-schema.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | AUTH-1 | new | AUTH-1: as packages/auth/test/secret-schema.test.mjs (node --test) |
 | `packages/auth/src/secret-schema.ts` | `453b7fa4..94c9e2c` added | in_progress | AUTH-1 | new | AUTH-1: adapted: warns by default and fails only with AUTH_SECRET_ENFORCE=true (D11); env schemas keep z.string(); checked in backend bootstrap |
-| `apps/backend/src/config/auth-client-address.runner.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
-| `apps/backend/src/config/auth-client-address.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
-| `apps/backend/src/config/auth-path-boundary.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
-| `apps/web/core/lib/forwarded-for.test.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
-| `apps/web/core/lib/server-utils.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
-| `packages/auth/src/client-address.ts` | `453b7fa4..94c9e2c` added | port | AUTH-2 | new |  |
+| `apps/backend/src/config/auth-client-address.runner.ts` | `453b7fa4..94c9e2c` added | adapt | AUTH-2 | new | AUTH-2: covered by packages/auth/test/client-address.test.mjs plus a full-stack check (forged XFF ignored, 11th failure 429 per client) |
+| `apps/backend/src/config/auth-client-address.spec.ts` | `453b7fa4..94c9e2c` added | adapt | AUTH-2 | new | AUTH-2: covered by packages/auth/test/client-address.test.mjs plus a full-stack check (forged XFF ignored, 11th failure 429 per client) |
+| `apps/backend/src/config/auth-path-boundary.spec.ts` | `453b7fa4..94c9e2c` added | adapt | AUTH-2 | new | AUTH-2: covered by packages/auth/test/client-address.test.mjs plus a full-stack check (forged XFF ignored, 11th failure 429 per client) |
+| `apps/web/core/lib/forwarded-for.test.ts` | `453b7fa4..94c9e2c` added | adapt | AUTH-2 | new | AUTH-2: forwarding helper is getClientAddressHeaders() in core/lib/cookie-utils.ts (already mocked by every web test); rightmost XFF entry only |
+| `apps/web/core/lib/server-utils.ts` | `453b7fa4..94c9e2c` added | adapt | AUTH-2 | new | AUTH-2: forwarding helper is getClientAddressHeaders() in core/lib/cookie-utils.ts (already mocked by every web test); rightmost XFF entry only |
+| `packages/auth/src/client-address.ts` | `453b7fa4..94c9e2c` added | in_progress | AUTH-2 | new | AUTH-2: adapted: legacy (default) keeps extractRequestIp; trusted stamps x-auth-client-address at slot 2; mode switch in deployment.ts because tests load config.ts with a fixed import list |
 | `apps/backend/src/common/auth-body-limit.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-3 | new |  |
 | `apps/backend/src/common/auth-body-limit.ts` | `453b7fa4..94c9e2c` added | port | AUTH-3 | new |  |
 | `apps/backend/src/config/body-limits.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-3 | new |  |

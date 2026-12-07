@@ -25,6 +25,8 @@ import {
 import type { WorkspaceAccess } from "@repo/db/workspace-access"
 
 import {
+	AUTH_CLIENT_ADDRESS_HEADER,
+	getAuthClientAddressMode,
 	getAuthCookieSettings,
 	getAuthDeploymentSettings,
 	getMailDeliveryConfiguration,
@@ -58,6 +60,9 @@ function extractEmailFromBody(body: unknown) {
 
 function extractRequestIp(headers?: HeaderLike) {
 	if (!headers) return null
+	// AUTH-2 trusted mode: only the address the backend stamped from req.ip.
+	if (getAuthClientAddressMode(process.env) === "trusted")
+		return headers.get(AUTH_CLIENT_ADDRESS_HEADER)?.trim() || null
 
 	const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim()
 	const realIp = headers.get("x-real-ip")?.trim()
@@ -89,6 +94,9 @@ export const authEnv = createEnv({
 		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret.
 		// Checked by the backend at startup with ./secret-schema.ts (not imported here).
 		AUTH_SECRET_ENFORCE: z.string().optional(),
+
+		// AUTH-2: unset/"legacy" = today's address extraction; "trusted" = x-auth-client-address from the backend
+		AUTH_CLIENT_ADDRESS_MODE: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",
@@ -229,7 +237,13 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			usePlural: true,
 		}),
 		basePath: AUTH_BASE_PATH,
-		advanced: getAuthCookieSettings(process.env),
+		advanced: {
+			...getAuthCookieSettings(process.env),
+			// AUTH-2: only in trusted mode; legacy keeps Better Auth's default address headers.
+			...(getAuthClientAddressMode(process.env) === "trusted"
+				? { ipAddress: { ipAddressHeaders: [AUTH_CLIENT_ADDRESS_HEADER] } }
+				: {}),
+		},
 		...(deployment.onPremise
 			? {
 					baseURL: deployment.frontendOrigin,

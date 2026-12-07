@@ -2,6 +2,8 @@ import { Logger, type INestApplication } from "@nestjs/common"
 import * as express from "express"
 import pinoHttp from "pino-http"
 
+import { createClientAddressStamp, getAuthClientAddressMode } from "@repo/auth/client-address"
+
 import { trustedProxyCidrs } from "@/common/security/trusted-proxies"
 import { env } from "@/config/env.config"
 import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "@/config/pino-logger.config"
@@ -82,6 +84,11 @@ function enableGracefulShutdown(app: INestApplication): void {
 export function configureApp(app: INestApplication): void {
 	// An unconfigured/direct connection ignores caller-controlled forwarded headers.
 	app.getHttpAdapter().getInstance().set("trust proxy", trustedProxyCidrs(env.TRUSTED_PROXY_CIDRS))
+	// Slot ② (AUTH-2): registered only with AUTH_CLIENT_ADDRESS_MODE=trusted.
+	if (getAuthClientAddressMode(env) === "trusted") {
+		app.getHttpAdapter().use(createClientAddressStamp())
+		logger.log("Trusted client address enabled")
+	}
 	// Slot ③ (OBS-1): registered only with LOG_FORMAT=json; default adds nothing.
 	if (resolveLogFormat(env.LOG_FORMAT) === "json") {
 		app.getHttpAdapter().use(pinoHttp(buildPinoHttpOptions({ level: resolveLogLevel(env.LOG_LEVEL) })))

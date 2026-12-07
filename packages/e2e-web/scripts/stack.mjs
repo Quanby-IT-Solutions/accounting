@@ -217,7 +217,7 @@ export async function startStack(options = {}) {
 		await waitFor("web", () => httpOk(`${appOrigin}/login`), 120_000)
 		log("stack is up")
 
-		return { appRoot, appOrigin, backendOrigin: backendUrl.origin, credentialsFile: CREDENTIALS_FILE, stop }
+		return { appRoot, appOrigin, backendOrigin: backendUrl.origin, credentialsFile: CREDENTIALS_FILE, container, stop }
 	} catch (error) {
 		stop()
 		throw error

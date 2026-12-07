@@ -24,6 +24,10 @@
 		"./origin-list": {
 			"types": "./dist/origin-list.d.ts",
 			"default": "./dist/origin-list.js"
+		},
+		"./client-address": {
+			"types": "./dist/client-address.d.ts",
+			"default": "./dist/client-address.js"
 		}
 	},
 	"scripts": {

@@ -59,6 +59,9 @@ export const env = createEnv({
 		// OBS-1: unset/"nest" = today's Nest logger; "json" = one redacted JSON line per request + X-Request-Id
 		LOG_FORMAT: z.string().optional(),
 		LOG_LEVEL: z.string().optional(),
+
+		// AUTH-2: unset/"legacy" = today's address extraction; "trusted" = stamp x-auth-client-address from req.ip
+		AUTH_CLIENT_ADDRESS_MODE: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

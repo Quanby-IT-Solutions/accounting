@@ -1,0 +1,23 @@
+# AUTH-2: opt-in trusted client address for the gateway nginx.
+#
+# NOT active. docker/nginx/default.conf is unchanged (PRD D10). To use it,
+# copy the two blocks into your deployment's own nginx config, then set
+# AUTH_CLIENT_ADDRESS_MODE=trusted and TRUSTED_PROXY_CIDRS on the backend and
+# FORWARD_CLIENT_ADDRESS=true on the web app. See docs/onpremise.md,
+# "Enabling trusted client address".
+#
+# Result: X-Forwarded-For carries exactly ONE address, the client this gateway
+# trusts. A caller-supplied X-Forwarded-For is overwritten, never appended to.
+
+# 1. Only if another proxy or load balancer sits in front of this nginx
+#    (cloud load balancer, Cloudflare, an office reverse proxy): trust its
+#    address range and take the client from its header. Without an upstream
+#    proxy, leave this block out; $remote_addr is then the real client.
+# set_real_ip_from 10.0.0.0/8;           # replace with your upstream proxy range
+# real_ip_header X-Forwarded-For;
+# real_ip_recursive on;
+
+# 2. In each location that proxies to the web app or the backend, REPLACE
+#    the existing "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"
+#    line with:
+proxy_set_header X-Forwarded-For $remote_addr;
