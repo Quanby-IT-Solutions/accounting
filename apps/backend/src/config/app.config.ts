@@ -4,6 +4,7 @@ import pinoHttp from "pino-http"
 
 import { createClientAddressStamp, getAuthClientAddressMode } from "@repo/auth/client-address"
 
+import { createAuthBodyLimit, resolveAuthBodyLimit } from "@/common/auth-body-limit"
 import { trustedProxyCidrs } from "@/common/security/trusted-proxies"
 import { env } from "@/config/env.config"
 import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "@/config/pino-logger.config"
@@ -42,6 +43,12 @@ function configureBodyParser(app: INestApplication): void {
 			next()
 		}
 	)
+	// Slot ⑥ (AUTH-3): registered only when AUTH_BODY_LIMIT_BYTES is set.
+	const authBodyLimit = resolveAuthBodyLimit(env.AUTH_BODY_LIMIT_BYTES)
+	if (authBodyLimit !== undefined) {
+		httpAdapter.use(createAuthBodyLimit(authBodyLimit, entry => logger.warn(JSON.stringify(entry))))
+		logger.log(`Auth request body cap: ${authBodyLimit} bytes`)
+	}
 	httpAdapter.use(express.json({ limit: "2mb" }))
 	httpAdapter.use(express.urlencoded({ extended: false, limit: "64kb", parameterLimit: 100 }))
 	logger.log("Body parser middleware configured")

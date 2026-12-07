@@ -62,6 +62,9 @@ export const env = createEnv({
 
 		// AUTH-2: unset/"legacy" = today's address extraction; "trusted" = stamp x-auth-client-address from req.ip
 		AUTH_CLIENT_ADDRESS_MODE: z.string().optional(),
+
+		// AUTH-3: unset = no extra cap (today); a byte count caps /api/v*/auth/* bodies with 413
+		AUTH_BODY_LIMIT_BYTES: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",
