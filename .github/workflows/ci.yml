@@ -98,3 +98,17 @@ jobs:
           name: playwright-report
           path: packages/e2e-web/playwright-report/
           retention-days: 7
+
+  # E2E-6. Non-blocking. The existing backend e2e specs against the E2E-2
+  # harness database (throwaway container, pushed and demo-seeded, no app
+  # servers). apps/backend/test/setup-env.ts refuses any other database.
+  backend-e2e:
+    name: Backend e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @repo/e2e-web backend-e2e

@@ -3,6 +3,7 @@
 	"rootDir": ".",
 	"testEnvironment": "node",
 	"testRegex": ".e2e-spec.ts$",
+	"setupFilesAfterEnv": ["<rootDir>/setup-env.ts"],
 	"moduleNameMapper": {
 		"^@repo/contracts/bir-1601fq$": "<rootDir>/../../../packages/contracts/src/bir-1601fq.ts",
 		"^\\./bir-0619f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-0619f.ts",

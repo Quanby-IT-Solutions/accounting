@@ -59,6 +59,14 @@ These tests already failed on `electronic-invoicing@4d83d028`, before any port. 
 
 **Known gap (E2E-1):** package-level `pnpm --filter @repo/db push`, `fresh` and `drop` are not guarded, so that production paths and documented operations behave exactly as before (zero-impact rule). Only the four root commands are guarded.
 
+**Backend e2e specs that fail before this package (E2E-6).** These are unchanged and run in the non-blocking `Backend e2e` job against the harness database. Each fix is a separate ticket:
+
+| Spec | Error |
+|---|---|
+| `apps/backend/test/health.e2e-spec.ts` | Test suite fails to load: `@thallesp/nestjs-better-auth` ships ESM (`dist/index.mjs`) that Jest's CommonJS transform can't `require` (needs `transformIgnorePatterns` or native require(esm)) |
+| `apps/backend/test/payments.e2e-spec.ts` (2 tests) | `Nest can't resolve dependencies of the PaymentsService (?, DocumentArchiveService)`: the testing module lacks `CanonicalPostingService` |
+| `apps/backend/test/sales-invoice-official-receipt.e2e-spec.ts` (3 tests) | `Nest can't resolve dependencies of the SalesInvoiceOfficialReceiptService`: the testing module lacks `CanonicalPostingService` |
+
 Integration specs that need a real database (`*.integration.spec.ts`, `packages/db/test/*.integration.ts`) are already skipped by their own guards. They run only in the E2E-2 stack.
 
 ## Default-mode diff record
@@ -266,22 +274,22 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `packages/e2e-web/tests/sw-token-exclusion.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
 | `packages/e2e-web/tests/sw-update-reload.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
 | `docs/CRITICAL-JOURNEYS.md` | `453b7fa4..94c9e2c` added | port | E2E-5 | new |  |
-| `apps/backend/jest.setup.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/src/testing/db-ready.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/src/testing/db-ready.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/src/testing/e2e-admin-password.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/app.e2e-spec.ts` | `453b7fa4..94c9e2c` modified | port | E2E-6 | new |  |
-| `apps/backend/test/auth-body-limit.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/e2e-admin-password.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/feature-preview.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/health.e2e-spec.ts` | `453b7fa4..94c9e2c` modified | adapt | E2E-6 | same path (exists) |  |
-| `apps/backend/test/jest-e2e.json` | `453b7fa4..94c9e2c` modified | adapt | E2E-6 | same path (exists) |  |
-| `apps/backend/test/request-parsing.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/session-cookie.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/session-read-count.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/setup-env.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/telemetry-modes.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
-| `apps/backend/test/user-throttle.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-6 | new |  |
+| `apps/backend/jest.setup.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/src/testing/db-ready.spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/src/testing/db-ready.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-6 | new | E2E-6: moved to apps/backend/test/db-ready.ts (Nest build untouched); select-1 wait only |
+| `apps/backend/src/testing/e2e-admin-password.spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/app.e2e-spec.ts` | `453b7fa4..94c9e2c` modified | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/auth-body-limit.e2e-spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/e2e-admin-password.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/feature-preview.e2e-spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/health.e2e-spec.ts` | `453b7fa4..94c9e2c` modified | skip | E2E-6 | same path (exists) | E2E-6: accounting keeps its own health.e2e-spec.ts unchanged |
+| `apps/backend/test/jest-e2e.json` | `453b7fa4..94c9e2c` modified | in_progress | E2E-6 | same path (exists) | E2E-6: added setupFilesAfterEnv line only |
+| `apps/backend/test/request-parsing.e2e-spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/session-cookie.e2e-spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/session-read-count.e2e-spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/setup-env.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-6 | new | E2E-6: harness-only guard (all database URL keys must be the harness container) plus db-ready wait |
+| `apps/backend/test/telemetry-modes.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
+| `apps/backend/test/user-throttle.e2e-spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
 | `apps/mobile/.env.example` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
 | `apps/mobile/.gitignore` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
 | `apps/mobile/.metadata` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |

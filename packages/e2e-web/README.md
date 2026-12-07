@@ -36,3 +36,7 @@ Set `E2E_NO_WEBSERVER=1` and run `pnpm --filter @repo/e2e-web test:e2e`. The spe
 ## Secrets in reports
 
 CI uploads `playwright-report/` when the job fails. It holds no passwords: passwords are typed through `fillSecret()` (no value in step titles) and traces are off. `.auth/` is git-ignored and never uploaded.
+
+## Backend e2e (E2E-6)
+
+`pnpm --filter @repo/e2e-web backend-e2e` starts the same throwaway database (push and demo seed, no app servers) and runs `pnpm --filter @repo/backend test:e2e` against it. `apps/backend/test/setup-env.ts` refuses to run unless every database URL the specs could read is that container's, then waits for it with `test/db-ready.ts`. Running `test:e2e` directly fails on purpose. Specs that already failed before this package are listed in `docs/TEMPLATE-SYNC.md`.

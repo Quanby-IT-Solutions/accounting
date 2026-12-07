@@ -87,6 +87,7 @@ async function httpOk(url) {
  * @param {boolean} [options.skipBuild]
  * @param {Record<string,string>} [options.extraEnv] added to backend and web (SYNC-2 flag-on runs)
  * @param {(line: string) => void} [options.onBackendLine] receives backend stdout/stderr lines
+ * @param {boolean} [options.servers] false = database only: push and seed, no app build or servers (E2E-6)
  */
 export async function startStack(options = {}) {
 	const appRoot = path.resolve(options.appRoot ?? REPO_ROOT)
@@ -132,7 +133,7 @@ export async function startStack(options = {}) {
 	}
 
 	try {
-		for (const url of [baseUrl, backendUrl]) {
+		for (const url of options.servers === false ? [] : [baseUrl, backendUrl]) {
 			if (!(await portFree(Number(url.port)))) {
 				throw new Error(`port ${url.port} is in use. Stop your dev servers, or set E2E_BASE_URL and E2E_BACKEND_URL.`)
 			}
@@ -177,8 +178,13 @@ export async function startStack(options = {}) {
 			stdio: ["ignore", "ignore", "inherit"],
 		})
 
-		// 3. Build and start the apps, single-origin like production (web proxies /api).
 		const appOrigin = baseUrl.origin
+		if (options.servers === false) {
+			log("database ready (no servers requested)")
+			return { appRoot, appOrigin, backendOrigin: backendUrl.origin, credentialsFile: CREDENTIALS_FILE, container, databaseUrl, dbTls, stop }
+		}
+
+		// 3. Build and start the apps, single-origin like production (web proxies /api).
 		const webEnv = childEnv({
 			NODE_ENV: "production",
 			NEXT_PUBLIC_APP_URL: appOrigin,
