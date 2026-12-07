@@ -55,6 +55,10 @@ The root `pnpm db:push`, `db:seed`, `db:fresh` and `db:migrate` first run `scrip
 
 Every template-port PR must leave the running product unchanged when no new setting is applied (`docs/PRD.md`, zero-impact rule). `bash packages/e2e-web/baseline/default-mode-diff.sh` builds the PR's merge base and its head on the harness-owned e2e stack and compares them: responses (status, masked headers, body shape) for the endpoints in `packages/e2e-web/baseline/endpoints.mjs`, backend startup log, client chunk list, route list and `check-client-bundle.mjs`. `DIFF_IMAGES=1` also builds the production images. Add `--env KEY=VALUE` to see what a flag changes when it is on. CI runs it on PRs with an epic label (`.github/workflows/default-mode-diff.yml`). A non-empty diff isn't a failure, but every line must be explained in the PR.
 
+## CI supply chain
+
+Every third-party action in `.github/workflows/` is pinned to a full commit SHA, with the version in a comment. Every workflow declares least-privilege top-level `permissions`. CodeQL (`codeql.yml`) analyses JavaScript and TypeScript on pull requests and pushes to `electronic-invoicing` (CI-3). To bump an action, resolve its tag with `git ls-remote https://github.com/<owner>/<action> 'refs/tags/<tag>^{}'` and update the SHA and comment together.
+
 ## Lint and format
 
 `pnpm lint` and `pnpm format` only check; they never rewrite files. Use `pnpm lint:fix` and `pnpm format:fix` to apply fixes. The Node version for CI and `nvm` is in `.nvmrc`. CI (`.github/workflows/ci.yml`) runs Typecheck, Lint and Format on every pull request into `electronic-invoicing`. These checks don't block merges yet (see `docs/TICKETS.md` CI-6 and CI-7).

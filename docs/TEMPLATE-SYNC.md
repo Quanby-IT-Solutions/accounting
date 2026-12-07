@@ -561,8 +561,8 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/src/common/redis/resilient-throttler.storage.ts` | `453b7fa4..94c9e2c` added | port | RED-2 | new |  |
 | `docs/QA-SETUP-CHANGES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |
 | `docs/UPGRADES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |
-| `.github/workflows/ci.yml` | `453b7fa4..94c9e2c` modified | in_progress | SYNC-1/CI-1/CI-3 | new | SYNC-1: Typecheck/Lint/Format jobs (Anton's jobs; template concurrency); CI-1: Unit tests job; E2E-2: Web e2e job |
-| `.github/workflows/codeql.yml` | `453b7fa4..94c9e2c` added | port | SYNC-1/CI-1/CI-3 | new |  |
+| `.github/workflows/ci.yml` | `453b7fa4..94c9e2c` modified | in_progress | SYNC-1/CI-1/CI-3 | new | SYNC-1: Typecheck/Lint/Format jobs (Anton's jobs; template concurrency); CI-1: Unit tests job; E2E-2: Web e2e job; CI-3: all third-party actions SHA-pinned; top-level permissions in every workflow |
+| `.github/workflows/codeql.yml` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1/CI-1/CI-3 | new | CI-3: PR and push triggers only (no schedule: GitHub runs schedules only from main); SHA-pinned |
 | `.github/workflows/deploy-production.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | n/a | template deployment / template-specific watch |
 | `.github/workflows/deploy-staging.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | n/a | template deployment / template-specific watch |
 | `.github/workflows/infrastructure.yml` | `453b7fa4..94c9e2c` deleted | skip | D10 | n/a | template deployment / template-specific watch |
