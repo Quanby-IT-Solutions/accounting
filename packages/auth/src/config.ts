@@ -567,9 +567,14 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 					},
 				},
 			}),
-			openAPI({
-				path: "/reference",
-			}),
+			// API-2: read inline (tests load this file with a fixed import list). Unset = today.
+			...(process.env.ENABLE_API_DOCS?.trim().toLowerCase() === "false"
+				? []
+				: [
+						openAPI({
+							path: "/reference",
+						}),
+					]),
 		],
 	})
 }

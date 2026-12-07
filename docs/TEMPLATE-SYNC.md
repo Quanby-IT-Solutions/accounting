@@ -71,6 +71,7 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 | AUTH-5, AUTH-2 | `072a1840` → AUTH-2 | **empty** | Default mode unchanged, including the web build; `web-api-proxy.test.mjs` passes unmodified. Trusted mode was checked on a full stack (`AUTH_CLIENT_ADDRESS_MODE=trusted`, `TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128`, `FORWARD_CLIENT_ADDRESS=true`). Through the web proxy, the forged `X-Forwarded-For: 1.2.3.4, 198.51.100.7` recorded `198.51.100.7`. A forged `x-auth-client-address: 9.9.9.9` was ignored. Client A's 11th failed sign-in got 429 while client B got 401. |
 | AUTH-3 | `8e78749e` → AUTH-3 | **empty** | With `AUTH_BODY_LIMIT_BYTES=1024` on the head: one startup line `Auth request body cap: 1024 bytes`; every response is identical, including sign-in and malformed JSON. A first version handed JSON to Better Auth as a string, and the flag-on diff caught that malformed JSON changed shape; JSON now goes through `express.json` with the auth limit. The web e2e suite passed with `AUTH_BODY_LIMIT_BYTES=102400`. |
 | AUTH-4 | `5e1eba0e` → AUTH-4 | **empty** | With `LOG_FORMAT=json` on the head, responses differ only by `X-Request-Id` (OBS-1). Better Auth's own log lines become JSON (`"context":"BetterAuth"`) with `requestId`, error name and code, and SQL params `[redacted]`. The web e2e suite passes in JSON mode, so sign-in works through the wrapped adapter. |
+| API-2 | `489550b0` → API-2 | **empty** | With `ENABLE_API_DOCS=false` and `HEALTH_DETAILS=minimal` on the head: `/api/v1/docs`, `/api/v1/spec.json`, `/api/v1/auth/open-api` and `/api/v1/auth/reference` return 404 (also checked with curl). Health keeps status 200 and drops `uptime`, `version`, `environment` and `moduleSchema`, keeping `checks.database.status`. The contract marks those three fields optional; `full` output and the spec's field list are unchanged. This run exposed a truncation bug in `diff.mjs` (fixed in its own commit). |
 
 ## Summary
 | Destination | Files |
@@ -174,17 +175,17 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/src/config/security-headers.config.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | API-1 | new | API-1: adapted: adds only CSP and CORP (and HSTS with ENABLE_HSTS) on top of today's four headers; PDFs get no CSP; registered only in strict |
 | `apps/backend/src/config/security-headers.config.ts` | `453b7fa4..94c9e2c` added | in_progress | API-1 | new | API-1: adapted: adds only CSP and CORP (and HSTS with ENABLE_HSTS) on top of today's four headers; PDFs get no CSP; registered only in strict |
 | `apps/backend/test/api-docs-csp.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new | API-1: covered by security-headers.config.spec.ts and the SYNC-2 strict run; browser check of the docs page and PDF preview is E2E-4 |
-| `apps/backend/src/config/api-docs.config.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
-| `apps/backend/src/config/docs-page.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
-| `apps/backend/src/config/docs-page.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
-| `apps/backend/src/config/swagger.config.ts` | `453b7fa4..94c9e2c` modified | adapt | API-2 | same path (exists) |  |
-| `apps/backend/src/modules/v1/health/health.service.ts` | `453b7fa4..94c9e2c` modified | adapt | API-2 | same path (exists) |  |
-| `apps/backend/src/utils/health-check.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
-| `apps/backend/src/utils/health-check.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
-| `apps/backend/src/utils/openapi.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
-| `apps/backend/src/utils/openapi.ts` | `453b7fa4..94c9e2c` modified | adapt | API-2 | same path (exists) |  |
-| `packages/auth/src/api-docs.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
-| `packages/auth/src/api-docs.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
+| `apps/backend/src/config/api-docs.config.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: flags read inline in swagger.config.ts, auth.config.ts, config.ts and health.service.ts, because existing tests load or mock those files with fixed imports; no separate module needed |
+| `apps/backend/src/config/docs-page.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: covered by apps/backend/src/modules/v1/health/health-details.spec.ts and the SYNC-2 flag-on run |
+| `apps/backend/src/config/docs-page.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: flags read inline in swagger.config.ts, auth.config.ts, config.ts and health.service.ts, because existing tests load or mock those files with fixed imports; no separate module needed |
+| `apps/backend/src/config/swagger.config.ts` | `453b7fa4..94c9e2c` modified | in_progress | API-2 | same path (exists) | API-2: ENABLE_API_DOCS=false skips docs and spec routes (404) |
+| `apps/backend/src/modules/v1/health/health.service.ts` | `453b7fa4..94c9e2c` modified | in_progress | API-2 | same path (exists) | API-2: HEALTH_DETAILS=minimal keeps status, timestamp and checks.database.status |
+| `apps/backend/src/utils/health-check.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: covered by apps/backend/src/modules/v1/health/health-details.spec.ts and the SYNC-2 flag-on run |
+| `apps/backend/src/utils/health-check.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: flags read inline in swagger.config.ts, auth.config.ts, config.ts and health.service.ts, because existing tests load or mock those files with fixed imports; no separate module needed |
+| `apps/backend/src/utils/openapi.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: covered by apps/backend/src/modules/v1/health/health-details.spec.ts and the SYNC-2 flag-on run |
+| `apps/backend/src/utils/openapi.ts` | `453b7fa4..94c9e2c` modified | adapt | API-2 | same path (exists) | API-2: flags read inline in swagger.config.ts, auth.config.ts, config.ts and health.service.ts, because existing tests load or mock those files with fixed imports; no separate module needed |
+| `packages/auth/src/api-docs.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: covered by apps/backend/src/modules/v1/health/health-details.spec.ts and the SYNC-2 flag-on run |
+| `packages/auth/src/api-docs.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: flags read inline in swagger.config.ts, auth.config.ts, config.ts and health.service.ts, because existing tests load or mock those files with fixed imports; no separate module needed |
 | `apps/backend/src/common/filters/client-request-error.spec.ts` | `453b7fa4..94c9e2c` added | port | API-3 | new |  |
 | `apps/backend/src/common/filters/client-request-error.ts` | `453b7fa4..94c9e2c` added | port | API-3 | new |  |
 | `apps/backend/src/common/filters/http-exception.filter.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-3 | same path (exists) |  |

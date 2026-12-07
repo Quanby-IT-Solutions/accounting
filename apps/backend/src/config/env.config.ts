@@ -65,6 +65,10 @@ export const env = createEnv({
 
 		// AUTH-3: unset = no extra cap (today); a byte count caps /api/v*/auth/* bodies with 413
 		AUTH_BODY_LIMIT_BYTES: z.string().optional(),
+
+		// API-2: unset = docs on and full health body (today); ENABLE_API_DOCS=false → 404; HEALTH_DETAILS=minimal
+		ENABLE_API_DOCS: z.string().optional(),
+		HEALTH_DETAILS: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

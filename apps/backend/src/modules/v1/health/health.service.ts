@@ -21,6 +21,11 @@ export class HealthService {
 
 		const status = database.status === "up" ? "ok" : "error"
 
+		// API-2: HEALTH_DETAILS=minimal keeps only what consumers read; same HTTP status.
+		if (env.HEALTH_DETAILS?.trim().toLowerCase() === "minimal") {
+			return { status, timestamp: now.toISOString(), checks: { database: { status: database.status } } }
+		}
+
 		return {
 			status,
 			timestamp: now.toISOString(),

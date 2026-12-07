@@ -86,6 +86,11 @@ async function setupVersionedDocs(app: INestApplication, version: VersionKey): P
  * Set up documentation for all registered API versions
  */
 export async function setupSwagger(app: INestApplication): Promise<void> {
+	// API-2: ENABLE_API_DOCS=false registers no docs or spec routes, so they 404.
+	if (env.ENABLE_API_DOCS?.trim().toLowerCase() === "false") {
+		logger.log("API documentation disabled (ENABLE_API_DOCS=false)")
+		return
+	}
 	const versions = getVersionKeys()
 
 	if (versions.length === 0) {
