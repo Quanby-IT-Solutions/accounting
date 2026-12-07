@@ -1619,3 +1619,32 @@ Code + tests merged · acceptance criteria pass · audit/permission checks verif
 
 **Dependencies:**
 MOB-1, OBS-1
+---
+
+## Follow-up tickets found during the port
+
+These were found while porting and are **not** template changes. Each fixes existing accounting behaviour, so it is its own ticket, outside the zero-impact rule's "default = today" scope. The ledger records where each was found.
+
+---
+
+**Title:** [OFF-1] Save workspace pages offline when chunk paths contain route groups
+
+**Epic:** `e2e`
+
+**Problem / context:**
+Found by E2E-3. The offline worker (`apps/web/app/offline-worker.js/route.ts`, `cacheAssets`) finds assets with `/\/(?:_next\/static\/[^"'\\\s)]+|…)/g`. The character class stops at `)`, so a route-group chunk such as `/_next/static/chunks/app/(site)/(workspace)/layout-….js` is requested as `/_next/static/chunks/app/(site)`. That request returns 404, `cachePage` throws, and the worker answers `{ ok: false }`. No workspace page is ever saved, so a disconnected reload can't open the workspace. Seen with the production build (`next build --webpack`), which the web image uses too.
+
+**User story:**
+As a branch cashier, I want the open workspace saved on my device so that I can keep drafting invoices when the connection drops (handoff P12).
+
+**Acceptance criteria:**
+- *Given* a signed-in user on `/dashboard`, *when* preparation runs, *then* the worker answers `{ ok: true }` and `/dashboard` is in Cache Storage.
+- *Given* the E2E-3 specs marked `test.fixme` (blocked by OFF-1), *when* this ticket merges, *then* they are un-fixme'd and pass, including the P03 sign-out check on saved pages.
+- *Given* a disconnected reload of a saved page, *when* it loads, *then* the saved page is served.
+
+**Technical notes:**
+- Parse asset URLs so that `(` and `)` inside a path are kept, for example by matching up to a quote, backslash or whitespace only, or by reading `src` and `href` attributes. Keep the same-origin and `/_next/static/` restrictions.
+- This changes product behaviour (offline preparation starts working), so the release note must say so.
+
+**Dependencies:**
+E2E-3

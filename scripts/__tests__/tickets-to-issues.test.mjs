@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import test from "node:test"
@@ -16,10 +16,13 @@ function dryRun(file) {
 	})
 }
 
-test("docs/TICKETS.md parses into 41 tickets with every epic label", () => {
-	const result = dryRun(join(root, "docs/TICKETS.md"))
+test("docs/TICKETS.md parses every ticket (41 from the package plus follow-ups) with every epic label", () => {
+	const file = join(root, "docs/TICKETS.md")
+	const titles = (readFileSync(file, "utf8").match(/^\*\*Title:\*\* \[/gm) ?? []).length
+	assert.ok(titles >= 41, `expected at least 41 tickets, found ${titles}`)
+	const result = dryRun(file)
 	assert.equal(result.status, 0, result.stderr)
-	assert.match(result.stdout, /Found 41 ticket\(s\)/)
+	assert.match(result.stdout, new RegExp(`Found ${titles} ticket\\(s\\)`))
 	for (const label of ["template-sync", "ci-quality", "deps", "agent-rules", "auth-hardening", "api-hardening", "observability", "redis-optional", "e2e", "mobile"]) {
 		assert.match(result.stdout, new RegExp(`^  ${label}$`, "m"), label)
 	}

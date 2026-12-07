@@ -32,6 +32,8 @@ Set `E2E_NO_WEBSERVER=1` and run `pnpm --filter @repo/e2e-web test:e2e`. The spe
 | `tests/auth.spec.ts` | Sign-in lands on `/dashboard` with the branch workspace and account shown; the session cookie is HttpOnly; a signed-out visitor is sent to `/login` |
 | `tests/auth-negative.spec.ts` | Wrong credentials show the generic error and set no session cookie |
 | `tests/authenticated.spec.ts` | A stored session opens the dashboard without signing in again |
+| `tests/offline-worker.authenticated.spec.ts` | E2E-3: auth and buyer-link responses never reach Cache Storage; a 5xx navigation isn't cached and the fresh page returns after recovery; saving the dashboard offline is `fixme` (OFF-1) |
+| `tests/offline-worker-signout.spec.ts` | E2E-3: sign-out clears the user's offline workspace context; the saved-pages half of P03 is `fixme` (OFF-1) |
 
 ## Secrets in reports
 

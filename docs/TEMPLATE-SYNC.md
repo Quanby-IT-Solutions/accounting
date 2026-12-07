@@ -67,6 +67,8 @@ These tests already failed on `electronic-invoicing@4d83d028`, before any port. 
 | `apps/backend/test/payments.e2e-spec.ts` (2 tests) | `Nest can't resolve dependencies of the PaymentsService (?, DocumentArchiveService)`: the testing module lacks `CanonicalPostingService` |
 | `apps/backend/test/sales-invoice-official-receipt.e2e-spec.ts` (3 tests) | `Nest can't resolve dependencies of the SalesInvoiceOfficialReceiptService`: the testing module lacks `CanonicalPostingService` |
 
+**Found by E2E-3: OFF-1.** The offline worker never saves a workspace page: its asset regex cuts route-group chunk paths at `)`, so `/_next/static/chunks/app/(site` returns 404 and preparation answers `{ ok: false }`. The E2E-3 checks that need a saved page are `test.fixme` with OFF-1 (`docs/TICKETS.md`, "Follow-up tickets"). The worker is unchanged in this package.
+
 Integration specs that need a real database (`*.integration.spec.ts`, `packages/db/test/*.integration.ts`) are already skipped by their own guards. They run only in the E2E-2 stack.
 
 ## Default-mode diff record
@@ -260,7 +262,7 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `packages/e2e-web/package.json` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
 | `packages/e2e-web/playwright.config.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
 | `packages/e2e-web/seed-hint.test.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: replaced: passwords come from seed:invoicing's credentials file, not E2E_*_PASSWORD keys |
-| `packages/e2e-web/service-worker.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new | E2E-2: moved to E2E-3 (offline-worker helpers) |
+| `packages/e2e-web/service-worker.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: moved to E2E-3 (offline-worker helpers); E2E-3: helpers written inline in the offline-worker specs |
 | `packages/e2e-web/session-read-recovery.test.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: not ported: tests the template's web session recovery (D21); accounting keeps its own |
 | `packages/e2e-web/session-read-recovery.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-2 | new | E2E-2: not ported: tests the template's web session recovery (D21); accounting keeps its own |
 | `packages/e2e-web/tests/api-docs.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new | E2E-2: moved to API-2 (docs switch) |
@@ -269,10 +271,10 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `packages/e2e-web/tests/authenticated.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-2 | new | E2E-2: ported, trimmed to accounting (demo credentials file, single-origin stack) |
 | `packages/e2e-web/tests/cache-isolation.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
 | `packages/e2e-web/tests/security-headers.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
-| `packages/e2e-web/tests/sw-navigation-5xx.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
-| `packages/e2e-web/tests/sw-rsc-error-cache.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
-| `packages/e2e-web/tests/sw-token-exclusion.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
-| `packages/e2e-web/tests/sw-update-reload.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-3/E2E-4 | new |  |
+| `packages/e2e-web/tests/sw-navigation-5xx.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-3/E2E-4 | new | E2E-3: adapted to accounting's offline worker as tests/offline-worker.authenticated.spec.ts and tests/offline-worker-signout.spec.ts |
+| `packages/e2e-web/tests/sw-rsc-error-cache.spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-3/E2E-4 | new | E2E-3: not ported: tests the template's Serwist worker (D7); accounting's worker has no RSC error cache or update-reload flow |
+| `packages/e2e-web/tests/sw-token-exclusion.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-3/E2E-4 | new | E2E-3: adapted to accounting's offline worker as tests/offline-worker.authenticated.spec.ts and tests/offline-worker-signout.spec.ts |
+| `packages/e2e-web/tests/sw-update-reload.authenticated.spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-3/E2E-4 | new | E2E-3: not ported: tests the template's Serwist worker (D7); accounting's worker has no RSC error cache or update-reload flow |
 | `docs/CRITICAL-JOURNEYS.md` | `453b7fa4..94c9e2c` added | port | E2E-5 | new |  |
 | `apps/backend/jest.setup.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
 | `apps/backend/src/testing/db-ready.spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
