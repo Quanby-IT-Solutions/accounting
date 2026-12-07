@@ -72,6 +72,7 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 | AUTH-3 | `8e78749e` → AUTH-3 | **empty** | With `AUTH_BODY_LIMIT_BYTES=1024` on the head: one startup line `Auth request body cap: 1024 bytes`; every response is identical, including sign-in and malformed JSON. A first version handed JSON to Better Auth as a string, and the flag-on diff caught that malformed JSON changed shape; JSON now goes through `express.json` with the auth limit. The web e2e suite passed with `AUTH_BODY_LIMIT_BYTES=102400`. |
 | AUTH-4 | `5e1eba0e` → AUTH-4 | **empty** | With `LOG_FORMAT=json` on the head, responses differ only by `X-Request-Id` (OBS-1). Better Auth's own log lines become JSON (`"context":"BetterAuth"`) with `requestId`, error name and code, and SQL params `[redacted]`. The web e2e suite passes in JSON mode, so sign-in works through the wrapped adapter. |
 | API-2 | `489550b0` → API-2 | **empty** | With `ENABLE_API_DOCS=false` and `HEALTH_DETAILS=minimal` on the head: `/api/v1/docs`, `/api/v1/spec.json`, `/api/v1/auth/open-api` and `/api/v1/auth/reference` return 404 (also checked with curl). Health keeps status 200 and drops `uptime`, `version`, `environment` and `moduleSchema`, keeping `checks.database.status`. The contract marks those three fields optional; `full` output and the spec's field list are unchanged. This run exposed a truncation bug in `diff.mjs` (fixed in its own commit). |
+| API-3 | `974b4057` → API-3 | **empty** | With `CLIENT_ERROR_JSON=true` on the head: only `malformed json` (400) and `oversized json` (413) change body shape, from today's `{ success, error, timestamp }` to `{ statusCode, code, message }`; same statuses and headers. |
 
 ## Summary
 | Destination | Files |
@@ -186,10 +187,10 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/src/utils/openapi.ts` | `453b7fa4..94c9e2c` modified | adapt | API-2 | same path (exists) | API-2: flags read inline in swagger.config.ts, auth.config.ts, config.ts and health.service.ts, because existing tests load or mock those files with fixed imports; no separate module needed |
 | `packages/auth/src/api-docs.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: covered by apps/backend/src/modules/v1/health/health-details.spec.ts and the SYNC-2 flag-on run |
 | `packages/auth/src/api-docs.ts` | `453b7fa4..94c9e2c` added | adapt | API-2 | new | API-2: flags read inline in swagger.config.ts, auth.config.ts, config.ts and health.service.ts, because existing tests load or mock those files with fixed imports; no separate module needed |
-| `apps/backend/src/common/filters/client-request-error.spec.ts` | `453b7fa4..94c9e2c` added | port | API-3 | new |  |
-| `apps/backend/src/common/filters/client-request-error.ts` | `453b7fa4..94c9e2c` added | port | API-3 | new |  |
-| `apps/backend/src/common/filters/http-exception.filter.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-3 | same path (exists) |  |
-| `apps/backend/src/common/filters/http-exception.filter.ts` | `453b7fa4..94c9e2c` modified | adapt | API-3 | same path (exists) |  |
+| `apps/backend/src/common/filters/client-request-error.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | API-3 | new | API-3: slot 7 Express error handler, registered only with CLIENT_ERROR_JSON=true |
+| `apps/backend/src/common/filters/client-request-error.ts` | `453b7fa4..94c9e2c` added | in_progress | API-3 | new | API-3: slot 7 Express error handler, registered only with CLIENT_ERROR_JSON=true |
+| `apps/backend/src/common/filters/http-exception.filter.spec.ts` | `453b7fa4..94c9e2c` added | adapt | API-3 | same path (exists) | API-3: the existing http-exception.filter.ts is unchanged (ticket: describeApiError mappings out of scope) |
+| `apps/backend/src/common/filters/http-exception.filter.ts` | `453b7fa4..94c9e2c` modified | adapt | API-3 | same path (exists) | API-3: the existing http-exception.filter.ts is unchanged (ticket: describeApiError mappings out of scope) |
 | `apps/backend/src/shared/decorators/strict-throttle.decorator.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
 | `apps/backend/src/shared/guards/throttler-proxy.guard.spec.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |
 | `apps/backend/src/shared/guards/throttler-proxy.guard.ts` | `453b7fa4..94c9e2c` added | port | API-4 | new |  |

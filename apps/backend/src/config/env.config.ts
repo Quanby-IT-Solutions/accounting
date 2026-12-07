@@ -69,6 +69,9 @@ export const env = createEnv({
 		// API-2: unset = docs on and full health body (today); ENABLE_API_DOCS=false → 404; HEALTH_DETAILS=minimal
 		ENABLE_API_DOCS: z.string().optional(),
 		HEALTH_DETAILS: z.string().optional(),
+
+		// API-3: unset = today's body-parser error output; "true" = { statusCode, code, message } for 400/413
+		CLIENT_ERROR_JSON: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

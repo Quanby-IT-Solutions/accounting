@@ -6,6 +6,7 @@ import { authRequestContext } from "@repo/auth/auth-logger"
 import { createClientAddressStamp, getAuthClientAddressMode } from "@repo/auth/client-address"
 
 import { createAuthBodyLimit, resolveAuthBodyLimit } from "@/common/auth-body-limit"
+import { clientRequestErrorHandler, isClientErrorJsonEnabled } from "@/common/filters/client-request-error"
 import { trustedProxyCidrs } from "@/common/security/trusted-proxies"
 import { env } from "@/config/env.config"
 import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "@/config/pino-logger.config"
@@ -52,6 +53,8 @@ function configureBodyParser(app: INestApplication): void {
 	}
 	httpAdapter.use(express.json({ limit: "2mb" }))
 	httpAdapter.use(express.urlencoded({ extended: false, limit: "64kb", parameterLimit: 100 }))
+	// Slot ⑦ (API-3): registered only with CLIENT_ERROR_JSON=true.
+	if (isClientErrorJsonEnabled(env.CLIENT_ERROR_JSON)) httpAdapter.getInstance().use(clientRequestErrorHandler)
 	logger.log("Body parser middleware configured")
 }
 
