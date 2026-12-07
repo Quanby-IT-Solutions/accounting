@@ -1,8 +1,10 @@
 import { Logger, type INestApplication } from "@nestjs/common"
 import * as express from "express"
+import pinoHttp from "pino-http"
 
 import { trustedProxyCidrs } from "@/common/security/trusted-proxies"
 import { env } from "@/config/env.config"
+import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "@/config/pino-logger.config"
 import {
 	createStrictSecurityHeadersMiddleware,
 	isHstsEnabled,
@@ -80,6 +82,10 @@ function enableGracefulShutdown(app: INestApplication): void {
 export function configureApp(app: INestApplication): void {
 	// An unconfigured/direct connection ignores caller-controlled forwarded headers.
 	app.getHttpAdapter().getInstance().set("trust proxy", trustedProxyCidrs(env.TRUSTED_PROXY_CIDRS))
+	// Slot ③ (OBS-1): registered only with LOG_FORMAT=json; default adds nothing.
+	if (resolveLogFormat(env.LOG_FORMAT) === "json") {
+		app.getHttpAdapter().use(pinoHttp(buildPinoHttpOptions({ level: resolveLogLevel(env.LOG_LEVEL) })))
+	}
 	// Slot ④ (API-1): registered only for the strict profile; default adds nothing.
 	if (resolveSecurityHeadersProfile(env.SECURITY_HEADERS_PROFILE) === "strict") {
 		app.getHttpAdapter().use(createStrictSecurityHeadersMiddleware({ hsts: isHstsEnabled(env.ENABLE_HSTS) }))

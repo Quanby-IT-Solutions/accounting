@@ -72,6 +72,10 @@ Agent instructions are managed with [Ruler](https://github.com/intellectronica/r
 - The other generated per-agent files (`CLAUDE.md`, `.clinerules`, `.aider.conf.yml`, `.gemini/`, `.qwen/`, ...) and `.claude/settings.local.json` are git-ignored. The Claude Code agents in `.claude/agents/` are committed.
 - `apps/web/AGENTS.md` is Next.js's own file, written by `next dev`. Ruler never writes it; leave it alone.
 
+## Structured logs
+
+`LOG_FORMAT=json` (backend, off by default) switches the backend to one JSON line per request, with `requestId`, `method`, `route`, `status` and `durationMs`, and adds `X-Request-Id` to every response. An inbound `X-Request-Id` matching `^[A-Za-z0-9._-]{8,128}$` is reused. Passwords, tokens, cookies, buyer-link tokens, document URLs, TINs and contact details are logged as `[redacted]` (`packages/observability`); invoice, credit and refund bodies are logged only as a byte count. `LOG_LEVEL` sets the level (default `info`). Without `LOG_FORMAT`, logs are exactly as before.
+
 ## Template sync
 
 This repository was copied from `turbo-template` at `453b7fa4` and shares no git history with it. Template changes are ported selectively, never merged. [`docs/TEMPLATE-SYNC.md`](docs/TEMPLATE-SYNC.md) records every template file since that baseline, its status and its ticket. It also lists the opt-in settings and explains how to take the next template update. The rules every port follows are in [`docs/PRD.md`](docs/PRD.md), the binding names are in [`docs/DOMAIN-MODEL.md`](docs/DOMAIN-MODEL.md), and the work items are in [`docs/TICKETS.md`](docs/TICKETS.md).

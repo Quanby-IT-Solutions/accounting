@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config"
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core"
 import { ScheduleModule } from "@nestjs/schedule"
 import { AuthModule } from "@thallesp/nestjs-better-auth"
+import { LoggerModule } from "nestjs-pino"
 import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod"
 
 import { getAuth } from "@repo/auth"
@@ -20,6 +21,7 @@ import { V1Module } from "@/modules/v1/v1.module"
 
 import { ORPCCommonModule } from "./common/orpc/orpc.module"
 import { env } from "./config/env.config"
+import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "./config/pino-logger.config"
 
 @Module({
 	imports: [
@@ -30,6 +32,11 @@ import { env } from "./config/env.config"
 			load: [() => env],
 		}),
 		ScheduleModule.forRoot(),
+		// OBS-1: only with LOG_FORMAT=json. Routes `new Logger(...)` calls through pino.
+		// autoLogging is off; the slot ③ middleware writes the one request line.
+		...(resolveLogFormat(env.LOG_FORMAT) === "json"
+			? [LoggerModule.forRoot({ pinoHttp: buildPinoHttpOptions({ level: resolveLogLevel(env.LOG_LEVEL), autoLogging: false }) })]
+			: []),
 		// Authentication (controllers disabled - we register versioned routes in setupBetterAuth)
 		AuthModule.forRoot({ auth: getAuth(), disableControllers: true }),
 		// oRPC setup

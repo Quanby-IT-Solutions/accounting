@@ -1,11 +1,13 @@
 import { Logger, VersioningType, type INestApplication } from "@nestjs/common"
 import { NestFactory } from "@nestjs/core"
+import { Logger as PinoLogger } from "nestjs-pino"
 import { enforceAuthSecretPolicy } from "@repo/auth/secret-schema"
 
 import { AppModule } from "@/app.module"
 import { configureApp } from "@/config/app.config"
 import { setupBetterAuth } from "@/config/auth.config"
 import { env } from "@/config/env.config"
+import { resolveLogFormat } from "@/config/pino-logger.config"
 import { setupSwagger } from "@/config/swagger.config"
 
 const logger = new Logger("Bootstrap")
@@ -45,7 +47,10 @@ function setupVersioning(app: INestApplication): void {
  */
 async function createApplication(): Promise<INestApplication> {
 	logger.log("Creating NestJS application...")
-	const app = await NestFactory.create(AppModule, { bodyParser: false })
+	const jsonLogs = resolveLogFormat(env.LOG_FORMAT) === "json"
+	const app = await NestFactory.create(AppModule, { bodyParser: false, ...(jsonLogs ? { bufferLogs: true } : {}) })
+	// OBS-1: existing Nest loggers write through pino only in LOG_FORMAT=json.
+	if (jsonLogs) app.useLogger(app.get(PinoLogger))
 
 	configureApp(app)
 	setupVersioning(app)

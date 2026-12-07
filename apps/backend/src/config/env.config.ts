@@ -55,6 +55,10 @@ export const env = createEnv({
 		// API-1: unset/"current" = today's four headers only; "strict" adds CSP, CORP (and HSTS with ENABLE_HSTS=true)
 		SECURITY_HEADERS_PROFILE: z.string().optional(),
 		ENABLE_HSTS: z.string().optional(),
+
+		// OBS-1: unset/"nest" = today's Nest logger; "json" = one redacted JSON line per request + X-Request-Id
+		LOG_FORMAT: z.string().optional(),
+		LOG_LEVEL: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

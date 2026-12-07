@@ -67,6 +67,7 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 | SYNC-1, CI-1, E2E-1, E2E-2 (with SYNC-2 tooling) | `4d83d028` → `596b1f81` + SYNC-2 | 1 line: client chunk `5507` → `6475` | Same code; only webpack's numeric module and chunk IDs and the module order differ (checked by comparing the two chunks with numbers stripped; 50 chunks on each side). Cause: adding `@playwright/test` (E2E-2) re-keyed `next`'s peer set in the lockfile, so `better-auth` resolves `next` through a different store path, and webpack derives IDs from module paths. No behaviour change. Responses, startup log, routes and bundle check are identical. |
 | DEP-1 | `e3f6787c` → DEP-1 | 1 line: client chunk `6475` → `5756` | The Better Auth client chunk changed because the library changed (class D, expected). Responses are identical, including the sign-in `set-cookie` names and attributes and the `get-session` shape. The web e2e suite passes. `auth:generate` output has every column in `schema.ts` (users, sessions, accounts, verifications, two_factors), so no schema change. Soak on staging for 2 working days before production. |
 | AUTH-1, API-1 | `046d7757` → API-1 | **empty** | With `SECURITY_HEADERS_PROFILE=strict` on the head: CSP `default-src 'none'; frame-ancestors 'self'` and CORP `same-site` on every backend endpoint; the docs page gets its own CSP (nonce + pinned Scalar bundle); one startup line `Strict security-header profile enabled`. The signed-in invoice list through the web proxy shows CORP only, because the proxy doesn't forward the API CSP and Next.js owns page CSP. |
+| OBS-1 | `5d9a1d44` → OBS-1 | **empty** | With `LOG_FORMAT=json` on the head: `X-Request-Id` on every response; Nest's startup lines move to pino JSON. Checked in the real run's log: 220 request lines, exactly one per request ID, each with `requestId`, `method`, `route`, `status` and `durationMs`; `set-cookie` and cookies `[redacted]`; no password or session token anywhere. **Known risk:** the unreferenced root `Dockerfile` copies a fixed list of `package.json` files and doesn't include `packages/observability`, so its build is likely to fail. The production images use `turbo prune` and include it. Dockerfiles are off-limits (PRD), so this is for the team to decide. |
 
 ## Summary
 | Destination | Files |
@@ -473,24 +474,24 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/eslint.config.mjs` | `453b7fa4..94c9e2c` modified | adapt | MULTI (DEP/OBS/API) | same path (exists) | dependency and docs lines added by the owning ticket |
 | `apps/backend/package.json` | `453b7fa4..94c9e2c` modified | adapt | MULTI (DEP/OBS/API) | same path (exists) | dependency and docs lines added by the owning ticket |
 | `apps/backend/tsconfig.build.json` | `453b7fa4..94c9e2c` modified | adapt | MULTI (DEP/OBS/API) | same path (exists) | dependency and docs lines added by the owning ticket |
-| `apps/backend/src/app.module.logger-route.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `apps/backend/src/config/pino-logger.config.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `apps/backend/src/config/pino-logger.config.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `apps/backend/src/config/request-id.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `apps/backend/src/utils/log-redaction.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `apps/backend/src/utils/request-id.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `apps/backend/src/utils/unlogged-request-headers.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/eslint.config.mjs` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/package.json` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/src/analytics-scrub.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/src/analytics-scrub.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/src/index.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/src/redaction-manifest.json` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/src/redaction.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/src/redaction.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/tsconfig.json` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/turbo.json` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
-| `packages/observability/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | OBS-1 | new |  |
+| `apps/backend/src/app.module.logger-route.spec.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: request-ID and header rules folded into pino-logger.config.ts and its spec |
+| `apps/backend/src/config/pino-logger.config.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: registered only with LOG_FORMAT=json (slot 3 pino-http plus LoggerModule) |
+| `apps/backend/src/config/pino-logger.config.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: registered only with LOG_FORMAT=json (slot 3 pino-http plus LoggerModule) |
+| `apps/backend/src/config/request-id.spec.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: request-ID and header rules folded into pino-logger.config.ts and its spec |
+| `apps/backend/src/utils/log-redaction.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: request-ID and header rules folded into pino-logger.config.ts and its spec |
+| `apps/backend/src/utils/request-id.spec.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: request-ID and header rules folded into pino-logger.config.ts and its spec |
+| `apps/backend/src/utils/unlogged-request-headers.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: request-ID and header rules folded into pino-logger.config.ts and its spec |
+| `packages/observability/eslint.config.mjs` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: ported with accounting classes (tax identity, buyer tokens, document URLs, contact, money detail); replacement [redacted] |
+| `packages/observability/package.json` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: ported with accounting classes (tax identity, buyer tokens, document URLs, contact, money detail); replacement [redacted] |
+| `packages/observability/src/analytics-scrub.spec.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: package tests are node --test (test/redaction.test.mjs), like accounting's other packages |
+| `packages/observability/src/analytics-scrub.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: ported with accounting classes (tax identity, buyer tokens, document URLs, contact, money detail); replacement [redacted] |
+| `packages/observability/src/index.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: ported with accounting classes (tax identity, buyer tokens, document URLs, contact, money detail); replacement [redacted] |
+| `packages/observability/src/redaction-manifest.json` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: ported with accounting classes (tax identity, buyer tokens, document URLs, contact, money detail); replacement [redacted] |
+| `packages/observability/src/redaction.spec.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: package tests are node --test (test/redaction.test.mjs), like accounting's other packages |
+| `packages/observability/src/redaction.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: ported with accounting classes (tax identity, buyer tokens, document URLs, contact, money detail); replacement [redacted] |
+| `packages/observability/tsconfig.json` | `453b7fa4..94c9e2c` added | in_progress | OBS-1 | new | OBS-1: ported with accounting classes (tax identity, buyer tokens, document URLs, contact, money detail); replacement [redacted] |
+| `packages/observability/turbo.json` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: root turbo.json covers the package |
+| `packages/observability/vitest.config.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-1 | new | OBS-1: package tests are node --test (test/redaction.test.mjs), like accounting's other packages |
 | `apps/backend/src/common/filters/sentry-exception.filter.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
 | `apps/backend/src/common/filters/sentry-exception.filter.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
 | `apps/backend/src/config/sentry-request-id.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
