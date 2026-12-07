@@ -43,6 +43,10 @@ Invoice PDF previews and downloads require Playwright's Chromium browser. Produc
 pnpm --filter @repo/backend exec playwright install chromium
 ```
 
+## Guarded database commands
+
+The root `pnpm db:push`, `db:seed`, `db:fresh` and `db:migrate` first run `scripts/guard-db.mjs` (E2E-1). It reads every database URL the command could use (the shell, then `packages/db/.env`) without connecting. It exits 1 before any write if the database name is in `SEED_PROTECTED_DATABASES` (default `invoicing`) or `NODE_ENV=production`. For a deliberate run against one protected database, set `SEED_ALLOW_PROTECTED_DATABASE` to its exact name; the override is logged with your OS user. Production paths (`bootstrap:onprem`, `module-schema`, `apply-custom-migrations`, `repair:*`, `start-production.mjs`) and package-level `pnpm --filter @repo/db push|fresh|drop` are not guarded by design.
+
 ## Lint and format
 
 `pnpm lint` and `pnpm format` only check; they never rewrite files. Use `pnpm lint:fix` and `pnpm format:fix` to apply fixes. The Node version for CI and `nvm` is in `.nvmrc`. CI (`.github/workflows/ci.yml`) runs Typecheck, Lint and Format on every pull request into `electronic-invoicing`. These checks don't block merges yet (see `docs/TICKETS.md` CI-6 and CI-7).

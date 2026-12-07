@@ -57,6 +57,8 @@ These tests already failed on `electronic-invoicing@4d83d028`, before any port. 
 | 18 backend Jest suites (listed in `.github/ci-quarantine.txt`) | The actor lookup calls `createDBClient()` without a mock, so these suites query a real database |
 | `invoice-credit-contract.test.mjs` (not quarantined) | Fails only when `scripts/__tests__` runs in parallel, so the job runs those tests serially |
 
+**Known gap (E2E-1):** package-level `pnpm --filter @repo/db push`, `fresh` and `drop` are not guarded, so that production paths and documented operations behave exactly as before (zero-impact rule). Only the four root commands are guarded.
+
 Integration specs that need a real database (`*.integration.spec.ts`, `packages/db/test/*.integration.ts`) are already skipped by their own guards. They run only in the E2E-2 stack.
 
 ## Summary
@@ -223,8 +225,8 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `patches/glob@13.0.7.patch` | `453b7fa4..94c9e2c` added | port | DEP-1/DEP-2 | new |  |
 | `pnpm-lock.yaml` | `453b7fa4..94c9e2c` modified | adapt | DEP-1/DEP-2 | same path (exists) |  |
 | `pnpm-workspace.yaml` | `453b7fa4..94c9e2c` modified | adapt | DEP-1/DEP-2 | same path (exists) |  |
-| `packages/db/src/seed-guard.spec.ts` | `453b7fa4..94c9e2c` added | port | E2E-1 | new |  |
-| `packages/db/src/seed-guard.ts` | `453b7fa4..94c9e2c` added | port | E2E-1 | new |  |
+| `packages/db/src/seed-guard.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-1 | new | E2E-1: as packages/db/test/seed-guard.test.mjs (node --test) |
+| `packages/db/src/seed-guard.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-1 | new | E2E-1: adapted: name-based (SEED_PROTECTED_DATABASES) instead of the template's local-host check; root wrapper scripts/guard-db.mjs |
 | `packages/e2e-web/backend-throttle.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
 | `packages/e2e-web/constants.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
 | `packages/e2e-web/e2e-env.ts` | `453b7fa4..94c9e2c` added | port | E2E-2 | new |  |
