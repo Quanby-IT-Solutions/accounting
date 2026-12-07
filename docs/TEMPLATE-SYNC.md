@@ -48,6 +48,17 @@ Every default keeps today's behaviour. Operators choose per deployment.
 5. Before bumping a dependency the template has bumped, read its tracked-upgrade notes (template `docs/UPGRADES.md`). For example, the Drizzle beta.20 migrations-table alter is DEP-3's zero-diff proof. Coverage floors from the template's `docs/QA-SETUP-CHANGES.md` are minimums: CI-6 sets accounting's own floors at the measured value and never lowers them.
 6. Keep each port to one concern per PR, so it can be reverted on its own. Record the PR's default-mode diff (SYNC-2) in its description.
 
+## Quarantined tests
+These tests already failed on `electronic-invoicing@4d83d028`, before any port. The CI `Unit tests` job (CI-1) skips them through `.github/ci-quarantine.txt`, so a red run means something new broke. Fix a test, then delete its line. CI-6 doesn't make `Unit tests` required until this list is empty or signed off.
+
+| Test | Reason |
+|---|---|
+| 8 files in `scripts/__tests__` (listed in `.github/ci-quarantine.txt`) | 14 source-reading assertions no longer match the current code |
+| 18 backend Jest suites (listed in `.github/ci-quarantine.txt`) | The actor lookup calls `createDBClient()` without a mock, so these suites query a real database |
+| `invoice-credit-contract.test.mjs` (not quarantined) | Fails only when `scripts/__tests__` runs in parallel, so the job runs those tests serially |
+
+Integration specs that need a real database (`*.integration.spec.ts`, `packages/db/test/*.integration.ts`) are already skipped by their own guards. They run only in the E2E-2 stack.
+
 ## Summary
 | Destination | Files |
 |---|---|
@@ -185,17 +196,17 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `packages/auth/src/safe-database-errors.ts` | `453b7fa4..94c9e2c` added | port | AUTH-4 | new |  |
 | `packages/auth/src/origin-list.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-5 | new |  |
 | `packages/auth/src/origin-list.ts` | `453b7fa4..94c9e2c` added | port | AUTH-5 | new |  |
-| `packages/auth/README.md` | `453b7fa4..94c9e2c` modified | port | CI-1 | new | test wiring / docs |
-| `packages/auth/package.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
-| `packages/auth/turbo.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
-| `packages/auth/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-1 | new | test wiring / docs |
-| `packages/db/.env.example` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
-| `packages/db/README.md` | `453b7fa4..94c9e2c` modified | port | CI-1 | new | test wiring / docs |
-| `packages/db/package.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
-| `packages/db/turbo.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1 | same path (exists) | test wiring / docs |
-| `packages/db/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-1 | new | test wiring / docs |
+| `packages/auth/README.md` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | new | test wiring / docs; CI-1: test commands documented in root README 'Unit tests' instead of template package READMEs |
+| `packages/auth/package.json` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | same path (exists) | test wiring / docs; CI-1: test script added; packages keep node --test (template moved to vitest) |
+| `packages/auth/turbo.json` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | same path (exists) | test wiring / docs; CI-1: not adopted; root turbo.json test task (outputs coverage/** and dist/**) covers the package, because tests rebuild dist |
+| `packages/auth/vitest.config.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-1 | new | test wiring / docs; CI-1: not adopted; accounting's package tests are node --test .mjs suites, and converting them is out of CI-1 scope |
+| `packages/db/.env.example` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | same path (exists) | test wiring / docs; CI-1: template seed-account docs don't apply (D23); seed-guard keys documented by E2E-1 |
+| `packages/db/README.md` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | new | test wiring / docs; CI-1: test commands documented in root README 'Unit tests' instead of template package READMEs |
+| `packages/db/package.json` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | same path (exists) | test wiring / docs; CI-1: package already had a node --test script; check-only lint/format came with SYNC-1 |
+| `packages/db/turbo.json` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | same path (exists) | test wiring / docs; CI-1: not adopted; root turbo.json test task (outputs coverage/** and dist/**) covers the package, because tests rebuild dist |
+| `packages/db/vitest.config.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-1 | new | test wiring / docs; CI-1: not adopted; accounting's package tests are node --test .mjs suites, and converting them is out of CI-1 scope |
 | `TESTING.md` | `453b7fa4..94c9e2c` added | port | CI-1/CI-2 | new |  |
-| `turbo.json` | `453b7fa4..94c9e2c` modified | adapt | CI-1/CI-2 | same path (exists) |  |
+| `turbo.json` | `453b7fa4..94c9e2c` modified | in_progress | CI-1/CI-2 | same path (exists) | CI-1: test (^build, ^test) and test:cov tasks |
 | `vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-1/CI-2 | new |  |
 | `apps/web/test-tailwind.tsx` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
 | `apps/web/test/server-only-stub.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
@@ -533,7 +544,7 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/src/common/redis/resilient-throttler.storage.ts` | `453b7fa4..94c9e2c` added | port | RED-2 | new |  |
 | `docs/QA-SETUP-CHANGES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |
 | `docs/UPGRADES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |
-| `.github/workflows/ci.yml` | `453b7fa4..94c9e2c` modified | in_progress | SYNC-1/CI-1/CI-3 | new | SYNC-1: Typecheck/Lint/Format jobs (Anton's jobs; template concurrency) |
+| `.github/workflows/ci.yml` | `453b7fa4..94c9e2c` modified | in_progress | SYNC-1/CI-1/CI-3 | new | SYNC-1: Typecheck/Lint/Format jobs (Anton's jobs; template concurrency); CI-1: Unit tests job |
 | `.github/workflows/codeql.yml` | `453b7fa4..94c9e2c` added | port | SYNC-1/CI-1/CI-3 | new |  |
 | `.github/workflows/deploy-production.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | n/a | template deployment / template-specific watch |
 | `.github/workflows/deploy-staging.yml` | `453b7fa4..94c9e2c` modified | skip | D10 | n/a | template deployment / template-specific watch |

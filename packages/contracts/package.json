@@ -81,7 +81,8 @@
 		"format:fix": "prettier --write \"src/**/*.ts\"",
 		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\"",
 		"lint:fix": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"test": "pnpm build && node --test test/*.test.mjs"
 	},
 	"dependencies": {
 		"@orpc/contract": "catalog:",

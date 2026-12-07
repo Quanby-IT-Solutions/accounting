@@ -47,6 +47,10 @@ pnpm --filter @repo/backend exec playwright install chromium
 
 `pnpm lint` and `pnpm format` only check; they never rewrite files. Use `pnpm lint:fix` and `pnpm format:fix` to apply fixes. The Node version for CI and `nvm` is in `.nvmrc`. CI (`.github/workflows/ci.yml`) runs Typecheck, Lint and Format on every pull request into `electronic-invoicing`. These checks don't block merges yet (see `docs/TICKETS.md` CI-6 and CI-7).
 
+## Unit tests
+
+`pnpm test` runs every package's tests through Turborepo, and `pnpm test:cov` adds coverage. `bash scripts/ci-unit-tests.sh` runs exactly what the CI `Unit tests` job runs: package tests, backend Jest and `scripts/__tests__`, with no database connection and with the tests listed in `.github/ci-quarantine.txt` skipped.
+
 ## Template sync
 
 This repository was copied from `turbo-template` at `453b7fa4` and shares no git history with it. Template changes are ported selectively, never merged. [`docs/TEMPLATE-SYNC.md`](docs/TEMPLATE-SYNC.md) records every template file since that baseline, its status and its ticket. It also lists the opt-in settings and explains how to take the next template update. The rules every port follows are in [`docs/PRD.md`](docs/PRD.md), the binding names are in [`docs/DOMAIN-MODEL.md`](docs/DOMAIN-MODEL.md), and the work items are in [`docs/TICKETS.md`](docs/TICKETS.md).

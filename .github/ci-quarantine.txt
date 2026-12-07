@@ -1,0 +1,36 @@
+# Tests that already fail on electronic-invoicing@4d83d028, before any template
+# port (CI-1). The Unit tests job skips them so it can report new breakages.
+# Each entry is also listed in docs/TEMPLATE-SYNC.md "Quarantined tests".
+# Remove a line once the test is fixed. CI-6 requires this list to be empty or
+# signed off before Unit tests becomes a required check.
+
+# scripts/__tests__: source-reading assertions that no longer match the code.
+scripts/__tests__/managed-user-sign-in.test.mjs
+scripts/__tests__/mixed-invoice-line-tax-treatment.test.mjs
+scripts/__tests__/non-vat-template-preview.test.mjs
+scripts/__tests__/receipt-document-identity.test.mjs
+scripts/__tests__/sales-invoice-readiness.test.mjs
+scripts/__tests__/source-document-ocr-proxy.test.mjs
+scripts/__tests__/statutory-discount-breakdown.test.mjs
+scripts/__tests__/supplementary-document-notice.test.mjs
+
+# apps/backend Jest: the actor lookup calls createDBClient() unmocked, so these
+# suites query a real database and fail without one.
+apps/backend/src/common/security/fresh-branch-actor.guard.spec.ts
+apps/backend/src/common/security/legacy-controller-boundaries.spec.ts
+apps/backend/src/modules/document-archive/archive-snapshot.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/buyer-delivery.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/buyer-sharing.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-beneficiary-identity.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-branch-identity.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-document-capture.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-payment-status.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-pdf-watermark.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-posting-atomicity.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-save.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/manual-invoice-lines.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/offline-draft.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/paper-invoice-recovery.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/qlegal-posting.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/qlegal-preview.spec.ts
+apps/backend/src/modules/v1/sales-invoice-official-receipt/receipt-template-security.spec.ts

@@ -30,6 +30,8 @@
 		"lint:fix": "turbo run lint:fix --continue",
 		"lint:ws": "pnpm dlx sherif@1.13.0",
 		"postinstall": "pnpm lint:ws",
+		"test": "turbo run test",
+		"test:cov": "turbo run test:cov",
 		"test:e2e": "turbo run test:e2e",
 		"typecheck": "turbo run typecheck",
 		"backup:prepare": "node scripts/einvoice-backup.mjs prepare",
