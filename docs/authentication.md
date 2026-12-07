@@ -89,6 +89,10 @@ The browser's AuthProvider supplies display state. Protected server layouts obta
 
 Ordinary profile edits and saves containing unchanged security values must preserve sessions. Real security changes and password resets retain their session-revocation behavior. A temporary network or database failure must produce a retryable error; it must not delete a session, clear authentication cookies, or create an anonymous fallback with accounting access.
 
+## Origin-list warnings
+
+At startup the backend checks every `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS` entry (AUTH-5, `packages/auth/src/origin-list.ts`). An entry with a trailing slash, a path, a query, a fragment or no scheme can never equal a browser `Origin`. For each one, the backend logs one warning naming the entry and the corrected origin (any `user:password@` is masked). This is diagnostic only: entries are still used exactly as written, and the check never stops startup. Well-formed lists log nothing.
+
 ## Checking and rotating the auth secret
 
 At startup the backend checks `BETTER_AUTH_SECRET` (AUTH-1, `packages/auth/src/secret-schema.ts`). It classifies it as missing, a placeholder (starts with `default-secret`, `replace-me`, `change-me`, `changeme`, `your-secret` or `<`, case-insensitive), shorter than 32 characters, or ok. The log names the problem and the fix, never the value.

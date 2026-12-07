@@ -20,6 +20,10 @@
 		"./secret-schema": {
 			"types": "./dist/secret-schema.d.ts",
 			"default": "./dist/secret-schema.js"
+		},
+		"./origin-list": {
+			"types": "./dist/origin-list.d.ts",
+			"default": "./dist/origin-list.js"
 		}
 	},
 	"scripts": {

@@ -204,8 +204,8 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `packages/auth/src/auth-logger.ts` | `453b7fa4..94c9e2c` added | port | AUTH-4 | new |  |
 | `packages/auth/src/safe-database-errors.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-4 | new |  |
 | `packages/auth/src/safe-database-errors.ts` | `453b7fa4..94c9e2c` added | port | AUTH-4 | new |  |
-| `packages/auth/src/origin-list.spec.ts` | `453b7fa4..94c9e2c` added | port | AUTH-5 | new |  |
-| `packages/auth/src/origin-list.ts` | `453b7fa4..94c9e2c` added | port | AUTH-5 | new |  |
+| `packages/auth/src/origin-list.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | AUTH-5 | new | AUTH-5: as packages/auth/test/origin-list.test.mjs, including a before/after acceptance table |
+| `packages/auth/src/origin-list.ts` | `453b7fa4..94c9e2c` added | in_progress | AUTH-5 | new | AUTH-5: adapted: diagnostic only (warns, never rewrites or rejects); called from backend bootstrap |
 | `packages/auth/README.md` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | new | test wiring / docs; CI-1: test commands documented in root README 'Unit tests' instead of template package READMEs |
 | `packages/auth/package.json` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | same path (exists) | test wiring / docs; CI-1: test script added; packages keep node --test (template moved to vitest) |
 | `packages/auth/turbo.json` | `453b7fa4..94c9e2c` modified | in_progress | CI-1 | same path (exists) | test wiring / docs; CI-1: not adopted; root turbo.json test task (outputs coverage/** and dist/**) covers the package, because tests rebuild dist |

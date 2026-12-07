@@ -1,6 +1,7 @@
 import { Logger, VersioningType, type INestApplication } from "@nestjs/common"
 import { NestFactory } from "@nestjs/core"
 import { Logger as PinoLogger } from "nestjs-pino"
+import { warnAboutOriginLists } from "@repo/auth/origin-list"
 import { enforceAuthSecretPolicy } from "@repo/auth/secret-schema"
 
 import { AppModule } from "@/app.module"
@@ -78,6 +79,8 @@ export async function bootstrap(): Promise<void> {
 	try {
 		// AUTH-1: warn (default) or exit 1 (AUTH_SECRET_ENFORCE=true) before anything listens.
 		enforceAuthSecretPolicy(process.env, logger)
+		// AUTH-5: diagnostic only; entries are still used exactly as written.
+		warnAboutOriginLists(process.env, message => logger.warn(message))
 		const app = await createApplication()
 		await startApplication(app)
 	} catch (error) {
