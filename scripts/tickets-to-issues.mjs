@@ -189,7 +189,7 @@ console.log(`\nSummary: ${created} created, ${skipped} skipped.`);
 if (!dryRun && createdNums.length > 0) {
   console.log('\nPer-ticket workflow:');
   for (const n of createdNums) {
-    console.log(`  gh issue develop ${n} --base dev --checkout`);
+    console.log(`  gh issue develop ${n} --base electronic-invoicing --checkout`);
     console.log(`  git push -u origin HEAD`);
     console.log();
   }
