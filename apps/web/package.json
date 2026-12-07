@@ -12,6 +12,7 @@
 		"lint": "eslint --flag unstable_native_nodejs_ts_config",
 		"lint:fix": "eslint --flag unstable_native_nodejs_ts_config --fix",
 		"start": "next start -p 3001",
+		"test": "vitest run",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
@@ -80,6 +81,7 @@
 		"@repo/tsconfig": "workspace:*",
 		"@tailwindcss/postcss": "catalog:",
 		"@tanstack/eslint-plugin-query": "catalog:",
+		"@testing-library/jest-dom": "catalog:",
 		"@types/node": "catalog:",
 		"@types/react": "19.2.7",
 		"@types/react-dom": "19.2.3",
@@ -87,9 +89,11 @@
 		"baseline-browser-mapping": "^2.11.30",
 		"dotenv": "catalog:",
 		"eslint": "catalog:",
+		"jsdom": "catalog:",
 		"prettier": "catalog:",
 		"tailwindcss": "catalog:",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	},
 	"prettier": "@repo/prettier-config"
 }

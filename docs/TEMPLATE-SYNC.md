@@ -224,11 +224,11 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `packages/db/vitest.config.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-1 | new | test wiring / docs; CI-1: not adopted; accounting's package tests are node --test .mjs suites, and converting them is out of CI-1 scope |
 | `TESTING.md` | `453b7fa4..94c9e2c` added | port | CI-1/CI-2 | new |  |
 | `turbo.json` | `453b7fa4..94c9e2c` modified | in_progress | CI-1/CI-2 | same path (exists) | CI-1: test (^build, ^test) and test:cov tasks |
-| `vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-1/CI-2 | new |  |
+| `vitest.config.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-1/CI-2 | new | CI-2: web Vitest (jsdom, ESM-safe aliases incl. subpaths, Node 25 webstorage fix); packages keep node --test |
 | `apps/web/test-tailwind.tsx` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
-| `apps/web/test/server-only-stub.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
-| `apps/web/vitest.config.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
-| `apps/web/vitest.setup.ts` | `453b7fa4..94c9e2c` added | port | CI-2 | new |  |
+| `apps/web/test/server-only-stub.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-2 | new | CI-2: ported |
+| `apps/web/vitest.config.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-2 | new | CI-2: ported |
+| `apps/web/vitest.setup.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-2 | new | CI-2: ported |
 | `.husky/pre-push` | `453b7fa4..94c9e2c` added | port | CI-4 | new |  |
 | `.github/workflows/auto-draft-pr.yml` | `453b7fa4..94c9e2c` added | in_progress | CI-5 | new | CI-5: same-line Also touches labels fixed; draft PRs target electronic-invoicing, copy issue labels, branch name only via env |
 | `scripts/tickets-to-issues.mjs` | `453b7fa4..94c9e2c` added | in_progress | CI-5 | new | CI-5: same-line Also touches labels fixed; draft PRs target electronic-invoicing, copy issue labels, branch name only via env |

@@ -65,7 +65,7 @@ Every third-party action in `.github/workflows/` is pinned to a full commit SHA,
 
 ## Unit tests
 
-`pnpm test` runs every package's tests through Turborepo, and `pnpm test:cov` adds coverage. `bash scripts/ci-unit-tests.sh` runs exactly what the CI `Unit tests` job runs: package tests, backend Jest and `scripts/__tests__`, with no database connection and with the tests listed in `.github/ci-quarantine.txt` skipped.
+`pnpm test` runs every package's tests through Turborepo (web unit tests use Vitest: `pnpm --filter @repo/web test`, files named `*.test.ts(x)`), and `pnpm test:cov` adds coverage. `bash scripts/ci-unit-tests.sh` runs exactly what the CI `Unit tests` job runs: package tests, backend Jest and `scripts/__tests__`, with no database connection and with the tests listed in `.github/ci-quarantine.txt` skipped.
 
 ## AI agent rules
 

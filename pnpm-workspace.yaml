@@ -13,6 +13,8 @@ catalog:
   # API-4: global API throttler, registered only with THROTTLE_ENABLED=true and trusted client addresses
   "@nestjs/throttler": ^6.8.0
   "@playwright/test": 1.60.0
+  # CI-2: web unit-test runner (dev only)
+  "@testing-library/jest-dom": ^6.9.1
   "@orpc/nest": ^1.16.0
   "@t3-oss/env-core": ^0.13.11
   "@t3-oss/env-nextjs": ^0.13.11
@@ -30,6 +32,7 @@ catalog:
   dotenv: ^16.6.1
   # API-1: strict security-header profile (off by default)
   helmet: ^8.3.0
+  jsdom: ^29.1.1
   # OBS-1: structured logs, registered only with LOG_FORMAT=json
   nestjs-pino: ^4.6.1
   pino: ^10.3.1
@@ -46,6 +49,7 @@ catalog:
   turbo: ^2.11.10
   typescript: ^5.9.3
   typescript-eslint: ^8.72.0
+  vitest: ^4.1.12
   zod: ^4.6.7
 
 catalogs:
