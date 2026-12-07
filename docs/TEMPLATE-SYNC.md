@@ -82,18 +82,18 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 ## Ledger
 | item | template_source | status | ticket | accounting_paths | notes |
 |---|---|---|---|---|---|
-| `.claude/agents/backend-developer.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.claude/agents/code-reviewer.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.claude/agents/devops-infra.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.claude/agents/fullstack-developer.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.claude/agents/web-frontend-developer.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
+| `.claude/agents/backend-developer.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
+| `.claude/agents/code-reviewer.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
+| `.claude/agents/devops-infra.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
+| `.claude/agents/fullstack-developer.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
+| `.claude/agents/web-frontend-developer.md` | `453b7fa4..94c9e2c` added | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
 | `.qwen/settings.json` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
 | `.ruler/AGENTS.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/agent-skill-utilization.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/backend-rules.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/packages-rules.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/project-rules.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
-| `.ruler/ruler.toml` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/agent-skill-utilization.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new | AGT-1: left for AGT-2; it only maps skills |
+| `.ruler/backend-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
+| `.ruler/packages-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
+| `.ruler/project-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
+| `.ruler/ruler.toml` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
 | `.ruler/skills/aws-infrastructure/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
 | `.ruler/skills/better-auth/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
 | `.ruler/skills/ci-cd-pipelines/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
@@ -163,7 +163,7 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `.ruler/skills/verification-before-completion/LICENSE` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
 | `.ruler/skills/verification-before-completion/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
 | `.ruler/skills/verification-before-completion/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
-| `.ruler/web-rules.md` | `453b7fa4..94c9e2c` modified | port | AGT-1/AGT-2 | new |  |
+| `.ruler/web-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
 | `apps/backend/src/config/scalar-bundle.spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
 | `apps/backend/src/config/scalar-bundle.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
 | `apps/backend/src/config/security-headers.config.spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |

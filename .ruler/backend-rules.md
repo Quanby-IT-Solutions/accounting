@@ -1,0 +1,149 @@
+---
+description: NestJS backend conventions for apps/backend
+globs: ["apps/backend/**/*.ts"]
+alwaysApply: false
+---
+
+# NestJS Backend Rules (`apps/backend/`)
+
+## Directory Organization
+
+```
+apps/backend/src/
+├── common/              # Cross-feature NestJS modules and building blocks
+│   ├── database/        # database.client.ts (singleton db)
+│   ├── dates/           # philippine-business-date.ts (P06)
+│   ├── decorators/      # api-endpoint.decorator.ts
+│   ├── filters/         # HttpExceptionFilter
+│   ├── interceptors/    # IdempotencyInterceptor, CollectionRealtimeInterceptor
+│   ├── orpc/            # ORPCCommonModule
+│   ├── pipes/           # file-validation.pipe.ts
+│   ├── realtime/        # socket gateway, realtime bus
+│   └── security/        # FreshActorGuard, page-access, actor-policy, workspace scope
+├── config/              # env.config.ts, app.config.ts, api-versions.config.ts, auth, swagger
+├── modules/
+│   ├── v1/              # Versioned API feature modules (v1.module.ts)
+│   │   └── [feature]/
+│   │       ├── [feature].module.ts
+│   │       ├── [feature].controller.ts
+│   │       ├── [feature].service.ts
+│   │       └── [rule-or-topic].spec.ts
+│   └── [service]/       # Unversioned infrastructure: ocr, upload, s3, storage-*, document-archive, bir-eis, ...
+├── utils/               # Framework-agnostic helpers
+├── app.module.ts        # Root module and global providers
+├── bootstrap.ts         # Middleware chain (order is binding, see docs/DOMAIN-MODEL.md)
+└── main.ts
+```
+
+> Accounting: there is no `shared/` folder. Guards, decorators, interceptors and pipes live under `common/` (`common/security/`, `common/decorators/`, ...). Put new ones there.
+
+## Folder Purposes
+
+| Folder        | Purpose                                     | Example Contents                                  |
+| ------------- | ------------------------------------------- | ------------------------------------------------- |
+| `common/`     | Code used by several features               | `security/fresh-actor.guard.ts`, `dates/`         |
+| `config/`     | Environment and app configuration           | `env.config.ts`, `api-versions.config.ts`         |
+| `modules/v1/` | Business feature modules, versioned         | `sales-invoice-official-receipt/`, `users/`       |
+| `modules/*`   | Unversioned infrastructure services         | `ocr/`, `upload/`, `storage-backup/`              |
+| `utils/`      | Pure utility functions                      | `openapi.ts`                                      |
+
+## File Naming Conventions
+
+- **Modules**: `[feature].module.ts`
+- **Controllers**: `[feature].controller.ts`
+- **Services**: `[feature].service.ts`
+- **Rules and helpers**: `[topic].ts` next to the service (`invoice-issuance-date.ts`, `invoice-posting-tax.ts`)
+- **Tests**: `[topic].spec.ts` next to the file being tested
+- **Guards / Decorators / Interceptors / Pipes / Filters**: `[name].guard.ts`, `[name].decorator.ts`, `[name].interceptor.ts`, `[name].pipe.ts`, `[name].filter.ts`
+
+## Contracts: oRPC implement
+
+Endpoints are defined in `packages/contracts/src/modules/v1/<feature>/<feature>.contract.ts` and implemented with `@Implement` + `implement(...).handler`:
+
+```typescript
+import { Controller } from "@nestjs/common"
+import { Implement } from "@orpc/nest"
+import { implement } from "@orpc/server"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
+
+import { withHttpErrors } from "@/common/security/orpc-http-error"
+import { v1 } from "@/config/api-versions.config"
+
+@Controller()
+export class UsersController {
+	constructor(private readonly usersService: UsersService) {}
+
+	@Implement(v1.users.list)
+	async listUsers(@Session() session: UserSession) {
+		return implement(v1.users.list).handler(async ({ input }) =>
+			withHttpErrors(() => this.usersService.listForActor(session?.user?.id, input?.role))
+		)
+	}
+}
+```
+
+> Accounting: contracts are oRPC (`oc.route(...).input(...).output(...)`), not `createZodDto` DTOs with `@Body()` and `@ZodSerializerDto`. Follow the `@Implement` pattern above.
+
+- Register a new route in `config/api-versions.config.ts` only if it should be active in this app. That file filters the contract down to the active invoicing surface.
+
+## Database access
+
+```typescript
+import { eq } from "drizzle-orm"
+
+import { createDBClient } from "@repo/db/client"
+import { userPageAccess } from "@repo/db/schema"
+
+const rows = await createDBClient().select().from(userPageAccess).where(eq(userPageAccess.userId, actor.id))
+```
+
+> Accounting: services use `createDBClient()` from `@repo/db/client` (or `db` from `@/common/database/database.client`), not an injected `@Inject(DB)` provider.
+
+- Reads and writes go through existing tables only. No schema change (`project-rules.md` §1).
+- Multi-row financial writes use a transaction (`db.transaction(...)`).
+
+## Access and workspace scope
+
+- `FreshActorGuard` is the global `APP_GUARD`. It resolves the actor from the session, checks the `x-workspace-*` headers and binds the actor (`workspace-context.ts`). Do not add another auth guard or role guard.
+- Declare page requirements on actions with `@RequireAnyPage("/accounting/...")`, `@RequireSetupPage(...)` or `@RequireCustomerMutationPage()` (`common/security/require-any-page.ts`). Use route paths from `@repo/contracts` `app-routes.ts`. **No permission keys** (PRD D6).
+- Scope every query by the resolved actor's company and branch (`company-branch-scope.ts`, `workspace-sql.ts`, `actor-policy.ts`). Never trust a company, branch or user ID taken from the body or headers alone (P02).
+- Anonymous access (`@AllowAnonymous()` from `@thallesp/nestjs-better-auth`) is only for endpoints that are public today (buyer links, health, sign-in flows). Do not add new public endpoints without the ticket saying so.
+
+## Accounting invariants
+
+- Money stays a decimal string; totals use `@repo/contracts/invoice-calculation` (P05).
+- Business dates use `common/dates/philippine-business-date.ts` (P06).
+- Official numbers are allocated by the backend service, never accepted from the client (P07).
+- Idempotent writes go through the existing `IdempotencyInterceptor` (P09).
+
+## Configuration and middleware
+
+- New env keys go in `config/env.config.ts`, appended in ticket order, with a default equal to today's behaviour, and in `docs/DOMAIN-MODEL.md`.
+- The middleware order in `bootstrap.ts` / `app.config.ts` is binding (`docs/DOMAIN-MODEL.md`). Insert at the named slot only, register only when its flag is on, never move existing middleware.
+
+## API Versioning
+
+- Versioned feature modules live under `modules/v1/`. API prefix: `/api/v1/`.
+- Contracts are exported per version from `config/api-versions.config.ts` (`v1`).
+
+## Testing
+
+- Unit tests: `*.spec.ts` next to the file being tested (Jest, `rootDir: src`). Use `@nestjs/testing` where you need the DI container.
+- Integration tests: `test/*.e2e-spec.ts` (`pnpm --filter @repo/backend test:e2e`). Run them only against a disposable database, never the configured one.
+- A test that imports a new `@repo/contracts/<sub-path>` may need a `moduleNameMapper` entry in `apps/backend/package.json`.
+- Never edit an existing spec to make your change pass.
+
+## Global Providers (in `app.module.ts`)
+
+```typescript
+providers: [
+	{ provide: APP_GUARD, useClass: FreshActorGuard },
+	{ provide: APP_PIPE, useClass: ZodValidationPipe },
+	{ provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
+	{ provide: APP_INTERCEPTOR, useClass: CollectionRealtimeInterceptor },
+	{ provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+	{ provide: APP_FILTER, useClass: HttpExceptionFilter },
+]
+```
+
+Do not reorder or replace these.

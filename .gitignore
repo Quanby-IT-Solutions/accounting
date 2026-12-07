@@ -107,15 +107,7 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 
-# Local assistant configuration
-/.claude/
-/.codex/
-/.gemini/
-/.ruler/
-/.cursor/
-/.windsurf/
-/AGENTS.md
-/CLAUDE.md
+# Local assistant configuration: see the AGT-1 block at the end of this file.
 
 # Isolated Next.js verification builds
 .next-*/
@@ -142,3 +134,20 @@ packages/e2e-web/test-results/
 
 # Better Auth CLI reference output (DEP-1); compare with packages/db/src/schema.ts
 packages/auth/auth-schema.generated.ts
+
+# AGT-1 AI agent rules. .ruler/, the generated root AGENTS.md and .claude/agents/
+# are committed. Everything else under .claude/ stays local.
+/.claude/*
+!/.claude/agents/
+# Generated per-agent files (pnpm dlx @intellectronica/ruler apply) and local settings
+/CLAUDE.md
+/.clinerules
+/.aider.conf.yml
+/GEMINI.md
+/.gemini/
+/.qwen/
+/.codex/
+/.cursor/
+/.windsurf/
+/.github/copilot-instructions.md
+/.claude/settings.local.json

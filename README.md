@@ -63,6 +63,15 @@ Every template-port PR must leave the running product unchanged when no new sett
 
 `pnpm test` runs every package's tests through Turborepo, and `pnpm test:cov` adds coverage. `bash scripts/ci-unit-tests.sh` runs exactly what the CI `Unit tests` job runs: package tests, backend Jest and `scripts/__tests__`, with no database connection and with the tests listed in `.github/ci-quarantine.txt` skipped.
 
+## AI agent rules
+
+Agent instructions are managed with [Ruler](https://github.com/intellectronica/ruler) (AGT-1).
+
+- Rules live in `.ruler/`. `.ruler/AGENTS.md` is the primary file; the other `.ruler/*.md` files hold accounting's rules (shared database, money, dates, page-grant access, offline scope) and per-area conventions. `.ruler/ruler.toml` lists the target agents.
+- After you change a rule, run `pnpm dlx @intellectronica/ruler apply`. It regenerates the root `AGENTS.md`, which is committed so tools that don't run Ruler still read it. Never edit the root `AGENTS.md` by hand.
+- The other generated per-agent files (`CLAUDE.md`, `.clinerules`, `.aider.conf.yml`, `.gemini/`, `.qwen/`, ...) and `.claude/settings.local.json` are git-ignored. The Claude Code agents in `.claude/agents/` are committed.
+- `apps/web/AGENTS.md` is Next.js's own file, written by `next dev`. Ruler never writes it; leave it alone.
+
 ## Template sync
 
 This repository was copied from `turbo-template` at `453b7fa4` and shares no git history with it. Template changes are ported selectively, never merged. [`docs/TEMPLATE-SYNC.md`](docs/TEMPLATE-SYNC.md) records every template file since that baseline, its status and its ticket. It also lists the opt-in settings and explains how to take the next template update. The rules every port follows are in [`docs/PRD.md`](docs/PRD.md), the binding names are in [`docs/DOMAIN-MODEL.md`](docs/DOMAIN-MODEL.md), and the work items are in [`docs/TICKETS.md`](docs/TICKETS.md).
