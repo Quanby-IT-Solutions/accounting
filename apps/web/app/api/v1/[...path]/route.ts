@@ -15,6 +15,8 @@ const FORWARDED_REQUEST_HEADERS = [
 	"x-workspace-company-id",
 	"x-workspace-user-id",
 	"x-workspace-branch-id",
+	// OBS-2: passed through only when present; the backend ignores it unless LOG_FORMAT=json.
+	"x-request-id",
 ] as const
 
 const SKIPPED_RESPONSE_HEADERS = new Set([

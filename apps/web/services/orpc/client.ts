@@ -21,6 +21,15 @@ interface OrpcLinkOptions {
 	getWorkspaceHeaders?: () => Promise<Record<string, string>>
 }
 
+/** OBS-2 flag. A literal process.env read, so Next.js inlines it; test sandboxes may have no process. */
+function showErrorReference(): boolean {
+	try {
+		return process.env.NEXT_PUBLIC_SHOW_ERROR_REFERENCE === "true"
+	} catch {
+		return false
+	}
+}
+
 export function createOrpcLink(options?: OrpcLinkOptions) {
 	return new OpenAPILink(v1Contract, {
 		url: getApiBaseUrl(),
@@ -42,12 +51,19 @@ export function createOrpcLink(options?: OrpcLinkOptions) {
 					headers.set(key, value)
 			}
 
-			return fetch(url, {
+			const response = await fetch(url, {
 				...init,
 				headers,
 				credentials: "include",
 				cache: "no-store",
 			})
+			// OBS-2: with NEXT_PUBLIC_SHOW_ERROR_REFERENCE=true, remember a 5xx's request ID for the
+			// error toast. Unset (default): nothing is recorded and the response is returned as is.
+			if (response.status >= 500 && showErrorReference()) {
+				const id = response.headers.get("x-request-id")
+				if (id) (globalThis as { __quanbyErrorReference?: { id: string; at: number } }).__quanbyErrorReference = { id, at: Date.now() }
+			}
+			return response
 		},
 	})
 }

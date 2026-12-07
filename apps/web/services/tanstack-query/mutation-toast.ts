@@ -136,6 +136,29 @@ export function notifyMutationSuccess(mutation: Mutation<unknown, unknown, unkno
 	toast.success(message, toastId ? { id: toastId } : undefined)
 }
 
+/** OBS-2 flag. A literal process.env read, so Next.js inlines it; test sandboxes may have no process. */
+function showErrorReference(): boolean {
+	try {
+		return process.env.NEXT_PUBLIC_SHOW_ERROR_REFERENCE === "true"
+	} catch {
+		return false
+	}
+}
+
+/**
+ * OBS-2: with NEXT_PUBLIC_SHOW_ERROR_REFERENCE=true, a 5xx toast gets one more line,
+ * "Reference: <first 8 characters of the request ID>", if the oRPC client recorded one
+ * in the last 10 seconds. Unset (default): the message is returned unchanged.
+ */
+function withErrorReference(message: string): string {
+	if (!showErrorReference()) return message
+	const holder = globalThis as { __quanbyErrorReference?: { id: string; at: number } }
+	const reference = holder.__quanbyErrorReference
+	delete holder.__quanbyErrorReference
+	if (!reference || Date.now() - reference.at > 10_000) return message
+	return `${message}\nReference: ${reference.id.slice(0, 8)}`
+}
+
 export function notifyMutationError(
 	mutation: Mutation<unknown, unknown, unknown, unknown>,
 	error: unknown
@@ -147,5 +170,5 @@ export function notifyMutationError(
 
 	const message = getReadableErrorMessage(error, metaToast.error ?? "Request failed.")
 	const toastId = (mutation as MutationWithToastId)[TOAST_ID_KEY]
-	toast.error(message, toastId ? { id: toastId } : undefined)
+	toast.error(withErrorReference(message), toastId ? { id: toastId } : undefined)
 }
