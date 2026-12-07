@@ -51,6 +51,10 @@ export const env = createEnv({
 
 		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret
 		AUTH_SECRET_ENFORCE: z.string().optional(),
+
+		// API-1: unset/"current" = today's four headers only; "strict" adds CSP, CORP (and HSTS with ENABLE_HSTS=true)
+		SECURITY_HEADERS_PROFILE: z.string().optional(),
+		ENABLE_HSTS: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

@@ -3,6 +3,11 @@ import * as express from "express"
 
 import { trustedProxyCidrs } from "@/common/security/trusted-proxies"
 import { env } from "@/config/env.config"
+import {
+	createStrictSecurityHeadersMiddleware,
+	isHstsEnabled,
+	resolveSecurityHeadersProfile,
+} from "@/config/security-headers.config"
 
 const logger = new Logger("AppConfig")
 
@@ -75,6 +80,11 @@ function enableGracefulShutdown(app: INestApplication): void {
 export function configureApp(app: INestApplication): void {
 	// An unconfigured/direct connection ignores caller-controlled forwarded headers.
 	app.getHttpAdapter().getInstance().set("trust proxy", trustedProxyCidrs(env.TRUSTED_PROXY_CIDRS))
+	// Slot ④ (API-1): registered only for the strict profile; default adds nothing.
+	if (resolveSecurityHeadersProfile(env.SECURITY_HEADERS_PROFILE) === "strict") {
+		app.getHttpAdapter().use(createStrictSecurityHeadersMiddleware({ hsts: isHstsEnabled(env.ENABLE_HSTS) }))
+		logger.log("Strict security-header profile enabled")
+	}
 	configureBodyParser(app)
 	configureCors(app)
 	enableGracefulShutdown(app)

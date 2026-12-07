@@ -26,6 +26,8 @@ catalog:
   "@types/react-dom": 19.2.3
   better-auth: 1.7.15
   dotenv: ^16.6.1
+  # API-1: strict security-header profile (off by default)
+  helmet: ^8.3.0
   drizzle-orm: 1.0.0-beta.9-e89174b
   eslint: ^9.39.5
   next: 16.4.1

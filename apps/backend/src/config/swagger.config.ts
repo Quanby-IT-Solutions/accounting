@@ -6,6 +6,9 @@ import { apiReference } from "@scalar/nestjs-api-reference"
 import { getAuth } from "@repo/auth"
 
 import { API_VERSIONS, getVersionKeys, type VersionKey } from "@/config/api-versions.config"
+import { env } from "@/config/env.config"
+import { renderStrictDocsHtml } from "@/config/scalar-bundle"
+import { resolveSecurityHeadersProfile } from "@/config/security-headers.config"
 import { mergeBetterAuthSchema } from "@/utils/openapi"
 
 const logger = new Logger("SwaggerConfig")
@@ -63,7 +66,18 @@ async function setupVersionedDocs(app: INestApplication, version: VersionKey): P
 	})
 
 	// Serve Scalar API reference
-	app.use(`/${basePath}/docs`, apiReference({ url: `/${basePath}/spec.json`, theme: "none" }))
+	if (resolveSecurityHeadersProfile(env.SECURITY_HEADERS_PROFILE) === "strict") {
+		// API-1: pinned bundle with SRI and the response nonce, allowed by the docs CSP.
+		app.getHttpAdapter().get(`/${basePath}/docs`, (_req: unknown, res: any) => {
+			const nonce = res.locals?.cspNonce
+			if (typeof nonce !== "string") return res.status(500).json({ message: "Docs nonce missing" })
+			res.type("html").send(
+				renderStrictDocsHtml({ specUrl: `/${basePath}/spec.json`, nonce, title: `Quanby E-Invoicing API ${version}` })
+			)
+		})
+	} else {
+		app.use(`/${basePath}/docs`, apiReference({ url: `/${basePath}/spec.json`, theme: "none" }))
+	}
 
 	logger.log(`Documentation available at /${basePath}/spec.json and /${basePath}/docs`)
 }

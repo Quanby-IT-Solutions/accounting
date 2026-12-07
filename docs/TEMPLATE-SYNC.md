@@ -66,6 +66,7 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 |---|---|---|---|
 | SYNC-1, CI-1, E2E-1, E2E-2 (with SYNC-2 tooling) | `4d83d028` → `596b1f81` + SYNC-2 | 1 line: client chunk `5507` → `6475` | Same code; only webpack's numeric module and chunk IDs and the module order differ (checked by comparing the two chunks with numbers stripped; 50 chunks on each side). Cause: adding `@playwright/test` (E2E-2) re-keyed `next`'s peer set in the lockfile, so `better-auth` resolves `next` through a different store path, and webpack derives IDs from module paths. No behaviour change. Responses, startup log, routes and bundle check are identical. |
 | DEP-1 | `e3f6787c` → DEP-1 | 1 line: client chunk `6475` → `5756` | The Better Auth client chunk changed because the library changed (class D, expected). Responses are identical, including the sign-in `set-cookie` names and attributes and the `get-session` shape. The web e2e suite passes. `auth:generate` output has every column in `schema.ts` (users, sessions, accounts, verifications, two_factors), so no schema change. Soak on staging for 2 working days before production. |
+| AUTH-1, API-1 | `046d7757` → API-1 | **empty** | With `SECURITY_HEADERS_PROFILE=strict` on the head: CSP `default-src 'none'; frame-ancestors 'self'` and CORP `same-site` on every backend endpoint; the docs page gets its own CSP (nonce + pinned Scalar bundle); one startup line `Strict security-header profile enabled`. The signed-in invoice list through the web proxy shows CORP only, because the proxy doesn't forward the API CSP and Next.js owns page CSP. |
 
 ## Summary
 | Destination | Files |
@@ -164,11 +165,11 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `.ruler/skills/verification-before-completion/SKILL.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
 | `.ruler/skills/verification-before-completion/SOURCE.md` | `453b7fa4..94c9e2c` added | port | AGT-1/AGT-2 | new |  |
 | `.ruler/web-rules.md` | `453b7fa4..94c9e2c` modified | in_progress | AGT-1/AGT-2 | new | AGT-1: ported and edited to match accounting (each change carries an 'Accounting:' note) |
-| `apps/backend/src/config/scalar-bundle.spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
-| `apps/backend/src/config/scalar-bundle.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
-| `apps/backend/src/config/security-headers.config.spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
-| `apps/backend/src/config/security-headers.config.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
-| `apps/backend/test/api-docs-csp.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new |  |
+| `apps/backend/src/config/scalar-bundle.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | API-1 | new | API-1: bundle pin checks folded into security-headers.config.spec.ts |
+| `apps/backend/src/config/scalar-bundle.ts` | `453b7fa4..94c9e2c` added | in_progress | API-1 | new | API-1: pinned CDN bundle with SRI, as in the template; the local-bundle option was rejected (adds 427 packages to the production install for an off-by-default feature) |
+| `apps/backend/src/config/security-headers.config.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | API-1 | new | API-1: adapted: adds only CSP and CORP (and HSTS with ENABLE_HSTS) on top of today's four headers; PDFs get no CSP; registered only in strict |
+| `apps/backend/src/config/security-headers.config.ts` | `453b7fa4..94c9e2c` added | in_progress | API-1 | new | API-1: adapted: adds only CSP and CORP (and HSTS with ENABLE_HSTS) on top of today's four headers; PDFs get no CSP; registered only in strict |
+| `apps/backend/test/api-docs-csp.e2e-spec.ts` | `453b7fa4..94c9e2c` added | port | API-1 | new | API-1: covered by security-headers.config.spec.ts and the SYNC-2 strict run; browser check of the docs page and PDF preview is E2E-4 |
 | `apps/backend/src/config/api-docs.config.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
 | `apps/backend/src/config/docs-page.spec.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
 | `apps/backend/src/config/docs-page.ts` | `453b7fa4..94c9e2c` added | port | API-2 | new |  |
