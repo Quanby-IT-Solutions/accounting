@@ -36,6 +36,7 @@ Set `E2E_NO_WEBSERVER=1` and run `pnpm --filter @repo/e2e-web test:e2e`. The spe
 | `tests/security-headers.authenticated.spec.ts` | E2E-4: header set through the web app and direct, for the active profile; CI also runs it with `SECURITY_HEADERS_PROFILE=strict` |
 | `tests/workspace-isolation.spec.ts` | E2E-4: after North signs out and South signs in, no North customer appears in the page, API, IndexedDB or Cache Storage; branch staff editing `x-workspace-branch-id` get 403 and the UI shows a denied state |
 | `tests/offline-worker-signout.spec.ts` | E2E-3: sign-out clears the user's offline workspace context; the saved-pages half of P03 is `fixme` (OFF-1) |
+| `tests/issue-invoice.spec.ts` | E2E-5: North admin creates and posts a one-line invoice in North Branch; the number is in the `SI-B001-` series and the form's totals equal the server's strings; the saved PDF is prepared and opens; a buyer link opens in a fresh context without a session; a wrong token gets 404. Expired link is `fixme` (fixed 7-day TTL). Journeys list: `docs/CRITICAL-JOURNEYS.md` |
 
 ## Secrets in reports
 
