@@ -5,7 +5,12 @@ import 'package:mobile/features/auth/data/models/user_model.dart';
 
 part 'auth_provider.g.dart';
 
-@Riverpod(keepAlive: true)
+/// No automatic retry. Riverpod 3 would retry a failed session check up to
+/// ten times while reporting loading, hiding the startup screen's Retry for
+/// about 45 seconds; the user retries instead (P01).
+Duration? _noRetry(int retryCount, Object error) => null;
+
+@Riverpod(keepAlive: true, retry: _noRetry)
 class AuthState extends _$AuthState {
   /// The launch's session check. A [SessionCheckFailed] error means "no
   /// answer yet", not "signed out": the router keeps the startup screen with

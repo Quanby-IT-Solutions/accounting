@@ -18,7 +18,7 @@ final class AuthStateProvider
     : super(
         from: null,
         argument: null,
-        retry: null,
+        retry: _noRetry,
         name: r'authStateProvider',
         isAutoDispose: false,
         dependencies: null,
@@ -33,7 +33,7 @@ final class AuthStateProvider
   AuthState create() => AuthState();
 }
 
-String _$authStateHash() => r'0900d426dd3b58def83d13ba58ba91acfb5f1ff2';
+String _$authStateHash() => r'e4a6cd7e9d6c56cd3ddcedf66ecf582747f6acb7';
 
 abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
   FutureOr<SessionModel?> build();
