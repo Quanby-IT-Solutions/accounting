@@ -197,7 +197,11 @@ export async function startStack(options = {}) {
 		})
 		if (!options.skipBuild) {
 			log("building backend and web")
-			run("pnpm", ["turbo", "run", "build", "--filter=@repo/backend", "--filter=@repo/web"], webEnv, { cwd: appRoot })
+			run("pnpm", ["turbo", "run", "build", "--filter=@repo/backend", "--filter=@repo/web^..."], webEnv, { cwd: appRoot })
+			// The web build runs outside turbo: turbo's strict env mode would drop
+			// the harness values below (NEXT_PUBLIC_*, API_BASE_URL), and the
+			// socket.io rewrite is fixed at build time from API_BASE_URL.
+			run("pnpm", ["--filter", "@repo/web", "build"], webEnv, { cwd: appRoot })
 		}
 		const backendEnv = childEnv({
 			NODE_ENV: "development",
