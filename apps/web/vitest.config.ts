@@ -30,8 +30,14 @@ export default defineConfig({
 	resolve: {
 		// Ordered: subpath imports before package roots.
 		alias: [
-			{ find: /^@repo\/contracts\/(.+)$/, replacement: fromRoot("../../packages/contracts/src/$1.ts") },
-			{ find: /^@repo\/contracts$/, replacement: fromRoot("../../packages/contracts/src/index.ts") },
+			{
+				find: /^@repo\/contracts\/(.+)$/,
+				replacement: fromRoot("../../packages/contracts/src/$1.ts"),
+			},
+			{
+				find: /^@repo\/contracts$/,
+				replacement: fromRoot("../../packages/contracts/src/index.ts"),
+			},
 			{ find: /^@repo\/auth$/, replacement: fromRoot("../../packages/auth/src/index.ts") },
 			{ find: /^@repo\/db\/(.+)$/, replacement: fromRoot("../../packages/db/src/$1.ts") },
 			{ find: /^server-only$/, replacement: fromRoot("./test/server-only-stub.ts") },

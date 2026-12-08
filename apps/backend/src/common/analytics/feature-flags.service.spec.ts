@@ -30,11 +30,9 @@ describe("FeatureFlagsService (OBS-5)", () => {
 		jest.mocked(getPosthogClient).mockResolvedValue(flagsReturning(undefined) as never)
 		await expect(new FeatureFlagsService().isEnabled("f", "u", true)).resolves.toBe(true)
 
-		jest
-			.mocked(getPosthogClient)
-			.mockResolvedValue({
-				evaluateFlags: jest.fn(() => Promise.reject(new Error("down"))),
-			} as never)
+		jest.mocked(getPosthogClient).mockResolvedValue({
+			evaluateFlags: jest.fn(() => Promise.reject(new Error("down"))),
+		} as never)
 		await expect(new FeatureFlagsService().isEnabled("f", "u", true)).resolves.toBe(true)
 
 		jest

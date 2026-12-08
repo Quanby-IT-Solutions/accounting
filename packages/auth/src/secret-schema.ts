@@ -70,11 +70,17 @@ export function checkAuthSecret(secret: string | undefined, enforce: boolean): A
 	if (status === "ok") return { status, level: "none" }
 	const fatal = enforce && (status === "missing" || status === "placeholder")
 	const mode = enforce ? "" : " Set AUTH_SECRET_ENFORCE=true to refuse startup instead of warning."
-	return { status, level: fatal ? "fatal" : "warn", message: `${PROBLEM[status]} ${FIX}${fatal ? "" : mode}` }
+	return {
+		status,
+		level: fatal ? "fatal" : "warn",
+		message: `${PROBLEM[status]} ${FIX}${fatal ? "" : mode}`,
+	}
 }
 
 /** `AUTH_SECRET_ENFORCE` is on only when exactly `true`. Default (unset) = today: warn only. */
-export function isAuthSecretEnforced(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+export function isAuthSecretEnforced(
+	env: Readonly<Record<string, string | undefined>> = process.env
+): boolean {
 	return env.AUTH_SECRET_ENFORCE?.trim().toLowerCase() === "true"
 }
 
@@ -110,5 +116,10 @@ export function enforceAuthSecretPolicy(
  */
 export const authSecretSchema = z
 	.string()
-	.min(AUTH_SECRET_MIN_LENGTH, `BETTER_AUTH_SECRET must be at least ${AUTH_SECRET_MIN_LENGTH} characters. ${FIX}`)
-	.refine(value => !isPlaceholderSecret(value), { message: `BETTER_AUTH_SECRET is a placeholder. ${FIX}` })
+	.min(
+		AUTH_SECRET_MIN_LENGTH,
+		`BETTER_AUTH_SECRET must be at least ${AUTH_SECRET_MIN_LENGTH} characters. ${FIX}`
+	)
+	.refine(value => !isPlaceholderSecret(value), {
+		message: `BETTER_AUTH_SECRET is a placeholder. ${FIX}`,
+	})

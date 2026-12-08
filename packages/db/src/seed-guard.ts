@@ -42,8 +42,7 @@ export const DRIZZLE_FALLBACK_URL = "postgresql://localhost/postgres"
 type Env = Readonly<Record<string, string | undefined>>
 
 export type SeedGuardDecision =
-	| { allowed: true; databases: string[]; overrideLog?: string }
-	| { allowed: false; message: string }
+	{ allowed: true; databases: string[]; overrideLog?: string } | { allowed: false; message: string }
 
 /** Comma list from `SEED_PROTECTED_DATABASES`, or the default (`invoicing`). */
 export function parseProtectedDatabases(value: string | undefined): string[] {

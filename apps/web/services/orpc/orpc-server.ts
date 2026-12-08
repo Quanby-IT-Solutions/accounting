@@ -33,7 +33,9 @@ const link = createOrpcLink({
 	getCookieHeader,
 	getWorkspaceHeaders: async (): Promise<Record<string, string>> => {
 		// AUTH-2: off by default; then the returned headers are exactly as before.
-		const clientAddress = process.env.FORWARD_CLIENT_ADDRESS === "true" ? await getClientAddressHeaders() : {}
+		const clientAddress =
+			// eslint-disable-next-line no-restricted-properties -- AUTH-2 opt-in flag, read raw so env.ts validation is not added here (default unchanged)
+			process.env.FORWARD_CLIENT_ADDRESS === "true" ? await getClientAddressHeaders() : {}
 		return { ...(await workspaceHeaders()), ...clientAddress }
 	},
 })

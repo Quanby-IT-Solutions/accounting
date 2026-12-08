@@ -73,7 +73,10 @@ export function buildDocsHelmetOptions(hsts: boolean): HelmetOptions {
 			useDefaults: false,
 			directives: {
 				"default-src": ["'none'"],
-				"script-src": [(_req, res) => `'nonce-${(res as Response).locals.cspNonce as string}'`, SCALAR_BUNDLE.url],
+				"script-src": [
+					(_req, res) => `'nonce-${(res as Response).locals.cspNonce as string}'`,
+					SCALAR_BUNDLE.url,
+				],
 				// Scalar injects style elements and attributes at runtime. Docs page only.
 				"style-src": ["'unsafe-inline'"],
 				"connect-src": ["'self'"],
@@ -94,13 +97,16 @@ export function isApiDocsPageRequest(req: { method?: string; path?: string }): b
 /** Drops the CSP from a PDF response just before its headers are written. */
 export function exemptPdfFromCsp(res: ServerResponse): void {
 	const writeHead = res.writeHead
-	res.writeHead = function (this: ServerResponse, ...args: Parameters<ServerResponse["writeHead"]>) {
+	res.writeHead = function (
+		this: ServerResponse,
+		...args: Parameters<ServerResponse["writeHead"]>
+	) {
 		const type = String(this.getHeader("content-type") ?? "")
 		const headerArg = args.find(arg => arg && typeof arg === "object" && !Array.isArray(arg)) as
-			| Record<string, unknown>
-			| undefined
+			Record<string, unknown> | undefined
 		const argType = String(
-			Object.entries(headerArg ?? {}).find(([key]) => key.toLowerCase() === "content-type")?.[1] ?? ""
+			Object.entries(headerArg ?? {}).find(([key]) => key.toLowerCase() === "content-type")?.[1] ??
+				""
 		)
 		if (/^application\/pdf\b/i.test(type) || /^application\/pdf\b/i.test(argType)) {
 			this.removeHeader("content-security-policy")

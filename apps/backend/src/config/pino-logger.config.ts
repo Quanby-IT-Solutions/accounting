@@ -99,7 +99,9 @@ export function buildPinoHttpOptions(options: { level: string; autoLogging?: boo
 				headers: redactHeaders(res.headers),
 			}),
 		},
-		customSuccessMessage: (req, res) => `${req.method} ${routeTemplate(req as RoutedRequest)} ${res.statusCode}`,
-		customErrorMessage: (req, res) => `${req.method} ${routeTemplate(req as RoutedRequest)} ${res.statusCode}`,
+		customSuccessMessage: (req, res) =>
+			`${req.method} ${routeTemplate(req as RoutedRequest)} ${res.statusCode}`,
+		customErrorMessage: (req, res) =>
+			`${req.method} ${routeTemplate(req as RoutedRequest)} ${res.statusCode}`,
 	}
 }

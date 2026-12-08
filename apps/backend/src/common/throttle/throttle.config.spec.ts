@@ -1,9 +1,15 @@
-import { isBuyerLinkPath, isThrottleExemptPath, resolveThrottleSettings } from "@/common/throttle/throttle.config"
+import {
+	isBuyerLinkPath,
+	isThrottleExemptPath,
+	resolveThrottleSettings,
+} from "@/common/throttle/throttle.config"
 
 describe("global API throttler settings (API-4)", () => {
 	it("is off by default", () => {
 		expect(resolveThrottleSettings({})).toEqual({ enabled: false })
-		expect(resolveThrottleSettings({ THROTTLE_ENABLED: "1", AUTH_CLIENT_ADDRESS_MODE: "trusted" })).toEqual({ enabled: false })
+		expect(
+			resolveThrottleSettings({ THROTTLE_ENABLED: "1", AUTH_CLIENT_ADDRESS_MODE: "trusted" })
+		).toEqual({ enabled: false })
 	})
 
 	it("stays off with one warning unless client addresses are trusted", () => {
@@ -13,7 +19,9 @@ describe("global API throttler settings (API-4)", () => {
 	})
 
 	it("uses 600 per 60 s and 10 per 60 s unless configured", () => {
-		expect(resolveThrottleSettings({ THROTTLE_ENABLED: "true", AUTH_CLIENT_ADDRESS_MODE: "trusted" })).toEqual({
+		expect(
+			resolveThrottleSettings({ THROTTLE_ENABLED: "true", AUTH_CLIENT_ADDRESS_MODE: "trusted" })
+		).toEqual({
 			enabled: true,
 			ttl: 60_000,
 			limit: 600,
@@ -21,7 +29,12 @@ describe("global API throttler settings (API-4)", () => {
 			strictLimit: 10,
 		})
 		expect(
-			resolveThrottleSettings({ THROTTLE_ENABLED: "true", AUTH_CLIENT_ADDRESS_MODE: "trusted", THROTTLE_LIMIT: "5", THROTTLE_STRICT_LIMIT: "abc" })
+			resolveThrottleSettings({
+				THROTTLE_ENABLED: "true",
+				AUTH_CLIENT_ADDRESS_MODE: "trusted",
+				THROTTLE_LIMIT: "5",
+				THROTTLE_STRICT_LIMIT: "abc",
+			})
 		).toMatchObject({ limit: 5, strictLimit: 10 })
 	})
 

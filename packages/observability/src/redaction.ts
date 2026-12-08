@@ -19,7 +19,17 @@ export const REDACTED_VALUE = "[redacted]"
  * TypeScript; a test keeps them equal.
  */
 export const REDACTION_CLASSES = {
-	credential: ["password", "newPassword", "currentPassword", "secret", "token", "apiKey", "authorization", "cookie", "set-cookie"],
+	credential: [
+		"password",
+		"newPassword",
+		"currentPassword",
+		"secret",
+		"token",
+		"apiKey",
+		"authorization",
+		"cookie",
+		"set-cookie",
+	],
 	session: ["session_token", "sessionToken", "buyerToken", "buyerLinkToken", "x-qlegal-api-key"],
 	document_url: ["pdfUrl", "signedUrl", "downloadUrl", "previewUrl", "buyerLinkUrl"],
 	tax_identity: ["tin", "tinBranchCode", "buyerTin", "sellerTin"],
@@ -94,7 +104,10 @@ function decodeName(name: string): string {
 export function sanitizeLogUrl(url: string | undefined): string | undefined {
 	if (!url) return url
 	const queryStart = url.indexOf("?")
-	const path = (queryStart === -1 ? url : url.slice(0, queryStart)).replace(pathTokenPattern, `$1${REDACTED_VALUE}`)
+	const path = (queryStart === -1 ? url : url.slice(0, queryStart)).replace(
+		pathTokenPattern,
+		`$1${REDACTED_VALUE}`
+	)
 	if (queryStart === -1) return path
 	const query = url
 		.slice(queryStart + 1)
@@ -137,7 +150,8 @@ const URL_KEY = /url|href|referr?er|location|pathname/i
  * instead of being passed through unread. Never mutates the input.
  */
 export function redact<T>(value: T, depth = 0, key?: string): T {
-	if (typeof value === "string") return (key && URL_KEY.test(key) ? sanitizeLogUrl(value) : value) as T
+	if (typeof value === "string")
+		return (key && URL_KEY.test(key) ? sanitizeLogUrl(value) : value) as T
 	if (value === null || typeof value !== "object") return value
 	if (depth >= MAX_DEPTH) return TRUNCATED as T
 	if (Array.isArray(value)) return value.map(item => redact(item, depth + 1)) as T
@@ -156,16 +170,26 @@ export function redact<T>(value: T, depth = 0, key?: string): T {
 export function logBody(path: string | undefined, body: unknown): unknown {
 	if (body === undefined || body === null) return undefined
 	if (isMoneyDetailPath(path)) {
-		const bytes = typeof body === "string" ? Buffer.byteLength(body) : Buffer.byteLength(JSON.stringify(body) ?? "")
+		const bytes =
+			typeof body === "string"
+				? Buffer.byteLength(body)
+				: Buffer.byteLength(JSON.stringify(body) ?? "")
 		return { bytes }
 	}
 	return redact(body)
 }
 
 /** Header map with redaction-class headers replaced. Returns a copy. */
-export function redactHeaders(headers: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+export function redactHeaders(
+	headers: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
 	if (!headers) return headers
-	return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, isRedactedKey(name) ? REDACTED_VALUE : value]))
+	return Object.fromEntries(
+		Object.entries(headers).map(([name, value]) => [
+			name,
+			isRedactedKey(name) ? REDACTED_VALUE : value,
+		])
+	)
 }
 
 /**

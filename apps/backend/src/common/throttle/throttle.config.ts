@@ -35,9 +35,9 @@ export function resolveThrottleSettings(env: Env): ThrottleSettings {
 		return {
 			enabled: false,
 			warning:
-				"THROTTLE_ENABLED=true is ignored: AUTH_CLIENT_ADDRESS_MODE is not \"trusted\", so every request through the web " +
+				'THROTTLE_ENABLED=true is ignored: AUTH_CLIENT_ADDRESS_MODE is not "trusted", so every request through the web ' +
 				"proxy would share one limit and buyers would be throttled together. Enable trusted client addresses first " +
-				"(docs/onpremise.md, \"Enabling trusted client address\").",
+				'(docs/onpremise.md, "Enabling trusted client address").',
 		}
 	}
 	return {
@@ -71,11 +71,23 @@ function pathOf(context: ExecutionContext): string {
 	return req.originalUrl ?? req.url ?? ""
 }
 
-export function buildThrottlerOptions(settings: Extract<ThrottleSettings, { enabled: true }>): ThrottlerModuleOptions {
+export function buildThrottlerOptions(
+	settings: Extract<ThrottleSettings, { enabled: true }>
+): ThrottlerModuleOptions {
 	return {
 		throttlers: [
-			{ name: "default", ttl: settings.ttl, limit: settings.limit, skipIf: context => isThrottleExemptPath(pathOf(context)) },
-			{ name: "strict", ttl: settings.strictTtl, limit: settings.strictLimit, skipIf: context => !isBuyerLinkPath(pathOf(context)) },
+			{
+				name: "default",
+				ttl: settings.ttl,
+				limit: settings.limit,
+				skipIf: context => isThrottleExemptPath(pathOf(context)),
+			},
+			{
+				name: "strict",
+				ttl: settings.strictTtl,
+				limit: settings.strictLimit,
+				skipIf: context => !isBuyerLinkPath(pathOf(context)),
+			},
 		],
 	}
 }

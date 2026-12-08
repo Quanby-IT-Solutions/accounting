@@ -24,6 +24,7 @@ interface OrpcLinkOptions {
 /** OBS-2 flag. A literal process.env read, so Next.js inlines it; test sandboxes may have no process. */
 function showErrorReference(): boolean {
 	try {
+		// eslint-disable-next-line no-restricted-properties -- OBS-2 flag; a literal read so Next.js inlines it (see above)
 		return process.env.NEXT_PUBLIC_SHOW_ERROR_REFERENCE === "true"
 	} catch {
 		return false
@@ -61,7 +62,10 @@ export function createOrpcLink(options?: OrpcLinkOptions) {
 			// error toast. Unset (default): nothing is recorded and the response is returned as is.
 			if (response.status >= 500 && showErrorReference()) {
 				const id = response.headers.get("x-request-id")
-				if (id) (globalThis as { __quanbyErrorReference?: { id: string; at: number } }).__quanbyErrorReference = { id, at: Date.now() }
+				if (id)
+					(
+						globalThis as { __quanbyErrorReference?: { id: string; at: number } }
+					).__quanbyErrorReference = { id, at: Date.now() }
 			}
 			return response
 		},

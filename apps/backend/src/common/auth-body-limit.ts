@@ -20,9 +20,18 @@ import * as express from "express"
 const AUTH_PATH = /^\/api\/v\d+\/auth(?:\/|\?|$)/
 const BODYLESS_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
 
-export type PayloadTooLargeLog = { requestId: string | undefined; status: 413; type: "entity.too.large" }
+export type PayloadTooLargeLog = {
+	requestId: string | undefined
+	status: 413
+	type: "entity.too.large"
+}
 
-type CappedRequest = IncomingMessage & { body?: unknown; _body?: boolean; id?: unknown; originalUrl?: string }
+type CappedRequest = IncomingMessage & {
+	body?: unknown
+	_body?: boolean
+	id?: unknown
+	originalUrl?: string
+}
 
 /** Unset, empty, non-numeric or non-positive → undefined (not registered). */
 export function resolveAuthBodyLimit(value: string | undefined): number | undefined {
@@ -57,7 +66,7 @@ export function payloadTooLargeError(limit: number): Error & { status: number; t
 }
 
 function requestIdOf(req: CappedRequest): string | undefined {
-	return req.id != null ? String(req.id) : undefined
+	return req.id !== undefined && req.id !== null ? String(req.id) : undefined
 }
 
 /** Slot ⑥ middleware. */

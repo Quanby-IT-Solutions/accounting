@@ -24,5 +24,7 @@ export async function getCookieHeader(): Promise<string> {
  */
 export async function getClientAddressHeaders(): Promise<Record<string, string>> {
 	const last = (await headers()).get("x-forwarded-for")?.split(",").at(-1)?.trim()
-	return last && last.length <= 45 && /^[0-9A-Fa-f:.]+$/.test(last) ? { "x-forwarded-for": last } : {}
+	return last && last.length <= 45 && /^[0-9A-Fa-f:.]+$/.test(last)
+		? { "x-forwarded-for": last }
+		: {}
 }

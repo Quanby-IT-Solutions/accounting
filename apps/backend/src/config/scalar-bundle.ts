@@ -26,7 +26,11 @@ function escapeAttribute(value: string): string {
 }
 
 /** Docs HTML for the strict profile: no inline script, only the pinned bundle with the response nonce. */
-export function renderStrictDocsHtml(options: { specUrl: string; nonce: string; title: string }): string {
+export function renderStrictDocsHtml(options: {
+	specUrl: string
+	nonce: string
+	title: string
+}): string {
 	const nonce = escapeAttribute(options.nonce)
 	return `<!doctype html>
 <html>

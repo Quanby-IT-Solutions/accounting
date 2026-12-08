@@ -11,10 +11,12 @@ import { redactSqlParams } from "@repo/observability"
  */
 export function safeDatabaseError(error: unknown): unknown {
 	if (!(error instanceof Error)) return error
-	const cause = error.cause instanceof Error ? new Error(redactSqlParams(error.cause.message)) : undefined
+	const cause =
+		error.cause instanceof Error ? new Error(redactSqlParams(error.cause.message)) : undefined
 	const safe = new Error(redactSqlParams(error.message), cause ? { cause } : undefined)
 	safe.name = error.name
-	const code = (error as { code?: unknown }).code ?? (error.cause as { code?: unknown } | undefined)?.code
+	const code =
+		(error as { code?: unknown }).code ?? (error.cause as { code?: unknown } | undefined)?.code
 	if (code !== undefined) Object.assign(safe, { code })
 	if (error.stack) safe.stack = redactSqlParams(error.stack)
 	return safe

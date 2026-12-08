@@ -26,8 +26,12 @@ function buildApp(strict: { hsts: boolean } | null) {
 	app.get("/api/v1/health", (_req, res) => res.json({ status: "ok" }))
 	app.get("/api/v1/missing", (_req, res) => res.status(404).json({ message: "Not found" }))
 	app.get("/api/v1/boom", (_req, res) => res.status(500).json({ message: "Internal" }))
-	app.post("/api/v1/auth/sign-in/email", (_req, res) => res.status(401).json({ code: "INVALID_EMAIL_OR_PASSWORD" }))
-	app.get("/api/v1/pdf/send", (_req, res) => res.type("application/pdf").send(Buffer.from("%PDF-1.7")))
+	app.post("/api/v1/auth/sign-in/email", (_req, res) =>
+		res.status(401).json({ code: "INVALID_EMAIL_OR_PASSWORD" })
+	)
+	app.get("/api/v1/pdf/send", (_req, res) =>
+		res.type("application/pdf").send(Buffer.from("%PDF-1.7"))
+	)
 	app.get("/api/v1/pdf/write-head", (_req, res) => {
 		res.writeHead(200, { "Content-Type": "application/pdf" })
 		res.end("%PDF-1.7")
@@ -38,7 +42,13 @@ function buildApp(strict: { hsts: boolean } | null) {
 		res.end("1.7")
 	})
 	app.get("/api/v1/docs", (_req, res) => {
-		res.type("html").send(renderStrictDocsHtml({ specUrl: "/api/v1/spec.json", nonce: res.locals.cspNonce, title: "Docs" }))
+		res.type("html").send(
+			renderStrictDocsHtml({
+				specUrl: "/api/v1/spec.json",
+				nonce: res.locals.cspNonce,
+				title: "Docs",
+			})
+		)
 	})
 	return app
 }
@@ -69,14 +79,17 @@ describe("strict security-header profile (API-1)", () => {
 		expect(res.headers["strict-transport-security"]).toBeUndefined()
 	})
 
-	it.each(["/api/v1/health", "/api/v1/missing", "/api/v1/boom"])("strict: %s adds CSP and CORP and keeps today's four", async path => {
-		const res = await request(buildApp({ hsts: false })).get(path)
-		expect(res.headers).toMatchObject(TODAYS)
-		expect(res.headers["content-security-policy"]).toBe(STRICT_API_CSP)
-		expect(res.headers["cross-origin-resource-policy"]).toBe("same-site")
-		expect(res.headers["strict-transport-security"]).toBeUndefined()
-		expect(res.headers["x-powered-by"]).toBe("Express")
-	})
+	it.each(["/api/v1/health", "/api/v1/missing", "/api/v1/boom"])(
+		"strict: %s adds CSP and CORP and keeps today's four",
+		async path => {
+			const res = await request(buildApp({ hsts: false })).get(path)
+			expect(res.headers).toMatchObject(TODAYS)
+			expect(res.headers["content-security-policy"]).toBe(STRICT_API_CSP)
+			expect(res.headers["cross-origin-resource-policy"]).toBe("same-site")
+			expect(res.headers["strict-transport-security"]).toBeUndefined()
+			expect(res.headers["x-powered-by"]).toBe("Express")
+		}
+	)
 
 	it("strict: Better Auth responses get the same headers", async () => {
 		const res = await request(buildApp({ hsts: false })).post("/api/v1/auth/sign-in/email")
@@ -84,13 +97,16 @@ describe("strict security-header profile (API-1)", () => {
 		expect(res.headers["content-security-policy"]).toBe(STRICT_API_CSP)
 	})
 
-	it.each(["/api/v1/pdf/send", "/api/v1/pdf/write-head", "/api/v1/pdf/stream"])("strict: PDF %s has no CSP", async path => {
-		const res = await request(buildApp({ hsts: false })).get(path)
-		expect(res.headers["content-type"]).toMatch(/^application\/pdf/)
-		expect(res.headers["content-security-policy"]).toBeUndefined()
-		expect(res.headers["cross-origin-resource-policy"]).toBe("same-site")
-		expect(res.headers).toMatchObject(TODAYS)
-	})
+	it.each(["/api/v1/pdf/send", "/api/v1/pdf/write-head", "/api/v1/pdf/stream"])(
+		"strict: PDF %s has no CSP",
+		async path => {
+			const res = await request(buildApp({ hsts: false })).get(path)
+			expect(res.headers["content-type"]).toMatch(/^application\/pdf/)
+			expect(res.headers["content-security-policy"]).toBeUndefined()
+			expect(res.headers["cross-origin-resource-policy"]).toBe("same-site")
+			expect(res.headers).toMatchObject(TODAYS)
+		}
+	)
 
 	it("strict + ENABLE_HSTS adds HSTS", async () => {
 		const res = await request(buildApp({ hsts: true })).get("/api/v1/health")
@@ -106,7 +122,9 @@ describe("strict security-header profile (API-1)", () => {
 		expect(csp).toContain("default-src 'none'")
 		expect(csp).not.toContain("unsafe-eval")
 		expect(res.text).toContain(`integrity="${SCALAR_BUNDLE.integrity}"`)
-		expect(res.text.match(new RegExp(`nonce="${nonce!.replace(/[+/=]/g, "\\$&")}"`, "g"))).toHaveLength(2)
+		expect(
+			res.text.match(new RegExp(`nonce="${nonce!.replace(/[+/=]/g, "\\$&")}"`, "g"))
+		).toHaveLength(2)
 		const second = await request(buildApp({ hsts: false })).get("/api/v1/docs")
 		expect(second.headers["content-security-policy"]).not.toBe(csp)
 	})

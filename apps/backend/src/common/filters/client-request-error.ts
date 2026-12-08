@@ -1,5 +1,5 @@
-import { STATUS_CODES } from "node:http"
 import { HttpException, HttpStatus } from "@nestjs/common"
+import { STATUS_CODES } from "node:http"
 import type { NextFunction, Request, Response } from "express"
 
 /**
@@ -36,8 +36,11 @@ export function isClientErrorJsonEnabled(value: string | undefined): boolean {
 }
 
 /** A body-parser client error: 4xx status plus a known parser type or `expose: true`. */
-export function readClientRequestError(exception: unknown): { status: number; type: string | undefined } | null {
-	if (exception instanceof HttpException || typeof exception !== "object" || exception === null) return null
+export function readClientRequestError(
+	exception: unknown
+): { status: number; type: string | undefined } | null {
+	if (exception instanceof HttpException || typeof exception !== "object" || exception === null)
+		return null
 	const record = exception as Record<string, unknown>
 	const raw = record.status ?? record.statusCode
 	const status = typeof raw === "number" && Number.isInteger(raw) ? raw : null
@@ -47,7 +50,11 @@ export function readClientRequestError(exception: unknown): { status: number; ty
 	return { status, type }
 }
 
-export function clientRequestErrorBody(status: number): { statusCode: number; code: string; message: string } {
+export function clientRequestErrorBody(status: number): {
+	statusCode: number
+	code: string
+	message: string
+} {
 	const enumName = HttpStatus[status as HttpStatus]
 	return {
 		statusCode: status,
@@ -57,7 +64,12 @@ export function clientRequestErrorBody(status: number): { statusCode: number; co
 }
 
 /** Slot ⑦ error middleware, registered only when CLIENT_ERROR_JSON=true. */
-export function clientRequestErrorHandler(error: unknown, _req: Request, res: Response, next: NextFunction): void {
+export function clientRequestErrorHandler(
+	error: unknown,
+	_req: Request,
+	res: Response,
+	next: NextFunction
+): void {
 	const clientError = readClientRequestError(error)
 	if (!clientError || res.headersSent) return next(error)
 	res.status(clientError.status).json(clientRequestErrorBody(clientError.status))

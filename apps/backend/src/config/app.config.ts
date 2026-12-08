@@ -6,10 +6,17 @@ import { authRequestContext } from "@repo/auth/auth-logger"
 import { createClientAddressStamp, getAuthClientAddressMode } from "@repo/auth/client-address"
 
 import { createAuthBodyLimit, resolveAuthBodyLimit } from "@/common/auth-body-limit"
-import { clientRequestErrorHandler, isClientErrorJsonEnabled } from "@/common/filters/client-request-error"
+import {
+	clientRequestErrorHandler,
+	isClientErrorJsonEnabled,
+} from "@/common/filters/client-request-error"
 import { trustedProxyCidrs } from "@/common/security/trusted-proxies"
 import { env } from "@/config/env.config"
-import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "@/config/pino-logger.config"
+import {
+	buildPinoHttpOptions,
+	resolveLogFormat,
+	resolveLogLevel,
+} from "@/config/pino-logger.config"
 import {
 	createStrictSecurityHeadersMiddleware,
 	isHstsEnabled,
@@ -54,7 +61,8 @@ function configureBodyParser(app: INestApplication): void {
 	httpAdapter.use(express.json({ limit: "2mb" }))
 	httpAdapter.use(express.urlencoded({ extended: false, limit: "64kb", parameterLimit: 100 }))
 	// Slot ⑦ (API-3): registered only with CLIENT_ERROR_JSON=true.
-	if (isClientErrorJsonEnabled(env.CLIENT_ERROR_JSON)) httpAdapter.getInstance().use(clientRequestErrorHandler)
+	if (isClientErrorJsonEnabled(env.CLIENT_ERROR_JSON))
+		httpAdapter.getInstance().use(clientRequestErrorHandler)
 	logger.log("Body parser middleware configured")
 }
 
@@ -102,15 +110,21 @@ export function configureApp(app: INestApplication): void {
 	}
 	// Slot ③ (OBS-1): registered only with LOG_FORMAT=json; default adds nothing.
 	if (resolveLogFormat(env.LOG_FORMAT) === "json") {
-		app.getHttpAdapter().use(pinoHttp(buildPinoHttpOptions({ level: resolveLogLevel(env.LOG_LEVEL) })))
+		app
+			.getHttpAdapter()
+			.use(pinoHttp(buildPinoHttpOptions({ level: resolveLogLevel(env.LOG_LEVEL) })))
 		// AUTH-4: Better Auth log lines carry this request's ID.
-		app.getHttpAdapter().use((req: { id?: unknown }, _res: unknown, next: () => void) =>
-			authRequestContext.run({ requestId: req.id != null ? String(req.id) : undefined }, next)
-		)
+		app
+			.getHttpAdapter()
+			.use((req: { id?: unknown }, _res: unknown, next: () => void) =>
+				authRequestContext.run({ requestId: req.id != null ? String(req.id) : undefined }, next)
+			)
 	}
 	// Slot ④ (API-1): registered only for the strict profile; default adds nothing.
 	if (resolveSecurityHeadersProfile(env.SECURITY_HEADERS_PROFILE) === "strict") {
-		app.getHttpAdapter().use(createStrictSecurityHeadersMiddleware({ hsts: isHstsEnabled(env.ENABLE_HSTS) }))
+		app
+			.getHttpAdapter()
+			.use(createStrictSecurityHeadersMiddleware({ hsts: isHstsEnabled(env.ENABLE_HSTS) }))
 		logger.log("Strict security-header profile enabled")
 	}
 	configureBodyParser(app)

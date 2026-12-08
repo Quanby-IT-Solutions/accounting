@@ -14,24 +14,43 @@ jest.mock("@/config/env.config", () => ({
 
 describe("HEALTH_DETAILS (API-2)", () => {
 	beforeEach(() => {
-		jest.mocked(db.execute).mockReset().mockResolvedValue({ rows: [] } as never)
+		jest
+			.mocked(db.execute)
+			.mockReset()
+			.mockResolvedValue({ rows: [] } as never)
 	})
 
 	it("unset keeps today's full body", async () => {
 		const health = await new HealthService().check()
-		expect(Object.keys(health).sort()).toEqual(["checks", "environment", "moduleSchema", "status", "timestamp", "uptime", "version"])
+		expect(Object.keys(health).sort()).toEqual([
+			"checks",
+			"environment",
+			"moduleSchema",
+			"status",
+			"timestamp",
+			"uptime",
+			"version",
+		])
 		expect(HealthCheckSchema.safeParse(health).success).toBe(true)
 	})
 
 	it.each([
 		["up", "ok"],
 		["down", "error"],
-	] as const)("minimal keeps only status, timestamp and checks.database.status (database %s)", async (database, status) => {
-		jest.replaceProperty(env, "HEALTH_DETAILS", "minimal")
-		if (database === "down") jest.mocked(db.execute).mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.5:5432"))
-		const health = await new HealthService().check()
-		expect(health).toEqual({ status, timestamp: expect.any(String), checks: { database: { status: database } } })
-		expect(JSON.stringify(health)).not.toContain("10.0.0.5")
-		expect(HealthCheckSchema.safeParse(health).success).toBe(true)
-	})
+	] as const)(
+		"minimal keeps only status, timestamp and checks.database.status (database %s)",
+		async (database, status) => {
+			jest.replaceProperty(env, "HEALTH_DETAILS", "minimal")
+			if (database === "down")
+				jest.mocked(db.execute).mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.5:5432"))
+			const health = await new HealthService().check()
+			expect(health).toEqual({
+				status,
+				timestamp: expect.any(String),
+				checks: { database: { status: database } },
+			})
+			expect(JSON.stringify(health)).not.toContain("10.0.0.5")
+			expect(HealthCheckSchema.safeParse(health).success).toBe(true)
+		}
+	)
 })

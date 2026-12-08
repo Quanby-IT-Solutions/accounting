@@ -25,10 +25,14 @@ function buildApp() {
 	app.use(pinoHttp(buildPinoHttpOptions({ level: "info" }), sink))
 	app.use(express.json())
 	app.get("/api/v1/invoices/:id", (_req, res) => res.json({ ok: true }))
-	app.post("/api/v1/sales-invoice-official-receipt/invoices", (_req, res) => res.status(201).json({ id: 1 }))
+	app.post("/api/v1/sales-invoice-official-receipt/invoices", (_req, res) =>
+		res.status(201).json({ id: 1 })
+	)
 	app.post("/api/v1/customers", (_req, res) => res.status(400).json({ message: "bad" }))
 	// Better Auth answers without an Express route (mounted handler).
-	app.use("/api/v1/auth", (_req, res) => res.status(401).json({ code: "INVALID_EMAIL_OR_PASSWORD" }))
+	app.use("/api/v1/auth", (_req, res) =>
+		res.status(401).json({ code: "INVALID_EMAIL_OR_PASSWORD" })
+	)
 	return { app, lines }
 }
 
@@ -64,10 +68,17 @@ describe("structured logs (OBS-1)", () => {
 
 	it("echoes a valid inbound X-Request-Id, including on auth routes", async () => {
 		const { app, lines } = buildApp()
-		const res = await request(app).post("/api/v1/auth/sign-in/email").set("X-Request-Id", "client-req-0001").send({ email: "a@b.test", password: "p" })
+		const res = await request(app)
+			.post("/api/v1/auth/sign-in/email")
+			.set("X-Request-Id", "client-req-0001")
+			.send({ email: "a@b.test", password: "p" })
 		expect(res.headers["x-request-id"]).toBe("client-req-0001")
 		expect(lines).toHaveLength(1)
-		expect(lines[0]).toMatchObject({ requestId: "client-req-0001", status: 401, route: "/api/v1/auth/sign-in/email" })
+		expect(lines[0]).toMatchObject({
+			requestId: "client-req-0001",
+			status: 401,
+			route: "/api/v1/auth/sign-in/email",
+		})
 		expect(lines[0]!.req.headers["x-request-id"]).toBeUndefined()
 	})
 
@@ -77,15 +88,34 @@ describe("structured logs (OBS-1)", () => {
 			.post("/api/v1/customers?token=abc123")
 			.set("Cookie", "quanby-accounting.session_token=secret-cookie")
 			.set("Authorization", "Bearer secret-bearer")
-			.send({ name: "Buyer Co", tin: "123-456-789-000", email: "buyer@x.test", password: "pw", buyerLinkToken: "blt" })
+			.send({
+				name: "Buyer Co",
+				tin: "123-456-789-000",
+				email: "buyer@x.test",
+				password: "pw",
+				buyerLinkToken: "blt",
+			})
 		await request(app).get("/api/v1/einvoice/buyer/buyer-token-xyz")
 		const text = JSON.stringify(lines)
-		for (const secret of ["secret-cookie", "secret-bearer", "123-456-789-000", "buyer@x.test", '"pw"', "blt", "abc123", "buyer-token-xyz"]) {
+		for (const secret of [
+			"secret-cookie",
+			"secret-bearer",
+			"123-456-789-000",
+			"buyer@x.test",
+			'"pw"',
+			"blt",
+			"abc123",
+			"buyer-token-xyz",
+		]) {
 			expect(text).not.toContain(secret)
 		}
 		expect(lines[0]!.req.headers.cookie).toBe("[redacted]")
 		expect(lines[0]!.req.headers.authorization).toBe("[redacted]")
-		expect(lines[0]!.body).toMatchObject({ name: "Buyer Co", tin: "[redacted]", password: "[redacted]" })
+		expect(lines[0]!.body).toMatchObject({
+			name: "Buyer Co",
+			tin: "[redacted]",
+			password: "[redacted]",
+		})
 	})
 
 	it("logs invoice bodies as a byte count only", async () => {

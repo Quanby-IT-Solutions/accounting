@@ -40,11 +40,15 @@ function errorFields(value: unknown): Record<string, unknown> | undefined {
 	}
 }
 
-export function createJsonAuthLogger(write: (line: string) => void = line => process.stdout.write(`${line}\n`)): AuthLogger {
+export function createJsonAuthLogger(
+	write: (line: string) => void = line => process.stdout.write(`${line}\n`)
+): AuthLogger {
 	return {
 		log: (level, message, ...args) => {
 			const error = args.map(errorFields).find(Boolean)
-			const details = args.filter(arg => !(arg instanceof Error)).map(arg => (typeof arg === "string" ? redactParams(arg) : redact(arg)))
+			const details = args
+				.filter(arg => !(arg instanceof Error))
+				.map(arg => (typeof arg === "string" ? redactParams(arg) : redact(arg)))
 			write(
 				JSON.stringify({
 					level,
@@ -67,10 +71,16 @@ export function createJsonAuthLogger(write: (line: string) => void = line => pro
  */
 export const AUTH_HOOKS_KEY = Symbol.for("quanby.auth.structured-logging-hooks")
 
-export type AuthLoggingHooks = { logger: AuthLogger; wrapAdapter: <T extends object>(adapter: T) => T }
+export type AuthLoggingHooks = {
+	logger: AuthLogger
+	wrapAdapter: <T extends object>(adapter: T) => T
+}
 
 /** Call before the first `getAuth()`. Only for LOG_FORMAT=json. */
 export function installStructuredAuthLogging(write?: (line: string) => void): void {
-	const hooks: AuthLoggingHooks = { logger: createJsonAuthLogger(write), wrapAdapter: withSafeDatabaseErrors }
+	const hooks: AuthLoggingHooks = {
+		logger: createJsonAuthLogger(write),
+		wrapAdapter: withSafeDatabaseErrors,
+	}
 	;(globalThis as Record<symbol, unknown>)[AUTH_HOOKS_KEY] = hooks
 }

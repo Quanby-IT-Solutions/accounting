@@ -38,6 +38,7 @@ const PROXY_HOP_HEADER = "x-quanby-api-proxy-hop"
  * default, so nothing is forwarded (the same as before).
  */
 function trustedForwardedFor(request: NextRequest): string | null {
+	// eslint-disable-next-line no-restricted-properties -- AUTH-2 opt-in flag, read raw so env.ts validation is not added to the proxy (default unchanged)
 	if (process.env.FORWARD_CLIENT_ADDRESS !== "true") return null
 	const last = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()
 	return last && last.length <= 45 && /^[0-9A-Fa-f:.]+$/.test(last) ? last : null

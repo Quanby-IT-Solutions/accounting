@@ -72,7 +72,11 @@ async function setupVersionedDocs(app: INestApplication, version: VersionKey): P
 			const nonce = res.locals?.cspNonce
 			if (typeof nonce !== "string") return res.status(500).json({ message: "Docs nonce missing" })
 			res.type("html").send(
-				renderStrictDocsHtml({ specUrl: `/${basePath}/spec.json`, nonce, title: `Quanby E-Invoicing API ${version}` })
+				renderStrictDocsHtml({
+					specUrl: `/${basePath}/spec.json`,
+					nonce,
+					title: `Quanby E-Invoicing API ${version}`,
+				})
 			)
 		})
 	} else {

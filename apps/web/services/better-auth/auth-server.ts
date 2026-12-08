@@ -62,7 +62,10 @@ export const getSession = cache(async (): Promise<AuthSession | null> => {
 						"Content-Type": "application/json",
 						"cookie": cookieHeader,
 						// AUTH-2: off by default, so the headers are exactly as before.
-						...(process.env.FORWARD_CLIENT_ADDRESS === "true" ? await getClientAddressHeaders() : {}),
+						// eslint-disable-next-line no-restricted-properties -- AUTH-2 opt-in flag, read raw so env.ts validation is not added here (default unchanged)
+						...(process.env.FORWARD_CLIENT_ADDRESS === "true"
+							? await getClientAddressHeaders()
+							: {}),
 					},
 					cache: "no-store",
 					redirect: "manual",

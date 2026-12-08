@@ -1,4 +1,8 @@
-import { AUTH_CLIENT_ADDRESS_HEADER, getAuthClientAddressMode, type AuthClientAddressMode } from "./deployment.js"
+import {
+	AUTH_CLIENT_ADDRESS_HEADER,
+	getAuthClientAddressMode,
+	type AuthClientAddressMode,
+} from "./deployment.js"
 
 /**
  * Trusted client address (AUTH-2, flow F1 in docs/DOMAIN-MODEL.md).
@@ -33,13 +37,15 @@ export function createClientAddressStamp() {
 }
 
 /** One startup warning when trusted mode can't see real clients. */
-export function clientAddressStartupWarning(environment: Readonly<Record<string, string | undefined>>): string | null {
+export function clientAddressStartupWarning(
+	environment: Readonly<Record<string, string | undefined>>
+): string | null {
 	if (getAuthClientAddressMode(environment) !== "trusted") return null
 	if (environment.NODE_ENV !== "production") return null
 	if (environment.TRUSTED_PROXY_CIDRS?.trim()) return null
 	return (
 		"[auth] AUTH_CLIENT_ADDRESS_MODE=trusted with an empty TRUSTED_PROXY_CIDRS: every request appears to come " +
 		"from the nearest proxy or web container, so all users share one sign-in limit. Set TRUSTED_PROXY_CIDRS to the " +
-		"gateway and web container addresses (docs/onpremise.md, \"Enabling trusted client address\")."
+		'gateway and web container addresses (docs/onpremise.md, "Enabling trusted client address").'
 	)
 }

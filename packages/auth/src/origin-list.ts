@@ -27,7 +27,10 @@ export function diagnoseOrigin(entry: string): { problem: string; suggestion?: s
 	if (entry === "*") return null
 	if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(entry)) {
 		const guess = safeOrigin(`https://${entry}`)
-		return { problem: "has no scheme (http:// or https://)", ...(guess ? { suggestion: guess } : {}) }
+		return {
+			problem: "has no scheme (http:// or https://)",
+			...(guess ? { suggestion: guess } : {}),
+		}
 	}
 	let url: URL
 	try {
@@ -35,7 +38,8 @@ export function diagnoseOrigin(entry: string): { problem: string; suggestion?: s
 	} catch {
 		return { problem: "is not a valid URL" }
 	}
-	if (url.protocol !== "http:" && url.protocol !== "https:") return { problem: `uses ${url.protocol} instead of http or https` }
+	if (url.protocol !== "http:" && url.protocol !== "https:")
+		return { problem: `uses ${url.protocol} instead of http or https` }
 	const problems: string[] = []
 	if (url.username || url.password) problems.push("contains credentials")
 	if (url.pathname !== "/") problems.push(`has a path (${url.pathname})`)
@@ -82,6 +86,7 @@ export function warnAboutOriginLists(
 	warn: (message: string) => void
 ): void {
 	for (const list of ["CORS_ORIGINS", "BETTER_AUTH_TRUSTED_ORIGINS"] as const) {
-		for (const diagnostic of diagnoseOriginList(list, env[list])) warn(formatOriginDiagnostic(diagnostic))
+		for (const diagnostic of diagnoseOriginList(list, env[list]))
+			warn(formatOriginDiagnostic(diagnostic))
 	}
 }

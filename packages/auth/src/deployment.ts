@@ -46,8 +46,12 @@ export function getAuthDeploymentSettings(environment: DeploymentEnvironment) {
 export const AUTH_CLIENT_ADDRESS_HEADER = "x-auth-client-address"
 export type AuthClientAddressMode = "legacy" | "trusted"
 
-export function getAuthClientAddressMode(environment: { AUTH_CLIENT_ADDRESS_MODE?: string }): AuthClientAddressMode {
-	return environment.AUTH_CLIENT_ADDRESS_MODE?.trim().toLowerCase() === "trusted" ? "trusted" : "legacy"
+export function getAuthClientAddressMode(environment: {
+	AUTH_CLIENT_ADDRESS_MODE?: string
+}): AuthClientAddressMode {
+	return environment.AUTH_CLIENT_ADDRESS_MODE?.trim().toLowerCase() === "trusted"
+		? "trusted"
+		: "legacy"
 }
 
 export function getAuthCookieSettings(environment: DeploymentEnvironment) {
