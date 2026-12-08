@@ -71,9 +71,16 @@ These tests already failed on `electronic-invoicing@4d83d028`, before any port. 
 
 Integration specs that need a real database (`*.integration.spec.ts`, `packages/db/test/*.integration.ts`) are already skipped by their own guards. They run only in the E2E-2 stack.
 
-## DEP-3 reopened (Drizzle beta.9 → beta.20)
+## DEP-3 deferred (Drizzle stays on beta.9)
 
-Status: **reopened** (risky flow F8). The upgrade was tried on 8 Dec 2026 against a throwaway database built with beta.9 (e2e harness, never the shared database) and then reverted. Nothing from it is committed.
+Status: **deferred, not upgraded** (decided 8 Dec 2026 at the project owner's request; risky flow F8). Accounting stays on `drizzle-orm`/`drizzle-kit` `1.0.0-beta.9-e89174b`. The upgrade was tried against a throwaway database built with beta.9 (e2e harness, never the shared database) and then reverted. Nothing from it is committed.
+
+Decisions:
+
+1. **The safety test is not changed.** `drizzle-managed-tables.test.mjs` is an existing accounting-team test, and the repo rule is "change your code, not the test". The upgrade waits until the test's owner updates its lookup (below) in their own change.
+2. **`drizzle-kit migrate` never runs against the shared database**, on any version. Beta.20's first migrate alters `drizzle.__drizzle_migrations`, a schema write. The guarded root `pnpm db:migrate` already refuses protected databases (E2E-1).
+3. **The acceptance criterion is old-vs-new equality**, not "generate produces no migration", which neither version can meet (item 3 below).
+4. **Why defer rather than upgrade:** the ORM runs production queries against the shared, live database. Identical schema SQL proves the schema side only; runtime query behaviour across eleven beta releases is unproven, and a pre-release ORM bump brings no feature accounting needs.
 
 What held:
 
@@ -90,7 +97,7 @@ Why it stops:
 2. **The first `drizzle-kit migrate` on beta.20 alters `drizzle.__drizzle_migrations`** (adds `name` and `applied_at`, template `docs/UPGRADES.md`). On the shared database that is a schema write. `push` and the production paths (`bootstrap-onprem`, `apply-custom-migrations`) don't take that path, but the guarded root `pnpm db:migrate` does.
 3. **Neither baseline is empty, even on beta.9.** `generate` asks about enum renames and `push --explain` plans 54 drops, because the migration snapshots and the database carry objects that the custom migrations own and `schema.ts` doesn't declare. So the ticket's "generate produces no new migration" can't be met on either version; the meaningful proof is old-vs-new equality, as above.
 
-To reopen: approve the one-line lookup change in that test (accept `helper.pull_utils_exports?.prepareEntityFilter`), decide whether `drizzle-kit migrate` may ever run against the shared database on beta.20, and reword the acceptance criterion to old-vs-new equality. Then repeat the run above, plus the backend e2e suite and the default-mode diff.
+To reopen: the test's owner accepts `helper.pull_utils_exports?.prepareEntityFilter` in that lookup; then bump both packages together, repeat the checks above (export and push-plan equality against a beta.9-built throwaway database, unit tests), and add the backend e2e suite, the web e2e suite and the default-mode diff. Never run `migrate` against the shared database.
 
 ## Default-mode diff record
 | Ticket(s) | Merge base → head | Result | Explanation |
