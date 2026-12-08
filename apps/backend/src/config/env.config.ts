@@ -88,6 +88,13 @@ export const env = createEnv({
 		OTEL_ENABLED: z.string().optional(),
 		OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional(),
 		OTEL_SERVICE_NAME: z.string().optional(),
+
+		// OBS-3: unset = no Sentry package loaded (today); "true" + DSN reports 5xx errors, redacted
+		SENTRY_ENABLED: z.string().optional(),
+		SENTRY_DSN: z.string().optional(),
+		SENTRY_ENVIRONMENT: z.string().optional(),
+		SENTRY_TRACES_SAMPLE_RATE: z.string().optional(),
+		SENTRY_RELEASE: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

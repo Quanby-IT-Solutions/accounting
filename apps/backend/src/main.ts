@@ -1,4 +1,6 @@
 import "dotenv/config"
+// OBS-3: Sentry before anything loads http or express; a no-op unless SENTRY_ENABLED=true.
+import "@/config/sentry-hook"
 // OBS-4: before anything loads http, express or pg; a no-op unless OTEL_ENABLED=true.
 import "@/config/telemetry-hook"
 import "reflect-metadata"

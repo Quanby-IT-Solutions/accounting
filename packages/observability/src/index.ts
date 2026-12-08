@@ -1,5 +1,12 @@
 export { scrubEventProperties } from "./analytics-scrub.js"
 export {
+	sanitizeExportText,
+	sanitizeExportUrl,
+	scrubErrorReport,
+	scrubErrorReportBreadcrumb,
+	type ErrorReportLike,
+} from "./error-report-scrub.js"
+export {
 	MONEY_DETAIL_PATHS,
 	REDACTED_FIELD_NAMES,
 	REDACTED_PATH_SEGMENTS,

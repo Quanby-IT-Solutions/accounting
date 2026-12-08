@@ -2,7 +2,7 @@ import type { Attributes } from "@opentelemetry/api"
 import type { ExportResult } from "@opentelemetry/core"
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base"
 
-import { isRedactedKey, REDACTED_VALUE, sanitizeLogUrl } from "@repo/observability"
+import { isRedactedKey, REDACTED_VALUE, sanitizeExportUrl as scrubUrl } from "@repo/observability"
 
 /**
  * Risky flow F7: span attributes pass the same redaction rules as logs before
@@ -24,12 +24,6 @@ const URL_ATTRIBUTES = [
 ] as const
 const QUERY_ATTRIBUTES = new Set(["url.query", "http.query"])
 
-/** The URL with path tokens redacted and any query string replaced by `?[redacted]`. */
-function scrubUrl(url: string): string {
-	const sanitized = sanitizeLogUrl(url) ?? url
-	const queryStart = sanitized.indexOf("?")
-	return queryStart === -1 ? sanitized : `${sanitized.slice(0, queryStart)}?${REDACTED_VALUE}`
-}
 const BIND_VALUE_ATTRIBUTE =
 	/^db\.(statement\.parameters|query\.parameter\.|postgresql\.values|operation\.parameter)/i
 
@@ -62,8 +56,7 @@ function scrubEventAttributes(attributes: Attributes | undefined): Attributes | 
 	const result = scrubSpanAttributes(attributes)
 	for (const key of ["exception.message", "exception.stacktrace"]) {
 		const value = result[key]
-		if (typeof value === "string")
-			result[key] = value.replace(URL_WITH_QUERY, match => sanitizeLogUrl(match) ?? match)
+		if (typeof value === "string") result[key] = value.replace(URL_WITH_QUERY, scrubUrl)
 	}
 	return result
 }

@@ -12,6 +12,7 @@ import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod"
 import { getAuth } from "@repo/auth"
 
 import { HttpExceptionFilter } from "@/common/filters/http-exception.filter"
+import { SentryExceptionFilter } from "@/common/filters/sentry-exception.filter"
 import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
 import { IdempotencyInterceptor } from "@/common/interceptors/idempotency.interceptor"
 import { RealtimeModule } from "@/common/realtime/realtime.module"
@@ -36,6 +37,7 @@ import {
 	resolveLogFormat,
 	resolveLogLevel,
 } from "./config/pino-logger.config"
+import { isSentryEnabled } from "./config/sentry-config"
 
 // API-4: resolved once; disabled (default) registers neither the module nor the guard.
 const throttle = resolveThrottleSettings(
@@ -114,7 +116,8 @@ const redis = resolveRedisSettings(env as unknown as Readonly<Record<string, str
 		},
 		{
 			provide: APP_FILTER,
-			useClass: HttpExceptionFilter,
+			// OBS-3: same slot; the Sentry subclass reports 5xx, then renders identically.
+			useClass: isSentryEnabled(process.env) ? SentryExceptionFilter : HttpExceptionFilter,
 		},
 		// Slot ⑪ (API-4): appended after the existing guard, only when enabled.
 		...(throttle.enabled ? [{ provide: APP_GUARD, useClass: ThrottlerGuard }] : []),

@@ -28,6 +28,8 @@
 		"@repo/auth": "workspace:*",
 		"@repo/contracts": "workspace:*",
 		"@repo/db": "workspace:*",
+		"@repo/observability": "workspace:*",
+		"@sentry/nextjs": "catalog:",
 		"@t3-oss/env-nextjs": "catalog:",
 		"@tanstack/react-form": "catalog:",
 		"@tanstack/react-query": "catalog:",

@@ -1,8 +1,10 @@
 /* eslint-disable no-restricted-properties */
 import type { NextConfig } from "next"
 import { existsSync } from "node:fs"
+import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import type * as SentryNextjs from "@sentry/nextjs"
 import { config as loadEnv } from "dotenv"
 
 import "./env"
@@ -82,4 +84,48 @@ const config: NextConfig = {
 	},
 }
 
-export default config
+/**
+ * OBS-3: with NEXT_PUBLIC_SENTRY_ENABLED=true at build time, wrap the config
+ * with Sentry's build plugin and add sentry.client.config.ts to the browser
+ * entry. Otherwise the exported config is `config` itself, so the build and
+ * the client bundle are unchanged. Source maps are uploaded only when
+ * SENTRY_AUTH_TOKEN is set, and deleted after upload so they are never served.
+ */
+function withOptionalSentry(nextConfig: NextConfig): NextConfig {
+	if (process.env.NEXT_PUBLIC_SENTRY_ENABLED?.trim().toLowerCase() !== "true") return nextConfig
+	const clientEntry = resolve(webAppDir, "sentry.client.config.ts")
+	const previousWebpack = nextConfig.webpack
+	const withClientEntry: NextConfig = {
+		...nextConfig,
+		webpack(webpackConfig, context) {
+			const result = previousWebpack ? previousWebpack(webpackConfig, context) : webpackConfig
+			if (context.isServer) return result
+			const originalEntry = result.entry
+			result.entry = async () => {
+				const entries = await (typeof originalEntry === "function"
+					? originalEntry()
+					: originalEntry)
+				const mainApp = entries["main-app"]
+				if (Array.isArray(mainApp) && !mainApp.includes(clientEntry)) mainApp.push(clientEntry)
+				else if (mainApp && Array.isArray(mainApp.import) && !mainApp.import.includes(clientEntry))
+					mainApp.import.push(clientEntry)
+				return entries
+			}
+			return result
+		},
+	}
+	const { withSentryConfig } = createRequire(import.meta.url)(
+		"@sentry/nextjs"
+	) as typeof SentryNextjs
+	const authToken = process.env.SENTRY_AUTH_TOKEN?.trim() || undefined
+	return withSentryConfig(withClientEntry, {
+		org: process.env.SENTRY_ORG,
+		project: process.env.SENTRY_PROJECT,
+		authToken,
+		silent: !process.env.CI,
+		sourcemaps: { disable: !authToken, deleteSourcemapsAfterUpload: true },
+		telemetry: false,
+	})
+}
+
+export default withOptionalSentry(config)
