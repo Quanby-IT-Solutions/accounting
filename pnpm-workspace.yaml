@@ -39,6 +39,7 @@ catalog:
   pino-http: ^11.0.0
   # RED-1/RED-2: shared counters, used only when REDIS_URL is set
   ioredis: 6.0.0
+  "@nest-lab/throttler-storage-redis": 1.2.0
   drizzle-orm: 1.0.0-beta.9-e89174b
   eslint: ^9.39.5
   next: 16.4.5

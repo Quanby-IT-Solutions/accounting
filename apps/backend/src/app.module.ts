@@ -3,7 +3,9 @@ import { ConfigModule } from "@nestjs/config"
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core"
 import { ScheduleModule } from "@nestjs/schedule"
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler"
+import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis"
 import { AuthModule } from "@thallesp/nestjs-better-auth"
+import type Redis from "ioredis"
 import { LoggerModule } from "nestjs-pino"
 import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod"
 
@@ -15,6 +17,8 @@ import { IdempotencyInterceptor } from "@/common/interceptors/idempotency.interc
 import { RealtimeModule } from "@/common/realtime/realtime.module"
 import { resolveRedisSettings } from "@/common/redis/redis-settings"
 import { RedisModule } from "@/common/redis/redis.module"
+import { REDIS_CLIENT } from "@/common/redis/redis.provider"
+import { ResilientThrottlerStorage } from "@/common/redis/resilient-throttler.storage"
 import { FreshActorGuard } from "@/common/security/fresh-actor.guard"
 import { WorkspaceContextMiddleware } from "@/common/security/workspace-context"
 import { buildThrottlerOptions, resolveThrottleSettings } from "@/common/throttle/throttle.config"
@@ -48,7 +52,20 @@ const redis = resolveRedisSettings(env as unknown as Readonly<Record<string, str
 		}),
 		ScheduleModule.forRoot(),
 		...(redis.url ? [RedisModule] : []),
-		...(throttle.enabled ? [ThrottlerModule.forRoot(buildThrottlerOptions(throttle))] : []),
+		...(throttle.enabled
+			? [
+					redis.url
+						? // RED-2: shared counters in Redis, falling back to memory per request.
+							ThrottlerModule.forRootAsync({
+								inject: [REDIS_CLIENT],
+								useFactory: (client: Redis) => ({
+									...buildThrottlerOptions(throttle),
+									storage: new ResilientThrottlerStorage(new ThrottlerStorageRedisService(client)),
+								}),
+							})
+						: ThrottlerModule.forRoot(buildThrottlerOptions(throttle)),
+				]
+			: []),
 		// OBS-1: only with LOG_FORMAT=json. Routes `new Logger(...)` calls through pino.
 		// autoLogging is off; the slot ③ middleware writes the one request line.
 		...(resolveLogFormat(env.LOG_FORMAT) === "json"

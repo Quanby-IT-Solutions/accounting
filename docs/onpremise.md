@@ -175,3 +175,7 @@ Each backend process counts sign-in attempts in its own memory, so with two repl
 To share the counts, run a Redis 6 or later that only the backends can reach, then set `REDIS_URL` (for example `redis://redis:6379`) on every backend. Keys start with `REDIS_KEY_PREFIX` (default `qeinvoicing`), are named `qeinvoicing:auth-rate-limit:<address>|<path>`, and expire with their window. No Redis service is added to the compose files; add your own.
 
 If Redis stops answering, each counter call gives up after 250 ms and that request is counted in the backend's memory instead, exactly as without Redis. The backend then skips Redis for 30 seconds before trying again, logs one warning per minute while it is down, and logs once when it is back. Sign-in and health keep working. To turn it off, unset `REDIS_URL` and restart.
+
+With `THROTTLE_ENABLED=true` as well ("Optional API throttling" above), the API limits are shared through the same Redis (RED-2), so 600 requests per minute is the total across replicas. Redis follows the same rule: a slow or unreachable Redis never fails or delays a request by more than 250 ms; that replica counts in memory until Redis returns.
+
+With `REDIS_URL` set, the full health body (`HEALTH_DETAILS` unset) adds `checks.redis.status` (`up` or `down`). The health check waits at most 500 ms for Redis, and a Redis outage never changes the overall `status`, which follows the database only. `HEALTH_DETAILS=minimal` leaves the Redis entry out.

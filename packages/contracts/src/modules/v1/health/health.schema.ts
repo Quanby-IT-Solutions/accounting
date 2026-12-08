@@ -19,6 +19,8 @@ export const HealthCheckSchema = z.object({
 	moduleSchema: z.enum(["ready", "upgrade_required", "unknown"]).optional(),
 	checks: z.object({
 		database: ServiceCheckSchema,
+		// RED-2: present only when the backend has REDIS_URL and HEALTH_DETAILS is full.
+		redis: ServiceCheckSchema.optional(),
 	}),
 })
 
