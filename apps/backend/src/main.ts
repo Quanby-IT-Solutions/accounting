@@ -1,4 +1,6 @@
 import "dotenv/config"
+// OBS-4: before anything loads http, express or pg; a no-op unless OTEL_ENABLED=true.
+import "@/config/telemetry-hook"
 import "reflect-metadata"
 // AUTH-4: must run before anything calls getAuth(); a no-op unless LOG_FORMAT=json.
 import "@/config/auth-log-hooks"

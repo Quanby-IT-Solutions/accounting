@@ -89,6 +89,7 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 | DEP-2 (Next.js) | `4da3df24` → Next 16.4.5 | 84 lines, all client chunks | Responses, startup log, routes and check-client-bundle are identical. All 42 client chunk names change (42 removed, 42 added, same count), because Next's framework code changed (class D, expected). Only `next`, `@next/env` and `@next/swc-*` move 16.4.1 → 16.4.5. `pnpm audit --prod` moderates drop from 11 to 4 (minimatch, terser, glob 7.2.3). Web build, typecheck, web unit tests and the e2e suite (including offline-worker specs) pass. PDF preview: manual check still to do (needs an issued invoice; E2E-5). |
 | RED-1 | `8b78d8de` → RED-1 | **empty** | No Redis module, client or startup line without `REDIS_URL`. Live check with `REDIS_URL` on two backend replicas sharing one Redis 7: failed sign-ins alternating between replicas got 401 ten times and 429 on the 11th; the key was `qeinvoicing:auth-rate-limit:127.0.0.1\|/sign-in/email` with a 60 s TTL. With Redis frozen (`docker pause`): the first sign-in took 308 ms (250 ms timeout plus password check), the next three about 50 ms (cool-down, counted in memory), one warning was logged, and health answered 200 in 4 ms. |
 | RED-2 | `95661b16` → RED-2 | 4 lines, all in the OpenAPI document | The health contract gains an optional `checks.redis` entry, so `/api/v1/spec.json` describes it (`status`, `message`, `required`, `type`). The health response itself is unchanged: without `REDIS_URL` no Redis client exists, so the entry is never sent. Live check with `THROTTLE_ENABLED=true`, trusted addresses, limits lowered to 5 (default) and 3 (strict), and two replicas sharing one Redis: an authenticated client alternating replicas got 200 five times and 429 on the sixth; buyer links 404 three times and 429 on the fourth. Throttle keys were `qeinvoicing:{<hash>:default}:hits`. With Redis frozen (`docker pause`): requests still got 200 then 429 (counted in memory), p95 latency was 9 ms against 11 ms with Redis up, one warning was logged, and health answered `ok` in 254 ms with `checks.redis.status: "down"`. |
+| OBS-4 | `e4d4922f` → OBS-4 | 84 lines: every client chunk renamed | Same code. Adding `@opentelemetry/api` to the backend made pnpm link it as the optional peer of `next`, `better-auth`, `drizzle-orm` and oRPC, which re-keyed their store paths, and webpack derives module IDs from paths. Checked by building both commits' web apps with the harness env: total client JS 3,138,869 vs 3,138,241 bytes, and the identifier tokens across the whole bundle are identical (265,282 vs 265,272); the only difference is 10 numeric module IDs written in exponent form. No `@opentelemetry/api` code reaches the browser. Responses, startup log, routes and bundle check are identical. Live check with `OTEL_ENABLED=true` and a local OTLP collector: 1,475 spans with `service.name` from `OTEL_SERVICE_NAME`; the invoice-list request had an HTTP server span with 20 `pg` child spans; statements carry `$n` placeholders only; no TIN search text, buyer token, cookie or password in any span (the first run leaked the search query string, so query strings are now dropped from spans); health is not traced; JSON log lines carry `trace_id`. With the collector unreachable: list p95 18.9 ms against 14.4 ms reachable (noise, export is batched), one `[otel] export failed` warning for the run. |
 
 ## Summary
 | Destination | Files |
@@ -525,20 +526,20 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/web/instrumentation.ts` | `453b7fa4..94c9e2c` modified | adapt | OBS-3 | same path (exists) |  |
 | `apps/web/sentry.edge.config.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
 | `apps/web/sentry.server.config.ts` | `453b7fa4..94c9e2c` added | port | OBS-3 | new |  |
-| `docs/opentelemetry.md` | `453b7fa4..94c9e2c` added | port | OBS-3/4/5 | new |  |
+| `docs/opentelemetry.md` | `453b7fa4..94c9e2c` added | in_progress | OBS-3/4/5 | new | OBS-4: rewritten for accounting (no Sentry section yet) |
 | `docs/posthog.md` | `453b7fa4..94c9e2c` added | port | OBS-3/4/5 | new |  |
 | `docs/sentry.md` | `453b7fa4..94c9e2c` added | port | OBS-3/4/5 | new |  |
-| `apps/backend/src/config/otel-config.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/config/otel-config.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry/instrumentations.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry/instrumentations.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry/pino-trace-ids.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry/scrubbing-span-exporter.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry/scrubbing-span-exporter.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry/setup.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry/setup.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
-| `apps/backend/src/telemetry/telemetry.lifecycle.ts` | `453b7fa4..94c9e2c` added | port | OBS-4 | new |  |
+| `apps/backend/src/config/otel-config.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-4 | new | OBS-4: loaded only with OTEL_ENABLED=true via config/telemetry-hook.ts; no Sentry coupling (OBS-3 decides) |
+| `apps/backend/src/config/otel-config.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-4 | new | OBS-4: loaded only with OTEL_ENABLED=true via config/telemetry-hook.ts; no Sentry coupling (OBS-3 decides) |
+| `apps/backend/src/telemetry.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-4 | new | OBS-4: loaded only with OTEL_ENABLED=true via config/telemetry-hook.ts; no Sentry coupling (OBS-3 decides) |
+| `apps/backend/src/telemetry/instrumentations.spec.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-4 | new | OBS-4: folded into telemetry/setup.ts |
+| `apps/backend/src/telemetry/instrumentations.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-4 | new | OBS-4: folded into telemetry/setup.ts |
+| `apps/backend/src/telemetry/pino-trace-ids.ts` | `453b7fa4..94c9e2c` added | adapt | OBS-4 | new | OBS-4: folded into telemetry/setup.ts |
+| `apps/backend/src/telemetry/scrubbing-span-exporter.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-4 | new | OBS-4: also drops query strings (search text can be a TIN) and SQL bind-value attributes |
+| `apps/backend/src/telemetry/scrubbing-span-exporter.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-4 | new | OBS-4: also drops query strings (search text can be a TIN) and SQL bind-value attributes |
+| `apps/backend/src/telemetry/setup.spec.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-4 | new | OBS-4: loaded only with OTEL_ENABLED=true via config/telemetry-hook.ts; no Sentry coupling (OBS-3 decides) |
+| `apps/backend/src/telemetry/setup.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-4 | new | OBS-4: loaded only with OTEL_ENABLED=true via config/telemetry-hook.ts; no Sentry coupling (OBS-3 decides) |
+| `apps/backend/src/telemetry/telemetry.lifecycle.ts` | `453b7fa4..94c9e2c` added | in_progress | OBS-4 | new | OBS-4: loaded only with OTEL_ENABLED=true via config/telemetry-hook.ts; no Sentry coupling (OBS-3 decides) |
 | `apps/backend/src/common/analytics/analytics.module.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
 | `apps/backend/src/common/analytics/feature-flags.service.spec.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
 | `apps/backend/src/common/analytics/feature-flags.service.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |

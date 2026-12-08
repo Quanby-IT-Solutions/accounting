@@ -26,9 +26,11 @@ import { OcrModule } from "@/modules/ocr/ocr.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { UploadModule } from "@/modules/upload/upload.module"
 import { V1Module } from "@/modules/v1/v1.module"
+import { TelemetryLifecycle } from "@/telemetry/telemetry.lifecycle"
 
 import { ORPCCommonModule } from "./common/orpc/orpc.module"
 import { env } from "./config/env.config"
+import { isOtelEnabled } from "./config/otel-config"
 import {
 	buildPinoHttpOptions,
 	resolveLogFormat,
@@ -116,6 +118,8 @@ const redis = resolveRedisSettings(env as unknown as Readonly<Record<string, str
 		},
 		// Slot ⑪ (API-4): appended after the existing guard, only when enabled.
 		...(throttle.enabled ? [{ provide: APP_GUARD, useClass: ThrottlerGuard }] : []),
+		// OBS-4: flushes spans and metrics on shutdown, only with OTEL_ENABLED=true.
+		...(isOtelEnabled(process.env) ? [TelemetryLifecycle] : []),
 	],
 })
 export class AppModule implements NestModule {

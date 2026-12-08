@@ -83,6 +83,11 @@ export const env = createEnv({
 		// RED-1/RED-2: unset = no Redis client, in-memory counters (today); set to share counters across replicas
 		REDIS_URL: z.string().optional(),
 		REDIS_KEY_PREFIX: z.string().optional(),
+
+		// OBS-4: unset = no OpenTelemetry package loaded (today); "true" + endpoint exports traces and metrics over OTLP
+		OTEL_ENABLED: z.string().optional(),
+		OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional(),
+		OTEL_SERVICE_NAME: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",
