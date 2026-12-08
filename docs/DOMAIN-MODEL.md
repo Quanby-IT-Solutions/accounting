@@ -116,7 +116,7 @@ Every default below keeps **today's behaviour**. The "Recommended" column is adv
 | `apps/backend/src/bootstrap.ts` and `config/app.config.ts` (middleware order) | AUTH-2, AUTH-3, API-1, API-3, OBS-1, OBS-4 | **Middleware order is binding** (below). Insert at the named slot only; never move existing middleware. API-1 owns the order comment block. |
 | `packages/auth/src/config.ts` | DEP-1, AUTH-1, AUTH-2, AUTH-4, AUTH-5, RED-1 | Each ticket adds a separate module under `packages/auth/src/` and changes `config.ts` only to import it, with a one-line diff per concern. |
 | `apps/backend/src/config/env.config.ts`, `packages/auth/src/config.ts` env schema | many | New keys go **only** as listed above, appended in ticket order. |
-| `.github/workflows/ci.yml` | SYNC-1 (owner), SYNC-2, CI-*, E2E-2, MOB-1 | SYNC-1 owns the file. Others add a **new job**; they don't edit existing jobs. |
+| `.github/workflows/ci.yml` | SYNC-1 (owner), SYNC-2, CI-*, E2E-2 | SYNC-1 owns the file. Others add a **new job**; they don't edit existing jobs. MOB-1's `Mobile` job is in its own `.github/workflows/mobile.yml`, so its `apps/mobile/**` path filter leaves `ci.yml` untouched. |
 | `docs/TEMPLATE-SYNC.md` | every ticket | Edit only your own row(s); add new rows at the bottom. |
 | `pnpm-workspace.yaml` catalog, overrides and `packages` list | DEP-1, DEP-2, DEP-3, OBS-*, RED-1, CI-2, MOB-1 | Dependency tickets own versions. Feature tickets add new catalog entries only. MOB-1 adds only `!apps/mobile`. |
 | `packages/e2e-web/baseline/` (SYNC-2 script and endpoint list) | SYNC-2 (owner) | Other tickets may only add endpoints to the list, in their own PR. |

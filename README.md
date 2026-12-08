@@ -51,6 +51,10 @@ The root `pnpm db:push`, `db:seed`, `db:fresh` and `db:migrate` first run `scrip
 
 `pnpm --filter @repo/e2e-web e2e` runs the Playwright suite against a stack the harness builds itself, with its own throwaway Postgres container (Docker required). It never touches your configured database. See [`packages/e2e-web/README.md`](packages/e2e-web/README.md).
 
+## Mobile app
+
+`apps/mobile` is the Flutter client (MOB-1: sign-in, session check, sign-out against this backend). It sits outside the pnpm workspace and the Docker build context, so `pnpm` commands and the production images ignore it and machines without Flutter are unaffected. Build, origin and session details are in [`apps/mobile/README.md`](apps/mobile/README.md); the `Mobile` workflow checks it when `apps/mobile/**` changes.
+
 ## Default-mode diff
 
 Every template-port PR must leave the running product unchanged when no new setting is applied (`docs/PRD.md`, zero-impact rule). `bash packages/e2e-web/baseline/default-mode-diff.sh` builds the PR's merge base and its head on the harness-owned e2e stack and compares them: responses (status, masked headers, body shape) for the endpoints in `packages/e2e-web/baseline/endpoints.mjs`, backend startup log, client chunk list, route list and `check-client-bundle.mjs`. `DIFF_IMAGES=1` also builds the production images. Add `--env KEY=VALUE` to see what a flag changes when it is on. CI runs it on PRs with an epic label (`.github/workflows/default-mode-diff.yml`). A non-empty diff isn't a failure, but every line must be explained in the PR.

@@ -18,6 +18,7 @@ A **Turborepo + pnpm** monorepo for Quanby E-Invoicing (branch `electronic-invoi
 | Web frontend   | Next.js 16 (App Router), React                 | `apps/web/`            |
 | Backend API    | NestJS 11 + oRPC (contract-first)              | `apps/backend/`        |
 | OCR worker     | Private OCR service (port 8001)                | `apps/ocr-worker/`     |
+| Mobile         | Flutter, outside the pnpm workspace            | `apps/mobile/`         |
 | Database       | Drizzle ORM + PostgreSQL (**shared database**) | `packages/db/`         |
 | Auth           | Better Auth (two-factor plugin)                | `packages/auth/`       |
 | API contracts  | oRPC contracts, Zod schemas, route catalog     | `packages/contracts/`  |
@@ -106,6 +107,7 @@ Ruler appends these files after this one. Read the file for the area you are wor
 | `tailwind.md`        | `size-*` utility preference in `apps/web/`                               |
 | `no-barrel-files.md` | Ban on new re-export `index.ts` files in apps                            |
 | `co-locate-types.md` | Keep types next to their usage                                           |
+| `mobile-rules.md`    | `apps/mobile/`: Flutter app outside the workspace, auth and session      |
 | `agent-skill-utilization.md` | Which skill or agent to load for a task                          |
 
-Workflow and stack skills live in `.ruler/skills/` (AGT-2); `ruler apply` copies them into each agent's native skills folder. Mobile rules arrive with MOB-1.
+Workflow and stack skills live in `.ruler/skills/` (AGT-2); `ruler apply` copies them into each agent's native skills folder. Mobile rules are in `mobile-rules.md` (MOB-1).

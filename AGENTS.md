@@ -23,6 +23,7 @@ A **Turborepo + pnpm** monorepo for Quanby E-Invoicing (branch `electronic-invoi
 | Web frontend   | Next.js 16 (App Router), React                 | `apps/web/`            |
 | Backend API    | NestJS 11 + oRPC (contract-first)              | `apps/backend/`        |
 | OCR worker     | Private OCR service (port 8001)                | `apps/ocr-worker/`     |
+| Mobile         | Flutter, outside the pnpm workspace            | `apps/mobile/`         |
 | Database       | Drizzle ORM + PostgreSQL (**shared database**) | `packages/db/`         |
 | Auth           | Better Auth (two-factor plugin)                | `packages/auth/`       |
 | API contracts  | oRPC contracts, Zod schemas, route catalog     | `packages/contracts/`  |
@@ -111,9 +112,10 @@ Ruler appends these files after this one. Read the file for the area you are wor
 | `tailwind.md`        | `size-*` utility preference in `apps/web/`                               |
 | `no-barrel-files.md` | Ban on new re-export `index.ts` files in apps                            |
 | `co-locate-types.md` | Keep types next to their usage                                           |
+| `mobile-rules.md`    | `apps/mobile/`: Flutter app outside the workspace, auth and session      |
 | `agent-skill-utilization.md` | Which skill or agent to load for a task                          |
 
-Workflow and stack skills live in `.ruler/skills/` (AGT-2); `ruler apply` copies them into each agent's native skills folder. Mobile rules arrive with MOB-1.
+Workflow and stack skills live in `.ruler/skills/` (AGT-2); `ruler apply` copies them into each agent's native skills folder. Mobile rules are in `mobile-rules.md` (MOB-1).
 
 
 
@@ -439,6 +441,81 @@ export function validBranchPreference(value: unknown, allowed: readonly number[]
 - Types shared across features go in `core/lib/` (web) or `common/` (backend).
 - Name files by purpose, not "types".
 - For API shapes, derive from `@repo/contracts` (`V1Inputs`, `V1Outputs`, `z.infer`) instead of redeclaring them.
+
+
+
+<!-- Source: .ruler/mobile-rules.md -->
+
+---
+description: Flutter mobile app conventions for apps/mobile
+globs: ["apps/mobile/**/*.dart"]
+alwaysApply: false
+---
+
+# Flutter Mobile Rules (`apps/mobile/`)
+
+Ported from the template in MOB-1 and trimmed to accounting. The P-rules in `project-rules.md` bind the mobile app too (handoff `docs/mobile-app-implementation-handoff.md` §3).
+
+## Place in the repo
+
+- `apps/mobile` is **not** a pnpm package: no `package.json`, excluded by `!apps/mobile` in `pnpm-workspace.yaml` and by `.dockerignore`. Never add it to turbo tasks, the lockfile or a Dockerfile.
+- Run Flutter directly in `apps/mobile`: `flutter pub get`, `dart format lib test`, `flutter analyze`, `flutter test`. CI runs them in `.github/workflows/mobile.yml` (`Mobile` job) when `apps/mobile/**` changes.
+- A mobile ticket changes no file under `apps/backend`, `apps/web` or `packages/`. The app uses the existing API; it adds no endpoint.
+
+## Directory organization
+
+```
+apps/mobile/lib/
+├── main.dart              # Entry point: storage, API client, ProviderScope
+├── app.dart               # MaterialApp.router
+├── core/
+│   ├── constants/         # api_constants.dart (--dart-define config)
+│   ├── navigation/        # app_router.dart (go_router + redirect rules)
+│   ├── theme/             # flex_color_scheme themes
+│   └── widgets/           # startup_screen.dart
+├── features/
+│   └── [feature]/
+│       ├── data/          # repositories, models (freezed + json_serializable)
+│       └── presentation/  # screens/, widgets/, providers/ (Riverpod), utils/
+├── services/
+│   ├── api/               # api_client.dart (Dio + cookie jar)
+│   └── storage/           # secure storage, secure cookie storage, theme
+└── shared/widgets/        # reusable UI
+```
+
+Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed.dart`) are committed; regenerate with `dart run build_runner build --delete-conflicting-outputs` after changing an annotated class or provider signature.
+
+## State and navigation
+
+- Riverpod with code generation (`@riverpod`, `@Riverpod(keepAlive: true)`). Override `dioProvider`, `cookieJarProvider`, `secureStorageProvider` and `sharedPreferencesProvider` in `main.dart` only.
+- `appRedirect` in `app_router.dart` is a pure function with tests in `test/app_redirect_test.dart`. Keep the routing rules there.
+
+## Configuration
+
+- Configuration comes only from `--dart-define` (`ApiConstants`). Never bundle a `.env` or any secret as an asset, and never put a secret in a define: compiled-in values can be read from the binary.
+- Release builds require an `https://` `API_BASE_URL`; debug falls back to the emulator alias.
+
+## Auth and session (P01, P14)
+
+- Better Auth endpoints are under `/api/v1/auth` on the accounting backend. The session cookie (`quanby-accounting.session_token`) lives in the `PersistCookieJar` over `SecureCookieStorage` (Keychain or Keystore). Never write it, or the session token, to files, shared preferences or logs.
+- The app sends its API host as `Origin`. No backend code change for mobile; local developers add the emulator origin to their own `.env`.
+- A timeout, connection failure or 5xx during the session check is `SessionCheckFailed`: show retry, never sign out (P01). Only 401/403 or an empty session answer means signed out.
+- Two-factor and forced password change are web-only for now (handoff F1): show the notice, keep nothing on the device.
+- Sign-out ends the backend session and purges the cookie jar and secure storage in `finally`.
+- Show fixed, mapped error strings (`auth_error_message.dart`). Never show `error.toString()`, a server message or a URL. Log only in `kDebugMode`, and never a response body.
+
+## Accounting rules on mobile
+
+- Workspace: protected calls carry `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` from the resolved workspace only (MOB-2). The headers never grant access (P02). "All branches" cannot issue (P04). Clear the previous workspace's data on a switch (P03).
+- Access: page grants only (`packages/contracts/src/app-routes.ts`). No permission keys, and never unlock UI from a role name (PRD D6).
+- Money is a decimal string end to end; never parse it into `double` for a total, VAT or credit (P05). Business dates are Asia/Manila (P06). The server allocates invoice numbers (P07).
+- Offline: only prepared draft invoices may ever work offline; no automatic offline mutation queue (P12).
+- No self-service account deletion (PRD D8) and no sign-up screen: accounts are created by administrators.
+
+## Testing
+
+- Tests live in `test/` (`flutter_test`). Use `FlutterSecureStorage.setMockInitialValues` for storage and a stub `HttpClientAdapter` for Dio; never call a real backend.
+- Every routing or auth rule above has a test; keep it that way when you change one.
 
 
 

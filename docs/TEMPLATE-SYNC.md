@@ -320,179 +320,179 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/backend/test/setup-env.ts` | `453b7fa4..94c9e2c` added | in_progress | E2E-6 | new | E2E-6: harness-only guard (all database URL keys must be the harness container) plus db-ready wait |
 | `apps/backend/test/telemetry-modes.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
 | `apps/backend/test/user-throttle.e2e-spec.ts` | `453b7fa4..94c9e2c` added | adapt | E2E-6 | new | E2E-6: not ported: template's own specs, helpers or seeded users (D23); feature specs are covered inside AUTH-3, API-1, API-3 and API-4 by unit specs and SYNC-2 flag-on runs |
-| `apps/mobile/.env.example` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/.gitignore` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/.metadata` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/README.md` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/android/app/build.gradle.kts` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/android/app/src/debug/AndroidManifest.xml` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/android/app/src/main/AndroidManifest.xml` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/android/app/src/main/kotlin/com/quanbyit/turbotemplate/MainActivity.kt` | `453b7fa4..94c9e2c` renamed | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/android/key.properties.example` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/devtools_options.yaml` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/.gitignore` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Flutter/AppFrameworkInfo.plist` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Flutter/Debug.xcconfig` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Flutter/Release.xcconfig` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Podfile` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Podfile.lock` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcodeproj/project.pbxproj` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/contents.xcworkspacedata` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcworkspace/contents.xcworkspacedata` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/AppDelegate.swift` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Base.lproj/LaunchScreen.storyboard` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Base.lproj/Main.storyboard` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Info.plist` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/PrivacyInfo.xcprivacy` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/Runner-Bridging-Header.h` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/Runner/SceneDelegate.swift` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/ios/RunnerTests/RunnerTests.swift` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/app.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/constants/api_constants.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/constants/posthog_constants.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/constants/redacted_fields.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/constants/sentry_constants.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/extensions/context_extensions.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/navigation/app_router.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/navigation/app_router.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/navigation/nav_bar_config.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/navigation/navigation_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/navigation/navigation_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/navigation/persistent_nav_bar.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/theme/app_colors.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/theme/app_styles.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/theme/app_theme.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/theme/flex_theme_config.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/theme/theme_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/theme/theme_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/utils/validators.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/widgets/startup_screen.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/core/widgets/tour_item.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/data/auth_repository.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/data/auth_repository.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/data/models/session_model.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/data/models/session_model.freezed.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/data/models/session_model.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/data/models/user_model.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/data/models/user_model.freezed.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/data/models/user_model.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/presentation/providers/auth_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/presentation/providers/auth_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/presentation/screens/login_screen.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/presentation/screens/register_screen.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/presentation/utils/auth_error_message.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/presentation/utils/auth_validation.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/presentation/widgets/auth_form_field.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/auth/presentation/widgets/social_login_buttons.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/dashboard/presentation/screens/dashboard_screen.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/home/presentation/providers/tour_provider.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/home/presentation/providers/tour_provider.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/home/presentation/screens/home_screen.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/home/presentation/widgets/dashboard_tab.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/home/presentation/widgets/notification_settings_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/home/presentation/widgets/preview_features_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/home/presentation/widgets/settings_tab.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/notifications/presentation/providers/notification_provider.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/notifications/presentation/screens/notification_settings_screen.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/onboarding/presentation/providers/onboarding_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/onboarding/presentation/providers/onboarding_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/onboarding/presentation/screens/onboarding_screen.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/profile/presentation/screens/profile_screen.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/profile/presentation/widgets/delete_account_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/settings/presentation/screens/appearance_screen.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/settings/presentation/screens/settings_screen.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/data/models/todo_model.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/data/models/todo_model.freezed.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/data/models/todo_model.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/data/todos_repository.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/data/todos_repository.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/presentation/providers/todos_provider.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/presentation/providers/todos_provider.g.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/presentation/screens/todos_screen.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/presentation/widgets/create_todo_dialog.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/presentation/widgets/edit_todo_dialog.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/features/todos/presentation/widgets/todo_card.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/main.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/analytics/analytics_identity_marker.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/analytics/analytics_screens.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/analytics/analytics_service.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/analytics/feature_flags.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/api/api_client.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/api/api_client.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/api/api_interceptors.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/notifications/notification_service.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/snackbar/snackbar_service.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/storage/onboarding_storage_service.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/storage/onboarding_storage_service.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/storage/secure_storage_service.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/storage/secure_storage_service.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/storage/theme_storage_service.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/storage/theme_storage_service.g.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/storage/tour_storage_service.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/services/toast/toast_service.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/dialogs/confirm_dialog.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/app_button.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/app_card.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/app_text_field.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/custom_switch.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/empty_state.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/error_display.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/loading_indicator.dart` | `453b7fa4..94c9e2c` deleted | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/section_header.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/settings_group.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/task_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/lib/shared/widgets/theme_mode_toggle.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/package.json` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/pubspec.lock` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/pubspec.yaml` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/scripts/flutter-test.mjs` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/analytics_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/analytics_identity_marker_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/analytics_screens_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/analytics_scrub_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/api_config_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/app_redirect_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/auth_hardening_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/auth_log_redaction_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/cookie_jar_purge_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/delete_account_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/feature_flags_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/notification_permission_ask_once_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/notification_permission_startup_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/posthog_constants_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/privacy_manifest_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/sentry_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/sentry_redaction_parity_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/test/widget_test.dart` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
-| `apps/mobile/turbo.json` | `453b7fa4..94c9e2c` modified | port | MOB-1..4 | new | store account deletion: SKIP D8 |
+| `apps/mobile/.env.example` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/.gitignore` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/.metadata` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/README.md` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/android/app/build.gradle.kts` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/android/app/src/debug/AndroidManifest.xml` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/android/app/src/main/AndroidManifest.xml` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/android/app/src/main/kotlin/com/quanbyit/turbotemplate/MainActivity.kt` | `453b7fa4..94c9e2c` renamed | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored as android/app/src/main/kotlin/com/quanby/einvoicing/dev/MainActivity.kt (development application ID) |
+| `apps/mobile/android/key.properties.example` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/devtools_options.yaml` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/.gitignore` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Flutter/AppFrameworkInfo.plist` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Flutter/Debug.xcconfig` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Flutter/Release.xcconfig` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Podfile` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Podfile.lock` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcodeproj/project.pbxproj` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/contents.xcworkspacedata` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcworkspace/contents.xcworkspacedata` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/AppDelegate.swift` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Base.lproj/LaunchScreen.storyboard` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Base.lproj/Main.storyboard` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/Info.plist` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/PrivacyInfo.xcprivacy` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored as is; reviewed in MOB-3 |
+| `apps/mobile/ios/Runner/Runner-Bridging-Header.h` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/Runner/SceneDelegate.swift` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/ios/RunnerTests/RunnerTests.swift` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/app.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/constants/api_constants.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/constants/posthog_constants.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/core/constants/redacted_fields.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/core/constants/sentry_constants.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/core/extensions/context_extensions.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/core/navigation/app_router.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/navigation/app_router.g.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/navigation/nav_bar_config.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/core/navigation/navigation_provider.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/core/navigation/navigation_provider.g.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/core/navigation/persistent_nav_bar.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/core/theme/app_colors.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/core/theme/app_styles.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/theme/app_theme.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/core/theme/flex_theme_config.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/theme/theme_provider.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/theme/theme_provider.g.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/utils/validators.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/core/widgets/startup_screen.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/core/widgets/tour_item.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/auth/data/auth_repository.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/data/auth_repository.g.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/data/models/session_model.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/data/models/session_model.freezed.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/data/models/session_model.g.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/data/models/user_model.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/data/models/user_model.freezed.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/data/models/user_model.g.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/presentation/providers/auth_provider.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/presentation/providers/auth_provider.g.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/presentation/screens/login_screen.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/presentation/screens/register_screen.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: no sign-up or self-service account deletion (PRD D8) |
+| `apps/mobile/lib/features/auth/presentation/utils/auth_error_message.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/presentation/utils/auth_validation.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/auth/presentation/widgets/auth_form_field.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/auth/presentation/widgets/social_login_buttons.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/dashboard/presentation/screens/dashboard_screen.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/home/presentation/providers/tour_provider.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/home/presentation/providers/tour_provider.g.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/home/presentation/screens/home_screen.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/features/home/presentation/widgets/dashboard_tab.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/home/presentation/widgets/notification_settings_tile.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/home/presentation/widgets/preview_features_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/features/home/presentation/widgets/settings_tab.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/notifications/presentation/providers/notification_provider.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/notifications/presentation/screens/notification_settings_screen.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/onboarding/presentation/providers/onboarding_provider.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/onboarding/presentation/providers/onboarding_provider.g.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/onboarding/presentation/screens/onboarding_screen.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/profile/presentation/screens/profile_screen.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/profile/presentation/widgets/delete_account_tile.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: no sign-up or self-service account deletion (PRD D8) |
+| `apps/mobile/lib/features/settings/presentation/screens/appearance_screen.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/settings/presentation/screens/settings_screen.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/todos/data/models/todo_model.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/todos/data/models/todo_model.freezed.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/todos/data/models/todo_model.g.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/todos/data/todos_repository.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/todos/data/todos_repository.g.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/todos/presentation/providers/todos_provider.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/todos/presentation/providers/todos_provider.g.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/todos/presentation/screens/todos_screen.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/features/todos/presentation/widgets/create_todo_dialog.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/todos/presentation/widgets/edit_todo_dialog.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/features/todos/presentation/widgets/todo_card.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/main.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/services/analytics/analytics_identity_marker.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/services/analytics/analytics_screens.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/services/analytics/analytics_service.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/services/analytics/feature_flags.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/services/api/api_client.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/services/api/api_client.g.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/services/api/api_interceptors.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/services/notifications/notification_service.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/services/snackbar/snackbar_service.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/services/storage/onboarding_storage_service.dart` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/services/storage/onboarding_storage_service.g.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/services/storage/secure_storage_service.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/services/storage/secure_storage_service.g.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/services/storage/theme_storage_service.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/services/storage/theme_storage_service.g.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/services/storage/tour_storage_service.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/services/toast/toast_service.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/shared/dialogs/confirm_dialog.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/shared/widgets/app_button.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/shared/widgets/app_card.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/shared/widgets/app_text_field.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/shared/widgets/custom_switch.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/shared/widgets/empty_state.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/shared/widgets/error_display.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/shared/widgets/loading_indicator.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
+| `apps/mobile/lib/shared/widgets/section_header.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/shared/widgets/settings_group.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/lib/shared/widgets/task_tile.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/lib/shared/widgets/theme_mode_toggle.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/package.json` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: the app is outside the pnpm workspace; Flutter runs directly in the Mobile job |
+| `apps/mobile/pubspec.lock` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/pubspec.yaml` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/scripts/flutter-test.mjs` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: the app is outside the pnpm workspace; Flutter runs directly in the Mobile job |
+| `apps/mobile/test/analytics_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/analytics_identity_marker_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/analytics_screens_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/analytics_scrub_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/api_config_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/test/app_redirect_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/test/auth_hardening_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/test/auth_log_redaction_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/test/cookie_jar_purge_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/test/delete_account_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: no sign-up or self-service account deletion (PRD D8) |
+| `apps/mobile/test/feature_flags_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/notification_permission_ask_once_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/test/notification_permission_startup_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
+| `apps/mobile/test/posthog_constants_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/privacy_manifest_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-3 | new | store account deletion: SKIP D8; MOB-3: not in MOB-1; release hardening |
+| `apps/mobile/test/sentry_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/sentry_redaction_parity_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/widget_test.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
+| `apps/mobile/turbo.json` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: the app is outside the pnpm workspace; Flutter runs directly in the Mobile job |
 | `scripts/check-apk-assets.sh` | `453b7fa4..94c9e2c` added | port | MOB-3 | new |  |
 | `.env.example` | `453b7fa4..94c9e2c` added | adapt | MULTI | same path (exists) | lines added by the owning ticket |
 | `.gitignore` | `453b7fa4..94c9e2c` modified | adapt | MULTI | same path (exists) | lines added by the owning ticket |

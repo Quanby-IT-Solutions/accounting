@@ -1,0 +1,59 @@
+name: Mobile
+
+# MOB-1: format, analyze and test the Flutter app when it changes. Ported from
+# the template's ci.yml `mobile` job. It lives in its own workflow, so ci.yml
+# keeps its jobs unchanged (SYNC-1 ownership), and the path filter keeps it off
+# every web and backend PR. No Android or iOS build here; release builds are
+# MOB-3. Non-blocking, like every CI job until CI-6 (PRD D15).
+on:
+  pull_request:
+    branches: [electronic-invoicing]
+    paths:
+      - "apps/mobile/**"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches: [electronic-invoicing]
+    paths:
+      - "apps/mobile/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile:
+    name: Mobile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        # The commit the `subosito/flutter-action` v2.23.0 tag resolves to.
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.47.1
+          channel: stable
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze
+        run: flutter analyze lib test
+
+      - name: Test
+        run: flutter test
