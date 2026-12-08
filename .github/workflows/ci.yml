@@ -128,3 +128,35 @@ jobs:
       - run: pnpm --filter @repo/e2e-web e2e tests/security-headers.authenticated.spec.ts
         env:
           SECURITY_HEADERS_PROFILE: strict
+
+  # CI-7. Lint and format only the files this branch added or modified since
+  # the merge base, with each package's own config and script scope. Meant to
+  # become required once stable for a week (branch protection, admin); the
+  # full-repo Lint and Format jobs above stay informational. A push to the
+  # base branch itself has no changed files and passes.
+  lint-changed:
+    name: Lint (changed)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the merge base needs history
+      - uses: ./.github/actions/setup
+      # Typed lint rules read workspace packages' built types (turbo lint
+      # depends on ^build).
+      - run: pnpm turbo run build --filter="./packages/*"
+      - run: node scripts/changed-files.mjs lint --base "origin/${GITHUB_BASE_REF:-electronic-invoicing}"
+
+  format-changed:
+    name: Format (changed)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: node scripts/changed-files.mjs format --base "origin/${GITHUB_BASE_REF:-electronic-invoicing}"

@@ -67,6 +67,15 @@ Every third-party action in `.github/workflows/` is pinned to a full commit SHA,
 
 `pnpm lint` and `pnpm format` only check; they never rewrite files. Use `pnpm lint:fix` and `pnpm format:fix` to apply fixes. The Node version for CI and `nvm` is in `.nvmrc`. CI (`.github/workflows/ci.yml`) runs Typecheck, Lint and Format on every pull request into `electronic-invoicing`. These checks don't block merges yet (see `docs/TICKETS.md` CI-6 and CI-7).
 
+`Lint (changed)` and `Format (changed)` (CI-7) check only the files your branch added or modified since its merge base with `electronic-invoicing`, using each package's own ESLint and Prettier config and script scope. Run the same check locally before pushing:
+
+```bash
+node scripts/changed-files.mjs lint     # or: format
+node scripts/changed-files.mjs format --list   # list the files without checking
+```
+
+They are meant to become required once they have been stable for a week (branch protection, admin). The full-repo Lint and Format jobs stay informational, so existing files are never forced through a bulk reformat (PRD D19).
+
 ## Unit tests
 
 `pnpm test` runs every package's tests through Turborepo (web unit tests use Vitest: `pnpm --filter @repo/web test`, files named `*.test.ts(x)`), and `pnpm test:cov` adds coverage. `bash scripts/ci-unit-tests.sh` runs exactly what the CI `Unit tests` job runs: package tests, backend Jest and `scripts/__tests__`, with no database connection and with the tests listed in `.github/ci-quarantine.txt` skipped.
