@@ -202,7 +202,11 @@ test("a wrong buyer token shows the invalid-link page and the API returns 404", 
 	expect(api.status()).toBe(404)
 	await page.goto("/login")
 	await page.evaluate(path => window.location.assign(path), `/buyer-invoice/${token}`)
-	await expect(page.getByText("This invoice link is invalid or has expired.")).toBeVisible()
+	// The page uses TanStack Query's default retries (three, with backoff of
+	// about 1, 2 and 4 seconds), so the message appears after roughly 7 seconds.
+	await expect(page.getByText("This invoice link is invalid or has expired.")).toBeVisible({
+		timeout: 20_000,
+	})
 })
 
 // BUYER_LINK_TTL_MS is a fixed 7 days with no env override, so an expired link

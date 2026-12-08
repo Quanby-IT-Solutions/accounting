@@ -212,7 +212,9 @@ export async function startStack(options = {}) {
 			FRONTEND_URL: appOrigin,
 			BETTER_AUTH_SECRET: randomBytes(32).toString("base64"),
 			FILE_STORAGE_MODE: "local",
-			LOCAL_STORAGE_PATH: fs.mkdtempSync(path.join(os.tmpdir(), "qe-e2e-storage-")),
+			// Real path: LocalStorage refuses any symlink on the way from "/", and
+			// macOS os.tmpdir() is under /var, a symlink to /private/var.
+			LOCAL_STORAGE_PATH: fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "qe-e2e-storage-"))),
 			...options.extraEnv,
 		})
 		// Empty working directory: dotenv and ConfigModule find no .env to load.

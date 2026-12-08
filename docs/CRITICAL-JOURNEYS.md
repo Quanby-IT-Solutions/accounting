@@ -2,7 +2,7 @@
 
 Rule of thumb: if this flow broke in production, would it be an emergency?
 
-Each journey below runs in the web e2e suite (`packages/e2e-web`) against a throwaway database seeded with the demo companies. Run it with `pnpm --filter @repo/e2e-web e2e`. Ported from the template's file in E2E-5.
+Each journey below runs in the web e2e suite (`packages/e2e-web`) against a throwaway database seeded with the demo companies. Run it with `pnpm --filter @repo/e2e-web e2e`. Ported from the template's file in E2E-5. Journeys 1 to 4 pass locally against the harness (8 December 2026); the first CI run is the first on Linux.
 
 | # | Journey | Why critical | E2E spec | Covered? |
 |---|---|---|---|---|
