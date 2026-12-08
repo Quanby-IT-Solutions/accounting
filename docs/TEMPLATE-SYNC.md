@@ -71,6 +71,27 @@ These tests already failed on `electronic-invoicing@4d83d028`, before any port. 
 
 Integration specs that need a real database (`*.integration.spec.ts`, `packages/db/test/*.integration.ts`) are already skipped by their own guards. They run only in the E2E-2 stack.
 
+## DEP-3 reopened (Drizzle beta.9 → beta.20)
+
+Status: **reopened** (risky flow F8). The upgrade was tried on 8 Dec 2026 against a throwaway database built with beta.9 (e2e harness, never the shared database) and then reverted. Nothing from it is committed.
+
+What held:
+
+| Check | Result |
+|---|---|
+| `drizzle-kit export` of `schema.ts`, beta.9 vs beta.20 | identical, 2,680 lines of SQL |
+| `drizzle-kit push --explain` against the same beta.9-built database | identical plan, 54 statements on both versions |
+| Build and typecheck of db, auth, contracts, backend on beta.20 | pass |
+| `scripts/ci-unit-tests.sh` | backend 181 suites and 1,369 script tests pass |
+
+Why it stops:
+
+1. **An existing safety test fails unmodified.** `packages/db/test/drizzle-managed-tables.test.mjs` looks up Drizzle Kit's own table-filter function by scanning `pull-utils-*.js` for a top-level `prepareEntityFilter`. Beta.20 exports it as `pull_utils_exports.prepareEntityFilter`, so all three tests fail with "Installed Drizzle Kit table-filter implementation was not found". The filter itself still works: a scratch copy of the test with only that lookup adjusted passes all three checks (mirror tables and the six legacy invoice tables stay out of push). Fixing it means changing an existing test, which needs the team's approval.
+2. **The first `drizzle-kit migrate` on beta.20 alters `drizzle.__drizzle_migrations`** (adds `name` and `applied_at`, template `docs/UPGRADES.md`). On the shared database that is a schema write. `push` and the production paths (`bootstrap-onprem`, `apply-custom-migrations`) don't take that path, but the guarded root `pnpm db:migrate` does.
+3. **Neither baseline is empty, even on beta.9.** `generate` asks about enum renames and `push --explain` plans 54 drops, because the migration snapshots and the database carry objects that the custom migrations own and `schema.ts` doesn't declare. So the ticket's "generate produces no new migration" can't be met on either version; the meaningful proof is old-vs-new equality, as above.
+
+To reopen: approve the one-line lookup change in that test (accept `helper.pull_utils_exports?.prepareEntityFilter`), decide whether `drizzle-kit migrate` may ever run against the shared database on beta.20, and reword the acceptance criterion to old-vs-new equality. Then repeat the run above, plus the backend e2e suite and the default-mode diff.
+
 ## Default-mode diff record
 | Ticket(s) | Merge base → head | Result | Explanation |
 |---|---|---|---|
