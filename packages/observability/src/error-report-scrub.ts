@@ -24,11 +24,18 @@ const URL_IN_TEXT = /(?:https?:\/\/[^\s"'<>]+|\/[^\s"'<>]*\?[^\s"'<>]+)/g
 /** A Philippine TIN as people write it: 123-456-789 or 123-456-789-000(00), dashes or spaces optional. */
 const TIN_IN_TEXT = /\b\d{3}[- ]?\d{3}[- ]?\d{3}(?:[- ]?\d{3,5})?\b/g
 
-/** Free text (an error message) with URLs sanitized, TIN-shaped numbers and SQL bind values dropped. */
+const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+
+/** Text with TIN-shaped numbers and email addresses replaced. */
+export function redactPersonalText(text: string): string {
+	return text.replace(TIN_IN_TEXT, REDACTED_VALUE).replace(EMAIL_IN_TEXT, REDACTED_VALUE)
+}
+
+/** Free text (an error message) with URLs sanitized, TIN-shaped numbers, emails and SQL bind values dropped. */
 export function sanitizeExportText(text: string): string {
-	return redactSqlParams(text)
-		.replace(URL_IN_TEXT, match => sanitizeExportUrl(match))
-		.replace(TIN_IN_TEXT, REDACTED_VALUE)
+	return redactPersonalText(
+		redactSqlParams(text).replace(URL_IN_TEXT, match => sanitizeExportUrl(match))
+	)
 }
 
 /** Request headers an error report keeps; everything else (cookies, authorization, addresses) is dropped. */

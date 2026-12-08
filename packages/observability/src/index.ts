@@ -1,5 +1,6 @@
 export { scrubEventProperties } from "./analytics-scrub.js"
 export {
+	redactPersonalText,
 	sanitizeExportText,
 	sanitizeExportUrl,
 	scrubErrorReport,

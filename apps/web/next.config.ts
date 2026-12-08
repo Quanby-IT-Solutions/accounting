@@ -84,18 +84,18 @@ const config: NextConfig = {
 	},
 }
 
+/** True only when a build-time flag is exactly "true". */
+const buildFlag = (value: string | undefined) => value?.trim().toLowerCase() === "true"
+
 /**
- * OBS-3: with NEXT_PUBLIC_SENTRY_ENABLED=true at build time, wrap the config
- * with Sentry's build plugin and add sentry.client.config.ts to the browser
- * entry. Otherwise the exported config is `config` itself, so the build and
- * the client bundle are unchanged. Source maps are uploaded only when
- * SENTRY_AUTH_TOKEN is set, and deleted after upload so they are never served.
+ * OBS-3/OBS-5: append a browser-only module to Next.js's app entry, after its
+ * own instrumentation-client.ts. Used only for opt-in SDKs, so the default
+ * build and client bundle are unchanged.
  */
-function withOptionalSentry(nextConfig: NextConfig): NextConfig {
-	if (process.env.NEXT_PUBLIC_SENTRY_ENABLED?.trim().toLowerCase() !== "true") return nextConfig
-	const clientEntry = resolve(webAppDir, "sentry.client.config.ts")
+function withClientEntry(nextConfig: NextConfig, file: string): NextConfig {
+	const clientEntry = resolve(webAppDir, file)
 	const previousWebpack = nextConfig.webpack
-	const withClientEntry: NextConfig = {
+	return {
 		...nextConfig,
 		webpack(webpackConfig, context) {
 			const result = previousWebpack ? previousWebpack(webpackConfig, context) : webpackConfig
@@ -114,11 +114,57 @@ function withOptionalSentry(nextConfig: NextConfig): NextConfig {
 			return result
 		},
 	}
+}
+
+/**
+ * OBS-5: with NEXT_PUBLIC_POSTHOG_ENABLED=true and a token at build time, add
+ * posthog.client.ts to the browser entry and proxy /ingest to PostHog, so
+ * events stay same-origin. Otherwise nothing changes and /ingest is a 404.
+ */
+function withOptionalPosthog(nextConfig: NextConfig): NextConfig {
+	if (
+		!buildFlag(process.env.NEXT_PUBLIC_POSTHOG_ENABLED) ||
+		!process.env.NEXT_PUBLIC_POSTHOG_TOKEN?.trim()
+	)
+		return nextConfig
+	const host = new URL(process.env.NEXT_PUBLIC_POSTHOG_HOST?.trim() || "https://us.i.posthog.com")
+	// PostHog Cloud serves its static assets from a sibling host.
+	const assets = host.hostname.endsWith(".i.posthog.com")
+		? `https://${host.hostname.replace(/\.i\.posthog\.com$/, "-assets.i.posthog.com")}`
+		: host.origin
+	const previousRewrites = nextConfig.rewrites
+	return withClientEntry(
+		{
+			...nextConfig,
+			async rewrites() {
+				const previous = previousRewrites ? await previousRewrites() : []
+				const ingest = [
+					{ source: "/ingest/static/:path*", destination: `${assets}/static/:path*` },
+					{ source: "/ingest/:path*", destination: `${host.origin}/:path*` },
+				]
+				return Array.isArray(previous)
+					? [...ingest, ...previous]
+					: { ...previous, beforeFiles: [...ingest, ...(previous.beforeFiles ?? [])] }
+			},
+		},
+		"posthog.client.ts"
+	)
+}
+
+/**
+ * OBS-3: with NEXT_PUBLIC_SENTRY_ENABLED=true at build time, wrap the config
+ * with Sentry's build plugin and add sentry.client.config.ts to the browser
+ * entry. Otherwise the exported config is `config` itself, so the build and
+ * the client bundle are unchanged. Source maps are uploaded only when
+ * SENTRY_AUTH_TOKEN is set, and deleted after upload so they are never served.
+ */
+function withOptionalSentry(nextConfig: NextConfig): NextConfig {
+	if (!buildFlag(process.env.NEXT_PUBLIC_SENTRY_ENABLED)) return nextConfig
 	const { withSentryConfig } = createRequire(import.meta.url)(
 		"@sentry/nextjs"
 	) as typeof SentryNextjs
 	const authToken = process.env.SENTRY_AUTH_TOKEN?.trim() || undefined
-	return withSentryConfig(withClientEntry, {
+	return withSentryConfig(withClientEntry(nextConfig, "sentry.client.config.ts"), {
 		org: process.env.SENTRY_ORG,
 		project: process.env.SENTRY_PROJECT,
 		authToken,
@@ -128,4 +174,4 @@ function withOptionalSentry(nextConfig: NextConfig): NextConfig {
 	})
 }
 
-export default withOptionalSentry(config)
+export default withOptionalSentry(withOptionalPosthog(config))

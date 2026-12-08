@@ -59,6 +59,9 @@ catalog:
   # OBS-3: Sentry error reporting, loaded only with SENTRY_ENABLED / NEXT_PUBLIC_SENTRY_ENABLED=true
   "@sentry/nestjs": 10.70.0
   "@sentry/nextjs": 10.75.2
+  # OBS-5: PostHog analytics and feature flags, loaded only with POSTHOG_ENABLED / NEXT_PUBLIC_POSTHOG_ENABLED=true
+  posthog-js: 1.445.1
+  posthog-node: 5.61.2
   drizzle-orm: 1.0.0-beta.9-e89174b
   eslint: ^9.39.5
   next: 16.4.5

@@ -11,6 +11,8 @@ import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod"
 
 import { getAuth } from "@repo/auth"
 
+import { AnalyticsLifecycle } from "@/common/analytics/analytics.lifecycle"
+import { isPosthogEnabled } from "@/common/analytics/posthog-config"
 import { HttpExceptionFilter } from "@/common/filters/http-exception.filter"
 import { SentryExceptionFilter } from "@/common/filters/sentry-exception.filter"
 import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
@@ -123,6 +125,8 @@ const redis = resolveRedisSettings(env as unknown as Readonly<Record<string, str
 		...(throttle.enabled ? [{ provide: APP_GUARD, useClass: ThrottlerGuard }] : []),
 		// OBS-4: flushes spans and metrics on shutdown, only with OTEL_ENABLED=true.
 		...(isOtelEnabled(process.env) ? [TelemetryLifecycle] : []),
+		// OBS-5: flushes queued analytics on shutdown, only with POSTHOG_ENABLED=true.
+		...(isPosthogEnabled(process.env) ? [AnalyticsLifecycle] : []),
 	],
 })
 export class AppModule implements NestModule {

@@ -95,6 +95,12 @@ export const env = createEnv({
 		SENTRY_ENVIRONMENT: z.string().optional(),
 		SENTRY_TRACES_SAMPLE_RATE: z.string().optional(),
 		SENTRY_RELEASE: z.string().optional(),
+
+		// OBS-5: unset = no PostHog package loaded; feature flags return their code default (today)
+		POSTHOG_ENABLED: z.string().optional(),
+		POSTHOG_TOKEN: z.string().optional(),
+		POSTHOG_HOST: z.string().optional(),
+		POSTHOG_FEATURE_FLAGS_SECRET_KEY: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

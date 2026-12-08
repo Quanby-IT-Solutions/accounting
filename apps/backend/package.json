@@ -81,6 +81,7 @@
 		"pino": "catalog:",
 		"pino-http": "catalog:",
 		"playwright": "1.60.0",
+		"posthog-node": "catalog:",
 		"reflect-metadata": "^0.2.2",
 		"rxjs": "^7.8.2",
 		"socket.io": "^4.8.4",
