@@ -267,7 +267,7 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/web/test/server-only-stub.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-2 | new | CI-2: ported |
 | `apps/web/vitest.config.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-2 | new | CI-2: ported |
 | `apps/web/vitest.setup.ts` | `453b7fa4..94c9e2c` added | in_progress | CI-2 | new | CI-2: ported |
-| `.husky/pre-push` | `453b7fa4..94c9e2c` added | port | CI-4 | new |  |
+| `.husky/pre-push` | `453b7fa4..94c9e2c` added | in_progress | CI-4 | .husky/pre-push | CI-4: adapted; runs `pnpm typecheck` and `scripts/ci-unit-tests.sh` (CI's commands, quarantine-aware) instead of `turbo test --filter='!@repo/mobile'` (mobile is not a workspace package; plain turbo test runs the quarantined failing specs); prepare is `husky || true` |
 | `.github/workflows/auto-draft-pr.yml` | `453b7fa4..94c9e2c` added | in_progress | CI-5 | new | CI-5: same-line Also touches labels fixed; draft PRs target electronic-invoicing, copy issue labels, branch name only via env |
 | `scripts/tickets-to-issues.mjs` | `453b7fa4..94c9e2c` added | in_progress | CI-5 | new | CI-5: same-line Also touches labels fixed; draft PRs target electronic-invoicing, copy issue labels, branch name only via env |
 | `.github/workflows/release-changelog.yml` | `453b7fa4..94c9e2c` added | in_progress | CI-8 | new | CI-8: on a v1.x.y tag on electronic-invoicing; GitHub release only, nothing committed back; notes from scripts/release-notes.mjs (+ test) |

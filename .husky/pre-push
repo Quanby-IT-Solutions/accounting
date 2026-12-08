@@ -1,0 +1,7 @@
+# CI-4: run the checks CI's Typecheck and Unit tests jobs run, before a push.
+# The same commands as CI, so quarantined specs (.github/ci-quarantine.txt)
+# are skipped and DATABASE_URL points at an unreachable port: no .env file is
+# read and no database is contacted. A failure blocks the push.
+# Emergency: `git push --no-verify` skips this hook; CI still runs.
+pnpm typecheck
+bash scripts/ci-unit-tests.sh

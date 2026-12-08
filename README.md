@@ -88,6 +88,8 @@ Pull requests target `electronic-invoicing`. Every CI job runs on every pull req
 
 Until an admin applies these settings, the checks are advisory, so run them before pushing (see Verification).
 
+**Pre-push hook (CI-4).** `pnpm install` installs a Husky `pre-push` hook (`.husky/pre-push`) that runs `pnpm typecheck` and `bash scripts/ci-unit-tests.sh`, the same commands as CI's `Typecheck` and `Unit tests` jobs, and blocks the push if either fails. It reads no `.env` file and contacts no database. In an emergency, `git push --no-verify` skips it; CI still runs. The `prepare` script is `husky || true`, so it does nothing in Docker builds or anywhere without `.git`. To turn the hook off in your clone: `git config --unset core.hooksPath`.
+
 **Coverage thresholds are a floor.** `pnpm --filter @repo/backend test:cov` fails if backend coverage drops below the floor in `apps/backend/package.json` (`jest.coverageThreshold`: statements 58, branches 61, functions 53, lines 59). The floor was measured on this branch with the CI test selection (quarantined specs left out) and rounded down. Raise it when you add tests; never lower it. Measure the way CI selects tests: the quarantined specs in `.github/ci-quarantine.txt` already fail, so a plain `test:cov` fails on them before the floor is checked.
 
 **Web type errors in builds.** `apps/web/next.config.ts` still sets `typescript: { ignoreBuildErrors: true }`. CI-6 removes it only after `pnpm --filter @repo/web typecheck` has passed in CI for a week, and the team is told first, because a web image build will then fail on any type error.
