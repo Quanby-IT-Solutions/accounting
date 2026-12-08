@@ -76,6 +76,22 @@ node scripts/changed-files.mjs format --list   # list the files without checking
 
 They are meant to become required once they have been stable for a week (branch protection, admin). The full-repo Lint and Format jobs stay informational, so existing files are never forced through a bulk reformat (PRD D19).
 
+## Contributing
+
+Pull requests target `electronic-invoicing`. Every CI job runs on every pull request; today none blocks a merge (PRD D15).
+
+**Required checks (CI-6, applied by a repository admin).** Once `Typecheck` and `Unit tests` have passed on `electronic-invoicing` for a week, an admin sets branch protection on `electronic-invoicing`:
+
+- Require a pull request before merging.
+- Require status checks to pass before merging, with the branch up to date: `Typecheck` and `Unit tests`.
+- Later, once each has been stable for a week: `Lint (changed)` and `Format (changed)` (CI-7). The full-repo `Lint` and `Format` jobs, the e2e jobs and `Mobile` stay informational.
+
+Until an admin applies these settings, the checks are advisory, so run them before pushing (see Verification).
+
+**Coverage thresholds are a floor.** `pnpm --filter @repo/backend test:cov` fails if backend coverage drops below the floor in `apps/backend/package.json` (`jest.coverageThreshold`: statements 58, branches 61, functions 53, lines 59). The floor was measured on this branch with the CI test selection (quarantined specs left out) and rounded down. Raise it when you add tests; never lower it. Measure the way CI selects tests: the quarantined specs in `.github/ci-quarantine.txt` already fail, so a plain `test:cov` fails on them before the floor is checked.
+
+**Web type errors in builds.** `apps/web/next.config.ts` still sets `typescript: { ignoreBuildErrors: true }`. CI-6 removes it only after `pnpm --filter @repo/web typecheck` has passed in CI for a week, and the team is told first, because a web image build will then fail on any type error.
+
 ## Unit tests
 
 `pnpm test` runs every package's tests through Turborepo (web unit tests use Vitest: `pnpm --filter @repo/web test`, files named `*.test.ts(x)`), and `pnpm test:cov` adds coverage. `bash scripts/ci-unit-tests.sh` runs exactly what the CI `Unit tests` job runs: package tests, backend Jest and `scripts/__tests__`, with no database connection and with the tests listed in `.github/ci-quarantine.txt` skipped.

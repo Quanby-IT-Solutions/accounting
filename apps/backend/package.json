@@ -138,6 +138,14 @@
 			"**/*.(t|j)s"
 		],
 		"coverageDirectory": "../coverage",
+		"coverageThreshold": {
+			"global": {
+				"statements": 58,
+				"branches": 61,
+				"functions": 53,
+				"lines": 59
+			}
+		},
 		"testEnvironment": "node",
 		"moduleNameMapper": {
 			"^@repo/contracts/product-identity$": "<rootDir>/../../../packages/contracts/src/product-identity.ts",

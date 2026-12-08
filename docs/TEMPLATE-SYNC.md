@@ -124,7 +124,7 @@ To reopen: approve the one-line lookup change in that test (accept `helper.pull_
 
 Template deletions: the 14 deleted files that still exist in accounting are all `skip`, so **no accounting file is deleted**. The 28 deletions assigned to tickets are in `.ruler/` and `apps/mobile/`, which accounting no longer has, so porting the current template version deletes nothing.
 
-Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreBuildErrors` removal is ported conditionally (CI-6); the switch of env validation in CI to `SKIP_ENV_VALIDATION` is `skip`, pending a team decision.
+Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreBuildErrors` removal is ported conditionally (CI-6; not yet applied: CI has no week of green web typecheck on `electronic-invoicing`, and the team must be told first); the switch of env validation in CI to `SKIP_ENV_VALIDATION` is `skip`, pending a team decision.
 
 ## Ledger
 | item | template_source | status | ticket | accounting_paths | notes |
