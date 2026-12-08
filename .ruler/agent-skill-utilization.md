@@ -45,8 +45,11 @@ When a task matches a skill's trigger, **load that skill first** for specialized
 | `security-hardening` | Auth, CORS, input validation, secrets, opt-in hardening flags |
 | `vercel-react-best-practices` | React/Next.js performance patterns |
 | `web-design-guidelines` | UI review, accessibility, UX audit |
+| `observability-sentry` | Opt-in Sentry, OpenTelemetry and PostHog; scrubbers and redaction lists |
+| `redis-caching` | Optional Redis counters for auth rate limits and the API throttler |
+| `mobile-store-release` | Mobile release builds, iOS privacy manifest, store privacy answers |
 
-> Accounting: the template's `aws-infrastructure`, `docker-deployment`, `nginx-proxy` and `ci-cd-pipelines` skills describe its deploy stack (PRD D10) and are not ported; `mobile-store-release` waits for the MOB tickets; `redis-caching` and `observability-sentry` wait for RED-1/RED-2 and OBS-3 to OBS-5; `grilling` is out of scope (AGT-2).
+> Accounting: the template's `aws-infrastructure`, `docker-deployment`, `nginx-proxy` and `ci-cd-pipelines` skills describe its deploy stack (PRD D10) and are not ported; `mobile-store-release`, `redis-caching` and `observability-sentry` were added once MOB-1 to MOB-4, RED-1/RED-2 and OBS-3 to OBS-5 landed, rewritten for accounting (no RBAC cache, no account deletion); `grilling` is out of scope (AGT-2).
 
 ### Agents (`.claude/agents/`)
 
