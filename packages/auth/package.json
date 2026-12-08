@@ -32,6 +32,10 @@
 		"./auth-logger": {
 			"types": "./dist/auth-logger.d.ts",
 			"default": "./dist/auth-logger.js"
+		},
+		"./rate-limit-storage": {
+			"types": "./dist/rate-limit-storage.d.ts",
+			"default": "./dist/rate-limit-storage.js"
 		}
 	},
 	"scripts": {

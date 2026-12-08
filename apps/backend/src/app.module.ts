@@ -13,6 +13,8 @@ import { HttpExceptionFilter } from "@/common/filters/http-exception.filter"
 import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
 import { IdempotencyInterceptor } from "@/common/interceptors/idempotency.interceptor"
 import { RealtimeModule } from "@/common/realtime/realtime.module"
+import { resolveRedisSettings } from "@/common/redis/redis-settings"
+import { RedisModule } from "@/common/redis/redis.module"
 import { FreshActorGuard } from "@/common/security/fresh-actor.guard"
 import { WorkspaceContextMiddleware } from "@/common/security/workspace-context"
 import { buildThrottlerOptions, resolveThrottleSettings } from "@/common/throttle/throttle.config"
@@ -23,10 +25,18 @@ import { V1Module } from "@/modules/v1/v1.module"
 
 import { ORPCCommonModule } from "./common/orpc/orpc.module"
 import { env } from "./config/env.config"
-import { buildPinoHttpOptions, resolveLogFormat, resolveLogLevel } from "./config/pino-logger.config"
+import {
+	buildPinoHttpOptions,
+	resolveLogFormat,
+	resolveLogLevel,
+} from "./config/pino-logger.config"
 
 // API-4: resolved once; disabled (default) registers neither the module nor the guard.
-const throttle = resolveThrottleSettings(env as unknown as Readonly<Record<string, string | undefined>>)
+const throttle = resolveThrottleSettings(
+	env as unknown as Readonly<Record<string, string | undefined>>
+)
+// RED-1: unset REDIS_URL (default) registers no Redis module and creates no client.
+const redis = resolveRedisSettings(env as unknown as Readonly<Record<string, string | undefined>>)
 
 @Module({
 	imports: [
@@ -37,11 +47,19 @@ const throttle = resolveThrottleSettings(env as unknown as Readonly<Record<strin
 			load: [() => env],
 		}),
 		ScheduleModule.forRoot(),
+		...(redis.url ? [RedisModule] : []),
 		...(throttle.enabled ? [ThrottlerModule.forRoot(buildThrottlerOptions(throttle))] : []),
 		// OBS-1: only with LOG_FORMAT=json. Routes `new Logger(...)` calls through pino.
 		// autoLogging is off; the slot ③ middleware writes the one request line.
 		...(resolveLogFormat(env.LOG_FORMAT) === "json"
-			? [LoggerModule.forRoot({ pinoHttp: buildPinoHttpOptions({ level: resolveLogLevel(env.LOG_LEVEL), autoLogging: false }) })]
+			? [
+					LoggerModule.forRoot({
+						pinoHttp: buildPinoHttpOptions({
+							level: resolveLogLevel(env.LOG_LEVEL),
+							autoLogging: false,
+						}),
+					}),
+				]
 			: []),
 		// Authentication (controllers disabled - we register versioned routes in setupBetterAuth)
 		AuthModule.forRoot({ auth: getAuth(), disableControllers: true }),

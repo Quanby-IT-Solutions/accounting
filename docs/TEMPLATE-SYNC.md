@@ -87,6 +87,7 @@ Integration specs that need a real database (`*.integration.spec.ts`, `packages/
 | API-4 | `88bc53d2` → API-4 | **empty** | Full-stack check with `THROTTLE_ENABLED=true`, trusted addresses and limits lowered to 5 (default) and 3 (strict): the 6th authenticated call from one client got 429 with `Retry-After: 60`; another client got 200; the 4th buyer-link call got 429; 12 rapid health calls were never throttled. |
 | DEP-2 (overrides) | `50ea9fd9` → DEP-2 overrides | **empty** | `pnpm audit --prod` went from 1 critical and 8 high to 0 and 0; 11 moderates remain (7 in Next 16.4.1, then minimatch, terser and glob 7.2.3). Only body-parser 2.3.0→2.4.0, cross-spawn 7.0.6→7.1.2, dompurify 3.4.17→3.5.1, engine.io 6.6.11→6.6.13, multer 2.4.0→2.5.0 and ws 8.21.3→8.23.1 changed version. Unit tests and the web e2e suite pass. Image builds not run locally (CI `DIFF_IMAGES=1`). |
 | DEP-2 (Next.js) | `4da3df24` → Next 16.4.5 | 84 lines, all client chunks | Responses, startup log, routes and check-client-bundle are identical. All 42 client chunk names change (42 removed, 42 added, same count), because Next's framework code changed (class D, expected). Only `next`, `@next/env` and `@next/swc-*` move 16.4.1 → 16.4.5. `pnpm audit --prod` moderates drop from 11 to 4 (minimatch, terser, glob 7.2.3). Web build, typecheck, web unit tests and the e2e suite (including offline-worker specs) pass. PDF preview: manual check still to do (needs an issued invoice; E2E-5). |
+| RED-1 | `8b78d8de` → RED-1 | **empty** | No Redis module, client or startup line without `REDIS_URL`. Live check with `REDIS_URL` on two backend replicas sharing one Redis 7: failed sign-ins alternating between replicas got 401 ten times and 429 on the 11th; the key was `qeinvoicing:auth-rate-limit:127.0.0.1\|/sign-in/email` with a 60 s TTL. With Redis frozen (`docker pause`): the first sign-in took 308 ms (250 ms timeout plus password check), the next three about 50 ms (cool-down, counted in memory), one warning was logged, and health answered 200 in 4 ms. |
 
 ## Summary
 | Destination | Files |
@@ -561,14 +562,14 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/web/services/analytics/posthog-identity.lazy.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
 | `apps/web/services/analytics/posthog-identity.test.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
 | `apps/web/services/analytics/posthog-identity.ts` | `453b7fa4..94c9e2c` added | port | OBS-5 | new |  |
-| `apps/backend/src/common/redis/auth-rate-limit.storage.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
-| `apps/backend/src/common/redis/auth-rate-limit.storage.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
-| `apps/backend/src/common/redis/redis.module.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
-| `apps/backend/src/common/redis/redis.module.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
-| `apps/backend/src/common/redis/redis.provider.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
-| `apps/backend/src/common/redis/redis.provider.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
-| `packages/auth/src/rate-limit-storage.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
-| `packages/auth/src/rate-limit-storage.ts` | `453b7fa4..94c9e2c` added | port | RED-1 | new |  |
+| `apps/backend/src/common/redis/auth-rate-limit.storage.spec.ts` | `453b7fa4..94c9e2c` added | adapt | RED-1 | new | RED-1: covered by degradation-gate.spec.ts, auth-rate-limit.storage.spec.ts, packages/auth/test/rate-limit-storage.test.mjs and a live two-replica run |
+| `apps/backend/src/common/redis/auth-rate-limit.storage.ts` | `453b7fa4..94c9e2c` added | in_progress | RED-1 | new | RED-1: registered only with REDIS_URL; F4 gate (250 ms timeout, 30 s cool-down, in-memory fallback) |
+| `apps/backend/src/common/redis/redis.module.spec.ts` | `453b7fa4..94c9e2c` added | adapt | RED-1 | new | RED-1: covered by degradation-gate.spec.ts, auth-rate-limit.storage.spec.ts, packages/auth/test/rate-limit-storage.test.mjs and a live two-replica run |
+| `apps/backend/src/common/redis/redis.module.ts` | `453b7fa4..94c9e2c` added | in_progress | RED-1 | new | RED-1: registered only with REDIS_URL; F4 gate (250 ms timeout, 30 s cool-down, in-memory fallback) |
+| `apps/backend/src/common/redis/redis.provider.spec.ts` | `453b7fa4..94c9e2c` added | adapt | RED-1 | new | RED-1: covered by degradation-gate.spec.ts, auth-rate-limit.storage.spec.ts, packages/auth/test/rate-limit-storage.test.mjs and a live two-replica run |
+| `apps/backend/src/common/redis/redis.provider.ts` | `453b7fa4..94c9e2c` added | in_progress | RED-1 | new | RED-1: registered only with REDIS_URL; F4 gate (250 ms timeout, 30 s cool-down, in-memory fallback) |
+| `packages/auth/src/rate-limit-storage.spec.ts` | `453b7fa4..94c9e2c` added | adapt | RED-1 | new | RED-1: covered by degradation-gate.spec.ts, auth-rate-limit.storage.spec.ts, packages/auth/test/rate-limit-storage.test.mjs and a live two-replica run |
+| `packages/auth/src/rate-limit-storage.ts` | `453b7fa4..94c9e2c` added | in_progress | RED-1 | new | RED-1: registered only with REDIS_URL; F4 gate (250 ms timeout, 30 s cool-down, in-memory fallback) |
 | `apps/backend/src/common/redis/resilient-throttler.storage.spec.ts` | `453b7fa4..94c9e2c` added | port | RED-2 | new |  |
 | `apps/backend/src/common/redis/resilient-throttler.storage.ts` | `453b7fa4..94c9e2c` added | port | RED-2 | new |  |
 | `docs/QA-SETUP-CHANGES.md` | `453b7fa4..94c9e2c` added | in_progress | SYNC-1 | new | template-upgrade guidance folded into docs/TEMPLATE-SYNC.md; SYNC-1: folded into 'Taking the next template update' |

@@ -79,6 +79,10 @@ export const env = createEnv({
 		THROTTLE_LIMIT: z.string().optional(),
 		THROTTLE_STRICT_TTL: z.string().optional(),
 		THROTTLE_STRICT_LIMIT: z.string().optional(),
+
+		// RED-1/RED-2: unset = no Redis client, in-memory counters (today); set to share counters across replicas
+		REDIS_URL: z.string().optional(),
+		REDIS_KEY_PREFIX: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

@@ -228,8 +228,15 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 	const structuredLogging = (globalThis as Record<symbol, unknown>)[
 		Symbol.for("quanby.auth.structured-logging-hooks")
 	] as
-		| { logger: NonNullable<BetterAuthOptions["logger"]>; wrapAdapter: <T extends object>(adapter: T) => T }
+		| {
+				logger: NonNullable<BetterAuthOptions["logger"]>
+				wrapAdapter: <T extends object>(adapter: T) => T
+		  }
 		| undefined
+	// RED-1: set only when the backend has REDIS_URL (rate-limit-storage.ts). Unset = today's memory store.
+	const rateLimitStorage = (globalThis as Record<symbol, unknown>)[
+		Symbol.for("quanby.auth.rate-limit-storage")
+	] as NonNullable<NonNullable<BetterAuthOptions["rateLimit"]>["customStorage"]> | undefined
 	const adapter = drizzleAdapter(db, {
 		provider: "pg",
 		schema: {
@@ -277,6 +284,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		account: { accountLinking: { enabled: false } },
 		rateLimit: {
 			enabled: true,
+			...(rateLimitStorage ? { customStorage: rateLimitStorage } : {}),
 			window: 60,
 			max: 60,
 			customRules: {

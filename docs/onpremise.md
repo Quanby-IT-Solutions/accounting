@@ -167,3 +167,11 @@ If the backend starts in `trusted` mode with `NODE_ENV=production` and an empty 
 ## Optional API throttling
 
 `THROTTLE_ENABLED=true` (API-4, off by default) adds a per-client limit to the API: 600 requests per minute by default (`THROTTLE_LIMIT`, `THROTTLE_TTL` in ms), and 10 per minute on public buyer links and their PDFs (`THROTTLE_STRICT_LIMIT`, `THROTTLE_STRICT_TTL`). Offline sync, OCR, upload and health are never throttled. It requires `AUTH_CLIENT_ADDRESS_MODE=trusted` ("Enabling trusted client address" above). Without it, the throttler stays off and startup logs a warning, because every request through the web proxy would otherwise share one limit. Throttled calls get 429 with `Retry-After`, which the web app already shows as "Too many attempts".
+
+## Optional Redis for several backend replicas
+
+Each backend process counts sign-in attempts in its own memory, so with two replicas a limit of 10 failed sign-ins per minute becomes 10 per replica. A single backend (the Compose default) doesn't need Redis.
+
+To share the counts, run a Redis 6 or later that only the backends can reach, then set `REDIS_URL` (for example `redis://redis:6379`) on every backend. Keys start with `REDIS_KEY_PREFIX` (default `qeinvoicing`), are named `qeinvoicing:auth-rate-limit:<address>|<path>`, and expire with their window. No Redis service is added to the compose files; add your own.
+
+If Redis stops answering, each counter call gives up after 250 ms and that request is counted in the backend's memory instead, exactly as without Redis. The backend then skips Redis for 30 seconds before trying again, logs one warning per minute while it is down, and logs once when it is back. Sign-in and health keep working. To turn it off, unset `REDIS_URL` and restart.
