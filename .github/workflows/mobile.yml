@@ -11,11 +11,17 @@ on:
     paths:
       - "apps/mobile/**"
       - ".github/workflows/mobile.yml"
+      # MOB-4: test/redaction_test.dart checks the Dart mirror against these.
+      - "packages/observability/src/redaction-manifest.json"
+      - "packages/observability/src/redaction.ts"
   push:
     branches: [electronic-invoicing]
     paths:
       - "apps/mobile/**"
       - ".github/workflows/mobile.yml"
+      # MOB-4: test/redaction_test.dart checks the Dart mirror against these.
+      - "packages/observability/src/redaction-manifest.json"
+      - "packages/observability/src/redaction.ts"
   workflow_dispatch:
 
 permissions:

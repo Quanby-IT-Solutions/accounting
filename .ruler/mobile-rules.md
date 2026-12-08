@@ -56,6 +56,12 @@ Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed
 - Sign-out ends the backend session and purges the cookie jar and secure storage in `finally`.
 - Show fixed, mapped error strings (`auth_error_message.dart`). Never show `error.toString()`, a server message or a URL. Log only in `kDebugMode`, and never a response body.
 
+## Crash reporting and analytics (MOB-4, P14)
+
+- Sentry and PostHog are off unless `SENTRY_DSN`, or `POSTHOG_TOKEN` with an `https://` `POSTHOG_HOST`, are passed with `--dart-define`. Keep every SDK call behind `SentryConstants.isEnabled` or `PosthogConstants.isEnabled`; don't add `sentry_dio` or HTTP breadcrumbs.
+- Everything leaving the device goes through `lib/services/observability/` (`scrubSentryEvent`, `scrubBreadcrumb`, `scrubAnalyticsProperties`), the Dart port of `packages/observability`. Change a redaction list in the TypeScript package first, then mirror it in `redacted_fields.dart`; `test/redaction_test.dart` enforces it.
+- Analytics identity is `hashAnalyticsId('user', id)` only, set through `AnalyticsIdentity` from `AuthState`. Sentry carries no user. Never send an email, name, TIN, amount, invoice number, token or URL with a token as a property.
+
 ## Accounting rules on mobile
 
 - Workspace (MOB-2): `WorkspaceController` (`features/workspace/presentation/providers/workspace_provider.dart`) resolves the company and branch from `/client-workspaces` and `/branch-workspaces`; the router keeps a signed-in user on `/workspace` until it is ready. `WorkspaceInterceptor` adds `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` from the resolved workspace only and strips any a caller set; never set them by hand. The headers never grant access (P02). "All branches" cannot issue (P04).

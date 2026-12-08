@@ -66,5 +66,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<!-- PostHog (MOB-4): the native SDK must not start itself from this plist.
+	     It is set up from Dart only when POSTHOG_TOKEN and POSTHOG_HOST are
+	     passed with dart-define. Same switch as AndroidManifest.xml. -->
+	<key>com.posthog.posthog.AUTO_INIT</key>
+	<false/>
 </dict>
 </plist>

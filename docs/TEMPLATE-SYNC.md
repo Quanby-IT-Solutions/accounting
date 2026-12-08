@@ -377,9 +377,9 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/mobile/ios/RunnerTests/RunnerTests.swift` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/lib/app.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/lib/core/constants/api_constants.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
-| `apps/mobile/lib/core/constants/posthog_constants.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/lib/core/constants/redacted_fields.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/lib/core/constants/sentry_constants.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/core/constants/posthog_constants.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/lib/core/constants/posthog_constants.dart | MOB-4: adapted; keys POSTHOG_TOKEN and POSTHOG_HOST (DOMAIN-MODEL), both required, https host, no default host |
+| `apps/mobile/lib/core/constants/redacted_fields.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/lib/core/constants/redacted_fields.dart | MOB-4: adapted; mirrors accounting manifest classes plus query params and path segments |
+| `apps/mobile/lib/core/constants/sentry_constants.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/lib/core/constants/sentry_constants.dart | MOB-4: adapted; on when SENTRY_DSN is set, no SENTRY_ENABLED or SENTRY_ENVIRONMENT define |
 | `apps/mobile/lib/core/extensions/context_extensions.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
 | `apps/mobile/lib/core/navigation/app_router.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/lib/core/navigation/app_router.g.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
@@ -418,7 +418,7 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/mobile/lib/features/home/presentation/screens/home_screen.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/lib/features/home/presentation/widgets/dashboard_tab.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
 | `apps/mobile/lib/features/home/presentation/widgets/notification_settings_tile.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
-| `apps/mobile/lib/features/home/presentation/widgets/preview_features_tile.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/features/home/presentation/widgets/preview_features_tile.dart` | `453b7fa4..94c9e2c` added | skip | MOB-4 | — | MOB-4: skip; mobile feature flags out of scope (ticket) |
 | `apps/mobile/lib/features/home/presentation/widgets/settings_tab.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
 | `apps/mobile/lib/features/notifications/presentation/providers/notification_provider.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
 | `apps/mobile/lib/features/notifications/presentation/screens/notification_settings_screen.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
@@ -441,10 +441,10 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/mobile/lib/features/todos/presentation/widgets/edit_todo_dialog.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
 | `apps/mobile/lib/features/todos/presentation/widgets/todo_card.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
 | `apps/mobile/lib/main.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
-| `apps/mobile/lib/services/analytics/analytics_identity_marker.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/lib/services/analytics/analytics_screens.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/lib/services/analytics/analytics_service.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/lib/services/analytics/feature_flags.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/lib/services/analytics/analytics_identity_marker.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/lib/services/analytics/analytics_service.dart | MOB-4: merged into analytics_service.dart; stores the hashed ID |
+| `apps/mobile/lib/services/analytics/analytics_screens.dart` | `453b7fa4..94c9e2c` added | skip | MOB-4 | — | MOB-4: skip; tab naming for the template bottom bar, which accounting has no |
+| `apps/mobile/lib/services/analytics/analytics_service.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/lib/services/analytics/analytics_service.dart | MOB-4: adapted; hashed distinct ID, no replay, surveys or flags; scrubbed with the shared analytics rules |
+| `apps/mobile/lib/services/analytics/feature_flags.dart` | `453b7fa4..94c9e2c` added | skip | MOB-4 | — | MOB-4: skip; mobile feature flags out of scope (ticket) |
 | `apps/mobile/lib/services/api/api_client.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/lib/services/api/api_client.g.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/lib/services/api/api_interceptors.dart` | `453b7fa4..94c9e2c` deleted | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: deleted in the template; accounting has no copy, nothing to do |
@@ -474,23 +474,23 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/mobile/pubspec.lock` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/pubspec.yaml` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/scripts/flutter-test.mjs` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: the app is outside the pnpm workspace; Flutter runs directly in the Mobile job |
-| `apps/mobile/test/analytics_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/test/analytics_identity_marker_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/test/analytics_screens_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/test/analytics_scrub_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/analytics_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/test/analytics_identity_test.dart | MOB-4: rewritten for accounting AuthState |
+| `apps/mobile/test/analytics_identity_marker_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/test/analytics_identity_test.dart | MOB-4: merged |
+| `apps/mobile/test/analytics_screens_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-4 | — | MOB-4: skip with analytics_screens.dart |
+| `apps/mobile/test/analytics_scrub_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/test/redaction_test.dart | MOB-4: replaced by parity tests against the TypeScript scrubbers |
 | `apps/mobile/test/api_config_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/test/app_redirect_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/test/auth_hardening_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/test/auth_log_redaction_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/test/cookie_jar_purge_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/test/delete_account_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: no sign-up or self-service account deletion (PRD D8) |
-| `apps/mobile/test/feature_flags_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/feature_flags_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-4 | — | MOB-4: skip with feature_flags.dart |
 | `apps/mobile/test/notification_permission_ask_once_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
 | `apps/mobile/test/notification_permission_startup_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
-| `apps/mobile/test/posthog_constants_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/posthog_constants_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/test/analytics_identity_test.dart | MOB-4: merged (off-by-default checks) |
 | `apps/mobile/test/privacy_manifest_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-3 | new | store account deletion: SKIP D8; MOB-3: not in MOB-1; release hardening |
-| `apps/mobile/test/sentry_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
-| `apps/mobile/test/sentry_redaction_parity_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-4 | new | store account deletion: SKIP D8; MOB-4: not in MOB-1; arrives with Sentry and PostHog |
+| `apps/mobile/test/sentry_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-4 | — | MOB-4: skip; accounting sends no Sentry user (scrubErrorReport drops it) |
+| `apps/mobile/test/sentry_redaction_parity_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/test/redaction_test.dart | MOB-4: adapted; checks manifest JSON and redaction.ts |
 | `apps/mobile/test/widget_test.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/turbo.json` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: the app is outside the pnpm workspace; Flutter runs directly in the Mobile job |
 | `scripts/check-apk-assets.sh` | `453b7fa4..94c9e2c` added | port | MOB-3 | new |  |

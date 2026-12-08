@@ -1,6 +1,6 @@
 # Quanby E-Invoicing mobile
 
-Flutter client for the accounting backend (PRD D2, `docs/mobile-app-implementation-handoff.md`). MOB-1 restored it from `turbo-template` as a shell: sign in, session check, sign out. MOB-2 added workspace selection. Release hardening (MOB-3), Sentry and PostHog (MOB-4) and the invoicing screens (hand-off backlog) come later.
+Flutter client for the accounting backend (PRD D2, `docs/mobile-app-implementation-handoff.md`). MOB-1 restored it from `turbo-template` as a shell: sign in, session check, sign out. MOB-2 added workspace selection and MOB-4 opt-in Sentry and PostHog. Release hardening (MOB-3) and the invoicing screens (hand-off backlog) come later.
 
 It sits **outside** the pnpm workspace (`!apps/mobile` in `pnpm-workspace.yaml`) and the Docker build context (`.dockerignore`). `pnpm install`, `pnpm build`, `pnpm test` and the production images never see it, and machines without Flutter are unaffected. Run Flutter commands directly in this folder.
 
@@ -67,3 +67,19 @@ After sign-in the app resolves the company and branch before any protected scree
 - A 403 that rejects the workspace (the backend's fixed workspace and branch messages) drops it and sends the user back to selection with a notice. Other 403s, such as a missing page grant, keep it. A timeout while loading shows Retry (P01).
 
 Screens that load workspace data must watch `currentWorkspaceProvider` (or `workspaceControllerProvider`), so a switch or rejection clears them.
+
+## Crash reporting and analytics (off by default)
+
+Sentry and PostHog are compiled in but start only when their `--dart-define` keys are set (MOB-4, PRD D3). Without them neither SDK initialises and no request goes to either host.
+
+```bash
+flutter build apk --release \
+  --dart-define=API_BASE_URL=https://qcas-be.quanbyit.com/api \
+  --dart-define=SENTRY_DSN=https://<key>@<org>.ingest.sentry.io/<project> \
+  --dart-define=POSTHOG_TOKEN=phc_<project token> \
+  --dart-define=POSTHOG_HOST=https://us.i.posthog.com
+```
+
+- **Sentry** turns on with `SENTRY_DSN`. Errors only: no tracing, screenshots, view hierarchy, PII or HTTP breadcrumbs. Every event and breadcrumb goes through `scrubSentryEvent` / `scrubBreadcrumb` (`lib/services/observability/sentry_scrub.dart`), the Dart port of `packages/observability`'s `scrubErrorReport`. It drops the user, cookies, body, query string and all but four headers, strips tokens from URLs, and removes TINs, emails and SQL bind values from messages.
+- **PostHog** needs both `POSTHOG_TOKEN` and an `https://` `POSTHOG_HOST`; there is no default host. Sign-in identifies with the SHA-256 hash the backend and web use (`qeinvoicing:user:<id>`), never the raw ID, email or name; sign-out resets. No session replay, surveys or feature flags. Event properties go through `scrubAnalyticsProperties`, the port of `scrubEventProperties`. The native SDKs' own start-up is off (`com.posthog.posthog.AUTO_INIT` in AndroidManifest.xml and Info.plist).
+- The redaction lists in `lib/core/constants/redacted_fields.dart` mirror `packages/observability/src/redaction-manifest.json` and `redaction.ts`; `test/redaction_test.dart` fails if they drift, and checks the Dart functions give the TypeScript answers.

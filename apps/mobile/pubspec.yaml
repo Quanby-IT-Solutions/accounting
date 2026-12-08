@@ -38,6 +38,13 @@ dependencies:
   # Local storage for preferences
   shared_preferences: ^2.5.3
 
+  # Crash reporting and product analytics (MOB-4). Off unless SENTRY_DSN or
+  # POSTHOG_TOKEN and POSTHOG_HOST are passed with --dart-define.
+  sentry_flutter: ^9.26.0
+  posthog_flutter: ^5.58.4
+  # SHA-256 for the analytics distinct ID (same hash as the backend and web).
+  crypto: ^3.0.7
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -29,6 +29,13 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- PostHog (MOB-4): the native SDK must not start itself from this
+             manifest. It is set up from Dart only when POSTHOG_TOKEN and
+             POSTHOG_HOST are passed with dart-define
+             (lib/core/constants/posthog_constants.dart). -->
+        <meta-data
+            android:name="com.posthog.posthog.AUTO_INIT"
+            android:value="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
