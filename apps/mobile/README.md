@@ -34,9 +34,7 @@ flutter build apk --release --dart-define=API_BASE_URL=https://qcas-be.quanbyit.
 
 A release build without `API_BASE_URL`, or with a non-`https://` one, refuses to start.
 
-Application ID for development builds: `com.quanby.einvoicing.dev` (Android `applicationId`, iOS bundle ID).
-
-**Store application ID: not yet confirmed.** The product owner confirms it before the first store upload, and it is recorded here (MOB-3). An Android application ID cannot change after the first upload. Until then, release builds keep the development ID.
+**Store application ID: `com.quanby.einvoicing`** (Android `applicationId`, iOS bundle ID for Release and Profile). Debug builds use `com.quanby.einvoicing.dev`, so a development build installs beside the store app. Chosen on 8 December 2026 at the project owner's request (MOB-3); nothing has been uploaded yet, so confirm it before the first store upload. After that upload it can never change.
 
 ## Backend origin
 

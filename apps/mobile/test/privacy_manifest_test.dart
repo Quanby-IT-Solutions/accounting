@@ -201,6 +201,28 @@ void main() {
       }
     });
 
+    test('release builds use the store ID; debug builds add .dev', () {
+      // MOB-3. The store ID can never change after the first store upload.
+      final gradle = read('android/app/build.gradle.kts');
+      expect(gradle, contains('applicationId = "com.quanby.einvoicing"'));
+      expect(gradle, contains('applicationIdSuffix = ".dev"'));
+      // One Runner bundle ID per configuration, in the order Xcode lists
+      // them: Profile and Release ship, Debug is the development app.
+      final pbxproj = read('ios/Runner.xcodeproj/project.pbxproj');
+      final runner = RegExp(
+        r'PRODUCT_BUNDLE_IDENTIFIER = (com\.quanby\.einvoicing(?:\.dev)?);'
+        r'[\s\S]*?name = (\w+);',
+      ).allMatches(pbxproj);
+      expect(
+        {for (final m in runner) m.group(2): m.group(1)},
+        {
+          'Profile': 'com.quanby.einvoicing',
+          'Debug': 'com.quanby.einvoicing.dev',
+          'Release': 'com.quanby.einvoicing',
+        },
+      );
+    });
+
     test('symbols and obfuscation maps are never committed', () {
       final ignore = read('.gitignore');
       expect(ignore, contains('app.*.symbols'));

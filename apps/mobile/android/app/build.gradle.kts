@@ -28,13 +28,14 @@ android {
         // It was `com.example.mobile`, the Android sample namespace, which Play
         // rejects and which any other app could also claim.
         //
-        // Accounting (MOB-1): the development ID. The store ID is confirmed by
-        // the product owner before the first store upload (MOB-3).
+        // Accounting (MOB-3): the store ID. Debug builds add ".dev" (below), so
+        // a development build installs beside the store app. The Kotlin
+        // namespace stays com.quanby.einvoicing.dev; it is not user-visible.
         //
         // WARNING: this value CANNOT be changed after the first store publish.
         // Changing it produces a different app: existing installs never receive
         // the update, and the old id can never be reused. Decide it once.
-        applicationId = "com.quanby.einvoicing.dev"
+        applicationId = "com.quanby.einvoicing"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -81,6 +82,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // com.quanby.einvoicing.dev: development builds never replace the
+            // store app on a device.
+            applicationIdSuffix = ".dev"
+        }
         release {
             // Signed with the release config when keystore material is
             // present. When it is absent the build fails rather than emitting
