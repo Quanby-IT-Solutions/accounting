@@ -1,6 +1,6 @@
 # Quanby E-Invoicing
 
-Current product release: **Quanby E-Invoicing — Version 1** (`1.0.0`). Product identity is separate from API versions and BIR payload profile versions; existing issued archive identities remain captured facts.
+Current product release: **Quanby E-Invoicing — Version 1** (`1.0.0`). Product identity is separate from API versions and BIR payload profile versions; existing issued archive identities remain captured facts. Releases are cut by pushing a `v1.<minor>.<patch>` tag on `electronic-invoicing`; see [Releases and release notes](docs/RELEASE-AND-CHANGELOG.md).
 
 The `electronic-invoicing` branch runs the invoice workspace against the existing shared database.
 

@@ -249,8 +249,8 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `.husky/pre-push` | `453b7fa4..94c9e2c` added | port | CI-4 | new |  |
 | `.github/workflows/auto-draft-pr.yml` | `453b7fa4..94c9e2c` added | in_progress | CI-5 | new | CI-5: same-line Also touches labels fixed; draft PRs target electronic-invoicing, copy issue labels, branch name only via env |
 | `scripts/tickets-to-issues.mjs` | `453b7fa4..94c9e2c` added | in_progress | CI-5 | new | CI-5: same-line Also touches labels fixed; draft PRs target electronic-invoicing, copy issue labels, branch name only via env |
-| `.github/workflows/release-changelog.yml` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
-| `docs/RELEASE-AND-CHANGELOG.md` | `453b7fa4..94c9e2c` added | port | CI-8 | new |  |
+| `.github/workflows/release-changelog.yml` | `453b7fa4..94c9e2c` added | in_progress | CI-8 | new | CI-8: on a v1.x.y tag on electronic-invoicing; GitHub release only, nothing committed back; notes from scripts/release-notes.mjs (+ test) |
+| `docs/RELEASE-AND-CHANGELOG.md` | `453b7fa4..94c9e2c` added | in_progress | CI-8 | new | CI-8: rewritten: product vs API vs BIR payload profile versions |
 | `packages/auth/src/auth-cli.config.ts` | `453b7fa4..94c9e2c` added | in_progress | DEP-1 | new | DEP-1: CLI entry for pnpm auth:generate; script uses an unreachable DATABASE_URL so it can't connect |
 | `patches/deepmerge@4.3.1.patch` | `453b7fa4..94c9e2c` added | adapt | DEP-1/DEP-2 | new | DEP-2: not applied: they fix moderate advisories, and the only remaining glob finding is glob@7.2.3, which they don't target. High and critical are 0 without them |
 | `patches/glob@10.5.0.patch` | `453b7fa4..94c9e2c` added | adapt | DEP-1/DEP-2 | new | DEP-2: not applied: they fix moderate advisories, and the only remaining glob finding is glob@7.2.3, which they don't target. High and critical are 0 without them |
