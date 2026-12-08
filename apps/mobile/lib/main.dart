@@ -23,6 +23,9 @@ Future<void> main() async {
         dioProvider.overrideWithValue(apiClient.dio),
         // Sign-out purges the very jar the client writes to.
         cookieJarProvider.overrideWithValue(apiClient.cookieJar),
+        workspaceInterceptorProvider.overrideWithValue(
+          apiClient.workspaceInterceptor,
+        ),
       ],
       child: const App(),
     ),

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/workspace/presentation/widgets/workspace_indicator.dart';
 import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 
-/// Signed-in placeholder (MOB-1). Workspace selection arrives with MOB-2 and
-/// invoicing screens with the mobile hand-off backlog.
+/// Signed-in placeholder (MOB-1). The app bar shows the resolved workspace
+/// (MOB-2); invoicing screens arrive with the mobile hand-off backlog.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -16,7 +17,7 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Quanby E-Invoicing'),
+        title: const WorkspaceIndicator(),
         actions: const [ThemeModeIconButton()],
       ),
       body: SafeArea(

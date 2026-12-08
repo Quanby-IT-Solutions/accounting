@@ -6,6 +6,8 @@ import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/home/presentation/screens/home_screen.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/features/workspace/presentation/screens/workspace_screen.dart';
 
 part 'app_router.g.dart';
 
@@ -19,6 +21,9 @@ class AppRoutes {
   /// Shown until the launch's session check answers, and with a retry while
   /// it can't get an answer (P01).
   static const startup = '/startup';
+
+  /// Company and branch selection, and its loading and retry states (MOB-2).
+  static const workspace = '/workspace';
 }
 
 /// Where the router sends [location], or `null` to stay.
@@ -29,13 +34,20 @@ class AppRoutes {
 /// network has not answered either: it keeps the startup screen (with retry)
 /// rather than signing the user out. Later loading states (sign-in,
 /// sign-out) count as signed out: sign-out relies on /login showing at once.
+///
+/// [workspaceReady] is whether a company and branch are resolved. Until they
+/// are, a signed-in user stays on [AppRoutes.workspace]: no protected screen
+/// opens without a workspace (P02).
 String? appRedirect({
   required String location,
   required bool sessionChecked,
   required bool authenticated,
+  required bool workspaceReady,
 }) {
   final isOnStartup = location == AppRoutes.startup;
   final isOnLogin = location == AppRoutes.login;
+  final isOnWorkspace = location == AppRoutes.workspace;
+  final signedInHome = workspaceReady ? AppRoutes.home : AppRoutes.workspace;
 
   // 1. Session check not answered → wait on the startup screen.
   if (!sessionChecked) {
@@ -44,7 +56,7 @@ String? appRedirect({
 
   // 2. Leaving startup → wherever the session says.
   if (isOnStartup) {
-    return authenticated ? AppRoutes.home : AppRoutes.login;
+    return authenticated ? signedInHome : AppRoutes.login;
   }
 
   // 3. Not authenticated → login.
@@ -52,8 +64,12 @@ String? appRedirect({
     return isOnLogin ? null : AppRoutes.login;
   }
 
-  // 4. Authenticated but on login → home.
-  if (isOnLogin) return AppRoutes.home;
+  // 4. Authenticated but on login → home, or workspace selection first.
+  if (isOnLogin) return signedInHome;
+
+  // 5. No workspace yet → selection; a resolved one leaves selection.
+  if (!workspaceReady) return isOnWorkspace ? null : AppRoutes.workspace;
+  if (isOnWorkspace) return AppRoutes.home;
 
   return null;
 }
@@ -81,6 +97,7 @@ GoRouter appRouter(Ref ref) {
     if (sessionAnswered(next)) sessionChecked = true;
     refreshNotifier.value++;
   });
+  ref.listen(workspaceControllerProvider, (_, _) => refreshNotifier.value++);
 
   final router = GoRouter(
     initialLocation: AppRoutes.home,
@@ -91,6 +108,8 @@ GoRouter appRouter(Ref ref) {
         location: state.matchedLocation,
         sessionChecked: sessionChecked,
         authenticated: !authState.isLoading && authState.value != null,
+        workspaceReady:
+            readyWorkspace(ref.read(workspaceControllerProvider)) != null,
       );
     },
     routes: [
@@ -101,6 +120,10 @@ GoRouter appRouter(Ref ref) {
       GoRoute(
         path: AppRoutes.login,
         builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.workspace,
+        builder: (context, state) => const WorkspaceScreen(),
       ),
       GoRoute(
         path: AppRoutes.home,

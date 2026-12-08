@@ -1,6 +1,6 @@
 # Quanby E-Invoicing mobile
 
-Flutter client for the accounting backend (PRD D2, `docs/mobile-app-implementation-handoff.md`). MOB-1 restored it from `turbo-template` as a shell: sign in, session check, sign out. Workspace selection (MOB-2), release hardening (MOB-3), Sentry and PostHog (MOB-4) and the invoicing screens (hand-off backlog) come later.
+Flutter client for the accounting backend (PRD D2, `docs/mobile-app-implementation-handoff.md`). MOB-1 restored it from `turbo-template` as a shell: sign in, session check, sign out. MOB-2 added workspace selection. Release hardening (MOB-3), Sentry and PostHog (MOB-4) and the invoicing screens (hand-off backlog) come later.
 
 It sits **outside** the pnpm workspace (`!apps/mobile` in `pnpm-workspace.yaml`) and the Docker build context (`.dockerignore`). `pnpm install`, `pnpm build`, `pnpm test` and the production images never see it, and machines without Flutter are unaffected. Run Flutter commands directly in this folder.
 
@@ -55,3 +55,15 @@ No backend code changes for mobile.
 - Accounts with two-factor authentication, and accounts that must change their password, get a "finish this on the web" notice (hand-off F1). A forced-password-change session is ended at once. The full flows are in the mobile backlog.
 - If the launch's session check times out or the server errors, the app shows Retry and keeps the stored session. Only an answer from the server signs the user out (P01).
 - Sign-out ends the backend session, then purges the cookie jar and all secure storage on the device, even when the network call fails.
+
+## Workspace
+
+After sign-in the app resolves the company and branch before any protected screen opens (MOB-2, hand-off F1 steps 3 to 6). It uses the endpoints the web app already uses; no backend change.
+
+- `GET /api/v1/client-workspaces` lists the companies. Staff, and anyone the server does not offer the company selector, stay in their home company with no switch. A firm administrator picks the seller company; the app calls `POST /api/v1/client-workspaces/switch`, which moves the server session, and checks the answer names that company.
+- `GET /api/v1/branch-workspaces` lists the branches. Staff get their assigned branch. An administrator with one branch opens it; with several, the head office is preselected and they confirm. "All branches" is offered to administrators as a reporting context; it cannot issue (P04).
+- `WorkspaceInterceptor` (`lib/services/api/workspace_interceptor.dart`) adds `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` from the resolved workspace to every protected call, and removes any such header a caller set. Auth calls carry none; the workspace endpoints carry no branch, as on the web. The headers bind a request to its workspace; the backend still decides access from the session (P02).
+- The app bar shows the company and branch. Users with a choice tap it to switch: in-flight requests are cancelled and screens that watch the workspace are rebuilt from nothing (P03).
+- A 403 that rejects the workspace (the backend's fixed workspace and branch messages) drops it and sends the user back to selection with a notice. Other 403s, such as a missing page grant, keep it. A timeout while loading shows Retry (P01).
+
+Screens that load workspace data must watch `currentWorkspaceProvider` (or `workspaceControllerProvider`), so a switch or rejection clears them.

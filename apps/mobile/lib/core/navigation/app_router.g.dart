@@ -8,32 +8,32 @@ part of 'app_router.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Provides the [GoRouter] instance configured with redirect logic
-/// based on onboarding and authentication state.
+/// Provides the [GoRouter] instance configured with redirect logic based on
+/// the authentication state.
 ///
 /// Uses [refreshListenable] so the **same** GoRouter instance re-evaluates
-/// its redirect whenever auth or onboarding state changes, instead of
-/// recreating the router (which would not trigger a navigation).
+/// its redirect whenever auth state changes, instead of recreating the router
+/// (which would not trigger a navigation).
 
 @ProviderFor(appRouter)
 const appRouterProvider = AppRouterProvider._();
 
-/// Provides the [GoRouter] instance configured with redirect logic
-/// based on onboarding and authentication state.
+/// Provides the [GoRouter] instance configured with redirect logic based on
+/// the authentication state.
 ///
 /// Uses [refreshListenable] so the **same** GoRouter instance re-evaluates
-/// its redirect whenever auth or onboarding state changes, instead of
-/// recreating the router (which would not trigger a navigation).
+/// its redirect whenever auth state changes, instead of recreating the router
+/// (which would not trigger a navigation).
 
 final class AppRouterProvider
     extends $FunctionalProvider<GoRouter, GoRouter, GoRouter>
     with $Provider<GoRouter> {
-  /// Provides the [GoRouter] instance configured with redirect logic
-  /// based on onboarding and authentication state.
+  /// Provides the [GoRouter] instance configured with redirect logic based on
+  /// the authentication state.
   ///
   /// Uses [refreshListenable] so the **same** GoRouter instance re-evaluates
-  /// its redirect whenever auth or onboarding state changes, instead of
-  /// recreating the router (which would not trigger a navigation).
+  /// its redirect whenever auth state changes, instead of recreating the router
+  /// (which would not trigger a navigation).
   const AppRouterProvider._()
     : super(
         from: null,
@@ -67,4 +67,4 @@ final class AppRouterProvider
   }
 }
 
-String _$appRouterHash() => r'21263bdf86d103be45a3bfeb19e9297d440e1784';
+String _$appRouterHash() => r'ab78dfe22c69d669c9fd5ab05fa527618d1852a7';

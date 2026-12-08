@@ -2,6 +2,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/services/api/workspace_interceptor.dart';
 import 'package:mobile/services/storage/secure_cookie_storage.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -26,6 +27,7 @@ part 'api_client.g.dart';
 Future<Dio> createDio(
   SecureStorageService storage, {
   required PersistCookieJar cookieJar,
+  WorkspaceInterceptor? workspaceInterceptor,
 }) async {
   // Better Auth performs CSRF validation on POST requests by checking
   // the Origin header against its trustedOrigins list. Native mobile
@@ -51,6 +53,9 @@ Future<Dio> createDio(
   // the same instance is reachable for the sign-out purge.
   dio.interceptors.add(CookieManager(cookieJar));
 
+  // Workspace headers, shared cancellation and 403 handling (MOB-2).
+  if (workspaceInterceptor != null) dio.interceptors.add(workspaceInterceptor);
+
   return dio;
 }
 
@@ -61,18 +66,29 @@ Future<Dio> createDio(
 /// Returning it makes the single store addressable by the code that must
 /// clear it.
 class ApiClient {
-  const ApiClient({required this.dio, required this.cookieJar});
+  const ApiClient({
+    required this.dio,
+    required this.cookieJar,
+    required this.workspaceInterceptor,
+  });
 
   final Dio dio;
   final PersistCookieJar cookieJar;
+  final WorkspaceInterceptor workspaceInterceptor;
 }
 
 /// Build the [Dio] client and hand back its jar alongside it.
 Future<ApiClient> createApiClient(SecureStorageService storage) async {
   final cookieJar = PersistCookieJar(storage: SecureCookieStorage());
+  final workspaceInterceptor = WorkspaceInterceptor();
   return ApiClient(
-    dio: await createDio(storage, cookieJar: cookieJar),
+    dio: await createDio(
+      storage,
+      cookieJar: cookieJar,
+      workspaceInterceptor: workspaceInterceptor,
+    ),
     cookieJar: cookieJar,
+    workspaceInterceptor: workspaceInterceptor,
   );
 }
 
@@ -94,4 +110,14 @@ PersistCookieJar cookieJar(Ref ref) {
 @Riverpod(keepAlive: true)
 Dio dio(Ref ref) {
   throw UnimplementedError('dioProvider must be overridden in ProviderScope');
+}
+
+/// Provider for the interceptor that binds requests to the workspace.
+///
+/// Overridden in main.dart with the instance installed on the live [Dio].
+@Riverpod(keepAlive: true)
+WorkspaceInterceptor workspaceInterceptor(Ref ref) {
+  throw UnimplementedError(
+    'workspaceInterceptorProvider must be overridden in ProviderScope',
+  );
 }

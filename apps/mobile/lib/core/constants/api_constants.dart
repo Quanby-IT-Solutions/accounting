@@ -73,4 +73,11 @@ class ApiConstants {
   static String get signIn => '$versionedUrl/auth/sign-in/email';
   static String get signOut => '$versionedUrl/auth/sign-out';
   static String get getSession => '$versionedUrl/auth/get-session';
+
+  // Workspace endpoints the web app already uses (MOB-2). The active company
+  // lives on the server session; the branch is chosen per request.
+  static String get clientWorkspaces => '$versionedUrl/client-workspaces';
+  static String get switchClientWorkspace =>
+      '$versionedUrl/client-workspaces/switch';
+  static String get branchWorkspaces => '$versionedUrl/branch-workspaces';
 }

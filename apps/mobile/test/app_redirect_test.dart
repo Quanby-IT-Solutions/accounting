@@ -10,10 +10,12 @@ void main() {
     String location, {
     bool sessionChecked = true,
     bool authenticated = false,
+    bool workspaceReady = true,
   }) => appRedirect(
     location: location,
     sessionChecked: sessionChecked,
     authenticated: authenticated,
+    workspaceReady: workspaceReady,
   );
 
   group('before the session check answers', () {
@@ -79,6 +81,48 @@ void main() {
     test('signed in leaves /login for Home', () {
       expect(redirect(AppRoutes.login, authenticated: true), AppRoutes.home);
       expect(redirect(AppRoutes.home, authenticated: true), isNull);
+    });
+  });
+
+  group('workspace (MOB-2)', () {
+    test('a signed-in user without a workspace goes to selection', () {
+      for (final location in [
+        AppRoutes.home,
+        AppRoutes.login,
+        AppRoutes.startup,
+      ]) {
+        expect(
+          redirect(location, authenticated: true, workspaceReady: false),
+          AppRoutes.workspace,
+          reason: location,
+        );
+      }
+    });
+
+    test('selection stays put until the workspace is resolved', () {
+      expect(
+        redirect(
+          AppRoutes.workspace,
+          authenticated: true,
+          workspaceReady: false,
+        ),
+        isNull,
+      );
+    });
+
+    test('a resolved workspace leaves selection for home', () {
+      expect(
+        redirect(AppRoutes.workspace, authenticated: true),
+        AppRoutes.home,
+      );
+      expect(redirect(AppRoutes.home, authenticated: true), isNull);
+    });
+
+    test('signed out never reaches workspace selection', () {
+      expect(
+        redirect(AppRoutes.workspace, workspaceReady: false),
+        AppRoutes.login,
+      );
     });
   });
 }

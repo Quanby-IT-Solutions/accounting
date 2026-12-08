@@ -121,3 +121,62 @@ final class DioProvider extends $FunctionalProvider<Dio, Dio, Dio>
 }
 
 String _$dioHash() => r'2ef0206054767ce9629e26a8223f386ed0a3475d';
+
+/// Provider for the interceptor that binds requests to the workspace.
+///
+/// Overridden in main.dart with the instance installed on the live [Dio].
+
+@ProviderFor(workspaceInterceptor)
+const workspaceInterceptorProvider = WorkspaceInterceptorProvider._();
+
+/// Provider for the interceptor that binds requests to the workspace.
+///
+/// Overridden in main.dart with the instance installed on the live [Dio].
+
+final class WorkspaceInterceptorProvider
+    extends
+        $FunctionalProvider<
+          WorkspaceInterceptor,
+          WorkspaceInterceptor,
+          WorkspaceInterceptor
+        >
+    with $Provider<WorkspaceInterceptor> {
+  /// Provider for the interceptor that binds requests to the workspace.
+  ///
+  /// Overridden in main.dart with the instance installed on the live [Dio].
+  const WorkspaceInterceptorProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'workspaceInterceptorProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$workspaceInterceptorHash();
+
+  @$internal
+  @override
+  $ProviderElement<WorkspaceInterceptor> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  WorkspaceInterceptor create(Ref ref) {
+    return workspaceInterceptor(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(WorkspaceInterceptor value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<WorkspaceInterceptor>(value),
+    );
+  }
+}
+
+String _$workspaceInterceptorHash() =>
+    r'ded3afa685257e1382e48a5457f537ed5d8cb3ad';

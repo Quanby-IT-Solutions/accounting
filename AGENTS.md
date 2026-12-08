@@ -478,7 +478,7 @@ apps/mobile/lib/
 │       ├── data/          # repositories, models (freezed + json_serializable)
 │       └── presentation/  # screens/, widgets/, providers/ (Riverpod), utils/
 ├── services/
-│   ├── api/               # api_client.dart (Dio + cookie jar)
+│   ├── api/               # api_client.dart (Dio + cookie jar), workspace_interceptor.dart
 │   └── storage/           # secure storage, secure cookie storage, theme
 └── shared/widgets/        # reusable UI
 ```
@@ -506,7 +506,8 @@ Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed
 
 ## Accounting rules on mobile
 
-- Workspace: protected calls carry `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` from the resolved workspace only (MOB-2). The headers never grant access (P02). "All branches" cannot issue (P04). Clear the previous workspace's data on a switch (P03).
+- Workspace (MOB-2): `WorkspaceController` (`features/workspace/presentation/providers/workspace_provider.dart`) resolves the company and branch from `/client-workspaces` and `/branch-workspaces`; the router keeps a signed-in user on `/workspace` until it is ready. `WorkspaceInterceptor` adds `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` from the resolved workspace only and strips any a caller set; never set them by hand. The headers never grant access (P02). "All branches" cannot issue (P04).
+- A screen that loads workspace data watches `currentWorkspaceProvider`, so a switch or a workspace 403 rebuilds it from nothing (P03). Use the shared cancel token (the default); don't pass a long-lived one of your own. Classify a workspace rejection with `isWorkspaceRejection` (`workspace_rules.dart`), not new message matching.
 - Access: page grants only (`packages/contracts/src/app-routes.ts`). No permission keys, and never unlock UI from a role name (PRD D6).
 - Money is a decimal string end to end; never parse it into `double` for a total, VAT or credit (P05). Business dates are Asia/Manila (P06). The server allocates invoice numbers (P07).
 - Offline: only prepared draft invoices may ever work offline; no automatic offline mutation queue (P12).
