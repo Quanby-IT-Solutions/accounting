@@ -1,6 +1,6 @@
 # Quanby E-Invoicing mobile
 
-Flutter client for the accounting backend (PRD D2, `docs/mobile-app-implementation-handoff.md`). MOB-1 restored it from `turbo-template` as a shell: sign in, session check, sign out. MOB-2 added workspace selection and MOB-4 opt-in Sentry and PostHog. Release hardening (MOB-3) and the invoicing screens (hand-off backlog) come later.
+Flutter client for the accounting backend (PRD D2, `docs/mobile-app-implementation-handoff.md`). MOB-1 restored it from `turbo-template` as a shell: sign in, session check, sign out. MOB-2 added workspace selection, MOB-3 release hardening and MOB-4 opt-in Sentry and PostHog. The invoicing screens (hand-off backlog) come later.
 
 It sits **outside** the pnpm workspace (`!apps/mobile` in `pnpm-workspace.yaml`) and the Docker build context (`.dockerignore`). `pnpm install`, `pnpm build`, `pnpm test` and the production images never see it, and machines without Flutter are unaffected. Run Flutter commands directly in this folder.
 
@@ -34,7 +34,9 @@ flutter build apk --release --dart-define=API_BASE_URL=https://qcas-be.quanbyit.
 
 A release build without `API_BASE_URL`, or with a non-`https://` one, refuses to start.
 
-Application ID for development builds: `com.quanby.einvoicing.dev` (Android `applicationId`, iOS bundle ID). The store ID is confirmed by the product owner before the first store upload (MOB-3).
+Application ID for development builds: `com.quanby.einvoicing.dev` (Android `applicationId`, iOS bundle ID).
+
+**Store application ID: not yet confirmed.** The product owner confirms it before the first store upload, and it is recorded here (MOB-3). An Android application ID cannot change after the first upload. Until then, release builds keep the development ID.
 
 ## Backend origin
 
@@ -83,3 +85,19 @@ flutter build apk --release \
 - **Sentry** turns on with `SENTRY_DSN`. Errors only: no tracing, screenshots, view hierarchy, PII or HTTP breadcrumbs. Every event and breadcrumb goes through `scrubSentryEvent` / `scrubBreadcrumb` (`lib/services/observability/sentry_scrub.dart`), the Dart port of `packages/observability`'s `scrubErrorReport`. It drops the user, cookies, body, query string and all but four headers, strips tokens from URLs, and removes TINs, emails and SQL bind values from messages.
 - **PostHog** needs both `POSTHOG_TOKEN` and an `https://` `POSTHOG_HOST`; there is no default host. Sign-in identifies with the SHA-256 hash the backend and web use (`qeinvoicing:user:<id>`), never the raw ID, email or name; sign-out resets. No session replay, surveys or feature flags. Event properties go through `scrubAnalyticsProperties`, the port of `scrubEventProperties`. The native SDKs' own start-up is off (`com.posthog.posthog.AUTO_INIT` in AndroidManifest.xml and Info.plist).
 - The redaction lists in `lib/core/constants/redacted_fields.dart` mirror `packages/observability/src/redaction-manifest.json` and `redaction.ts`; `test/redaction_test.dart` fails if they drift, and checks the Dart functions give the TypeScript answers.
+
+## Release builds (MOB-3)
+
+```bash
+flutter build apk --release \
+  --obfuscate --split-debug-info=build/debug-info \
+  --dart-define=API_BASE_URL=https://qcas-be.quanbyit.com/api
+bash ../../scripts/check-apk-assets.sh build/app/outputs/flutter-apk/app-release.apk
+```
+
+- `--obfuscate --split-debug-info` keeps Dart symbols out of the APK. Keep `build/debug-info` (git-ignored) with the release, privately: it is needed to read crash stack traces. Never upload it with the app.
+- Release signing needs `android/key.properties` or the `ANDROID_KEYSTORE_*` variables; without them the build fails rather than producing a debug-signed release.
+- `scripts/check-apk-assets.sh` fails if the APK contains an `.env`, key material, `key.properties`, Dart symbols or an obfuscation map.
+- Android denies cleartext traffic in release and profile builds (only the debug manifest allows it). iOS has no App Transport Security exception, so it allows HTTPS only. A local iOS simulator build against `http://localhost` may need a debug-only ATS exception; none is committed.
+- `ios/Runner/PrivacyInfo.xcprivacy` declares what the app collects: the sign-in email, the hashed PostHog user ID and usage events (linked), and Sentry crash and diagnostic data (not linked, since events carry no user). `test/privacy_manifest_test.dart` keeps it in step with the SDK options. Keep it matching the App Store privacy answers.
+- CI (`android-release` job in `.github/workflows/mobile.yml`) builds an obfuscated release APK with a throwaway key, runs the asset check, and checks the manifest denies cleartext and is not debuggable. iOS is covered by tests only.

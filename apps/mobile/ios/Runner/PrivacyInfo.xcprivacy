@@ -21,13 +21,12 @@
 	     rejected (ITMS-91053); declaring a type a given build happens not to
 	     exercise is not.
 
-	  2. `NSPrivacyCollectedDataTypeLinked` is `true` wherever it is, because
-	     signing in sets a Sentry user and a PostHog person to the backend's
-	     user id (see AuthState._applyIdentity in auth_provider.dart). Only
-	     the id is ever sent — never email or name, which the redaction list
-	     strips — but an id that identifies an account is what Apple means by
-	     "linked to the user". Anonymous use is unlinked; the manifest has no
-	     way to say "sometimes", so it states the broader case.
+	  2. `NSPrivacyCollectedDataTypeLinked` follows what each sink receives
+	     (MOB-3, accounting). PostHog identifies a signed-in user by a hash of
+	     the backend user id (AnalyticsIdentity in analytics_service.dart):
+	     still an account identifier, so its usage data is linked. Sentry
+	     events carry no user at all (scrubSentryEvent removes it), so crash
+	     and diagnostic data is not linked. Never email or name.
 
 	Keep this in sync with the App Store Connect privacy questionnaire and
 	with android/app/src/main/.../data-safety notes: the manifest and the
@@ -54,10 +53,10 @@
 
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
-		<!-- Better Auth sign-up/sign-in posts an email address to the app's
-		     own backend (AuthRepository.signIn / signUp). Collected by the
-		     app even though it never reaches Sentry or PostHog — Apple counts
-		     transmission to your own server as collection. -->
+		<!-- Sign-in posts an email address to the accounting backend
+		     (AuthRepository.signIn). Collected by the app even though it never
+		     reaches Sentry or PostHog: Apple counts transmission to your own
+		     server as collection. There is no sign-up screen. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeEmailAddress</string>
@@ -71,22 +70,8 @@
 			</array>
 		</dict>
 
-		<!-- AuthRepository.signUp sends a display name. -->
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypeName</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-
-		<!-- The backend's user id, used as the correlation key in Sentry
-		     (SentryUser(id:)) and as the PostHog distinct id once identified. -->
+		<!-- A SHA-256 hash of the backend user id is the PostHog distinct id
+		     once identified (hashAnalyticsId). Sentry receives no user id. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeUserID</string>
@@ -101,12 +86,12 @@
 			</array>
 		</dict>
 
-		<!-- Sentry crash reports. -->
+		<!-- Sentry crash reports, with no user attached. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeCrashData</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
+			<false/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>
@@ -115,7 +100,7 @@
 			</array>
 		</dict>
 
-		<!-- Release health. `enableAutoSessionTracking = true` sends a session
+		<!-- Release health. Auto session tracking (the SDK default) sends a session
 		     ping per launch, which is what produces the crash-free rate.
 		     Performance *tracing* is off (`tracesSampleRate = 0.0`); if that
 		     stays off forever this entry could go, but it must come back the
@@ -124,7 +109,7 @@
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePerformanceData</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
+			<false/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>
@@ -140,7 +125,7 @@
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
+			<false/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>
@@ -149,9 +134,9 @@
 			</array>
 		</dict>
 
-		<!-- PostHog screen views and events, plus feature-flag evaluation.
-		     Session replay and surveys are both off by configuration, so no
-		     screen content is captured.
+		<!-- PostHog app lifecycle events. Session replay, surveys and
+		     feature flags are off by configuration, so no screen content is
+		     captured.
 
 		     These two mirror what posthog_flutter's own bundled manifest
 		     declares, with one deliberate difference: it marks them
@@ -192,8 +177,8 @@
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<!-- CA92.1 — "read and write data exclusive to the app itself".
-		     shared_preferences backs the theme mode, the onboarding and tour
-		     flags, and the `analytics-identified` marker. This is the single
+		     shared_preferences backs the theme mode and the
+		     `analytics-identified` marker (a hashed id). This is the single
 		     most common cause of ITMS-91053.
 
 		     Not redundant with the plugin: shared_preferences_foundation's

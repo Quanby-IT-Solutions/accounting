@@ -3,8 +3,9 @@ name: Mobile
 # MOB-1: format, analyze and test the Flutter app when it changes. Ported from
 # the template's ci.yml `mobile` job. It lives in its own workflow, so ci.yml
 # keeps its jobs unchanged (SYNC-1 ownership), and the path filter keeps it off
-# every web and backend PR. No Android or iOS build here; release builds are
-# MOB-3. Non-blocking, like every CI job until CI-6 (PRD D15).
+# every web and backend PR. The android-release job (MOB-3) builds and
+# inspects a release APK; iOS is checked by tests only (no macOS runner).
+# Non-blocking, like every CI job until CI-6 (PRD D15).
 on:
   pull_request:
     branches: [electronic-invoicing]
@@ -14,6 +15,7 @@ on:
       # MOB-4: test/redaction_test.dart checks the Dart mirror against these.
       - "packages/observability/src/redaction-manifest.json"
       - "packages/observability/src/redaction.ts"
+      - "scripts/check-apk-assets.sh"
   push:
     branches: [electronic-invoicing]
     paths:
@@ -22,6 +24,7 @@ on:
       # MOB-4: test/redaction_test.dart checks the Dart mirror against these.
       - "packages/observability/src/redaction-manifest.json"
       - "packages/observability/src/redaction.ts"
+      - "scripts/check-apk-assets.sh"
   workflow_dispatch:
 
 permissions:
@@ -63,3 +66,74 @@ jobs:
 
       - name: Test
         run: flutter test
+
+  android-release:
+    # MOB-3: build the release APK the way a store build is made (obfuscated,
+    # split debug info) and inspect it: no env file, key material or debug
+    # symbols inside, cleartext traffic denied, not debuggable. The APK is
+    # signed with a throwaway key generated in this job, so the Gradle
+    # "release signing is not configured" guard passes; it is never uploaded
+    # and cannot be shipped. Store signing stays out of CI.
+    name: Android release build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.47.1
+          channel: stable
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Throwaway signing key
+        run: |
+          pass="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/ci-release.jks" \
+            -alias ci -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass "$pass" -keypass "$pass" -dname "CN=CI throwaway"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ci-release.jks"
+            echo "ANDROID_KEYSTORE_PASSWORD=$pass"
+            echo "ANDROID_KEY_ALIAS=ci"
+            echo "ANDROID_KEY_PASSWORD=$pass"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        # A placeholder https host: release builds refuse to start without
+        # one, and this APK never runs.
+        run: >
+          flutter build apk --release
+          --obfuscate --split-debug-info=build/debug-info
+          --dart-define=API_BASE_URL=https://api.invalid/api
+
+      - name: Debug symbols were split out
+        run: ls build/debug-info/*.symbols
+
+      - name: No env file, key material or symbols in the APK
+        working-directory: .
+        run: bash scripts/check-apk-assets.sh apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Cleartext denied and not debuggable
+        run: |
+          aapt2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          manifest="$("$aapt2" dump xmltree --file AndroidManifest.xml build/app/outputs/flutter-apk/app-release.apk)"
+          echo "$manifest" | grep -E 'usesCleartextTraffic\([^)]*\)=false'
+          if echo "$manifest" | grep -E 'debuggable\([^)]*\)=true'; then
+            echo "release APK is debuggable"; exit 1
+          fi

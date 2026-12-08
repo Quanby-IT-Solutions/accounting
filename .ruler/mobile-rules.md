@@ -62,6 +62,12 @@ Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed
 - Everything leaving the device goes through `lib/services/observability/` (`scrubSentryEvent`, `scrubBreadcrumb`, `scrubAnalyticsProperties`), the Dart port of `packages/observability`. Change a redaction list in the TypeScript package first, then mirror it in `redacted_fields.dart`; `test/redaction_test.dart` enforces it.
 - Analytics identity is `hashAnalyticsId('user', id)` only, set through `AnalyticsIdentity` from `AuthState`. Sentry carries no user. Never send an email, name, TIN, amount, invoice number, token or URL with a token as a property.
 
+## Release builds (MOB-3)
+
+- Release builds use `--obfuscate --split-debug-info=<dir>`; the symbols stay out of the APK and out of git. `scripts/check-apk-assets.sh` and the `android-release` CI job enforce it.
+- Never add `usesCleartextTraffic="true"` outside `android/app/src/debug/`, or an ATS exception to `ios/Runner/Info.plist`.
+- A new SDK, data type or SDK option that collects more changes `ios/Runner/PrivacyInfo.xcprivacy` and `test/privacy_manifest_test.dart` in the same change.
+
 ## Accounting rules on mobile
 
 - Workspace (MOB-2): `WorkspaceController` (`features/workspace/presentation/providers/workspace_provider.dart`) resolves the company and branch from `/client-workspaces` and `/branch-workspaces`; the router keeps a signed-in user on `/workspace` until it is ready. `WorkspaceInterceptor` adds `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` from the resolved workspace only and strips any a caller set; never set them by hand. The headers never grant access (P02). "All branches" cannot issue (P04).

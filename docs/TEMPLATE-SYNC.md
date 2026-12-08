@@ -488,12 +488,12 @@ Partial items inside wiring files: from template commit `e68d14dd`, the `ignoreB
 | `apps/mobile/test/notification_permission_ask_once_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
 | `apps/mobile/test/notification_permission_startup_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: template demo screens, tour, notifications and profile; the shell has a signed-in placeholder |
 | `apps/mobile/test/posthog_constants_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/test/analytics_identity_test.dart | MOB-4: merged (off-by-default checks) |
-| `apps/mobile/test/privacy_manifest_test.dart` | `453b7fa4..94c9e2c` added | port | MOB-3 | new | store account deletion: SKIP D8; MOB-3: not in MOB-1; release hardening |
+| `apps/mobile/test/privacy_manifest_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-3 | apps/mobile/test/privacy_manifest_test.dart | MOB-3: adapted; Sentry data unlinked (no user), no Name type (no sign-up); adds ATS, cleartext and release-build checks |
 | `apps/mobile/test/sentry_identity_lifecycle_test.dart` | `453b7fa4..94c9e2c` added | skip | MOB-4 | — | MOB-4: skip; accounting sends no Sentry user (scrubErrorReport drops it) |
 | `apps/mobile/test/sentry_redaction_parity_test.dart` | `453b7fa4..94c9e2c` added | in_progress | MOB-4 | apps/mobile/test/redaction_test.dart | MOB-4: adapted; checks manifest JSON and redaction.ts |
 | `apps/mobile/test/widget_test.dart` | `453b7fa4..94c9e2c` modified | in_progress | MOB-1 | new | store account deletion: SKIP D8; MOB-1: restored, adapted to accounting |
 | `apps/mobile/turbo.json` | `453b7fa4..94c9e2c` modified | skip | MOB-1 | new | store account deletion: SKIP D8; MOB-1: not ported: the app is outside the pnpm workspace; Flutter runs directly in the Mobile job |
-| `scripts/check-apk-assets.sh` | `453b7fa4..94c9e2c` added | port | MOB-3 | new |  |
+| `scripts/check-apk-assets.sh` | `453b7fa4..94c9e2c` added | in_progress | MOB-3 | scripts/check-apk-assets.sh | MOB-3: also rejects key.properties, Dart symbols and obfuscation maps; run by the Mobile workflow's android-release job on an obfuscated release APK |
 | `.env.example` | `453b7fa4..94c9e2c` added | adapt | MULTI | same path (exists) | lines added by the owning ticket |
 | `.gitignore` | `453b7fa4..94c9e2c` modified | adapt | MULTI | same path (exists) | lines added by the owning ticket |
 | `README.md` | `453b7fa4..94c9e2c` modified | adapt | MULTI | same path (exists) | lines added by the owning ticket |
