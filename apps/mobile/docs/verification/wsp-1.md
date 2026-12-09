@@ -74,10 +74,42 @@ trip also run on the device.
 - **Confirmation:** switching is confirmed in a dialog; with unsaved changes
   it offers **Discard and switch**, and Cancel keeps the forms.
 
-## Console and network (mobile equivalents)
+## Browser console and network
 
-WSP-1 is a mobile ticket, so there is no browser. The equivalents were
-checked in the final complete run:
+WSP-1 changed the backend the web app shares (the refused-switch audit and
+the workspace-context middleware's route pattern), so the web app was also
+checked in a real browser. `packages/e2e-web/tests/workspace-switch.spec.ts`
+runs in Playwright's Chromium against a harness stack built from this code.
+It fails on any console error or warning, page error, failed request, or
+4xx/5xx the test does not expect.
+
+- **North administrator:** dashboard, sales invoice and credit memo load
+  with a clean console and network.
+- **Branch staff:** a forced seller switch, sent with the browser's own
+  session, gets a 403 that doesn't echo the target company. The web session
+  stays in North, and the following pages load with a clean console and
+  network.
+- **Whole Playwright suite** (`pnpm --filter @repo/e2e-web e2e`): 16
+  passed. The 4 skips are the suite's existing `skip`/`fixme` items.
+
+**Pre-existing web defect, outside WSP-1.** If one user signs out and
+another signs in in the same browser tab, without a page reload, the web
+dashboard reuses the previous user's state. Branch staff then request
+`invoice-reports?branchId=<another branch>` and `einvoice/branches` and get
+403s (P03 on the web).
+
+- Reproduced with no workspace switch at all.
+- Reproduced with the original middleware line, so WSP-1 didn't cause it.
+- WSP-1 is a mobile ticket and the web dashboard is outside it, so it isn't
+  fixed here. Next action: a web ticket to reset the dashboard's queries and
+  filters when the signed-in user changes.
+- The WSP-1 browser spec starts staff in a fresh browser context, as a real
+  user would.
+
+## Console and network on the device
+
+The mobile app has no browser; its equivalents were checked in the final
+complete device run:
 
 - **Network:** every device test installs a network recorder at the front
   of the app's real client (`NetworkLog`, `workspace_switch_test.dart`)
@@ -132,5 +164,6 @@ flutter test integration_test/workspace_switch_test.dart -d emulator-5554 \
   --dart-define=API_BASE_URL=http://10.0.2.2:3000/api \
   --dart-define=SANDBOX_CREDENTIALS=/data/local/tmp/sandbox-accounts.json
 pnpm --filter @repo/e2e-web backend-e2e -- native-workspace-switch
+pnpm --filter @repo/e2e-web e2e -- tests/workspace-switch.spec.ts   # browser: console + network
 flutter test test/workspace_switch_test.dart test/navigation_shell_test.dart test/app_router_pages_test.dart
 ```
