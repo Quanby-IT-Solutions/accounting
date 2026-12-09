@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -387,6 +388,62 @@ void main() {
       expect(after.branchId, staff.branchId);
       expect(find.byType(NavigationBar), findsOneWidget);
       semantics.dispose();
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
+
+  testWidgets(
+    'keyboard: Tab reaches Switch, Enter opens the switcher, Escape closes '
+    'it, and Tab moves on to the tabs',
+    (tester) async {
+      await launch(tester);
+      await signIn(tester, role('firm-admin'));
+      await until(tester, find.text('Seller company'));
+      await tester.tap(find.text('Your firm'));
+      await until(
+        tester,
+        find.byWidgetPredicate(
+          (w) => w is NavigationBar || (w is Text && w.data == 'Continue'),
+        ),
+      );
+      if (find.text('Continue').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Continue'));
+      }
+      await until(tester, switchButton);
+
+      bool focusIn(Finder area) {
+        final focused = FocusManager.instance.primaryFocus?.context;
+        return focused != null &&
+            find
+                .ancestor(
+                  of: find.byElementPredicate((e) => identical(e, focused)),
+                  matching: area,
+                )
+                .evaluate()
+                .isNotEmpty;
+      }
+
+      Future<bool> tabTo(Finder area) async {
+        for (var i = 0; i < 30 && !focusIn(area); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        return focusIn(area);
+      }
+
+      expect(await tabTo(switchButton), isTrue, reason: 'Tab reaches Switch');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await until(tester, find.text('Seller'));
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(
+        await tabTo(find.byType(NavigationBar)),
+        isTrue,
+        reason: 'Tab moves on to the tabs',
+      );
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 4)),

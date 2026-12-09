@@ -131,6 +131,8 @@ const redis = resolveRedisSettings(env as unknown as Readonly<Record<string, str
 })
 export class AppModule implements NestModule {
 	configure(consumer: MiddlewareConsumer) {
-		consumer.apply(WorkspaceContextMiddleware).forRoutes("*")
+		// Named wildcard (path-to-regexp v8): what Nest auto-converted "*" to,
+		// without its LegacyRouteConverter warning at every start.
+		consumer.apply(WorkspaceContextMiddleware).forRoutes("{*path}")
 	}
 }

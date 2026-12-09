@@ -241,7 +241,18 @@ describe("Native workspace switch (WSP-1, e2e)", () => {
 		expect(audit.rows).toHaveLength(1)
 	})
 
-	it("logs no server error for the refusal", () => {
-		expect(logs.filter(line => /\bERROR\b/.test(line))).toEqual([])
+	it("logs no server error or warning, at start or for the refusal", () => {
+		expect(logs.filter(line => /\b(ERROR|WARN)\b/.test(line))).toEqual([])
+	})
+
+	it("still binds the workspace context on every API route", async () => {
+		// WorkspaceContextMiddleware runs before the guard; without it the
+		// session's workspace facts are missing from get-session.
+		const { jar } = await signIn(demoAccount(STAFF))
+		const session = await call("GET", "/api/v1/auth/get-session?disableRefresh=true", jar)
+		expect(session.status).toBe(200)
+		const routes = await call("GET", "/api/v1/workspace-data/route-access", jar)
+		expect(routes.status).toBe(200)
+		expect(Array.isArray(routes.body?.allowedRoutes)).toBe(true)
 	})
 })

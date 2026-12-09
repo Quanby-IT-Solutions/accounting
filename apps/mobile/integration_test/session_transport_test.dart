@@ -65,17 +65,27 @@ void main() {
         validateStatus: (_) => true,
       ),
     );
-    final response = await dio.post<dynamic>(
+    Future<Response<dynamic>> signIn() => dio.post<dynamic>(
       ApiConstants.signIn,
       data: {'email': who['email'], 'password': who['password']},
     );
-    final cookie = response.headers['set-cookie']!
-        .firstWhere(
-          (value) => value.startsWith('quanby-accounting.session_token='),
-        )
-        .split(';')
-        .first;
-    return (dio, cookie);
+    var response = await signIn();
+    // Sign-in is limited to 10 a minute per address, and suites run back to
+    // back share it: a 429 waits for the server's X-Retry-After, as a person
+    // would, then tries once more.
+    if (response.statusCode == 429) {
+      final wait =
+          int.tryParse(response.headers.value('x-retry-after') ?? '') ?? 60;
+      await Future<void>.delayed(Duration(seconds: wait + 1));
+      response = await signIn();
+    }
+    final cookie = response.headers['set-cookie']
+        ?.where((value) => value.startsWith('quanby-accounting.session_token='))
+        .firstOrNull;
+    if (response.statusCode != 200 || cookie == null) {
+      fail('second-device sign-in answered ${response.statusCode}, no session');
+    }
+    return (dio, cookie.split(';').first);
   }
 
   // No mock: these tests use the device's real Keychain/Keystore, so a new
@@ -146,6 +156,7 @@ void main() {
       reopened.dispose();
     },
     skip: skip,
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 
   test('AC3: no answer is temporarily unavailable, never signed out', () async {

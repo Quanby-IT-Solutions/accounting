@@ -112,6 +112,8 @@ read-only workspace the read-only reason wins.
 - `integration_test/workspace_switch_test.dart` (device, sandbox): a firm
   administrator switches seller from the banner, then to All branches
   (reporting, New invoice disabled with the reason), with the live semantics
-  labels checked; staff get no switcher and a forced switch is refused.
+  labels checked; staff get no switcher and a forced switch is refused; and
+  on the keyboard Tab reaches Switch, Enter opens the switcher, Escape closes
+  it and Tab moves on to the tabs.
 - The sandbox reports the backend's ERROR and WARN lines at shutdown, so a
   device session's server log is checked, not only startup.
