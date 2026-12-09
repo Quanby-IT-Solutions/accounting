@@ -19,6 +19,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
 
+  /// "Keep me signed in": off asks the server for a session that ends when
+  /// the app closes (Better Auth `rememberMe`, ACC-1).
+  bool _rememberMe = true;
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -30,11 +34,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
 
+    // An account with two-factor continues on the code screen: the router
+    // moves there once the server asks for a code.
     await ref
         .read(authStateProvider.notifier)
-        .signIn(
+        .beginSignIn(
           email: _emailController.text.trim(),
           password: _passwordController.text,
+          rememberMe: _rememberMe,
         );
 
     if (!mounted) return;
@@ -161,7 +168,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     },
                     onFieldSubmitted: (_) => _handleSignIn(),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Keep me signed in'),
+                    subtitle: const Text(
+                      'Turn off on a shared phone: you are signed out when '
+                      'the app closes.',
+                    ),
+                    value: _rememberMe,
+                    onChanged: isLoading
+                        ? null
+                        : (value) => setState(() => _rememberMe = value),
+                  ),
+                  const SizedBox(height: 24),
                   AppButton(
                     onPressed: isLoading ? null : _handleSignIn,
                     isLoading: isLoading,

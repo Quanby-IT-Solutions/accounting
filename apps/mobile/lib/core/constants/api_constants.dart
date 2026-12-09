@@ -71,6 +71,11 @@ class ApiConstants {
   // Auth endpoints (Better Auth, served by the accounting backend under
   // /api/v1/auth; no envelope).
   static String get signIn => '$versionedUrl/auth/sign-in/email';
+
+  // Email second factor (Better Auth twoFactor plugin, ACC-1).
+  static String get sendSignInCode => '$versionedUrl/auth/two-factor/send-otp';
+  static String get verifySignInCode =>
+      '$versionedUrl/auth/two-factor/verify-otp';
   static String get signOut => '$versionedUrl/auth/sign-out';
   static String get getSession => '$versionedUrl/auth/get-session';
 

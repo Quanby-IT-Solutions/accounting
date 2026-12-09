@@ -71,7 +71,14 @@ The jar lives in Keychain/Keystore, so a killed and reopened app finds the cooki
 
 ## 7. Second factor and reset-link returns
 
-- **Email OTP (Better Auth `twoFactor` plugin).** Sign-in for an account with two-factor answers `{ twoFactorRedirect: true }` and **no session**. Until ACC-1 adds the OTP screen, the app purges the device and shows the web-only notice (`WebOnlyStepRequired.twoFactor`). Nothing is kept. ACC-1 completes the challenge over the same cookie transport (`/two-factor/send-otp`, `/two-factor/verify-otp`).
+- **Email OTP (Better Auth `twoFactor` plugin), native since ACC-1.**
+  - **Challenge.** Sign-in for an account with two-factor answers `{ twoFactorRedirect: true }` with **no session** and a signed `two_factor` challenge cookie (10 minutes). The app keeps that cookie in the same jar and shows the code screen.
+  - **Sending.** The screen asks for a code with `POST /two-factor/send-otp` and `{ purpose: "login" }`; it is valid 5 minutes.
+  - **Verifying.** `POST /two-factor/verify-otp` with `{ code }` sets the session cookie; the session is then read back like any launch.
+  - **Failures.** They are mapped by server **code**, never message text: `INVALID_CODE`, `OTP_HAS_EXPIRED`, `TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE` (after 5 wrong codes), `INVALID_TWO_FACTOR_COOKIE` (challenge expired: sign in again), and 429 with `X-Retry-After`. All `/two-factor/*` requests share a limit of 3 per 10 seconds per address, which only resets after 10 quiet seconds; resend waits for the server's cooldown. A lost connection is never reported as a wrong code.
+  - **Interruption.** The pending challenge lives in memory only. An app killed mid-challenge reopens at sign-in with no workspace; drafts are untouched (abandoning a challenge clears only cookies and the token).
+  - **Lock and suspension.** These answer the same `INVALID_EMAIL_OR_PASSWORD` as wrong credentials, by design (anti-enumeration; the server records the real reason in `security_events`). The app says accounts lock after repeated failed attempts without saying which case applies.
+- **"Keep me signed in".** `rememberMe: false` makes Better Auth add a `dont_remember` cookie. The first session check of the next launch finds it and starts signed out locally (drafts kept). Renewal checks during the same run are unaffected.
 - **Forced password change.** A session for a user with `mustChangePassword` is ended at once and the web-only notice is shown (`WebOnlyStepRequired.passwordChange`) until ACC-2.
 - **Password reset links.** `users.requestForgotPassword` emails `FRONTEND_URL/reset-password?email=…&token=…`. The generic Better Auth reset paths are disabled. The link opens the **web** reset page today; ACC-3 turns it into a verified app link to the native reset screen, which calls `users.completeForgotPassword`. The link never carries or creates a session.
 
@@ -85,6 +92,7 @@ The jar lives in Keychain/Keystore, so a killed and reopened app finds the cooki
 
 ## Security owner sign-off
 
-| Reviewer                     | Decision | Date       |
-| ---------------------------- | -------- | ---------- |
-| SeanPalacay (security owner) | Approved | 2026-12-09 |
+| Reviewer                     | Decision                                                               | Date       |
+| ---------------------------- | ---------------------------------------------------------------------- | ---------- |
+| SeanPalacay (security owner) | Approved                                                               | 2026-12-09 |
+| _(security owner)_           | _pending: re-review §7 (ACC-1: native email OTP, "Keep me signed in")_ |            |

@@ -13,6 +13,14 @@ Synthetic accounts in the mobile sandbox, one per role (guide §2, §10). **Name
 
 The read-only user is on the sandbox's `PLATFORM_ADMIN_USER_IDS`, because today's server honours a `viewer` client membership only for allowlisted users (`packages/db/src/workspace-access.ts`). It isn't an administrator. Treat it as the read-only role and never show it platform tools (FND-4).
 
+### Account with email two-factor (ACC-1)
+
+`two-factor@sandbox.demo.quanby.example` (North Trading Demo, Head Office staff) has two-factor turned on. Signing in asks for an emailed code. The sandbox creates it through the API and turns two-factor on with a real emailed code, then checks that sign-in asks for one. It isn't one of the four roles above; its credentials are under `twoFactorAccount` in the credentials file.
+
+### Sandbox mail inbox
+
+The sandbox backend sends email (sign-in codes) to a **Mailpit** container instead of anyone's mailbox. Its inbox URL is printed at start and stored under `mailInbox` in the credentials file (`web` for a browser on the computer, `androidEmulator` for the emulator). Open it to read a code by hand.
+
 ## Getting the credentials
 
 Passwords are **new on every sandbox run**. The accounts and emails stay the same.

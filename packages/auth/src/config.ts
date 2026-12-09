@@ -205,7 +205,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 
 	const resolveLogoPath = () => {
 		if (process.env.LOGO_PATH) {
-			return process.env.LOGO_PATH
+			return existsSync(process.env.LOGO_PATH) ? process.env.LOGO_PATH : null
 		}
 
 		const candidates = [
@@ -217,7 +217,10 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			resolve(process.cwd(), "../../apps/web/public/quanby-e-invoicing-mark.png"),
 		]
 
-		return candidates.find(candidate => existsSync(candidate)) ?? candidates[0]
+		// ACC-1: null when no logo exists. Attaching a missing file made nodemailer
+		// fail the whole message, so a backend started outside apps/backend sent
+		// no second-factor codes at all ("Failed to send two-factor OTP").
+		return candidates.find(candidate => existsSync(candidate)) ?? null
 	}
 
 	const mail = getMailDeliveryConfiguration(process.env)
@@ -533,6 +536,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									: `Use this code to continue logging in to your ${PRODUCT_NAME} account.`
 
 						if (!mail || !transporter) throw new Error(MAIL_UNAVAILABLE_MESSAGE)
+						const logoPath = resolveLogoPath()
 						await transporter.sendMail({
 							from: `"${PRODUCT_NAME}" <${mail.sender}>`,
 							to: user.email,
@@ -564,13 +568,16 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									</div>
 								</div>
 							`,
-							attachments: [
-								{
-									filename: "quanby-e-invoicing-logo.png",
-									path: resolveLogoPath(),
-									cid: "quanby-e-invoicing-logo",
-								},
-							],
+							// The logo is decoration: without it the code is still sent.
+							attachments: logoPath
+								? [
+										{
+											filename: "quanby-e-invoicing-logo.png",
+											path: logoPath,
+											cid: "quanby-e-invoicing-logo",
+										},
+									]
+								: [],
 						})
 					},
 				},

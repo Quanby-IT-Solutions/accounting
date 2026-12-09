@@ -40,8 +40,10 @@ import {
 	buildCredentialsFile,
 	PLATFORM_DEMO_USER_ID,
 	provisionSandboxAccounts,
+	provisionTwoFactorAccount,
 	SANDBOX_CLIENT_NAME,
 	SANDBOX_ROLES,
+	SANDBOX_TWO_FACTOR_ACCOUNT,
 	writePrivateJson,
 } from "./sandbox-accounts.mjs"
 import { AUTH_DIR, childEnv, REPO_ROOT, startStack } from "./stack.mjs"
@@ -72,8 +74,46 @@ function portFree(port) {
 	})
 }
 
+const MAILPIT_IMAGE = "axllent/mailpit:v1.24.1"
+
+/**
+ * A Mailpit container (SMTP sink with an inbox UI and API) on loopback
+ * ports. Emails the sandbox sends, such as second-factor codes, land here
+ * instead of anyone's mailbox (ACC-1).
+ */
+function startMailpit() {
+	const name = `qe-mail-${randomBytes(4).toString("hex")}`
+	const run = spawnSync(
+		"docker",
+		[
+			"run",
+			"-d",
+			"--rm",
+			"--name",
+			name,
+			"-p",
+			"127.0.0.1::1025",
+			"-p",
+			"127.0.0.1::8025",
+			MAILPIT_IMAGE,
+		],
+		{ encoding: "utf8" }
+	)
+	if (run.status !== 0) throw new Error(`could not start Mailpit: ${run.stderr.trim()}`)
+	const port = inner =>
+		spawnSync("docker", ["port", name, `${inner}/tcp`], { encoding: "utf8" })
+			.stdout.trim()
+			.split(":")
+			.pop()
+	const stop = () => spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" })
+	// Synchronous, on every exit: the harness's Ctrl-C handler exits at once,
+	// before any async cleanup could run.
+	process.once("exit", stop)
+	return { name, smtpPort: port(1025), apiPort: port(8025), stop }
+}
+
 /** The sandbox backend: start, stop and restart with a different allowlist. */
-function backendRunner({ databaseUrl, dbTls, port, origins }) {
+function backendRunner({ databaseUrl, dbTls, port, origins, mail }) {
 	const secret = randomBytes(32).toString("base64")
 	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "qe-sandbox-backend-"))
 	const storage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "qe-sandbox-storage-")))
@@ -97,7 +137,14 @@ function backendRunner({ databaseUrl, dbTls, port, origins }) {
 			DATABASE_URL: databaseUrl,
 			...dbTls,
 			PORT: String(port),
-			DEPLOYMENT_MODE: "cloud",
+			// On-premise is the mode that sends through a configurable SMTP host;
+			// the sandbox's is Mailpit. Auth, sessions and OTP are the same code.
+			DEPLOYMENT_MODE: "onpremise",
+			SMTP_HOST: "127.0.0.1",
+			SMTP_PORT: String(mail.smtpPort),
+			SMTP_SECURE: "false",
+			EMAIL_USER: "no-reply@sandbox.demo.quanby.example",
+			LOGO_PATH: path.join(REPO_ROOT, "apps/backend/src/assets/quanby-e-invoicing-mark.png"),
 			BACKGROUND_JOBS_ENABLED: "false",
 			CORS_ORIGINS: origins.join(","),
 			BETTER_AUTH_TRUSTED_ORIGINS: origins.join(","),
@@ -226,9 +273,11 @@ async function main() {
 
 	let stack
 	let backend
+	let mail
 	const shutdown = async () => {
 		await backend?.stop()
 		backend?.cleanup()
+		mail?.stop()
 		stack?.stop()
 	}
 	process.once("SIGINT", () => shutdown().then(() => process.exit(130)))
@@ -248,7 +297,15 @@ async function main() {
 			pathToFileURL(path.join(REPO_ROOT, "packages/contracts/dist/app-routes.js")).href
 		)
 
-		backend = backendRunner({ databaseUrl: stack.databaseUrl, dbTls: stack.dbTls, port, origins })
+		mail = startMailpit()
+		const mailApi = `http://127.0.0.1:${mail.apiPort}`
+		backend = backendRunner({
+			databaseUrl: stack.databaseUrl,
+			dbTls: stack.dbTls,
+			port,
+			origins,
+			mail,
+		})
 		log("phase 1: creating the firm administrator and read-only accounts through the API")
 		await backend.start([PLATFORM_DEMO_USER_ID])
 		const { clientId, accounts } = await provisionSandboxAccounts({
@@ -261,15 +318,50 @@ async function main() {
 		await backend.start([PLATFORM_DEMO_USER_ID, accounts.get("read-only").id])
 
 		// Check every role as the Android emulator would call it: its API host as Origin.
-		const facts = await verifyRoles(backend.origin, accounts, clientId, `http://10.0.2.2:${port}`)
+		const appOrigin = `http://10.0.2.2:${port}`
+		const facts = await verifyRoles(backend.origin, accounts, clientId, appOrigin)
+
+		log("creating the two-factor account and turning two-factor on")
+		const twoFactor = await provisionTwoFactorAccount({
+			backendOrigin: backend.origin,
+			container: stack.container,
+			seedCredentialsFile: stack.credentialsFile,
+			mailApi,
+			appOrigin,
+		})
+		const challenge = await apiClient(backend.origin, appOrigin).call(
+			"POST",
+			"/auth/sign-in/email",
+			{
+				email: twoFactor.email,
+				password: twoFactor.password,
+			}
+		)
+		if (challenge.json?.twoFactorRedirect !== true)
+			throw new Error("two-factor: sign-in did not ask for a code")
 		const apiBaseUrls = {
 			iosSimulator: `http://localhost:${port}/api`,
 			androidEmulator: `http://10.0.2.2:${port}/api`,
 		}
-		writePrivateJson(SANDBOX_CREDENTIALS_FILE, buildCredentialsFile({ apiBaseUrls, accounts }))
+		writePrivateJson(SANDBOX_CREDENTIALS_FILE, {
+			...buildCredentialsFile({ apiBaseUrls, accounts }),
+			mailInbox: {
+				web: mailApi,
+				androidEmulator: `http://10.0.2.2:${mail.apiPort}`,
+			},
+			twoFactorAccount: {
+				role: SANDBOX_TWO_FACTOR_ACCOUNT.role,
+				label: SANDBOX_TWO_FACTOR_ACCOUNT.label,
+				email: twoFactor.email,
+				company: SANDBOX_TWO_FACTOR_ACCOUNT.company,
+				password: twoFactor.password,
+			},
+		})
 
 		log(`database: harness container ${stack.container} (throwaway; never the shared database)`)
 		log(`client workspace: ${SANDBOX_CLIENT_NAME}`)
+		log(`role two-factor     ${twoFactor.email}  {"twoFactorRedirect":true}`)
+		log(`mail inbox (codes): ${mailApi}`)
 		for (const role of SANDBOX_ROLES)
 			log(`role ${role.role.padEnd(14)} ${role.email}  ${JSON.stringify(facts[role.role])}`)
 		const errors = backend.errorLines()

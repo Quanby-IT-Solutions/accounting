@@ -41,7 +41,11 @@ String _fromStatus(int? status) {
   if (status == 401 || status == 403) {
     // Same string for both, and for a missing account: a distinct message per
     // case is an account-enumeration oracle, exactly as in the reset flow.
-    return 'Incorrect email or password.';
+    // The server answers a locked or suspended account the same way on
+    // purpose (INVALID_EMAIL_OR_PASSWORD), so the lock is explained here
+    // without saying which case applies.
+    return 'Incorrect email or password. Accounts lock after repeated failed '
+        'attempts; ask your administrator if you cannot sign in.';
   }
   if (status == 422 || status == 400) {
     return 'Please check the details you entered.';
@@ -65,5 +69,32 @@ String webOnlyStepMessage(WebOnlyStep step) {
     case WebOnlyStep.passwordChange:
       return 'This account must change its password first. Sign in on the '
           'web app to set a new password, then sign in here again.';
+  }
+}
+
+/// A fixed sentence for a failed second-factor request (ACC-1), chosen by
+/// the server's status and error code. A connectivity failure is never
+/// reported as a wrong code.
+String secondFactorFailureMessage(SecondFactorFailure failure) {
+  switch (failure.reason) {
+    case SecondFactorFailureReason.wrongCode:
+      return 'That code is not correct. Check the latest email and try again.';
+    case SecondFactorFailureReason.expired:
+      return 'That code has expired. Request a new code.';
+    case SecondFactorFailureReason.tooManyAttempts:
+      return 'Too many wrong codes. Request a new code.';
+    case SecondFactorFailureReason.rateLimited:
+      final seconds = failure.retryAfter?.inSeconds;
+      return seconds == null || seconds <= 0
+          ? 'Too many requests. Wait a moment, then try again.'
+          : 'Too many requests. Try again in $seconds seconds.';
+    case SecondFactorFailureReason.challengeExpired:
+      return 'This sign-in took too long. Sign in again.';
+    case SecondFactorFailureReason.unreachable:
+      return 'Could not reach the server. Check your connection and try again.';
+    case SecondFactorFailureReason.serverError:
+      return 'The server could not send or check the code. Try again shortly.';
+    case SecondFactorFailureReason.unknown:
+      return 'Something went wrong. Please try again.';
   }
 }

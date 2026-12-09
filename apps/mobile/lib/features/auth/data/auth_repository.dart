@@ -99,6 +99,106 @@ class AuthRepository {
     return null;
   }
 
+  /// Whether this instance has made its first session check (the launch).
+  bool _launchChecked = false;
+
+  /// Better Auth marks a session signed in with `rememberMe: false` by a
+  /// `dont_remember` cookie. Such a session ends when the app closes, so the
+  /// first check of a new launch finds it and starts signed out (ACC-1).
+  Future<bool> _notRemembered() async {
+    final cookies = await _cookieJar.loadForRequest(
+      Uri.parse(ApiConstants.getSession),
+    );
+    return cookies.any((cookie) => cookie.name.endsWith('dont_remember'));
+  }
+
+  /// Sign-in that supports a requested email second factor (ACC-1).
+  ///
+  /// The server answers either a session ([SignedIn]) or, for an account with
+  /// two-factor, `{ "twoFactorRedirect": true }` with **no session** and a
+  /// short-lived signed `two_factor` challenge cookie, which the jar keeps
+  /// for [sendSignInCode] and [verifySignInCode] ([SecondFactorRequired]).
+  /// Nothing else is stored until the code is verified.
+  ///
+  /// [rememberMe] `false` asks for a session that ends when the app closes:
+  /// the server adds a `dont_remember` cookie, and the next launch's first
+  /// [getSession] drops the session locally.
+  ///
+  /// Wrong credentials, lock and suspension all answer the same 401
+  /// (`INVALID_EMAIL_OR_PASSWORD`) by design; they surface as a
+  /// [DioException] for `authErrorMessage`.
+  Future<SignInStep> beginSignIn({
+    required String email,
+    required String password,
+    bool rememberMe = true,
+  }) async {
+    final response = await _dio.post(
+      ApiConstants.signIn,
+      data: {'email': email, 'password': password, 'rememberMe': rememberMe},
+    );
+    final body = _parseJsonBody(response);
+    if (body?['twoFactorRedirect'] == true) return const SecondFactorRequired();
+    return SignedIn(await _acceptSession(response, body));
+  }
+
+  /// Emails a six-digit sign-in code for the pending challenge
+  /// (`purpose: "login"` picks the "Login Verification Code" email).
+  Future<void> sendSignInCode() async {
+    try {
+      await _dio.post(
+        ApiConstants.sendSignInCode,
+        data: const {'purpose': 'login'},
+      );
+    } on DioException catch (error) {
+      throw SecondFactorFailure.from(error);
+    }
+  }
+
+  /// Verifies [code]. On success the server sets the session cookie; the
+  /// full session is then read back like any launch.
+  Future<SessionModel> verifySignInCode(String code) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.post(
+        ApiConstants.verifySignInCode,
+        data: {'code': code},
+      );
+    } on DioException catch (error) {
+      throw SecondFactorFailure.from(error);
+    }
+    final session = await _acceptSession(response, _parseJsonBody(response));
+    if (session == null) {
+      throw const SecondFactorFailure(SecondFactorFailureReason.unknown);
+    }
+    return session;
+  }
+
+  /// Drops a pending second-factor challenge (the user chose another
+  /// account, or the challenge expired). Only cookies and the token go;
+  /// drafts and their keys stay (PRD D3).
+  Future<void> abandonSignIn() async {
+    await _cookieJar.deleteAll();
+    await _storage.deleteSessionToken();
+  }
+
+  /// A 200 sign-in or verify answer becomes the stored session, unless the
+  /// account must change its password first (ACC-2).
+  Future<SessionModel?> _acceptSession(
+    Response<dynamic> response,
+    Map<String, dynamic>? body,
+  ) async {
+    if (response.statusCode != 200 || body == null || body['user'] is! Map) {
+      return null;
+    }
+    if (_mustChangePassword(body)) {
+      await signOut();
+      throw const WebOnlyStepRequired(WebOnlyStep.passwordChange);
+    }
+    final session = SessionModel.fromAuthResponse(body);
+    await _storage.setSessionToken(session.session.token);
+    return session;
+  }
+
   static bool _mustChangePassword(Map<String, dynamic> body) {
     final user = body['user'];
     return user is Map<String, dynamic> && user['mustChangePassword'] == true;
@@ -129,6 +229,14 @@ class AuthRepository {
   /// throws [SessionCheckFailed] instead: the user is not signed out by a bad
   /// network, and the app offers a retry (P01).
   Future<SessionModel?> getSession() async {
+    if (!_launchChecked) {
+      _launchChecked = true;
+      if (await _notRemembered()) {
+        // "Keep me signed in" was off: this launch starts signed out.
+        await abandonSignIn();
+        return null;
+      }
+    }
     final Response<dynamic> response;
     try {
       response = await _dio.get(ApiConstants.getSession);
@@ -195,6 +303,97 @@ class AuthRepository {
     await _cookieJar.deleteAll();
     await _storage.deleteSessionToken();
   }
+}
+
+/// The outcome of [AuthRepository.beginSignIn].
+sealed class SignInStep {
+  const SignInStep();
+}
+
+/// Signed in; [session] is null only for an unexpected empty answer.
+class SignedIn extends SignInStep {
+  const SignedIn(this.session);
+
+  final SessionModel? session;
+}
+
+/// The account requires an emailed code before a session exists (ACC-1).
+class SecondFactorRequired extends SignInStep {
+  const SecondFactorRequired();
+}
+
+/// Why a second-factor request failed, from the server's status and error
+/// code (never its message text).
+enum SecondFactorFailureReason {
+  /// `INVALID_CODE`: the code is not the one sent.
+  wrongCode,
+
+  /// `OTP_HAS_EXPIRED`: the code is too old, or was used up.
+  expired,
+
+  /// `TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE`: five wrong codes; ask for a new one.
+  tooManyAttempts,
+
+  /// 429: wait [SecondFactorFailure.retryAfter] before trying again.
+  rateLimited,
+
+  /// `INVALID_TWO_FACTOR_COOKIE`: the sign-in challenge expired (10 minutes);
+  /// sign in again.
+  challengeExpired,
+
+  /// No answer (timeout, no connection). Never reported as a wrong code.
+  unreachable,
+
+  /// The server failed (5xx), for example while sending the email.
+  serverError,
+
+  /// Anything else.
+  unknown,
+}
+
+class SecondFactorFailure implements Exception {
+  const SecondFactorFailure(this.reason, {this.retryAfter});
+
+  /// Classifies a failed second-factor request by status and error code.
+  factory SecondFactorFailure.from(DioException error) {
+    final response = error.response;
+    if (response == null) {
+      return const SecondFactorFailure(SecondFactorFailureReason.unreachable);
+    }
+    final status = response.statusCode ?? 0;
+    if (status == 429) {
+      final seconds = int.tryParse(
+        response.headers.value('x-retry-after') ??
+            response.headers.value('retry-after') ??
+            '',
+      );
+      return SecondFactorFailure(
+        SecondFactorFailureReason.rateLimited,
+        retryAfter: seconds == null ? null : Duration(seconds: seconds),
+      );
+    }
+    if (status >= 500) {
+      return const SecondFactorFailure(SecondFactorFailureReason.serverError);
+    }
+    final data = response.data;
+    final code = data is Map ? data['code'] : null;
+    return SecondFactorFailure(switch (code) {
+      'INVALID_CODE' => SecondFactorFailureReason.wrongCode,
+      'OTP_HAS_EXPIRED' => SecondFactorFailureReason.expired,
+      'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE' =>
+        SecondFactorFailureReason.tooManyAttempts,
+      'INVALID_TWO_FACTOR_COOKIE' => SecondFactorFailureReason.challengeExpired,
+      _ => SecondFactorFailureReason.unknown,
+    });
+  }
+
+  final SecondFactorFailureReason reason;
+
+  /// How long the server asked to wait (429 only).
+  final Duration? retryAfter;
+
+  @override
+  String toString() => 'SecondFactorFailure(${reason.name})';
 }
 
 /// A step that only the web app supports yet (handoff F1).

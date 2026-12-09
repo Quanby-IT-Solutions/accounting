@@ -33,7 +33,7 @@ final class AuthStateProvider
   AuthState create() => AuthState();
 }
 
-String _$authStateHash() => r'9b4417acf5ad30f78370d9d60bab3a546c50d15d';
+String _$authStateHash() => r'2ffb46ad79c77a5f220aeb1368741d34619321c1';
 
 abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
   FutureOr<SessionModel?> build();
@@ -47,6 +47,74 @@ abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
             as $ClassProviderElement<
               AnyNotifier<AsyncValue<SessionModel?>, SessionModel?>,
               AsyncValue<SessionModel?>,
+              Object?,
+              Object?
+            >;
+    element.handleValue(ref, created);
+  }
+}
+
+/// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+/// for, or `null`. Kept in memory only, so an app killed mid-challenge
+/// reopens at sign-in with no session and no workspace.
+
+@ProviderFor(SecondFactorChallenge)
+const secondFactorChallengeProvider = SecondFactorChallengeProvider._();
+
+/// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+/// for, or `null`. Kept in memory only, so an app killed mid-challenge
+/// reopens at sign-in with no session and no workspace.
+final class SecondFactorChallengeProvider
+    extends $NotifierProvider<SecondFactorChallenge, String?> {
+  /// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+  /// for, or `null`. Kept in memory only, so an app killed mid-challenge
+  /// reopens at sign-in with no session and no workspace.
+  const SecondFactorChallengeProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'secondFactorChallengeProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$secondFactorChallengeHash();
+
+  @$internal
+  @override
+  SecondFactorChallenge create() => SecondFactorChallenge();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String?>(value),
+    );
+  }
+}
+
+String _$secondFactorChallengeHash() =>
+    r'6a582709cbaccc5e29ea7290b07459820996b7f9';
+
+/// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+/// for, or `null`. Kept in memory only, so an app killed mid-challenge
+/// reopens at sign-in with no session and no workspace.
+
+abstract class _$SecondFactorChallenge extends $Notifier<String?> {
+  String? build();
+  @$mustCallSuper
+  @override
+  void runBuild() {
+    final created = build();
+    final ref = this.ref as $Ref<String?, String?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<String?, String?>,
+              String?,
               Object?,
               Object?
             >;

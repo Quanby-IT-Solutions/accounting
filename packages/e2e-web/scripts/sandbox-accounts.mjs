@@ -264,3 +264,90 @@ export async function provisionSandboxAccounts({
 	}
 	return { clientId, accounts }
 }
+
+// ── ACC-1: email second factor ─────────────────────────────────────────
+
+/** A sandbox account with two-factor on, for the code screen. Not one of the four roles. */
+export const SANDBOX_TWO_FACTOR_ACCOUNT = {
+	role: "two-factor",
+	label: "Account with email two-factor",
+	email: "two-factor@sandbox.demo.quanby.example",
+	name: "Sandbox Two-Factor Staff",
+	company: "North Trading Demo, Head Office",
+}
+
+/** The six-digit code from a "Verification Code" email body (HTML). */
+export function codeFromEmail(html) {
+	const after = String(html).slice(String(html).indexOf("Verification Code"))
+	const match = after.match(/>\s*(\d{6})\s*</)
+	if (!match) throw new Error("No verification code in the email.")
+	return match[1]
+}
+
+/**
+ * The newest code emailed to [email] after [since] (ISO time), read from the
+ * sandbox's Mailpit API. Polls for up to 15 seconds.
+ */
+export async function latestEmailedCode(mailApi, email, since) {
+	const deadline = Date.now() + 15_000
+	while (Date.now() < deadline) {
+		const list = await (await fetch(`${mailApi}/api/v1/messages?limit=50`)).json()
+		const message = (list.messages ?? [])
+			.filter(item => item.To?.some(to => to.Address?.toLowerCase() === email.toLowerCase()))
+			.filter(item => !since || new Date(item.Created) > new Date(since))
+			.sort((a, b) => new Date(b.Created) - new Date(a.Created))[0]
+		if (message) {
+			const full = await (await fetch(`${mailApi}/api/v1/message/${message.ID}`)).json()
+			return codeFromEmail(full.HTML ?? full.Text ?? "")
+		}
+		await new Promise(resolve => setTimeout(resolve, 300))
+	}
+	throw new Error(`No email reached ${email}.`)
+}
+
+/**
+ * Creates the two-factor account through the API (North's administrator,
+ * users.create), then turns two-factor on the way the web account page does:
+ * signed in as that user, an "enable" code by email, verified. Returns its
+ * credentials. Two-factor requests are spaced past the server's limiter.
+ */
+export async function provisionTwoFactorAccount({
+	backendOrigin,
+	container,
+	seedCredentialsFile,
+	mailApi,
+	appOrigin,
+}) {
+	const seed = readSeedCredentials(seedCredentialsFile)
+	const northAdmin = seed.get("admin@north.demo.quanby.example")
+	if (!northAdmin) throw new Error("The North administrator is missing from the seed.")
+	const admin = apiClient(backendOrigin, appOrigin)
+	await admin.signIn(northAdmin.email, northAdmin.password)
+	const branches = await admin.expect("GET", "/branch-workspaces")
+	const branch = branches?.branches?.find(item => item.isHeadOffice) ?? branches?.branches?.[0]
+	if (!Number.isInteger(branch?.id))
+		throw new Error("North has no branch for the two-factor account.")
+
+	const password = generateSandboxPassword()
+	const user = await admin.expect("POST", "/users", {
+		email: SANDBOX_TWO_FACTOR_ACCOUNT.email,
+		name: SANDBOX_TWO_FACTOR_ACCOUNT.name,
+		password,
+		isAdmin: false,
+		role: "accountant",
+		branchId: branch.id,
+	})
+	if (typeof user?.id !== "string")
+		throw new Error("Creating the two-factor account returned no id.")
+	clearPasswordChange(container, [SANDBOX_TWO_FACTOR_ACCOUNT.email])
+
+	const self = apiClient(backendOrigin, appOrigin)
+	await self.signIn(SANDBOX_TWO_FACTOR_ACCOUNT.email, password)
+	const since = new Date(Date.now() - 1000).toISOString()
+	await self.expect("POST", "/auth/two-factor/send-otp", { purpose: "enable", trustDevice: true })
+	const code = await latestEmailedCode(mailApi, SANDBOX_TWO_FACTOR_ACCOUNT.email, since)
+	await self.expect("POST", "/auth/two-factor/verify-otp", { code })
+	// The server's /two-factor/* limiter resets after 10 quiet seconds.
+	await new Promise(resolve => setTimeout(resolve, 10_500))
+	return { id: user.id, email: SANDBOX_TWO_FACTOR_ACCOUNT.email, password }
+}

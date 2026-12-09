@@ -95,6 +95,66 @@ class AuthState extends _$AuthState {
     if (state.value != null) _sessionEvents.markSignedIn();
   }
 
+  /// Sign-in from the login screen, with a requested email second factor
+  /// (ACC-1). If the account requires a code, no session exists yet: the
+  /// state stays signed out and [secondFactorChallengeProvider] holds the
+  /// pending challenge, which sends the router to the code screen.
+  Future<void> beginSignIn({
+    required String email,
+    required String password,
+    bool rememberMe = true,
+  }) async {
+    final challenge = ref.read(secondFactorChallengeProvider.notifier);
+    challenge.clear();
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final step = await ref
+          .read(authRepositoryProvider)
+          .beginSignIn(
+            email: email,
+            password: password,
+            rememberMe: rememberMe,
+          );
+      switch (step) {
+        case SecondFactorRequired():
+          challenge.start(email);
+          return null;
+        case SignedIn(:final session):
+          return session;
+      }
+    });
+    _syncIdentity(state.hasValue ? state.value : null);
+    if (state.value != null) _sessionEvents.markSignedIn();
+  }
+
+  /// Verifies the emailed code. Success activates the session; the router
+  /// then continues to where the user was heading. A failure is rethrown as
+  /// a [SecondFactorFailure] for the screen to explain, and the user stays
+  /// signed out; an expired challenge also ends it (sign in again).
+  Future<void> completeSecondFactor(String code) async {
+    final challenge = ref.read(secondFactorChallengeProvider.notifier);
+    try {
+      final session = await ref
+          .read(authRepositoryProvider)
+          .verifySignInCode(code);
+      challenge.clear();
+      _syncIdentity(session);
+      _sessionEvents.markSignedIn();
+      state = AsyncData(session);
+    } on SecondFactorFailure catch (failure) {
+      if (failure.reason == SecondFactorFailureReason.challengeExpired) {
+        await cancelSecondFactor();
+      }
+      rethrow;
+    }
+  }
+
+  /// Leaves the code screen without a session. Drafts are kept (PRD D3).
+  Future<void> cancelSecondFactor() async {
+    ref.read(secondFactorChallengeProvider.notifier).clear();
+    await ref.read(authRepositoryProvider).abandonSignIn();
+  }
+
   Future<void> signOut() async {
     // Identity first: the router shows /login on the loading state below, and
     // nothing after sign-out may carry the previous user (MOB-4).
@@ -113,6 +173,19 @@ class AuthState extends _$AuthState {
   /// or reset. Sentry carries no user at all (`scrubSentryEvent`).
   void _syncIdentity(SessionModel? session) =>
       AnalyticsIdentity.apply(session?.user.id);
+}
+
+/// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+/// for, or `null`. Kept in memory only, so an app killed mid-challenge
+/// reopens at sign-in with no session and no workspace.
+@Riverpod(keepAlive: true)
+class SecondFactorChallenge extends _$SecondFactorChallenge {
+  @override
+  String? build() => null;
+
+  void start(String email) => state = email;
+
+  void clear() => state = null;
 }
 
 /// The session states of DOMAIN-MODEL "Session" (P01, F1):
