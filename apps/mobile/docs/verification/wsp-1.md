@@ -219,21 +219,21 @@ client-workspaces Jest).
   it.
 - **Order-dependent e2e test:** it now counts its own rows.
 
-**Open for the owner.** These are policy decisions; I can't approve them
-myself:
+**Owner decisions (recorded 2026-12-10):**
 
-- **B1:** pre-existing tests were changed.
-  - The FND-4 capability test now encodes the web's always-reachable rule
-    for `/accounting/client-workspaces` (DOMAIN-MODEL row updated).
-  - The device suites of FND-2, FND-3, ACC-1 and ACC-2 now share the
-    sign-in limit helper.
-- **M1:** scope. The mobile rules say a mobile ticket changes nothing under
-  `apps/backend`, `apps/web` or `packages/`. WSP-1's denial audit requires
-  backend code. The middleware route pattern and the web sign-out fix are
-  separate concerns found during validation and could be split out.
-- **Unused unsaved-changes registry:** no form uses `UnsavedChanges` yet (no
-  form screens exist before INV-5). The prompt is proven with a registered
-  stand-in form, on the device and in widget tests.
+- **Changed existing tests:** approved. That covers the FND-4 capability test
+  (the web's always-reachable rule for `/accounting/client-workspaces`) and
+  the FND-2, FND-3, ACC-1 and ACC-2 device suites on the shared sign-in
+  limit helper.
+- **Scope:** keep in WSP-1. The backend denial audit, the middleware route
+  pattern and the web sign-out fix stay WSP-1 changes.
+- **Audit spine:** `recordWorkspaceAudit` is accepted as the audit spine;
+  this repository has no shared `writeAudit()`.
+- **Browser validation:** the Playwright Chromium run is accepted as the
+  console and network check.
+- **Unused unsaved-changes registry:** no form uses `UnsavedChanges` yet,
+  because no form screens exist before INV-5. The prompt is proven with a
+  registered stand-in form, on the device and in widget tests.
 
 ## Commands
 
