@@ -98,7 +98,7 @@ The jar lives in Keychain/Keystore, so a killed and reopened app finds the cooki
 
 ## Security owner sign-off
 
-| Reviewer                     | Decision                                                                                                       | Date       |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------- |
-| SeanPalacay (security owner) | Approved                                                                                                       | 2026-12-09 |
-| _(security owner)_           | _pending: re-review §7 (ACC-1: native email OTP, "Keep me signed in"; ACC-2: native required password change)_ |            |
+| Reviewer                     | Decision                                                                                                          | Date       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------- |
+| SeanPalacay (security owner) | Approved                                                                                                          | 2026-12-09 |
+| SeanPalacay (security owner) | Approved: re-review of §7 (ACC-1 native email OTP and "Keep me signed in"; ACC-2 native required password change) | 2026-12-09 |
