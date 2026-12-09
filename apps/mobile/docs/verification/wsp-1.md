@@ -8,41 +8,41 @@ the FND-2 sandbox (harness Postgres, never the shared database).
 
 ## Verdict per acceptance criterion
 
-| #   | Criterion                                                                                                                                                                                   | Verdict | Proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | A firm administrator opening the switcher gets only the authorized portfolio with invoice counts from `GET /client-workspaces`; `POST /client-workspaces/switch` changes the server session | PASS    | Unit: `the switcher lists only the authorized sellers with invoice counts…`, `reads invoice counts, and rejects a malformed one`, `a seller switch moves the server session…`. Device: `AC1-AC2: a firm administrator switches seller from the banner…` (counts shown per seller; `get-session` reports the new company afterwards). Postgres: `Switched active workspace for this session` rows for the firm administrator                                                                                              |
-| 2   | On a confirmed switch the context generation increases, in-flight requests are cancelled, open forms close (asking first if unsaved), and older-generation responses are discarded          | PASS    | Unit: `an answer that arrives after the context moved on is discarded`, `a late failure for an old context is discarded too`, `a switch cancels what is in flight and discards late answers`, `during a switch screens see no workspace, but the user stays where they are`, `a switch asks first and keeps unsaved forms on cancel`, `confirming discards unsaved forms`. Red check: with stale detection disabled, the three discard tests fail. Device: generation advances and every request carries the new company |
-| 3   | Branch from `GET /branch-workspaces`: saved preference, else the sole active branch or the unique head office for administrators (P04); staff use their assigned branch with no switcher    | PASS    | Unit: `the saved branch is used on the way back, without asking`, `a saved "All branches" choice is kept…`, head office preselected on first switch, `staff stay in their assigned branch: no switch is offered or sent`, plus the MOB-2 controller tests unchanged. Device: staff get no Switch; a business administrator switches branch                                                                                                                                                                               |
-| 4   | With All branches the banner reads "All branches (reporting)" and create and post are disabled                                                                                              | PASS    | Widget: `"All branches" reads "All branches (reporting)"`, `"All branches" disables create and post and says why (P04)`. Device: after switching to All branches the banner reads it (visible text and live semantics label) and New invoice is disabled with "All branches is for reporting. Choose a branch to create or post."                                                                                                                                                                                        |
-| 5   | A user without `workspace.company.switch` who sends a switch anyway is denied with 403 and audited, and the app stays in its context                                                        | PASS    | Backend e2e `native-workspace-switch.e2e-spec.ts` (real backend, harness Postgres): 403, one `Denied workspace switch` row in the caller's home company, session unchanged, no ERROR or WARN log line. Device: branch staff and a business administrator each send it: 403, `get-session` unchanged, app workspace unchanged. Postgres rows below                                                                                                                                                                        |
+| #   | Criterion                                                                                                                                                                                   | Verdict | Proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A firm administrator opening the switcher gets only the authorized portfolio with invoice counts from `GET /client-workspaces`; `POST /client-workspaces/switch` changes the server session | PASS    | Unit: `the switcher lists only the authorized sellers with invoice counts…`, `reads invoice counts, and rejects a malformed one`, `a seller switch moves the server session…`. Device: `AC1-AC2: a firm administrator switches seller from the banner…` (counts shown per seller; `get-session` reports the new company afterwards). Postgres: `Switched active workspace for this session` rows for the firm administrator                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 2   | On a confirmed switch the context generation increases, in-flight requests are cancelled, open forms close (asking first if unsaved), and older-generation responses are discarded          | PASS    | Unit: `an answer that arrives after the context moved on is discarded`, `a late failure for an old context is discarded too`, `a switch cancels what is in flight and discards late answers`, `during a switch screens see no workspace, but the user stays where they are`, `a switch asks first and keeps unsaved forms on cancel`, `confirming discards unsaved forms`. Red check: with stale detection disabled, the three discard tests fail. Device (real stack), `RF-2 on the real stack…`: a request held before sending is cancelled by the switch; a real server answer held until after the switch is discarded by the generation check (`StaleContextResponse`); with an unsaved form registered the dialog warns and offers **Discard and switch**, the form is discarded and the page is rebuilt for the new context |
+| 3   | Branch from `GET /branch-workspaces`: saved preference, else the sole active branch or the unique head office for administrators (P04); staff use their assigned branch with no switcher    | PASS    | Unit: `the saved branch is used on the way back, without asking`, `a saved "All branches" choice is kept…`, head office preselected on first switch, `staff stay in their assigned branch: no switch is offered or sent`, plus the MOB-2 controller tests unchanged. Device: staff get no Switch; a business administrator switches branch                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 4   | With All branches the banner reads "All branches (reporting)" and create and post are disabled                                                                                              | PASS    | Widget: `"All branches" reads "All branches (reporting)"`, `"All branches" disables create and post and says why (P04)`. Device: after switching to All branches the banner reads it (visible text and live semantics label) and New invoice is disabled with "All branches is for reporting. Choose a branch to create or post."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 5   | A user without `workspace.company.switch` who sends a switch anyway is denied with 403 and audited, and the app stays in its context                                                        | PASS    | Backend e2e `native-workspace-switch.e2e-spec.ts` (real backend, harness Postgres): 403, one `Denied workspace switch` row in the caller's home company, session unchanged, no ERROR or WARN log line. Device: branch staff and a business administrator each send it: 403, `get-session` unchanged, app workspace unchanged. Postgres rows below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Permission branch in Postgres
 
 `audit_logs`, module `client-workspaces`, read from the sandbox's harness
-database after the device runs (the newest twelve rows):
+database straight after the final complete device run (all rows):
 
 ```
-62 | read-only@sandbox…          | update | Switched active workspace for this session | home=f |
-58 | admin@north.demo…           | update | Denied workspace switch                    | home=t | 403
-56 | firm-admin@sandbox…         | update | Switched active workspace for this session | home=t |
-55 | firm-admin@sandbox…         | update | Switched active workspace for this session | home=f |
-52 | branch-1@north.demo…        | update | Denied workspace switch                    | home=t | 403
-50 | firm-admin@sandbox…         | update | Switched active workspace for this session | home=f |
-49 | firm-admin@sandbox…         | update | Switched active workspace for this session | home=f |
-29 | read-only@sandbox…          | update | Switched active workspace for this session | home=f |
-25 | admin@north.demo…           | update | Denied workspace switch                    | home=t | 403
-23 | firm-admin@sandbox…         | update | Switched active workspace for this session | home=t |
-22 | firm-admin@sandbox…         | update | Switched active workspace for this session | home=f |
-19 | branch-1@north.demo…        | update | Denied workspace switch                    | home=t | 403
+ 6 | firm-admin@sandbox… | Switched active workspace for this session | home=f |
+ 9 | read-only@sandbox…  | Switched active workspace for this session | home=f |
+16 | firm-admin@sandbox… | Switched active workspace for this session | home=f |
+17 | firm-admin@sandbox… | Switched active workspace for this session | home=f |
+19 | branch-1@north…     | Denied workspace switch                    | home=t | 403
+22 | firm-admin@sandbox… | Switched active workspace for this session | home=f |
+23 | firm-admin@sandbox… | Switched active workspace for this session | home=t |
+25 | admin@north…        | Denied workspace switch                    | home=t | 403
+28 | firm-admin@sandbox… | Switched active workspace for this session | home=f |
+29 | firm-admin@sandbox… | Switched active workspace for this session | home=f |
+33 | read-only@sandbox…  | Switched active workspace for this session | home=f |
 ```
 
 - **Allowed:** seller switches by holders of `workspace.company.switch`
-  (the firm administrator; the read-only rows are the sandbox's own setup
-  entering the client) are written. Rows 55→56 are the branchless-seller
-  round trip: into the client, then automatically back home.
-- **Denied:** the business administrator (`admin@north`) and branch staff
-  (`branch-1@north`), neither holding `workspace.company.switch`, are
-  refused with 403 and audited in their home company.
+  (the firm administrator) are written (rows 6 and 9 are the sandbox's own
+  setup). Rows 22→23 are the branchless-seller round trip: into the client,
+  then automatically back home.
+- **Denied:** branch staff (`branch-1@north`, row 19) and a business
+  administrator (`admin@north`, row 25), neither holding
+  `workspace.company.switch`, are refused with 403 and audited in their
+  home company.
 - **Branch changes write nothing on the server.** A branch is the
   `x-workspace-branch-id` header the server checks on every request (P02),
   not a session change, so a permitted branch switch (business
@@ -74,40 +74,55 @@ trip also run on the device.
 - **Confirmation:** switching is confirmed in a dialog; with unsaved changes
   it offers **Discard and switch**, and Cancel keeps the forms.
 
-## Logs (the mobile equivalent of console and network)
+## Console and network (mobile equivalents)
 
-WSP-1 is a mobile ticket, so there is no browser console or network tab.
-The equivalents were checked on the final runs:
+WSP-1 is a mobile ticket, so there is no browser. The equivalents were
+checked in the final complete run:
 
-- **App:** device logcat over two full back-to-back rounds shows no Flutter
-  errors or warnings, no crashes or ANRs, and no widget exceptions in any
-  suite.
-- **Requests:** the only failed requests are the deliberate 403s of AC5.
+- **Network:** every device test installs a network recorder at the front
+  of the app's real client (`NetworkLog`, `workspace_switch_test.dart`)
+  and ends with `expectCleanNetwork`, which fails on any 5xx, 401,
+  unexpected 4xx or transport error. The only allowed exceptions:
+  - the deliberate refused switch (403) in the two refusal tests;
+  - cancellations made by the switch in the RF-2 test;
+  - sign-in 429s, which the shared helper waits out.
+- **App console:** device logcat for the whole run shows no Flutter errors
+  or warnings, no crashes or ANRs, and no widget exceptions in any suite.
 - **Backend:** the sandbox reports the backend's ERROR and WARN lines at
-  shutdown; it reported none for the whole session, start-up included. The
-  native e2e specs fail on any ERROR or WARN line.
+  shutdown; it reported none, start-up included. The native e2e specs fail
+  on any ERROR or WARN line.
 
-## Final runs (after the last fix)
+## Final run (after the last change)
 
-Device, one sandbox, two rounds back to back with no change in between:
+One fresh sandbox, every device suite, one pass, no change in between:
 
-| Suite                        | Round 1 | Round 2                        |
-| ---------------------------- | ------- | ------------------------------ |
-| workspace_switch (WSP-1)     | 5/5     | 5/5                            |
-| navigation_shell (FND-4)     | 4/4     | 4/4                            |
-| second_factor (ACC-1)        | 6/6     | 6/6                            |
-| password_change (ACC-2)      | 1/1     | one-shot per sandbox by design |
-| sandbox_reachability (FND-2) | 1/1     | 1/1                            |
-| session_transport (FND-3)    | 4/4     | 4/4                            |
+| Suite                          | Result                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| workspace_switch (WSP-1)       | 6/6: AC1-AC2, AC3+AC5, keyboard, branchless seller, business administrator, RF-2 on the real stack |
+| navigation_shell (FND-4)       | 4/4                                                                                                |
+| second_factor (ACC-1)          | 6/6                                                                                                |
+| password_change (ACC-2)        | 1/1                                                                                                |
+| sandbox_reachability (FND-2)   | 1/1                                                                                                |
+| session_transport (FND-3)      | 4/4                                                                                                |
+| App log over the whole run     | 0 Flutter E/W, 0 crashes, 0 widget exceptions                                                      |
+| Backend log over the whole run | 0 ERROR/WARN                                                                                       |
 
-Other suites, each run after the last change:
+Also after the last change:
 
-| Suite                                                                    | Result                                |
-| ------------------------------------------------------------------------ | ------------------------------------- |
-| `flutter test`                                                           | 211 passed (format and analyze clean) |
-| Native backend e2e (`pnpm --filter @repo/e2e-web backend-e2e -- native`) | 4 suites, 22 passed                   |
-| `bash scripts/ci-unit-tests.sh`                                          | exit 0, 2,910 passed, 0 failed        |
-| Client-workspaces Jest specs                                             | 98 passed                             |
+| Check                           | Result                               |
+| ------------------------------- | ------------------------------------ |
+| `flutter test`                  | 211 passed, format and analyze clean |
+| `bash scripts/ci-unit-tests.sh` | exit 0                               |
+
+Earlier on this code (unchanged since):
+
+| Check                        | Result              |
+| ---------------------------- | ------------------- |
+| Native backend e2e           | 4 suites, 22 passed |
+| Client-workspaces Jest specs | 98 passed           |
+
+Two earlier back-to-back rounds of every suite also passed (password change
+runs once per sandbox by design).
 
 ## Commands
 

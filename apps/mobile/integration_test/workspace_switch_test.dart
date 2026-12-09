@@ -5,6 +5,7 @@
 //   flutter test integration_test/workspace_switch_test.dart -d <device> \
 //     --dart-define=API_BASE_URL=http://10.0.2.2:3000/api \
 //     --dart-define=SANDBOX_CREDENTIALS=<path readable on the device>
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -17,6 +18,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
+import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -25,6 +29,73 @@ import 'package:mobile/services/storage/theme_storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/sign_in_limit.dart';
+
+/// The device test's network tab: every request the app's client sends and
+/// how it ended, as the server answered it (it runs first on the way back).
+class NetworkLog extends Interceptor {
+  final entries =
+      <({String method, String path, int? status, String outcome})>[];
+
+  void _add(RequestOptions o, int? status, String outcome) => entries.add((
+    method: o.method,
+    path: o.uri.path.isEmpty ? o.path : o.uri.path,
+    status: status,
+    outcome: outcome,
+  ));
+
+  @override
+  void onResponse(Response<dynamic> r, ResponseInterceptorHandler handler) {
+    _add(r.requestOptions, r.statusCode, 'ok');
+    handler.next(r);
+  }
+
+  @override
+  void onError(DioException e, ErrorInterceptorHandler handler) {
+    _add(e.requestOptions, e.response?.statusCode, e.type.name);
+    handler.next(e);
+  }
+
+  /// Everything that did not end in a 2xx answer.
+  Iterable<({String method, String path, int? status, String outcome})>
+  get failures =>
+      entries.where((e) => e.outcome != 'ok' || (e.status ?? 0) >= 400);
+}
+
+/// Holds a request marked `holdRequest` before it is sent (it already
+/// carries the old context's cancel token and generation), or a response
+/// marked `holdResponse` after the server answered it, until released.
+class Holder extends Interceptor {
+  Holder({required this.onResponseSide});
+
+  final bool onResponseSide;
+  final held = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<void> onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    if (!onResponseSide && options.extra['holdRequest'] == true) {
+      held.complete();
+      await release.future;
+    }
+    handler.next(options);
+  }
+
+  @override
+  Future<void> onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) async {
+    if (onResponseSide &&
+        response.requestOptions.extra['holdResponse'] == true) {
+      held.complete();
+      await release.future;
+    }
+    handler.next(response);
+  }
+}
 
 const _baseUrl = String.fromEnvironment('API_BASE_URL');
 const credentialsPath = String.fromEnvironment('SANDBOX_CREDENTIALS');
@@ -42,11 +113,36 @@ void main() {
 
   tearDownAll(() async => const FlutterSecureStorage().deleteAll());
 
+  late NetworkLog network;
+
+  /// Fails if any request ended other than as [expected] allows: no 5xx,
+  /// no 401, no unexpected 4xx, no transport errors.
+  void expectCleanNetwork({
+    bool Function(({String method, String path, int? status, String outcome}))?
+    expected,
+  }) {
+    final unexpected = network.failures
+        // The shared sign-in limit: waited out on purpose (sign_in_limit.dart).
+        .where(
+          (e) => !(e.path.endsWith('/auth/sign-in/email') && e.status == 429),
+        )
+        .where((e) => !(expected?.call(e) ?? false))
+        .toList();
+    expect(unexpected, isEmpty, reason: 'unexpected failed requests');
+    expect(network.entries, isNotEmpty);
+  }
+
+  bool deniedSwitch(
+    ({String method, String path, int? status, String outcome}) e,
+  ) => e.path.endsWith('/client-workspaces/switch') && e.status == 403;
+
   /// Pumps the real app over a real client, as main.dart does.
   Future<ApiClient> launch(WidgetTester tester) async {
     await const FlutterSecureStorage().deleteAll();
     final storage = SecureStorageService();
     final client = await createApiClient(storage);
+    network = NetworkLog();
+    client.dio.interceptors.insert(0, network);
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
@@ -336,6 +432,8 @@ void main() {
         findsWidgets,
       );
       semantics.dispose();
+      // Network: every request succeeded.
+      expectCleanNetwork();
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 4)),
@@ -377,6 +475,8 @@ void main() {
       expect(after.branchId, staff.branchId);
       expect(find.byType(NavigationBar), findsOneWidget);
       semantics.dispose();
+      // Network: only the deliberate refused switch failed.
+      expectCleanNetwork(expected: deniedSwitch);
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 4)),
@@ -444,6 +544,8 @@ void main() {
         isTrue,
         reason: 'Tab moves on to the tabs',
       );
+      // Network: every request succeeded.
+      expectCleanNetwork();
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 4)),
@@ -504,6 +606,8 @@ void main() {
       expect(find.text('Workspace not loaded'), findsNothing);
       expect((await sessionUser(client))['companyId'], firm.companyId);
       expect(client.workspaceInterceptor.headers?.companyId, firm.companyId);
+      // Network: every request succeeded.
+      expectCleanNetwork();
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 4)),
@@ -591,6 +695,151 @@ void main() {
       expect(
         containerOf(tester).read(currentWorkspaceProvider)?.branchId,
         after.branchId,
+      );
+      // Network: only the deliberate refused switch failed.
+      expectCleanNetwork(expected: deniedSwitch);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
+
+  testWidgets(
+    'RF-2 on the real stack: a switch cancels a request still in flight, '
+    'discards an answer that arrives after it, and closes the screen and an '
+    'unsaved form after asking',
+    (tester) async {
+      final client = await launch(tester);
+      await signIn(tester, role('firm-admin'));
+      await until(tester, find.text('Seller company'));
+      await tester.tap(find.text('Your firm'));
+      await until(
+        tester,
+        find.byWidgetPredicate(
+          (w) => w is NavigationBar || (w is Text && w.data == 'Continue'),
+        ),
+      );
+      if (find.text('Continue').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Continue'));
+      }
+      await until(tester, switchButton);
+      final firm = containerOf(tester).read(currentWorkspaceProvider)!;
+      final (target, listed) = await clientWithBranches(role('firm-admin'));
+      final name =
+          ((listed['tradeName'] as String?)?.trim().isNotEmpty ?? false)
+          ? listed['tradeName'] as String
+          : listed['name'] as String;
+
+      // Two real requests for the firm's context, both left pending:
+      // one not yet sent, one answered by the server but not yet delivered.
+      final beforeSend = Holder(onResponseSide: false);
+      final afterAnswer = Holder(onResponseSide: true);
+      client.dio.interceptors.add(beforeSend); // after the context tags
+      client.dio.interceptors.insert(
+        1,
+        afterAnswer,
+      ); // before the generation check
+      // Outcomes are captured at once, so neither ends as an unhandled error.
+      Future<Object?> outcome(Future<Object?> call) =>
+          call.then<Object?>((value) => value, onError: (Object e) => e);
+      final inFlight = outcome(
+        client.dio.get<dynamic>(
+          ApiConstants.branchWorkspaces,
+          options: Options(extra: {'holdRequest': true}),
+        ),
+      );
+      // Its own cancel token: the switch's cancellation does not reach it,
+      // so only the generation check can stop its answer.
+      final late = outcome(
+        client.dio.get<dynamic>(
+          ApiConstants.routeAccess,
+          cancelToken: CancelToken(),
+          options: Options(extra: {'holdResponse': true}),
+        ),
+      );
+      await beforeSend.held.future;
+      await afterAnswer.held.future;
+      expect(
+        network.entries.where(
+          (e) =>
+              e.path.endsWith('/workspace-data/route-access') &&
+              e.status == 200,
+        ),
+        isNotEmpty,
+        reason: 'the server did answer the late request',
+      );
+
+      // An open form with unsaved input, and the page it sits on.
+      final form = Object();
+      containerOf(tester).read(unsavedChangesProvider.notifier).mark(form);
+      final pageBefore = tester.element(find.byType(DestinationPage));
+
+      await tester.tap(switchButton);
+      await until(tester, find.text('Seller'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(name),
+        ),
+      );
+      await until(tester, find.textContaining('Switch to'));
+      expect(find.textContaining('You have unsaved changes'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Discard and switch'));
+
+      // Cancelled: the request still in flight never reaches the new context.
+      beforeSend.release.complete();
+      expect(
+        await inFlight,
+        isA<DioException>().having(
+          (e) => e.type,
+          'type',
+          DioExceptionType.cancel,
+        ),
+      );
+
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+        if (find.text('Continue').evaluate().isNotEmpty ||
+            containerOf(tester).read(currentWorkspaceProvider)?.companyId ==
+                target) {
+          break;
+        }
+      }
+      if (find.text('Continue').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Continue'));
+      }
+      await until(tester, find.byType(NavigationBar));
+      final now = containerOf(tester).read(currentWorkspaceProvider)!;
+      expect(now.companyId, target);
+      expect(now.generation, greaterThan(firm.generation));
+
+      // Discarded: the firm's answer, delivered after the switch, never
+      // reaches a screen.
+      afterAnswer.release.complete();
+      expect(
+        await late,
+        isA<DioException>().having(
+          (e) => e.error,
+          'error',
+          isA<StaleContextResponse>(),
+        ),
+      );
+
+      // The form was discarded and the screen rebuilt for the new context.
+      expect(containerOf(tester).read(unsavedChangesProvider), isEmpty);
+      await tester.pumpAndSettle();
+      final pageAfter = tester.element(find.byType(DestinationPage));
+      expect(identical(pageAfter, pageBefore), isFalse);
+      expect(find.text(firm.companyName), findsNothing);
+
+      // Network: the server answered every request it was sent; the only
+      // non-answers are the deliberate cancellation.
+      // The server answered every request it received without error; the
+      // only non-answers are cancellations the switch made (the held request,
+      // asserted above, and any app request in flight when it confirmed).
+      // Dio builds a cancellation's error on a placeholder request, so they
+      // are matched by outcome, not path.
+      expectCleanNetwork(
+        expected: (e) => e.outcome == 'cancel' && e.status == null,
       );
     },
     skip: skip,
