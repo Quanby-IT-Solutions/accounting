@@ -112,6 +112,8 @@ read-only workspace the read-only reason wins.
 
 ## Tests
 
+The per-criterion verification record is `verification/wsp-1.md`.
+
 - `test/workspace_switch_test.dart`: the interceptor, invoice counts,
   switching, preferences, cancellation and late answers, refusal, staff,
   banner and confirmation.
