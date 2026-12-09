@@ -5,7 +5,8 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
-import 'package:mobile/features/workspace/presentation/widgets/workspace_indicator.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 
@@ -98,7 +99,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const WorkspaceIndicator(),
+        title: Text(destinationFor(location)?.label ?? 'More'),
         actions: const [ThemeModeIconButton()],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4),
@@ -107,7 +108,22 @@ class _AppShellState extends ConsumerState<AppShell> {
           ),
         ),
       ),
-      body: SafeArea(child: body),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // The context every screen works in (WSP-1).
+            const WorkspaceBanner(),
+            Expanded(
+              // A new subtree per context generation: nothing built for the
+              // previous workspace survives a switch (P03).
+              child: KeyedSubtree(
+                key: ValueKey(ref.watch(currentWorkspaceProvider)?.generation),
+                child: body,
+              ),
+            ),
+          ],
+        ),
+      ),
       bottomNavigationBar: current == null
           ? null
           : NavigationBar(
@@ -158,10 +174,6 @@ class DestinationPage extends ConsumerWidget {
     if (access == null) return const StateView(ViewState.loading);
     if (!destination.visible(access)) return const StateView(ViewState.denied);
     final theme = Theme.of(context);
-    final action = destination.action;
-    final availability = action == null
-        ? ActionAvailability.hidden
-        : actionAvailability(access, action.capability);
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -174,27 +186,30 @@ class DestinationPage extends ConsumerWidget {
           'This screen arrives with ${destination.ticket}.',
           style: theme.textTheme.bodyMedium,
         ),
-        if (availability != ActionAvailability.hidden) ...[
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: availability == ActionAvailability.enabled
-                ? () => ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      behavior: SnackBarBehavior.floating,
-                      content: Text(
-                        '${action!.label} arrives with ${destination.ticket}.',
+        for (final action in destination.actions)
+          if (actionAvailability(access, action.capability)
+              case final availability
+              when availability != ActionAvailability.hidden) ...[
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: availability == ActionAvailability.enabled
+                  ? () => ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        behavior: SnackBarBehavior.floating,
+                        content: Text(
+                          '${action.label} arrives with ${destination.ticket}.',
+                        ),
                       ),
-                    ),
-                  )
-                : null,
-            icon: Icon(action!.icon),
-            label: Text(action.label),
-          ),
-          if (availability == ActionAvailability.readOnly) ...[
-            const SizedBox(height: 8),
-            Text(readOnlyReason, style: theme.textTheme.bodySmall),
+                    )
+                  : null,
+              icon: Icon(action.icon),
+              label: Text(action.label),
+            ),
+            if (disabledReason(availability) case final reason?) ...[
+              const SizedBox(height: 8),
+              Text(reason, style: theme.textTheme.bodySmall),
+            ],
           ],
-        ],
       ],
     );
   }

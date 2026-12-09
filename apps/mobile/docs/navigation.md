@@ -39,7 +39,7 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 
 ## Workspace shell
 
-Company and branch selection stay reachable from the shell header, as on the web (M04). "All branches" is a reporting context only and never issues (P04).
+Company and branch selection stay reachable from the context banner under the app bar, as on the web (M04). "All branches" is a reporting context only and never issues (P04). See `workspace-switch.md` (WSP-1).
 
 ## Rules
 

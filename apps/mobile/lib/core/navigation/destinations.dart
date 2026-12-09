@@ -25,7 +25,7 @@ class Destination {
     required this.group,
     required this.visible,
     required this.ticket,
-    this.action,
+    this.actions = const [],
   });
 
   final String id;
@@ -40,7 +40,7 @@ class Destination {
 
   /// The ticket that builds the real screen.
   final String ticket;
-  final GatedActionSpec? action;
+  final List<GatedActionSpec> actions;
 }
 
 bool _invoiceGrant(Access a) =>
@@ -67,11 +67,10 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.tab,
     visible: _invoices,
     ticket: 'INV-1',
-    action: GatedActionSpec(
-      'New invoice',
-      Capability.invoiceDraftWrite,
-      Icons.add,
-    ),
+    actions: [
+      GatedActionSpec('New invoice', Capability.invoiceDraftWrite, Icons.add),
+      GatedActionSpec('Post invoice', Capability.invoicePostWrite, Icons.send),
+    ],
   ),
   Destination(
     id: 'credit-memos',
@@ -81,11 +80,13 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.tab,
     visible: _creditMemos,
     ticket: 'CRD-1',
-    action: GatedActionSpec(
-      'Request credit memo',
-      Capability.creditMemoRequest,
-      Icons.add,
-    ),
+    actions: [
+      GatedActionSpec(
+        'Request credit memo',
+        Capability.creditMemoRequest,
+        Icons.add,
+      ),
+    ],
   ),
   // More → Setup, in the web's order.
   Destination(
@@ -96,11 +97,13 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.setup,
     visible: _companyProfile,
     ticket: 'SET-1',
-    action: GatedActionSpec(
-      'Edit company',
-      Capability.setupCompanyManage,
-      Icons.edit,
-    ),
+    actions: [
+      GatedActionSpec(
+        'Edit company',
+        Capability.setupCompanyManage,
+        Icons.edit,
+      ),
+    ],
   ),
   Destination(
     id: 'invoice-setup',
@@ -110,11 +113,13 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.setup,
     visible: _invoiceSetup,
     ticket: 'SET-3',
-    action: GatedActionSpec(
-      'Edit invoice setup',
-      Capability.setupInvoiceManage,
-      Icons.edit,
-    ),
+    actions: [
+      GatedActionSpec(
+        'Edit invoice setup',
+        Capability.setupInvoiceManage,
+        Icons.edit,
+      ),
+    ],
   ),
   Destination(
     id: 'tax-settings',
@@ -124,11 +129,9 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.setup,
     visible: _taxSettings,
     ticket: 'SET-4',
-    action: GatedActionSpec(
-      'Add tax code',
-      Capability.setupTaxManage,
-      Icons.add,
-    ),
+    actions: [
+      GatedActionSpec('Add tax code', Capability.setupTaxManage, Icons.add),
+    ],
   ),
   Destination(
     id: 'branch-numbering',
@@ -138,11 +141,9 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.setup,
     visible: _branchNumbering,
     ticket: 'SET-5',
-    action: GatedActionSpec(
-      'Add branch',
-      Capability.setupBranchManage,
-      Icons.add,
-    ),
+    actions: [
+      GatedActionSpec('Add branch', Capability.setupBranchManage, Icons.add),
+    ],
   ),
   Destination(
     id: 'terminals',
@@ -152,11 +153,13 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.setup,
     visible: _terminals,
     ticket: 'SET-6',
-    action: GatedActionSpec(
-      'Add terminal',
-      Capability.setupTerminalManage,
-      Icons.add,
-    ),
+    actions: [
+      GatedActionSpec(
+        'Add terminal',
+        Capability.setupTerminalManage,
+        Icons.add,
+      ),
+    ],
   ),
   Destination(
     id: 'customers',
@@ -166,11 +169,13 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.setup,
     visible: _customers,
     ticket: 'SET-7',
-    action: GatedActionSpec(
-      'Add customer',
-      Capability.setupCustomerManage,
-      Icons.person_add,
-    ),
+    actions: [
+      GatedActionSpec(
+        'Add customer',
+        Capability.setupCustomerManage,
+        Icons.person_add,
+      ),
+    ],
   ),
   Destination(
     id: 'products-services',
@@ -180,11 +185,9 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.setup,
     visible: _productsServices,
     ticket: 'SET-8',
-    action: GatedActionSpec(
-      'Add item',
-      Capability.setupCatalogManage,
-      Icons.add,
-    ),
+    actions: [
+      GatedActionSpec('Add item', Capability.setupCatalogManage, Icons.add),
+    ],
   ),
   Destination(
     id: 'user-management',
@@ -194,11 +197,9 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.setup,
     visible: _userManagement,
     ticket: 'SET-9',
-    action: GatedActionSpec(
-      'Add user',
-      Capability.setupUserManage,
-      Icons.person_add,
-    ),
+    actions: [
+      GatedActionSpec('Add user', Capability.setupUserManage, Icons.person_add),
+    ],
   ),
   // More → offline and downtime.
   Destination(
@@ -209,11 +210,9 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.offline,
     visible: _offlineQueue,
     ticket: 'OFF-3',
-    action: GatedActionSpec(
-      'Sync now',
-      Capability.invoiceDraftWrite,
-      Icons.sync,
-    ),
+    actions: [
+      GatedActionSpec('Sync now', Capability.invoiceDraftWrite, Icons.sync),
+    ],
   ),
   Destination(
     id: 'downtime-records',
@@ -241,11 +240,13 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.offline,
     visible: _downtimeReport,
     ticket: 'OFF-7',
-    action: GatedActionSpec(
-      'Record paper invoice',
-      Capability.downtimePaperRecord,
-      Icons.note_add,
-    ),
+    actions: [
+      GatedActionSpec(
+        'Record paper invoice',
+        Capability.downtimePaperRecord,
+        Icons.note_add,
+      ),
+    ],
   ),
   // More → Account.
   Destination(
@@ -306,29 +307,39 @@ String firstVisibleTab(Access access) => shellDestinations
     .followedBy(const ['/more'])
     .first;
 
-/// How an action shows: [enabled] when its key is granted, [readOnly] when
-/// only the read-only workspace blocks it (disabled with the reason), and
+/// How an action shows: [enabled] when its key is granted; disabled with a
+/// reason when only the context blocks it ([readOnly]: a read-only
+/// workspace, G08; [allBranches]: the "All branches" reporting context, P04);
 /// [hidden] when the grant is missing.
-enum ActionAvailability { enabled, readOnly, hidden }
+enum ActionAvailability { enabled, readOnly, allBranches, hidden }
 
 ActionAvailability actionAvailability(Access access, String capability) {
   if (access.can(capability)) return ActionAvailability.enabled;
-  if (!access.readOnly) return ActionAvailability.hidden;
-  final writable = AccessFacts(
-    allowedRoutes: access.facts.allowedRoutes,
-    isReadOnlyWorkspace: false,
-    isFirmAdmin: access.facts.isFirmAdmin,
-    isAdmin: access.facts.isAdmin,
-    workspaceRole: access.facts.workspaceRole,
-    isClientWorkspace: access.facts.isClientWorkspace,
-    hasWorkspace: access.facts.hasWorkspace,
-    concreteBranch: access.facts.concreteBranch,
-  );
-  return computeCapabilities(writable).contains(capability)
-      ? ActionAvailability.readOnly
-      : ActionAvailability.hidden;
+  final facts = access.facts;
+  bool grantedIf({required bool readOnly, required bool concrete}) =>
+      computeCapabilities(
+        facts.copyWith(isReadOnlyWorkspace: readOnly, concreteBranch: concrete),
+      ).contains(capability);
+  if (!grantedIf(readOnly: false, concrete: true)) {
+    return ActionAvailability.hidden;
+  }
+  // Read-only is the stronger reason: picking a branch would not help.
+  if (facts.isReadOnlyWorkspace) return ActionAvailability.readOnly;
+  return ActionAvailability.allBranches;
 }
+
+/// The reason shown on a disabled action.
+String? disabledReason(ActionAvailability availability) =>
+    switch (availability) {
+      ActionAvailability.readOnly => readOnlyReason,
+      ActionAvailability.allBranches => allBranchesReason,
+      _ => null,
+    };
 
 /// The reason shown on an action disabled by a read-only workspace (G08).
 const readOnlyReason =
     'This workspace is read-only. Changes, uploads and retries are turned off.';
+
+/// The reason shown on create and post actions in "All branches" (P04).
+const allBranchesReason =
+    'All branches is for reporting. Choose a branch to create or post.';

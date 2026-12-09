@@ -35,11 +35,18 @@ class ClientWorkspace {
     required this.isHome,
     required this.isArchived,
     required this.canEnter,
+    this.invoiceCount,
   });
 
   factory ClientWorkspace.fromJson(Object? json) {
     final map = _map(json);
+    final count = map['invoiceCount'];
+    // Absent on older servers; when present it must be a whole count.
+    if (count != null && !(count is int && count >= 0)) {
+      throw const WorkspaceUnverified();
+    }
     return ClientWorkspace(
+      invoiceCount: count as int?,
       id: _as<String>(map['id']),
       name: _as<String>(map['name']),
       tradeName: _as<String?>(map['tradeName']),
@@ -55,6 +62,9 @@ class ClientWorkspace {
   final bool isHome;
   final bool isArchived;
   final bool canEnter;
+
+  /// Invoices the server counts for this seller and this user (WSP-1).
+  final int? invoiceCount;
 
   String get displayName =>
       (tradeName != null && tradeName!.trim().isNotEmpty) ? tradeName! : name;
@@ -210,6 +220,7 @@ class Workspace {
     required this.branchName,
     required this.canSwitchCompany,
     required this.canSwitchBranch,
+    this.generation = 0,
   });
 
   final String userId;
@@ -222,8 +233,29 @@ class Workspace {
   final bool canSwitchCompany;
   final bool canSwitchBranch;
 
+  /// The context generation this workspace was bound under (WSP-1, RF-2).
+  /// Every switch starts a new one; screens key their data by it.
+  final int generation;
+
   bool get canIssue => branchId != null;
   bool get canSwitch => canSwitchCompany || canSwitchBranch;
+
+  /// The banner text for the branch: "All branches" says it is reporting
+  /// only (P04).
+  String get branchBannerLabel =>
+      branchId == null ? 'All branches (reporting)' : branchName;
+
+  /// The same workspace, bound under [generation].
+  Workspace rebound(int generation) => Workspace(
+    userId: userId,
+    companyId: companyId,
+    companyName: companyName,
+    branchId: branchId,
+    branchName: branchName,
+    canSwitchCompany: canSwitchCompany,
+    canSwitchBranch: canSwitchBranch,
+    generation: generation,
+  );
 
   /// The `x-workspace-branch-id` value: a branch ID or `all`.
   String get branchHeader => branchId?.toString() ?? 'all';

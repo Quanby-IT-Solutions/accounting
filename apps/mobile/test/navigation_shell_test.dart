@@ -159,24 +159,17 @@ void main() {
       },
     );
 
-    test(
-      'company switching needs a firm administrator and the client-workspaces grant',
-      () {
-        expect(
-          computeCapabilities(_facts(firmAdmin: true)),
-          isNot(contains(Capability.workspaceCompanySwitch)),
-        );
-        expect(
-          computeCapabilities(
-            _facts(
-              firmAdmin: true,
-              routes: {..._adminRoutes, '/accounting/client-workspaces'},
-            ),
-          ),
-          contains(Capability.workspaceCompanySwitch),
-        );
-      },
-    );
+    test('company switching needs a firm administrator; the chooser page is '
+        'always reachable, as on the web', () {
+      expect(
+        computeCapabilities(_facts(firmAdmin: true)),
+        contains(Capability.workspaceCompanySwitch),
+      );
+      expect(
+        computeCapabilities(_facts(firmAdmin: false)),
+        isNot(contains(Capability.workspaceCompanySwitch)),
+      );
+    });
 
     test(
       'user management and branches need administrator authority, not just a grant',
@@ -303,6 +296,21 @@ void main() {
           Capability.invoiceDraftWrite,
         ),
         ActionAvailability.hidden,
+      );
+      expect(
+        actionAvailability(
+          _access(_facts(concreteBranch: false)),
+          Capability.invoicePostWrite,
+        ),
+        ActionAvailability.allBranches,
+      );
+      expect(
+        actionAvailability(
+          _access(_facts(concreteBranch: false, readOnly: true)),
+          Capability.invoiceDraftWrite,
+        ),
+        ActionAvailability.readOnly,
+        reason: 'read-only is the stronger reason',
       );
     });
   });
@@ -441,14 +449,34 @@ void main() {
       tester,
     ) async {
       await pump(tester, _access(_facts(readOnly: true)), '/invoices');
-      final button = tester.widget<FilledButton>(
-        find.ancestor(
-          of: find.text('New invoice'),
-          matching: find.byType(FilledButton),
-        ),
-      );
-      expect(button.onPressed, isNull);
-      expect(find.text(readOnlyReason), findsOneWidget);
+      for (final label in ['New invoice', 'Post invoice']) {
+        final button = tester.widget<FilledButton>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.byType(FilledButton),
+          ),
+        );
+        expect(button.onPressed, isNull, reason: label);
+      }
+      // One reason under each disabled action.
+      expect(find.text(readOnlyReason), findsNWidgets(2));
+    });
+
+    testWidgets('"All branches" disables create and post and says why (P04)', (
+      tester,
+    ) async {
+      await pump(tester, _access(_facts(concreteBranch: false)), '/invoices');
+      for (final label in ['New invoice', 'Post invoice']) {
+        final button = tester.widget<FilledButton>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.byType(FilledButton),
+          ),
+        );
+        expect(button.onPressed, isNull, reason: label);
+      }
+      expect(find.text(allBranchesReason), findsNWidgets(2));
+      expect(find.text(readOnlyReason), findsNothing);
     });
 
     testWidgets('More lists only allowed setup and offline destinations', (

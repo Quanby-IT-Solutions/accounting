@@ -1,8 +1,10 @@
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/workspace/data/branch_preference_store.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/data/workspace_repository.dart';
 import 'package:mobile/features/workspace/data/workspace_rules.dart';
 import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/workspace_interceptor.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -56,6 +58,35 @@ class ChooseBranch extends WorkspaceStep {
       directory.isAdmin && directory.branches.length > 1;
 }
 
+/// What a switch from a ready workspace came to (WSP-1).
+enum SwitchOutcome {
+  /// The new workspace is ready.
+  switched,
+
+  /// The new company is open; the user picks its branch.
+  chooseBranch,
+
+  /// The server refused the switch (403): the app stays where it was.
+  denied,
+
+  /// The switch could not be confirmed; the workspace is resolved again from
+  /// the server's answer, never guessed.
+  failed,
+}
+
+/// What the switcher offers: the sellers with invoice counts (firm users)
+/// and the current company's branches (administrators).
+class SwitchOptions {
+  const SwitchOptions({required this.companies, required this.branches});
+
+  final List<ClientWorkspace> companies;
+  final BranchWorkspaceDirectory? branches;
+
+  /// "All branches" is offered to administrators only, as reporting (P04).
+  bool get offersAllBranches =>
+      branches != null && branches!.isAdmin && branches!.branches.length > 1;
+}
+
 /// Protected work may start.
 class WorkspaceReady extends WorkspaceStep {
   const WorkspaceReady(this.workspace);
@@ -73,6 +104,9 @@ class WorkspaceReady extends WorkspaceStep {
 /// timer, and a failed load shows its own Retry button (P01).
 Duration? _noRetry(int retryCount, Object error) => null;
 
+/// Sentinel for a remembered "All branches" choice.
+const _allBranches = -1;
+
 @Riverpod(keepAlive: true, retry: _noRetry)
 class WorkspaceController extends _$WorkspaceController {
   ClientWorkspaceDirectory? _companies;
@@ -86,6 +120,19 @@ class WorkspaceController extends _$WorkspaceController {
 
   WorkspaceRepository get _repository => ref.read(workspaceRepositoryProvider);
 
+  ContextGenerationInterceptor get _context =>
+      ref.read(contextGenerationInterceptorProvider);
+
+  BranchPreferenceStore get _preferences =>
+      ref.read(branchPreferenceStoreProvider);
+
+  /// Starts a new context (RF-2): the generation moves on, so any answer for
+  /// the old one is discarded, and everything in flight is cancelled.
+  void _leaveContext() {
+    _context.advance();
+    _interceptor.reset();
+  }
+
   @override
   Future<WorkspaceStep> build() async {
     final user = ref.watch(currentUserProvider);
@@ -94,9 +141,8 @@ class WorkspaceController extends _$WorkspaceController {
     final userId = user == null || user.mustChangePassword ? null : user.id;
     final run = ++_run;
     _companies = null;
-    _interceptor
-      ..reset()
-      ..onRejected = _onRejected;
+    _leaveContext();
+    _interceptor.onRejected = _onRejected;
     if (userId == null) {
       _rejected = false;
       return const NoWorkspace();
@@ -137,7 +183,9 @@ class WorkspaceController extends _$WorkspaceController {
     }
     final companyName =
         _companies?.byId(directory.companyId)?.displayName ?? 'Your company';
-    final automatic = automaticBranch(directory);
+    final automatic =
+        automaticBranch(directory) ??
+        (_rejected ? null : _preferredBranch(userId, directory));
     // After a rejection the user is sent back to selection, even when there
     // is only one choice, so the change is visible.
     if (automatic != null && !_rejected) {
@@ -160,6 +208,18 @@ class WorkspaceController extends _$WorkspaceController {
     );
   }
 
+  /// The administrator's remembered branch for this company, if the server
+  /// still offers it (WSP-1). "All branches" is returned as [_allBranches].
+  int? _preferredBranch(String userId, BranchWorkspaceDirectory directory) {
+    if (!directory.isAdmin) return null;
+    return switch (_preferences.read(userId, directory.companyId)) {
+      PreferredBranch(:final branchId) =>
+        directory.byId(branchId) == null ? null : branchId,
+      PreferredAllBranches() when directory.branches.length > 1 => _allBranches,
+      _ => null,
+    };
+  }
+
   WorkspaceReady _ready(
     String userId,
     BranchWorkspaceDirectory directory,
@@ -167,6 +227,7 @@ class WorkspaceController extends _$WorkspaceController {
     int? branchId, {
     required bool canSwitchCompany,
   }) {
+    if (branchId == _allBranches) branchId = null;
     final branch = branchId == null ? null : directory.byId(branchId);
     final workspace = Workspace(
       userId: userId,
@@ -176,6 +237,7 @@ class WorkspaceController extends _$WorkspaceController {
       branchName: branch?.label ?? 'All branches',
       canSwitchCompany: canSwitchCompany,
       canSwitchBranch: directory.isAdmin && directory.branches.length > 1,
+      generation: _context.generation,
     );
     _rejected = false;
     _interceptor.bind(
@@ -225,6 +287,8 @@ class WorkspaceController extends _$WorkspaceController {
         : current.directory.byId(branchId) == null) {
       return;
     }
+    // Choosing a branch starts a new context, like any switch (RF-2).
+    _context.advance();
     state = AsyncData(
       _ready(
         userId,
@@ -234,12 +298,125 @@ class WorkspaceController extends _$WorkspaceController {
         canSwitchCompany: current.canSwitchCompany,
       ),
     );
+    _remember(userId, current.directory.companyId, branchId);
+  }
+
+  void _remember(String userId, String companyId, int? branchId) {
+    // A hint only (P02); losing it just means choosing again.
+    _preferences.write(userId, companyId, branchId).ignore();
+  }
+
+  /// What the switcher can offer from the current workspace, read fresh from
+  /// the server: sellers with invoice counts and this company's branches.
+  Future<SwitchOptions> loadSwitchOptions() async {
+    final current = readyWorkspace(state);
+    if (current == null) {
+      return const SwitchOptions(companies: [], branches: null);
+    }
+    var companies = const <ClientWorkspace>[];
+    if (current.canSwitchCompany) {
+      final directory = await _repository.loadCompanies();
+      _companies = directory;
+      companies = selectableCompanies(directory);
+    }
+    BranchWorkspaceDirectory? branches;
+    if (current.canSwitchBranch) {
+      branches = await _repository.loadBranches();
+      if (branches.companyId != current.companyId) {
+        throw const WorkspaceUnverified();
+      }
+    }
+    return SwitchOptions(companies: companies, branches: branches);
+  }
+
+  /// Switches from the ready workspace to [companyId] and, when given, one
+  /// of its branches ([branchId], or `allBranches` for reporting).
+  ///
+  /// RF-2: the context generation moves on and everything in flight is
+  /// cancelled before the server is asked, so nothing from the old context
+  /// lands in the new one. If the server refuses (403) the app stays in the
+  /// workspace it had, under the new generation. The caller asks about
+  /// unsaved forms first (`confirmWorkspaceSwitch`).
+  Future<SwitchOutcome> switchTo(
+    String companyId, {
+    int? branchId,
+    bool allBranches = false,
+  }) async {
+    final previous = readyWorkspace(state);
+    final userId = _userId;
+    if (previous == null || userId == null) return SwitchOutcome.failed;
+    final sameCompany = companyId == previous.companyId;
+    if (!sameCompany && !previous.canSwitchCompany) {
+      // The app never offers this; the server would refuse it anyway.
+      return SwitchOutcome.denied;
+    }
+    final run = ++_run;
+    _leaveContext();
+    state = const AsyncLoading();
+    try {
+      if (!sameCompany) await _repository.switchCompany(companyId);
+    } on WorkspaceUnavailable {
+      if (run != _run) return SwitchOutcome.failed;
+      _rebind(previous);
+      return SwitchOutcome.denied;
+    } catch (error, stack) {
+      if (run == _run) state = AsyncError(error, stack);
+      return SwitchOutcome.failed;
+    }
+    try {
+      final WorkspaceStep step;
+      if (branchId != null || allBranches) {
+        final directory = await _repository.loadBranches();
+        final valid =
+            directory.companyId == companyId &&
+            (allBranches
+                ? directory.isAdmin && directory.branches.length > 1
+                : directory.isAdmin && directory.byId(branchId!) != null);
+        if (!valid) throw const WorkspaceUnverified();
+        step = _ready(
+          userId,
+          directory,
+          _companies?.byId(companyId)?.displayName ?? previous.companyName,
+          allBranches ? null : branchId,
+          canSwitchCompany: previous.canSwitchCompany,
+        );
+        _remember(userId, companyId, allBranches ? null : branchId);
+      } else {
+        step = await _branchStep(
+          userId,
+          expectedCompanyId: companyId,
+          canSwitchCompany: previous.canSwitchCompany,
+        );
+      }
+      if (run != _run) return SwitchOutcome.failed;
+      state = AsyncData(step);
+      return step is WorkspaceReady
+          ? SwitchOutcome.switched
+          : SwitchOutcome.chooseBranch;
+    } catch (error, stack) {
+      if (run == _run) state = AsyncError(error, stack);
+      return SwitchOutcome.failed;
+    }
+  }
+
+  /// Back in [previous] after a refused switch, bound under the current
+  /// generation so earlier answers stay discarded.
+  void _rebind(Workspace previous) {
+    final workspace = previous.rebound(_context.generation);
+    _interceptor.bind(
+      WorkspaceHeaders(
+        userId: workspace.userId,
+        companyId: workspace.companyId,
+        branch: workspace.branchHeader,
+      ),
+    );
+    state = AsyncData(WorkspaceReady(workspace));
   }
 
   /// Leaves the current workspace: in-flight requests are cancelled, its
   /// data is dropped, and the user chooses again (P03).
   void switchWorkspace() {
-    _interceptor.reset();
+    _leaveContext();
     ref.invalidateSelf();
   }
 

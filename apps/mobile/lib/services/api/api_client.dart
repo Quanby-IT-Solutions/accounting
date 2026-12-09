@@ -2,6 +2,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/session_interceptor.dart';
 import 'package:mobile/services/api/workspace_interceptor.dart';
 import 'package:mobile/services/storage/secure_cookie_storage.dart';
@@ -29,6 +30,7 @@ Future<Dio> createDio(
   SecureStorageService storage, {
   required PersistCookieJar cookieJar,
   WorkspaceInterceptor? workspaceInterceptor,
+  ContextGenerationInterceptor? contextGenerationInterceptor,
   SessionInterceptor? sessionInterceptor,
 }) async {
   // Better Auth performs CSRF validation on POST requests by checking
@@ -58,6 +60,11 @@ Future<Dio> createDio(
   // Workspace headers, shared cancellation and 403 handling (MOB-2).
   if (workspaceInterceptor != null) dio.interceptors.add(workspaceInterceptor);
 
+  // Drops answers sent for an earlier workspace context (WSP-1, RF-2).
+  if (contextGenerationInterceptor != null) {
+    dio.interceptors.add(contextGenerationInterceptor);
+  }
+
   // Activity-driven renewal and 401 revocation (FND-3).
   if (sessionInterceptor != null) dio.interceptors.add(sessionInterceptor);
 
@@ -75,12 +82,14 @@ class ApiClient {
     required this.dio,
     required this.cookieJar,
     required this.workspaceInterceptor,
+    required this.contextGenerationInterceptor,
     required this.sessionInterceptor,
   });
 
   final Dio dio;
   final PersistCookieJar cookieJar;
   final WorkspaceInterceptor workspaceInterceptor;
+  final ContextGenerationInterceptor contextGenerationInterceptor;
   final SessionInterceptor sessionInterceptor;
 }
 
@@ -88,16 +97,19 @@ class ApiClient {
 Future<ApiClient> createApiClient(SecureStorageService storage) async {
   final cookieJar = PersistCookieJar(storage: SecureCookieStorage());
   final workspaceInterceptor = WorkspaceInterceptor();
+  final contextGenerationInterceptor = ContextGenerationInterceptor();
   final sessionInterceptor = SessionInterceptor();
   return ApiClient(
     dio: await createDio(
       storage,
       cookieJar: cookieJar,
       workspaceInterceptor: workspaceInterceptor,
+      contextGenerationInterceptor: contextGenerationInterceptor,
       sessionInterceptor: sessionInterceptor,
     ),
     cookieJar: cookieJar,
     workspaceInterceptor: workspaceInterceptor,
+    contextGenerationInterceptor: contextGenerationInterceptor,
     sessionInterceptor: sessionInterceptor,
   );
 }
@@ -131,6 +143,16 @@ WorkspaceInterceptor workspaceInterceptor(Ref ref) {
     'workspaceInterceptorProvider must be overridden in ProviderScope',
   );
 }
+
+/// Provider for the interceptor that drops answers for an earlier workspace
+/// context (WSP-1).
+///
+/// Overridden in main.dart with the instance installed on the live [Dio]. The
+/// default is installed on no client, so tests that never override it still
+/// see the generation advance.
+@Riverpod(keepAlive: true)
+ContextGenerationInterceptor contextGenerationInterceptor(Ref ref) =>
+    ContextGenerationInterceptor();
 
 /// Provider for the interceptor that reports activity and revocation (FND-3).
 ///

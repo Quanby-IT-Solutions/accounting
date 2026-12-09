@@ -124,7 +124,25 @@ class AccessFacts {
   /// The resolved branch is a branch, not "All branches" (P04).
   final bool concreteBranch;
 
+  /// These facts with some changed (to ask "what if").
+  AccessFacts copyWith({bool? isReadOnlyWorkspace, bool? concreteBranch}) =>
+      AccessFacts(
+        allowedRoutes: allowedRoutes,
+        isReadOnlyWorkspace: isReadOnlyWorkspace ?? this.isReadOnlyWorkspace,
+        isFirmAdmin: isFirmAdmin,
+        isAdmin: isAdmin,
+        workspaceRole: workspaceRole,
+        isClientWorkspace: isClientWorkspace,
+        hasWorkspace: hasWorkspace,
+        concreteBranch: concreteBranch ?? this.concreteBranch,
+      );
+
   bool grant(String route) => allowedRoutes.contains(route);
+
+  /// Whether the web would open [route] for these grants
+  /// (`isRouteAllowedByUser`): the account-level chooser always opens.
+  bool reachable(String route) =>
+      route == GrantRoutes.clientWorkspaces || grant(route);
 
   /// "write": a page grant and not a read-only workspace.
   bool write(String route) => grant(route) && !isReadOnlyWorkspace;
@@ -142,8 +160,10 @@ Set<String> computeCapabilities(AccessFacts facts) {
   final rows = <String, bool>{
     Capability.dashboardReportView: f.grant(GrantRoutes.dashboard),
     Capability.accountProfileManage: f.grant(GrantRoutes.account),
+    // The client-workspaces chooser is always reachable on the web
+    // (isRouteAllowedByUser), and route-access never lists it.
     Capability.workspaceCompanySwitch:
-        f.isFirmAdmin && f.grant(GrantRoutes.clientWorkspaces),
+        f.isFirmAdmin && f.reachable(GrantRoutes.clientWorkspaces),
     Capability.workspaceBranchSelect: f.hasWorkspace,
     Capability.invoiceRegisterView: f.grant(GrantRoutes.salesInvoice),
     Capability.invoiceDraftWrite: draft,

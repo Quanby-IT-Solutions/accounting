@@ -67,6 +67,9 @@ Future<void> _bootstrap() async {
         workspaceInterceptorProvider.overrideWithValue(
           apiClient.workspaceInterceptor,
         ),
+        contextGenerationInterceptorProvider.overrideWithValue(
+          apiClient.contextGenerationInterceptor,
+        ),
         sessionInterceptorProvider.overrideWithValue(
           apiClient.sessionInterceptor,
         ),

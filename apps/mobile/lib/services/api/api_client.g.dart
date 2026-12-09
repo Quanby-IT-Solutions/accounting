@@ -181,6 +181,75 @@ final class WorkspaceInterceptorProvider
 String _$workspaceInterceptorHash() =>
     r'ded3afa685257e1382e48a5457f537ed5d8cb3ad';
 
+/// Provider for the interceptor that drops answers for an earlier workspace
+/// context (WSP-1).
+///
+/// Overridden in main.dart with the instance installed on the live [Dio]. The
+/// default is installed on no client, so tests that never override it still
+/// see the generation advance.
+
+@ProviderFor(contextGenerationInterceptor)
+const contextGenerationInterceptorProvider =
+    ContextGenerationInterceptorProvider._();
+
+/// Provider for the interceptor that drops answers for an earlier workspace
+/// context (WSP-1).
+///
+/// Overridden in main.dart with the instance installed on the live [Dio]. The
+/// default is installed on no client, so tests that never override it still
+/// see the generation advance.
+
+final class ContextGenerationInterceptorProvider
+    extends
+        $FunctionalProvider<
+          ContextGenerationInterceptor,
+          ContextGenerationInterceptor,
+          ContextGenerationInterceptor
+        >
+    with $Provider<ContextGenerationInterceptor> {
+  /// Provider for the interceptor that drops answers for an earlier workspace
+  /// context (WSP-1).
+  ///
+  /// Overridden in main.dart with the instance installed on the live [Dio]. The
+  /// default is installed on no client, so tests that never override it still
+  /// see the generation advance.
+  const ContextGenerationInterceptorProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'contextGenerationInterceptorProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$contextGenerationInterceptorHash();
+
+  @$internal
+  @override
+  $ProviderElement<ContextGenerationInterceptor> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  ContextGenerationInterceptor create(Ref ref) {
+    return contextGenerationInterceptor(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ContextGenerationInterceptor value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ContextGenerationInterceptor>(value),
+    );
+  }
+}
+
+String _$contextGenerationInterceptorHash() =>
+    r'6382559a4c80395e43f7545373d7d6c70440cf84';
+
 /// Provider for the interceptor that reports activity and revocation (FND-3).
 ///
 /// Overridden in main.dart with the instance installed on the live [Dio].
