@@ -40,10 +40,13 @@ import { parseArgs } from "node:util"
 
 import {
 	ARTIFACT_VERSION,
+	assertLoopbackOrigin,
+	boundedProbeBody,
 	buildFamilyIndex,
 	buildOrpcContract,
 	diffArtifacts,
 	discoverWebAdapters,
+	parseOpenapiDocument,
 	probeTargets,
 	renderDiffMarkdown,
 	routeShape,
@@ -158,14 +161,7 @@ async function request(origin, method, url) {
 		headers: method === "GET" ? {} : { "content-type": "application/json", origin },
 		body: method === "GET" ? undefined : "{}",
 	})
-	const text = await response.text()
-	let body = text
-	try {
-		body = JSON.parse(text)
-	} catch {
-		// keep text
-	}
-	return { status: response.status, body: stable(body) }
+	return { status: response.status, body: stable(boundedProbeBody(await response.text())) }
 }
 
 /**
@@ -173,7 +169,8 @@ async function request(origin, method, url) {
  * guard or validation error; an unmounted one answers exactly like a route
  * that does not exist.
  */
-async function probe(origin, targets) {
+async function probe(backendOrigin, targets) {
+	const origin = assertLoopbackOrigin(backendOrigin)
 	const UNKNOWN = "/api/v1/fnd1-no-such-route"
 	const unknown = await request(origin, "GET", UNKNOWN)
 	const unknownShape = routeShape(unknown.body, "GET", UNKNOWN)
@@ -220,7 +217,9 @@ async function build(options) {
 	let openapi
 	let probes
 	try {
-		openapi = await (await fetch(`${backend.origin}/api/v1/spec.json`)).json()
+		const specResponse = await fetch(`${assertLoopbackOrigin(backend.origin)}/api/v1/spec.json`)
+		if (!specResponse.ok) throw new Error(`/api/v1/spec.json answered ${specResponse.status}`)
+		openapi = parseOpenapiDocument(await specResponse.text())
 		probes = await probe(backend.origin, probeTargets(FAMILIES, orpc))
 	} finally {
 		backend.stop()

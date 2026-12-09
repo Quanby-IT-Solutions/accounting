@@ -275,6 +275,57 @@ function restOperation(spec, openapi, probes) {
 	}
 }
 
+// ── Inputs from the local backend ───────────────────────────────────────
+// Everything read over HTTP comes from the backend this tool started on
+// loopback. It is still checked before it is written into the artifact, so a
+// misbehaving server cannot publish arbitrary or oversized content.
+
+export const MAX_PROBE_BODY_BYTES = 4096
+export const MAX_SPEC_BYTES = 8 * 1024 * 1024
+
+/** Accept only an http origin on the loopback interface. */
+export function assertLoopbackOrigin(origin) {
+	const url = new URL(origin)
+	if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+		throw new Error(`refusing to read the contract from a non-loopback origin: ${url.origin}`)
+	return url.origin
+}
+
+/** Parse and check the served /api/v1/spec.json. Throws unless it is an OpenAPI 3 document. */
+export function parseOpenapiDocument(text) {
+	if (typeof text !== "string" || text.length === 0) throw new Error("spec.json is empty")
+	if (Buffer.byteLength(text) > MAX_SPEC_BYTES) throw new Error("spec.json is larger than 8 MiB")
+	const document = JSON.parse(text)
+	if (!document || typeof document !== "object" || Array.isArray(document))
+		throw new Error("spec.json is not a JSON object")
+	if (typeof document.openapi !== "string" || !/^3\.\d+\.\d+$/.test(document.openapi))
+		throw new Error("spec.json has no OpenAPI 3 version")
+	if (!document.info || typeof document.info.title !== "string")
+		throw new Error("spec.json has no info.title")
+	if (!document.paths || typeof document.paths !== "object" || Array.isArray(document.paths))
+		throw new Error("spec.json has no paths object")
+	for (const key of Object.keys(document.paths))
+		if (!key.startsWith("/"))
+			throw new Error(`spec.json has an invalid path key: ${key.slice(0, 80)}`)
+	return document
+}
+
+/**
+ * A probe response body as recorded in the artifact: parsed JSON when it is
+ * JSON, otherwise text; anything over MAX_PROBE_BODY_BYTES is replaced by a
+ * marker so an error example can never carry a large payload.
+ */
+export function boundedProbeBody(text) {
+	const raw = typeof text === "string" ? text : ""
+	if (Buffer.byteLength(raw) > MAX_PROBE_BODY_BYTES)
+		return { truncated: true, bytes: Buffer.byteLength(raw) }
+	try {
+		return JSON.parse(raw)
+	} catch {
+		return raw
+	}
+}
+
 /**
  * A response body with the requested route replaced by a placeholder, so that
  * Express's "Cannot GET /x" 404 for any path compares equal to the 404 of a

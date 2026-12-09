@@ -7,11 +7,15 @@ import { pathToFileURL } from "node:url"
 
 import { formatOfflineInvoiceReference } from "../../packages/contracts/dist/offline-invoice.js"
 import {
+	assertLoopbackOrigin,
+	boundedProbeBody,
 	buildFamilyIndex,
 	buildOrpcContract,
 	diffArtifacts,
 	discoverWebAdapters,
 	hasChanges,
+	MAX_PROBE_BODY_BYTES,
+	parseOpenapiDocument,
 	probeTargets,
 	renderDiffMarkdown,
 	routeShape,
@@ -347,5 +351,36 @@ describe("FND-1 diff", () => {
 		assert.equal(diff.added.length, 1)
 		assert.equal(diff.removed.length, 1)
 		assert.match(renderDiffMarkdown(diff), /### Added operations[\s\S]*### Removed operations/)
+	})
+})
+
+describe("FND-1 inputs from the local backend", () => {
+	it("accepts only loopback http origins", () => {
+		assert.equal(assertLoopbackOrigin("http://127.0.0.1:3917"), "http://127.0.0.1:3917")
+		assert.throws(() => assertLoopbackOrigin("http://example.com:3000"), /non-loopback/)
+		assert.throws(() => assertLoopbackOrigin("https://127.0.0.1:3917"), /non-loopback/)
+	})
+
+	it("parses a served OpenAPI 3 document and rejects anything else", () => {
+		const good = { openapi: "3.1.1", info: { title: "API" }, paths: { "/v1/health": {} } }
+		assert.deepEqual(parseOpenapiDocument(JSON.stringify(good)), good)
+		assert.throws(() => parseOpenapiDocument(""), /empty/)
+		assert.throws(() => parseOpenapiDocument("<html>"), SyntaxError)
+		assert.throws(() => parseOpenapiDocument(JSON.stringify([good])), /not a JSON object/)
+		assert.throws(
+			() => parseOpenapiDocument(JSON.stringify({ ...good, openapi: "2.0" })),
+			/OpenAPI 3/
+		)
+		assert.throws(
+			() => parseOpenapiDocument(JSON.stringify({ ...good, paths: { x: {} } })),
+			/invalid path key/
+		)
+	})
+
+	it("records probe bodies as JSON or text, and never more than the cap", () => {
+		assert.deepEqual(boundedProbeBody('{"success":false}'), { success: false })
+		assert.equal(boundedProbeBody("Unauthorized"), "Unauthorized")
+		const huge = "x".repeat(MAX_PROBE_BODY_BYTES + 1)
+		assert.deepEqual(boundedProbeBody(huge), { truncated: true, bytes: MAX_PROBE_BODY_BYTES + 1 })
 	})
 })
