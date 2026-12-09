@@ -29,6 +29,19 @@ against the FND-2 sandbox (harness Postgres, never the shared database).
 - **Audit spine:** no audit is written, so `recordWorkspaceAudit`/`writeAudit`
   is not involved.
 
+## Re-run on the pushed commit, with Postgres
+
+On commit `85e915cd`, after the last change:
+
+- **Device:** the WSP-2 device suite passed 3/3, with 0 Flutter
+  errors or warnings in logcat.
+- **`audit_logs`:** the run added exactly two rows (ids 14 and 15), the
+  backend's existing `login` / `authentication` entries for the two users who
+  signed in. It added 0 rows mentioning the cache or a purge. WSP-2 writes
+  nothing to the server, so there is no permission branch or denial audit to
+  confirm, and none was written.
+- **Backend log:** no ERROR or WARN lines for the whole sandbox session.
+
 ## Final run (on this code)
 
 One fresh sandbox, every device suite once:
