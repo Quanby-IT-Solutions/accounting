@@ -1,126 +1,184 @@
-# DOMAIN-MODEL — Template sync for Quanby E-Invoicing
+# DOMAIN-MODEL — Q-Invoicing mobile app
 
-This migration changes the codebase, not the business data. It adds **no tables, columns or migrations**. The model below names the concepts, setting keys, headers, files and lifecycle that every ticket shares. Names here are binding: if a ticket needs a key, header or file not listed, add it here in the same PR first.
+Names here are binding for every mobile ticket. Server table names are taken from `packages/db/src/schema.ts`. If a ticket needs a name not listed here, add it here in the same PR first.
 
 ## Glossary
 | Term | Meaning |
 |---|---|
-| **Template** | `Quanby-IT-Solutions/turbo-template`, branch `dev`. |
-| **Template baseline** | The template commit accounting was copied from: `453b7fa4` (12 Feb 2026). |
-| **Template head** | The template commit a port is taken from. It is recorded per port item and is currently `94c9e2c`. |
-| **Port item** | One template change considered for accounting. It is a row in the sync ledger. |
-| **Sync ledger** | `docs/TEMPLATE-SYNC.md`, the table of port items with their status, ticket and template source. |
-| **Shared database** | The production `invoicing` Postgres database that accounting shares with the other app. No ticket may write its schema. |
-| **Disposable database** | A Postgres container created and owned by the e2e harness (CI service container or `docker run` on a random port), or PGlite, destroyed after the run. The harness container's database is named `invoicing` because the existing demo seeder requires that name; it is safe because the harness never reads a `DATABASE_URL` from `.env` files or the shell. It is the only place where tickets in this package seed, push or run e2e. On-prem bootstrap's own production push is outside this package and untouched. |
-| **Protected database** | A database whose name is in `SEED_PROTECTED_DATABASES` (default `invoicing`). |
-| **Seed guard** | The check that makes `db:push`, `db:seed`, `db:fresh` and `db:migrate` refuse a protected database or `NODE_ENV=production` (flow F2). It never wraps the production paths (`bootstrap:onprem`, `module-schema`, `apply-custom-migrations`, `start-production.mjs`, `repair:*`). |
-| **Default mode** | The app running with none of the new setting keys set. A migration PR in default mode must behave exactly like its own merge base. |
-| **Default-mode diff** | SYNC-2's comparison of a migration PR's merge base and head, both in default mode: responses (status, headers, body shape), startup log lines, client chunk list, route list and image builds. It is computed per PR, never frozen, so feature work doesn't make it drift. |
-| **Impact class** | A, B, C, D or M, as defined in PRD "Impact classes". Each ticket states its class in the first line of its technical notes. |
-| **Client address** | The single IP the backend trusts as the caller's address. It comes from `req.ip` under `TRUSTED_PROXY_CIDRS` and is never taken from the leftmost `X-Forwarded-For` (flow F1). |
-| **Request ID** | A correlation ID per request, carried in `X-Request-Id`, logs, error bodies and telemetry. |
-| **Redaction class** | A category of sensitive value removed before logging or export (see table below). |
-| **Telemetry sink** | Sentry, PostHog or an OTLP collector. Each is off by default. |
-| **Counter store** | Where rate-limit and throttle counters live: in-memory by default, Redis when `REDIS_URL` is set. |
-| **Page grant** | Accounting's existing access unit: a route path in `user_page_access`, such as `/accounting/sales-invoice`. The migration adds no grants and no permission keys. |
-| **Offline worker** | Accounting's service worker at `apps/web/app/offline-worker.js/route.ts`. It stays as is; E2E-3 tests it. |
+| **Workspace context** | The tuple *(environment, user, company, branch)*. `branch` is a branch ID or `all`. It is sent as `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` (P02). |
+| **Context generation** | A local counter that increases on every company or branch switch, sign-out or resume. A response tagged with an older generation is discarded (P03). |
+| **Seller** | The company invoices are issued for. A firm administrator picks it from client workspaces; everyone else uses their home company. |
+| **Issuing branch** | A concrete branch. Required to create, post, credit or record downtime evidence. |
+| **Reporting context** | `branch = all`. Read and report only; it can never issue (P04). |
+| **Page grant** | A route path the server allows, such as `/accounting/sales-invoice`, read from `GET /workspace-data/route-access` → `allowedRoutes`. |
+| **Read-only workspace** | Session flag `isReadOnlyWorkspace`. Reads are allowed; mutations, uploads and retries are hidden. |
+| **Workspace role** | Session `workspaceRole` (`administrator`, `accountant`, `null`) and home `isAdmin`. Used only to decide what to show. |
+| **Firm administrator** | Session `isFirmAdmin`. May switch seller within the authorized portfolio. |
+| **Capability key** | Mobile vocabulary `module.submodule.action`, computed from the server facts above (see the next section). It only drives the UI; the server always rechecks. |
+| **Setup readiness** | `GET /setup/state`: onboarding steps (Company → Tax → Invoice Template) and operational readiness, as separate states (F2). |
+| **Invoice** | Row in `sales_invoice` with lines in `sales_invoice_line`. Its *source* is one of: system-issued electronic, draft, historical import, or paper/manual. |
+| **Posted invoice** | An invoice with a server-allocated official number and issue date. Only this source can be credited, delivered or (later) collected. |
+| **Document version** | Archived PDF in `transaction_documents`, read through `/accounting/documents`. Its preparation status is `pending`, `ready` or `failed` (P13). |
+| **Buyer link** | Expiring bearer token in `buyer_invoice_links` (7 days). Separate from the staff QR. |
+| **Authenticated scan** | A staff QR that opens `/accounting/sales-invoice/scan/[id]` and still needs a session, company and branch (M28). |
+| **Delivery event** | Row in `invoice_delivery_events`: `pending`, `failed`, `unknown` or `smtp_accepted`. SMTP accepted is not proof of delivery. |
+| **Credit memo** | A sales return or price reduction (`sales_returns`, `adjustment_documents`): `requested` → `approved` or `rejected` → `posted`. |
+| **Linked refund** | `refund_transactions` for a posted memo. Capped by the credit and the actual refundable tender; it excludes CWT. |
+| **Collection** | Payment against a charge invoice (`sales_payments`). **Gated (COL epic).** |
+| **Offline lease** | The prepared setup snapshot from `GET /offline/context`. Valid for 24 h or until the session expires, whichever is earlier (M24). |
+| **Offline draft** | A locally captured sales draft with its operation UUID and OFF reference. It is never issued on the device. |
+| **Operation UUID** | Client-generated idempotency ID, persisted with its exact payload **before** dispatch (P09). |
+| **OFF reference** | `OFF-YYYYMMDD-HHmmssSSS-<operation UUID>`, fixed once generated. |
+| **Unknown outcome** | A write whose response was lost. The UI keeps the entered values and any returned record ID, refreshes and reconciles before any retry (P08). |
+| **Golden fixture** | A server-exported input/expected-output case for calculations (FND-5). |
+| **Paper record** | Report-only evidence of a paper original during downtime (`looseleaf_source_documents`). It creates no sale, VAT, payment or buyer token. |
+| **Offline number block** | Historical `offline_number_blocks` / `offline_number_usage` facts. New reservations stay gated. |
 
-## Access vocabulary
-Accounting authorises by **page grants**, the route paths in `packages/contracts/src/app-routes.ts`, checked by `FreshActorGuard` and `page-access.ts`. It does **not** use `module.submodule.action` keys. No ticket in this package adds or changes a grant. Tickets use persona actors (Developer, Operator, Security reviewer, Mobile user) because the work is infrastructure.
+## Permission-key convention (capability keys)
+A key is **granted in the UI** when every server fact in its row is true. Server endpoints always re-verify. "write" means a page grant **and** `isReadOnlyWorkspace = false`.
 
-## Entities and relationships (code-level)
-```
-Template head ──1..*── Port item ──0..1── Ticket (KEY)
-                          │
-                          └── touches 1..* Accounting file
-Request ──1── Request ID ──*── Log line / Error body / Telemetry event
-Request ──1── Client address ──*── Rate-limit counter (Counter store)
-                                └── security_events.ip_address (existing column)
-Telemetry event ──passes through── Redaction (packages/observability) ──> Telemetry sink (if enabled)
-Test run ──1── Disposable database ──guarded by── Seed guard
-```
-
-## Existing tables touched (no schema change)
-| Table | Ticket | Access |
+| Capability key | Server facts | Used by |
 |---|---|---|
-| `security_events` (`id`, `user_id?`, `event_type`, `ip_address?`, `terminal_id?`, `occurred_at`, `details`) | AUTH-2 | Only in `AUTH_CLIENT_ADDRESS_MODE=trusted`: changes *which value* is written to `ip_address`. In default mode it is written exactly as today. |
-| `users`, `sessions`, `accounts`, `verifications`, `user_page_access` and the demo companies, branches and series | E2E-2, E2E-4 | Seeded only by the existing `seed:invoicing` inside the harness-owned disposable database |
-| `sales_invoice`, `sales_invoice_line`, `buyer_invoice_links` | E2E-5 | Written only by the existing invoice API, in a disposable database |
-| All tables | DEP-3 | Read by drizzle-kit to prove zero schema diff; never written |
+| `dashboard.report.view` | grant `/dashboard` | DSH-1, DSH-2 |
+| `account.profile.manage` | grant `/account` | ACC-5, ACC-6, ACC-7 |
+| `workspace.company.switch` | `isFirmAdmin` and grant `/accounting/client-workspaces` | WSP-1 |
+| `workspace.branch.select` | an authenticated workspace; staff are fixed to their assigned branch | WSP-1 |
+| `invoice.register.view` | grant `/accounting/sales-invoice` | INV-1, INV-2, DLV-3 |
+| `invoice.draft.write` | write on `/accounting/sales-invoice` and a concrete branch | WSP-3, INV-4, INV-5, INV-9 to INV-14, OFF-1 to OFF-4 |
+| `invoice.post.write` | `invoice.draft.write` (the server rechecks scope, series and readiness) | INV-6, INV-7, INV-8 |
+| `invoice.document.retry` | write on `/accounting/sales-invoice` | INV-3 |
+| `invoice.delivery.send` | write on `/accounting/sales-invoice` | DLV-1, DLV-2 |
+| `credit.memo.view` | grant `/accounting/credit-memo` | CRD-1 |
+| `credit.memo.request` | write on `/accounting/credit-memo` | CRD-2 |
+| `credit.memo.approve` | write on `/accounting/credit-memo` (no separate person is enforced today) | CRD-3 |
+| `credit.memo.post` | write on `/accounting/credit-memo` | CRD-4 |
+| `credit.refund.manage` | write on `/accounting/credit-memo` | CRD-5, CRD-6 |
+| `setup.company.manage` | write on `/accounting/company-profile` | SET-1, SET-2 |
+| `setup.invoice.manage` | write on `/accounting/invoice-setup` (template via `/accounting/receipt-template`) | SET-3 |
+| `setup.tax.manage` | write on `/accounting/tax-configuration` | SET-4 |
+| `setup.branch.manage` | administrator authority (`workspaceRole = administrator`, or home `isAdmin` in the home company) and write | SET-5 |
+| `setup.terminal.manage` | write on `/accounting/pos-terminals` | SET-6 |
+| `setup.customer.manage` | write on `/accounting/customers` | SET-7 |
+| `setup.catalog.manage` | write on `/accounting/products-services` | SET-8, INV-11 (inline create) |
+| `setup.user.manage` | write on `/accounting/user-management` and administrator authority | SET-9, SET-10 |
+| `downtime.manual.view` | grant `/accounting/manual-invoices` | OFF-5 |
+| `downtime.numbers.view` | grant `/accounting/offline-official-numbers` | OFF-6 |
+| `downtime.reconciliation.view` | grant `/accounting/offline-reconciliation` | OFF-6 |
+| `downtime.report.view` | grant `/accounting/reports/invoices-issued-during-downtime` | OFF-7 |
+| `downtime.paper.record` | write on `/accounting/reports/invoices-issued-during-downtime` | OFF-8 |
+| `collection.payment.record` | **gated**; defined by COL-1 | COL-1, COL-2 |
 
-## Port item state machine
+Viewing a setup screen read-only needs only its page grant. Every audited denial is logged by the server (P15). The app only shows the denied state.
+
+## Entities and relationships
 ```
-candidate ──decide──▶ port ──branch──▶ in_progress ──merge──▶ ported ──verify──▶ verified
-    │                  │                                                   │
-    ├──▶ adapt ────────┘ (same path; the ledger notes what changed)         └──▶ reopened ──▶ in_progress
-    └──▶ skip  (terminal; rationale required; the PRD decision ID is cited)
+User ──* company_workspace_memberships *── Company ──* Branch ──* branch_document_series
+ │                                            │          └─* pos_terminals
+ ├─* user_page_access (page grants)           ├─* customers, products_services, tax_configurations
+ ├─1 user_esigns                              ├─1 receipt_templates, company_onboarding_progress
+ └─* security_events                          └─* sales_invoice ──* sales_invoice_line
+                                                    ├─* transaction_documents (versions)
+                                                    ├─* buyer_invoice_links, invoice_delivery_events
+                                                    ├─* sales_returns ──* refund_transactions
+                                                    └─* sales_payments (collections: gated)
+
+Mobile device (local, SQLCipher):
+LocalDatabase(env,user) ──* cache_entry(context)  ──* offline_draft ──1 operation_record
+                        └─1 prepared_snapshot(context, lease)
 ```
-- `decide` needs a rationale. `skip` must cite a PRD decision (D5–D25).
-- `merge` needs the DoD from PRD.md. `verify` means the acceptance criteria were re-run on `electronic-invoicing` after merge.
-- Ledger columns: `item`, `template_source` (commit or path), `status`, `ticket`, `accounting_paths`, `notes`.
 
-## Setting keys (binding names and defaults)
-Every default below keeps **today's behaviour**. The "Recommended" column is advice for operators, recorded in `docs/TEMPLATE-SYNC.md`; it is never applied by a ticket.
+## Mobile local tables (new, client-side only)
+| Table | Columns | Lifecycle |
+|---|---|---|
+| `cache_entry` | `id`, `env`, `user_id`, `company_id`, `branch_id` (`all` allowed), `context_generation`, `resource`, `payload_json`, `fetched_at`, `expires_at?` | Written by read screens. Purged on switch, sign-out or access loss for that context (WSP-2). |
+| `prepared_snapshot` | `id`, `env`, `user_id`, `company_id`, `branch_id`, `revision`, `lease_expires_at`, `snapshot_json` | From `GET /offline/context` (OFF-1). Deleted when it expires or the user signs out. |
+| `offline_draft` | `id`, `env`, `user_id`, `company_id`, `branch_id`, `off_reference`, `operation_uuid`, `captured_at_device`, `payload_json`, `payload_hash`, `status`, `server_record_id?`, `server_serial?`, `last_error?` | OFF-2 and OFF-3. Never relabelled to another context (P03). |
+| `operation_record` | `operation_uuid`, `kind`, `context_json`, `payload_json`, `payload_hash`, `state`, `replay_safe`, `server_record_id?`, `created_at`, `last_attempt_at?` | Persisted before dispatch (P09). `replay_safe` comes from the write register (WSP-3). The first consumer is INV-6. |
 
-| Key | App | Default (= today) | Recommended when hardening | Ticket |
+## Server tables referenced
+These columns are taken from `packages/db/src/schema.ts` at `1047cb56`, and `?` marks a nullable column. The mobile app reaches them **only through the endpoints named in each ticket**; it never connects to the database. Backend tickets use these names exactly.
+
+| Table | Columns |
+|---|---|
+| `adjustment_documents` | `id`, `company_id`, `branch_id?`, `terminal_id?`, `document_no`, `series_code?`, `series_no?`, `series_scope?`, `document_type`, `source_module`, `source_record_id`, `original_sales_invoice_id`, `original_document_no`, `original_snapshot`, `adjustment_snapshot`, `canonical_journal_entry_id?`, `corrects_adjustment_document_id?`, `issued_by_id?`, `issued_at`, `last_printed_at?`, `last_exported_at?`, `print_count`, `created_at` |
+| `branch_document_series` | `id`, `company_id`, `branch_code`, `document_type`, `prefix`, `start_no`, `next_no`, `end_no`, `is_active`, `created_at`, `updated_at` |
+| `branches` | `id`, `company_id`, `code`, `name`, `branch_type?`, `address`, `rdo_code`, `permit_to_use_no`, `contact_email?`, `contact_phone?`, `notes?`, `is_head_office`, `is_active`, `status`, `created_at`, `updated_at` |
+| `buyer_invoice_links` | `id`, `company_id`, `sales_invoice_id`, `token_hash`, `expires_at`, `created_at` |
+| `companies` | `id`, `legal_name`, `trade_name`, `managing_firm_company_id?`, `workspace_type`, `workspace_status`, `logo_url?`, `logo_alt?`, `profile_accent_color`, `tin`, `branch_code`, `tin_issuance_date?`, `registering_office?`, `rdo_code`, `bir_certificate_of_registration_no`, `ptu_accreditation_no`, `business_style?`, `business_address`, `zip_code`, `registered_email`, `registered_phone`, `business_tax_regime`, `vat_taxpayer_classification`, `tax_relief`, `tax_relief_details?`, `taxpayer_type?`, `psic_code?`, `business_registration_category?`, `business_registration_date?`, `registered_tax_types`, `software_name`, `software_version`, `pos_supplier_name?`, `pos_supplier_tin?`, `pos_supplier_address?`, `pos_supplier_accreditation_no?`, `pos_supplier_accreditation_issued_at?`, `pos_supplier_accreditation_valid_until?`, `compliance_notes?`, `issuing_scope`, `invoice_strategy`, `invoice_number_digits`, `dti_psic_descriptor?`, `default_goods_invoice_title?`, `default_services_invoice_title?`, `status`, `created_by_id?`, `accounts_initialized_at?`, `tax_codes_initialized_at?`, `setup_completed_at?`, `setup_completed_by_id?`, `created_at`, `updated_at` |
+| `company_onboarding_progress` | `company_id`, `skipped_steps`, `finished_at?`, `updated_by_id?`, `created_at`, `updated_at` |
+| `customers` | `id`, `company_id`, `customer_no`, `type`, `name`, `tin`, `email`, `phone`, `address`, `credit_limit`, `ar_status`, `is_protected`, `is_active`, `status?`, `notes?`, `created_at`, `updated_at` |
+| `document_series` | `id`, `company_id`, `branch_id?`, `terminal_id?`, `document_type`, `document_title?`, `prefix`, `start_no`, `next_no`, `end_no`, `atp_no?`, `atp_issued_at?`, `loose_leaf_permit_no?`, `loose_leaf_permit_issued_at?`, `ptu_no?`, `date_issued?`, `is_vat`, `is_primary`, `status`, `is_active`, `notes?`, `created_at`, `updated_at` |
+| `invoice_delivery_events` | `id`, `company_id`, `sales_invoice_id`, `status`, `occurred_at` |
+| `looseleaf_source_documents` | `id`, `company_id`, `branch_id?`, `document_type`, `journal_kind`, `document_date`, `party_tin?`, `party_name`, `party_address?`, `invoice_no?`, `reference_no`, `source_module?`, `source_record_id?`, `posting_status`, `canonical_journal_entry_id?`, `reversal_of_id?`, `description`, `tax_treatment`, `gross_amount`, `vat_rate`, `created_by_id?`, `created_at`, `updated_at` |
+| `offline_number_blocks` | `id`, `company_id`, `branch_code`, `device_id`, `document_type`, `prefix`, `start_no`, `end_no`, `next_no`, `created_at` |
+| `offline_number_usage` | `id`, `block_id`, `number_value`, `status`, `sales_invoice_id?` |
+| `pos_terminals` | `id`, `branch_id`, `terminal_code`, `machine_identification_no`, `serial_no`, `model`, `permit_to_use_no`, `accreditation_no`, `software_version`, `sequence_prefix?`, `sequence_start?`, `sequence_end?`, `sequence_next?`, `is_online`, `is_training_mode_disabled`, `is_active`, `status`, `notes?`, `last_synced_at?`, `created_at`, `updated_at` |
+| `products_services` | `id`, `company_id`, `sku`, `barcode`, `name`, `description`, `type`, `unit`, `unit_price`, `cost`, `tax_config_id?`, `vat_inclusive`, `sales_account_id?`, `inventory_account_id?`, `cogs_account_id?`, `discountable`, `statutory_discount_classification?`, `notes?`, `status`, `created_at`, `updated_at` |
+| `receipt_templates` | `id`, `company_id`, `template_type`, `brand_name`, `brand_subtitle`, `logo_url?`, `logo_alt?`, `seller_registered_name?`, `seller_tin?`, `seller_address?`, `document_title`, `accent_color`, `footer_html`, `show_vat_breakdown`, `show_draft_badge`, `created_at`, `updated_at` |
+| `refund_transactions` | `id`, `sales_invoice_id`, `refund_no`, `refund_method`, `reason`, `refund_amount`, `output_vat_amount`, `processed_by_id?`, `approved_by_id?`, `reversal_journal_entry_id?`, `refunded_at`, `created_at` |
+| `sales_invoice` | `id`, `company_id`, `branch_id?`, `terminal_id?`, `customer_id?`, `cashier_id?`, `record_origin`, `source_reference?`, `source_customer_name?`, `source_customer_tin?`, `source_customer_address?`, `evidence_type?`, `historical_facts_confirmed`, `historical_receivable_confirmed`, `document_number_key?`, `receipt_no`, `invoice_no?`, `document_type`, `transaction_no`, `offline_reference?`, `offline_created_at?`, `seller_vat_registration_type?`, `transaction_date`, `due_date?`, `sales_type`, `business_style?`, `terms?`, `osca_pwd_id_no?`, `beneficiary_id_type?`, `beneficiary_id_no?`, `statutory_discount_breakdown?`, `statutory_benefit_verification?`, `discount_beneficiary_name?`, `discount_beneficiary_address?`, `cardholder_signature?`, `status`, `notes?`, `gross_amount`, `discount_amount`, `vatable_amount`, `vat_exempt_amount`, `zero_rated_amount`, `output_vat_amount`, `net_amount`, `sc_pwd_discount`, `withholding_tax`, `additional_vat`, `amount_paid`, `balance_due`, `canonical_journal_entry_id?`, `offline_id?`, `posted_at?`, `printed_at?`, `qlegal_request_hash?`, `pdf_storage_key?`, `pdf_sha256?`, `pdf_generated_at?`, `z_reading_id?`, `locked_at?`, `created_at`, `updated_at` |
+| `sales_invoice_line` | `id`, `sales_invoice_id`, `line_no`, `exclude_from_statutory_benefit`, `filing_tax_type_id?`, `filing_account_code?`, `product_service_id?`, `unit`, `description`, `quantity`, `unit_price`, `vat_inclusive`, `gross_amount`, `discount_amount`, `tax_config_id?`, `tax_type?`, `output_vat_amount`, `net_amount`, `created_at`, `updated_at` |
+| `sales_payments` | `id`, `sales_invoice_id?`, `payment_method`, `amount`, `reference_no?`, `card_type?`, `bank_name?`, `ewallet_provider?`, `status`, `canonical_journal_entry_id?`, `reversal_journal_entry_id?`, `received_by_id?`, `received_at`, `created_at` |
+| `sales_returns` | `id`, `sales_invoice_id`, `sales_invoice_line_id?`, `return_no`, `reason`, `quantity_sold`, `quantity_returned`, `item_condition`, `restock`, `return_amount`, `output_vat_amount`, `linked_refund_id?`, `credit_memo_ref?`, `original_journal_entry_id?`, `reversal_journal_entry_id?`, `notes?`, `processed_by_id?`, `approved_by_id?`, `returned_at`, `created_at` |
+| `security_events` | `id`, `user_id?`, `event_type`, `ip_address?`, `terminal_id?`, `occurred_at`, `details` |
+| `setup_checklist` | `id`, `company_id`, `company_profile_completed`, `chart_of_accounts_completed`, `tax_configuration_completed`, `document_series_completed`, `opening_trial_balance_completed`, `branch_setup_completed`, `pos_terminals_completed`, `products_services_completed`, `customers_completed`, `users_roles_completed`, `status`, `completed_at?`, `completed_by_id?`, `created_at`, `updated_at` |
+| `tax_configurations` | `id`, `company_id`, `code`, `name`, `tax_type`, `rate`, `output_vat_account_id?`, `is_default`, `is_active`, `status?`, `effective_from`, `effective_to?`, `discount_vat_rule?`, `tax_notes?`, `bir_payment_tax_type_code?`, `bir_payment_atc?`, `created_at`, `updated_at` |
+| `transaction_documents` | `id`, `company_id`, `invoice_id`, `payment_id?`, `kind`, `event`, `document_number`, `storage_key`, `snapshot`, `actor_id?`, `status`, `attempts`, `next_attempt_at`, `lease_token?`, `lease_until?`, `pdf_bytes?`, `pdf_sha256?`, `byte_size?`, `last_error_code?`, `created_at`, `ready_at?` |
+| `two_factors` | `id`, `secret`, `backup_codes`, `verified`, `failed_verification_count`, `locked_until?`, `user_id` |
+| `user_esigns` | `id`, `user_id`, `esign`, `created_at`, `updated_at` |
+| `user_page_access` | `user_id`, `route_path`, `granted_by_id?`, `created_at`, `updated_at` |
+| `users` | `id`, `fullname?`, `username?`, `password?`, `position?`, `role`, `profile?`, `restricted_redirect_path`, `company_id?`, `branch_id?`, `email`, `name`, `firstname?`, `lastname?`, `image?`, `phone_number?`, `address?`, `nationality?`, `birthdate?`, `gender?`, `email_verified`, `two_factor_enabled`, `last_seen?`, `is_suspended`, `failed_login_count`, `locked_at?`, `last_login_at?`, `dormant_flagged_at?`, `password_expires_at?`, `must_change_password`, `created_at`, `updated_at` |
+
+**Backend additions in this package (no new tables, no new columns):**
+- **ACC-5:** writes `users.is_suspended = true` and a `security_events` row with `event_type = account_deletion_requested`, using `details` for the reason.
+- **SET-6:** adds an optional `branchId` to the terminal **request DTO**, mapped to the existing `pos_terminals.branch_id`.
+- **OFF-6 and OFF-7:** add branch predicates to the downtime reads.
+
+## Setting keys
+| Key | Where | Default | Ticket |
+|---|---|---|---|
+| `API_BASE_URL` | mobile `--dart-define` (existing) | none; release builds require `https://` | FND-2 |
+| `SENTRY_DSN`, `POSTHOG_TOKEN`, `POSTHOG_HOST` | mobile `--dart-define` (existing) | unset = off | (MOB-4) |
+| `APP_LINK_HOSTS` | mobile `--dart-define` | the environment's web host from FND-1, comma list | ACC-3 |
+| `PLATFORM_ADMIN_USER_IDS` | backend (existing) | unchanged; mobile never shows platform tools | FND-4 |
+
+The app-link association files are static: `apps/web/public/.well-known/assetlinks.json` (Android package `com.quanby.einvoicing` and its signing certificate SHA-256) and `apps/web/public/.well-known/apple-app-site-association` (team ID + bundle ID). They hold public values only.
+
+## Risky flows (referenced by name in ticket technical notes)
+Standard list, view and form screens need no flow.
+
+| Flow | Happy path | Key failure branch | Why it's risky | Tickets |
 |---|---|---|---|---|
-| `AUTH_SECRET_ENFORCE` | auth, backend | `false`: missing, placeholder or short secret only **warns** | `true` (fails on missing or placeholder) | AUTH-1 |
-| `CORS_ORIGINS`, `BETTER_AUTH_TRUSTED_ORIGINS` (existing) | backend, auth | unchanged; malformed entries are only **warned** about | fix the warned entries | AUTH-5 |
-| `AUTH_CLIENT_ADDRESS_MODE` | backend, auth | `legacy` (today's `extractRequestIp`) | `trusted` | AUTH-2 |
-| `FORWARD_CLIENT_ADDRESS` | web | `false` | `true` (with `trusted`) | AUTH-2 |
-| `TRUSTED_PROXY_CIDRS` (existing) | backend | unchanged | gateway and web container addresses | AUTH-2 |
-| `AUTH_BODY_LIMIT_BYTES` | backend | unset (no extra cap) | `102400` | AUTH-3 |
-| `LOG_FORMAT` | backend | `nest` (today's logger and output) | `json` | OBS-1, AUTH-4 |
-| `LOG_LEVEL` | backend | `info` (applies only when `LOG_FORMAT=json`) | `info` | OBS-1 |
-| `SECURITY_HEADERS_PROFILE` | backend | `current` (today's four headers, set where they are today) | `strict` | API-1 |
-| `ENABLE_HSTS` | backend | `false` (applies only to `strict`) | `true` on HTTPS-only deployments | API-1 |
-| `ENABLE_API_DOCS` | backend | `true` (today: docs always on) | `false` in production | API-2 |
-| `HEALTH_DETAILS` | backend | `full` (today's body) | `minimal` in production | API-2 |
-| `CLIENT_ERROR_JSON` | backend | `false` (today's body-parser error output) | `true` | API-3 |
-| `THROTTLE_ENABLED` | backend | `false` | `true` | API-4 |
-| `THROTTLE_TTL` / `THROTTLE_LIMIT` | backend | `60000` / `600` (used only when enabled) | same | API-4 |
-| `THROTTLE_STRICT_TTL` / `THROTTLE_STRICT_LIMIT` | backend | `60000` / `10` (used only when enabled) | same | API-4 |
-| `NEXT_PUBLIC_SHOW_ERROR_REFERENCE` | web | `false` | `true` after product sign-off | OBS-2 |
-| `REDIS_URL` | backend, auth | unset (in-memory) | set only with several backend replicas | RED-1 |
-| `REDIS_KEY_PREFIX` | backend, auth | `qeinvoicing` | same | RED-1 |
-| `SENTRY_ENABLED`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | backend | `false`, unset, `NODE_ENV`, `0` | per deployment (D3) | OBS-3 |
-| `NEXT_PUBLIC_SENTRY_ENABLED`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_ENVIRONMENT`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | web (build time) | `false`, unset, `NODE_ENV`, `0` | per deployment (D3) | OBS-3 |
-| `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | backend | `false`, unset, `qeinvoicing-backend` | per deployment | OBS-4 |
-| `POSTHOG_ENABLED`, `POSTHOG_TOKEN`, `POSTHOG_HOST`, `POSTHOG_FEATURE_FLAGS_SECRET_KEY` | backend | `false`, unset, unset, unset | per deployment (D3) | OBS-5 |
-| `NEXT_PUBLIC_POSTHOG_ENABLED`, `NEXT_PUBLIC_POSTHOG_TOKEN`, `NEXT_PUBLIC_POSTHOG_HOST` | web (build time) | `false`, unset, unset | per deployment (D3) | OBS-5 |
-| `SEED_PROTECTED_DATABASES` | db | `invoicing` (comma list) | add any other shared or production names | E2E-1 |
-| `SEED_ALLOW_PROTECTED_DATABASE` | db | unset; must equal the exact database name to override (logged) | never in routine work | E2E-1 |
-| `E2E_BASE_URL`, `E2E_BACKEND_URL`, `E2E_NO_WEBSERVER` | e2e-web | `http://localhost:3001`, `http://localhost:3000`, unset. There is no database URL key: the harness owns its database, and credentials come from the demo seed's temp credentials file. | n/a | E2E-2 |
-| `API_BASE_URL` (Flutter `--dart-define`) | mobile | none; release builds require `https://` | n/a | MOB-1 |
-| `SENTRY_DSN`, `POSTHOG_TOKEN`, `POSTHOG_HOST` (Flutter `--dart-define`) | mobile | unset, which means off | per deployment (D3) | MOB-4 |
+| **RF-1 Session** | Sign in (OTP if requested) → cookie in Keychain/Keystore → POST renewal while active → resume revalidates | Timeout → `temporarily_unavailable` with Retry, drafts kept; 401 → revoked path: purge workspace view, keep drafts per PRD D3 | A false sign-out loses work; a missed revocation keeps access | FND-3, ACC-1, ACC-2, WSP-4 |
+| **RF-2 Workspace switch** | Confirm → context generation +1 → cancel in-flight → close forms → purge that context's cache → load new context | A late response with an old generation is discarded; access loss → purge and require a fresh context | Previous company's data could appear in the new one | WSP-1, WSP-2, WSP-4, INV-13 |
+| **RF-3 Write safety** | Persist `operation_record` (UUID + payload) → dispatch once → confirmed | Response lost → `unknown` → refresh and reconcile → retry only the same UUID when the write register marks the write replay-safe; otherwise manual reconcile | Duplicate invoices, memos or refunds | INV-6, INV-7, INV-8, CRD-2, CRD-4, CRD-5, CRD-6, COL-1 |
+| **RF-4 Document preparation** | Version `pending` → `ready` → stream bytes | `failed` → explicit retry with write authority; archive denied → denied state, never a local rebuild | A retry must not repeat the sale; a rebuild would show wrong facts | INV-2, INV-3, CRD-4 |
+| **RF-5 Offline draft** | Prepare online → capture with UUID and OFF reference → reconnect as the same user → sync the exact operation → server maps record and serial → review and post online | Lost ack → `unconfirmed` → replay the same operation; other user or context → not sent; lease expired → capture disabled | Duplicates, renumbering or cross-user sync corrupt records | OFF-1, OFF-2, OFF-3, OFF-4 |
+| **RF-6 Link and QR authorization** | Allowed host and route → buyer token opens the public view only; staff scan → sign in if needed → server checks company and branch → detail | Unknown host or route → ignored; foreign or expired token → expired state, no data | A link could expose another company's invoice | ACC-3, DLV-3, DLV-4 |
+| **RF-7 Credit and refund caps** | Fresh source and histories → request within remaining caps → approve → post once → refund within credit and refundable tender | Histories refreshing → all writes paused; stale history or modified replay → rejected, no second request | Over-credit or double reversal of sales and VAT | CRD-2, CRD-3, CRD-4, CRD-5, CRD-6 |
 
-## Headers
-| Header | Direction | Rule |
-|---|---|---|
-| `X-Request-Id` | in and out | **Only when `LOG_FORMAT=json`.** Accept an inbound value only if it matches `^[A-Za-z0-9._-]{8,128}$`; otherwise generate a UUIDv4. Echo it on every response, including auth routes. |
-| `x-auth-client-address` | backend-internal | **Only when `AUTH_CLIENT_ADDRESS_MODE=trusted`.** Set by the backend from `req.ip`. Any inbound value is **dropped** first. It is Better Auth's only `ipAddressHeaders` entry. |
-| `X-Forwarded-For` | web proxy → backend | **Only when `FORWARD_CLIENT_ADDRESS=true`.** The web proxy sends exactly one hop: the address it trusts (F1). |
-| `x-workspace-user-id`, `x-workspace-company-id`, `x-workspace-branch-id` (existing) | client → backend | Unchanged; mobile sends them as the web does (MOB-2). |
+## State machines
+**Write operation (P08, P09)**: `draft_entered → persisted (UUID + payload) → dispatching → confirmed | rejected | unknown`; `unknown → reconciling → confirmed | rejected`. A retry reuses the same UUID and payload; a changed payload means a new UUID.
 
-## Redaction classes (packages/observability `redaction-manifest.json`)
-`credential` (password, secret, token, apiKey, authorization, cookie, set-cookie) · `session` (session_token, buyer-link token, `x-qlegal-api-key`) · `document_url` (signed and PDF URLs, `/buyer-invoice/[token]` paths) · `tax_identity` (tin, tinBranchCode) · `contact` (email, phone, address) · `money_detail` (request and response bodies of invoice, credit and refund endpoints: logged only as a byte count). Whenever structured logs or a telemetry sink is enabled, every class is removed from logs, Sentry events, PostHog properties and OTel attributes. Default mode logs exactly as today.
+**Invoice as seen by mobile (F3)**: `editing → created(draft) → posting → posted`. If `posting` fails, the result is `saved_unposted`, and the same record ID is reopened in Save & Post. A posted invoice never goes back.
 
-## Files and packages added
-`docs/TEMPLATE-SYNC.md` · `.github/workflows/{ci,codeql,auto-draft-pr,release-changelog,default-mode-diff}.yml` (`default-mode-diff.yml` is SYNC-2's; it is its own workflow so that labelling a PR doesn't re-run CI) · `.github/actions/setup/action.yml` · `.husky/pre-push` · `vitest.config.ts` · `packages/observability/` · `packages/e2e-web/` (including `baseline/`) · `packages/db/src/seed-guard.ts` · `apps/backend/src/common/redis/` · `apps/backend/src/common/filters/client-request-error.ts` · `apps/backend/src/config/{pino-logger,security-headers,otel}.config.ts` · `apps/backend/src/{instrument,telemetry}.ts` · `apps/web/{sentry.server.config,sentry.edge.config}.ts` (new) · `apps/web/{instrumentation,instrumentation-client}.ts` (existing, **edited** additively by OBS-3; current first lines kept) · `packages/auth/src/{secret-schema,origin-list,client-address,safe-database-errors,auth-logger,rate-limit-storage}.ts` · `docker/nginx/trusted-client-address.conf.example` · `scripts/tickets-to-issues.mjs` · `.ruler/` · root `AGENTS.md` · `apps/mobile/` (excluded from `pnpm-workspace.yaml` and `.dockerignore`) · `scripts/check-apk-assets.sh`.
+**Document preparation (P13)**: `pending → ready | failed`; `failed → pending` only through an explicit retry (`invoice.document.retry`). This is independent of the invoice's financial state.
 
-**Never modified by this migration:** `packages/db/src/migrations/**`, `packages/db/src/schema.ts`, `packages/db/src/{bootstrap-onprem,module-schema*,apply-custom-migrations}.ts`, `apps/backend/start-production.mjs`, `docker-compose*.yml`, `docker/nginx/default.conf`, all `Dockerfile`s (except `.dockerignore` additions), `apps/web/AGENTS.md`, `apps/web/app/offline-worker.js/route.ts`, `.vscode/settings.json`, `packages/db/src/{seed-invoicing,invoicing-demo-config,drop}.ts`, the `main` branch, and every existing test file (`scripts/__tests__/**`, `packages/*/test/**`, `apps/backend/**/*.spec.ts`).
+**Credit memo (F5)**: `requested → approved → posted`, or `requested → rejected`. **Linked refund**: `requested → approved → posted`, or `requested → rejected`. It needs a posted memo.
+
+**Offline draft (F6, M24)**: `captured → pending → syncing → synced(draft created, mapped to record or serial)`. From `syncing` it can also go to `failed` or `unconfirmed`. `unconfirmed → syncing` replays only the same operation; `failed → review` (user edits make a new operation) or `discarded` (explicit confirmation). It is never `issued` on the device.
+
+**Session (P01, F1)**: `unknown → checking → active | signed_out | temporarily_unavailable`. `temporarily_unavailable` keeps drafts and offers retry. It is never treated as signed out.
 
 ## Cross-epic ownership risks
-| Shared file | Written by | Ownership rule |
+| Shared thing | Written by | Rule |
 |---|---|---|
-| `apps/backend/src/bootstrap.ts` and `config/app.config.ts` (middleware order) | AUTH-2, AUTH-3, API-1, API-3, OBS-1, OBS-4 | **Middleware order is binding** (below). Insert at the named slot only; never move existing middleware. API-1 owns the order comment block. |
-| `packages/auth/src/config.ts` | DEP-1, AUTH-1, AUTH-2, AUTH-4, AUTH-5, RED-1 | Each ticket adds a separate module under `packages/auth/src/` and changes `config.ts` only to import it, with a one-line diff per concern. |
-| `apps/backend/src/config/env.config.ts`, `packages/auth/src/config.ts` env schema | many | New keys go **only** as listed above, appended in ticket order. |
-| `.github/workflows/ci.yml` | SYNC-1 (owner), SYNC-2, CI-*, E2E-2 | SYNC-1 owns the file. Others add a **new job**; they don't edit existing jobs. MOB-1's `Mobile` job is in its own `.github/workflows/mobile.yml`, so its `apps/mobile/**` path filter leaves `ci.yml` untouched. |
-| `docs/TEMPLATE-SYNC.md` | every ticket | Edit only your own row(s); add new rows at the bottom. |
-| `pnpm-workspace.yaml` catalog, overrides and `packages` list | DEP-1, DEP-2, DEP-3, OBS-*, RED-1, CI-2, MOB-1 | Dependency tickets own versions. Feature tickets add new catalog entries only. MOB-1 adds only `!apps/mobile`. |
-| `packages/e2e-web/baseline/` (SYNC-2 script and endpoint list) | SYNC-2 (owner) | Other tickets may only add endpoints to the list, in their own PR. |
-| Source-reading tests in `scripts/__tests__` (for example `web-api-proxy.test.mjs`, `abort-signal-compat.test.mjs`, `backend-dev-dependencies.test.mjs`) | accounting team (owner) | Migration tickets must keep them passing **unmodified**. If a test blocks a port, change the port, not the test. |
-
-**Binding middleware order (backend).** In default mode the chain is exactly today's: trust proxy → origin check with the four headers → body parsers → CORS → versioning → Better Auth. New middleware sits at these slots and is **registered only when its flag is on**:
-① trust proxy (existing) → ② client-address stamp (AUTH-2, `trusted`) → ③ request ID and pino-http (OBS-1, `json`) → ④ helmet (API-1, `strict`; the existing four header lines stay where they are) → ⑤ origin check with the four headers (existing) → ⑥ auth body cap (AUTH-3, when a limit is set) → ⑦ body parsers (existing), then the client-error handler (API-3, `CLIENT_ERROR_JSON`) → ⑧ CORS (existing) → ⑨ versioning (existing) → ⑩ Better Auth (existing) → ⑪ Nest guards: throttler (API-4, enabled).
+| `services/api/api_client.dart` and interceptors | FND-3 (owner), WSP-1, FND-4 | New behaviour goes in a new interceptor class registered in `api_client.dart`. Existing interceptors aren't edited by feature tickets. |
+| Capability map `core/access/capabilities.dart` | FND-4 (owner) | Feature tickets add keys **only** as listed in this file. A new key needs this doc changed first. |
+| Local database schema (drift) | WSP-2 (owner: `cache_entry`), INV-6 (`operation_record`), OFF-1 and OFF-2 (`prepared_snapshot`, `offline_draft`) | Each table is added through a numbered drift migration in its owning ticket; no ticket alters another's table. |
+| Golden fixtures `packages/contracts/fixtures/calculation/*.json` and `fixtures/documents/*.pdf` | FND-5 (owner) | Feature tickets add cases; only backend changes alter expected values. |
+| App-link allowlist `core/navigation/app_links.dart` and the two `.well-known` files | ACC-3 (owner) | DLV-4 adds the buyer and scan routes; no other ticket edits them. |
+| Write register `apps/mobile/docs/write-operations.md`, `mobile-idempotency.e2e-spec.ts`, `setup-read-only.e2e-spec.ts` | WSP-3 (owner) | Every write ticket marks its operation there before using automatic retry. |
+| Backend `users` module | ACC-1, ACC-2, ACC-5, ACC-7, SET-9, SET-10 | New endpoints go in a separate controller file per concern; existing handlers keep their behaviour (SYNC-2 diff). |
+| Backend `workspace-data` module | SET-6, SET-7, SET-8 | Additive DTO fields only; old field names keep working for the web. |
+| Downtime read services | OFF-6 (reconciliation and notices) and OFF-7 (report), each owning its own read | The branch predicate is behind the same code path for web and mobile, and the web change needs product sign-off in the PR. |
