@@ -233,10 +233,20 @@ GoRouter appRouter(Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.workspace,
-        builder: (context, state) => const WorkspaceScreen(),
+        // Swapped without a transition, like the shell below: a workspace
+        // choice can leave the shell and return within one transition, and
+        // an exiting shell page would still hold the shell's navigator key
+        // ("Multiple widgets used the same GlobalKey"). WSP-1.
+        pageBuilder: (context, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: const WorkspaceScreen(),
+        ),
       ),
       ShellRoute(
-        builder: (context, state, child) => AppShell(child: child),
+        pageBuilder: (context, state, child) => NoTransitionPage(
+          key: state.pageKey,
+          child: AppShell(child: child),
+        ),
         routes: [
           GoRoute(
             path: AppRoutes.home,

@@ -55,9 +55,20 @@ discarded as a cancelled request (`StaleContextResponse`): it never reaches a
 screen. Auth calls are not workspace data and are not tagged.
 
 If the server refuses the switch (403), the app stays in the workspace it
-had, under the new generation, and says so. If the switch cannot be
+had, under the new generation, and says so. If the new seller has no branch
+this user can open yet (its setup is not finished), the app switches the
+server session back and stays where it was, saying "… has no branch you can
+open yet; its setup isn't finished." It never strands the user on a
+workspace error after a switch. If the switch cannot be
 confirmed (timeout), the workspace is resolved again from the server's
 answer, never guessed (P01).
+
+The selection screen (`/workspace`) and the shell are swapped without a
+page transition. go_router keeps one nested-navigator key per shell route,
+so a shell page still animating out while the next one mounts (leave for a
+branch choice, tap Continue quickly) put the key in the tree twice.
+`test/app_router_pages_test.dart` reproduces that with animated pages and
+checks the router uses instant ones.
 
 ## Accessibility
 
@@ -113,7 +124,15 @@ read-only workspace the read-only reason wins.
   administrator switches seller from the banner, then to All branches
   (reporting, New invoice disabled with the reason), with the live semantics
   labels checked; staff get no switcher and a forced switch is refused; and
-  on the keyboard Tab reaches Switch, Enter opens the switcher, Escape closes
-  it and Tab moves on to the tabs.
+  on the keyboard Tab reaches Switch right after the app bar, Enter opens the
+  switcher, Escape closes it and returns focus to Switch, and Tab moves on to
+  the tabs; a seller with no branch brings the firm administrator back, on
+  screen and on the server; a business administrator (branch choice only)
+  switches branch, is offered no seller, and a forced seller switch is
+  refused.
+- Device suites share the sign-in limit (10 a minute per address):
+  `integration_test/support/sign_in_limit.dart` waits for `X-Retry-After` on
+  a 429 and tries once more, for every suite, so they pass back to back.
+  `password_change_test.dart` is one-shot per sandbox by design.
 - The sandbox reports the backend's ERROR and WARN lines at shutdown, so a
   device session's server log is checked, not only startup.

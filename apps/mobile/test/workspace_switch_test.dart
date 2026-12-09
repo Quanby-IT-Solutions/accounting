@@ -240,7 +240,10 @@ void main() {
     }
 
     /// The firm's server: the session's company moves only on a switch.
-    void firmServer({bool refuseSwitch = false}) {
+    void firmServer({
+      bool refuseSwitch = false,
+      bool clientBranchless = false,
+    }) {
       var active = 'firm';
       adapter.handler = (options) async {
         final path = options.uri.path;
@@ -261,7 +264,12 @@ void main() {
         }
         if (path.endsWith('/branch-workspaces')) {
           return _json(
-            _branches(active, ids: active == 'firm' ? [1, 2] : [5, 6]),
+            _branches(
+              active,
+              ids: active == 'firm'
+                  ? [1, 2]
+                  : (clientBranchless ? <int>[] : [5, 6]),
+            ),
           );
         }
         return _json({'ok': true});
@@ -458,6 +466,27 @@ void main() {
       answer.complete();
       expect(await switching, SwitchOutcome.chooseBranch);
       expect(before.companyId, 'firm');
+    });
+
+    test('a seller with no branch yet: the server session goes back and the '
+        'app stays where it was', () async {
+      firmServer(clientBranchless: true);
+      final (c, before) = await readyInFirm();
+      final outcome = await c
+          .read(workspaceControllerProvider.notifier)
+          .switchTo('client');
+      expect(outcome, SwitchOutcome.noBranch);
+      // There and back: the server session ends where it started.
+      expect(switches, [
+        {'companyId': 'client'},
+        {'companyId': 'firm'},
+      ]);
+      final after = c.read(currentWorkspaceProvider)!;
+      expect(after.companyId, 'firm');
+      expect(after.branchId, before.branchId);
+      expect(after.generation, greaterThan(before.generation));
+      expect(workspace.headers?.companyId, 'firm');
+      expect(c.read(workspaceControllerProvider).hasError, isFalse);
     });
 
     test('a refused switch (403) keeps the workspace the app had', () async {

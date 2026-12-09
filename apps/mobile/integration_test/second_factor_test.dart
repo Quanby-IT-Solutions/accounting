@@ -24,6 +24,8 @@ import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/sign_in_limit.dart';
+
 const _baseUrl = String.fromEnvironment('API_BASE_URL');
 const credentialsPath = String.fromEnvironment('SANDBOX_CREDENTIALS');
 
@@ -163,17 +165,13 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
 
       // Sign-in screen.
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
-        who['email'] as String,
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
-        who['password'] as String,
-      );
       final since = DateTime.now().toUtc().subtract(const Duration(seconds: 2));
-      await tester.tap(find.text('Sign in'));
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await signInThroughScreen(
+        tester,
+        email: who['email'] as String,
+        password: who['password'] as String,
+        settle: const Duration(seconds: 1),
+      );
 
       // The code screen requested a code by email.
       expect(find.text('Verify it’s you'), findsOneWidget);

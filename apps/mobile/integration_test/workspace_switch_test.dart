@@ -24,6 +24,8 @@ import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/sign_in_limit.dart';
+
 const _baseUrl = String.fromEnvironment('API_BASE_URL');
 const credentialsPath = String.fromEnvironment('SANDBOX_CREDENTIALS');
 
@@ -92,26 +94,13 @@ void main() {
     }
   }
 
-  /// Signs in through the sign-in screen. Sign-in is limited to 10 a
-  /// minute; a refusal waits for the limiter, as a person would.
-  Future<void> signIn(WidgetTester tester, Map<String, dynamic> who) async {
-    for (var attempt = 0; attempt < 2; attempt++) {
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
-        who['email'] as String,
+  /// Signs in through the sign-in screen (shared sign-in limit policy).
+  Future<void> signIn(WidgetTester tester, Map<String, dynamic> who) =>
+      signInThroughScreen(
+        tester,
+        email: who['email'] as String,
+        password: who['password'] as String,
       );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
-        who['password'] as String,
-      );
-      await tester.tap(find.text('Sign in'));
-      await tester.pumpAndSettle(const Duration(seconds: 2));
-      if (find.widgetWithText(TextFormField, 'Email').evaluate().isEmpty) {
-        return;
-      }
-      await Future<void>.delayed(const Duration(seconds: 61));
-    }
-  }
 
   final switchButton = find.widgetWithText(TextButton, 'Switch');
 
@@ -433,16 +422,175 @@ void main() {
       }
 
       expect(await tabTo(switchButton), isTrue, reason: 'Tab reaches Switch');
+      // Reading order: the app bar's theme button comes just before Switch.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(focusIn(find.byType(AppBar)), isTrue, reason: 'before: app bar');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focusIn(switchButton), isTrue, reason: 'then: Switch');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await until(tester, find.text('Seller'));
       expect(find.byType(BottomSheet), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
+      // Focus returns to the control that opened the sheet.
+      expect(focusIn(switchButton), isTrue, reason: 'focus restored');
       expect(
         await tabTo(find.byType(NavigationBar)),
         isTrue,
         reason: 'Tab moves on to the tabs',
+      );
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
+
+  testWidgets(
+    'a seller with no branch yet: the firm administrator is brought back to '
+    'the workspace they had, on screen and on the server',
+    (tester) async {
+      final client = await launch(tester);
+      await signIn(tester, role('firm-admin'));
+      await until(tester, find.text('Seller company'));
+      await tester.tap(find.text('Your firm'));
+      await until(
+        tester,
+        find.byWidgetPredicate(
+          (w) => w is NavigationBar || (w is Text && w.data == 'Continue'),
+        ),
+      );
+      if (find.text('Continue').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Continue'));
+      }
+      await until(tester, switchButton);
+      final firm = containerOf(tester).read(currentWorkspaceProvider)!;
+
+      // The sandbox's own client has no branch until its setup is done.
+      final branchless = file()['clientWorkspaceId'] as String;
+      final listed =
+          ((await client.dio.get<dynamic>(ApiConstants.clientWorkspaces)).data
+                  as Map<String, dynamic>)['workspaces']
+              as List;
+      final row = listed.cast<Map<String, dynamic>>().firstWhere(
+        (w) => w['id'] == branchless,
+      );
+      final name = ((row['tradeName'] as String?)?.trim().isNotEmpty ?? false)
+          ? row['tradeName'] as String
+          : row['name'] as String;
+
+      await tester.tap(switchButton);
+      await until(tester, find.text('Seller'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(name),
+        ),
+      );
+      await until(tester, find.textContaining('Switch to'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Switch'));
+      await until(
+        tester,
+        find.textContaining('has no branch you can open yet'),
+      );
+
+      final after = containerOf(tester).read(currentWorkspaceProvider)!;
+      expect(after.companyId, firm.companyId);
+      expect(after.branchId, firm.branchId);
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('Workspace not loaded'), findsNothing);
+      expect((await sessionUser(client))['companyId'], firm.companyId);
+      expect(client.workspaceInterceptor.headers?.companyId, firm.companyId);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
+
+  testWidgets(
+    'a business administrator (workspace.branch.select, no '
+    'workspace.company.switch) switches branch, is offered no seller, and '
+    'a forced seller switch is refused',
+    (tester) async {
+      final client = await launch(tester);
+      await signIn(tester, role('business-admin'));
+      await until(
+        tester,
+        find.byWidgetPredicate(
+          (w) => w is NavigationBar || (w is Text && w.data == 'Continue'),
+        ),
+      );
+      if (find.text('Continue').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Continue'));
+      }
+      await until(tester, switchButton);
+      final before = containerOf(tester).read(currentWorkspaceProvider)!;
+      expect(before.canSwitchCompany, isFalse);
+      expect(before.canSwitchBranch, isTrue);
+
+      await tester.tap(switchButton);
+      await until(tester, find.textContaining('Branch of'));
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Seller'),
+        ),
+        findsNothing,
+        reason: 'no seller choice without workspace.company.switch',
+      );
+      final other = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is ListTile &&
+              w.onTap != null &&
+              w.leading is Icon &&
+              (w.leading as Icon).icon == Icons.account_tree_outlined,
+        ),
+      );
+      expect(other, findsWidgets);
+      await tester.tap(other.first);
+      await until(tester, find.textContaining('Switch to'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Switch'));
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+        final now = containerOf(tester).read(currentWorkspaceProvider);
+        if (now != null && now.branchId != before.branchId) break;
+      }
+      await tester.pumpAndSettle();
+      final after = containerOf(tester).read(currentWorkspaceProvider)!;
+      expect(after.companyId, before.companyId);
+      expect(after.branchId, isNot(before.branchId));
+      expect(after.generation, greaterThan(before.generation));
+      expect(client.workspaceInterceptor.headers?.branch, after.branchHeader);
+      expect(
+        find.descendant(
+          of: find.byType(WorkspaceBanner),
+          matching: find.text(after.branchBannerLabel),
+        ),
+        findsOneWidget,
+      );
+
+      // Without workspace.company.switch, a seller switch sent anyway is
+      // refused by the server and the app keeps its workspace.
+      final refused = await client.dio.post<dynamic>(
+        ApiConstants.switchClientWorkspace,
+        data: {'companyId': file()['clientWorkspaceId']},
+        options: Options(validateStatus: (_) => true),
+      );
+      expect(refused.statusCode, 403);
+      expect((await sessionUser(client))['companyId'], before.companyId);
+      expect(
+        await containerOf(tester)
+            .read(workspaceControllerProvider.notifier)
+            .switchTo(file()['clientWorkspaceId'] as String),
+        SwitchOutcome.denied,
+      );
+      expect(
+        containerOf(tester).read(currentWorkspaceProvider)?.branchId,
+        after.branchId,
       );
     },
     skip: skip,

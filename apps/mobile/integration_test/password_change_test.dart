@@ -23,6 +23,8 @@ import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/sign_in_limit.dart';
+
 const _baseUrl = String.fromEnvironment('API_BASE_URL');
 const credentialsPath = String.fromEnvironment('SANDBOX_CREDENTIALS');
 
@@ -64,16 +66,11 @@ void main() {
       );
       await tester.pumpAndSettle(const Duration(seconds: 1));
 
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
-        who['email'] as String,
+      await signInThroughScreen(
+        tester,
+        email: who['email'] as String,
+        password: who['password'] as String,
       );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
-        who['password'] as String,
-      );
-      await tester.tap(find.text('Sign in'));
-      await tester.pumpAndSettle(const Duration(seconds: 2));
 
       // AC1: only the change screen, whatever the app tries to open.
       expect(find.text('Set a new password'), findsOneWidget);

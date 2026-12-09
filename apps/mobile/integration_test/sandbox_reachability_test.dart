@@ -20,6 +20,8 @@ import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 
+import 'support/sign_in_limit.dart';
+
 const _baseUrl = String.fromEnvironment('API_BASE_URL');
 
 /// Path of the sandbox's private credentials file (a path, not a secret).
@@ -39,52 +41,59 @@ void main() {
             .cast<Map<String, dynamic>>()
       : const <Map<String, dynamic>>[];
 
-  test('every sandbox account signs in through the app client', () async {
-    expect(ApiConstants.baseUrl, _baseUrl);
-    expect(
-      accounts.map((account) => account['role']),
-      containsAll([
-        'business-admin',
-        'firm-admin',
-        'branch-staff',
-        'read-only',
-      ]),
-    );
-
-    for (final account in accounts) {
-      FlutterSecureStorage.setMockInitialValues({});
-      final storage = SecureStorageService();
-      final client = await createApiClient(storage);
-      final auth = AuthRepository(client.dio, storage, client.cookieJar);
-
-      final signedIn = await auth.signIn(
-        email: account['email'] as String,
-        password: account['password'] as String,
-      );
-      expect(signedIn, isNotNull, reason: '${account['role']} signs in');
-
-      final session = await auth.getSession();
+  test(
+    'every sandbox account signs in through the app client',
+    () async {
+      expect(ApiConstants.baseUrl, _baseUrl);
       expect(
-        session?.user.email,
-        account['email'],
-        reason: '${account['role']} session',
+        accounts.map((account) => account['role']),
+        containsAll([
+          'business-admin',
+          'firm-admin',
+          'branch-staff',
+          'read-only',
+        ]),
       );
 
-      final workspaces = await client.dio.get<dynamic>(
-        ApiConstants.clientWorkspaces,
-      );
-      expect(
-        workspaces.statusCode,
-        200,
-        reason: '${account['role']} workspaces',
-      );
+      for (final account in accounts) {
+        FlutterSecureStorage.setMockInitialValues({});
+        final storage = SecureStorageService();
+        final client = await createApiClient(storage);
+        final auth = AuthRepository(client.dio, storage, client.cookieJar);
 
-      await auth.signOut();
-      expect(
-        await auth.getSession(),
-        isNull,
-        reason: '${account['role']} signed out',
-      );
-    }
-  }, skip: skip);
+        final signedIn = await retryOnSignInLimit(
+          () => auth.signIn(
+            email: account['email'] as String,
+            password: account['password'] as String,
+          ),
+        );
+        expect(signedIn, isNotNull, reason: '${account['role']} signs in');
+
+        final session = await auth.getSession();
+        expect(
+          session?.user.email,
+          account['email'],
+          reason: '${account['role']} session',
+        );
+
+        final workspaces = await client.dio.get<dynamic>(
+          ApiConstants.clientWorkspaces,
+        );
+        expect(
+          workspaces.statusCode,
+          200,
+          reason: '${account['role']} workspaces',
+        );
+
+        await auth.signOut();
+        expect(
+          await auth.getSession(),
+          isNull,
+          reason: '${account['role']} signed out',
+        );
+      }
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 }

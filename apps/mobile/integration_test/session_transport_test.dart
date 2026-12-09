@@ -21,6 +21,8 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 
+import 'support/sign_in_limit.dart';
+
 const _baseUrl = String.fromEnvironment('API_BASE_URL');
 const credentialsPath = String.fromEnvironment('SANDBOX_CREDENTIALS');
 
@@ -94,25 +96,33 @@ void main() {
     await const FlutterSecureStorage().deleteAll();
   });
 
-  test('AC4: a killed and reopened app resumes without a password', () async {
-    final who = account('branch-staff');
-    final (first, _) = await app();
-    await first.read(authStateProvider.future);
-    await first
-        .read(authStateProvider.notifier)
-        .signIn(
-          email: who['email'] as String,
-          password: who['password'] as String,
-        );
-    expect(first.read(sessionStatusProvider), SessionStatus.active);
-    first.dispose(); // the process dies; the Keychain/Keystore jar stays
+  test(
+    'AC4: a killed and reopened app resumes without a password',
+    () async {
+      final who = account('branch-staff');
+      final (first, _) = await app();
+      await first.read(authStateProvider.future);
+      await retryOnSignInLimitState(
+        () => first
+            .read(authStateProvider.notifier)
+            .signIn(
+              email: who['email'] as String,
+              password: who['password'] as String,
+            ),
+        () => first.read(authStateProvider).error,
+      );
+      expect(first.read(sessionStatusProvider), SessionStatus.active);
+      first.dispose(); // the process dies; the Keychain/Keystore jar stays
 
-    final (reopened, _) = await app();
-    final session = await reopened.read(authStateProvider.future);
-    expect(session?.user.email, who['email']);
-    expect(reopened.read(sessionStatusProvider), SessionStatus.active);
-    reopened.dispose();
-  }, skip: skip);
+      final (reopened, _) = await app();
+      final session = await reopened.read(authStateProvider.future);
+      expect(session?.user.email, who['email']);
+      expect(reopened.read(sessionStatusProvider), SessionStatus.active);
+      reopened.dispose();
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
 
   test(
     'AC2 + AC4: a session signed out elsewhere goes to sign-in, and a reopened app asks for sign-in',
@@ -120,12 +130,15 @@ void main() {
       final who = account('branch-staff');
       final (phone, client) = await app();
       await phone.read(authStateProvider.future);
-      await phone
-          .read(authStateProvider.notifier)
-          .signIn(
-            email: who['email'] as String,
-            password: who['password'] as String,
-          );
+      await retryOnSignInLimitState(
+        () => phone
+            .read(authStateProvider.notifier)
+            .signIn(
+              email: who['email'] as String,
+              password: who['password'] as String,
+            ),
+        () => phone.read(authStateProvider).error,
+      );
 
       // Another device signs every other session out.
       final (laptop, cookie) = await otherDevice(who);
@@ -189,12 +202,15 @@ void main() {
       final who = account('business-admin');
       final (phone, client) = await app();
       await phone.read(authStateProvider.future);
-      await phone
-          .read(authStateProvider.notifier)
-          .signIn(
-            email: who['email'] as String,
-            password: who['password'] as String,
-          );
+      await retryOnSignInLimitState(
+        () => phone
+            .read(authStateProvider.notifier)
+            .signIn(
+              email: who['email'] as String,
+              password: who['password'] as String,
+            ),
+        () => phone.read(authStateProvider).error,
+      );
 
       // Reads the server's expiry without ever renewing it.
       final observer = Dio(

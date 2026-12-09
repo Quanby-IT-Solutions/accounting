@@ -151,15 +151,18 @@ Future<void> openWorkspaceSwitcher(BuildContext context, WidgetRef ref) async {
         branchId: target.branchId,
         allBranches: target.allBranches,
       );
-  if (outcome == SwitchOutcome.denied) {
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          'You don’t have access to that workspace. You’re still in '
+  final notice = switch (outcome) {
+    SwitchOutcome.denied =>
+      'You don’t have access to that workspace. You’re still in '
           '${workspace.companyName}.',
-        ),
-      ),
+    SwitchOutcome.noBranch =>
+      '${target.label} has no branch you can open yet; its setup isn’t '
+          'finished. You’re still in ${workspace.companyName}.',
+    _ => null,
+  };
+  if (notice != null) {
+    messenger.showSnackBar(
+      SnackBar(behavior: SnackBarBehavior.floating, content: Text(notice)),
     );
   }
 }

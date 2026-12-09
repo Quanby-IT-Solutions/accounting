@@ -79,6 +79,11 @@ enum SwitchOutcome {
   /// The server refused the switch (403): the app stays where it was.
   denied,
 
+  /// The seller has no branch this user can open yet (its setup is not
+  /// finished): the server session is moved back and the app stays where
+  /// it was.
+  noBranch,
+
   /// The switch could not be confirmed; the workspace is resolved again from
   /// the server's answer, never guessed.
   failed,
@@ -392,11 +397,20 @@ class WorkspaceController extends _$WorkspaceController {
         );
         _remember(userId, companyId, allBranches ? null : branchId);
       } else {
-        step = await _branchStep(
-          userId,
-          expectedCompanyId: companyId,
-          canSwitchCompany: previous.canSwitchCompany,
-        );
+        try {
+          step = await _branchStep(
+            userId,
+            expectedCompanyId: companyId,
+            canSwitchCompany: previous.canSwitchCompany,
+          );
+        } on WorkspaceUnavailable {
+          // Nothing to open there: go back rather than strand the user.
+          if (run != _run || sameCompany) rethrow;
+          await _repository.switchCompany(previous.companyId);
+          if (run != _run) return SwitchOutcome.failed;
+          _rebind(previous);
+          return SwitchOutcome.noBranch;
+        }
       }
       if (run != _run) return SwitchOutcome.failed;
       state = AsyncData(step);
