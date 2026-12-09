@@ -38,7 +38,9 @@ android {
         applicationId = "com.quanby.einvoicing"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // PRD D13 / FND-2: Android 9 (API 28) and later (hardware-backed
+        // Keystore). Flutter's default is lower; see docs/support-matrix.md.
+        minSdk = 28
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
