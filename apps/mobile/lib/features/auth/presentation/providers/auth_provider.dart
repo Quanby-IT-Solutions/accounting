@@ -1,3 +1,4 @@
+import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
@@ -76,6 +77,8 @@ class AuthState extends _$AuthState {
   /// rebuilds for no user (WSP-2); unsynced drafts stay (PRD D3).
   Future<void> handleRevoked() async {
     if (state.value == null) return;
+    // Server access lost: this user's cached data goes first (WSP-2).
+    await _purgeCachedData(state.value?.user.id);
     _syncIdentity(null);
     try {
       await ref.read(authRepositoryProvider).clearRevokedSession();
@@ -85,6 +88,8 @@ class AuthState extends _$AuthState {
   }
 
   Future<void> signIn({required String email, required String password}) async {
+    // A purge an earlier sign-out left unfinished completes first (WSP-2).
+    await ref.read(workspacePurgeProvider).completePending();
     state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref
@@ -106,6 +111,8 @@ class AuthState extends _$AuthState {
   }) async {
     final challenge = ref.read(secondFactorChallengeProvider.notifier);
     challenge.clear();
+    // A purge an earlier sign-out left unfinished completes first (WSP-2).
+    await ref.read(workspacePurgeProvider).completePending();
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final step = await ref
@@ -203,6 +210,10 @@ class AuthState extends _$AuthState {
   }
 
   Future<void> signOut() async {
+    // Everything this user cached goes before the next screen renders
+    // (WSP-2). The purge is recorded first, so an app killed half-way
+    // finishes it at the next start.
+    await _purgeCachedData(state.value?.user.id);
     // Identity first: the router shows /login on the loading state below, and
     // nothing after sign-out may carry the previous user (MOB-4).
     _syncIdentity(null);
@@ -213,6 +224,17 @@ class AuthState extends _$AuthState {
       // Always clear the local session, even if the backend call fails, so
       // the user is signed out on the device.
       state = const AsyncData(null);
+    }
+  }
+
+  /// Removes [userId]'s cached rows, database, key and PDFs. A failure never
+  /// blocks signing out: the recorded job is finished at the next start.
+  Future<void> _purgeCachedData(String? userId) async {
+    if (userId == null) return;
+    try {
+      await ref.read(workspacePurgeProvider).purgeUser(userId);
+    } catch (_) {
+      // Left pending; WorkspacePurge.completePending runs before any screen.
     }
   }
 

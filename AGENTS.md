@@ -526,6 +526,7 @@ Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed
 - Access: page grants only (`packages/contracts/src/app-routes.ts`). No permission keys, and never unlock UI from a role name (PRD D6).
 - Money is a decimal string end to end; never parse it into `double` for a total, VAT or credit (P05). Business dates are Asia/Manila (P06). The server allocates invoice numbers (P07).
 - Offline: only prepared draft invoices may ever work offline; no automatic offline mutation queue (P12).
+- Cache (WSP-2): read screens cache only through `WorkspaceCacheStore` with `CacheContext.of(currentWorkspace)`: an encrypted `cache_entry` row or the context's PDF directory. Never `shared_preferences`, plain files or a provider that outlives the workspace. The purge on switch, sign-out and access loss covers only data stored that way (`apps/mobile/docs/workspace-cache.md`).
 - No self-service account deletion (PRD D8) and no sign-up screen: accounts are created by administrators.
 
 ## Testing

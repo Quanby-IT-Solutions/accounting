@@ -6,6 +6,7 @@ import 'package:mobile/core/constants/sentry_constants.dart';
 import 'package:mobile/services/analytics/analytics_service.dart';
 import 'package:mobile/services/observability/sentry_scrub.dart';
 import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -50,6 +51,16 @@ Future<void> _bootstrap() async {
   final storage = SecureStorageService();
   final apiClient = await createApiClient(storage);
 
+  // Encrypted workspace cache (WSP-2). A purge an earlier run left
+  // unfinished (app killed during sign-out) completes before any screen.
+  final cacheStore = WorkspaceCacheStore(
+    root: appCacheRoot,
+    keys: storage,
+    currentGeneration: () => apiClient.contextGenerationInterceptor.generation,
+  );
+  final purge = WorkspacePurge(cacheStore, storage);
+  await purge.completePending();
+
   // Before runApp, so the restored session can identify (MOB-4).
   if (PosthogConstants.isEnabled) {
     await AnalyticsService.setup();
@@ -67,6 +78,8 @@ Future<void> _bootstrap() async {
         workspaceInterceptorProvider.overrideWithValue(
           apiClient.workspaceInterceptor,
         ),
+        workspaceCacheStoreProvider.overrideWithValue(cacheStore),
+        workspacePurgeProvider.overrideWithValue(purge),
         contextGenerationInterceptorProvider.overrideWithValue(
           apiClient.contextGenerationInterceptor,
         ),

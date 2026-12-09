@@ -1,0 +1,63 @@
+# WSP-2 verification record
+
+Ticket: **WSP-2 Namespace, encrypt and purge cached workspace data**
+(`docs/mobile/TICKETS.md`). Dependency WSP-1 was done first. Branch
+`mobile-app`. Recorded 2026-12-10 on the Android emulator (`Pixel_8_Pro`)
+against the FND-2 sandbox (harness Postgres, never the shared database).
+
+## Verdict per acceptance criterion
+
+| #   | Criterion                                                                                                                                                                         | Verdict | Proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Read screens cache in `cache_entry` rows of the SQLCipher database, keyed by env, user, company and branch; the key is in Keychain/Keystore; the file is excluded from OS backups | PASS    | Unit: the schema matches the DOMAIN-MODEL columns exactly (migration 1, `schemaVersion` 1); the key is 64 hex characters in secure storage; reads are only for the exact context (another branch, company, user or environment reads nothing); one database file per user. Device: `PRAGMA cipher_version` answers; the file has no plain `SQLite format 3` header and no readable cached value; a wrong key cannot open it; the file is in the app cache directory (not backed up on iOS; Android sets `allowBackup="false"`). |
+| 2   | On a workspace switch, sign-out or server access loss, that context's rows and cached PDFs are deleted before the next screen renders                                             | PASS    | Unit, through the real controller and auth state: a seller switch, a branch switch, leaving to choose again and a workspace 403 each remove the context's rows and PDF directory before the next workspace step is built; sign-out and a revoked session remove the user's database, key and PDFs before the signed-out state. A refused switch keeps the cache of the context the app stays in. Red check: without the purge in `switchTo`, the switch tests fail.                                                             |
+| 3   | User A signs out and user B signs in on the same phone: no A data from the cache, the PDF cache or in-memory providers (automated test)                                           | PASS    | Unit: A caches rows and a PDF, then signs out. A's database and PDFs are gone, `currentWorkspaceProvider` and `currentUserProvider` are null, and B, in the same company and branch, reads nothing. Device, real app: the firm administrator caches and signs out through More, and the database, PDF and key are gone. Branch staff then sign in, and no A company is on screen, no A row is readable and B's PDF cache is empty.                                                                                              |
+| 4   | An interrupted sign-out (app killed) completes its purge before any screen renders on reopening, and the app never claims unsynced work reached the server                        | PASS    | Each purge is recorded in Keychain/Keystore before it runs. `main.dart` runs `completePending()` before `runApp`, and sign-in runs it again (a test checks the order in `main.dart`). Unit and device: a recorded, unfinished purge is finished at the next start. The purge touches cached data only: offline drafts belong to OFF-4, and nothing reports on or claims to sync them.                                                                                                                                           |
+
+## Checks that do not apply
+
+- **Permission branch and audit rows:** none. The ticket says "No
+  capability key: this applies to every authenticated user", and it adds no
+  server endpoint or server write, so there is no 403 path and no audit row.
+- **Browser console and network:** none. WSP-2 changes nothing under
+  `apps/web`, `apps/backend` or `packages/`; the cache is on the device only.
+  The device equivalents are below.
+- **Audit spine:** no audit is written, so `recordWorkspaceAudit`/`writeAudit`
+  is not involved.
+
+## Final run (on this code)
+
+One fresh sandbox, every device suite once:
+
+| Suite                         | Result                                        |
+| ----------------------------- | --------------------------------------------- |
+| workspace_cache (WSP-2)       | 3/3                                           |
+| workspace_switch (WSP-1)      | 6/6                                           |
+| navigation_shell (FND-4)      | 4/4                                           |
+| second_factor (ACC-1)         | 6/6                                           |
+| password_change (ACC-2)       | 1/1                                           |
+| sandbox_reachability (FND-2)  | 1/1                                           |
+| session_transport (FND-3)     | 4/4                                           |
+| App log (logcat) over the run | 0 Flutter E/W, 0 crashes, 0 widget exceptions |
+| Backend log over the run      | 0 ERROR/WARN, start-up included               |
+
+| Other check                     | Result                                           |
+| ------------------------------- | ------------------------------------------------ |
+| `flutter test`                  | 231 passed (WSP-2: 17), format and analyze clean |
+| `bash scripts/ci-unit-tests.sh` | exit 0                                           |
+
+Harness fix on the way: three navigation-shell device tests had the default
+30-second timeout, shorter than the 61-second sign-in rate-limit wait their
+helper already makes. Each test now has a 3-minute timeout.
+
+## Notes
+
+- `sqlcipher_flutter_libs` is used on `sqlite3` 2.x, as the ticket names it.
+  From 0.7, on `sqlite3` 3.x, it does nothing. Moving to `sqlite3` 3.x would
+  need `drift_dev` and `riverpod_generator` on a newer analyzer.
+- No read screen caches data yet: they arrive with DSH-1, INV-1 and later.
+  The rule in `.ruler/mobile-rules.md` says they must cache through
+  `WorkspaceCacheStore`.
+- The iOS privacy manifest already declares the file-timestamp API (C617.1,
+  files in the app container), which covers SQLite. iOS wasn't built here:
+  the `Podfile` has been broken since MOB-1 (recorded under FND-3).

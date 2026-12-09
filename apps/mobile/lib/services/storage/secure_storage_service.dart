@@ -39,6 +39,15 @@ class SecureStorageService {
   // ── Bulk operations ───────────────────────────────────────────────────────
 
   Future<void> clearAll() => _storage.deleteAll();
+
+  // ── Other secrets (WSP-2: local database keys, pending purges) ─────────
+
+  Future<String?> readValue(String key) => _storage.read(key: key);
+
+  Future<void> writeValue(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  Future<void> deleteValue(String key) => _storage.delete(key: key);
 }
 
 /// Provider for [SecureStorageService].

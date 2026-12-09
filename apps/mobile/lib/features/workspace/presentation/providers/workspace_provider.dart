@@ -6,6 +6,7 @@ import 'package:mobile/features/workspace/data/workspace_rules.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/workspace_interceptor.dart';
+import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'workspace_provider.g.dart';
@@ -158,6 +159,10 @@ class WorkspaceController extends _$WorkspaceController {
     _companies = null;
     _leaveContext();
     _interceptor.onRejected = _onRejected;
+    // A context being left is purged before anything new renders (WSP-2).
+    final purging = _purging;
+    _purging = null;
+    if (purging != null) await purging;
     if (userId == null) {
       _rejected = false;
       return const NoWorkspace();
@@ -379,6 +384,10 @@ class WorkspaceController extends _$WorkspaceController {
       if (run == _run) state = AsyncError(error, stack);
       return SwitchOutcome.failed;
     }
+    // The switch happened: the context left behind is purged before the new
+    // one renders (WSP-2, RF-2).
+    await _purge(previous);
+    if (run != _run) return SwitchOutcome.failed;
     try {
       final WorkspaceStep step;
       if (branchId != null || allBranches) {
@@ -441,7 +450,9 @@ class WorkspaceController extends _$WorkspaceController {
   /// Leaves the current workspace: in-flight requests are cancelled, its
   /// data is dropped, and the user chooses again (P03).
   void switchWorkspace() {
+    final leaving = readyWorkspace(state);
     _leaveContext();
+    if (leaving != null) _purging = _purge(leaving);
     ref.invalidateSelf();
   }
 
@@ -449,8 +460,26 @@ class WorkspaceController extends _$WorkspaceController {
   void retry() => ref.invalidateSelf();
 
   void _onRejected() {
+    // Server access to this context was lost: its cache goes too (WSP-2).
+    final lost = readyWorkspace(state);
+    if (lost != null) _purging = _purge(lost);
     _rejected = true;
     ref.invalidateSelf();
+  }
+
+  /// A purge that must finish before the next workspace step is built.
+  Future<void>? _purging;
+
+  /// Removes [workspace]'s cached rows and PDFs. A failure is retried at the
+  /// next start (`WorkspacePurge.completePending`), never shown as data.
+  Future<void> _purge(Workspace workspace) async {
+    try {
+      await ref
+          .read(workspacePurgeProvider)
+          .purgeContext(CacheContext.of(workspace));
+    } catch (_) {
+      // Left pending for the next start.
+    }
   }
 }
 

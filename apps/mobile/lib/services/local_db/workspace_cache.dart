@@ -1,0 +1,362 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart';
+import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/workspace/data/workspace_models.dart';
+import 'package:mobile/services/local_db/local_database.dart';
+import 'package:mobile/services/storage/secure_storage_service.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'workspace_cache.g.dart';
+
+/// The cache context a row or file belongs to (P03): environment, user,
+/// company and branch (`all` for All branches), plus the context generation
+/// it was written under (WSP-1).
+class CacheContext {
+  const CacheContext({
+    required this.env,
+    required this.userId,
+    required this.companyId,
+    required this.branch,
+    required this.generation,
+  });
+
+  factory CacheContext.of(Workspace workspace, {String? env}) => CacheContext(
+    env: env ?? cacheEnvironment,
+    userId: workspace.userId,
+    companyId: workspace.companyId,
+    branch: workspace.branchHeader,
+    generation: workspace.generation,
+  );
+
+  factory CacheContext.fromJson(Map<String, dynamic> json) => CacheContext(
+    env: json['env'] as String,
+    userId: json['userId'] as String,
+    companyId: json['companyId'] as String,
+    branch: json['branch'] as String,
+    generation: json['generation'] as int? ?? 0,
+  );
+
+  final String env;
+  final String userId;
+  final String companyId;
+  final String branch;
+  final int generation;
+
+  Map<String, dynamic> toJson() => {
+    'env': env,
+    'userId': userId,
+    'companyId': companyId,
+    'branch': branch,
+    'generation': generation,
+  };
+}
+
+/// The environment part of every cache key: the API the data came from.
+String get cacheEnvironment => ApiConstants.baseUrl;
+
+String _digest(String value) =>
+    sha256.convert(utf8.encode(value)).toString().substring(0, 32);
+
+/// Encrypted, namespaced cache of workspace data (WSP-2, P03).
+///
+/// - One SQLCipher database per environment and user, with its random key
+///   in Keychain/Keystore. Rows in `cache_entry` carry env, user, company and
+///   branch, and are only ever read for the exact current context.
+/// - Cached PDF files sit in a directory per context.
+/// - Everything lives in the app's cache directory, which neither iOS nor
+///   Android backs up (Android also sets `allowBackup="false"`).
+/// - A write from an earlier context generation is refused, so a late answer
+///   cannot repopulate a context that was just purged.
+class WorkspaceCacheStore {
+  WorkspaceCacheStore({
+    required Future<Directory> Function() root,
+    required SecureStorageService keys,
+    required int Function() currentGeneration,
+    this.requireCipher = true,
+    DateTime Function()? clock,
+  }) : _root = root,
+       _keys = keys,
+       _currentGeneration = currentGeneration,
+       _clock = clock ?? DateTime.now;
+
+  final Future<Directory> Function() _root;
+  final SecureStorageService _keys;
+  final int Function() _currentGeneration;
+  final DateTime Function() _clock;
+
+  /// False only in host unit tests, whose SQLite has no SQLCipher.
+  final bool requireCipher;
+
+  final _open = <String, Future<LocalDatabase>>{};
+
+  static String _userId(String env, String userId) => _digest('$env|$userId');
+  static String _keyName(String id) => 'local_db_key.$id';
+
+  Future<Directory> _userDir(String env, String userId) async => Directory(
+    '${(await _root()).path}/workspace-cache/${_userId(env, userId)}',
+  );
+
+  Future<File> _dbFile(String env, String userId) async =>
+      File('${(await _userDir(env, userId)).path}/cache.db');
+
+  /// The PDF directory of [context] (created on demand).
+  Future<Directory> pdfDirectory(CacheContext context) async {
+    final dir = Directory(
+      '${(await _userDir(context.env, context.userId)).path}/pdf/'
+      '${_digest('${context.companyId}|${context.branch}')}',
+    );
+    await dir.create(recursive: true);
+    return dir;
+  }
+
+  Future<LocalDatabase> _database(String env, String userId) {
+    final id = _userId(env, userId);
+    return _open[id] ??= () async {
+      var key = await _keys.readValue(_keyName(id));
+      if (key == null) {
+        key = newDatabaseKey();
+        await _keys.writeValue(_keyName(id), key);
+      }
+      final file = await _dbFile(env, userId);
+      await file.parent.create(recursive: true);
+      return openLocalDatabase(file, key, requireCipher: requireCipher);
+    }();
+  }
+
+  /// Stores [payload] (JSON-encodable) as [resource] for [context]. Ignored
+  /// when [context] is no longer the current generation.
+  Future<bool> write(
+    CacheContext context,
+    String resource,
+    Object? payload, {
+    DateTime? expiresAt,
+  }) async {
+    if (context.generation != _currentGeneration()) return false;
+    final db = await _database(context.env, context.userId);
+    await db
+        .into(db.cacheEntries)
+        .insert(
+          CacheEntriesCompanion.insert(
+            env: context.env,
+            userId: context.userId,
+            companyId: context.companyId,
+            branchId: context.branch,
+            contextGeneration: context.generation,
+            resource: resource,
+            payloadJson: jsonEncode(payload),
+            fetchedAt: _clock(),
+            expiresAt: Value(expiresAt),
+          ),
+          onConflict: DoUpdate.withExcluded(
+            (old, excluded) => CacheEntriesCompanion.custom(
+              contextGeneration: excluded.contextGeneration,
+              payloadJson: excluded.payloadJson,
+              fetchedAt: excluded.fetchedAt,
+              expiresAt: excluded.expiresAt,
+            ),
+            target: [
+              db.cacheEntries.env,
+              db.cacheEntries.userId,
+              db.cacheEntries.companyId,
+              db.cacheEntries.branchId,
+              db.cacheEntries.resource,
+            ],
+          ),
+        );
+    return true;
+  }
+
+  /// The cached [resource] of exactly [context], or `null` when there is
+  /// none or it expired.
+  Future<Object?> read(CacheContext context, String resource) async {
+    final db = await _database(context.env, context.userId);
+    final row =
+        await (db.select(db.cacheEntries)..where(
+              (t) =>
+                  t.env.equals(context.env) &
+                  t.userId.equals(context.userId) &
+                  t.companyId.equals(context.companyId) &
+                  t.branchId.equals(context.branch) &
+                  t.resource.equals(resource),
+            ))
+            .getSingleOrNull();
+    if (row == null) return null;
+    final expires = row.expiresAt;
+    if (expires != null && !expires.isAfter(_clock())) return null;
+    return jsonDecode(row.payloadJson);
+  }
+
+  /// Deletes [context]'s rows and PDF files.
+  Future<void> purgeContext(CacheContext context) async {
+    final file = await _dbFile(context.env, context.userId);
+    if (await file.exists()) {
+      final db = await _database(context.env, context.userId);
+      await (db.delete(db.cacheEntries)..where(
+            (t) =>
+                t.env.equals(context.env) &
+                t.userId.equals(context.userId) &
+                t.companyId.equals(context.companyId) &
+                t.branchId.equals(context.branch),
+          ))
+          .go();
+    }
+    final pdf = Directory(
+      '${(await _userDir(context.env, context.userId)).path}/pdf/'
+      '${_digest('${context.companyId}|${context.branch}')}',
+    );
+    if (await pdf.exists()) await pdf.delete(recursive: true);
+  }
+
+  /// Deletes everything of [userId] in [env]: the database file, its key and
+  /// every cached PDF.
+  Future<void> purgeUser(String env, String userId) async {
+    final id = _userId(env, userId);
+    final open = _open.remove(id);
+    if (open != null) {
+      try {
+        await (await open).close();
+      } catch (_) {
+        // Closing a database that failed to open: nothing to close.
+      }
+    }
+    final dir = await _userDir(env, userId);
+    if (await dir.exists()) await dir.delete(recursive: true);
+    await _keys.deleteValue(_keyName(id));
+  }
+
+  /// The database file of [userId] in [env] (tests and diagnostics).
+  Future<File> databaseFile(String env, String userId) => _dbFile(env, userId);
+
+  /// The open database of [userId] in [env] (tests).
+  Future<LocalDatabase> databaseFor(String env, String userId) =>
+      _database(env, userId);
+
+  /// Number of cached rows for [userId] in [env] (tests and diagnostics).
+  Future<int> rowCount(String env, String userId) async {
+    final file = await _dbFile(env, userId);
+    if (!await file.exists()) return 0;
+    final db = await _database(env, userId);
+    return (await db.select(db.cacheEntries).get()).length;
+  }
+
+  Future<void> close() async {
+    for (final open in _open.values) {
+      try {
+        await (await open).close();
+      } catch (_) {}
+    }
+    _open.clear();
+  }
+}
+
+/// Runs purges so that an interrupted one is finished at the next start
+/// (WSP-2 AC4): each job is recorded in Keychain/Keystore before it starts
+/// and removed only when it has completed.
+class WorkspacePurge {
+  WorkspacePurge(
+    WorkspaceCacheStore this._store,
+    SecureStorageService this._keys,
+  );
+
+  /// No cache to purge: unit tests that build providers without the app's
+  /// storage. main.dart always installs the real one.
+  const WorkspacePurge.inactive() : _store = null, _keys = null;
+
+  final WorkspaceCacheStore? _store;
+  final SecureStorageService? _keys;
+
+  bool get isActive => _store != null;
+
+  static const _pendingKey = 'workspace_purge.pending';
+
+  Future<List<Map<String, dynamic>>> _pending() async {
+    final keys = _keys;
+    if (keys == null) return [];
+    final raw = await keys.readValue(_pendingKey);
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _save(List<Map<String, dynamic>> jobs) async {
+    final keys = _keys;
+    if (keys == null) return;
+    if (jobs.isEmpty) {
+      await keys.deleteValue(_pendingKey);
+    } else {
+      await keys.writeValue(_pendingKey, jsonEncode(jobs));
+    }
+  }
+
+  Future<void> _perform(Map<String, dynamic> job) async {
+    final store = _store;
+    if (store == null) return;
+    if (job['scope'] == 'user') {
+      await store.purgeUser(job['env'] as String, job['userId'] as String);
+    } else {
+      await store.purgeContext(CacheContext.fromJson(job));
+    }
+  }
+
+  Future<void> _run(Map<String, dynamic> job) async {
+    if (!isActive) return;
+    final jobs = await _pending()
+      ..add(job);
+    await _save(jobs);
+    await _perform(job);
+    final left = await _pending()
+      ..removeWhere((j) => jsonEncode(j) == jsonEncode(job));
+    await _save(left);
+  }
+
+  /// Removes [context]'s cached rows and PDFs (switch, access loss).
+  Future<void> purgeContext(CacheContext context) =>
+      _run({'scope': 'context', ...context.toJson()});
+
+  /// Removes everything cached for [userId] (sign-out, revoked session).
+  Future<void> purgeUser(String userId, {String? env}) =>
+      _run({'scope': 'user', 'env': env ?? cacheEnvironment, 'userId': userId});
+
+  /// Records a purge without running it yet (the first step of [purgeUser],
+  /// exposed so an interruption can be reproduced in tests).
+  Future<void> recordUserPurge(String userId, {String? env}) async {
+    final jobs = await _pending()
+      ..add({
+        'scope': 'user',
+        'env': env ?? cacheEnvironment,
+        'userId': userId,
+      });
+    await _save(jobs);
+  }
+
+  /// Finishes every purge an earlier run left unfinished. Called before the
+  /// first screen renders.
+  Future<void> completePending() async {
+    for (final job in await _pending()) {
+      await _perform(job);
+    }
+    await _save([]);
+  }
+
+  Future<bool> get hasPending async => (await _pending()).isNotEmpty;
+}
+
+/// The app's cache directory: not backed up on iOS or Android.
+Future<Directory> appCacheRoot() => getApplicationCacheDirectory();
+
+/// The cache store. Overridden in main.dart with the instance started there.
+@Riverpod(keepAlive: true)
+WorkspaceCacheStore workspaceCacheStore(Ref ref) =>
+    throw UnimplementedError('workspaceCacheStoreProvider must be overridden');
+
+/// The purge service. main.dart overrides it with the real one; unit tests
+/// that do not touch the cache get the inactive one.
+@Riverpod(keepAlive: true)
+WorkspacePurge workspacePurge(Ref ref) => const WorkspacePurge.inactive();

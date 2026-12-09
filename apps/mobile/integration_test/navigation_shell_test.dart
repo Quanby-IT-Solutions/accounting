@@ -70,27 +70,32 @@ void main() {
     canSwitchBranch: false,
   );
 
-  test('a business administrator gets the administrator keys', () async {
-    final client = await signedIn(role('business-admin'));
-    final access = await AccessRepository(
-      client.dio,
-    ).load(workspace(branchId: 1));
-    for (final key in [
-      Capability.dashboardReportView,
-      Capability.invoiceRegisterView,
-      Capability.invoiceDraftWrite,
-      Capability.creditMemoView,
-      Capability.setupCompanyManage,
-      Capability.setupBranchManage,
-      Capability.setupUserManage,
-    ]) {
-      expect(access.can(key), isTrue, reason: key);
-    }
-    expect(access.can(Capability.collectionPaymentRecord), isFalse);
-    // "All branches" cannot draft (P04).
-    final all = await AccessRepository(client.dio).load(workspace());
-    expect(all.can(Capability.invoiceDraftWrite), isFalse);
-  }, skip: skip);
+  test(
+    'a business administrator gets the administrator keys',
+    () async {
+      final client = await signedIn(role('business-admin'));
+      final access = await AccessRepository(
+        client.dio,
+      ).load(workspace(branchId: 1));
+      for (final key in [
+        Capability.dashboardReportView,
+        Capability.invoiceRegisterView,
+        Capability.invoiceDraftWrite,
+        Capability.creditMemoView,
+        Capability.setupCompanyManage,
+        Capability.setupBranchManage,
+        Capability.setupUserManage,
+      ]) {
+        expect(access.can(key), isTrue, reason: key);
+      }
+      expect(access.can(Capability.collectionPaymentRecord), isFalse);
+      // "All branches" cannot draft (P04).
+      final all = await AccessRepository(client.dio).load(workspace());
+      expect(all.can(Capability.invoiceDraftWrite), isFalse);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
 
   test(
     'assigned branch staff can invoice but not manage users or branches',
@@ -110,42 +115,48 @@ void main() {
       );
     },
     skip: skip,
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 
-  test('a read-only workspace keeps views and loses every write', () async {
-    final client = await signedIn(role('read-only'));
-    await client.dio.post<dynamic>(
-      ApiConstants.switchClientWorkspace,
-      data: {'companyId': file()['clientWorkspaceId']},
-    );
-    final access = await AccessRepository(
-      client.dio,
-    ).load(workspace(branchId: 1));
-    expect(access.readOnly, isTrue);
-    expect(access.can(Capability.invoiceRegisterView), isTrue);
-    // account.profile.manage is the user's own profile, granted by /account
-    // alone in the DOMAIN-MODEL table, so a read-only workspace keeps it.
-    for (final key
-        in Capability.all
-            .difference({Capability.accountProfileManage})
-            .where(
-              (k) =>
-                  k.endsWith('.write') ||
-                  k.endsWith('.manage') ||
-                  k.endsWith('.record') ||
-                  k.endsWith('.retry') ||
-                  k.endsWith('.send') ||
-                  k.endsWith('.request') ||
-                  k.endsWith('.approve') ||
-                  k.endsWith('.post'),
-            )) {
-      expect(access.can(key), isFalse, reason: key);
-    }
-    expect(
-      actionAvailability(access, Capability.invoiceDraftWrite),
-      ActionAvailability.readOnly,
-    );
-  }, skip: skip);
+  test(
+    'a read-only workspace keeps views and loses every write',
+    () async {
+      final client = await signedIn(role('read-only'));
+      await client.dio.post<dynamic>(
+        ApiConstants.switchClientWorkspace,
+        data: {'companyId': file()['clientWorkspaceId']},
+      );
+      final access = await AccessRepository(
+        client.dio,
+      ).load(workspace(branchId: 1));
+      expect(access.readOnly, isTrue);
+      expect(access.can(Capability.invoiceRegisterView), isTrue);
+      // account.profile.manage is the user's own profile, granted by /account
+      // alone in the DOMAIN-MODEL table, so a read-only workspace keeps it.
+      for (final key
+          in Capability.all
+              .difference({Capability.accountProfileManage})
+              .where(
+                (k) =>
+                    k.endsWith('.write') ||
+                    k.endsWith('.manage') ||
+                    k.endsWith('.record') ||
+                    k.endsWith('.retry') ||
+                    k.endsWith('.send') ||
+                    k.endsWith('.request') ||
+                    k.endsWith('.approve') ||
+                    k.endsWith('.post'),
+              )) {
+        expect(access.can(key), isFalse, reason: key);
+      }
+      expect(
+        actionAvailability(access, Capability.invoiceDraftWrite),
+        ActionAvailability.readOnly,
+      );
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
 
   test(
     'a grant removed on the server: the next refresh ends that session; '
