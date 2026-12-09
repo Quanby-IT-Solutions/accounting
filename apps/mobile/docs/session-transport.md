@@ -79,7 +79,13 @@ The jar lives in Keychain/Keystore, so a killed and reopened app finds the cooki
   - **Interruption.** The pending challenge lives in memory only. An app killed mid-challenge reopens at sign-in with no workspace; drafts are untouched (abandoning a challenge clears only cookies and the token).
   - **Lock and suspension.** These answer the same `INVALID_EMAIL_OR_PASSWORD` as wrong credentials, by design (anti-enumeration; the server records the real reason in `security_events`). The app says accounts lock after repeated failed attempts without saying which case applies.
 - **"Keep me signed in".** `rememberMe: false` makes Better Auth add a `dont_remember` cookie. The first session check of the next launch finds it and starts signed out locally (drafts kept). Renewal checks during the same run are unaffected.
-- **Forced password change.** A session for a user with `mustChangePassword` is ended at once and the web-only notice is shown (`WebOnlyStepRequired.passwordChange`) until ACC-2.
+- **Required password change (`mustChangePassword`), native since ACC-2.**
+  - **What the server allows.** Sign-in still succeeds and the session is kept; the user carries `mustChangePassword: true`. The server answers 403 "Change your password before continuing" to all protected work except the change itself and reading one's own profile.
+  - **Routing.** The app routes every screen, deep links included, to the change screen. No workspace is loaded until the change is done.
+  - **The change.** `users.resetPassword` (`POST /users/{id}/reset-password`) with the current password and `clearMustChangePassword`. The server checks the policy, breaches and the last 5 passwords; it keeps this session and ends the account's others.
+  - **Messages.** The screen shows the shared policy live (mirrored from `password-policy.ts`, a test reads the TypeScript source). Server rejections appear in the server's words: policy issues from `data.issues`, history, breach and wrong-current-password from `message`. Text with a URL or over 300 characters falls back to a fixed sentence.
+  - **After the change.** The app re-checks the session: active continues to the workspace, ended goes to sign-in.
+  - **Old passwords.** A password that predates the policy still signs in (M01); only setting a new one enforces it.
 - **Password reset links.** `users.requestForgotPassword` emails `FRONTEND_URL/reset-password?email=…&token=…`. The generic Better Auth reset paths are disabled. The link opens the **web** reset page today; ACC-3 turns it into a verified app link to the native reset screen, which calls `users.completeForgotPassword`. The link never carries or creates a session.
 
 ## 8. Evidence
@@ -92,7 +98,7 @@ The jar lives in Keychain/Keystore, so a killed and reopened app finds the cooki
 
 ## Security owner sign-off
 
-| Reviewer                     | Decision                                                               | Date       |
-| ---------------------------- | ---------------------------------------------------------------------- | ---------- |
-| SeanPalacay (security owner) | Approved                                                               | 2026-12-09 |
-| _(security owner)_           | _pending: re-review §7 (ACC-1: native email OTP, "Keep me signed in")_ |            |
+| Reviewer                     | Decision                                                                                                       | Date       |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------- |
+| SeanPalacay (security owner) | Approved                                                                                                       | 2026-12-09 |
+| _(security owner)_           | _pending: re-review §7 (ACC-1: native email OTP, "Keep me signed in"; ACC-2: native required password change)_ |            |

@@ -98,3 +98,22 @@ String secondFactorFailureMessage(SecondFactorFailure failure) {
       return 'Something went wrong. Please try again.';
   }
 }
+
+/// The sentence for a failed required password change (ACC-2). A server
+/// rejection shows the server's own words (policy, breach, history, wrong
+/// current password), already checked by [PasswordChangeFailure.from].
+String passwordChangeFailureMessage(PasswordChangeFailure failure) {
+  switch (failure.reason) {
+    case PasswordChangeFailureReason.rejected:
+      return failure.serverMessage ??
+          'The new password was not accepted. Check the requirements and try again.';
+    case PasswordChangeFailureReason.checkUnavailable:
+      return 'The password check is unavailable right now. Try again shortly.';
+    case PasswordChangeFailureReason.sessionEnded:
+      return 'Your session ended. Sign in again.';
+    case PasswordChangeFailureReason.unreachable:
+      return 'Could not reach the server. Check your connection and try again.';
+    case PasswordChangeFailureReason.unknown:
+      return 'Something went wrong. Please try again.';
+  }
+}

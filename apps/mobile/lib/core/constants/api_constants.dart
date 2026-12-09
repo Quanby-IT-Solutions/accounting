@@ -72,6 +72,10 @@ class ApiConstants {
   // /api/v1/auth; no envelope).
   static String get signIn => '$versionedUrl/auth/sign-in/email';
 
+  /// `users.resetPassword` for [userId]: the required change (ACC-2).
+  static String resetPassword(String userId) =>
+      '$versionedUrl/users/${Uri.encodeComponent(userId)}/reset-password';
+
   // Email second factor (Better Auth twoFactor plugin, ACC-1).
   static String get sendSignInCode => '$versionedUrl/auth/two-factor/send-otp';
   static String get verifySignInCode =>

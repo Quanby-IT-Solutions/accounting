@@ -11,6 +11,10 @@ abstract class UserModel with _$UserModel {
     required String email,
     String? image,
     @Default(false) bool emailVerified,
+
+    /// The account must set a new password before any protected work
+    /// (ACC-2). The server enforces it; the app routes to the change screen.
+    @Default(false) bool mustChangePassword,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) = _UserModel;

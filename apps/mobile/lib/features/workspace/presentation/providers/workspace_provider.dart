@@ -88,7 +88,10 @@ class WorkspaceController extends _$WorkspaceController {
 
   @override
   Future<WorkspaceStep> build() async {
-    final userId = ref.watch(currentUserProvider)?.id;
+    final user = ref.watch(currentUserProvider);
+    // A required password change comes first (ACC-2): the server refuses
+    // workspace calls until it is done, so nothing is loaded.
+    final userId = user == null || user.mustChangePassword ? null : user.id;
     final run = ++_run;
     _companies = null;
     _interceptor

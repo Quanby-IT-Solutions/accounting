@@ -52,9 +52,9 @@ Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed
 - Better Auth endpoints are under `/api/v1/auth` on the accounting backend. The session cookie (`quanby-accounting.session_token`) lives in the `PersistCookieJar` over `SecureCookieStorage` (Keychain or Keystore). Never write it, or the session token, to files, shared preferences or logs.
 - The app sends its API host as `Origin`. No backend code change for mobile; local developers add the emulator origin to their own `.env`.
 - A timeout, connection failure or 5xx during the session check is `SessionCheckFailed`: show retry, never sign out (P01). Only 401/403 or an empty session answer means signed out.
-- Email two-factor is native (ACC-1): keep the `two_factor` challenge cookie, show the code screen, map failures by server code (`SecondFactorFailure`), never call a lost connection a wrong code. Forced password change stays web-only until ACC-2: show the notice, keep nothing on the device.
+- Email two-factor is native (ACC-1): keep the `two_factor` challenge cookie, show the code screen, map failures by server code (`SecondFactorFailure`), never call a lost connection a wrong code. A required password change is native (ACC-2): keep the session, route every screen to the change screen, load no workspace until it is done, and re-check the session afterwards.
 - Sign-out ends the backend session and purges the cookie jar and secure storage in `finally`.
-- Show fixed, mapped error strings (`auth_error_message.dart`). Never show `error.toString()`, a server message or a URL. Log only in `kDebugMode`, and never a response body.
+- Show fixed, mapped error strings (`auth_error_message.dart`). Never show `error.toString()`, a server message or a URL. One exception (ACC-2): a 400 from `users.resetPassword` shows the server's policy, breach or history words, filtered by `PasswordChangeFailure` (no URL, at most 300 characters). Log only in `kDebugMode`, and never a response body.
 
 ## Crash reporting and analytics (MOB-4, P14)
 

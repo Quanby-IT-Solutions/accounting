@@ -38,10 +38,13 @@ import { pathToFileURL } from "node:url"
 import {
 	apiClient,
 	buildCredentialsFile,
+	northAdminClient,
 	PLATFORM_DEMO_USER_ID,
+	provisionPasswordChangeAccount,
 	provisionSandboxAccounts,
 	provisionTwoFactorAccount,
 	SANDBOX_CLIENT_NAME,
+	SANDBOX_PASSWORD_CHANGE_ACCOUNT,
 	SANDBOX_ROLES,
 	SANDBOX_TWO_FACTOR_ACCOUNT,
 	writePrivateJson,
@@ -322,10 +325,15 @@ async function main() {
 		const facts = await verifyRoles(backend.origin, accounts, clientId, appOrigin)
 
 		log("creating the two-factor account and turning two-factor on")
+		const admin = await northAdminClient({
+			backendOrigin: backend.origin,
+			seedCredentialsFile: stack.credentialsFile,
+			appOrigin,
+		})
 		const twoFactor = await provisionTwoFactorAccount({
+			admin,
 			backendOrigin: backend.origin,
 			container: stack.container,
-			seedCredentialsFile: stack.credentialsFile,
 			mailApi,
 			appOrigin,
 		})
@@ -339,6 +347,15 @@ async function main() {
 		)
 		if (challenge.json?.twoFactorRedirect !== true)
 			throw new Error("two-factor: sign-in did not ask for a code")
+
+		log("creating the account that must change its password")
+		const passwordChange = await provisionPasswordChangeAccount({ admin })
+		const required = await apiClient(backend.origin, appOrigin).signIn(
+			passwordChange.email,
+			passwordChange.password
+		)
+		if (required.json?.user?.mustChangePassword !== true)
+			throw new Error("password-change: sign-in did not report a required change")
 		const apiBaseUrls = {
 			iosSimulator: `http://localhost:${port}/api`,
 			androidEmulator: `http://10.0.2.2:${port}/api`,
@@ -348,6 +365,13 @@ async function main() {
 			mailInbox: {
 				web: mailApi,
 				androidEmulator: `http://10.0.2.2:${mail.apiPort}`,
+			},
+			passwordChangeAccount: {
+				role: SANDBOX_PASSWORD_CHANGE_ACCOUNT.role,
+				label: SANDBOX_PASSWORD_CHANGE_ACCOUNT.label,
+				email: passwordChange.email,
+				company: SANDBOX_PASSWORD_CHANGE_ACCOUNT.company,
+				password: passwordChange.password,
 			},
 			twoFactorAccount: {
 				role: SANDBOX_TWO_FACTOR_ACCOUNT.role,
@@ -361,6 +385,7 @@ async function main() {
 		log(`database: harness container ${stack.container} (throwaway; never the shared database)`)
 		log(`client workspace: ${SANDBOX_CLIENT_NAME}`)
 		log(`role two-factor     ${twoFactor.email}  {"twoFactorRedirect":true}`)
+		log(`role password-change ${passwordChange.email}  {"mustChangePassword":true}`)
 		log(`mail inbox (codes): ${mailApi}`)
 		for (const role of SANDBOX_ROLES)
 			log(`role ${role.role.padEnd(14)} ${role.email}  ${JSON.stringify(facts[role.role])}`)

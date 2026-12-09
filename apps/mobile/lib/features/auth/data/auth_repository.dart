@@ -173,6 +173,36 @@ class AuthRepository {
     return session;
   }
 
+  /// The required password change (ACC-2): `users.resetPassword` for the
+  /// signed-in user with the current password, clearing `mustChangePassword`.
+  /// The server keeps this session and ends the account's others.
+  ///
+  /// Throws [PasswordChangeFailure]. A 400 carries the server's own words
+  /// (policy, breach, history, wrong current password). A 401 is a session
+  /// the server ended, which the SessionInterceptor reports as revocation.
+  Future<void> changeRequiredPassword({
+    required String userId,
+    required String currentPassword,
+    required String newPassword,
+    String? initiatedBy,
+  }) async {
+    try {
+      await _dio.post(
+        ApiConstants.resetPassword(userId),
+        data: {
+          'id': userId,
+          'currentPassword': currentPassword,
+          'newPassword': newPassword,
+          'clearMustChangePassword': true,
+          'reason': 'forced-password-change',
+          if (initiatedBy != null) 'initiatedBy': initiatedBy,
+        },
+      );
+    } on DioException catch (error) {
+      throw PasswordChangeFailure.from(error);
+    }
+  }
+
   /// Drops a pending second-factor challenge (the user chose another
   /// account, or the challenge expired). Only cookies and the token go;
   /// drafts and their keys stay (PRD D3).
@@ -181,18 +211,15 @@ class AuthRepository {
     await _storage.deleteSessionToken();
   }
 
-  /// A 200 sign-in or verify answer becomes the stored session, unless the
-  /// account must change its password first (ACC-2).
+  /// A 200 sign-in or verify answer becomes the stored session. An account
+  /// that must change its password keeps it too (ACC-2): its user carries
+  /// `mustChangePassword` and the router allows only the change screen.
   Future<SessionModel?> _acceptSession(
     Response<dynamic> response,
     Map<String, dynamic>? body,
   ) async {
     if (response.statusCode != 200 || body == null || body['user'] is! Map) {
       return null;
-    }
-    if (_mustChangePassword(body)) {
-      await signOut();
-      throw const WebOnlyStepRequired(WebOnlyStep.passwordChange);
     }
     final session = SessionModel.fromAuthResponse(body);
     await _storage.setSessionToken(session.session.token);
@@ -255,7 +282,8 @@ class AuthRepository {
     if (status >= 500) throw const SessionCheckFailed();
     final body = _parseJsonBody(response);
     if (status == 200 && body != null && body['user'] is Map) {
-      if (_mustChangePassword(body)) return null;
+      // A required password change is still a session (ACC-2): the router
+      // sends it to the change screen and the server refuses other work.
       final session = SessionModel.fromAuthResponse(body);
       if (body['needsRefresh'] != true) return session;
       return _renew(current: session);
@@ -286,7 +314,6 @@ class AuthRepository {
     if (status >= 500) return current;
     final body = _parseJsonBody(response);
     if (status == 200 && body != null && body['user'] is Map) {
-      if (_mustChangePassword(body)) return null;
       _logDebug('session renewed');
       return SessionModel.fromAuthResponse(body);
     }
@@ -394,6 +421,96 @@ class SecondFactorFailure implements Exception {
 
   @override
   String toString() => 'SecondFactorFailure(${reason.name})';
+}
+
+/// Why a required password change failed (ACC-2).
+enum PasswordChangeFailureReason {
+  /// 400: the server refused the passwords; [PasswordChangeFailure.serverMessage]
+  /// holds its words (policy, breach, history, wrong current password).
+  rejected,
+
+  /// 503: the password check service is unavailable.
+  checkUnavailable,
+
+  /// 401: the session ended; the app goes to sign-in.
+  sessionEnded,
+
+  /// No answer (timeout, no connection).
+  unreachable,
+
+  /// Anything else.
+  unknown,
+}
+
+class PasswordChangeFailure implements Exception {
+  const PasswordChangeFailure(this.reason, {this.serverMessage});
+
+  /// Classifies a failed `users.resetPassword` call. For a 400 it keeps the
+  /// server's message: oRPC input validation puts each policy message in
+  /// `data.issues`, service checks in `message`. Text that is empty, long or
+  /// carries a URL is dropped (P14) and a fixed sentence is shown instead.
+  factory PasswordChangeFailure.from(DioException error) {
+    final response = error.response;
+    if (response == null) {
+      return const PasswordChangeFailure(
+        PasswordChangeFailureReason.unreachable,
+      );
+    }
+    final status = response.statusCode ?? 0;
+    if (status == 401) {
+      return const PasswordChangeFailure(
+        PasswordChangeFailureReason.sessionEnded,
+      );
+    }
+    if (status == 503) {
+      return const PasswordChangeFailure(
+        PasswordChangeFailureReason.checkUnavailable,
+      );
+    }
+    if (status != 400) {
+      return const PasswordChangeFailure(PasswordChangeFailureReason.unknown);
+    }
+    return PasswordChangeFailure(
+      PasswordChangeFailureReason.rejected,
+      serverMessage: _safeServerMessage(response.data),
+    );
+  }
+
+  static String? _safeServerMessage(Object? data) {
+    if (data is! Map) return null;
+    final issues = data['data'] is Map ? (data['data'] as Map)['issues'] : null;
+    final parts = <String>[
+      if (issues is List)
+        for (final issue in issues)
+          if (issue is Map && issue['message'] is String)
+            issue['message'] as String,
+    ];
+    if (parts.isEmpty) {
+      final message =
+          data['message'] ??
+          (data['error'] is Map ? (data['error'] as Map)['message'] : null);
+      if (message is String) parts.add(message);
+    }
+    final text = parts
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .join('. ');
+    if (text.isEmpty ||
+        text.length > 300 ||
+        text == 'Input validation failed' ||
+        RegExp(r'https?://|www\.', caseSensitive: false).hasMatch(text)) {
+      return null;
+    }
+    return text.endsWith('.') ? text : '$text.';
+  }
+
+  final PasswordChangeFailureReason reason;
+
+  /// The server's own words for a [PasswordChangeFailureReason.rejected].
+  final String? serverMessage;
+
+  @override
+  String toString() => 'PasswordChangeFailure(${reason.name})';
 }
 
 /// A step that only the web app supports yet (handoff F1).

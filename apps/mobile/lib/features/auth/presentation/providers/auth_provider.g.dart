@@ -33,7 +33,7 @@ final class AuthStateProvider
   AuthState create() => AuthState();
 }
 
-String _$authStateHash() => r'2ffb46ad79c77a5f220aeb1368741d34619321c1';
+String _$authStateHash() => r'7d24364ca0d36030c609160d930cea53536e18ad';
 
 abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
   FutureOr<SessionModel?> build();
@@ -162,6 +162,56 @@ final class SessionStatusProvider
 }
 
 String _$sessionStatusHash() => r'd210d600333db35183f2b11efbac8df27ed1a8d7';
+
+/// The signed-in account must set a new password before protected work
+/// (ACC-2, server field `mustChangePassword`).
+
+@ProviderFor(passwordChangeRequired)
+const passwordChangeRequiredProvider = PasswordChangeRequiredProvider._();
+
+/// The signed-in account must set a new password before protected work
+/// (ACC-2, server field `mustChangePassword`).
+
+final class PasswordChangeRequiredProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// The signed-in account must set a new password before protected work
+  /// (ACC-2, server field `mustChangePassword`).
+  const PasswordChangeRequiredProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'passwordChangeRequiredProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$passwordChangeRequiredHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return passwordChangeRequired(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$passwordChangeRequiredHash() =>
+    r'faa36b73c75aaa03dfdf83016ab630dc02bb309f';
 
 @ProviderFor(isAuthenticated)
 const isAuthenticatedProvider = IsAuthenticatedProvider._();

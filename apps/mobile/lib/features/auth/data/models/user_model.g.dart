@@ -12,6 +12,7 @@ _UserModel _$UserModelFromJson(Map<String, dynamic> json) => _UserModel(
   email: json['email'] as String,
   image: json['image'] as String?,
   emailVerified: json['emailVerified'] as bool? ?? false,
+  mustChangePassword: json['mustChangePassword'] as bool? ?? false,
   createdAt: json['createdAt'] == null
       ? null
       : DateTime.parse(json['createdAt'] as String),
@@ -27,6 +28,7 @@ Map<String, dynamic> _$UserModelToJson(_UserModel instance) =>
       'email': instance.email,
       'image': instance.image,
       'emailVerified': instance.emailVerified,
+      'mustChangePassword': instance.mustChangePassword,
       'createdAt': instance.createdAt?.toIso8601String(),
       'updatedAt': instance.updatedAt?.toIso8601String(),
     };

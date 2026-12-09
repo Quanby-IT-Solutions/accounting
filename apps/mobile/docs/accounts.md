@@ -17,6 +17,10 @@ The read-only user is on the sandbox's `PLATFORM_ADMIN_USER_IDS`, because today'
 
 `two-factor@sandbox.demo.quanby.example` (North Trading Demo, Head Office staff) has two-factor turned on. Signing in asks for an emailed code. The sandbox creates it through the API and turns two-factor on with a real emailed code, then checks that sign-in asks for one. It isn't one of the four roles above; its credentials are under `twoFactorAccount` in the credentials file.
 
+### Account that must change its password (ACC-2)
+
+`password-change@sandbox.demo.quanby.example` (North Trading Demo, Head Office staff) is created by North's administrator through `users.create`, which sets `mustChangePassword` like any administrator-issued temporary password. Signing in leads only to the change screen. Once its password is changed, rebuild the sandbox to get it back in that state. Its credentials are under `passwordChangeAccount` in the credentials file.
+
 ### Sandbox mail inbox
 
 The sandbox backend sends email (sign-in codes) to a **Mailpit** container instead of anyone's mailbox. Its inbox URL is printed at start and stored under `mailInbox` in the credentials file (`web` for a browser on the computer, `androidEmulator` for the emulator). Open it to read a code by hand.

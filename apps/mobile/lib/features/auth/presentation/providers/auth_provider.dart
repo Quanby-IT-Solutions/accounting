@@ -149,6 +149,53 @@ class AuthState extends _$AuthState {
     }
   }
 
+  /// Sets a new password for an account that must change it (ACC-2), then
+  /// re-checks the session: still active (and no longer flagged) continues
+  /// to the workspace; ended by the server goes to sign-in. Failures are
+  /// rethrown as [PasswordChangeFailure] for the screen to explain.
+  Future<void> completeRequiredPasswordChange({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = state.value?.user;
+    if (user == null) return;
+    final repository = ref.read(authRepositoryProvider);
+    try {
+      await repository.changeRequiredPassword(
+        userId: user.id,
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+        initiatedBy: user.name,
+      );
+    } on PasswordChangeFailure catch (failure) {
+      if (failure.reason == PasswordChangeFailureReason.sessionEnded) {
+        await handleRevoked();
+      }
+      rethrow;
+    }
+    try {
+      final session = await repository.getSession();
+      if (session == null) {
+        await handleRevoked();
+        return;
+      }
+      _sessionEvents.markSignedIn();
+      state = AsyncData(session);
+    } on SessionCheckFailed {
+      // Changed, but no answer to the re-check: keep the session; the next
+      // launch or activity re-checks it (P01). Clear the local flag so the
+      // user is not asked again for a change the server accepted.
+      final current = state.value;
+      if (current != null) {
+        state = AsyncData(
+          current.copyWith(
+            user: current.user.copyWith(mustChangePassword: false),
+          ),
+        );
+      }
+    }
+  }
+
   /// Leaves the code screen without a session. Drafts are kept (PRD D3).
   Future<void> cancelSecondFactor() async {
     ref.read(secondFactorChallengeProvider.notifier).clear();
@@ -206,6 +253,12 @@ SessionStatus sessionStatusOf(AsyncValue<SessionModel?> state) {
 @riverpod
 SessionStatus sessionStatus(Ref ref) =>
     sessionStatusOf(ref.watch(authStateProvider));
+
+/// The signed-in account must set a new password before protected work
+/// (ACC-2, server field `mustChangePassword`).
+@riverpod
+bool passwordChangeRequired(Ref ref) =>
+    ref.watch(authStateProvider).value?.user.mustChangePassword ?? false;
 
 @riverpod
 bool isAuthenticated(Ref ref) {

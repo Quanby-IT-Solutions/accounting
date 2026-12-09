@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/auth/presentation/screens/change_password_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
 import 'package:mobile/features/home/presentation/screens/home_screen.dart';
@@ -29,8 +30,30 @@ class AppRoutes {
   /// The emailed sign-in code, while a sign-in waits for it (ACC-1).
   static const twoFactor = '/two-factor';
 
+  /// The required password change, before any protected work (ACC-2).
+  static const changePassword = '/change-password';
+
+  /// Pages a user may be returned to after sign-in. A remembered `from`
+  /// that is not one of these is dropped, so a deep link to a page the app
+  /// does not have never ends on "Page not found". Feature tickets add their
+  /// routes here as they register them.
+  static const destinations = <String>{};
+
   /// Query parameter carrying where the user was heading before sign-in.
   static const returnToParameter = 'from';
+}
+
+/// [from] when it names a registered destination ([AppRoutes.destinations])
+/// and is safe ([safeReturnTo]); otherwise `null`.
+String? registeredReturnTo(String? from) {
+  final safe = safeReturnTo(from);
+  if (safe == null) return null;
+  final path = Uri.tryParse(safe)?.path;
+  return AppRoutes.destinations.any(
+        (route) => path == route || (path?.startsWith('$route/') ?? false),
+      )
+      ? safe
+      : null;
 }
 
 /// [location] when it is a safe in-app destination to return to after
@@ -46,6 +69,7 @@ String? safeReturnTo(String? location) {
     AppRoutes.startup,
     AppRoutes.login,
     AppRoutes.twoFactor,
+    AppRoutes.changePassword,
     AppRoutes.workspace,
     AppRoutes.home,
   };
@@ -76,6 +100,10 @@ String _withReturnTo(String route, String? returnTo) => returnTo == null
 /// (ACC-1): the signed-out user is held on [AppRoutes.twoFactor] until the
 /// code is verified or the challenge is dropped.
 ///
+/// [passwordChangeRequired] is whether the signed-in account must set a new
+/// password first (ACC-2): every route, deep links included, goes to
+/// [AppRoutes.changePassword] until it is done, remembering the destination.
+///
 /// [returnTo] is where the user was heading before sign-in (the `from`
 /// query parameter, see [safeReturnTo]). After sign-in and workspace
 /// selection the user lands there instead of [AppRoutes.home].
@@ -85,6 +113,7 @@ String? appRedirect({
   required bool authenticated,
   required bool workspaceReady,
   bool secondFactorPending = false,
+  bool passwordChangeRequired = false,
   String? returnTo,
 }) {
   final isOnStartup = location == AppRoutes.startup;
@@ -117,11 +146,20 @@ String? appRedirect({
     return _withReturnTo(AppRoutes.login, safeReturnTo(location));
   }
 
-  // 4. Authenticated but on a sign-in step → home or the destination, or
-  //    workspace selection first.
-  if (isOnLogin || isOnTwoFactor) return signedInHome;
+  // 4. A required password change comes before anything else.
+  final isOnChangePassword = location == AppRoutes.changePassword;
+  if (passwordChangeRequired) {
+    if (isOnChangePassword) return null;
+    final destination =
+        target ?? (isOnLogin || isOnTwoFactor ? null : safeReturnTo(location));
+    return _withReturnTo(AppRoutes.changePassword, destination);
+  }
 
-  // 5. No workspace yet → selection; a resolved one leaves selection.
+  // 5. Authenticated but on a sign-in step → home or the destination, or
+  //    workspace selection first.
+  if (isOnLogin || isOnTwoFactor || isOnChangePassword) return signedInHome;
+
+  // 6. No workspace yet → selection; a resolved one leaves selection.
   if (!workspaceReady) {
     return isOnWorkspace ? null : _withReturnTo(AppRoutes.workspace, target);
   }
@@ -155,6 +193,7 @@ GoRouter appRouter(Ref ref) {
   });
   ref.listen(workspaceControllerProvider, (_, _) => refreshNotifier.value++);
   ref.listen(secondFactorChallengeProvider, (_, _) => refreshNotifier.value++);
+  ref.listen(passwordChangeRequiredProvider, (_, _) => refreshNotifier.value++);
 
   final router = GoRouter(
     initialLocation: AppRoutes.home,
@@ -168,7 +207,10 @@ GoRouter appRouter(Ref ref) {
         workspaceReady:
             readyWorkspace(ref.read(workspaceControllerProvider)) != null,
         secondFactorPending: ref.read(secondFactorChallengeProvider) != null,
-        returnTo: state.uri.queryParameters[AppRoutes.returnToParameter],
+        passwordChangeRequired: ref.read(passwordChangeRequiredProvider),
+        returnTo: registeredReturnTo(
+          state.uri.queryParameters[AppRoutes.returnToParameter],
+        ),
       );
     },
     routes: [
@@ -183,6 +225,10 @@ GoRouter appRouter(Ref ref) {
       GoRoute(
         path: AppRoutes.twoFactor,
         builder: (context, state) => const TwoFactorScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.changePassword,
+        builder: (context, state) => const ChangePasswordScreen(),
       ),
       GoRoute(
         path: AppRoutes.workspace,

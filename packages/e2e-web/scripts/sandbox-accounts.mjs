@@ -306,23 +306,27 @@ export async function latestEmailedCode(mailApi, email, since) {
 }
 
 /**
- * Creates the two-factor account through the API (North's administrator,
- * users.create), then turns two-factor on the way the web account page does:
+ * Creates the two-factor account through the API ([admin] is North's
+ * administrator, users.create), then turns two-factor on the way the web account page does:
  * signed in as that user, an "enable" code by email, verified. Returns its
  * credentials. Two-factor requests are spaced past the server's limiter.
  */
-export async function provisionTwoFactorAccount({
-	backendOrigin,
-	container,
-	seedCredentialsFile,
-	mailApi,
-	appOrigin,
-}) {
-	const seed = readSeedCredentials(seedCredentialsFile)
-	const northAdmin = seed.get("admin@north.demo.quanby.example")
+/** North's administrator, signed in once and shared (sign-in is limited to 10 a minute). */
+export async function northAdminClient({ backendOrigin, seedCredentialsFile, appOrigin }) {
+	const northAdmin = readSeedCredentials(seedCredentialsFile).get("admin@north.demo.quanby.example")
 	if (!northAdmin) throw new Error("The North administrator is missing from the seed.")
 	const admin = apiClient(backendOrigin, appOrigin)
 	await admin.signIn(northAdmin.email, northAdmin.password)
+	return admin
+}
+
+export async function provisionTwoFactorAccount({
+	admin,
+	backendOrigin,
+	container,
+	mailApi,
+	appOrigin,
+}) {
 	const branches = await admin.expect("GET", "/branch-workspaces")
 	const branch = branches?.branches?.find(item => item.isHeadOffice) ?? branches?.branches?.[0]
 	if (!Number.isInteger(branch?.id))
@@ -350,4 +354,37 @@ export async function provisionTwoFactorAccount({
 	// The server's /two-factor/* limiter resets after 10 quiet seconds.
 	await new Promise(resolve => setTimeout(resolve, 10_500))
 	return { id: user.id, email: SANDBOX_TWO_FACTOR_ACCOUNT.email, password }
+}
+
+// ── ACC-2: required password change ────────────────────────────────────
+
+/** A sandbox account that must set a new password at its first sign-in. */
+export const SANDBOX_PASSWORD_CHANGE_ACCOUNT = {
+	role: "password-change",
+	label: "Account that must change its password",
+	email: "password-change@sandbox.demo.quanby.example",
+	name: "Sandbox Password-Change Staff",
+	company: "North Trading Demo, Head Office",
+}
+
+/**
+ * Creates the account through the API as North's administrator. users.create
+ * sets `mustChangePassword`, exactly like an administrator-issued temporary
+ * password; the flag is left on.
+ */
+export async function provisionPasswordChangeAccount({ admin }) {
+	const branches = await admin.expect("GET", "/branch-workspaces")
+	const branch = branches?.branches?.find(item => item.isHeadOffice) ?? branches?.branches?.[0]
+	const password = generateSandboxPassword()
+	const user = await admin.expect("POST", "/users", {
+		email: SANDBOX_PASSWORD_CHANGE_ACCOUNT.email,
+		name: SANDBOX_PASSWORD_CHANGE_ACCOUNT.name,
+		password,
+		isAdmin: false,
+		role: "accountant",
+		branchId: branch.id,
+	})
+	if (typeof user?.id !== "string")
+		throw new Error("Creating the password-change account returned no id.")
+	return { id: user.id, email: SANDBOX_PASSWORD_CHANGE_ACCOUNT.email, password }
 }
