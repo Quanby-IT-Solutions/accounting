@@ -1,137 +1,153 @@
-# TICKETS — Q-Invoicing mobile app
+# TICKETS — Port turbo-template changes into `electronic-invoicing`
 
-Primary build guide. Each ticket is one branch from `electronic-invoicing` and one small PR. Guide IDs (M screens, P policies, F flows, G gaps) refer to the *Quanby mobile implementation handoff* (5 Dec 2026). Names come from [DOMAIN-MODEL.md](DOMAIN-MODEL.md); constraints and decisions come from [PRD.md](PRD.md). The mobile app lives in `apps/mobile` (Flutter); backend changes are additive and must leave the web unchanged (SYNC-2 diff).
+Primary build guide. Every PR targets `electronic-invoicing` and follows the **zero-impact rule** (PRD): with no new settings applied, the product behaves exactly as at `4d83d028`, and SYNC-2 checks it by comparing each migration PR with its own merge base. Names come from [DOMAIN-MODEL.md](DOMAIN-MODEL.md); constraints and decisions come from [PRD.md](PRD.md). Template source references point to `Quanby-IT-Solutions/turbo-template@dev` (`94c9e2c`) unless a commit is named.
 
-Create the issues with the ported script:
-`node scripts/tickets-to-issues.mjs docs/mobile/TICKETS.md --project <number> --project-owner Quanby-IT-Solutions --dry-run`
+Create the issues with the template script (ported in CI-5):
+`node scripts/tickets-to-issues.mjs docs/TICKETS.md --project <number> --project-owner Quanby-IT-Solutions --dry-run`
 
 ## 1. Epic map
 | Epic key | Label | Source | Note |
 |---|---|---|---|
-| FND | `mobile-foundation` | Guide §7, §6, §9, §11; G01 | Contract artifact, sandbox and hand-off docs, native session, capability-gated shell, calculation fixtures. |
-| ACC | `mobile-access` | M01–M03; G02; PRD D2 | Sign-in with OTP, password flows, registration, deletion request, account. |
-| WSP | `mobile-workspace` | M04; P01–P04; F1; G05 | Seller and branch switching, encrypted cache, readiness, resume. |
-| DSH | `mobile-dashboard` | M05 | Server totals, filters, preview and CSV export. |
-| INV | `mobile-invoices` | M06–M11, M29; F3; P05–P11 | Register, detail and PDFs, create/post, tax and benefits, OCR, historical evidence. |
-| SET | `mobile-setup` | M16–M23; G06–G08 | The eight setup destinations and their backend contract gaps. |
-| CRD | `mobile-credits` | M14, M15; F5 | Credit memo lifecycle and linked refunds. |
-| DLV | `mobile-delivery` | M13, M28; F7 | Buyer links, email, QR scan, verified app links. |
-| OFF | `mobile-offline` | M24–M27; F6, F7; G04 | Prepared offline drafts, sync, downtime history and paper register. |
-| REL | `mobile-release` | §8, §9 stage F, §10, §11; PRD D2 | Gate proofs, accessibility, upgrade rehearsal, acceptance matrix, store submission. |
-| COL | `mobile-collections` | M12; F4; G03; PRD D1 | **Gated backlog.** Don't start until product approves the scope. |
+| SYNC | `template-sync` | PRD Goal, zero-impact rule, D1, D16, D17 | Sync ledger, non-blocking CI, default-mode before/after diff. Walking skeleton. |
+| CI | `ci-quality` | PRD D15, D19; template `.github/`, `.husky/`, `vitest.config.ts`, `scripts/tickets-to-issues.mjs` | Tests in CI, supply chain, changed-file gates, ticket→PR flow. |
+| DEP | `deps` | PRD D14; template `pnpm-workspace.yaml`, `patches/` | Security bumps one at a time; Drizzle last. |
+| AUTH | `auth-hardening` | PRD D11; template `packages/auth/src/*` | Opt-in: secret enforcement, trusted client address, body cap, safe logs, origin diagnostics. |
+| API | `api-hardening` | PRD D12; template `apps/backend/src/config/*`, `common/filters/*` | Opt-in: strict headers, docs and health switches, JSON client errors, throttler. |
+| OBS | `observability` | PRD D3, D20; template `packages/observability`, `instrument.ts`, web Sentry/PostHog | Redaction plus opt-in structured logs, Sentry, OTel, PostHog. |
+| RED | `redis-optional` | PRD D4; template `apps/backend/src/common/redis/*`, `packages/auth/src/rate-limit-storage.ts` | Shared counters only when `REDIS_URL` is set. |
+| E2E | `e2e` | PRD D18; template `packages/e2e-web`, `packages/db/src/seed-guard.ts` | Seed guard, Playwright, offline-worker tests (tests only). |
+| AGT | `agent-rules` | PRD D5; template `.ruler/`, `AGENTS.md` | Accounting-specific AI agent rules and skills. |
+| MOB | `mobile` | PRD D2; template `apps/mobile`; `docs/mobile-app-implementation-handoff.md` | Flutter shell, outside the pnpm workspace. |
 
-## 2. Build order
-**Release 1, walking skeleton (guide stages A+B):** sign in → pick workspace → dashboard → invoice register → saved PDF, online and read-only.
-1. FND-1 Publish a pinned API contract artifact for mobile
-2. FND-2 Stand up the mobile sandbox and hand-off documents
-3. FND-3 Prove native session transport and renewal
-4. ACC-1 Complete a requested email second factor at sign-in
-5. ACC-2 Route required password changes before protected work
-6. FND-4 Add the capability-gated navigation shell
-7. WSP-1 Switch seller and branch with stale-response protection
-8. WSP-2 Namespace, encrypt and purge cached workspace data
-9. WSP-4 Revalidate session and workspace on resume
-10. DSH-1 Show dashboard totals with filters
-11. INV-1 Browse and search the invoice register
-12. INV-2 View invoice detail and saved PDF versions
+## 2. Impact audit (checked twice against `electronic-invoicing@4d83d028` on 7 Dec 2026)
+| Class | What changes for the running product | Tickets |
+|---|---|---|
+| A: outside the app | Nothing: CI, docs, agent rules, tests and dev tooling only | SYNC-2, CI-1, CI-2, CI-3, CI-5, CI-8, AGT-1, AGT-2, E2E-2, E2E-3, E2E-4, E2E-5, E2E-6 |
+| B: off by default | Nothing until an operator sets the ticket's flag; the SYNC-2 diff must be empty | AUTH-1 to AUTH-5, API-1 to API-4, OBS-1 to OBS-5, RED-1, RED-2 |
+| C: developer workflow | App unchanged; commands or merge rules change (announce first) | SYNC-1 (check-only `lint`/`format`), CI-4, CI-6, CI-7, E2E-1 |
+| D: dependency versions | Library code changes; one PR each; empty SYNC-2 diff, e2e, image builds and a staging soak | DEP-1, DEP-2, DEP-3 |
+| M: separate app | Nothing for web or backend: outside the pnpm workspace and Docker context | MOB-1 to MOB-4 |
 
-**Release 2, setup and issuance (stage C):**
-13. FND-5 Export calculation golden fixtures for both clients
-14. WSP-3 Gate work on setup readiness
-15. SET-1 Edit the company identity and registration
-16. SET-2 Edit permits, registered taxes and the company logo
-17. SET-4 Manage tax settings
-18. SET-3 Edit the invoice setup and template
-19. SET-5 Manage branches and numbering series
-20. SET-6 Manage terminals with a validated DTO and stable branch ID
-21. SET-7 Manage customers with a validated DTO
-22. SET-8 Manage products and services with a validated DTO
-23. SET-9 Manage staff accounts
-24. SET-10 Change staff page grants and branch assignment
-25. INV-4 Pick customers and catalog items
-26. INV-5 Fill an invoice header, buyer and lines with a server preview
-27. INV-6 Create and post a cash invoice exactly once
-28. INV-7 Issue charge invoices with terms
-29. INV-8 Edit eligible drafts and recover saved-unposted invoices
-30. INV-9 Review VAT, discounts and withholding
-31. INV-10 Apply verified statutory benefits
-32. INV-11 Add free-text lines and create items inline
-33. INV-12 Capture or upload a source document for OCR
-34. INV-13 Review and apply OCR results
-35. INV-14 Record historical invoice evidence
-36. INV-3 Retry document preparation
-37. DSH-2 Preview matching invoices and export CSV
-38. ACC-3 Recover a forgotten password
-39. ACC-4 Register a new account
-40. ACC-5 Request account deletion
-41. ACC-6 Manage profile, avatar and signature
-42. ACC-7 Change password and manage email two-factor
+Risks found in the audit and how the tickets now handle them:
+- **On-prem setup pushes schema in production.** `bootstrap-onprem.ts` runs `drizzle-kit push --force`, so the seed guard wraps only the four root developer commands (E2E-1, D18).
+- **Anton's branch conflicts.** A blind cherry-pick would drop `ensure-backend-dev-dependencies.mjs` from `dev`, so SYNC-1 re-applies his changes by hand (D17).
+- **Behaviour-changing defaults.** Secret enforcement, origin normalisation, throttling, strict headers, docs and health trimming, JSON body-parser errors, structured logs and the client-address change were all on by default in the first draft; each is now a flag that defaults to today's behaviour.
+- **PDF preview under a strict CSP.** A restrictive CSP on PDF responses can stop the preview from displaying, so the strict header profile exempts `application/pdf` (API-1).
+- **Mobile in the workspace.** Inside the pnpm workspace it would join root `turbo` tasks, so it is excluded from the workspace and the Docker context (MOB-1).
+- **Repo-wide reformat.** It would conflict with every in-flight branch, so CI-7 checks changed files only (D19).
+- **Edits to shared deployment files.** Edits to `docker/nginx/default.conf` and `.env*.example` values, plus install-script allowlisting, are dropped (D10, AUTH-1, CI-3).
+- **Root error page.** The template's `global-error.tsx` is a UI change, so it is deferred (D20).
+- **A frozen snapshot would drift.** Feature work keeps changing behaviour, so a fixed snapshot would fail unrelated PRs. SYNC-2 now compares each migration PR with its own merge base and never runs on feature PRs.
+- **Source-reading tests.** Many `scripts/__tests__` tests read source files. For example, `web-api-proxy.test.mjs` asserts the proxy never forwards `x-forwarded-for`. Ports must keep them passing unmodified (PRD DoD).
+- **The demo seeder only accepts `invoicing`.** `pnpm db:seed` is the CAS import (it needs `--cas-backup`), and `seed:invoicing` refuses any database not named `invoicing`. E2E-2 therefore reuses `seed:invoicing` in a harness-owned container that can't reach the shared database, and no new seed code is written.
+- **Throttling behind the web proxy.** Browser and server-rendered calls reach the backend from the web container. AUTH-2 now forwards the client address on server-side calls too, and API-4 refuses to turn on unless `trusted` mode is set; otherwise every buyer would share one limit.
+- **Husky would block pushes.** The pre-push hook would stop pushes on tests that CI doesn't require yet, so CI-4 now lands after CI-6.
+- **Things that only work from `main`.** GitHub runs scheduled workflows and reads Dependabot config only from the default branch (`main`). CodeQL now runs on PRs and pushes instead, and Dependabot is left out.
+- **Bot setup for draft PRs.** `auto-draft-pr.yml` needs the org's GitHub App variables, and its base branch changes from `dev` to `electronic-invoicing` (CI-5).
+- **Existing web instrumentation files.** `apps/web/instrumentation.ts` and `instrumentation-client.ts` already exist. OBS-3 edits them additively instead of replacing them.
+- **Install-time workspace lint.** `pnpm lint:ws` (sherif) runs on every install, including Docker builds, so new packages must pass it (PRD DoD).
+- **Better Auth 1.7.13 to 1.7.15.** The release notes show no schema, cookie, session or rate-limit changes. The one behaviour change (`hooks.before` cookies) doesn't apply to accounting's hook (DEP-1).
 
-**Release 3, adjustments and delivery (stage D):**
-43. CRD-1 Browse credit memos and refunds
-44. CRD-2 Request a credit memo from an issued invoice line
-45. CRD-3 Approve or reject a credit memo
-46. CRD-4 Post a credit memo and open its PDF
-47. CRD-5 Request a linked refund
-48. CRD-6 Approve, reject and post a linked refund
-49. DLV-1 Create and share a buyer link
-50. DLV-2 Email an invoice and show delivery history
-51. DLV-4 Open verified app links for buyer and scan destinations
-52. DLV-3 Scan a printed invoice QR
+## 2b. Template change coverage (453b7fa4 → 94c9e2c)
+The template changed 753 files after accounting was copied from it. Every one is assigned in the attached `TEMPLATE-SYNC.md` (the ledger seed that SYNC-1 commits), with **0 unassigned**:
 
-**Release 4, offline and downtime (stage E):**
-53. OFF-1 Prepare the device for offline capture
-54. OFF-2 Capture an offline draft
-55. OFF-3 Sync queued drafts and review outcomes
-56. OFF-4 Handle unsynced drafts at sign-out and user change
-57. OFF-5 View manual invoice history
-58. OFF-6 View offline numbers and reconciliation with branch scope
-59. OFF-7 View and export the downtime report with branch scope
-60. OFF-8 Record a paper original in the downtime register
+| Destination | Files | Where it goes |
+|---|---|---|
+| Ported by a ticket | 447 | MOB-1 to MOB-4 (174), AGT-1/AGT-2 (82), OBS-1 to OBS-5 (68), E2E-1 to E2E-6 (42), API-1 to API-4 (23), CI-1 to CI-8 and SYNC-1 (25), AUTH-1 to AUTH-5 (17), RED-1/RED-2 (10), DEP-1/DEP-2 (6) |
+| Shared wiring files | 25 | `bootstrap.ts`, `env.config.ts`, `app.module.ts`, web `next.config.ts`/`env.ts`, `package.json`, README and similar: only the lines each ticket needs are added, in the DOMAIN-MODEL slot order |
+| Skipped, with a PRD decision | 281 | Demo, RBAC and UI pages (D6, 115), Serwist PWA and cache persistence (D7, 46), template auth screens (D21, 42), schema migrations and template seeds (D23, 21), deployment stack (D10, 20), contract refactors (D24, 10), template mailer (D8, 9; mobile account-deletion screens are left out within MOB-1), local settings, Linear and a stray backup file (D5, 5), error page (D20, 4), cleanup job (D13, 3), tooling (D25, 3), Dockerfile tweaks (D22, 2), public-ID check (D9, 1) |
 
-**Release 5, hardening and store (stage F):**
-61. REL-1 Prove gated features stay unavailable
-62. REL-2 Make every screen accessible and small-screen safe
-63. REL-3 Rehearse upgrade, reinstall and device migration
-64. REL-4 Run the access, session, workspace and native-safety matrix rows
-65. REL-5 Run the financial and offline matrix rows and collect sign-off
-66. REL-6 Submit to the App Store and Google Play
+**No accounting file is deleted.** The 14 files the template deleted that still exist in accounting are all skipped. The 28 deletions assigned to tickets are in `.ruler/` and `apps/mobile/`, which accounting no longer has.
 
-**Gated backlog (start only after product approves collection scope, PRD D1):**
-67. COL-1 Record a collection on a charge invoice
-68. COL-2 Show payment history and receipts
+The only additions that don't come from the template are the safety measures around the port: the SYNC-2 diff, the changed-files lint script (CI-7), the flags that keep defaults unchanged, and reuse of accounting's own `seed:invoicing`.
 
-## 3. Tickets
+## 3. Build order
+**Release 1, walking skeleton:** sync ledger, CI, guarded developer database commands, one e2e journey, the default-mode diff, one security bump, agent rules.
+1. SYNC-1 Record the template baseline and land non-blocking CI
+2. CI-1 Run the existing unit and contract tests in CI
+3. E2E-1 Guard developer seed and schema commands against protected databases
+4. E2E-2 Add the Playwright package with a sign-in journey in CI
+5. SYNC-2 Compare default-mode behaviour before and after each migration PR
+6. DEP-1 Bump Better Auth to 1.7.15
+7. AGT-1 Restore AI agent rules tailored to accounting
+
+**Release 2, opt-in hardening and logs:**
+8. AUTH-1 Validate the auth secret at startup
+9. API-1 Add an opt-in strict security-header profile
+10. OBS-1 Add the shared redaction package and an opt-in structured log mode
+11. AUTH-5 Warn about malformed origin-list entries at startup
+12. AUTH-2 Add an opt-in trusted client address for auth rate limits and security events
+13. AUTH-3 Add an opt-in auth request body cap
+14. AUTH-4 Redact SQL parameters and secrets from auth error logs in structured mode
+15. API-2 Add switches to hide API docs and trim public health details
+16. API-3 Add an opt-in JSON body for malformed or oversized requests
+17. OBS-2 Carry the request ID through the web proxy
+18. API-4 Add an opt-in global API throttler
+19. DEP-2 Port security overrides, patches and the Next.js 16.4.5 bump
+20. CI-2 Add a web unit-test runner
+21. CI-3 Harden workflow supply chain and add CodeQL
+22. CI-5 Turn tickets into GitHub issues and draft pull requests
+23. E2E-3 Prove the offline worker never caches auth or failed responses
+24. E2E-4 Assert security headers and workspace cache isolation in the browser
+25. E2E-6 Run the existing backend e2e specs in CI
+26. AGT-2 Add the template's workflow skills
+
+**Release 3, opt-in telemetry, scale-out, gates, mobile shell:**
+27. OBS-3 Add Sentry error reporting, off by default
+28. OBS-4 Add OpenTelemetry traces and metrics, off by default
+29. OBS-5 Add PostHog analytics and feature flags, off by default
+30. RED-1 Share auth rate-limit counters in Redis when configured
+31. RED-2 Share throttler counters in Redis and keep health responsive
+32. CI-6 Make typecheck and unit tests required checks
+33. CI-4 Add a Husky pre-push check
+34. CI-7 Require lint and format on changed files only
+35. CI-8 Add the release changelog workflow
+36. DEP-3 Upgrade drizzle-orm to beta.20 with a zero schema-diff proof
+37. E2E-5 Cover the issue-invoice critical journey end to end
+38. MOB-1 Restore the Flutter app shell with sign-in against the accounting API
+39. MOB-2 Resolve and show the workspace on mobile
+40. MOB-3 Port mobile release hardening
+41. MOB-4 Add mobile Sentry and PostHog, off by default
+
+## 4. Tickets
 
 ---
+## Epic: template-sync
 
-## Epic: mobile-foundation
+**Title:** [SYNC-1] Record the template baseline and land non-blocking CI
 
-**Title:** [FND-1] Publish a pinned API contract artifact for mobile
-
-**Epic:** `mobile-foundation`
+**Epic:** `template-sync` · **Also touches:** `ci-quality`
 
 **Problem / context:**
-The mobile team must build against a pinned contract, not browse web URLs (guide §7 "API entry point", "Contract export"; §11 checklist). The web uses both versioned backend routes and Next.js adapters, so not every browser URL is a mobile endpoint.
+Accounting has no CI and no record of which template changes it holds (PRD Problem, D1, D15). Anton's unmerged `chore/anton/ci-prep` and `chore/anton/ci-static-checks` branches (4 Nov) prepare typecheck, lint and format CI, but they target `staging`. A trial cherry-pick onto `electronic-invoicing` conflicts on `README.md` and `apps/backend/package.json` and would drop `ensure-backend-dev-dependencies.mjs` from `dev` (PRD D17). This slice re-applies them safely as the walking skeleton.
 
 **User story:**
-As a mobile developer, I want a versioned contract artifact with examples so that every mobile ticket builds against the API the server actually enforces.
+As a developer, I want every PR to `electronic-invoicing` to run typecheck, lint and format checks and to find each template change in one ledger, so that ports are traceable and nothing merges unchecked.
 
 **Acceptance criteria:**
-- *Given* a merge to `electronic-invoicing`, *when* the `Mobile contract` CI job runs, *then* it publishes `packages/contracts/mobile/openapi.json` (from `/api/v1/spec.json`) and `orpc-contract.json`, tagged with the backend commit, as a build artifact.
-- *Given* the artifact, *when* inspected, *then* every family in guide §7's "API family map" is present with request, response and error examples. Money is a decimal string, dates are ISO strings, UUIDs and enums are named, and nullability is shown.
-- *Given* a family that exists only as a Next.js adapter, *when* listed, *then* the artifact marks it "web-only, not for mobile".
-- *Given* a backend PR that changes a mobile-used operation, *when* CI runs, *then* the artifact diff is shown in the PR summary.
+- *Given* a PR into `electronic-invoicing`, *when* it is opened or updated, *then* the `Typecheck`, `Lint` and `Format` jobs run and report pass or fail without blocking the merge.
+- *Given* the CI workflow, *when* it runs, *then* it uses no secrets, checks out with `persist-credentials: false`, declares `permissions: contents: read` and never connects to a database.
+- *Given* `docs/TEMPLATE-SYNC.md`, *when* a developer opens it, *then* it names baseline `453b7fa4` and head `94c9e2c`, lists one row per port item with status `port`, `adapt` or `skip` (each skip cites its PRD decision), and has an "Opt-in settings" table copied from DOMAIN-MODEL.md.
+- *Given* the merged PR, *when* `git diff 4d83d028 -- apps packages` is run, *then* the only changes are `package.json` `scripts` entries and the two `tsconfig`/`eslint` ignore lines. No `.ts` or `.tsx` source file changed, and `apps/backend` `dev` still runs `ensure-backend-dev-dependencies.mjs` first.
+- *Given* `pnpm --filter @repo/backend dev`, `pnpm build` and the backend and web Docker images, *when* run after the merge, *then* they behave as before. The README explains that `lint` and `format` now only check, and that `lint:fix` and `format:fix` apply changes.
 
 **In scope:**
-- CI job and artifact; `apps/mobile/docs/api.md` listing the base URL per environment (dev, sandbox, staging, production).
+- Re-apply by hand (not a blind cherry-pick) the script, `.nvmrc`, `turbo.json` and workflow changes from Anton's four commits (`89889cc0`, `8aee5d4e`, `da537f0c`, `fbd824d9`), crediting Anton with `Co-authored-by`. Resolve every conflict in favour of `electronic-invoicing`.
+- `.github/workflows/ci.yml` and `.github/actions/setup/action.yml` triggering on `pull_request` and `push` to `electronic-invoicing`, plus `workflow_dispatch`.
+- `docs/TEMPLATE-SYNC.md` ledger with columns `item`, `template_source`, `status`, `ticket`, `accounting_paths`, `notes`, seeded from the attached `TEMPLATE-SYNC.md`. It covers all 753 files the template changed between `453b7fa4` and `94c9e2c`, each assigned to a ticket or a PRD skip decision. README "Template sync" section.
+- Fold the template's `docs/UPGRADES.md` guidance into the ledger's "Taking the next template update" section: diff the template from the last recorded head, map every changed file, then port or skip.
 
 **Out of scope:**
-- Sandbox, synthetic accounts and hand-off documents (FND-2); generated Dart clients (each feature ticket writes typed models for its endpoints); collection endpoints (COL-1).
+- Anton's two app-code lint edits (`company-registered-taxes.tsx`, `repair-legacy-addresses.ts`). They are behaviour-identical but are source changes; CI-7 handles them as changed-file lint.
+- Unit test jobs (CI-1); making checks required (CI-6, CI-7); SHA pinning and CodeQL (CI-3).
 
 **Technical notes:**
-- Reuses the API docs from API-2 (`ENABLE_API_DOCS=true` in CI only).
-- No RBAC key: this is build infrastructure.
+- Impact: class C (developer commands `lint` and `format` become check-only; `turbo build` no longer runs `^lint`). No shipped runtime change.
+- Template source: `.github/workflows/ci.yml` (`changes`/`quality` jobs). Copy its `concurrency` block and `TURBO_TELEMETRY_DISABLED`.
+- Tell Anton before merging so his two branches can be closed as superseded.
+- Branch-take-over rule: this ticket owns `.github/workflows/ci.yml`. Later tickets add new jobs and don't edit these three (DOMAIN-MODEL ownership table).
+- Port-item lifecycle: DOMAIN-MODEL "Port item state machine". Seed every row as `candidate`, then set it to `port`, `adapt` or `skip`.
+- No RBAC change. Access vocabulary is untouched (DOMAIN-MODEL "Access vocabulary").
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
@@ -141,2432 +157,1494 @@ none
 
 ---
 
-**Title:** [FND-2] Stand up the mobile sandbox and hand-off documents
+**Title:** [SYNC-2] Compare default-mode behaviour before and after each migration PR
 
-**Epic:** `mobile-foundation`
+**Epic:** `template-sync` · **Also touches:** `e2e`
 
 **Problem / context:**
-Guide §9 stage A and §11 require, before development: a sandbox base URL, synthetic accounts per role, the supported OS, the disabled-feature list, the offline operation protocol and the approved navigation.
+The zero-impact rule (PRD, D16) needs proof that, with no new settings, a migration PR changes nothing. Feature work on `electronic-invoicing` keeps legitimately changing behaviour, so a frozen snapshot would drift and fail unrelated PRs. Instead the check compares each PR with **its own merge base**, both run in default mode.
 
 **User story:**
-As a mobile developer, I want a disposable sandbox with one synthetic account per role and the agreed hand-off documents so that every ticket is built and tested against the same environment and rules.
+As a tech lead, I want each migration PR to show the default-mode difference between its merge base and its head so that any unintended change to the running product is visible before merge.
 
 **Acceptance criteria:**
-- *Given* the sandbox, *when* the app runs with `--dart-define=API_BASE_URL=<sandbox>`, *then* it reaches a disposable environment seeded with `seed:invoicing`, never the shared `invoicing` database.
-- *Given* the seed, *when* inspected, *then* accounts exist for a business admin, a firm admin, assigned branch staff and a read-only user, and their credentials are delivered only through the approved secret channel.
-- *Given* `apps/mobile/docs/`, *when* read, *then* it contains `support-matrix.md` (Android 9 / API 28 and later, iOS 15 and later, PRD D13), `gated-features.md` (guide §8), `offline-protocol.md` (`/offline/context` and `/offline/sync`), `navigation.md` (guide §1) and `accounts.md` (account names only).
-- *Given* the sandbox is rebuilt, *when* the job finishes, *then* the same synthetic accounts exist again with new credentials.
+- *Given* a PR carrying any epic label from this package (copied from its issue by CI-5) or a manual `workflow_dispatch`, *when* the `Default-mode diff` job runs, *then* it builds the merge base and the head on the e2e stack (E2E-2) and records for each the status code, the response headers (volatile values masked) and the body key shape of every endpoint in the list. It then prints the differences.
+- *Given* the same job, *when* it runs, *then* it also compares backend startup log lines (timestamps masked), the `.next/static` client chunk file list, the `next build` route list, `node scripts/check-client-bundle.mjs` results, and whether the `apps/backend`, `apps/web` and `apps/ocr-worker` images build.
+- *Given* a migration PR whose diff is not empty, *when* reviewed, *then* the PR description explains every line of the diff; an unexplained diff blocks approval (review checklist, not a branch rule).
+- *Given* a PR without a migration label, *when* opened, *then* the job doesn't run, and feature PRs are never slowed or blocked by it.
+- *Given* a latency sample of 200 requests to `GET /api/v1/health` and one authenticated invoice-list call, *when* compared, *then* p95 for base and head is reported as information only.
 
 **In scope:**
-- Sandbox deployment using the E2E-2 harness approach; synthetic account seeding; the five documents.
+- `packages/e2e-web/baseline/` (script and endpoint list) and the `Default-mode diff` CI job.
+- Endpoint list: `GET /api/v1/health`, `GET /api/v1/docs`, `GET /api/v1/spec.json`, `GET /api/v1/auth/open-api`, `POST /api/v1/auth/sign-in/email` (good and bad), `GET /api/v1/auth/get-session`, one authenticated invoice-list call, `GET /api/v1/einvoice/buyer/{token}`, the PDF preview call, `GET /dashboard`, `GET /offline-worker.js`, malformed JSON, an oversized JSON body, an unknown route, and an unauthenticated protected call.
 
 **Out of scope:**
-- The contract artifact (FND-1); calculation fixtures and PDF samples (FND-5).
+- Visual screenshots (the zero-impact rule forbids UI changes).
+- Blocking or slowing feature PRs.
 
 **Technical notes:**
-- No RBAC key: this is test infrastructure.
-- Synthetic data only (guide §10).
+- Impact: class A (test and CI only).
+- Each class B ticket also runs the job with its flag **on** (`workflow_dispatch` input) and attaches that diff, so reviewers see exactly what the flag changes.
+- `check-client-bundle.mjs` is the existing forbidden-marker scanner. Run it as is; it doesn't list chunks, so the chunk list comes from `.next/static`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-FND-1
+E2E-2
 
 ---
 
-**Title:** [FND-3] Prove native session transport and renewal
+## Epic: ci-quality
 
-**Epic:** `mobile-foundation` · **Also touches:** `mobile-access`
+**Title:** [CI-1] Run the existing unit and contract tests in CI
 
-**Problem / context:**
-G01: native opaque-session transport, activity renewal, revocation and background/resume aren't proven for a native client (guide §7 "Session transport"). The MOB-1 shell stores the Better Auth cookie in Keychain/Keystore and sends the API host as `Origin` (PRD D4). Renewal is POST-only by design (`workspaceSessionPlugin`).
-
-**User story:**
-As an authenticated user, I want my mobile session to renew while I work and to end when the server revokes it so that I stay signed in safely without a password stored on the phone.
-
-**Acceptance criteria:**
-- *Given* a valid sign-in, *when* the app is used past the idle renewal window, *then* the session renews through the server's POST renewal path, and `GET /api/v1/auth/get-session` stays active.
-- *Given* the server revokes the session (sign-out elsewhere, password change, suspension, assignment change), *when* the app's next call returns 401, *then* the app goes to sign-in, clears workspace data from view (WSP-2), and keeps unsynced drafts per PRD D3.
-- *Given* a network timeout during the session check, *when* it happens, *then* the state is `temporarily_unavailable` with Retry, never `signed_out` (P01).
-- *Given* the app is killed and reopened, *when* the cookie is still valid, *then* the session resumes without a password prompt. With an expired cookie, the app shows sign-in.
-- *Given* `apps/mobile/docs/session-transport.md`, *when* reviewed by the security owner, *then* it records cookie storage, `Origin` handling, renewal, revocation, OTP and reset-link returns, and the security owner approves it in the PR.
-
-**In scope:**
-- Renewal call strategy in `auth_repository.dart`; 401 handling interceptor; integration tests against the sandbox.
-- Backend e2e spec `apps/backend/test/native-session.e2e-spec.ts` covering cookie sign-in without a browser, renewal, revocation and the trusted origin.
-
-**Out of scope:**
-- OTP screens (ACC-1); resume revalidation UI (WSP-4).
-
-**Technical notes:**
-- Endpoints: `/api/v1/auth/sign-in/email`, `/get-session`, `/sign-out` (Better Auth).
-- No bearer JWT and no WebView cookie scraping (guide §7).
-- Session state machine per DOMAIN-MODEL "Session".
-- No capability key: this applies to every authenticated user.
-- Risky flow RF-1 Session (DOMAIN-MODEL).
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-FND-1
-
----
-
-**Title:** [FND-4] Add the capability-gated navigation shell
-
-**Epic:** `mobile-foundation` · **Also touches:** `mobile-workspace`
-
-**Problem / context:**
-The guide asks for Dashboard, Invoices, Credit Memos and More as the main navigation. More → Setup holds the eight setup destinations, and Offline Queue, Downtime Records, Reconciliation, Downtime Report and Account also sit under More (§1). Visibility must come from server facts, never role labels (§2, PRD D5).
-
-**User story:**
-As an authenticated user, I want to see only the destinations my page grants allow so that I never open a screen the server would refuse.
-
-**Acceptance criteria:**
-- *Given* a signed-in user, *when* the shell loads, *then* it fetches `GET /workspace-data/route-access` and the session and computes the capability keys exactly as the DOMAIN-MODEL table defines them.
-- *Given* a destination whose `*.view` key is missing, *when* the shell renders, *then* that destination is hidden. A deep link to it shows the denied state, not the screen.
-- *Given* a read-only workspace, *when* any screen renders, *then* mutation, upload and retry actions are hidden or disabled with a reason.
-- *Given* grants change on the server, *when* the next refresh returns new `allowedRoutes`, *then* the shell updates and leaves any destination that is no longer allowed.
-- *Given* any denied server response, *when* shown, *then* the screen uses the shared P11 states: loading, refreshing, empty, denied, failed, offline and unconfirmed.
-
-**In scope:**
-- `core/access/capabilities.dart` (the key map, owned by this ticket); go_router shell with bottom navigation and the More screen; P11 state widgets in `shared/widgets/states/`.
-- Empty placeholder screens for each destination, filled in by their tickets.
-
-**Out of scope:**
-- The screens themselves (their own tickets); workspace switching (WSP-1).
-
-**Technical notes:**
-- Capability keys per DOMAIN-MODEL. Feature tickets add only listed keys.
-- `route-access` is authoritative for visibility only. Every action is rechecked by the server (`FreshActorGuard`, `assertActionPageAccess`).
-- Builds on the MOB-1 `app_router.dart` and `home_screen.dart`.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-FND-3
-
----
-
-**Title:** [FND-5] Export calculation golden fixtures for both clients
-
-**Epic:** `mobile-foundation` · **Also touches:** `mobile-invoices`
-
-**Problem / context:**
-Guide §6 requires shared golden cases: VAT-inclusive and exclusive, VAT-exempt and zero-rated lines, Non-VAT SSPT/exempt splits, mixed treatment, ordinary discounts, verified statutory benefits, CWT, returns and price credits, refund settlements, and zero/rounding edges. Dart can't reuse the TypeScript schemas, so both clients must run the same server-produced fixtures (PRD D9).
-
-**User story:**
-As a QA engineer, I want server-produced calculation fixtures that both the web and mobile test suites run so that a mobile screen can never show a different total from the server.
-
-**Acceptance criteria:**
-- *Given* the backend calculation service, *when* `pnpm --filter @repo/backend fixtures:calculation` runs, *then* it writes `packages/contracts/fixtures/calculation/*.json`, each case with input, expected server output (decimal strings) and the guide §6 category.
-- *Given* the fixtures, *when* the mobile test suite runs, *then* the Dart decimal formatting and display code reproduces every expected display string exactly.
-- *Given* a backend change that alters an expected value, *when* CI runs, *then* the fixture diff fails until a human approves the new values in the PR.
-- *Given* the set, *when* counted, *then* every guide §6 category has at least one case, and rejected ambiguous legacy facts are included as error cases.
-
-**In scope:**
-- Fixture generator script; fixture files; Dart test harness `apps/mobile/test/fixtures/calculation_test.dart`.
-- Saved PDF samples for each layout (guide §11) in `packages/contracts/fixtures/documents/`: VAT, Non-VAT, mixed, long multi-page, credit memo and draft, each produced by the backend renderer from synthetic data.
-
-**Out of scope:**
-- On-device authoritative calculation (forbidden; the app shows server results).
-
-**Technical notes:**
-- Uses the existing calculation and statutory-benefit contracts in `packages/contracts`.
-- This ticket owns the fixture folder (DOMAIN-MODEL ownership).
-- No capability key: this is test infrastructure.
-- Synthetic data only (guide §10).
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-FND-1
-
----
-
-## Epic: mobile-access
-
-**Title:** [ACC-1] Complete a requested email second factor at sign-in
-
-**Epic:** `mobile-access`
-
-**Problem / context:**
-G02 and M01: the backend has six-digit email OTP (`twoFactor` plugin, 5-minute period), but the web login only returns `twoFactorRedirect` without a completion screen. The guide makes native completion a release-blocking requirement.
-
-**User story:**
-As an authenticated user whose account has two-factor enabled, I want to enter the emailed code in the app so that I can finish signing in without the web.
-
-**Acceptance criteria:**
-- *Given* sign-in returns `twoFactorRedirect: true`, *when* the app receives it, *then* it shows the OTP screen and requests a code through `POST /api/v1/auth/two-factor/send-otp` with `purpose: "login"`.
-- *Given* a correct code, *when* submitted through `/two-factor/verify-otp`, *then* the session becomes active and the user lands on the destination they were heading to (deep link or default).
-- *Given* a wrong, expired or rate-limited code, *when* submitted, *then* the app shows the specific server reason and offers resend after the server's cooldown. A connectivity error is never shown as "wrong code".
-- *Given* an account that doesn't require OTP, *when* signing in, *then* no OTP screen appears.
-- *Given* the app is interrupted during OTP, *when* reopened, *then* no workspace is entered and no offline draft is deleted.
-
-**In scope:**
-- OTP screen, resend timer, remembered sign-in toggle, password visibility, and lock/suspension messages.
-- Backend e2e proving the native OTP flow works with a cookie client.
-
-**Out of scope:**
-- Enabling or disabling 2FA from the account screen (ACC-7); changing the web login (PRD D11).
-
-**Technical notes:**
-- Endpoints: Better Auth `/sign-in/email`, `/two-factor/send-otp`, `/two-factor/verify-otp`.
-- Messages come from the server error codes (lock, suspension, rate limit).
-- Session per FND-3. No capability key: this runs before a workspace exists.
-- Risky flow RF-1 Session (DOMAIN-MODEL).
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-FND-3
-
----
-
-**Title:** [ACC-2] Route required password changes before protected work
-
-**Epic:** `mobile-access`
-
-**Problem / context:**
-M02: accounts with `users.mustChangePassword = true` (first sign-in, admin-issued temporary passwords) must change their password before entering invoicing. Required change uses `users.resetPassword`, and new passwords follow the shared 12–128 character policy.
-
-**User story:**
-As an authenticated user with a temporary password, I want to be taken to set a new password first so that I can't reach invoicing with an unsafe credential.
-
-**Acceptance criteria:**
-- *Given* a session whose user has `mustChangePassword = true`, *when* sign-in completes, *then* the app shows only the change-password screen. Every other route, including deep links, redirects there.
-- *Given* a new password, *when* typed, *then* the app shows the policy from `packages/contracts/src/password-policy.ts`: 12–128 characters, required classes, common-password rejection. Server breach/history rejections appear verbatim.
-- *Given* a successful change, *when* the server confirms, *then* the app re-checks the session and continues to the workspace. If the server revoked the session, it goes to sign-in.
-- *Given* an existing password that doesn't meet the new policy, *when* used to sign in, *then* sign-in still works (guide M01). Only setting a new password enforces the policy.
-
-**In scope:**
-- Change-password screen, redirect guard, policy hints.
-
-**Out of scope:**
-- Voluntary password change from the account screen (ACC-7); forgotten password (ACC-3).
-
-**Technical notes:**
-- oRPC `users.resetPassword`; session field `mustChangePassword`.
-- No capability key: this gate comes before any workspace grant.
-- Risky flow RF-1 Session (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-ACC-1
-
----
-
-**Title:** [ACC-3] Recover a forgotten password
-
-**Epic:** `mobile-access`
-
-**Problem / context:**
-M02: recovery uses `users.requestForgotPassword` and `users.completeForgotPassword`. Tokens are one-use and expire after 15 minutes. Native return URLs must be configured explicitly, never accepted from the link.
-
-**User story:**
-As a person who forgot their password, I want to request a reset email and finish the reset in the app so that I can get back in without the web.
-
-**Acceptance criteria:**
-- *Given* an email, *when* a reset is requested, *then* the app always shows the same neutral confirmation, whether or not the account exists.
-- *Given* the reset email link (`{frontendUrl}/reset-password?email=…&token=…`, built in `users.service.ts`) opened on the phone, *when* its host is in `APP_LINK_HOSTS` and its path is `/reset-password`, *then* the app opens the reset screen. Any other host or path is ignored.
-- *Given* an expired or already-used token, *when* submitted, *then* the backend rejects it and the app explains how to request a new link.
-- *Given* a link whose query names another account or company, *when* opened, *then* the app never uses it as proof of authority; only the backend's token validation decides.
-
-**In scope:**
-- Request and complete screens.
-- The app-link foundation (this ticket owns it): `core/navigation/app_links.dart` allowlist, `apps/web/public/.well-known/assetlinks.json` and `apple-app-site-association` covering `/reset-password`, and the `APP_LINK_HOSTS` define. No backend change: the existing web reset URL becomes the verified app link.
-
-**Out of scope:**
-- Generic Better Auth reset routes (intentionally disabled).
-
-**Technical notes:**
-- oRPC `users.requestForgotPassword`, `users.completeForgotPassword`.
-- Risky flow RF-6 Link and QR authorization. DLV-4 later adds the buyer and scan routes to the same allowlist.
-- No capability key: this is a pre-sign-in flow. If the app isn't installed, the same link opens the web page as today.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-FND-3
-
----
-
-**Title:** [ACC-4] Register a new account
-
-**Epic:** `mobile-access`
-
-**Problem / context:**
-M02: registration uses the application `POST /registration`, then an explicit sign-in. An account-created-but-sign-in-failed result goes to the login screen instead of repeating registration. Registration must not grant any company or client access.
-
-**User story:**
-As a new user, I want to create an account in the app so that I can start without the web.
-
-**Acceptance criteria:**
-- *Given* name, email, password and confirmation, *when* submitted, *then* the app calls `POST /api/v1/registration` once (double taps disabled) and then signs in explicitly.
-- *Given* the account is created but sign-in fails, *when* that happens, *then* the app shows the login screen with the email filled in and never repeats registration.
-- *Given* registration succeeds, *when* the user lands in the app, *then* they see only what the server grants (usually setup onboarding via WSP-3). Registration itself grants no client company.
-- *Given* a password that breaks the policy, *when* submitted, *then* the server's specific message is shown.
-
-**In scope:**
-- Registration screen; post-registration sign-in.
-
-**Out of scope:**
-- Account deletion (ACC-5, which must ship in the same store release, PRD D2).
-
-**Technical notes:**
-- `apps/backend/src/modules/v1/users/registration.controller.ts`.
-- No capability key: this is pre-sign-in.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-ACC-2
-
----
-
-**Title:** [ACC-5] Request account deletion
-
-**Epic:** `mobile-access`
-
-**Problem / context:**
-PRD D2: the public stores require account deletion in apps that allow registration, but BIR rules require keeping issuer records. The request suspends the login and keeps the records.
-
-**User story:**
-As a user with `account.profile.manage` permission, I want to request deletion of my account from the app so that my login is closed while legally required invoice records are kept.
-
-**Acceptance criteria:**
-- *Given* the account screen, *when* the user chooses "Delete my account", *then* the app explains which records are kept and why (BIR retention), and requires typing their email and the current password.
-- *Given* confirmation, *when* `POST /api/v1/account-deletion-requests` succeeds, *then* the server sets `users.isSuspended = true`, revokes all sessions, writes a `security_events` row (`event_type = account_deletion_requested`) and emails the company's administrators through the existing SMTP.
-- *Given* the request succeeds, *when* the app receives it, *then* it purges local data for that user (warning first about unsynced drafts, PRD D3) and returns to sign-in.
-- *Given* a user without `account.profile.manage`, or a wrong password, *when* the request is sent, *then* the server denies it with 403 and audits it, and nothing changes.
-- *Given* the last active administrator of a company, *when* they request deletion, *then* the server refuses with a clear message, reusing `assertAnotherCompanyAdministrator` from `users.service.ts`.
-
-**In scope:**
-- Backend `account-deletion.controller.ts` (new file, additive) and its service and tests.
-- Mobile screen and confirmation.
-
-**Out of scope:**
-- Hard deletion of users or invoices (never); reactivation (done by admins in SET-9).
-
-**Technical notes:**
-- Capability `account.profile.manage` (grant `/account`); server-side current-password check.
-- Tables: `users` (`is_suspended`), `security_events`. No new table.
-- Web is unchanged (SYNC-2 diff).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `security_events`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-ACC-4
-
----
-
-**Title:** [ACC-6] Manage profile, avatar and signature
-
-**Epic:** `mobile-access`
-
-**Problem / context:**
-M03: own profile, avatar and own signature upload/removal via `users.get/update/getEsign/setEsign` and the existing upload adapter. Ordinary profile edits must not revoke sessions. An administrator may not sign for another person.
-
-**User story:**
-As a user with `account.profile.manage` permission, I want to update my profile, avatar and signature so that my documents carry my own details.
-
-**Acceptance criteria:**
-- *Given* the account screen, *when* the user saves a profile change, *then* `users.update` succeeds, and the session stays active (no forced sign-out).
-- *Given* a signature image, *when* uploaded, *then* it goes through the existing upload adapter and `users.setEsign` for the signed-in user only. The UI offers no way to pick another user.
-- *Given* a temporary server failure, *when* saving, *then* the entries stay and the error differs from "session expired".
-- *Given* a read-only workspace or a missing `account.profile.manage`, *when* the screen opens, *then* fields are read-only, and a forced request is denied with 403 and audited.
-
-**In scope:**
-- Profile, avatar and signature sections; image picker with a denied-permission fallback.
-
-**Out of scope:**
-- Password and 2FA (ACC-7); user administration (SET-9).
-
-**Technical notes:**
-- oRPC `users.get`, `users.update`, `users.getEsign`, `users.setEsign`; table `user_esigns`.
-- Capability `account.profile.manage`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `user_esigns`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-FND-4
-
----
-
-**Title:** [ACC-7] Change password and manage email two-factor
-
-**Epic:** `mobile-access`
-
-**Problem / context:**
-M03: password change and email OTP 2FA enable/disable from the account screen. Real security changes keep the server's revocation behaviour (other sessions end).
-
-**User story:**
-As a user with `account.profile.manage` permission, I want to change my password and turn email two-factor on or off so that I control my account's security from my phone.
-
-**Acceptance criteria:**
-- *Given* the current and a new password, *when* submitted, *then* the server applies its policy and revokes other sessions per its existing rules, and the app shows the result.
-- *Given* 2FA is off, *when* the user enables it, *then* the app requests an OTP with `purpose: "enable"`, verifies it, and shows 2FA as on.
-- *Given* 2FA is on, *when* the user disables it, *then* the app requires an OTP with `purpose: "disable"`.
-- *Given* the account screen, *when* opened, *then* it shows the session status from `get-session` (signed in since, expiry), and a temporary server failure reads differently from an expired or revoked session (M03).
-- *Given* the user lacks `account.profile.manage`, *when* a change is forced, *then* the server returns 403 and audits it.
-
-**In scope:**
-- Security section of the account screen, including session status.
-
-**Out of scope:**
-- Required first-sign-in change (ACC-2).
-
-**Technical notes:**
-- Better Auth two-factor endpoints with the `purpose` body field (`packages/auth/src/config.ts` `sendOTP`); `users.resetPassword` (application password operation).
-- Capability `account.profile.manage`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `two_factors`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-ACC-1
-
----
-
-## Epic: mobile-workspace
-
-**Title:** [WSP-1] Switch seller and branch with stale-response protection
-
-**Epic:** `mobile-workspace`
-
-**Problem / context:**
-M04 and P02–P04: firm administrators pick the seller first, then its branch; staff stay in their assigned branch. All branches is a reporting context that can't issue. MOB-2 added basic workspace resolution; this adds the seller directory with invoice counts, the context banner and stale-response protection.
-
-**User story:**
-As a user with `workspace.company.switch` permission, I want to switch the seller and branch safely so that no data from the previous workspace ever appears in the new one.
-
-**Acceptance criteria:**
-- *Given* a firm administrator, *when* opening the switcher, *then* `GET /client-workspaces` lists only the authorized portfolio with invoice counts, and `POST /client-workspaces/switch` changes the server session.
-- *Given* any switch, *when* confirmed, *then* the context generation increases, in-flight requests are cancelled, open forms close (asking first if unsaved), and responses tagged with an older generation are discarded.
-- *Given* `GET /branch-workspaces`, *when* resolving the branch, *then* the app uses the saved preference, else the sole active branch or the unique head office for administrators (P04). Staff use their assigned branch with no switcher.
-- *Given* branch = All branches, *when* any screen shows the banner, *then* it reads "All branches (reporting)", and create/post actions are disabled.
-- *Given* a user without `workspace.company.switch` who sends a switch anyway, *when* the server answers, *then* it is denied with 403 and audited, and the app stays in its context.
-
-**In scope:**
-- Seller directory, branch selector, persistent context banner; context-generation interceptor.
-
-**Out of scope:**
-- Cache purge (WSP-2); readiness gate (WSP-3).
-
-**Technical notes:**
-- Endpoints: `GET /client-workspaces`, `POST /client-workspaces/switch`, `GET /branch-workspaces`; headers per DOMAIN-MODEL.
-- Capabilities `workspace.company.switch`, `workspace.branch.select`.
-- Extends MOB-2 `workspace_provider.dart` and `workspace_interceptor.dart` (the new interceptor is registered in `api_client.dart`).
-- Risky flow RF-2 Workspace switch (DOMAIN-MODEL).
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-FND-4
-
----
-
-**Title:** [WSP-2] Namespace, encrypt and purge cached workspace data
-
-**Epic:** `mobile-workspace`
-
-**Problem / context:**
-P03, G05 and M03: browser logout cleanup doesn't cover every cache key. Native must namespace caches by environment, user, company and branch, encrypt them, and prove shared-device isolation (PRD D3, D6).
-
-**User story:**
-As an authenticated user on a shared phone, I want the app to keep each workspace's cached data separate and remove it on switch or sign-out so that the next person never sees my clients, invoices or PDFs.
-
-**Acceptance criteria:**
-- *Given* any read screen, *when* it caches data, *then* it writes `cache_entry` rows in the SQLCipher database keyed by env, user, company and branch, with the key in Keychain/Keystore. The database file is excluded from OS backups.
-- *Given* a workspace switch, sign-out or server access loss, *when* it happens, *then* that context's `cache_entry` rows and cached PDF files are deleted before the next screen renders.
-- *Given* user A signs out and user B signs in on the same phone, *when* B opens any screen, *then* no A data is visible from the cache, the PDF cache or in-memory providers (automated test).
-- *Given* an interrupted sign-out (app killed mid-way), *when* reopened, *then* the purge completes before any screen renders, and the app never claims unsynced work reached the server.
-
-**In scope:**
-- drift + SQLCipher database (owner of `cache_entry`); PDF cache directory per context; purge service.
-
-**Out of scope:**
-- Offline drafts and their sign-out handling (OFF-4).
-
-**Technical notes:**
-- Local table `cache_entry` per DOMAIN-MODEL; this ticket owns the database setup and migration 1.
-- Packages: `drift`, `sqlcipher_flutter_libs`, existing `flutter_secure_storage`.
-- No capability key: this applies to every authenticated user.
-- Risky flow RF-2 Workspace switch (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `cache_entry`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-WSP-1
-
----
-
-**Title:** [WSP-3] Gate work on setup readiness
-
-**Epic:** `mobile-workspace` · **Also touches:** `mobile-setup`
-
-**Problem / context:**
-F1 step 5 and F2: onboarding (Company → Tax → Invoice Template) and operational readiness are separate states. Skipping a step doesn't make a seller ready to issue. Administrators go to the required step; staff get a meaningful blocked state.
-
-**User story:**
-As a user with `invoice.draft.write` permission, I want the app to tell me exactly what setup is missing before I try to issue so that I don't waste work on an invoice the server will refuse.
-
-**Acceptance criteria:**
-- *Given* `GET /setup/state` reports an incomplete required step, *when* an administrator opens Invoices, *then* the app shows the missing step with a link to its setup screen.
-- *Given* the same state for staff, *when* they open Invoices, *then* they see a blocked state naming what an administrator must finish, with no setup links.
-- *Given* a skipped step, *when* readiness is shown, *then* the step reads "Skipped", and issuing stays blocked if the server says the seller isn't operationally ready.
-- *Given* setup state is loading or failed, *when* rendered, *then* create/post is disabled, and the message never claims an administrator denial (P11).
-- *Given* a user without `invoice.draft.write`, or any user in a read-only workspace (G08), *when* calling `POST /setup/skip-step` or `finish-onboarding`, *then* the server returns 403 and audits it, and the readiness view stays read-only.
-
-**In scope:**
-- The write register `apps/mobile/docs/write-operations.md`, `apps/backend/test/mobile-idempotency.e2e-spec.ts` and the app's `Idempotency-Key` request interceptor (this ticket owns all three), starting with the setup skip and finish rows.
-- `apps/backend/test/setup-read-only.e2e-spec.ts` (G08), starting with the setup skip, finish and complete mutations.
-- Readiness provider and banner; onboarding step screens reuse SET-1, SET-4 and SET-3 when they land.
-
-**Out of scope:**
-- The setup forms themselves (SET tickets).
-
-**Technical notes:**
-- Endpoints: `GET /setup/state`, `GET /setup/module-records`, `POST /setup/skip-step`, `POST /setup/finish-onboarding`. The guide's "no automatic seed on read" is respected; the app never calls `initialize-records` implicitly.
-- Capability `invoice.draft.write`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `company_onboarding_progress`, `setup_checklist`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-WSP-1
-
----
-
-**Title:** [WSP-4] Revalidate session and workspace on resume
-
-**Epic:** `mobile-workspace`
-
-**Problem / context:**
-Guide §7 "Foreground/background": resume session and workspace validation before replaying anything, and clear stale data on all open views after a switch or a return from background. OS background delivery is not promised.
-
-**User story:**
-As an authenticated user, I want the app to recheck my session and workspace when I come back to it so that I never act on stale permissions or another company's data.
-
-**Acceptance criteria:**
-- *Given* the app returns to the foreground after more than 60 s, *when* it resumes, *then* it calls `get-session` and `route-access` before enabling any mutation, and screens show "refreshing".
-- *Given* grants or the workspace changed while in the background, *when* revalidated, *then* the context generation increases and stale views reload or close.
-- *Given* the session was revoked, *when* revalidated, *then* the FND-3 revocation path runs.
-- *Given* a resume while offline, *when* revalidation can't reach the server, *then* views stay read-only with the offline state, and nothing is replayed.
-
-**In scope:**
-- Lifecycle observer; revalidation service.
-
-**Out of scope:**
-- Offline sync replay (OFF-3).
-
-**Technical notes:**
-- Reuses FND-3, FND-4 and WSP-1. No capability key: this applies to every authenticated user.
-- Risky flows RF-1 Session and RF-2 Workspace switch (DOMAIN-MODEL).
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-WSP-2
-
----
-
-## Epic: mobile-dashboard
-
-**Title:** [DSH-1] Show dashboard totals with filters
-
-**Epic:** `mobile-dashboard`
+**Epic:** `ci-quality`
 
 **Problem / context:**
-M05: totals and counts with date, branch, status, delivery and search filters, using server report totals (never the visible list's sum). Drafts, void/cancelled and historical imports don't inflate sales. Periods are 1–366 days. This is the first screen to show money and business dates, so it introduces the shared decimal and Manila date display kit (P05, P06).
+Accounting has backend Jest specs, `packages/db` and `packages/contracts` `node --test` suites and 112 `scripts/__tests__` tests, but nothing runs them automatically (PRD DoD). The template wires tests through Turborepo `test` and `test:cov` tasks.
 
 **User story:**
-As a user with `dashboard.report.view` permission, I want to see the server's invoice totals for a period and branch so that I can check sales from my phone.
+As a developer, I want the existing tests to run on every PR so that a port that breaks invoicing logic is caught before merge.
 
 **Acceptance criteria:**
-- *Given* a period and filters, *when* loaded, *then* totals and counts come from `invoiceReports.overview`, and amounts display from decimal strings without floating-point conversion.
-- *Given* a period longer than 366 days or an invalid range, *when* chosen, *then* the app blocks it before calling the server.
-- *Given* no authorized live report (denied or failed), *when* rendered, *then* the app shows the denied or failed state with no cached financial numbers.
-- *Given* All branches, *when* selected, *then* totals cover the company, and the banner reads reporting.
-- *Given* a user without `dashboard.report.view`, *when* the dashboard is opened by deep link, *then* the server denies it with 403 (audited) and the denied state shows.
+- *Given* a PR, *when* CI runs, *then* a non-blocking `Unit tests` job runs `pnpm turbo run test` (backend Jest, db, contracts, auth) and `node --test scripts/__tests__/*.test.mjs` and reports pass or fail. Nothing is required until CI-6.
+- *Given* the job environment, *when* tests run, *then* `DATABASE_URL` is unset or points at PGlite or a service container, and no test opens a connection to any other host.
+- *Given* `turbo.json`, *when* `test` runs, *then* it depends on `^build` and `^test`, caches `coverage/**`, and a new `test:cov` task exists (template `turbo.json`).
+- *Given* a test that needs a real database and cannot use PGlite, *when* CI runs, *then* it is listed in the job as skipped with a reason in the ledger, not silently dropped.
 
 **In scope:**
-- Dashboard screen and filters.
-- `core/format/money.dart` and `core/format/business_date.dart` (decimal strings, leading-zero numbers, Asia/Manila).
+- New `Unit tests` job in `ci.yml`.
+- `turbo.json` `test` and `test:cov` task changes copied from the template.
+- Root `package.json` `test` and `test:cov` scripts.
 
 **Out of scope:**
-- Matching-invoice preview and CSV export (DSH-2).
+- Web unit tests (CI-2); backend e2e and Playwright (E2E-2); coverage thresholds as gates (CI-6).
 
 **Technical notes:**
-- oRPC `invoiceReports.overview`; capability `dashboard.report.view`.
-- Money/date kit tested against FND-5 fixtures when they land.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (CI only).
+- Template source: `turbo.json` (`test`, `test:cov`), root `package.json`.
+- The backend `test:e2e` (`apps/backend/test/*.e2e-spec.ts`) stays out until E2E-1's seed guard exists.
+- PGlite is already a root devDependency (`@electric-sql/pglite`). Reuse `schema-capability.pglite.*` patterns.
+- Many `scripts/__tests__` tests read source files and assert their content: `web-api-proxy.test.mjs` asserts the proxy never forwards `x-forwarded-for`, `abort-signal-compat.test.mjs` reads `instrumentation-client.ts`, and `backend-dev-dependencies.test.mjs` reads the backend `dev` script. Once this job exists, every later migration ticket must keep them passing **unmodified**.
+- Integration specs that need a real database (for example `historical-invoice.integration.spec.ts`, `packages/db/test/company-setup.integration.ts`) are listed in the ledger and run only in the E2E-2 stack.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-WSP-2
+SYNC-1
 
 ---
 
-**Title:** [DSH-2] Preview matching invoices and export CSV
+**Title:** [CI-2] Add a web unit-test runner
 
-**Epic:** `mobile-dashboard`
+**Epic:** `ci-quality`
 
 **Problem / context:**
-M05: the preview is bounded at 100 rows and export at 10,000 rows; export must ask for a narrower range rather than truncate. Filters must match across totals, preview and export. Tender refunds are separate and are never subtracted twice.
+`apps/web` has no unit-test runner; only node-script tests touch web code. The template adds a root `vitest.config.ts` and `apps/web/vitest.config.ts` with ESM-safe workspace aliases (template commits `7f84310b`, `6f32e63c`).
 
 **User story:**
-As a user with `dashboard.report.view` permission, I want to preview and export the invoices behind the totals so that I can share the exact report with my accountant.
+As a developer, I want to unit-test web hooks and libraries so that offline, workspace and auth client logic has fast tests.
 
 **Acceptance criteria:**
-- *Given* filters, *when* the preview loads, *then* it shows at most 100 rows from the server with the same filters as the totals.
-- *Given* an export over 10,000 rows, *when* requested, *then* the app asks for a narrower range and produces no partial file.
-- *Given* an export within limits, *when* generated, *then* the CSV comes from `invoiceReports.exportCsv`, is checked to neutralise formula-leading cells (`=`, `+`, `-`, `@`), and opens the OS share sheet.
-- *Given* a user without `dashboard.report.view`, *when* exporting, *then* the server denies it with 403 (audited).
+- *Given* `pnpm --filter @repo/web test`, *when* run, *then* Vitest runs with `@repo/contracts`, `@repo/auth` and `@repo/db` aliases resolved and exits 0.
+- *Given* the new runner, *when* CI runs, *then* the `Unit tests` job includes the web package.
+- *Given* one starter test for `apps/web/features/auth/api/auth-error.ts` (429 and Retry-After handling), *when* it runs, *then* it passes against the current code without changing that file.
+- *Given* Node 25, *when* tests run, *then* they don't fail on Node's own `localStorage` (template PR #57 fix ported).
 
 **In scope:**
-- Preview list; export and share.
+- `vitest.config.ts` (root), `apps/web/vitest.config.ts`, `apps/web/vitest.setup.ts`, web `test` script.
+- One starter test.
 
 **Out of scope:**
-- Downtime report export (OFF-7).
+- Broad test backfill (owned by later feature work); Playwright (E2E-2).
 
 **Technical notes:**
-- oRPC `invoiceReports.exportCsv`; capability `dashboard.report.view`; P14 (no URLs in logs).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (adds a dev-only test runner; `vitest` is a devDependency, so production images are unchanged).
+- Template source: `vitest.config.ts`, `apps/web/vitest.config.ts`, `apps/web/vitest.setup.ts`.
+- Add `vitest` to the catalog only (DOMAIN-MODEL ownership rule for `pnpm-workspace.yaml`).
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-DSH-1
+CI-1
 
 ---
 
-## Epic: mobile-invoices
+**Title:** [CI-3] Harden workflow supply chain and add CodeQL
 
-**Title:** [INV-1] Browse and search the invoice register
+**Epic:** `ci-quality` · **Also touches:** `deps`
 
-**Epic:** `mobile-invoices`
-
-**Problem / context:**
-M06: search, status/date/source filters, invoice number, date, buyer, branch, saved total and balance. Sources (system-issued electronic, draft, historical import, paper) stay distinct, and a visible row isn't automatically eligible for any action.
-
-**User story:**
-As a user with `invoice.register.view` permission, I want to search my workspace's invoices so that I can find any invoice quickly on my phone.
-
-**Acceptance criteria:**
-- *Given* the register, *when* loaded, *then* rows come from `salesInvoices.list` for the current workspace context, paged, with numbers shown as strings (leading zeros kept) and totals from decimal strings.
-- *Given* filters (status, date, source, search), *when* applied, *then* the server applies them, and the source shows as a label on each row.
-- *Given* a draft, historical or manual row, *when* its actions are shown, *then* no issued-electronic-only action (credit, buyer link, email) appears.
-- *Given* a row from another branch reached by an old link, *when* opened, *then* the server denies it, and the app shows the denied state.
-- *Given* a user without `invoice.register.view`, *when* the register is requested, *then* the server returns 403 (audited).
-
-**In scope:**
-- Register screen, filters, infinite scroll, cached first page (WSP-2).
-
-**Out of scope:**
-- Detail and PDFs (INV-2); new invoice (INV-5, INV-6); QR scan (DLV-3).
-
-**Technical notes:**
-- oRPC `salesInvoices.list`; capability `invoice.register.view`.
-- Legacy route names containing "Official Receipt" don't change the meaning of a primary invoice (guide M06).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-WSP-2
-
----
-
-**Title:** [INV-2] View invoice detail and saved PDF versions
-
-**Epic:** `mobile-invoices`
-
-**Problem / context:**
-M11 and P13: show saved invoice facts, credit context, document preparation status, and the original and later saved versions. PDFs open full-screen at A4 with download, share and print. Mobile must retrieve the same bytes as the web and never rebuild an issued invoice from today's profile or catalog.
-
-**User story:**
-As a user with `invoice.register.view` permission, I want to open an invoice's saved PDF versions so that I can show the exact issued document.
-
-**Acceptance criteria:**
-- *Given* an invoice, *when* its detail opens, *then* facts come from `salesInvoices.get` loaded fresh for the current workspace, and documents come from `GET /accounting/documents?invoiceId=…`.
-- *Given* a `ready` version, *when* opened, *then* the app streams `GET /accounting/documents/{id}/content` into a viewer. Its bytes match the web's for the same version (hash compared in the test).
-- *Given* a `pending` or `failed` version, *when* shown, *then* it displays as a document status, separate from the invoice's financial status.
-- *Given* the archive denies access, *when* opened, *then* the app shows the denied state and never falls back to a local rendering.
-- *Given* a draft, *when* previewed, *then* the PDF comes from `/accounting/invoice-pdf` and is labelled "DRAFT – NOT ISSUED". A long invoice shows every page with every line (FND-5 long-document sample).
-- *Given* a user without `invoice.register.view`, *when* forcing `/accounting/documents/{id}/content`, *then* the server returns 403 and audits it.
-
-**In scope:**
-- Detail screen, version list, PDF viewer, OS share and print; PDF cache per WSP-2.
-
-**Out of scope:**
-- Retry preparation (INV-3); buyer link and email (DLV-1, DLV-2).
-
-**Technical notes:**
-- Endpoints: `salesInvoices.get`, `/accounting/documents`, `/accounting/documents/{id}/content`, `/accounting/invoice-pdf`.
-- Capability `invoice.register.view`. Document state machine per DOMAIN-MODEL.
-- No PDF URL in logs (P14).
-- Risky flow RF-4 Document preparation (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `transaction_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-INV-1
-
----
-
-**Title:** [INV-3] Retry document preparation
-
-**Epic:** `mobile-invoices`
-
-**Problem / context:**
-M11 and P13: an explicit retry needs write authority, and retrying must not repeat the sale or payment. Read-only users may retrieve copies but not retry.
-
-**User story:**
-As a user with `invoice.document.retry` permission, I want to retry a failed PDF preparation so that the issued invoice gets its document without being issued again.
-
-**Acceptance criteria:**
-- *Given* a `failed` version, *when* Retry is tapped, *then* `POST /accounting/documents/{id}/retry` is called once (button disabled until the response arrives), and the status shows `pending`.
-- *Given* a retry, *when* it completes, *then* the invoice's number, totals and payments are unchanged (API test compares before and after).
-- *Given* a read-only user or a user without `invoice.document.retry`, *when* viewing, *then* Retry is hidden, and a forced call is denied with 403 and audited.
-- *Given* the retry response is lost, *when* the user taps again, *then* the app first refreshes the version list and only retries if it is still `failed` (P08).
-
-**In scope:**
-- Retry action and refresh.
-
-**Out of scope:**
-- QR copy generation (`/qr-copy` is used by DLV-3 only if needed).
-
-**Technical notes:**
-- Endpoint `POST /accounting/documents/{id}/retry`; capability `invoice.document.retry`.
-- Risky flow RF-4 Document preparation (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `transaction_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-INV-2
-
----
-
-**Title:** [INV-4] Pick customers and catalog items
-
-**Epic:** `mobile-invoices`
-
 **Problem / context:**
-M08: searchable active company-scoped customers and sellable catalog items, a protected walk-in choice, and clear selection. Changing the typed buyer name must not leave a hidden previous customer ID, and inactive or archived records never become sellable.
+The template's CI-6 batch pinned actions to SHAs, scoped permissions and cache keys, and added CodeQL (`.github/workflows/codeql.yml`). Accounting is preparing BIR certification and VAPT evidence (`docs/bir-eis-certification.md`, `scripts/rollout-vapt-fixes.sh`).
 
 **User story:**
-As a user with `invoice.draft.write` permission, I want to search and pick a buyer and items so that the invoice uses the correct master records.
+As a security reviewer, I want CI to run only pinned actions with least privilege and to scan code with CodeQL so that the pipeline can't be used to tamper with releases.
 
 **Acceptance criteria:**
-- *Given* the customer picker, *when* searching, *then* results come from `GET /workspace-data/customers` (active only, current company), and the walk-in customer is always offered and protected from edits.
-- *Given* a selected customer, *when* the buyer name text changes, *then* the selected ID clears, and the line shows "no customer selected" until re-picked.
-- *Given* the item picker, *when* searching, *then* only active sellable items from `GET /workspace-data/products-services` appear, showing SKU and unit price as decimal strings.
-- *Given* a company switch while a picker is open, *when* the context changes, *then* the picker closes and its results are discarded (P03).
-- *Given* a user without `invoice.draft.write`, *when* the pickers are opened from a forced route, *then* the editor shows the denied state, and any write the picker leads to is refused by the server with 403 (audited).
+- *Given* any workflow in `.github/workflows/`, *when* inspected, *then* every third-party `uses:` is pinned to a full commit SHA with a version comment.
+- *Given* any workflow, *when* inspected, *then* it declares top-level `permissions` with the minimum needed, and no job has `write-all`.
+- *Given* a PR or a push to `electronic-invoicing`, *when* CodeQL runs, *then* it analyses `javascript-typescript` and uploads results to code scanning. There is no `schedule` trigger, because GitHub runs scheduled workflows only from the default branch (`main`), which this migration doesn't change.
+- *Given* the root `package.json`, `.pnpmfile.cjs` and `pnpm-workspace.yaml`, *when* this PR merges, *then* they are unchanged. Install-script allowlisting from the template is **not** ported, because it could stop a dependency's build step inside the production images.
 
 **In scope:**
-- Customer and item picker sheets with search and clear.
+- Pin all actions; add `codeql.yml` (PR and push triggers only).
+- Ledger rows.
 
 **Out of scope:**
-- Inline creation and free text (INV-11); blocked-customer credit checks (server, surfaced in INV-7).
+- `picomatch-advisory-watch.yml` (template-specific). Dependency upgrades (DEP-2).
+- Dependabot: GitHub reads `.github/dependabot.yml` only from the default branch (`main`). Adding it there is a team decision outside this package.
 
 **Technical notes:**
-- Endpoints per the SET-7 and SET-8 DTOs; capability `invoice.draft.write`.
-- Tables `customers`, `products_services` (read).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `customers`, `products_services`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (workflow files only; Dependabot opens PRs, never merges them).
+- Template source: commit `d0f15d62` (CI-6 supply-chain batch), `b45cac48`, `.github/workflows/codeql.yml`.
+- Edits only `uses:` and `permissions:` lines in jobs owned by others. Note it in the PR per the ownership rule.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-7, SET-8
+CI-1
 
 ---
 
-**Title:** [INV-5] Fill an invoice header, buyer and lines with a server preview
+**Title:** [CI-4] Add a Husky pre-push check
 
-**Epic:** `mobile-invoices`
+**Epic:** `ci-quality`
 
 **Problem / context:**
-M07 and F3: read-only issuing workspace, document title and type, cash or charge sale, buyer identity with TIN and address, line description/unit/quantity/unit price, notes and a live preview. The matching company, template and tax setup load before the editor opens, and nothing is written yet.
+The template runs fast checks before push (`.husky/pre-push`). Accounting relies on manual verification commands in its README. The hook must not block anyone's push for checks CI doesn't yet require, so it lands only after CI-6 makes the same checks required and green.
 
 **User story:**
-As a user with `invoice.draft.write` permission, I want to fill an invoice and see the server's preview so that I know the totals before anything is issued.
+As a developer, I want typecheck and unit tests to run before I push so that I find breakages before CI does.
 
 **Acceptance criteria:**
-- *Given* a concrete issuing branch with setup ready (WSP-3), *when* the editor opens, *then* it loads the template with `salesInvoices.getTemplate` and shows the branch read-only (no separate branch field, M04), with no other seller's branding shown while loading.
-- *Given* buyer and catalog lines, *when* entered, *then* `salesInvoices.preview` returns server totals, labelled preview, shown from decimal strings.
-- *Given* invalid lines (zero or negative quantity, unsupported rate), *when* previewed, *then* the server's field errors show, and the entries stay.
-- *Given* All branches or a not-ready seller, *when* Invoices → New is opened, *then* the editor is disabled with the reason.
-- *Given* a user without `invoice.draft.write`, *when* forcing `salesInvoices.preview`, *then* the server returns 403 and audits it.
+- *Given* a fresh clone, *when* `pnpm install` runs, *then* Husky installs the `pre-push` hook.
+- *Given* a push, *when* the hook runs, *then* it executes `turbo run typecheck test --filter='!@repo/mobile'` and blocks the push on failure.
+- *Given* an emergency, *when* the developer pushes with `--no-verify`, *then* the push proceeds and CI still runs.
+- *Given* the hook, *when* it runs, *then* it never reads `.env` files or connects to a database.
+- *Given* `docker compose build backend web ocr-worker` (no `.git` in the build context), *when* the root install runs `prepare`, *then* it exits 0 and prints nothing that changes the image. The `prepare` script is `husky || true`, so it is a no-op when `.git` or husky is absent.
 
 **In scope:**
-- Editor screen: header, buyer identity with TIN and address, catalog lines, notes, live server preview; unsaved-changes guard on switch (RF-2).
+- `.husky/pre-push`, `husky` devDependency and `prepare` script, README note.
 
 **Out of scope:**
-- Create and post (INV-6); charge terms (INV-7); tax and benefit review (INV-9, INV-10); free text and inline items (INV-11).
+- Pre-commit lint and format hooks (deferred until CI-7 cleans the errors).
 
 **Technical notes:**
-- oRPC `salesInvoices.getTemplate`, `salesInvoices.preview`; capability `invoice.draft.write`.
-- Totals checked against FND-5 fixtures.
-- Risky flow RF-2 Workspace switch (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`, `receipt_templates`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class C (a local git hook). The `prepare` script must not affect Docker builds (see acceptance criteria).
+- Template source: `.husky/pre-push`, commits `893ab13c`, `9e9c651a`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-INV-4, FND-5, WSP-3
+CI-6
 
 ---
 
-**Title:** [INV-6] Create and post a cash invoice exactly once
+**Title:** [CI-5] Turn tickets into GitHub issues and draft pull requests
 
-**Epic:** `mobile-invoices` · **Also touches:** `mobile-foundation`
+**Epic:** `ci-quality` · **Also touches:** `agent-rules`
 
 **Problem / context:**
-F3, P07–P09 and guide §7 "Financial retry": Create & Post returns the posted result with a server number and date. Double taps or lost responses must not create a second invoice. This is the first financial write, so it adds the persisted `operation_record` that later financial writes reuse.
+The template ships `scripts/tickets-to-issues.mjs` and `auto-draft-pr.yml`, which turn a TICKETS.md like this one into labelled issues and open a draft PR when an issue branch is pushed (PRD D5).
 
 **User story:**
-As a user with `invoice.post.write` permission, I want to post a cash invoice once and see its official number so that the sale is issued exactly once.
+As a developer, I want each ticket in this package to become a GitHub issue and each issue branch to open a draft PR so that work is tracked without copy-paste.
 
 **Acceptance criteria:**
-- *Given* a previewed cash invoice, *when* Create & Post is tapped, *then* an `operation_record` with UUID and payload is saved **before** dispatch, the button disables, and `salesInvoices.create` returns the posted result with its official number.
-- *Given* the write register (created in WSP-3), *when* this ticket adds its rows, *then* it lists `salesInvoices.create` and `post` with their key (`Idempotency-Key` header), replay behaviour and test. The e2e test proves one record per key, and 409 for the same key with a changed body.
-- *Given* the oRPC invoice routes, *when* tested, *then* the register records whether the existing `IdempotencyInterceptor` applies. If it doesn't, this ticket makes it apply for requests carrying the header, and requests without it behave exactly as today (SYNC-2 diff empty).
-- *Given* the response is lost, *when* the app recovers, *then* it shows "outcome unknown", keeps the entries and any record ID, refreshes the register, and retries only the same operation if it is proven replay-safe (P08).
-- *Given* a user without `invoice.post.write`, *when* forcing a create, *then* the server returns 403 and audits it.
+- *Given* `docs/TICKETS.md` (this file), *when* `node scripts/tickets-to-issues.mjs docs/TICKETS.md --project <n> --project-owner Quanby-IT-Solutions --dry-run` runs, *then* it lists 41 tickets and their epic labels.
+- *Given* the same command without `--dry-run`, *when* run twice, *then* the second run creates no duplicates.
+- *Given* a branch created from an issue (`<number>-<slug>`), *when* pushed, *then* `auto-draft-pr.yml` opens a draft PR into `electronic-invoicing` (the template's `--base dev` is changed) that links the issue and copies the issue's labels. Branches not matching `[0-9]+-**` are ignored; none of the 12 current remote branches match.
+- *Given* a ticket whose `**Also touches:**` labels share the Epic line, *when* parsed, *then* those labels are applied (fix the template parser's next-line capture and send the fix upstream).
 
 **In scope:**
-- `operation_record` table (drift migration 2, owned here) used by every financial write; register rows for invoice create and post; success screen linking to INV-2.
-- Invoice cases in `apps/backend/test/mobile-idempotency.e2e-spec.ts` and the narrow interceptor change if needed.
+- `scripts/tickets-to-issues.mjs`, `.github/workflows/auto-draft-pr.yml` (base branch `electronic-invoicing`), `docs/TICKETS.md`, `docs/PRD.md`, `docs/DOMAIN-MODEL.md` committed from this package.
+- README "From tickets to pull requests" section.
 
 **Out of scope:**
-- Charge sales (INV-7); draft edit and recovery (INV-8); collections (COL-1).
+- Linear sync (`tickets-to-linear.mjs`, `auto-draft-pr-linear.yml`): not used (PRD D5).
 
 **Technical notes:**
-- oRPC `salesInvoices.create`, `salesInvoices.post`; `apps/backend/src/common/interceptors/idempotency.interceptor.ts`; capability `invoice.post.write`.
-- Extends the WSP-3 write register; owns the `operation_record` table (DOMAIN-MODEL ownership).
-- Risky flow RF-3 Write safety (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (scripts, workflow and docs only).
+- Template source: `scripts/tickets-to-issues.mjs`, `.github/workflows/auto-draft-pr.yml`, README sections "From tickets to pull requests (GitHub Issues)".
+- `auto-draft-pr.yml` needs the org's PR bot GitHub App: repo variable `PR_BOT_APP_ID` and secret `PR_BOT_APP_PRIVATE_KEY`, set by an org admin. Without them the job fails harmlessly and no PR is opened.
+- Parser bug: the regex `\*\*Also touches:\*\*[^\n]*\n?(.+)` reads the *next* line, so same-line labels are dropped. Capture the same line instead.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-INV-5
+SYNC-1
 
 ---
 
-**Title:** [INV-7] Issue charge invoices with terms
+**Title:** [CI-6] Make typecheck and unit tests required checks
 
-**Epic:** `mobile-invoices`
+**Epic:** `ci-quality`
 
 **Problem / context:**
-F3 and M07: charge sales remain unpaid until a collection. They carry due date and terms where allowed, and customer credit eligibility (Cash Only, Watchlist, Blocked) is enforced by the server.
+SYNC-1 and CI-1 land checks as non-blocking (PRD D15). Once they have been green on `electronic-invoicing` for a week, they should gate merges.
 
 **User story:**
-As a user with `invoice.post.write` permission, I want to issue a charge invoice with terms so that credit customers are billed correctly.
+As a developer, I want typecheck and unit tests to block merges so that `electronic-invoicing` stays releasable.
 
 **Acceptance criteria:**
-- *Given* a charge sale, *when* the buyer is picked, *then* the due date and terms fields appear where the template allows them.
-- *Given* a Blocked or Cash Only customer, *when* posting a charge sale, *then* the server's rejection is shown, and the entries stay.
-- *Given* a posted charge invoice, *when* viewed, *then* its balance equals its total, and no payment is implied.
-- *Given* the same fixtures run on web and mobile, *when* compared, *then* totals and statuses match exactly.
-- *Given* a user without `invoice.post.write`, *when* forcing a charge invoice create, *then* the server returns 403 and audits it.
+- *Given* branch protection on `electronic-invoicing`, *when* configured, *then* `Typecheck` and `Unit tests` are required status checks.
+- *Given* a PR with a failing typecheck, *when* merge is attempted, *then* GitHub blocks it.
+- *Given* the template's coverage floor rule, *when* `test:cov` runs, *then* backend coverage thresholds are set at the current measured value, rounded down, and fail on decrease.
+- *Given* the change, *when* done, *then* README "Contributing" states which checks are required.
+- *Given* `pnpm --filter @repo/web typecheck` has passed on `electronic-invoicing` in CI for a week, *when* this ticket merges, *then* `apps/web/next.config.ts` drops `typescript: { ignoreBuildErrors: true }` (template commit `e68d14dd`), and the web image still builds. If typecheck isn't green, this line is left out and recorded in the ledger.
 
 **In scope:**
-- Charge sale fields and server-error display.
+- Branch protection settings (applied by a repo admin; the ticket records the exact settings).
+- Coverage thresholds in `apps/backend/package.json` Jest config.
+- Removing `ignoreBuildErrors` from `apps/web/next.config.ts`, only under the condition above. A web image build will then fail on a type error, which is the point: announce it to the team first.
 
 **Out of scope:**
-- Recording collections (COL backlog).
+- Lint and format required (CI-7); e2e required (after E2E-5).
+- The other half of template commit `e68d14dd`, which switches env validation in CI from `CI` to an explicit `SKIP_ENV_VALIDATION`. It is left out because it would make every CI job and any `CI=true` build supply full runtime env values; it is recorded in the ledger as `skip` pending a team decision.
 
 **Technical notes:**
-- oRPC `salesInvoices.create` (charge); capability `invoice.post.write`.
-- Risky flow RF-3 Write safety (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `customers`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class C (merge rules change). Agree with the team before applying.
+- Template source: README "Coverage thresholds are a floor", commit `76e71bb1`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-INV-6
+CI-1, CI-2
 
 ---
 
-**Title:** [INV-8] Edit eligible drafts and recover saved-unposted invoices
+**Title:** [CI-7] Require lint and format on changed files only
 
-**Epic:** `mobile-invoices`
+**Epic:** `ci-quality`
 
 **Problem / context:**
-F3: if a server returns a saved but unposted draft, reopen that exact ID in Save & Post mode instead of creating a second invoice. Only eligible drafts can be edited, and their allocated identity is preserved.
+Anton's CI notes say lint and format can't be required until existing errors are cleaned up (PRD D15). A repo-wide reformat would touch almost every file and conflict with every in-flight branch (PRD D19). Checking only the files a PR changes gives the same protection going forward with no churn.
 
 **User story:**
-As a user with `invoice.post.write` permission, I want to reopen a saved draft and post it so that a failed post never leads to a duplicate invoice.
+As a developer, I want lint and format enforced on the files I change so that code quality improves without rewriting files I didn't touch.
 
 **Acceptance criteria:**
-- *Given* a create that returns a saved but unposted draft, *when* the result arrives, *then* the app opens that record ID in Save & Post mode.
-- *Given* an eligible draft from the register, *when* edited and saved, *then* `salesInvoices.update` keeps its record ID.
-- *Given* Save & Post, *when* posting fails, *then* the record ID and entries remain, and the next attempt posts the same record (`salesInvoices.post`).
-- *Given* a posted invoice, *when* opened, *then* edit is unavailable, and corrections point to credit memos (P10).
-- *Given* a user without `invoice.post.write`, *when* forcing `salesInvoices.update` or `post`, *then* the server returns 403 and audits it.
+- *Given* a PR, *when* the `Lint (changed)` and `Format (changed)` jobs run, *then* they check only files added or modified relative to the merge base with `electronic-invoicing`, and fail only on errors in those files.
+- *Given* a PR that changes no lintable files, *when* CI runs, *then* both jobs pass.
+- *Given* both jobs have been stable for a week, *when* branch protection is updated, *then* they become required. The full-repo `Lint` and `Format` jobs from SYNC-1 stay non-blocking and informational.
+- *Given* this ticket's PR, *when* reviewed, *then* it modifies no source file; only workflow and script files change.
 
 **In scope:**
-- Draft edit mode, Save & Post, recovery path.
+- `scripts/changed-files.mjs` (merge-base diff, filtered by package and extension); two CI jobs; README note.
+- Anton's two behaviour-identical lint edits are picked up naturally the next time those files change.
 
 **Out of scope:**
-- Historical drafts (INV-14); offline drafts (OFF tickets).
+- Any bulk reformat or bulk lint fix (PRD D19).
+- New lint rules from the template's tooling (accounting's tooling has already moved past it).
 
 **Technical notes:**
-- oRPC `salesInvoices.update`, `salesInvoices.post`; capability `invoice.post.write`.
-- Uses `operation_record` from INV-6.
-- Risky flow RF-3 Write safety (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class C (merge rules change). No repo-wide reformat (PRD D19).
+- Prettier: `prettier --check <files>`. ESLint: run per package with the file list so each package's config applies.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-INV-6
+CI-6
 
 ---
 
-**Title:** [INV-9] Review VAT, discounts and withholding
+**Title:** [CI-8] Add the release changelog workflow
 
-**Epic:** `mobile-invoices`
+**Epic:** `ci-quality`
 
 **Problem / context:**
-M09 and §6: registration-aware tax selections, the VAT/Non-VAT split, ordinary discounts and recorded CWT. Zero VAT is not proof of exemption, and CWT reduces the collectible amount without reducing sales or output VAT.
+Accounting has a product version (`1.0.0`, README) but no generated changelog. The template adds `release-changelog.yml` and `docs/RELEASE-AND-CHANGELOG.md`.
 
 **User story:**
-As a user with `invoice.draft.write` permission, I want to review each line's tax treatment, discounts and withholding before posting so that the invoice matches the server's calculation exactly.
+As an operator, I want each tagged release to carry a changelog generated from merged PRs so that on-prem upgrades list what changed.
 
 **Acceptance criteria:**
-- *Given* a seller's registration (VAT or Non-VAT), *when* lines are edited, *then* only tax treatments allowed by `tax_configurations` and the registration are offered.
-- *Given* VAT-inclusive, exclusive, exempt, zero-rated and mixed fixtures (FND-5), *when* previewed, *then* every displayed amount equals the server's expected value to the cent.
-- *Given* CWT applied, *when* the preview shows totals, *then* the collectible amount drops while sales and output VAT stay unchanged.
-- *Given* an amount computed on the device, *when* shown, *then* it is labelled "estimate" until the server preview returns, and only the server figure is ever submitted.
-- *Given* a user without `invoice.draft.write`, *when* forcing a preview with tax changes, *then* the server returns 403 and audits it.
+- *Given* a tag `v1.x.y` on `electronic-invoicing`, *when* pushed, *then* the workflow creates a GitHub release with notes grouped by PR label (epic labels from this package).
+- *Given* the workflow, *when* inspected, *then* it uses `contents: write` only on the release job, with SHA-pinned actions.
+- *Given* `docs/RELEASE-AND-CHANGELOG.md`, *when* read, *then* it explains how product version, API version and BIR payload profile version differ (README wording kept).
 
 **In scope:**
-- Tax and discount review section; CWT entry.
+- `.github/workflows/release-changelog.yml`, `docs/RELEASE-AND-CHANGELOG.md`.
 
 **Out of scope:**
-- Statutory benefits (INV-10); CWT-only correction memos (gated, guide §8).
+- Deployment workflows (PRD D10).
 
 **Technical notes:**
-- oRPC `salesInvoices.preview`; FND-5 fixtures; capability `invoice.draft.write`.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice_line`, `tax_configurations`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (workflow and docs only).
+- Template source: commit `693c12d5`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-INV-6, FND-5
+CI-1
 
 ---
-
-**Title:** [INV-10] Apply verified statutory benefits
-
-**Epic:** `mobile-invoices`
-
-**Problem / context:**
-M09 and §6: beneficiary type/ID, item eligibility and verification fields. Statutory benefits must not be a generic discount picker or a universal 20%. An unverified eligibility decision blocks the benefit, and reverification is required after beneficiary, date or financial changes.
-
-**User story:**
-As a user with `invoice.draft.write` permission, I want to record a verified statutory benefit for eligible items so that the discount is legally supported.
-
-**Acceptance criteria:**
-- *Given* a beneficiary type, *when* chosen, *then* the app asks for the verification fields that the statutory-benefit contract requires for that programme.
-- *Given* unverified eligibility, *when* previewing, *then* the benefit isn't applied, and the reason shows.
-- *Given* the beneficiary, date or lines change after verification, *when* previewing again, *then* reverification is required.
-- *Given* the FND-5 statutory fixtures, *when* run, *then* the mobile display matches the expected amounts to the cent.
-- *Given* a user without `invoice.draft.write`, *when* forcing a benefit preview, *then* the server returns 403 and audits it.
-
-**In scope:**
-- Benefit section with per-programme fields.
-
-**Out of scope:**
-- Changing programme rules (backend, policy owners).
-
-**Technical notes:**
-- Statutory-benefit contract in `packages/contracts`; capability `invoice.draft.write`.
-- Guide §6: reverify legally sensitive programme mappings before release (REL-5).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice_line`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-INV-9
-
----
-
-**Title:** [INV-11] Add free-text lines and create items inline
-
-**Epic:** `mobile-invoices`
-
-**Problem / context:**
-M07 and M08: support a free-text line without silently creating a master record, and authorized inline item creation. A successful inline save followed by a failed catalog refresh must not create a duplicate on retry, and quick-create must preserve omitted classification facts (M22).
-
-**User story:**
-As a user with `setup.catalog.manage` permission, I want to add an item inline while invoicing so that I don't leave the invoice to update the catalog.
-
-**Acceptance criteria:**
-- *Given* a free-text line, *when* added, *then* no catalog record is created, and the line is marked free text.
-- *Given* inline item creation, *when* saved through `POST /workspace-data/products-services` (quick-create mode), *then* the returned item ID is used once. A retry after a failed refresh reuses that ID.
-- *Given* a user with `invoice.draft.write` but not `setup.catalog.manage`, *when* adding a line, *then* inline create is hidden, and a forced call is denied with 403 (audited).
-- *Given* quick-create, *when* saved, *then* classification fields the user didn't fill stay unset and aren't defaulted.
-
-**In scope:**
-- Free-text line; inline item sheet.
-
-**Out of scope:**
-- Full catalog management (SET-8); inline customer creation (deferred; customers are created in SET-7).
-
-**Technical notes:**
-- Endpoint `POST /workspace-data/products-services` with the `{mode,id,...draft}` adapter (SET-8 DTO).
-- Capabilities `setup.catalog.manage`, `invoice.draft.write`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `products_services`, `sales_invoice_line`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-INV-6
-
----
-
-**Title:** [INV-12] Capture or upload a source document for OCR
-
-**Epic:** `mobile-invoices`
-
-**Problem / context:**
-M10: JPEG, PNG, TIFF or single-page PDF up to 5 MB, with HEIC converted to JPEG. Use the existing ticket protocol (`POST /ocr/uploads`, parts, `process`, `DELETE`) with its hash, size, expiry and cancellation rules.
-
-**User story:**
-As a user with `invoice.draft.write` permission, I want to photograph or upload a source document, such as a paper invoice, so that OCR can propose draft data.
-
-**Acceptance criteria:**
-- *Given* camera or file pick, *when* the user captures, *then* the app converts HEIC to JPEG, rejects files over 5 MB or of unsupported types before upload, and shows progress.
-- *Given* an upload, *when* sent, *then* it follows `POST /api/v1/ocr/uploads` → `/uploads/{id}/parts/{index}` → `/uploads/{id}/process`, with the ticket's hash and size.
-- *Given* the user cancels, *when* cancelled, *then* `DELETE /ocr/uploads/{id}` is sent, and the current draft is untouched.
-- *Given* camera permission is denied, an unreadable image or an upload failure, *when* it happens, *then* file upload remains available, the error is specific, and the current draft is untouched.
-- *Given* a user without `invoice.draft.write`, *when* forcing `POST /ocr/uploads`, *then* the server returns 403 and audits it.
-
-**In scope:**
-- Capture/upload screen; upload client.
-
-**Out of scope:**
-- Reviewing and applying results (INV-13).
-
-**Technical notes:**
-- `apps/backend/src/modules/ocr/ocr.controller.ts`; capability `invoice.draft.write`.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-INV-6
-
----
-
-**Title:** [INV-13] Review and apply OCR results
 
-**Epic:** `mobile-invoices`
+## Epic: deps
 
-**Problem / context:**
-M10: automatic apply only into an empty editor with strong extraction (at least 85 confidence; required number, customer, total and usable line amounts; no ambiguity or handwriting warning). Everything else requires review. OCR proposes draft data; it never issues or verifies tax eligibility.
-
-**User story:**
-As a user with `invoice.draft.write` permission, I want to review OCR fields and choose what to apply so that the draft only contains data I confirmed.
-
-**Acceptance criteria:**
-- *Given* a strong result and an empty editor, *when* processed, *then* fields are applied automatically and marked "from OCR".
-- *Given* any other result, *when* processed, *then* the app shows recognized fields, confidence and missing-field cues, and requires per-field confirmation.
-- *Given* the editor already has data, *when* a result arrives, *then* nothing is overwritten without replacement confirmation, and unrecognized current fields are kept.
-- *Given* a late result after the form closed or the workspace changed, *when* it arrives, *then* it is discarded (RF-2).
-- *Given* an OCR buyer name or TIN, *when* applied, *then* it is never matched automatically to a different customer; a match needs the user's confirmation in the picker (M08).
-- *Given* a user without `invoice.draft.write`, *when* forcing `/ocr/uploads/{id}/process`, *then* the server returns 403 and audits it.
-
-**In scope:**
-- OCR review sheet; apply/replace logic.
-
-**Out of scope:**
-- Buyer or tax verification (INV-9, INV-10).
-
-**Technical notes:**
-- OCR process response per FND-1 contract; capability `invoice.draft.write`; context generation from WSP-1.
-- Risky flow RF-2 Workspace switch (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-INV-12
+**Title:** [DEP-1] Bump Better Auth to 1.7.15
 
----
-
-**Title:** [INV-14] Record historical invoice evidence
+**Epic:** `deps` · **Also touches:** `auth-hardening`
 
-**Epic:** `mobile-invoices`
-
 **Problem / context:**
-M29: historical-record mode records evidence type, source reference, original date and number, recorded seller/tax facts and amounts, with unconfirmed labels. Save Historical Draft is separate from issuance. The existing post guard requires original evidence and confirmed historical facts, and the current editor has no confirmation controls.
+Accounting pins `better-auth: 1.7.12`. The template moved to 1.7.15 to clear six advisories (template PR #54) and pinned the Better Auth CLI to the same version (PR #56).
 
 **User story:**
-As a user with `invoice.draft.write` permission, I want to save evidence of a historical invoice so that past sales are recorded without issuing a new electronic invoice.
+As a security reviewer, I want the auth library on the patched release so that known advisories are closed before certification.
 
 **Acceptance criteria:**
-- *Given* historical mode, *when* the user saves, *then* `Save Historical Draft` stores source provenance, and both confirmation flags stay false (matching today's editor).
-- *Given* a historical draft, *when* the user tries to post, *then* the server's guard refuses it without confirmed evidence, and the app shows why.
-- *Given* the historical record, *when* listed, *then* it shows as a historical source with no buyer-sharing action.
-- *Given* save, *when* complete, *then* no payment, new official number or backdated electronic issue is created.
-- *Given* a user without `invoice.draft.write`, *when* forcing a historical save, *then* the server returns 403 and audits it.
+- *Given* `pnpm-workspace.yaml`, *when* updated, *then* `better-auth` is `1.7.15` and a catalog entry `auth: 1.7.15` pins the CLI.
+- *Given* `pnpm auth:generate`, *when* run, *then* it produces **no** schema change against `packages/db/src/schema.ts` (diff is empty).
+- *Given* the existing auth tests (`packages/auth/test/*.test.mjs`, `auth-security.spec.ts`, `auth-options.spec.ts`), *when* run, *then* they pass.
+- *Given* a manual check in a local stack, *when* signing in with password and with two-factor and signing out, *then* the cookie names (`quanby-accounting.session_token` and its secure variant) are unchanged and existing sessions stay valid.
+- *Given* the SYNC-2 default-mode diff, *when* run on this PR, *then* it is empty, and E2E-2 passes.
 
 **In scope:**
-- Historical mode within the editor.
+- Catalog bump, lockfile, `@thallesp/nestjs-better-auth` compatibility check.
 
 **Out of scope:**
-- An evidence-confirmation workflow (it doesn't exist; it would need its own reviewed feature).
+- Other dependency changes (DEP-2); config changes (AUTH-*).
 
 **Technical notes:**
-- Existing sales invoice historical fields; capability `invoice.draft.write`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class D (library version). Ship alone, revertible, soak on staging for 2 working days before production.
+- Template source: PRs #54, #56.
+- Release-note review (done while writing this package): 1.7.13 to 1.7.15 list no schema, cookie, session or rate-limit changes. The one behaviour change, "headers and cookies set by a non-returning `hooks.before` are no longer dropped" (#12145), doesn't affect accounting, because its `hooks.before` in `packages/auth/src/config.ts` sets no headers or cookies. Re-check the package CHANGELOGs in the PR.
+- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `sessions`, `accounts`, `verifications`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-INV-6
+SYNC-1, SYNC-2
 
 ---
-
-## Epic: mobile-setup
 
-**Title:** [SET-1] Edit the company identity and registration
+**Title:** [DEP-2] Port security overrides, patches and the Next.js 16.4.5 bump
 
-**Epic:** `mobile-setup`
+**Epic:** `deps`
 
 **Problem / context:**
-M16 (part 1): legal and trade name, TIN with five-digit registered suffix, TIN issue date, registering office/RDO, COR reference, taxpayer type/size, registration date, PSIC/business category, address, contact, VAT/Non-VAT status and issuing scope. Software/provider fields are read-only.
+The template carries about 20 `pnpm.overrides` for advisories (ws, cross-spawn, multer, body-parser, glob, dompurify and others) and local patches (`glob@13.0.7`, `glob@10.5.0`, `deepmerge@4.3.1`), and runs Next 16.4.5. Accounting has a shorter list and a `braces` patch, and runs Next 16.4.1.
 
 **User story:**
-As a user with `setup.company.manage` permission, I want to edit my company's identity and registration so that invoices carry correct taxpayer facts.
+As a security reviewer, I want `pnpm audit` to show no high or critical advisories so that the VAPT evidence pack is clean.
 
 **Acceptance criteria:**
-- *Given* the profile, *when* opened, *then* it loads saved values without creating a company or resetting a draft, and editing stays disabled until the server load completes.
-- *Given* a suffix that isn't five digits or a registration date after today, *when* saving, *then* the server's validation errors show on the fields, and the entries stay.
-- *Given* a save for another company (stale context), *when* sent, *then* the server denies it, and the app discards the stale response (RF-2).
-- *Given* a failed save, *when* shown, *then* the entries stay, and setup completion isn't claimed.
-- *Given* a user without `setup.company.manage`, or any user in a read-only workspace (G08), *when* forcing a save, *then* the server returns 403 and audits it, and the screen renders read-only.
+- *Given* `pnpm audit --prod` before and after, *when* compared, *then* the after-count of high and critical advisories is 0, or each remaining one is listed with a reason in the ledger.
+- *Given* each template override, *when* applied, *then* it is added only if accounting's lockfile actually resolves a vulnerable version, and only within the same major version. Accounting entries that are already newer (for example `ws`, `uuid`) are kept.
+- *Given* each override group's PR, *when* the SYNC-2 diff and E2E-2 run, *then* the diff is empty, E2E-2 passes, and the three production images build.
+- *Given* `next` 16.4.5, *when* `pnpm --filter @repo/web build` runs, *then* it succeeds and the offline-worker route and PDF preview still work in a manual check.
+- *Given* the accounting `braces@3.0.3` patch, *when* done, *then* it is kept unless the advisory is fixed upstream.
 
 **In scope:**
-- Identity and registration sections of the company profile; saved vs unsaved indicator.
-- Add `POST /setup/save-step` (company) to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3).
+- `pnpm-workspace.yaml` overrides and `patchedDependencies`, `patches/*.patch`, `next` catalog bump, lockfile.
 
 **Out of scope:**
-- Permits, tax relief, registered taxes and logo (SET-2); onboarding step flow (WSP-3 links here).
+- Sentry packages (OBS-3); drizzle (DEP-3); `@types/mssql`/`mssql` removals unless accounting resolves them.
 
 **Technical notes:**
-- `POST /setup/save-step` (company key), `GET /setup/module-records`; capability `setup.company.manage`.
-- Risky flow RF-2 Workspace switch (DOMAIN-MODEL).
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `companies`, `company_onboarding_progress`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class D (library versions). One PR per override group, each revertible; soak on staging.
+- Template source: `pnpm-workspace.yaml` overrides block, `patches/`, PRs #58, #75, #76.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-WSP-3
+DEP-1, CI-1
 
 ---
 
-**Title:** [SET-2] Edit permits, registered taxes and the company logo
+**Title:** [DEP-3] Upgrade drizzle-orm to beta.20 with a zero schema-diff proof
 
-**Epic:** `mobile-setup`
+**Epic:** `deps`
 
 **Problem / context:**
-M16 (part 2): optional electronic permit number/issue/valid-until and PTU; tax relief and basis; up to 50 repeatable registered-tax entries (type/form/start/frequency/due); company logo PNG/JPG/WebP up to 5 MB through the prepared upload. A permit or registration is never inferred from a logo or company name.
+Accounting pins `drizzle-orm 1.0.0-beta.9-e89174b`; the template runs `1.0.0-beta.20`. Accounting's custom migration tooling (`apply-custom-migrations.ts`, `schema-push-filters.ts`, `module-schema.ts`) runs against a **shared** database, so this upgrade is last and needs proof (PRD D14).
 
 **User story:**
-As a user with `setup.company.manage` permission, I want to record permits, registered taxes and the logo so that the profile is complete and printed correctly.
+As an operator, I want the ORM upgraded only with proof that it changes nothing in the shared schema so that the other application keeps working.
 
 **Acceptance criteria:**
-- *Given* permit dates, *when* saved, *then* the permit reference is required before the dates, issue must precede valid-until, and the server rejects violations.
-- *Given* registered-tax entries, *when* more than 50 or an invalid entry is saved, *then* the server rejects it with field errors.
-- *Given* a logo, *when* uploaded, *then* it uses `POST /setup/prepare-company-logo-upload` and the prepared upload, and files over 5 MB or of other types are refused before upload.
-- *Given* a user without `setup.company.manage`, or any user in a read-only workspace (G08), *when* forcing a save or upload, *then* the server returns 403 and audits it.
+- *Given* a disposable database built from the current schema, *when* `drizzle-kit generate` runs after the upgrade, *then* it produces no new migration (empty diff), and the PR attaches the command output.
+- *Given* `drizzle-kit push --dry-run` (or `--verbose` with `strict`) against a disposable copy, *when* run, *then* it reports no statements.
+- *Given* the full unit, contract and backend e2e suites, *when* run on a disposable database, *then* they pass.
+- *Given* the PR, *when* reviewed, *then* no file under `packages/db/src/migrations/` changed.
 
 **In scope:**
-- Permits, tax relief, registered-tax list and logo sections.
+- `drizzle-orm` and `drizzle-kit` catalog bumps; API changes in query code (for example relational query v2 typing) without behaviour change.
 
 **Out of scope:**
-- Identity and registration (SET-1).
+- Any schema or migration change (PRD constraint); running anything against the shared database.
 
 **Technical notes:**
-- `POST /setup/save-step`, `POST /setup/prepare-company-logo-upload`; capability `setup.company.manage`.
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `companies`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class D (library version). Last of the dependency changes; soak on staging.
+- Risky flow **F8 Zero-diff upgrade**: build a disposable database from `schema.ts` with the *old* version, upgrade, run generate/push dry-run, and expect zero statements. If not zero, stop and record the diff in the ledger (`reopened`).
+- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for all tables in `packages/db/src/schema.ts` (read-only). If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-1
+DEP-2, CI-1, E2E-1
 
 ---
-
-**Title:** [SET-3] Edit the invoice setup and template
-
-**Epic:** `mobile-setup`
-
-**Problem / context:**
-M17: current company/branch and series overview; document title, number length, branding/logo, printed seller details and VAT/Non-VAT preview; Save Template and Discard. Number counters are informational, and saving the template never issues or resets a series.
-
-**User story:**
-As a user with `setup.invoice.manage` permission, I want to adjust the invoice template so that new invoices print the right seller details.
-
-**Acceptance criteria:**
-- *Given* the screen, *when* opened, *then* editing stays disabled until the server verifies the active seller, and the company-registration default is chosen before showing the preview.
-- *Given* Save Template, *when* confirmed, *then* `salesInvoices.updateTemplate` saves it, series counters are unchanged, and issued copies keep their archived bytes.
-- *Given* Discard, *when* tapped, *then* the loaded settings come back.
-- *Given* loading, *when* in progress, *then* the screen never shows "administrator denied".
-- *Given* a user without `setup.invoice.manage`, or any user in a read-only workspace (G08), *when* forcing a save, *then* the server returns 403 and audits it.
-
-**In scope:**
-- Current company/branch and saved series overview (read only), links to company, tax and branch setup, and the template editor with preview (server-rendered draft PDF via `/accounting/invoice-pdf`).
-
-**Out of scope:**
-- Series editing (SET-5).
 
-**Technical notes:**
-- oRPC `salesInvoices.getTemplate` and `updateTemplate`; table `receipt_templates`; capability `setup.invoice.manage`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `receipt_templates`, `branch_document_series`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-SET-1
-
----
+## Epic: agent-rules
 
-**Title:** [SET-4] Manage tax settings
+**Title:** [AGT-1] Restore AI agent rules tailored to accounting
 
-**Epic:** `mobile-setup`
+**Epic:** `agent-rules`
 
 **Problem / context:**
-M18: code, name, treatment, supported rate, effective dates, default, discount VAT rule, notes and active/archive. Non-VAT configuration must not create output VAT, and master-data changes never reprice issued invoices.
+The template's `.ruler/` rules and `AGENTS.md` (commit `6492d4b`) generate instructions for Claude Code, Copilot, Cursor, Gemini and Qwen. Accounting deleted them in the 22 Oct cleanup, and its rules about the shared database, money and dates aren't written down anywhere an AI assistant reads (PRD D5).
 
 **User story:**
-As a user with `setup.tax.manage` permission, I want to maintain tax configurations so that new invoices offer the correct treatments.
+As a developer using an AI assistant, I want the assistant to load accounting's rules automatically so that generated code follows the same constraints a reviewer checks.
 
 **Acceptance criteria:**
-- *Given* a new configuration, *when* saved, *then* the server validates treatment/rate compatibility with the seller registration, real dates, valid periods and company-scoped code/default uniqueness.
-- *Given* a Non-VAT seller, *when* choosing a VAT treatment, *then* the server rejects it, and the form shows the field error.
-- *Given* a change, *when* saved, *then* issued invoices keep their amounts (API test on a fixture invoice).
-- *Given* a user without `setup.tax.manage`, or any user in a read-only workspace (G08), *when* forcing a save, *then* the server returns 403 and audits it.
+- *Given* `pnpm dlx @intellectronica/ruler apply`, *when* run, *then* it generates agent files from `.ruler/`, and `AGENTS.md` is committed at the repo root.
+- *Given* `.ruler/project-rules.md`, *when* read, *then* it states the accounting rules: never write the shared database schema or run seed or push against it; money as decimal strings (P05); Asia/Manila business dates (P06); server-allocated invoice numbers (P07); workspace headers (P02); page-grant access with no new permission keys; offline scope (P12).
+- *Given* generated per-agent files, *when* committed, *then* `.claude/settings.local.json` and other local settings are in `.gitignore`.
+- *Given* `ruler apply`, *when* run, *then* `apps/web/AGENTS.md` (written by `next dev`) and `.vscode/settings.json` are unchanged. `ruler.toml` turns off MCP propagation and lists only root-level output files.
+- *Given* the template's web, backend, packages, co-locate-types and no-barrel-files rules, *when* ported, *then* any rule that contradicts accounting's current code is edited to match accounting, with the reason noted.
 
 **In scope:**
-- List, create, edit and archive screens.
+- `.ruler/` (rules only), `AGENTS.md`, `.gitignore` entries, README "AI agent rules" section.
+- The template's `.claude/agents/*` (backend-developer, code-reviewer, devops-infra, fullstack-developer, web-frontend-developer), edited to cite accounting's rules. The template's `flutter-expert` agent comes back only with MOB-1.
 
 **Out of scope:**
-- Arbitrary tax formula editing (not allowed, guide M18).
+- Workflow skills (AGT-2); mobile rules (MOB-1 adds `mobile-rules.md`).
 
 **Technical notes:**
-- Tax endpoints per FND-1 artifact; table `tax_configurations`; capability `setup.tax.manage`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `tax_configurations`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (agent instruction files only).
+- Template source: `.ruler/*.md`, `.ruler/ruler.toml`, `.ruler/AGENTS.md`, README "AI agent rules".
+- Cite `docs/mobile-app-implementation-handoff.md` §3 (P01–P15) as the source of shared rules.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-1
+none
 
 ---
 
-**Title:** [SET-5] Manage branches and numbering series
+**Title:** [AGT-2] Add the template's workflow skills
 
-**Epic:** `mobile-setup`
+**Epic:** `agent-rules`
 
 **Problem / context:**
-M19: branch directory, name/address, three-digit series code (000 = head office), TIN branch suffix, active/head-office facts, and per-document series prefix, range, next, last-issued and permit. The internal series code and registered TIN suffix are distinct. The server rejects rewinds, collisions and exhausted ranges.
+The template ships agent skills (planning-and-task-breakdown, test-driven-development, verification-before-completion, systematic-debugging, code-review-and-quality, spec-driven-development, nestjs-framework, vercel-react-best-practices, tailwind-shadcn) under `.ruler/skills/`.
 
 **User story:**
-As a user with `setup.branch.manage` permission, I want to manage branches and their invoice series so that each branch issues within its registered range.
+As a developer using an AI assistant, I want the same workflow skills the template team uses so that assistants plan, test and verify consistently across Quanby repos.
 
 **Acceptance criteria:**
-- *Given* the directory, *when* loaded, *then* it comes from `einvoiceFunctional.branchDirectory` and `branchSeries`, with series code and TIN suffix shown as separate fields.
-- *Given* an edit that would rewind, collide or exceed a range, *when* saved, *then* the server rejects it, and the form keeps the entries.
-- *Given* a branch edit, *when* saved, *then* the issued counter is unchanged.
-- *Given* the All branches reporting context, *when* opened, *then* it never creates an issuing branch.
-- *Given* a user without `setup.branch.manage`, or any user in a read-only workspace (G08), *when* forcing a save, *then* the server returns 403 and audits it.
+- *Given* `.ruler/skills/`, *when* ruler applies, *then* each skill is available to the configured agents.
+- *Given* the `verification-before-completion` skill, *when* read, *then* its verification commands are replaced with accounting's README "Verification" commands.
+- *Given* the skills folder, *when* inspected, *then* no skill instructs running `db:push`, `db:seed` or `db:fresh` without the E2E-1 guard.
 
 **In scope:**
-- Branch list, branch form, series form.
+- Copy the skills; edit the commands to fit accounting.
 
 **Out of scope:**
-- Terminals (SET-6).
+- The `grilling` skill and any skill tied to template demo modules.
 
 **Technical notes:**
-- oRPC `einvoiceFunctional.branchDirectory`, `branchSeries`, `saveBranch`, `saveBranchSeries`; tables `branches`, `branch_document_series`, `document_series`; capability `setup.branch.manage`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `branches`, `branch_document_series`, `document_series`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (agent instruction files only).
+- Template source: `.ruler/skills/*`, commit `4de93498`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-1
+AGT-1
 
 ---
+## Epic: auth-hardening
 
-**Title:** [SET-6] Manage terminals with a validated DTO and stable branch ID
+**Title:** [AUTH-1] Validate the auth secret at startup
 
-**Epic:** `mobile-setup`
+**Epic:** `auth-hardening`
 
 **Problem / context:**
-M20, G06 and G07: `POST /workspace-data/pos-terminals` takes an untyped body and identifies the branch by name. Native clients need a published DTO with server validation and a stable branch ID added beside the name. A phone installation is never automatically a registered terminal.
+`BETTER_AUTH_SECRET` is `z.string()` in both `packages/auth/src/config.ts` and `apps/backend/src/config/env.config.ts`, and `apps/backend/.env.example` ships `default-secret-for-testing-change-in-production`. The template fails closed (`packages/auth/src/secret-schema.ts`, commit `5d69f755`). Failing by default could stop running sites and dev machines, so accounting warns by default and fails only when opted in (PRD D11).
 
 **User story:**
-As a user with `setup.terminal.manage` permission, I want to register and maintain terminals linked to a branch by ID so that a renamed branch can't silently move a terminal.
+As an operator, I want a clear startup warning about a missing, placeholder or weak auth secret, and the option to refuse startup, so that I can find and fix forgeable-session risks on my schedule.
 
 **Acceptance criteria:**
-- *Given* the terminal adapter, *when* called, *then* it validates a published zod DTO in `packages/contracts`. Today's web bodies (branch by name) are accepted exactly as before, and an optional `branchId` is verified against the active own-company registry and maps to `pos_terminals.branch_id`.
-- *Given* both `branchId` and a name that disagree, *when* sent, *then* the server returns 400, and nothing is written.
-- *Given* an active production terminal with training off, *when* saved without PTU, accreditation or software version, *then* the server rejects it, and code, MIN and serial uniqueness is enforced.
-- *Given* the app is reinstalled, *when* it starts, *then* it never creates a terminal or series on its own.
-- *Given* a user without `setup.terminal.manage`, or any user in a read-only workspace (G08), *when* forcing a save, *then* the server returns 403 and audits it.
+- *Given* `AUTH_SECRET_ENFORCE` unset and a missing, placeholder (`default-secret`, `replace-me`, `changeme`, `your-secret`, `<`, case-insensitive) or shorter-than-32-character secret, *when* the backend or web starts, *then* it **starts as today** and logs one warning naming the problem (never the value) and the fix.
+- *Given* a real secret of 32+ characters, *when* starting, *then* no warning is logged, and startup output is unchanged (SYNC-2 diff empty).
+- *Given* `AUTH_SECRET_ENFORCE=true` and a missing or placeholder secret, *when* starting, *then* the process exits 1 before listening, with the same message.
+- *Given* `@repo/auth` and the backend, *when* validating, *then* both import the same `secret-schema.ts`, and unit tests cover every case in both modes.
 
 **In scope:**
-- Backend DTO, validation and additive `branchId`; mobile list, view, create, edit, archive and restore-to-Draft; assigned series shown read-only and never sent.
+- `packages/auth/src/secret-schema.ts` (+ spec), used in both env schemas; `AUTH_SECRET_ENFORCE`.
+- `docs/authentication.md`: "Checking and rotating the auth secret" (rotation signs everyone out; plan a window).
 
 **Out of scope:**
-- Removing the name-based field (would break the web); branch editing (SET-5).
+- Editing any `.env*.example` value or any deployment's secret (operator tasks).
 
 **Technical notes:**
-- `GET`/`POST /workspace-data/pos-terminals`; capability `setup.terminal.manage`. The phone's hardware ID is never used as authority.
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `pos_terminals`, `branches`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default (warning only).
+- Template source: `packages/auth/src/secret-schema.ts`, README "Generating BETTER_AUTH_SECRET".
+- Risky flow **F5 Secret check**: classify the secret as ok, short, placeholder or missing. In warn mode, log and continue. In enforce mode, placeholder or missing → `process.exit(1)` before `listen`, and short → warn. Why risky: the wrong severity either leaves sessions forgeable or stops production on upgrade.
+- CI keeps `skipValidation` exactly as today (`CI` or lint lifecycle).
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-5
+DEP-1, SYNC-2
 
 ---
 
-**Title:** [SET-7] Manage customers with a validated DTO
+**Title:** [AUTH-5] Warn about malformed origin-list entries at startup
 
-**Epic:** `mobile-setup`
+**Epic:** `auth-hardening` · **Also touches:** `api-hardening`
 
 **Problem / context:**
-M21 and G06: customer number, type, name, TIN, email, phone, address, credit limit, AR status (Cash Only, Good Standing, Watchlist, Blocked), notes, archive/restore and the protected walk-in record. The adapter takes an untyped body today, and billing rules partly live in the web form.
+`docs/authentication.md` documents that a wrong `CORS_ORIGINS` or `BETTER_AUTH_TRUSTED_ORIGINS` entry (trailing slash, `/api` path) causes `Request origin is not permitted`. The template parses both lists once (`packages/auth/src/origin-list.ts`). To keep behaviour identical, accounting only diagnoses and never rewrites or rejects entries.
 
 **User story:**
-As a user with `setup.customer.manage` permission, I want to maintain customers so that invoices use correct buyer details and credit rules.
+As an operator, I want startup to tell me which origin entries can never match so that I can fix sign-in errors without guessing.
 
 **Acceptance criteria:**
-- *Given* `POST /workspace-data/customers`, *when* called, *then* it validates a published zod DTO. The web form's rules (unique number, required non-walk-in contact/TIN/address, nonnegative credit limit) now also fail on the server, and today's web bodies are still accepted (SYNC-2 diff empty).
-- *Given* the walk-in record, *when* opened, *then* its protected fields can't be edited or archived.
-- *Given* an edit, *when* saved, *then* issued invoices keep their saved buyer details (API test).
-- *Given* a Blocked customer cached on the phone, *when* used for a charge sale, *then* the server refuses it.
-- *Given* a user without `setup.customer.manage`, or any user in a read-only workspace (G08), *when* forcing a save, *then* the server returns 403 and audits it.
+- *Given* an entry with a trailing slash, path, query or no scheme, *when* starting, *then* one warning per entry names it and shows the corrected origin. The entry is used **exactly as today** (not normalized, not removed).
+- *Given* only well-formed entries (including the production values in `docs/authentication.md`), *when* starting, *then* nothing is logged.
+- *Given* the origin check in `app.config.ts`, CORS and Better Auth `trustedOrigins`, *when* compared before and after, *then* the accepted and rejected origins are identical (unit test over a table of inputs).
+- *Given* any input, *when* parsed, *then* startup never fails because of this check.
 
 **In scope:**
-- Backend DTO and validation; mobile customer list, form, archive/restore.
+- `packages/auth/src/origin-list.ts` (+ spec) as a diagnostic called at startup in backend and auth.
 
 **Out of scope:**
-- Inline customer creation inside the invoice editor (deferred).
+- Changing how lists are split or matched.
 
 **Technical notes:**
-- `GET`/`POST /workspace-data/customers` (`{mode,id,...draft}` adapter kept); capability `setup.customer.manage`.
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `customers`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Diagnostic only; the accepted-origin behaviour is unchanged.
+- Template source: `packages/auth/src/origin-list.ts`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-1
+AUTH-1
 
 ---
 
-**Title:** [SET-8] Manage products and services with a validated DTO
+**Title:** [AUTH-2] Add an opt-in trusted client address for auth rate limits and security events
 
-**Epic:** `mobile-setup`
+**Epic:** `auth-hardening` · **Also touches:** `api-hardening`
 
 **Problem / context:**
-M22 and G06: Product/Service tabs with legacy Fee compatibility; SKU and derived barcode, billing unit, price/cost, discountable and food/restaurant flags, statutory eligibility evidence, LPG/kerosene units, and archive/restore. Tax treatment is chosen on invoice lines, not stored on the catalog.
+`extractRequestIp` in `packages/auth/src/config.ts` takes the **leftmost** `X-Forwarded-For`, which the caller controls. `docker/nginx/default.conf` appends to it, and the web proxy (`apps/web/app/api/v1/[...path]/route.ts`) forwards no client address. So `security_events.ip_address` can be spoofed, and the sign-in limit can be bypassed or shared. The template keys on one trusted header (commits `1b45ba9b`, `466df922`, PR #40). Accounting adds it as a mode an operator switches on.
 
 **User story:**
-As a user with `setup.catalog.manage` permission, I want to maintain products and services so that invoice lines use accurate items.
+As an operator, I want to switch sign-in limits and security events to the real client address so that brute-force attempts are throttled and evidence is trustworthy, without changing deployments that haven't opted in.
 
 **Acceptance criteria:**
-- *Given* `POST /workspace-data/products-services`, *when* called, *then* it validates a published zod DTO (nonnegative price/cost, unique SKU, Product or Service only for new records), and today's web bodies are still accepted (SYNC-2 diff empty).
-- *Given* a statutory eligibility classification, *when* saved, *then* reviewed eligibility evidence is required, and nothing is inferred from the name.
-- *Given* a price change, *when* saved, *then* issued invoices are unchanged (API test).
-- *Given* an archived item, *when* searching in the invoice picker, *then* it doesn't appear.
-- *Given* a user without `setup.catalog.manage`, or any user in a read-only workspace (G08), *when* forcing a save, *then* the server returns 403 and audits it.
+- *Given* `AUTH_CLIENT_ADDRESS_MODE` unset (`legacy`) and `FORWARD_CLIENT_ADDRESS` unset, *when* any request runs, *then* the recorded IP, rate-limit keys and responses are unchanged (SYNC-2 diff empty), and the existing `web-api-proxy.test.mjs` assertion that the proxy never forwards `x-forwarded-for` passes unmodified.
+- *Given* `trusted` mode with a correct `TRUSTED_PROXY_CIDRS` and `FORWARD_CLIENT_ADDRESS=true`, *when* a request arrives with a forged `X-Forwarded-For: 1.2.3.4`, *then* `security_events.ip_address` holds the address nginx saw.
+- *Given* `trusted` mode, *when* one client fails sign-in 11 times in 60 s, *then* the 11th gets 429, and another client in the same window is not limited.
+- *Given* `trusted` mode, *when* an inbound `x-auth-client-address` header arrives, *then* it is dropped before Better Auth runs. A client-supplied `X-Forwarded-For` is never forwarded by the web proxy; it forwards only the single address set by the gateway snippet.
+- *Given* `trusted` mode with `NODE_ENV=production` and an empty `TRUSTED_PROXY_CIDRS`, *when* starting, *then* one warning explains that limits will be shared.
 
 **In scope:**
-- Backend DTO and validation (including the quick-create mode used by INV-11); mobile tabs, form, archive/restore.
+- `packages/auth/src/client-address.ts`; the mode switch in auth config (`legacy` keeps today's `extractRequestIp` and Better Auth defaults).
+- A backend middleware at slot ②, registered only in `trusted` mode.
+- Behind `FORWARD_CLIENT_ADDRESS`: web proxy forwarding, plus the same header on server-side backend calls (`services/orpc/orpc-server.ts` link and `services/better-auth/auth-server.ts` `getSession`), so server-rendered requests aren't all keyed to the web container.
+- `docker/nginx/trusted-client-address.conf.example` (real-IP and overwrite-XFF snippet); `docs/onpremise.md` and `docs/hybrid-targets.md` "Enabling trusted client address" steps.
 
 **Out of scope:**
-- Inventory movement (gated, guide §8).
+- Editing `docker/nginx/default.conf` or any compose file (PRD D10); Redis counters (RED-1); the API throttler (API-4).
 
 **Technical notes:**
-- `GET`/`POST /workspace-data/products-services`; capability `setup.catalog.manage`.
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `products_services`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default (`legacy`).
+- Risky flow **F1 Client address resolution** (when `trusted`):
+  1. Browser → external proxy → gateway nginx using the `.example` snippet (`set_real_ip_from` the external proxy; XFF = `$remote_addr`) → Next proxy forwards XFF = the one address it trusts → backend `trust proxy` = `TRUSTED_PROXY_CIDRS` (web and gateway containers).
+  2. Slot ② sets `x-auth-client-address = req.ip`; Better Auth `advanced.ipAddress.ipAddressHeaders = [that header]`.
+  3. Failure branch: an untrusted hop or empty CIDRs → `req.ip` = container address, so limits are shared (warned).
+  4. Why risky: each hop can silently widen or narrow who shares a limit bucket, differently per deployment target.
+- Better Auth `/get-session` stays exempt (existing `customRules`).
+- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `security_events`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-1
+AUTH-5, API-1
 
 ---
 
-**Title:** [SET-9] Manage staff accounts
+**Title:** [AUTH-3] Add an opt-in auth request body cap
 
-**Epic:** `mobile-setup`
+**Epic:** `auth-hardening`
 
 **Problem / context:**
-M23 (part 1): staff search with role/status filters and counts; create, edit and deactivate own-company users with email/display/full name, username/position, temporary password on create and Admin/Accountant role. Delete means deactivate (`isSuspended: true`), never hard deletion.
+Auth routes accept JSON up to the global `express.json` limit (2 MB). Other content types reach Better Auth bounded only by nginx's 25 MB `client_max_body_size`. The template caps auth bodies (`apps/backend/src/common/auth-body-limit.ts`, PR #37).
 
 **User story:**
-As a user with `setup.user.manage` permission, I want to create, edit and deactivate my company's staff so that only current people can sign in.
+As an operator, I want to cap auth request bodies when I choose so that sign-in can't be used to exhaust memory.
 
 **Acceptance criteria:**
-- *Given* a new staff user, *when* created through `users.create`, *then* they need one active assigned branch and a temporary password, and they must change it at first sign-in (ACC-2).
-- *Given* "Delete", *when* confirmed, *then* the user is deactivated (`isSuspended: true`), not deleted, and their sessions end.
-- *Given* the signed-in admin edits their own role or deactivates themself, *when* saved, *then* the server rejects it.
-- *Given* an edit to only a display name, *when* saved, *then* that user's sessions stay active.
-- *Given* a user without `setup.user.manage`, or any user in a read-only workspace (G08), *when* forcing `users.create` or `users.update`, *then* the server returns 403 and audits it.
+- *Given* `AUTH_BODY_LIMIT_BYTES` unset, *when* any auth request runs, *then* the middleware is not registered, and behaviour is unchanged (SYNC-2 diff empty).
+- *Given* `AUTH_BODY_LIMIT_BYTES=102400`, *when* a POST to `/api/v1/auth/*` exceeds it (any content type), *then* the backend returns 413 without calling Better Auth.
+- *Given* the limit is set, *when* normal sign-in, two-factor and password-change bodies are posted, *then* they succeed unchanged.
+- *Given* the limit is set, *when* a request is rejected, *then* one log line records the status, the type `entity.too.large` and the request ID if structured logging is on, and no body content.
 
 **In scope:**
-- User list with filters and counts; create, edit and deactivate.
+- `apps/backend/src/common/auth-body-limit.ts` (+ spec) at slot ⑥, registered only when the key is set; limited to the versioned auth paths.
 
 **Out of scope:**
-- Page grants and branch reassignment (SET-10); admin password reset or hard delete (not added, guide M23).
+- Changing the 2 MB API JSON limit or upload limits.
 
 **Technical notes:**
-- oRPC `users.list/get/create/update`; capability `setup.user.manage`.
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: `apps/backend/src/common/auth-body-limit.ts`, `config/body-limits.spec.ts`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-1
+API-1, OBS-1
 
 ---
 
-**Title:** [SET-10] Change staff page grants and branch assignment
+**Title:** [AUTH-4] Redact SQL parameters and secrets from auth error logs in structured mode
 
-**Epic:** `mobile-setup`
+**Epic:** `auth-hardening` · **Also touches:** `observability`
 
 **Problem / context:**
-M23 (part 2): assigned branch and a page checklist with Dashboard mandatory. Admin branch is company-wide; staff need one active assigned branch. The server rejects admin-only grants to staff and another company's branch. Real assignment changes invalidate stale authority; untouched grants are kept.
+When an auth database query fails, Better Auth and Drizzle can log the SQL with its parameters (emails, tokens, hashes). The template wraps the auth logger and sanitizes database errors (`packages/auth/src/safe-database-errors.ts`, `auth-logger.ts`, PR #66). In accounting this applies when `LOG_FORMAT=json` (OBS-1), so default logging stays as today.
 
 **User story:**
-As a user with `setup.user.manage` permission, I want to change a staff member's pages and branch so that each person sees only their work.
+As a security reviewer, I want failed auth queries in structured logs to show the error class and request ID only so that enabling structured logs never exports credentials or personal data.
 
 **Acceptance criteria:**
-- *Given* the page checklist, *when* saved, *then* Dashboard stays mandatory, untouched grants are kept, and admin-only grants to staff are rejected by the server.
-- *Given* a branch from another company, *when* assigned, *then* the server rejects it.
-- *Given* a staff member's branch or grants change, *when* saved, *then* their old sessions lose that authority, and an old cached grant can't authorize a later call (API test).
-- *Given* a user without `setup.user.manage`, or any user in a read-only workspace (G08), *when* forcing `users.update`, *then* the server returns 403 and audits it.
+- *Given* `LOG_FORMAT` unset, *when* auth runs or fails, *then* auth logging is exactly as today (Better Auth `logger` option untouched).
+- *Given* `LOG_FORMAT=json` and a forced database failure during sign-in (test double), *when* logged, *then* the line has the error code and `requestId` and no SQL parameter values.
+- *Given* `LOG_FORMAT=json` and a password-reset failure, *when* logged, *then* the log has no token or email. The API response body is unchanged from today.
+- *Given* the specs, *when* run, *then* they cover the `credential`, `session` and `contact` redaction classes.
 
 **In scope:**
-- Assignment and page checklist screens.
+- `packages/auth/src/safe-database-errors.ts`, `packages/auth/src/auth-logger.ts` (+ specs), wired in only when `LOG_FORMAT=json`.
 
 **Out of scope:**
-- Account basics (SET-9); platform roles (out of scope, guide §2).
+- Backend request logging (OBS-1); Sentry scrubbing (OBS-3); any change to response bodies.
 
 **Technical notes:**
-- oRPC `users.update`; capability `setup.user.manage`.
-- Read-only proof (G08): add this screen's mutations to `apps/backend/test/setup-read-only.e2e-spec.ts` (created in WSP-3) and fix, in this PR, any guard that lets a read-only session write; the web is unchanged for other users (SYNC-2 diff).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `user_page_access`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Active only with `LOG_FORMAT=json`.
+- Template source: listed files; PR #66. Reuse `packages/observability` redaction.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-SET-9
+OBS-1
 
 ---
 
-## Epic: mobile-credits
+## Epic: api-hardening
 
-**Title:** [CRD-1] Browse credit memos and refunds
+**Title:** [API-1] Add an opt-in strict security-header profile
 
-**Epic:** `mobile-credits`
+**Epic:** `api-hardening`
 
 **Problem / context:**
-M15: pending/approved/rejected/posted history and a separate linked refund history. All write actions pause while either history refreshes (P11).
+`configureBodyParser` in `apps/backend/src/config/app.config.ts` sets four headers inside the origin-check middleware. The template uses `helmet` first so every response gets a full set (`config/security-headers.config.ts`, commit `995ad448`). A restrictive CSP on PDF responses can stop the PDF from displaying (Firefox's built-in viewer applies the response CSP), so the strict profile must exempt PDFs.
 
 **User story:**
-As a user with `credit.memo.view` permission, I want to see credit memos and refunds for my workspace so that I know what is pending and what is posted.
+As an operator, I want to switch on a strict security-header profile when I'm ready so that VAPT header findings close without risking today's PDF preview.
 
 **Acceptance criteria:**
-- *Given* the Credit Memos tab, *when* loaded, *then* memos come from `invoiceCredits.listCreditMemos`, and refunds from `invoiceCredits.listRefunds`, each with status and source invoice number.
-- *Given* either history is loading or failed, *when* rendered, *then* every write action on the tab is disabled with the reason.
-- *Given* a posted memo, *when* opened, *then* its PDF opens from `invoiceCredits.creditMemoPdf`. Unposted memos have no PDF.
-- *Given* a user without `credit.memo.view`, *when* opening the tab, *then* the server returns 403 (audited).
+- *Given* `SECURITY_HEADERS_PROFILE` unset (`current`), *when* any response is inspected, *then* its headers are unchanged (SYNC-2 diff empty), and the four existing header lines stay where they are.
+- *Given* `strict`, *when* a JSON API, 4xx/5xx or Better Auth response is inspected, *then* it also has `Cross-Origin-Resource-Policy: same-site` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'self'`, with the existing four headers unchanged.
+- *Given* `strict`, *when* a PDF response (`Content-Type: application/pdf`) is served, *then* it gets no CSP, and preview renders in Chrome, Firefox and Safari through the web app (E2E-4 assertion).
+- *Given* `strict` and `ENABLE_HSTS=true`, *when* served, *then* `Strict-Transport-Security: max-age=31536000; includeSubDomains` is added. It is never added in `current`.
+- *Given* `bootstrap.ts`, *when* read, *then* a comment block documents the binding middleware order (DOMAIN-MODEL).
 
 **In scope:**
-- Credit memo list, refund list, memo detail.
+- `helmet` dependency; `apps/backend/src/config/security-headers.config.ts` (+ spec) registered at slot ④ only in `strict`; profile and HSTS keys; the order comment block.
+- `apps/backend/src/config/scalar-bundle.ts` (+ spec): serve the Scalar docs UI from the local package bundle, so the docs page's strict CSP needs no CDN and docs also work on offline on-prem servers. Used only in `strict`; `current` serves docs exactly as today.
+- Port `test/api-docs-csp.e2e-spec.ts`, running with `strict` on.
 
 **Out of scope:**
-- Any write (CRD-2 to CRD-6).
+- The web `next.config.ts` CSP (unchanged); nginx headers; changing the four existing header lines.
 
 **Technical notes:**
-- oRPC `invoiceCredits.listCreditMemos`, `listRefunds`, `creditMemoPdf`; tables `sales_returns`, `refund_transactions`; capability `credit.memo.view`.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_returns`, `refund_transactions`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default (`current`).
+- Template source: `security-headers.config.ts`, `bootstrap.ts`.
+- This ticket owns the middleware-order comment block (DOMAIN-MODEL ownership table).
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-INV-2
+SYNC-2
 
 ---
 
-**Title:** [CRD-2] Request a credit memo from an issued invoice line
+**Title:** [API-2] Add switches to hide API docs and trim public health details
 
-**Epic:** `mobile-credits`
+**Epic:** `api-hardening`
 
 **Problem / context:**
-M14 and F5: pick an eligible issued invoice and line; show remaining quantity, value and VAT; choose quantity return or price reduction; give reason, condition and an eligible restock choice. Pending and approved credits are reserved against remaining values, VAT follows the saved allocation, and CWT-only corrections are unsupported.
+`setupSwagger` (`/api/v1/docs`, `spec.json`) and the Better Auth `/open-api` endpoint are always on, and `GET /api/v1/health` returns `version`, `environment` and `moduleSchema` to anyone. The template gates docs (`ENABLE_API_DOCS`) and trims health disclosure (commit `c4290c65`). Accounting adds both as switches that default to today.
 
 **User story:**
-As a user with `credit.memo.request` permission, I want to request a credit memo for a returned or repriced line so that the sale is corrected through the supported workflow.
+As an operator, I want to turn off API docs and trim the public health body in production when I choose so that attackers get less reconnaissance.
 
 **Acceptance criteria:**
-- *Given* an issued invoice, *when* a line is chosen, *then* remaining quantity, value and VAT come fresh from the server, net of pending and approved credits.
-- *Given* a price reduction, *when* requested, *then* returned quantity is zero, and no restock is offered.
-- *Given* the request, *when* sent, *then* an `operation_record` stores the UUID and exact payload first, and `invoiceCredits.requestCreditMemo` uses that key.
-- *Given* an over-credit, an incompatible quantity/restock, a modified replay or stale history, *when* submitted, *then* the server rejects it, and no second request exists.
-- *Given* a user without `credit.memo.request`, *when* forcing a request, *then* the server returns 403 (audited).
+- *Given* `ENABLE_API_DOCS` and `HEALTH_DETAILS` unset, *when* `/api/v1/docs`, `spec.json`, `/api/v1/auth/open-api` and `/api/v1/health` are requested, *then* the responses are unchanged (SYNC-2 diff empty).
+- *Given* `ENABLE_API_DOCS=false`, *when* any docs or spec route is requested, *then* the response is 404.
+- *Given* `HEALTH_DETAILS=minimal`, *when* `GET /api/v1/health` is called, *then* the body has `status`, `timestamp` and `checks.database.status` only, and the HTTP status code is the same as in `full` mode.
+- *Given* `HEALTH_DETAILS=minimal`, *when* the existing consumers run, *then* they pass unchanged. These are the backend healthcheck in `docker-compose.yml` (`wget --spider`, status only), plus `scripts/rollout-vapt-fixes.sh` and `scripts/restore-production-login.sh`, which read `checks.database.status`, a field kept in `minimal`.
 
 **In scope:**
-- Source picker, line form, request submission.
+- Two env keys; gates in `bootstrap.ts`/`swagger.config.ts` and `auth.config.ts`; health service shaping.
 
 **Out of scope:**
-- Approval and posting (CRD-3, CRD-4); CWT-only memos (gated, guide §8).
+- Changing the health contract schema. Fields are omitted only in `minimal`, and `moduleSchema` is already optional in `health.schema.ts`. Mark `version` and `environment` optional in the same PR if the contract test needs it, without changing `full` output.
 
 **Technical notes:**
-- oRPC `invoiceCredits.requestCreditMemo`; write-safety kit from INV-6; capability `credit.memo.request`. Credit memo state machine per DOMAIN-MODEL.
-- Risky flow RF-3 Write safety and RF-7 Credit and refund caps (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_returns`, `sales_invoice_line`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: `config/env.config.ts` (`isApiDocsEnabled`), `docs-page.ts`, commit `c4290c65`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-CRD-1, INV-6
+SYNC-2
 
 ---
 
-**Title:** [CRD-3] Approve or reject a credit memo
+**Title:** [API-3] Add an opt-in JSON body for malformed or oversized requests
 
-**Epic:** `mobile-credits`
+**Epic:** `api-hardening`
 
 **Problem / context:**
-M15: authorized approve or reject with a reason. Approval and posting are separate stages, and the current behaviour doesn't require a different person.
+Body-parser errors are raised by raw Express middleware registered in `app.config.ts`, before Nest's `HttpExceptionFilter`. Today they likely return Express's default response (status 400 or 413, non-JSON body). SYNC-2 records the actual output. The template classifies them into the standard JSON error (`common/filters/client-request-error.ts`, PRs #32 and #34).
 
 **User story:**
-As a user with `credit.memo.approve` permission, I want to approve or reject pending credit memos with a reason so that only valid corrections proceed.
+As a client developer, I want malformed and oversized requests answered in the standard JSON error shape when enabled so that every API error parses the same way.
 
 **Acceptance criteria:**
-- *Given* a `requested` memo, *when* approved, *then* `invoiceCredits.approveCreditMemo` moves it to `approved`, and the reason is stored.
-- *Given* rejection, *when* confirmed with a reason, *then* `rejectCreditMemo` moves it to `rejected`, and its reservation is released.
-- *Given* the histories are refreshing, *when* either action is tapped, *then* it is disabled.
-- *Given* a user without `credit.memo.approve`, *when* forcing approval, *then* the server returns 403 (audited).
+- *Given* `CLIENT_ERROR_JSON` unset, *when* malformed JSON or an over-2 MB body is posted, *then* status, headers and body are unchanged (SYNC-2 diff empty).
+- *Given* `CLIENT_ERROR_JSON=true` and malformed JSON, *when* posted, *then* the response is 400 with the standard `{ statusCode, code, message }` body, without stack traces.
+- *Given* `CLIENT_ERROR_JSON=true` and a body over 2 MB, *when* posted, *then* the response is 413 with the standard body.
+- *Given* either mode, *when* an unknown server error is thrown, *then* `http-exception.filter.ts` handling is unchanged.
 
 **In scope:**
-- Approve and reject actions with reason entry.
+- `apps/backend/src/common/filters/client-request-error.ts` (+ spec); an Express error middleware registered after the body parsers only when enabled.
 
 **Out of scope:**
-- Enforcing a second approver (gated, guide §8).
+- Changing `describeApiError` mappings.
 
 **Technical notes:**
-- oRPC `invoiceCredits.approveCreditMemo`, `rejectCreditMemo`; capability `credit.memo.approve`.
-- Risky flow RF-7 Credit and refund caps (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_returns`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: `common/filters/client-request-error.ts`, `http-exception.filter.ts`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-CRD-2
+OBS-1
 
 ---
 
-**Title:** [CRD-4] Post a credit memo and open its PDF
+**Title:** [API-4] Add an opt-in global API throttler
 
-**Epic:** `mobile-credits`
+**Epic:** `api-hardening`
 
 **Problem / context:**
-M15 and F5: posting rechecks scope and caps, keeps the original invoice's identity and financial facts, and creates a separately numbered memo PDF. A repeated post must not create another journal or document.
+Accounting rate-limits only Better Auth routes. The template adds `@nestjs/throttler` globally with a strict tier. Public buyer-link endpoints (`/einvoice/buyer/{token}`) are guessable surfaces, and offline sync reconnect bursts must never be throttled (PRD D12).
 
 **User story:**
-As a user with `credit.memo.post` permission, I want to post an approved memo and see its PDF so that the correction is issued exactly once.
+As an operator, I want to switch on per-client API throttling, with a strict tier on public buyer links, so that token guessing and floods are slowed without hurting staff work.
 
 **Acceptance criteria:**
-- *Given* an `approved` memo, *when* posted, *then* `invoiceCredits.postCreditMemo` returns `posted` with its number, and the memo PDF opens.
-- *Given* the post response is lost, *when* the user retries, *then* the app refreshes first. A repeated post produces no second journal or document (API test).
-- *Given* the original invoice, *when* viewed after posting, *then* its saved facts are unchanged (P10).
-- *Given* a user without `credit.memo.post`, *when* forcing a post, *then* the server returns 403 (audited).
+- *Given* `THROTTLE_ENABLED` unset, *when* the app runs, *then* the throttler guard is not registered, and no route can return a 429 that it couldn't return today (SYNC-2 diff empty).
+- *Given* `THROTTLE_ENABLED=true` but `AUTH_CLIENT_ADDRESS_MODE` isn't `trusted`, *when* starting, *then* the throttler stays off and one warning explains why. Otherwise every browser request through the web proxy would share one key, and buyers would be throttled together.
+- *Given* `THROTTLE_ENABLED=true`, *when* one client address sends more than `THROTTLE_LIMIT` (600) requests in 60 s to authenticated routes, *then* further requests get 429 with `Retry-After`.
+- *Given* enabled, *when* one address exceeds 10 requests in 60 s to `GET /api/v1/einvoice/buyer/{token}` or `/pdf`, *then* it gets 429.
+- *Given* enabled, *when* `/api/v1/einvoice/offline-serial-sync`, `/api/v1/einvoice/offline-blocks`, `/api/v1/ocr/*`, `/api/v1/upload/*` and `/api/v1/health` are called in bursts, *then* they are not throttled.
+- *Given* enabled, *when* the web app receives 429, *then* the existing Retry-After handling in `auth-error.ts`/session recovery shows the wait message, with no new UI.
 
 **In scope:**
-- Post action, result screen, PDF.
+- `ThrottlerModule` (in-memory) registered only when enabled; a guard keyed on `req.ip`; `@SkipThrottle` on exempt routes; a strict decorator on buyer endpoints; env keys.
 
 **Out of scope:**
-- Refunds (CRD-5, CRD-6).
+- Redis storage (RED-2).
 
 **Technical notes:**
-- oRPC `invoiceCredits.postCreditMemo`, `creditMemoPdf`; tables `sales_returns`, `adjustment_documents`; capability `credit.memo.post`.
-- Risky flow RF-3 Write safety, RF-4 Document preparation and RF-7 Credit and refund caps (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_returns`, `adjustment_documents`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: `app.module.ts` throttler block, `shared/guards/throttler-proxy.guard.ts`, `shared/decorators/strict-throttle.decorator.ts`, commit `1b45ba9b`.
+- Depends on AUTH-2 `trusted` mode for per-client keys; this is enforced at startup (see acceptance criteria).
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-CRD-3
+AUTH-2, API-3
 
 ---
-
-**Title:** [CRD-5] Request a linked refund
-
-**Epic:** `mobile-credits`
-
-**Problem / context:**
-M15 and F5: a refund requires a posted memo, is capped by the credit and the actual recorded refundable tender, excludes CWT, and doesn't reverse revenue or VAT again. A refund record never moves money through a bank or card provider.
-
-**User story:**
-As a user with `credit.refund.manage` permission, I want to request a refund linked to a posted memo so that returned tender is recorded correctly.
-
-**Acceptance criteria:**
-- *Given* a posted memo, *when* a refund is requested, *then* the maximum shown comes from the server (credit cap and refundable tender, CWT excluded).
-- *Given* a rejected or unposted memo, *when* the refund action is shown, *then* it is unavailable.
-- *Given* the request, *when* sent, *then* it uses an `operation_record` (UUID and payload persisted first).
-- *Given* paid and unpaid source invoices (fixtures), *when* refunded, *then* outstanding and tender totals match the server's expected values.
-- *Given* a user without `credit.refund.manage`, *when* forcing a request, *then* the server returns 403 (audited).
 
-**In scope:**
-- Refund request form.
-
-**Out of scope:**
-- Approval and posting (CRD-6); moving money (never).
-
-**Technical notes:**
-- oRPC `invoiceCredits.requestRefund`; table `refund_transactions`; capability `credit.refund.manage`.
-- Risky flow RF-3 Write safety and RF-7 Credit and refund caps (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `refund_transactions`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+## Epic: observability
 
-**Dependencies:**
-CRD-4
-
----
-
-**Title:** [CRD-6] Approve, reject and post a linked refund
+**Title:** [OBS-1] Add the shared redaction package and an opt-in structured log mode
 
-**Epic:** `mobile-credits`
+**Epic:** `observability`
 
 **Problem / context:**
-M15: the refund goes through request → approve or reject → post. It must not double-reverse sales or VAT.
+The backend logs through Nest's default `Logger`, with no request ID and no central redaction. Operators read this output with `docker compose logs` (`docs/onpremise.md`). The template adds `packages/observability` (redaction manifest, `redact()`), `nestjs-pino` and request IDs (PRs #67, #38). Accounting adds them behind `LOG_FORMAT=json` and adds its own classes (TINs, buyer-link tokens, PDF URLs).
 
 **User story:**
-As a user with `credit.refund.manage` permission, I want to approve, reject and post refunds so that the refund record is complete and correct.
+As an operator, I want to switch to one JSON log line per request with a request ID and no sensitive values so that I can trace a failed invoice post without exposing data.
 
 **Acceptance criteria:**
-- *Given* a requested refund, *when* approved and then posted, *then* `approveRefund` and `postRefund` move it to `posted`, and sales and VAT totals are not reduced again (API test).
-- *Given* rejection with a reason, *when* confirmed, *then* the status is `rejected`.
-- *Given* a repeated post after a lost response, *when* retried after refresh, *then* there is no second refund record.
-- *Given* a user without `credit.refund.manage`, *when* forcing an action, *then* the server returns 403 (audited).
+- *Given* `LOG_FORMAT` unset (`nest`), *when* the backend starts and serves requests, *then* log output and response headers are unchanged (SYNC-2 diff empty) (no `X-Request-Id`, same startup lines).
+- *Given* `LOG_FORMAT=json`, *when* any API request completes (including auth routes), *then* exactly one JSON line has `requestId`, method, route template, status and duration, and the response has `X-Request-Id`.
+- *Given* `json` mode and an inbound `X-Request-Id` matching `^[A-Za-z0-9._-]{8,128}$`, *when* received, *then* it is reused. Otherwise a UUIDv4 is generated.
+- *Given* `json` mode, *when* a request carries a cookie, authorization header, password, buyer token or TIN, *then* each value is logged as `[redacted]`. Invoice, credit and refund bodies are logged as a byte count only.
+- *Given* `json` mode, *when* existing `new Logger(...)` calls run, *then* they log through pino with no changes to those modules.
 
 **In scope:**
-- Approve, reject and post actions for refunds.
+- `packages/observability` (`redaction.ts`, `redaction-manifest.json`, `analytics-scrub.ts` + specs) with accounting classes.
+- `apps/backend/src/config/pino-logger.config.ts`; `LoggerModule` and `pino-http` at slot ③ registered only in `json` mode; `LOG_FORMAT`, `LOG_LEVEL`.
 
 **Out of scope:**
-- Payment-provider transfers (never).
+- Web proxy request ID (OBS-2); Sentry, OTel and PostHog (OBS-3 to OBS-5).
 
 **Technical notes:**
-- oRPC `invoiceCredits.approveRefund`, `rejectRefund`, `postRefund`; capability `credit.refund.manage`.
-- Risky flow RF-3 Write safety and RF-7 Credit and refund caps (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `refund_transactions`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default (`nest`).
+- Template source: `packages/observability/*`, `config/pino-logger.config.ts`, `config/request-id.spec.ts`.
+- `apps/backend/Dockerfile` uses `turbo prune @repo/backend`, so the new workspace package is included automatically. The production image builds must still pass (SYNC-2).
+- Risky flow **F7 Redaction before export**: every sink (logs, Sentry, PostHog, OTel) calls the same `redact()`. Keys matching a manifest class are replaced; unknown nested payloads on money endpoints are dropped, not passed through. Why risky: one missed path leaks personal data to a third party.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-CRD-5
+API-1
 
 ---
 
-## Epic: mobile-delivery
+**Title:** [OBS-2] Carry the request ID through the web proxy
 
-**Title:** [DLV-1] Create and share a buyer link
+**Epic:** `observability`
 
-**Epic:** `mobile-delivery`
-
 **Problem / context:**
-M13 and F7: for an eligible issued electronic invoice, create an expiring buyer link (7 days) and share it. Link creation and email are separate operations, and the app never promises permanent access.
+The Next proxy (`apps/web/app/api/v1/[...path]/route.ts`) forwards a fixed header list without `X-Request-Id`, so support can't match a browser error to a backend log line in structured mode. Showing a reference to users is a UI change, so it is behind a flag. The template's `global-error.tsx` is deferred (PRD D20).
 
 **User story:**
-As a user with `invoice.delivery.send` permission, I want to create a buyer link and share it from my phone so that the buyer can view their invoice.
+As a support engineer, I want the browser's API calls to carry the same request ID as the backend log so that I can find a failing request from the network tab, and optionally from the error toast.
 
 **Acceptance criteria:**
-- *Given* an issued electronic invoice, *when* "Create buyer link" is tapped, *then* `einvoiceFunctional.createBuyerLink` returns the link and its expiry, both shown to the user.
-- *Given* the link, *when* shared, *then* it goes through the OS share sheet and is never logged, sent to analytics or included in crash reports (scrubber test).
-- *Given* a draft, historical or paper record, *when* its actions are shown, *then* buyer link creation is absent.
-- *Given* a user without `invoice.delivery.send`, *when* forcing creation, *then* the server returns 403 (audited).
+- *Given* the backend in `nest` mode, *when* a browser API call is proxied, *then* the request and the responses are unchanged (SYNC-2 diff empty) (no request ID header added).
+- *Given* the backend in `json` mode, *when* a call is proxied, *then* the proxy forwards an inbound `X-Request-Id` if valid and returns the backend's `X-Request-Id` to the browser.
+- *Given* `NEXT_PUBLIC_SHOW_ERROR_REFERENCE` unset, *when* an API 5xx toast appears, *then* it is unchanged.
+- *Given* `NEXT_PUBLIC_SHOW_ERROR_REFERENCE=true`, *when* an API 5xx toast appears, *then* it adds one line, "Reference: <first 8 characters>".
 
 **In scope:**
-- Buyer link action, copy and share.
+- `x-request-id` added to `FORWARDED_REQUEST_HEADERS` (passed through only if present); the reference line behind the flag.
 
 **Out of scope:**
-- Email (DLV-2); public buyer view (DLV-4).
+- `global-error.tsx` and any new error page (PRD D20); Sentry capture (OBS-3).
 
 **Technical notes:**
-- oRPC `einvoiceFunctional.createBuyerLink`; table `buyer_invoice_links`; capability `invoice.delivery.send`; P14.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `buyer_invoice_links`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default. Forwarding a header the backend ignores in `nest` mode changes nothing.
+- Template source: `core/lib/api-error.ts`.
+- Keep the proxy-loop guard and `PROXY_HOP_HEADER` intact.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-INV-2
+OBS-1
 
 ---
 
-**Title:** [DLV-2] Email an invoice and show delivery history
+**Title:** [OBS-3] Add Sentry error reporting, off by default
 
-**Epic:** `mobile-delivery`
+**Epic:** `observability` · **Also touches:** `deps`
 
 **Problem / context:**
-M13: send through the existing SMTP and show delivery attempts. Pending, failed, unknown and SMTP accepted are distinct, and SMTP accepted is not proof of inbox delivery. A mail timeout is never shown as delivered or resent automatically.
+The template reports backend and web errors to Sentry with request-ID tagging (`instrument.ts`, `sentry-exception.filter.ts`, web `sentry.*.config.ts`). Accounting has none. Per PRD D3 it is off unless a deployment enables it. When off, the build and bundle must be unchanged.
 
 **User story:**
-As a user with `invoice.delivery.send` permission, I want to email an invoice to the buyer and see what happened so that I know whether it was sent.
+As an operator of a cloud deployment, I want server and browser errors reported to Sentry with the request ID when I enable it so that I learn about failures before users report them.
 
 **Acceptance criteria:**
-- *Given* an eligible issued invoice, *when* sent, *then* `einvoiceFunctional.sendToBuyer` is called once, and the history from `buyerDeliveryHistory` shows the new attempt.
-- *Given* each delivery state, *when* shown, *then* it uses distinct wording, and "SMTP accepted" never reads "delivered".
-- *Given* a timeout, *when* it happens, *then* the attempt shows as unknown, and the app offers "check again", not an automatic resend.
-- *Given* a user without `invoice.delivery.send`, *when* forcing a send, *then* the server returns 403 (audited).
+- *Given* `SENTRY_ENABLED` and `NEXT_PUBLIC_SENTRY_ENABLED` unset, *when* the apps are built and run, *then* `next.config.ts` is not wrapped with `withSentryConfig`, no file in `.next/static` contains `sentry`, and no request goes to any Sentry host. The SYNC-2 diff shows only the server-side no-op hook.
+- *Given* both enabled with DSNs, *when* a 5xx occurs, *then* one event arrives tagged `request_id`, passed through `redact()` (no cookies, tokens, TINs or bodies).
+- *Given* enabled, *when* a 4xx client error occurs, *then* no event is sent.
+- *Given* enabled, *when* source maps upload, *then* it happens only if `SENTRY_AUTH_TOKEN` is set in CI, and maps aren't served publicly.
 
 **In scope:**
-- Send action, delivery history list.
+- `@sentry/nestjs`, `@sentry/nextjs` catalog entries; `apps/backend/src/instrument.ts` (loaded only when enabled), `config/sentry-request-id.ts`, `common/filters/sentry-exception.filter.ts` (registered only when enabled).
+- Web: **edit** the existing `instrumentation.ts` (keep `await import("@/services/orpc/orpc-server")` first and unchanged) and `instrumentation-client.ts` (keep `installAbortSignalCompatibility()` first; `abort-signal-compat.test.mjs` must pass unmodified). Add Sentry calls behind a dynamic import only when enabled.
+- New `sentry.server.config.ts` and `sentry.edge.config.ts`; conditional `withSentryConfig`; `docs/sentry.md` with the on-prem consent rule.
 
 **Out of scope:**
-- Push notifications (not presumed).
+- `global-error.tsx` (PRD D20); the template's `/sentry-diagnostics` page.
 
 **Technical notes:**
-- oRPC `einvoiceFunctional.sendToBuyer`, `buyerDeliveryHistory`; table `invoice_delivery_events`; capability `invoice.delivery.send`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `invoice_delivery_events`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: listed files, `docs/sentry.md`, commit `88a9d765`.
+- Risky flow F7 applies (`beforeSend` → `redact()`).
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-DLV-1
+OBS-1, OBS-2
 
 ---
 
-**Title:** [DLV-3] Scan a printed invoice QR
+**Title:** [OBS-4] Add OpenTelemetry traces and metrics, off by default
 
-**Epic:** `mobile-delivery`
+**Epic:** `observability`
 
 **Problem / context:**
-M13 and M28: the printed QR opens an authenticated invoice lookup that still needs the right session, company and branch. A numeric invoice ID never grants workspace access, and scanned hosts and routes are restricted.
+The template exports backend traces and metrics over OTLP with Postgres instrumentation (PRs #65, #72; `telemetry.ts`, `config/otel-config.ts`). Invoice posting, PDF preparation and BIR paths are unmeasured.
 
 **User story:**
-As a user with `invoice.register.view` permission, I want to scan a printed invoice's QR so that I can open its record quickly.
+As an operator, I want request and database spans exported to our collector when I enable it so that I can see where invoice posting spends its time.
 
 **Acceptance criteria:**
-- *Given* a QR for `/accounting/sales-invoice/scan/{id}` on the configured host, *when* scanned, *then* the app loads the invoice through the server in the current workspace and opens INV-2 detail.
-- *Given* a QR for another company's invoice or an altered ID, *when* scanned, *then* the server denies it, and the app discloses nothing about the invoice.
-- *Given* a QR for an unsupported host or a buyer link, *when* scanned, *then* staff details never open; a buyer link opens the public view (DLV-4).
-- *Given* camera permission is denied, *when* scanning, *then* manual invoice number search remains available.
-- *Given* a user without `invoice.register.view`, *when* a valid staff QR is scanned, *then* the server returns 403 and audits it, and the app shows the denied state.
+- *Given* `OTEL_ENABLED` unset, *when* the backend runs, *then* no OTel package is loaded (`main.ts` imports `telemetry.ts` only when enabled), and the SYNC-2 diff is empty.
+- *Given* `OTEL_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT`, *when* a request runs, *then* an HTTP span with child `pg` spans is exported, with `service.name` = `OTEL_SERVICE_NAME`.
+- *Given* enabled, *when* `pg` spans are exported, *then* `db.statement` carries no bind values.
+- *Given* enabled and an unreachable collector, *when* requests run, *then* latency is unaffected (async batch export), and drops are logged at most once per minute.
 
 **In scope:**
-- QR scanner screen; scan routing via the DLV-4 allowlist.
+- `apps/backend/src/telemetry.ts`, `config/otel-config.ts` (+ spec), env keys, `docs/opentelemetry.md`.
 
 **Out of scope:**
-- Generating QR copies (server).
+- Web tracing; dashboards.
 
 **Technical notes:**
-- Camera package added (e.g. `mobile_scanner`); capability `invoice.register.view`.
-- Risky flow RF-6 Link and QR authorization (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: listed files, `docs/opentelemetry.md`. Risky flow F7 applies to span attributes.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-DLV-4
+OBS-1
 
 ---
 
-**Title:** [DLV-4] Open verified app links for buyer and scan destinations
+**Title:** [OBS-5] Add PostHog analytics and feature flags, off by default
 
-**Epic:** `mobile-delivery`
+**Epic:** `observability`
 
 **Problem / context:**
-M28 and P14: configure verified app links only for approved hosts and route forms, `/buyer-invoice/[token]` and `/accounting/sales-invoice/scan/[id]`. Public buyer links show only the bound invoice until expiry. Deep links pause for sign-in and reauthorize afterwards.
+The template adds PostHog analytics and server-evaluated feature flags on web and backend, with a first-party `/ingest` proxy and analytics scrubbing (PR #64; `common/analytics/*`, `core/lib/posthog-*.ts`). Accounting has no feature-flag mechanism for gradual rollouts.
 
 **User story:**
-As a public buyer-link holder, I want the link to open my invoice in the app or browser so that I can view and download it without an account.
+As a product owner of a cloud deployment, I want anonymised usage analytics and server-side feature flags when enabled so that we can roll out invoicing changes gradually and measure use.
 
 **Acceptance criteria:**
-- *Given* Android App Links (`assetlinks.json`) and iOS Universal Links (`apple-app-site-association`) for the configured web host, *when* a buyer link is tapped, *then* the app opens the public buyer view via `einvoiceFunctional.publicInvoice` and `publicInvoicePdf`, with no workspace and no staff actions.
-- *Given* an expired or foreign token, *when* opened, *then* the app shows the expired state and reveals no invoice data.
-- *Given* a link to any other host or route, *when* received, *then* the app ignores it, and doesn't navigate to an external URL.
-- *Given* a scan-destination link while signed out, *when* opened, *then* the app asks for sign-in and then checks access again before showing anything (DLV-3).
+- *Given* `POSTHOG_ENABLED` and `NEXT_PUBLIC_POSTHOG_ENABLED` unset, *when* the apps run, *then* no PostHog script loads, no file in `.next/static` contains `posthog`, `/ingest` returns 404, `FeatureFlagsService.isEnabled()` returns the code default, and the SYNC-2 diff is empty.
+- *Given* both enabled, *when* a signed-in user views pages, *then* events carry only hashed user and company IDs, with properties passed through `analytics-scrub` (no emails, TINs, amounts or invoice numbers).
+- *Given* enabled, *when* `/buyer-invoice/[token]` pages are visited, *then* no analytics fire.
+- *Given* enabled and PostHog slow or down, *when* a flag is evaluated, *then* the code default returns within 500 ms.
 
 **In scope:**
-- Add `/buyer-invoice/*` and `/accounting/sales-invoice/scan/*` to the ACC-3 allowlist and `.well-known` files; public buyer view screen.
+- Backend `common/analytics/*`; web `core/lib/posthog-*.ts` (dynamic import only when enabled); `app/ingest` route; env keys; `docs/posthog.md`.
 
 **Out of scope:**
-- QR camera scanning (DLV-3).
+- Any specific feature flag or dashboard; any change to the offline worker (if `/ingest` needs a worker exemption, raise a separate ticket).
 
 **Technical notes:**
-- Extends the ACC-3 app-link foundation (ACC-3 owns the files). Risky flow RF-6 Link and QR authorization.
-- The buyer view is public: no capability key; the token is the only authority, per guide §2.
-- Buyer tokens are never logged or cached across accounts.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `buyer_invoice_links`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: listed files, `docs/posthog.md`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-DLV-1, ACC-3
+OBS-1
 
 ---
-
-## Epic: mobile-offline
-
-**Title:** [OFF-1] Prepare the device for offline capture
-
-**Epic:** `mobile-offline`
 
-**Problem / context:**
-M24 and F6: preparation is required online for one user, company and concrete branch. The lease ends after 24 hours or at session expiry, whichever is earlier. Only explicitly prepared, supported draft work may run offline (P12).
-
-**User story:**
-As a user with `invoice.draft.write` permission, I want to prepare my phone for offline capture while online so that I can keep drafting invoices during an outage.
-
-**Acceptance criteria:**
-- *Given* a concrete branch online, *when* "Prepare for offline" is tapped, *then* `GET /offline/context` is stored as a `prepared_snapshot` with revision and lease expiry, and the screen shows the user, company, branch and expiry.
-- *Given* All branches or a read-only workspace, *when* preparing, *then* it is refused with the reason.
-- *Given* the lease expires or the session ends, *when* checked, *then* offline capture is disabled until prepared again online.
-- *Given* a user without `invoice.draft.write`, *when* preparing, *then* the server returns 403 (audited).
-
-**In scope:**
-- Preparation screen and status; `prepared_snapshot` table (drift migration).
-
-**Out of scope:**
-- Capture (OFF-2); sync (OFF-3).
-
-**Technical notes:**
-- Endpoint `GET /offline/context`; capability `invoice.draft.write`. Offline draft state machine per DOMAIN-MODEL.
-- Risky flow RF-5 Offline draft (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `prepared_snapshot`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
-
-**Dependencies:**
-WSP-2, INV-6
+## Epic: redis-optional
 
----
-
-**Title:** [OFF-2] Capture an offline draft
+**Title:** [RED-1] Share auth rate-limit counters in Redis when configured
 
-**Epic:** `mobile-offline`
+**Epic:** `redis-optional` · **Also touches:** `auth-hardening`
 
 **Problem / context:**
-M24 and F6: capture a local draft, persist its operation UUID and `OFF-YYYYMMDD-HHmmssSSS-<operation UUID>` reference, and show "Draft, not issued". The limits are 128 KiB per payload and 200 unsynced rows, and device time is provenance only.
+Better Auth's rate-limit counters are in-memory per process, so several backend replicas multiply the sign-in limit. The template stores them in Redis with a resilient fallback (`packages/auth/src/rate-limit-storage.ts`, PR #59). Per PRD D4, Redis is optional.
 
 **User story:**
-As a user with `invoice.draft.write` permission, I want to capture invoice drafts in airplane mode so that sales aren't lost during an outage.
+As an operator running several backend replicas, I want sign-in limits shared across replicas so that the limit means the same thing however many instances run.
 
 **Acceptance criteria:**
-- *Given* a valid prepared lease, *when* a draft is saved offline, *then* an `offline_draft` row with UUID, OFF reference, payload hash and capture time is written to the encrypted database before the screen confirms.
-- *Given* airplane mode and an app restart, *when* reopened, *then* the draft is still there with the same OFF reference.
-- *Given* 200 unsynced rows or a payload over 128 KiB, *when* saving, *then* the app refuses with the reason.
-- *Given* any offline draft, *when* displayed, *then* it reads "Draft – not issued" and never shows an official number.
-- *Given* a user without `invoice.draft.write`, or a lease that belongs to another user or context, *when* capture is attempted, *then* the app refuses locally, and the server rejects the operation at sync with 403 (audited).
+- *Given* `REDIS_URL` unset, *when* the backend starts, *then* no Redis client is created, Better Auth rate limiting is configured exactly as today, and the SYNC-2 diff is empty.
+- *Given* `REDIS_URL` set and two replicas, *when* one client fails sign-in 11 times across both, *then* the 11th gets 429.
+- *Given* Redis hangs or is down, *when* a sign-in arrives, *then* the counter operation times out within 250 ms and falls back to in-memory for that request, and a warning is logged at most once per minute.
+- *Given* keys, *when* written, *then* they are prefixed with `REDIS_KEY_PREFIX` (`qeinvoicing`) and expire with the window.
 
 **In scope:**
-- Offline editor mode using the prepared snapshot; `offline_draft` table (drift migration).
+- `apps/backend/src/common/redis/{redis.module,redis.provider}.ts`, `packages/auth/src/rate-limit-storage.ts` (+ specs); `rateLimit.customStorage` wiring only when `REDIS_URL` is set; env keys; docs.
 
 **Out of scope:**
-- Payments or collections offline (never, P12).
+- Throttler storage (RED-2); sessions in Redis (not wanted); adding Redis services to any compose file.
 
 **Technical notes:**
-- Local tables per DOMAIN-MODEL; capability `invoice.draft.write`.
-- Risky flow RF-5 Offline draft (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `offline_draft`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: listed files, PRs #59 and #68.
+- Risky flow **F4 Resilient counter store**: try Redis with a timeout. On timeout or error, use in-memory and mark it degraded; retry Redis after a cool-down. Failure branch: never throw to the caller. Why risky: a hung Redis would otherwise hang every sign-in (the template's PR #68 incident).
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-OFF-1
+AUTH-2
 
 ---
 
-**Title:** [OFF-3] Sync queued drafts and review outcomes
+**Title:** [RED-2] Share throttler counters in Redis and keep health responsive
 
-**Epic:** `mobile-offline`
+**Epic:** `redis-optional` · **Also touches:** `api-hardening`
 
 **Problem / context:**
-F6 and M24: on reconnect, authenticate the original user and sync the exact original operation. The server acknowledgement maps the draft to a record or serial, then it is reviewed and posted online. Timeouts stay unconfirmed, and old unverifiable entries are never rewritten.
+API-4's throttler counts in memory. With replicas it should share counters, and a hung Redis must not hang requests or the health check (template PR #68, `resilient-throttler.storage.ts`).
 
 **User story:**
-As a user with `invoice.draft.write` permission, I want my offline drafts to sync once I'm back online so that each becomes exactly one server draft I can review and post.
+As an operator, I want API throttling shared across replicas without Redis becoming a single point of failure so that scale-out doesn't weaken limits or availability.
 
 **Acceptance criteria:**
-- *Given* connectivity and the same user, company and branch, *when* sync runs (manual or on open), *then* each draft is sent via `POST /offline/sync` with its original UUID and payload, deterministically in capture order.
-- *Given* the same operation replayed after a lost acknowledgement, *when* synced, *then* at most one server record exists (API test).
-- *Given* a different signed-in user or company, *when* sync is attempted, *then* drafts of other contexts are not sent.
-- *Given* an accepted sync, *when* shown, *then* the draft displays its server record and serial mapping, still as a draft, and links to INV-8 for review and post.
-- *Given* failed or unconfirmed outcomes, *when* shown, *then* each has its own state. Editing a failed draft creates a new operation, and the old one stays recorded.
-- *Given* a user whose `invoice.draft.write` was removed while offline, *when* sync runs, *then* the server returns 403 (audited), and the drafts stay `failed` and visible for review.
+- *Given* `REDIS_URL` unset, *when* running, *then* the throttler (if enabled) uses in-memory storage, the health body has no `redis` entry, and the SYNC-2 diff is empty.
+- *Given* `REDIS_URL` set and `THROTTLE_ENABLED=true`, *when* two replicas serve one client, *then* the 600/min limit is enforced in total.
+- *Given* `REDIS_URL` set and Redis blackholed, *when* `GET /api/v1/health` is called, *then* it answers within 1 s, the overall status stays `ok` while the database is up, and `checks.redis.status: "down"` appears only in `HEALTH_DETAILS=full`.
+- *Given* Redis blackholed, *when* API requests arrive, *then* p95 latency rises by no more than 300 ms and no request fails because of Redis.
 
 **In scope:**
-- Sync service (foreground only), outcome list, review links.
+- `@nest-lab/throttler-storage-redis`, `common/redis/resilient-throttler.storage.ts` (+ spec), a health Redis check with timeout (only when `REDIS_URL` is set).
 
 **Out of scope:**
-- OS background sync (not promised).
+- Adding Redis to any compose file (documented as optional only).
 
 **Technical notes:**
-- Endpoint `POST /offline/sync`; risky flow per the offline draft state machine; capability `invoice.draft.write`.
-- Risky flow RF-5 Offline draft (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `offline_draft`, `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class B. Off by default.
+- Template source: `common/redis/resilient-throttler.storage.ts`, `app.module.ts` throttler block, PR #68. Risky flow F4 applies.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-OFF-2
+RED-1, API-4
 
 ---
+## Epic: e2e
 
-**Title:** [OFF-4] Handle unsynced drafts at sign-out and user change
+**Title:** [E2E-1] Guard developer seed and schema commands against protected databases
 
-**Epic:** `mobile-offline`
+**Epic:** `e2e` · **Also touches:** `deps`
 
 **Problem / context:**
-M03, M24, G05 and PRD D3: phones may be shared. Unsynced drafts stay encrypted and bound to their user, company and branch, visible only to that user after they sign in again. Discarding requires an explicit warning with the count.
+The root `db:seed` script runs `push` and then `seed`, and `db:fresh`, `db:push` and `db:migrate` exist. Pointed at the shared `invoicing` database by a developer or AI assistant, they could alter or reseed data the other application uses. The template added a seed guard (`packages/db/src/seed-guard.ts`, commit `7fab5ac8`). Production paths legitimately push schema (`bootstrap-onprem.ts` runs `drizzle-kit push --force`; `start-production.mjs` runs `module-schema-command`), so the guard must never touch them (PRD D18).
 
 **User story:**
-As a user with `invoice.draft.write` permission, I want to be warned about unsynced drafts when I sign out so that I never lose work or expose it to the next person.
+As a tech lead, I want the developer database commands to refuse protected or production databases so that no developer or AI assistant can change the shared database by accident.
 
 **Acceptance criteria:**
-- *Given* unsynced drafts, *when* signing out, *then* the app shows the count and offers "Keep for me" (default) or "Discard", which needs a second confirmation.
-- *Given* "Keep for me", *when* user B signs in, *then* B can't see or sync A's drafts (automated test).
-- *Given* user A signs back in, *when* the app opens, *then* A's drafts reappear and can sync after preparation checks.
-- *Given* an interrupted sign-out, *when* reopened, *then* the app never reports that unsynced work reached the server.
-- *Given* user B, who lacks `invoice.draft.write` in A's company, *when* B forces a sync of A's draft IDs, *then* the server returns 403 (audited), and nothing is created.
+- *Given* a database name not in `SEED_PROTECTED_DATABASES` (default `invoicing`) and `NODE_ENV` not `production`, *when* `pnpm db:push`, `db:seed`, `db:fresh` or `db:migrate` runs, *then* it behaves exactly as today.
+- *Given* the target database name is protected, or `NODE_ENV=production`, *when* any of those four commands runs, *then* it exits 1 before any write, with a message naming the database and the override.
+- *Given* `SEED_ALLOW_PROTECTED_DATABASE` equals the exact protected name, *when* the command runs, *then* it proceeds and logs one line with the OS user, database name and command.
+- *Given* `pnpm --dir packages/db bootstrap:onprem`, `module-schema`, `apply-custom-migrations`, `repair:*`, `scripts/import-4m-client.mjs`, `scripts/setup-onprem.sh`, `scripts/upgrade-module-schema.sh` and `apps/backend/start-production.mjs`, *when* run as documented today, *then* they behave exactly as before. A test asserts that none of them import `seed-guard`.
+- *Given* `packages/db/test/`, *when* run, *then* the tests cover every branch with no real database.
 
 **In scope:**
-- Sign-out dialog; per-user draft visibility filter.
+- `packages/db/src/seed-guard.ts` (+ test).
+- A thin wrapper so only the four **root** scripts `db:push`, `db:seed`, `db:fresh` and `db:migrate` call the guard first, for example `"db:push": "node scripts/guard-db.mjs && turbo -F @repo/db push"`.
+- README notes; AGT-1 rule cross-reference.
 
 **Out of scope:**
-- Exporting drafts off the phone (not supported).
+- `packages/db` scripts called directly by production paths, and `drizzle.config` (must stay untouched).
+- Any authorized import or repair script; e2e seed data (E2E-2).
 
 **Technical notes:**
-- Extends WSP-2 purge; capability `invoice.draft.write`.
-- Risky flow RF-5 Offline draft (DOMAIN-MODEL).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `offline_draft`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class C. Developers targeting `invoicing` with the four root commands now need the explicit override; everything else is unchanged.
+- The documented operations use `pnpm --filter @repo/db ...` (`docs/cas-invoice-seed.md`, `docs/invoicing-client-branches.md`) and already carry their own `--apply --expected-database` or `assertInvoicingDemoTarget` checks, so they are unaffected. Package-level `push`, `fresh` and `drop` stay unguarded by design (zero-impact rule); this is recorded in the ledger as a known gap.
+- Risky flow **F2 Seed guard**: parse the database name from `DATABASE_URL` without connecting, check `NODE_ENV`, check the protected list, then run the command or exit. Failure branch: any check fails → exit 1, nothing written. Why risky: it is the one barrier between a wrong `.env` and the other application's data, and it must not stop on-prem installs, which push schema in production by design.
+- Template source: `packages/db/src/seed-guard.ts`, commit `7fab5ac8`, PR #52 (soft skip).
+- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `sessions`, `accounts`, `verifications`, `user_page_access`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-OFF-3
+SYNC-1
 
 ---
 
-**Title:** [OFF-5] View manual invoice history
+**Title:** [E2E-2] Add the Playwright package with a sign-in journey in CI
 
-**Epic:** `mobile-offline`
+**Epic:** `e2e` · **Also touches:** `ci-quality`
 
 **Problem / context:**
-M25: a read-only legacy/manual paper history with a period filter, refresh/read/empty/error states and print. It links to the Downtime Report form and never adds issue or post actions.
+Accounting has `@playwright/test` (for PDF rendering) but no browser e2e suite. The template's `packages/e2e-web` runs Playwright against a seeded disposable database in CI (PRs #20, #41). Accounting already maintains an additive demo seeder, `pnpm --filter @repo/db seed:invoicing --credentials-file PATH`. It creates two client companies, admins, head-office staff and branch staff, and refuses any database not named `invoicing` (`assertInvoicingDemoTarget`). Reusing it means no new seeding code.
 
 **User story:**
-As a user with `downtime.manual.view` permission, I want to review manual invoices recorded during downtime so that I can check paper records from my phone.
+As a developer, I want a browser test to sign in and reach the invoice workspace on every PR so that auth and shell regressions are caught.
 
 **Acceptance criteria:**
-- *Given* a period, *when* loaded, *then* records show with their paper-register identity distinct from legacy rows.
-- *Given* any record, *when* opened, *then* no issue, post, credit or buyer-link action exists.
-- *Given* the source-record PDF copy, *when* opened, *then* it is labelled as a copy, not an original scan, and is available only in the All branches review context. A concrete branch scope is rejected by the server (M25).
-- *Given* a user without `downtime.manual.view`, *when* opening, *then* the server returns 403 (audited).
+- *Given* a CI run, *when* the `Web e2e` job starts, *then* it starts a throwaway Postgres container whose database is named `invoicing`. It runs `pnpm --filter @repo/db push` and `pnpm --filter @repo/db seed:invoicing --credentials-file <temp file>` against it, builds and starts the backend and web, and runs Playwright Chromium.
+- *Given* the e2e harness, *when* it starts, *then* it creates and owns the database container itself (CI service container, or `docker run` on a random local port) and never reads `DATABASE_URL` from any `.env` file or the shell, so it can't reach the shared database.
+- *Given* the seeded North client administrator (from the credentials file), *when* `auth.spec.ts` signs in with email and password, *then* the browser lands on `/dashboard` with the company and branch shown, and the session cookie is HttpOnly.
+- *Given* wrong credentials, *when* submitted, *then* `auth-negative.spec.ts` sees the generic error and no session cookie.
+- *Given* a failure, *when* the job ends, *then* the Playwright report is uploaded as an artifact, with no secrets in it.
+- *Given* local use, *when* `E2E_NO_WEBSERVER=1`, *then* the suite reuses running servers, per README.
 
 **In scope:**
-- History list, detail, print.
+- `packages/e2e-web` (config, fixtures, global setup and teardown, `auth.spec.ts`, `auth-negative.spec.ts`, `authenticated.spec.ts`).
+- Harness-owned database lifecycle (start, push, demo seed, stop); credentials read from the temp file and never logged or uploaded.
+- New `Web e2e` job in `ci.yml`; `turbo.json` `test:e2e` `passThroughEnv`.
 
 **Out of scope:**
-- Recording paper (OFF-8).
+- Offline-worker tests (E2E-3); header and isolation tests (E2E-4); invoice journey (E2E-5).
 
 **Technical notes:**
-- Functional manual-invoice reads per FND-1; table `looseleaf_source_documents`; capability `downtime.manual.view`.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `looseleaf_source_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (test package and CI only; `packages/e2e-web` is a dev-only workspace package that `turbo prune @repo/backend` and `@repo/web` exclude).
+- Template source: `packages/e2e-web/*`, `ci.yml` `Web e2e auth` job, `docs/CRITICAL-JOURNEYS.md`. The template's `seed-e2e-users.ts` is **not** ported; accounting's `seed:invoicing` replaces it.
+- `seed:invoicing` is existing code and is used unchanged. Package-level `push` is not wrapped by the E2E-1 guard, which covers only the root scripts.
+- The auth secret is generated per run (`openssl rand -base64 32`), so no placeholder secret is used even after AUTH-1 lands.
+- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `accounts`, `user_page_access`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-FND-4
+E2E-1, CI-1
 
 ---
 
-**Title:** [OFF-6] View offline numbers and reconciliation with branch scope
+**Title:** [E2E-3] Prove the offline worker never caches auth or failed responses
 
-**Epic:** `mobile-offline`
+**Epic:** `e2e` · **Also touches:** `observability`
 
 **Problem / context:**
-M26 and G04: retained block and issued-number facts, provisional-to-server mapping and status/review. The reconciliation and notice reads filter by company only, so this ticket adds server branch predicates before assigned-branch staff see them. New reservations stay gated.
+The template found real service-worker bugs: token responses cached, 5xx navigations cached, RSC error payloads cached (PRs #46, #47, #48; `sw-*.spec.ts`). Accounting's own offline worker (`apps/web/app/offline-worker.js/route.ts`) is kept (PRD D7), but nothing tests it for these cases.
 
 **User story:**
-As a user with `downtime.reconciliation.view` permission, I want to see how offline references mapped to server serials in my scope so that I can confirm downtime work reconciled correctly.
+As a security reviewer, I want browser tests proving the offline worker never stores auth, buyer-link or failed responses so that a shared device can't replay another user's session or a broken page.
 
 **Acceptance criteria:**
-- *Given* assigned-branch staff, *when* calling the reconciliation or notice reads, *then* the server returns only their branch's rows (or 403 if product decides the screens are company-wide only, recorded in the PR). Administrators see the same results as today.
-- *Given* the screens, *when* loaded, *then* block history and mappings show with original serials unchanged and no reserve, finalize or renumber action.
-- *Given* a hidden route to reservation, *when* attempted, *then* the server keeps it gated, and the app has no such route (REL-1).
-- *Given* a user without `downtime.numbers.view` or `downtime.reconciliation.view`, *when* opening, *then* the server returns 403 and audits it.
+- *Given* a signed-in session with the worker active, *when* `/api/v1/auth/*` and `/api/v1/einvoice/buyer/*` responses pass through, *then* none appear in any Cache Storage entry.
+- *Given* the backend returns 5xx for a navigation, *when* the page is reloaded after recovery, *then* the fresh page is served, not the error.
+- *Given* sign-out, *when* complete, *then* the workspace-namespaced caches and drafts for that user are cleared or unreadable, per handoff P03.
+- *Given* any failing case, *when* found, *then* that test is marked `test.fixme` with a link to a **new** ticket for the fix, and the ledger records it. This PR doesn't change the worker.
 
 **In scope:**
-- Backend branch predicates for the reconciliation and notice reads, with tests; mobile read-only lists.
+- `packages/e2e-web/tests/offline-worker-*.spec.ts`.
 
 **Out of scope:**
-- Reservations (gated, guide §8); the downtime report (OFF-7).
+- Any change to `apps/web/app/offline-worker.js/route.ts` (a fix becomes its own ticket with product sign-off); replacing the worker with Serwist (PRD D7).
 
 **Technical notes:**
-- `offline-serial.service.ts`, reconciliation service, `company-branch-scope.ts`; capabilities `downtime.numbers.view`, `downtime.reconciliation.view`.
-- Web: administrators unchanged (SYNC-2 diff); any change for staff on the web is listed in the PR for product sign-off.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `offline_number_blocks`, `offline_number_usage`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (tests only).
+- Risky flow **F6 Worker caching**: request → worker strategy → cache-put allowed only for 2xx, same-origin, non-auth, non-buyer, prepared shell assets. Failure branch: any other response is network-only. Why risky: cached auth or tenant data on shared terminals crosses users.
+- Template source: `packages/e2e-web/service-worker.ts`, `tests/sw-token-exclusion.spec.ts`, `sw-navigation-5xx.spec.ts`, `sw-rsc-error-cache.spec.ts`.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-FND-4
+E2E-2
 
 ---
 
-**Title:** [OFF-7] View and export the downtime report with branch scope
+**Title:** [E2E-4] Assert security headers and workspace cache isolation in the browser
 
-**Epic:** `mobile-offline`
+**Epic:** `e2e` · **Also touches:** `api-hardening`
 
 **Problem / context:**
-M27 and G04: date and device-user filters, retained paper/offline/legacy evidence and totals, and CSV/PDF export. Report and export loading is company-scoped, so this ticket adds the server branch predicate. The same filter must give consistent preview and export, without invented timestamps.
+API-1 changes header plumbing, and the workspace model (company and branch headers, P02 and P03) is the core tenant boundary. The template's `security-headers.authenticated.spec.ts` and `cache-isolation.authenticated.spec.ts` show the pattern.
 
 **User story:**
-As a user with `downtime.report.view` permission, I want to view and export what was issued during downtime in my scope so that I can reconcile paper with electronic records.
+As a security reviewer, I want browser tests proving headers stay set and one user's workspace data never shows for another so that tenant isolation regressions fail CI.
 
 **Acceptance criteria:**
-- *Given* assigned-branch staff, *when* calling the report or export, *then* the server returns only their branch's rows; administrators see today's results.
-- *Given* filters, *when* loaded, *then* totals and rows come from the server, and date-only evidence stays date-only.
-- *Given* a paper record and its linked source copy, *when* totalled, *then* sales aren't counted twice, and export uses the same filters.
-- *Given* a user without `downtime.report.view`, *when* opening, *then* the server returns 403 and audits it.
+- *Given* an authenticated page and API call, *when* responses are inspected, *then* the API-1 header set is present and the invoice PDF preview still renders in its frame.
+- *Given* the North administrator signs out and the South administrator signs in on the same browser, *when* South opens the invoice list, *then* no North invoice numbers, customers or PDFs appear, including from React Query or the worker cache.
+- *Given* a staff user assigned to branch X, *when* they set `x-workspace-branch-id` to branch Y manually, *then* the API denies the request (403) and the UI shows the denied state.
 
 **In scope:**
-- Backend branch predicate for the report and export reads, with tests; mobile report screen, export and share.
+- Two specs using the demo seed's North and South companies and the North branch staff user (`branch-1@north.demo.quanby.example`).
 
 **Out of scope:**
-- Recording paper evidence (OFF-8).
+- Fixing isolation bugs that aren't found (none are assumed).
 
 **Technical notes:**
-- Report operations per FND-1; capability `downtime.report.view`.
-- Web: administrators unchanged (SYNC-2 diff); staff changes listed for product sign-off.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `looseleaf_source_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (tests only).
+- Template source: `tests/security-headers.authenticated.spec.ts`, `tests/cache-isolation.authenticated.spec.ts`.
+- Reuse the existing `FreshActorGuard` and `company-branch-scope.ts`; tests only.
+- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `accounts`, `user_page_access` (read only; data comes from the existing demo seed). If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-FND-4
+E2E-2, API-1
 
 ---
 
-**Title:** [OFF-8] Record a paper original in the downtime register
+**Title:** [E2E-5] Cover the issue-invoice critical journey end to end
 
-**Epic:** `mobile-offline`
+**Epic:** `e2e`
 
 **Problem / context:**
-M27 and F7: authorized writers record the original booklet serial and date, optional customer/device/details, and VATable/VAT/exempt/zero-rated/total amounts, keeping date precision. This creates no electronic serial, revenue/VAT journal, payment, inventory movement or buyer token. Identical retries return the kept record, and changed facts conflict.
+The template's `docs/CRITICAL-JOURNEYS.md` asks "if this broke in production, would it be an emergency?" For accounting, that is creating, posting and viewing an invoice PDF, plus buyer-link access.
 
 **User story:**
-As a user with `downtime.paper.record` permission, I want to record a paper invoice issued during downtime so that the report has the evidence without creating a second sale.
+As a developer, I want the issue-invoice journey covered in CI so that a port can't break the product's core flow unnoticed.
 
 **Acceptance criteria:**
-- *Given* the form, *when* saved, *then* the server records report-only evidence, and no sale, VAT, payment or buyer token is created (API test).
-- *Given* an unknown original time, *when* saving, *then* the app never fills in "now" and keeps date-only precision.
-- *Given* an identical retry, *when* sent, *then* the same record returns. Changed facts return a conflict, and an existing legacy serial blocks duplicates.
-- *Given* a user without `downtime.paper.record`, *when* saving, *then* the server returns 403 (audited).
+- *Given* the demo seed's North Trading Demo company with its seeded branch series, *when* the test creates a draft invoice with one line, *then* totals match the server values exactly (string compare, P05). If the demo seed leaves setup incomplete, the test completes it through the existing setup screens, never by direct database writes.
+- *Given* the draft, *when* posted, *then* it receives a server-allocated number in the branch series, and its status shows issued.
+- *Given* the issued invoice, *when* the PDF is opened, *then* it renders with the same number, either immediately or after the preparation status completes.
+- *Given* a buyer link for that invoice, *when* opened in a fresh context, *then* only that invoice is visible, and the link returns 404 after expiry (clock-controlled).
+- *Given* `docs/CRITICAL-JOURNEYS.md`, *when* updated, *then* it lists sign-in, issue invoice, PDF, buyer link and credit memo (the last marked not yet covered).
 
 **In scope:**
-- Paper register form.
+- `packages/e2e-web/tests/issue-invoice.spec.ts`, `docs/CRITICAL-JOURNEYS.md`. No change to `seed-invoicing.ts`.
 
 **Out of scope:**
-- Electronic replacement of paper originals (gated, guide §8).
+- Credit-memo journey; BIR submission (gated).
 
 **Technical notes:**
-- Paper-register operation per FND-1; table `looseleaf_source_documents`; capability `downtime.paper.record`.
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `looseleaf_source_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class A (tests only).
+- PDF preparation needs Playwright Chromium on the backend (README). The CI job installs it.
+- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`, `buyer_invoice_links`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-OFF-7
+E2E-2
 
 ---
 
-## Epic: mobile-release
+**Title:** [E2E-6] Run the existing backend e2e specs in CI
 
-**Title:** [REL-1] Prove gated features stay unavailable
+**Epic:** `e2e` · **Also touches:** `ci-quality`
 
-**Epic:** `mobile-release`
-
 **Problem / context:**
-Guide §8 and P15: BIR submission/JSON export, CWT-only memos, new offline reservations, electronic replacement of paper, commercial automation, and an assumed second approver or warehouse move must stay unavailable, even where a contract method exists.
+Accounting has backend e2e specs (`apps/backend/test/health.e2e-spec.ts`, `payments.e2e-spec.ts`, `sales-invoice-official-receipt.e2e-spec.ts`, `jest-e2e.json`), but nothing runs them. The template fixed the same gap by giving the suite a real database and a setup file (commit `49e55b86`; `apps/backend/test/setup-env.ts`, `src/testing/db-ready.ts`, `jest.setup.ts`).
 
 **User story:**
-As a security reviewer, I want automated proof that the app exposes none of the gated features so that a legacy method name can't become a live button.
+As a developer, I want the existing backend e2e specs to run on every PR against a throwaway database so that API regressions are caught before merge.
 
 **Acceptance criteria:**
-- *Given* the app's route table, *when* scanned in a test, *then* no route or action calls a gated operation (list kept in `apps/mobile/test/gated_operations.dart`).
-- *Given* a network capture of a full regression run, *when* inspected, *then* there are zero calls to BIR submission endpoints.
-- *Given* each gated item, *when* documented, *then* `apps/mobile/docs/gated-features.md` lists it with its acceptance criteria for a future release.
+- *Given* a PR, *when* the non-blocking `Backend e2e` job runs, *then* it reuses the E2E-2 harness database (push and demo seed), runs `pnpm --filter @repo/backend test:e2e`, and reports pass or fail per spec.
+- *Given* the e2e setup, *when* it starts, *then* it waits for the database with `db-ready` and refuses to run unless the database is the harness-owned container.
+- *Given* the existing spec files, *when* this ticket merges, *then* they are unchanged. A spec that fails today is listed in the ledger with its error, and its fix becomes a separate ticket.
+- *Given* the template's own e2e specs (`auth-body-limit`, `request-parsing`, `session-cookie`, `api-docs-csp`, `user-throttle`), *when* considered, *then* each is ported only inside the ticket that ports its feature (AUTH-3, API-3, API-1, API-4), running with that feature's flag on.
 
 **In scope:**
-- Gate tests and documentation.
+- `apps/backend/test/setup-env.ts`, `apps/backend/test/db-ready.ts` (the template keeps it in `src/testing/`; it goes under `test/` here so the Nest build is untouched) and `jest-e2e.json` `setupFiles`, all additive.
+- The `Backend e2e` CI job.
 
 **Out of scope:**
-- Building any gated feature.
+- Fixing failing specs (separate tickets); template demo specs (`feature-preview`, todos).
 
 **Technical notes:**
-- Guide §8; P15. No capability key: this checks the whole app.
+- Impact: class A (tests and CI only; nothing under `apps/backend/src` changes, so the backend image is unchanged).
+- Template source: commit `49e55b86`, `apps/backend/test/*`, `src/testing/db-ready.ts`.
+- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for the demo-seeded tables (read only). If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-CRD-6, OFF-8
+E2E-2, CI-1
 
 ---
-
-**Title:** [REL-2] Make every screen accessible and small-screen safe
-
-**Epic:** `mobile-release`
-
-**Problem / context:**
-Guide §9 stage F and §10 "Native safety": accessible labels, focus and text scaling, small-screen forms, keyboard handling, and camera/share/print fallbacks.
-
-**User story:**
-As a user who relies on a screen reader or large text, I want every screen to be usable so that I can issue and review invoices like everyone else.
-
-**Acceptance criteria:**
-- *Given* TalkBack and VoiceOver, *when* every screen is navigated, *then* every control has a label, and the focus order follows the visual order.
-- *Given* text scale 200% on a 360×640 screen, *when* forms render, *then* nothing is clipped, and every action stays reachable.
-- *Given* denied camera or file permissions, *when* features need them, *then* a manual alternative works.
-- *Given* the official invoice PDF, *when* shown, *then* it is never redesigned as a phone receipt; only native cards adapt (guide §6).
-
-**In scope:**
-- Fixes across screens; accessibility checklist in `apps/mobile/docs/acceptance.md`.
-
-**Out of scope:**
-- New features.
-
-**Technical notes:**
-- Flutter semantics, golden tests at large text scale. No capability key: this covers every screen.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
-**Dependencies:**
-OFF-8, CRD-6, DLV-3
-
----
+## Epic: mobile
 
-**Title:** [REL-3] Rehearse upgrade, reinstall and device migration
+**Title:** [MOB-1] Restore the Flutter app shell with sign-in against the accounting API
 
-**Epic:** `mobile-release`
+**Epic:** `mobile` · **Also touches:** `ci-quality`
 
 **Problem / context:**
-Guide §11: before release, perform a device migration and logout rehearsal. Offline data must survive app upgrades, and reinstalling must not create terminals or series (M20).
+The template's Flutter app was deleted from accounting on 22 Oct. The 5 Dec mobile hand-off (`docs/mobile-app-implementation-handoff.md`) asks for a mobile client reusing the backend (PRD D2). This slice restores the template app as a working shell: sign in, session, sign out.
 
 **User story:**
-As an operator, I want proof that upgrades, reinstalls and moving to a new phone keep data safe so that a release can't lose or leak drafts.
+As a mobile user with an accounting account, I want to sign in on the mobile app with my email and password so that the mobile team has a working base to build invoicing screens on.
 
 **Acceptance criteria:**
-- *Given* drafts captured on version N, *when* the app upgrades to N+1, *then* drift migrations run, and drafts and caches stay intact and encrypted.
-- *Given* an uninstall and reinstall, *when* the app starts, *then* no prior user data is readable, and no terminal or series is created.
-- *Given* a new phone, *when* the user signs in, *then* their server data appears, and unsynced drafts from the old phone are not expected (documented).
+- *Given* a release build, *when* `API_BASE_URL` isn't `https://`, *then* the build fails. Debug builds may use `http://10.0.2.2:3000`.
+- *Given* valid credentials, *when* signed in, *then* the session cookie is stored in OS-protected storage (Keychain or Keystore) and the app shows a signed-in placeholder home. If the backend requests two-factor or a password change, a "complete this on the web" notice is shown (handoff F1; full flows are in the mobile backlog).
+- *Given* sign-out, *when* tapped, *then* the backend session ends, and the stored cookie and any cached data are purged.
+- *Given* a network timeout during session check, *when* it happens, *then* the app shows retry and doesn't sign the user out (P01).
+- *Given* CI, *when* `apps/mobile/**` changes, *then* a `Mobile` job runs `dart format --set-exit-if-changed`, `flutter analyze` and `flutter test`.
+- *Given* `pnpm install`, `pnpm build`, `pnpm dev`, `pnpm typecheck`, `pnpm test` and the three production images, *when* run on a machine without Flutter, *then* they behave exactly as before: `pnpm-lock.yaml` has no `apps/mobile` importer, the Docker build context excludes `apps/mobile`, and the PR changes no file under `apps/backend`, `apps/web` or `packages/`.
 
 **In scope:**
-- Upgrade test fixtures; rehearsal record in `apps/mobile/docs/acceptance.md`.
+- Restore `apps/mobile` from the template minus `features/todos`, onboarding art and demo screens; rename the app to Quanby E-Invoicing.
+- Add `!apps/mobile` to `pnpm-workspace.yaml` and `apps/mobile` to `.dockerignore`. Drop the template's `apps/mobile/package.json` and `turbo.json`; Flutter commands run directly in the `Mobile` job.
+- Auth, API and storage services; `.ruler/mobile-rules.md`; `Mobile` CI job; README section.
+- The mobile app sends its API host as `Origin` (template PR #63). In production that host (`https://qcas-be.quanbyit.com`) is already in `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS` (`docs/authentication.md`). For local emulators, document adding `http://10.0.2.2:3000` to a developer's own `.env`. No backend code change.
 
 **Out of scope:**
-- Cloud backup of drafts (not supported, PRD D6).
+- Workspace selection (MOB-2); store release hardening (MOB-3); telemetry (MOB-4); every invoicing screen (mobile hand-off backlog); self-service account deletion (PRD D8).
 
 **Technical notes:**
-- drift migration tests; OS backup exclusion from WSP-2. No capability key.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `cache_entry`, `offline_draft`, `operation_record`, `prepared_snapshot`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
+- Impact: class M (separate app outside the pnpm workspace and Docker context).
+- Template source: `apps/mobile/**`, `.ruler/mobile-rules.md`, `ci.yml` `mobile` job, PRs #60, #62, #63, #70, #71.
+- Cookie name follows `packages/auth/src/deployment.ts` (`quanby-accounting.session_token` or its secure-prefixed variant).
+- Application ID for dev builds: `com.quanby.einvoicing.dev`. The store ID is confirmed before the first store upload (MOB-3).
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-OFF-4
+SYNC-1, CI-1
 
 ---
 
-**Title:** [REL-4] Run the access, session, workspace and native-safety matrix rows
+**Title:** [MOB-2] Resolve and show the workspace on mobile
 
-**Epic:** `mobile-release`
+**Epic:** `mobile`
 
 **Problem / context:**
-Guide §10: run the Access, Session, Workspace and Native safety rows on Android and iOS against the sandbox with synthetic accounts.
+Every protected accounting API call needs the workspace headers (`x-workspace-user-id`, `x-workspace-company-id`, `x-workspace-branch-id`) and a resolved company and branch (hand-off P02 to P04, flow F1 steps 3 to 6).
 
 **User story:**
-As a QA engineer, I want the access and safety rows run with evidence so that tenant isolation and session handling are proven before release.
+As a mobile user with an accounting account, I want the app to load my company and branch and show them throughout so that every request I make runs in the right workspace.
 
 **Acceptance criteria:**
-- *Given* the Access rows (business admin, firm admin, staff, read-only, revoked assignment, foreign IDs, deep link without grant, stale permission refresh), *when* run, *then* each has a result and evidence link in `apps/mobile/docs/acceptance.md`.
-- *Given* the Session rows (bad password, locked/suspended, 2FA, required change, reset expiry, timeout, background/resume, logout with drafts and a second user), *when* run, *then* each has a result and evidence.
-- *Given* the Workspace and Native safety rows, *when* run, *then* each has a result and evidence, including log/token redaction and denied permissions.
-- *Given* any failing row, *when* found, *then* a bug ticket is linked, and the row stays failed until fixed.
+- *Given* a staff user, *when* signed in, *then* the app uses their home company and assigned branch and offers no company switch.
+- *Given* a firm administrator, *when* signed in, *then* they pick the seller company, then its branch. The default is the sole active branch or the head office (P04).
+- *Given* any API call, *when* sent, *then* it carries the three workspace headers from the resolved workspace, and the app never sends a header value the user typed.
+- *Given* a workspace switch, *when* confirmed, *then* in-flight requests are cancelled and cached data from the previous workspace is cleared (P03).
+- *Given* the API returns 403 for the workspace, *when* received, *then* the workspace's data is removed and the user is sent back to workspace selection.
 
 **In scope:**
-- Execution and evidence for these four row groups.
+- Workspace service, selector screens, app-bar indicator, HTTP interceptor.
 
 **Out of scope:**
-- Financial, document, offline, downtime and report rows, and sign-off (REL-5).
+- Page-grant-driven navigation beyond the placeholder home (mobile hand-off backlog).
 
 **Technical notes:**
-- Synthetic data only. No capability key: QA activity.
+- Impact: class M (mobile app only; uses existing endpoints, no backend change).
+- Reuse the backend's existing workspace and page-grant endpoints that the web app calls (`apps/web/features/client-workspaces`, `branch-workspaces`). Add no new endpoints.
+- Page grants decide what the app shows later. No new permission keys (DOMAIN-MODEL "Access vocabulary").
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-REL-1, REL-2, REL-3
+MOB-1
 
 ---
 
-**Title:** [REL-5] Run the financial and offline matrix rows and collect sign-off
+**Title:** [MOB-3] Port mobile release hardening
 
-**Epic:** `mobile-release`
+**Epic:** `mobile`
 
 **Problem / context:**
-Guide §10 and §11: run the Invoices, Documents, Credits/refunds, Offline, Downtime/gates and Reports rows, then collect named sign-off from product, backend, security and accounting/policy owners. Collections rows are skipped while COL is gated.
+The template hardened mobile transport, bundled config and release builds (commits `cc8fa82d` MB-2 and `3c0c6fc2` MB-3, `a4a1e4c7` iOS privacy manifest, `scripts/check-apk-assets.sh`). Hand-off P14 requires secrets out of bundles and logs.
 
 **User story:**
-As a product owner, I want the remaining matrix rows run and owners' sign-off recorded so that the release decision rests on proof.
+As a security reviewer, I want release builds to ship without cleartext traffic, bundled secrets or debug artifacts so that the mobile app passes store review and VAPT.
 
 **Acceptance criteria:**
-- *Given* those row groups, *when* run on both platforms, *then* each row has a result and evidence in `apps/mobile/docs/acceptance.md`.
-- *Given* mobile and backend versions, *when* recorded, *then* the sign-off names them, with original-document parity, duplicate/retry evidence and isolation results from REL-4.
-- *Given* statutory programme mappings, *when* reviewed, *then* the policy owner reverifies them before sign-off (guide §6).
-- *Given* any failing row, *when* found, *then* the release is blocked until it is fixed or explicitly waived by its owner in writing.
+- *Given* an Android release build, *when* inspected, *then* `usesCleartextTraffic` is false, and `scripts/check-apk-assets.sh` finds no `.env` or secret files in the APK.
+- *Given* an iOS build, *when* inspected, *then* ATS allows HTTPS only, and `PrivacyInfo.xcprivacy` declares the collected data types.
+- *Given* release builds, *when* produced, *then* Dart code is obfuscated with split debug info kept out of the bundle.
+- *Given* the store application ID, *when* set, *then* the value the product owner confirmed is recorded in the README.
 
 **In scope:**
-- Execution, evidence and the sign-off record.
+- Android manifest and network security config, iOS Info.plist and privacy manifest, `scripts/check-apk-assets.sh`, release build flags in CI.
 
 **Out of scope:**
-- Collections rows (COL backlog).
+- Store listing and submission.
 
 **Technical notes:**
-- Real PostgreSQL concurrency and storage recovery are evidenced separately (guide §10). No capability key.
+- Impact: class M (mobile app only).
+- Template source: listed commits and files.
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-REL-4
+MOB-1
 
 ---
 
-**Title:** [REL-6] Submit to the App Store and Google Play
+**Title:** [MOB-4] Add mobile Sentry and PostHog, off by default
 
-**Epic:** `mobile-release`
+**Epic:** `mobile` · **Also touches:** `observability`
 
 **Problem / context:**
-PRD D2: public store distribution with registration requires an in-app deletion path (ACC-5), privacy disclosures matching what the app collects (Sentry and PostHog only when enabled), and review accounts.
+The template's Flutter app reports crashes to Sentry and events to PostHog, with identity handling on cold start (PRs #61, #69). Per PRD D3 they are off unless configured, and hand-off P14 forbids credentials, buyer tokens and PDF URLs in crash reports or analytics.
 
 **User story:**
-As a product owner, I want the app submitted to both stores with accurate privacy information so that customers can install it.
+As an operator of a cloud deployment, I want mobile crashes and anonymised usage reported when I enable them so that mobile issues are visible without exposing invoice data.
 
 **Acceptance criteria:**
-- *Given* the store listings, *when* prepared, *then* the privacy labels match the iOS privacy manifest (MOB-3) and the enabled telemetry, and the account deletion path is described.
-- *Given* review, *when* the stores test, *then* synthetic review accounts work in a sandbox-like production tenant with no real customer data.
-- *Given* the release build, *when* checked, *then* `scripts/check-apk-assets.sh` passes, and no secrets or `.env` files are bundled.
+- *Given* no `SENTRY_DSN` or `POSTHOG_TOKEN` dart-define, *when* the app runs, *then* neither SDK initialises and no request goes to either host.
+- *Given* both are set, *when* a crash occurs, *then* the Sentry event has breadcrumbs scrubbed of URLs with tokens, cookies, emails and TINs, using the same class names as `redaction-manifest.json`.
+- *Given* PostHog is enabled, *when* a user signs in, *then* identify uses a hashed user ID, and sign-out calls reset.
 
 **In scope:**
-- Store metadata, screenshots, review notes, submission.
+- `lib/services/analytics`, `lib/core/constants/{sentry,posthog}_constants.dart`, scrubbers, tests.
 
 **Out of scope:**
-- Marketing pricing or subscriptions (gated, guide §8).
+- Feature flags on mobile.
 
 **Technical notes:**
-- Bundle and application ID `com.quanby.einvoicing`. No capability key.
+- Impact: class M (mobile app only; off unless dart-defines are set).
+- Template source: listed files, PRs #61, #69.
+- Mirror the redaction classes from `packages/observability/redaction-manifest.json` (DOMAIN-MODEL "Redaction classes").
 
 **Definition of done:**
 Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
 
 **Dependencies:**
-REL-5, ACC-5
-
+MOB-1, OBS-1
 ---
-
-## Epic: mobile-collections
-
-**Title:** [COL-1] Record a collection on a charge invoice
-
-**Epic:** `mobile-collections`
-
-**Problem / context:**
-G03, M12 and F4: payment contracts and internal settlement exist, but `PaymentsModule` mounts no controller. **Gated (PRD D1): start only after product approves standalone collection scope (tenders, withholding, partial payments, receipts), recorded in `docs/collections-scope.md`.** This slice mounts `payments.create` and builds the mobile collection screen.
-
-**User story:**
-As a user with `collection.payment.record` permission, I want to record a payment against a charge invoice so that its balance and receipt are correct.
-
-**Acceptance criteria:**
-- *Given* approved scope, *when* the API ships, *then* `payments.create` is mounted with workspace and branch guards and the `Idempotency-Key` header, and the capability `collection.payment.record` is added to DOMAIN-MODEL in this PR.
-- *Given* a charge invoice, *when* collecting, *then* the outstanding amount and history are loaded fresh, and cash received, change, applied amount and withholding are separate fields.
-- *Given* a replayed create with the same key, *when* sent, *then* no second payment is recorded (API test), and uncertainty is reconciled before another collection is allowed.
-- *Given* offline mode, *when* collecting, *then* the action is unavailable.
-- *Given* a user without `collection.payment.record`, *when* forcing `payments.create`, *then* the server returns 403 and audits it.
-
-**In scope:**
-- Scope record; `payments.create` controller and tests; mobile collection form and confirmation.
-
-**Out of scope:**
-- Payment history and receipts (COL-2); refund of withholding (not allowed).
-
-**Technical notes:**
-- `apps/backend/src/modules/v1/payments/`; capability `collection.payment.record`.
-- Risky flow RF-3 Write safety (DOMAIN-MODEL).
-- Write register: add this ticket's write(s) to `apps/mobile/docs/write-operations.md` (created in WSP-3) with a replay e2e test in `apps/backend/test/mobile-idempotency.e2e-spec.ts`; automatic retry only if the row is proven replay-safe (PRD D15).
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_payments`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+## Follow-up tickets found during the port
 
-**Dependencies:**
-INV-7
+These were found while porting and are **not** template changes. Each fixes existing accounting behaviour, so it is its own ticket, outside the zero-impact rule's "default = today" scope. The ledger records where each was found.
 
 ---
 
-**Title:** [COL-2] Show payment history and receipts
+**Title:** [OFF-1] Save workspace pages offline when chunk paths contain route groups
 
-**Epic:** `mobile-collections`
+**Epic:** `e2e`
 
 **Problem / context:**
-M12: payment history and each saved receipt. Each payment's receipt keeps its own date, amount and remaining balance, and a pending receipt PDF never triggers another payment.
+Found by E2E-3. The offline worker (`apps/web/app/offline-worker.js/route.ts`, `cacheAssets`) finds assets with `/\/(?:_next\/static\/[^"'\\\s)]+|…)/g`. The character class stops at `)`, so a route-group chunk such as `/_next/static/chunks/app/(site)/(workspace)/layout-….js` is requested as `/_next/static/chunks/app/(site)`. That request returns 404, `cachePage` throws, and the worker answers `{ ok: false }`. No workspace page is ever saved, so a disconnected reload can't open the workspace. Seen with the production build (`next build --webpack`), which the web image uses too.
 
 **User story:**
-As a user with `collection.payment.record` permission, I want to see a charge invoice's payments and receipts so that I can answer a buyer's balance question.
+As a branch cashier, I want the open workspace saved on my device so that I can keep drafting invoices when the connection drops (handoff P12).
 
 **Acceptance criteria:**
-- *Given* approved scope, *when* the API ships, *then* `payments.list` and `payments.get` are mounted with the same guards as COL-1.
-- *Given* a charge invoice, *when* its history opens, *then* payments list in order with the remaining balance after each.
-- *Given* a receipt, *when* opened, *then* its archived PDF opens through the document archive, and a pending PDF reads as a document status without offering to pay again.
-- *Given* a user without `collection.payment.record`, *when* forcing `payments.list` or `payments.get`, *then* the server returns 403 and audits it.
-
-**In scope:**
-- `payments.list` and `payments.get` controller and tests; mobile history and receipt viewer.
+- *Given* a signed-in user on `/dashboard`, *when* preparation runs, *then* the worker answers `{ ok: true }` and `/dashboard` is in Cache Storage.
+- *Given* the E2E-3 specs marked `test.fixme` (blocked by OFF-1), *when* this ticket merges, *then* they are un-fixme'd and pass, including the P03 sign-out check on saved pages.
+- *Given* a disconnected reload of a saved page, *when* it loads, *then* the saved page is served.
 
-**Out of scope:**
-- Editing payments.
-
 **Technical notes:**
-- Archive per INV-2; capability `collection.payment.record`.
-- Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_payments`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
-
-**Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+- Parse asset URLs so that `(` and `)` inside a path are kept, for example by matching up to a quote, backslash or whitespace only, or by reading `src` and `href` attributes. Keep the same-origin and `/_next/static/` restrictions.
+- This changes product behaviour (offline preparation starts working), so the release note must say so.
 
 **Dependencies:**
-COL-1
+E2E-3

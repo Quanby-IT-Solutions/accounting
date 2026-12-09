@@ -160,3 +160,43 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
       - run: node scripts/changed-files.mjs format --base "origin/${GITHUB_BASE_REF:-electronic-invoicing}"
+
+  # FND-1. Non-blocking. The pinned API contract artifact for the mobile app.
+  # Builds the backend and starts it with ENABLE_API_DOCS=true and an
+  # unreachable DATABASE_URL in an empty directory (no database connection,
+  # no .env), then publishes openapi.json (from /api/v1/spec.json),
+  # orpc-contract.json and mobile-families.json tagged with the commit. On a
+  # PR it builds the merge base the same way and writes the diff of
+  # mobile-used operations to the job summary.
+  mobile-contract:
+    name: Mobile contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the merge base needs history
+      - uses: ./.github/actions/setup
+      - name: Build the artifact
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/mobile-contract.mjs build --commit "$COMMIT"
+      - name: Build the merge-base artifact
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          (cd "$RUNNER_TEMP/base" && pnpm install --frozen-lockfile)
+          node scripts/mobile-contract.mjs build --root "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/base-artifact" --commit "$base" --allow-missing
+      - name: Show the contract diff in the summary
+        if: github.event_name == 'pull_request'
+        run: node scripts/mobile-contract.mjs diff --base "$RUNNER_TEMP/base-artifact" --head packages/contracts/mobile --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mobile-contract-${{ github.event.pull_request.head.sha || github.sha }}
+          path: packages/contracts/mobile/*.json
+          if-no-files-found: error
+          retention-days: 90
