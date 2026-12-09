@@ -85,6 +85,6 @@ The jar lives in Keychain/Keystore, so a killed and reopened app finds the cooki
 
 ## Security owner sign-off
 
-| Reviewer           | Decision  | Date |
-| ------------------ | --------- | ---- |
-| _(security owner)_ | _pending_ |      |
+| Reviewer                     | Decision | Date       |
+| ---------------------------- | -------- | ---------- |
+| SeanPalacay (security owner) | Approved | 2026-12-09 |
