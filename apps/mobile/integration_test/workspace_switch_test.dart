@@ -189,6 +189,7 @@ void main() {
     'AC1-AC2: a firm administrator switches seller from the banner; the '
     'server session moves and the context generation advances',
     (tester) async {
+      final semantics = tester.ensureSemantics();
       final client = await launch(tester);
       await signIn(tester, role('firm-admin'));
 
@@ -276,6 +277,75 @@ void main() {
       // Every request is now bound to the client.
       expect(client.workspaceInterceptor.headers?.companyId, client0);
       expect(client.contextGenerationInterceptor.generation, now.generation);
+
+      // Screen readers hear the new context and the switch (live tree).
+      expect(
+        find.semantics.byLabel(
+          RegExp('^Workspace: ${RegExp.escape(now.companyName)}, '),
+        ),
+        findsOne,
+      );
+      expect(find.semantics.byLabel('Switch workspace'), findsOne);
+
+      // AC4 on the device: All branches reads as reporting, and creating an
+      // invoice is disabled with the reason.
+      await tester.tap(switchButton);
+      await until(tester, find.text('All branches (reporting)'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('All branches (reporting)'),
+        ),
+      );
+      await until(tester, find.textContaining('Switch to'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Switch'));
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+        if (containerOf(tester).read(currentWorkspaceProvider)?.branchId ==
+                null &&
+            find.byType(NavigationBar).evaluate().isNotEmpty) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+      final all = containerOf(tester).read(currentWorkspaceProvider)!;
+      expect(all.branchId, isNull);
+      expect(all.generation, greaterThan(now.generation));
+      expect(client.workspaceInterceptor.headers?.branch, 'all');
+      expect(
+        find.descendant(
+          of: find.byType(WorkspaceBanner),
+          matching: find.text('All branches (reporting)'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.semantics.byLabel(
+          '${'Workspace: ${now.companyName}'}, All branches (reporting)',
+        ),
+        findsOne,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Invoices'),
+        ),
+      );
+      await until(tester, find.text('New invoice'));
+      final create = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('New invoice'),
+          matching: find.byType(FilledButton),
+        ),
+      );
+      expect(create.onPressed, isNull);
+      expect(
+        find.text(
+          'All branches is for reporting. Choose a branch to create or post.',
+        ),
+        findsWidgets,
+      );
+      semantics.dispose();
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 4)),
@@ -285,6 +355,7 @@ void main() {
     'AC3 + AC5: staff stay in their assigned branch with no switcher; a '
     'switch sent anyway is refused and the app stays in its context',
     (tester) async {
+      final semantics = tester.ensureSemantics();
       final client = await launch(tester);
       await signIn(tester, role('branch-staff'));
       await until(tester, find.byType(NavigationBar));
@@ -315,6 +386,7 @@ void main() {
       expect(after.companyId, staff.companyId);
       expect(after.branchId, staff.branchId);
       expect(find.byType(NavigationBar), findsOneWidget);
+      semantics.dispose();
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 4)),

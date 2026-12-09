@@ -28,6 +28,13 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   late final AppLifecycleListener _lifecycle;
 
+  /// Holds the whole shell for keyboard traversal; never focused itself.
+  final _focusRoot = FocusNode(
+    debugLabel: 'AppShell',
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -39,6 +46,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _focusRoot.dispose();
     super.dispose();
   }
 
@@ -97,6 +105,35 @@ class _AppShellState extends ConsumerState<AppShell> {
       body = widget.child;
     }
 
+    return Focus(
+      focusNode: _focusRoot,
+      child: Actions(
+        actions: {
+          NextFocusIntent: _ShellTraversal(_focusRoot, forward: true),
+          PreviousFocusIntent: _ShellTraversal(_focusRoot, forward: false),
+        },
+        child: _scaffold(
+          context,
+          access,
+          location,
+          current,
+          items,
+          selected,
+          body,
+        ),
+      ),
+    );
+  }
+
+  Widget _scaffold(
+    BuildContext context,
+    AsyncValue<Access?> access,
+    String location,
+    Access? current,
+    List<({String path, String label, IconData icon})> items,
+    int selected,
+    Widget body,
+  ) {
     return Scaffold(
       appBar: AppBar(
         title: Text(destinationFor(location)?.label ?? 'More'),
@@ -114,11 +151,20 @@ class _AppShellState extends ConsumerState<AppShell> {
             // The context every screen works in (WSP-1).
             const WorkspaceBanner(),
             Expanded(
-              // A new subtree per context generation: nothing built for the
-              // previous workspace survives a switch (P03).
-              child: KeyedSubtree(
-                key: ValueKey(ref.watch(currentWorkspaceProvider)?.generation),
-                child: body,
+              // Its own semantics container: the nested navigator's route
+              // blocks the semantics of whatever is painted before it in the
+              // same container, which would hide the banner from screen
+              // readers (WSP-1).
+              child: Semantics(
+                container: true,
+                // A new subtree per context generation: nothing built for
+                // the previous workspace survives a switch (P03).
+                child: KeyedSubtree(
+                  key: ValueKey(
+                    ref.watch(currentWorkspaceProvider)?.generation,
+                  ),
+                  child: body,
+                ),
               ),
             ),
           ],
@@ -141,6 +187,41 @@ class _AppShellState extends ConsumerState<AppShell> {
               ],
             ),
     );
+  }
+}
+
+/// Tab and Shift-Tab across the whole shell, in reading order: app bar,
+/// workspace banner, page, navigation bar, wrapping at the ends (WSP-1).
+///
+/// Without it, focus stays inside the nested navigator's route scope (go_router
+/// does not expose `Navigator.routeTraversalEdgeBehavior`), so a keyboard user
+/// on a page could never reach the banner, the app bar or the tabs. Dialogs and
+/// sheets open on the root navigator, outside the shell, and keep their own
+/// traversal.
+class _ShellTraversal extends Action<Intent> {
+  _ShellTraversal(this.root, {required this.forward});
+
+  final FocusNode root;
+  final bool forward;
+
+  @override
+  Object? invoke(Intent intent) {
+    final nodes = ReadingOrderTraversalPolicy()
+        .sortDescendants(
+          root.traversalDescendants.where(
+            (node) => node is! FocusScopeNode && node.context != null,
+          ),
+          root,
+        )
+        .toList();
+    if (nodes.isEmpty) return null;
+    final current = FocusManager.instance.primaryFocus;
+    final index = current == null ? -1 : nodes.indexOf(current);
+    final next = forward
+        ? nodes[(index + 1) % nodes.length]
+        : nodes[(index <= 0 ? nodes.length : index) - 1];
+    next.requestFocus();
+    return null;
   }
 }
 

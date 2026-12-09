@@ -39,7 +39,12 @@ a choice get **Switch**; staff see the banner only. Screen readers hear
    **Discard and switch**; Cancel keeps the forms.
 3. On confirmation the **context generation** increases
    (`ContextGenerationInterceptor`), every in-flight request is cancelled
-   (`WorkspaceInterceptor.reset`), and the shell's screens close.
+   (`WorkspaceInterceptor.reset`), and the shell's screens close. While the
+   switch runs the workspace step is `SwitchingWorkspace`: screens see no
+   workspace (P03), but the router keeps the user in the shell, which shows
+   its loading state. (Leaving for the selection screen and coming straight
+   back put two shell pages, with one nested navigator key, on screen at
+   once.)
 4. For another seller, `POST /client-workspaces/switch` moves the server
    session, then `GET /branch-workspaces` resolves the branch.
 5. Requests are bound to the new workspace; the shell rebuilds under the new
@@ -53,6 +58,23 @@ If the server refuses the switch (403), the app stays in the workspace it
 had, under the new generation, and says so. If the switch cannot be
 confirmed (timeout), the workspace is resolved again from the server's
 answer, never guessed (P01).
+
+## Accessibility
+
+- Screen readers hear the banner as "Workspace: seller, branch" and the
+  button as "Switch workspace, button". The shell gives its nested navigator
+  its own semantics container: the route's barrier otherwise blocks the
+  semantics of everything painted before it, which removed the banner from
+  the accessibility tree.
+- Keyboard: Tab and Shift-Tab move through the whole shell in reading order
+  (app bar, banner, page, navigation bar), wrapping at the ends. Without this,
+  focus stayed inside the nested navigator's route, because go_router does not
+  expose `Navigator.routeTraversalEdgeBehavior`. Enter opens the switcher;
+  Escape closes it.
+- The banner fits a 320-point-wide phone with long names, and Switch keeps a
+  48-point target.
+- Switching is confirmed in a dialog; unsaved forms get **Discard and
+  switch**.
 
 ## Branch resolution
 
@@ -83,9 +105,13 @@ read-only workspace the read-only reason wins.
   switching, preferences, cancellation and late answers, refusal, staff,
   banner and confirmation.
 - `test/navigation_shell_test.dart`: create and post disabled in All
-  branches.
+  branches; the live semantics tree has the banner and its switch; keyboard
+  traversal reaches Switch and the tabs and comes back.
 - `apps/backend/test/native-workspace-switch.e2e-spec.ts`: a refused switch
   is a 403, audited in `audit_logs`, and the session does not move.
 - `integration_test/workspace_switch_test.dart` (device, sandbox): a firm
-  administrator switches seller from the banner; staff get no switcher and a
-  forced switch is refused.
+  administrator switches seller from the banner, then to All branches
+  (reporting, New invoice disabled with the reason), with the live semantics
+  labels checked; staff get no switcher and a forced switch is refused.
+- The sandbox reports the backend's ERROR and WARN lines at shutdown, so a
+  device session's server log is checked, not only startup.

@@ -204,8 +204,9 @@ GoRouter appRouter(Ref ref) {
         location: state.matchedLocation,
         sessionChecked: sessionChecked,
         authenticated: !authState.isLoading && authState.value != null,
-        workspaceReady:
-            readyWorkspace(ref.read(workspaceControllerProvider)) != null,
+        workspaceReady: workspaceRoutable(
+          ref.read(workspaceControllerProvider),
+        ),
         secondFactorPending: ref.read(secondFactorChallengeProvider) != null,
         passwordChangeRequired: ref.read(passwordChangeRequiredProvider),
         returnTo: registeredReturnTo(

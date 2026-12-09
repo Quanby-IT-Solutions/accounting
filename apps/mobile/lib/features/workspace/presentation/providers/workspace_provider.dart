@@ -58,6 +58,16 @@ class ChooseBranch extends WorkspaceStep {
       directory.isAdmin && directory.branches.length > 1;
 }
 
+/// A switch from [from] is in progress (WSP-1). Screens see no workspace,
+/// so nothing from [from] is shown (P03), but the router keeps the user where
+/// they are: the shell shows its loading state instead of leaving for the
+/// selection screen and coming straight back.
+class SwitchingWorkspace extends WorkspaceStep {
+  const SwitchingWorkspace(this.from);
+
+  final Workspace from;
+}
+
 /// What a switch from a ready workspace came to (WSP-1).
 enum SwitchOutcome {
   /// The new workspace is ready.
@@ -352,7 +362,7 @@ class WorkspaceController extends _$WorkspaceController {
     }
     final run = ++_run;
     _leaveContext();
-    state = const AsyncLoading();
+    state = AsyncData(SwitchingWorkspace(previous));
     try {
       if (!sameCompany) await _repository.switchCompany(companyId);
     } on WorkspaceUnavailable {
@@ -436,6 +446,14 @@ Workspace? readyWorkspace(AsyncValue<WorkspaceStep> state) {
   if (state.isLoading || state.hasError) return null;
   final step = state.value;
   return step is WorkspaceReady ? step.workspace : null;
+}
+
+/// Whether the router may keep a signed-in user on protected pages: a
+/// workspace is ready, or a switch from one is in progress (WSP-1).
+bool workspaceRoutable(AsyncValue<WorkspaceStep> state) {
+  if (state.isLoading || state.hasError) return false;
+  final step = state.value;
+  return step is WorkspaceReady || step is SwitchingWorkspace;
 }
 
 /// The resolved workspace, or `null` while none is.

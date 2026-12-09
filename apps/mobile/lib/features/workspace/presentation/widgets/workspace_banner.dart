@@ -77,11 +77,8 @@ class WorkspaceBanner extends ConsumerWidget {
                   foregroundColor: foreground,
                   minimumSize: const Size(48, 48),
                 ),
-                child: Semantics(
-                  label: 'Switch workspace',
-                  excludeSemantics: true,
-                  child: const Text('Switch'),
-                ),
+                // Spoken as "Switch workspace, button".
+                child: const Text('Switch', semanticsLabel: 'Switch workspace'),
               )
             else
               const SizedBox(height: 48),

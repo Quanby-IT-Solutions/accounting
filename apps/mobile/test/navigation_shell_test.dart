@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -352,8 +352,9 @@ void main() {
     Future<void> pump(
       WidgetTester tester,
       Access initial,
-      String location,
-    ) async {
+      String location, {
+      bool canSwitch = false,
+    }) async {
       current = initial;
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -362,14 +363,14 @@ void main() {
           accessProvider.overrideWith((ref) async => current),
           sharedPreferencesProvider.overrideWithValue(prefs),
           currentWorkspaceProvider.overrideWithValue(
-            const Workspace(
+            Workspace(
               userId: 'u1',
               companyId: 'c1',
               companyName: 'North Trading Demo',
               branchId: 3,
               branchName: 'North Branch',
-              canSwitchCompany: false,
-              canSwitchBranch: false,
+              canSwitchCompany: canSwitch,
+              canSwitchBranch: canSwitch,
             ),
           ),
         ],
@@ -493,6 +494,100 @@ void main() {
       expect(find.text('User Management'), findsNothing);
       expect(find.text('Downtime Report'), findsNothing);
       expect(find.text('Sign out'), findsOneWidget);
+    });
+
+    testWidgets('screen readers get the workspace banner and its switch '
+        '(WSP-1)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(
+        tester,
+        _access(_facts(firmAdmin: true)),
+        '/dashboard',
+        canSwitch: true,
+      );
+      // The live semantics tree, as TalkBack and VoiceOver read it.
+      expect(
+        find.semantics.byLabel('Workspace: North Trading Demo, North Branch'),
+        findsOne,
+      );
+      expect(find.semantics.byLabel('Switch workspace'), findsOne);
+      expect(
+        tester.getSemantics(find.widgetWithText(TextButton, 'Switch')),
+        matchesSemantics(
+          label: 'Switch workspace',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          isFocusable: true,
+          hasTapAction: true,
+          hasFocusAction: true,
+        ),
+      );
+      // The page below stays readable too.
+      expect(find.semantics.byLabel('Dashboard'), findsWidgets);
+      semantics.dispose();
+    });
+
+    testWidgets('the switch works from the keyboard: Tab reaches it, Enter '
+        'opens the switcher, Escape closes it (WSP-1)', (tester) async {
+      await pump(
+        tester,
+        _access(_facts(firmAdmin: true)),
+        '/dashboard',
+        canSwitch: true,
+      );
+      final switchButton = find.widgetWithText(TextButton, 'Switch');
+      var reached = false;
+      for (var i = 0; i < 20 && !reached; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final focused = FocusManager.instance.primaryFocus?.context;
+        reached =
+            focused != null &&
+            find
+                .descendant(
+                  of: find.byElementPredicate((e) => identical(e, focused)),
+                  matching: find.text('Switch'),
+                )
+                .evaluate()
+                .isNotEmpty;
+      }
+      expect(reached, isTrue, reason: 'Tab reaches Switch');
+      expect(switchButton, findsOneWidget);
+
+      // Onward to the tabs, then Shift-Tab comes back.
+      bool focusIn(Finder area) {
+        final focused = FocusManager.instance.primaryFocus?.context;
+        return focused != null &&
+            find
+                .ancestor(
+                  of: find.byElementPredicate((e) => identical(e, focused)),
+                  matching: area,
+                )
+                .evaluate()
+                .isNotEmpty;
+      }
+
+      var tabs = 0;
+      while (!focusIn(find.byType(NavigationBar)) && tabs < 20) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        tabs++;
+      }
+      expect(focusIn(find.byType(NavigationBar)), isTrue);
+      for (var i = 0; i < tabs; i++) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+      }
+      expect(focusIn(switchButton), isTrue, reason: 'Shift-Tab returns');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
     });
 
     testWidgets('losing a grant on refresh leaves the destination', (

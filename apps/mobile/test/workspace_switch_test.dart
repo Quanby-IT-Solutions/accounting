@@ -433,6 +433,33 @@ void main() {
       },
     );
 
+    test('during a switch screens see no workspace, but the user stays '
+        'where they are', () async {
+      firmServer();
+      final (c, before) = await readyInFirm();
+      final answer = Completer<void>();
+      final base = adapter.handler;
+      adapter.handler = (options) =>
+          options.uri.path.endsWith('/client-workspaces/switch')
+          ? answer.future.then((_) => base(options))
+          : base(options);
+      final switching = c
+          .read(workspaceControllerProvider.notifier)
+          .switchTo('client');
+      await adapter.reached('/client-workspaces/switch');
+      final state = c.read(workspaceControllerProvider);
+      expect(state.value, isA<SwitchingWorkspace>());
+      expect((state.value as SwitchingWorkspace).from.companyId, 'firm');
+      // P03: nothing from the old workspace is offered to screens.
+      expect(c.read(currentWorkspaceProvider), isNull);
+      expect(workspace.headers, isNull);
+      // The router keeps the user in place (no trip to the selection screen).
+      expect(workspaceRoutable(state), isTrue);
+      answer.complete();
+      expect(await switching, SwitchOutcome.chooseBranch);
+      expect(before.companyId, 'firm');
+    });
+
     test('a refused switch (403) keeps the workspace the app had', () async {
       firmServer(refuseSwitch: true);
       final (c, before) = await readyInFirm();

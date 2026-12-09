@@ -191,6 +191,7 @@ function backendRunner({ databaseUrl, dbTls, port, origins, mail }) {
 		cleanup,
 		origin,
 		errorLines: () => lines.filter(line => /\bERROR\b/.test(line)),
+		problemLines: () => lines.filter(line => /\b(ERROR|WARN)\b/.test(line)),
 	}
 }
 
@@ -278,6 +279,15 @@ async function main() {
 	let backend
 	let mail
 	const shutdown = async () => {
+		// Everything the backend complained about while people used the
+		// sandbox, not only during startup.
+		const problems = backend?.problemLines() ?? []
+		if (backend)
+			log(
+				problems.length
+					? `backend logged ${problems.length} ERROR/WARN line(s) while running:\n${problems.join("\n")}`
+					: "backend logged no ERROR or WARN lines while running"
+			)
 		await backend?.stop()
 		backend?.cleanup()
 		mail?.stop()
