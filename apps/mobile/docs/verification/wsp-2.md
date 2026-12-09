@@ -16,17 +16,28 @@ against the FND-2 sandbox (harness Postgres, never the shared database).
 
 ## Checks that do not apply
 
-- **Browser console and network (Claude in Chrome):** the Chrome
-  extension was not connected (no browser listed), so this check could not
-  run. WSP-2 changes nothing under `apps/web`,
-  `apps/backend` or `packages/`; the cache is on the device only. As a
-  check that the web app is unaffected, the Playwright suite ran on commit
-  `65948c16`: 17 passed (plus the 4 existing skips). That includes the
-  WSP-1 browser spec, which fails on any console error or warning, page
-  error, failed request or unexpected 4xx/5xx. The device equivalents are
-  below.
+- **Browser console and network:** WSP-2 changes nothing under `apps/web`,
+  `apps/backend` or `packages/`; the cache is on the device only. The
+  Playwright suite ran on commit `65948c16`: 17 passed (plus the 4 existing
+  skips). The Claude in Chrome check is recorded below.
 - **Audit spine:** WSP-2 writes no audit of its own; the denial row below
   comes from WSP-1's `recordWorkspaceAudit`.
+
+## Claude in Chrome: web console and network
+
+Run in real Chrome (Claude in Chrome extension) on commit `0c9d375f`, against a
+fresh sandbox backend (`SANDBOX_EXTRA_ORIGINS=http://localhost:3001`) and the
+built web app on `localhost:3001`, which proxies `/api` to it. The owner signed
+in as the firm administrator; Claude never handled the password.
+
+| Step                                                 | Console    | Network                                                                                                                                                        |
+| ---------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/login` (reloaded with tracking on)                 | 0 messages | 58 requests, all 200 (includes `auth/get-session`)                                                                                                             |
+| Signed in, dashboard                                 | 0 messages | every `/api/v1/*` call 200 (`get-session`, `einvoice/branches`, `offline/context`, `setup/state`, `invoice-reports?branchId=1`)                                |
+| Seller switch to North Trading Demo (confirm dialog) | 0 messages | `POST client-workspaces/switch` 201, then `branch-workspaces`, `client-workspaces` and `invoice-reports?branchId=2` all 200                                    |
+| Log out                                              | 0 messages | `POST auth/sign-out` 200, then `/login` loaded. One `get-session` shows `pending`: the request cancelled by WSP-1's hard navigation to `/login`, not a failure |
+
+Backend log (sandbox) and web log over the session: 0 ERROR/WARN lines.
 
 ## Permission branch: refused switch (deny + audit), keeps the cache
 
