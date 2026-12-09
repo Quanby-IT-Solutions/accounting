@@ -16,18 +16,38 @@ against the FND-2 sandbox (harness Postgres, never the shared database).
 
 ## Checks that do not apply
 
-- **Permission branch and audit rows:** none. The ticket says "No
-  capability key: this applies to every authenticated user", and it adds no
-  server endpoint or server write, so there is no 403 path and no audit row.
-- **Browser console and network:** WSP-2 changes nothing under `apps/web`,
+- **Browser console and network (Claude in Chrome):** the Chrome
+  extension was not connected (no browser listed), so this check could not
+  run. WSP-2 changes nothing under `apps/web`,
   `apps/backend` or `packages/`; the cache is on the device only. As a
   check that the web app is unaffected, the Playwright suite ran on commit
   `65948c16`: 17 passed (plus the 4 existing skips). That includes the
   WSP-1 browser spec, which fails on any console error or warning, page
   error, failed request or unexpected 4xx/5xx. The device equivalents are
   below.
-- **Audit spine:** no audit is written, so `recordWorkspaceAudit`/`writeAudit`
-  is not involved.
+- **Audit spine:** WSP-2 writes no audit of its own; the denial row below
+  comes from WSP-1's `recordWorkspaceAudit`.
+
+## Permission branch: refused switch (deny + audit), keeps the cache
+
+WSP-2 adds no capability key, but its purge must not fire on a switch the
+server refuses. Device test `deny branch: a seller switch the server refuses
+(403, audited) purges nothing` (`integration_test/workspace_cache_test.dart`),
+on a fresh sandbox:
+
+- **Allow:** branch staff sign in through the screen and reach the shell; a
+  row and a PDF are cached for their context.
+- **Deny:** a seller switch to a company they have no grant for, sent
+  outside the UI, gets **403**. The app's own `switchTo` returns
+  `SwitchOutcome.denied` without a request. The workspace is unchanged.
+- **Cache kept:** the row still reads back, the PDF still exists, and no
+  purge is pending.
+- **`audit_logs` (sandbox Postgres, read-only SELECT):** the run added rows
+  14-16 (`login`, one per sign-in) and **row 17**: `update` on
+  `Client workspace`, `{"status": 403, "outcome": "denied", "actorRole":
+"accountant", "requestedCompanyId": …}`. That is exactly one denial row for
+  the one refused request, and the session ID is masked.
+- Device suite 4/4, 0 Flutter E/W lines in logcat; backend log 0 ERROR/WARN.
 
 ## Re-run on the pushed commit, with Postgres
 

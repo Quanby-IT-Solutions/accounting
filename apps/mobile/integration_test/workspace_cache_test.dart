@@ -8,12 +8,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app.dart';
+import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/local_db/local_database.dart';
@@ -268,6 +270,98 @@ void main() {
         reason: "B's PDF cache starts empty",
       );
       await purge.purgeUser(bWorkspace.userId);
+    },
+    skip: !sandbox,
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets(
+    'deny branch: a seller switch the server refuses (403, audited) purges '
+    'nothing; the cache of the context the app stays in is kept',
+    (tester) async {
+      await const FlutterSecureStorage().deleteAll();
+      final storage = SecureStorageService();
+      final client = await createApiClient(storage);
+      final (store, purge) = realCache(
+        storage,
+        () => client.contextGenerationInterceptor.generation,
+      );
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            secureStorageProvider.overrideWithValue(storage),
+            dioProvider.overrideWithValue(client.dio),
+            cookieJarProvider.overrideWithValue(client.cookieJar),
+            workspaceInterceptorProvider.overrideWithValue(
+              client.workspaceInterceptor,
+            ),
+            contextGenerationInterceptorProvider.overrideWithValue(
+              client.contextGenerationInterceptor,
+            ),
+            sessionInterceptorProvider.overrideWithValue(
+              client.sessionInterceptor,
+            ),
+            workspaceCacheStoreProvider.overrideWithValue(store),
+            workspacePurgeProvider.overrideWithValue(purge),
+          ],
+          child: const App(),
+        ),
+      );
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      ProviderContainer app() =>
+          ProviderScope.containerOf(tester.element(find.byType(App)));
+
+      final staff = role('branch-staff');
+      await signInThroughScreen(
+        tester,
+        email: staff['email'] as String,
+        password: staff['password'] as String,
+      );
+      for (
+        var i = 0;
+        i < 160 && find.byType(NavigationBar).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+      final workspace = app().read(currentWorkspaceProvider)!;
+      final ctx = CacheContext.of(workspace);
+      expect(await store.write(ctx, 'invoices', {'owner': 'staff'}), isTrue);
+      final pdf = File('${(await store.pdfDirectory(ctx)).path}/inv.pdf')
+        ..writeAsStringSync('%PDF staff');
+
+      // A seller switch the user has no grant for, sent outside the UI: the
+      // server refuses it (403) and writes the denial audit row.
+      final other =
+          (jsonDecode(File(credentialsPath).readAsStringSync())
+                  as Map<String, dynamic>)['clientWorkspaceId']
+              as String;
+      final refused = await client.dio.post<dynamic>(
+        ApiConstants.switchClientWorkspace,
+        data: {'companyId': other},
+        options: Options(validateStatus: (_) => true),
+      );
+      expect(refused.statusCode, 403);
+
+      // The app's own switch is refused too, and nothing is purged.
+      final outcome = await app()
+          .read(workspaceControllerProvider.notifier)
+          .switchTo(other);
+      expect(outcome, SwitchOutcome.denied);
+      await tester.pumpAndSettle();
+      expect(
+        app().read(currentWorkspaceProvider)!.companyId,
+        workspace.companyId,
+      );
+      expect(await store.read(ctx, 'invoices'), {'owner': 'staff'});
+      expect(pdf.existsSync(), isTrue);
+      expect(await purge.hasPending, isFalse);
+      await purge.purgeUser(workspace.userId);
     },
     skip: !sandbox,
     timeout: const Timeout(Duration(minutes: 5)),
