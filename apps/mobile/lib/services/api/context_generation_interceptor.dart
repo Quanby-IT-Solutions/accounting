@@ -2,8 +2,16 @@ import 'package:dio/dio.dart';
 
 /// An answer to a request sent for an earlier workspace context. It is
 /// dropped, never shown (RF-2, P03).
+///
+/// For a read (GET, HEAD) that is the whole story: the screen loads again for
+/// the new context. A write (any other method) that already reached the server
+/// may have happened, so it is reported as [unconfirmed]: the caller must
+/// reconcile before any retry, never treat it as not sent (P08, RF-3).
 class StaleContextResponse implements Exception {
-  const StaleContextResponse();
+  const StaleContextResponse({this.unconfirmed = false});
+
+  /// A write whose outcome is unknown: it may have been applied.
+  final bool unconfirmed;
 }
 
 /// Tags every request with the workspace context generation it was sent
@@ -38,16 +46,28 @@ class ContextGenerationInterceptor extends Interceptor {
     return sent is int && sent != _generation;
   }
 
+  static bool _isRead(RequestOptions options) {
+    final method = options.method.toUpperCase();
+    return method == 'GET' || method == 'HEAD';
+  }
+
+  /// A discarded read is a cancellation. A discarded write that may have
+  /// reached the server ([reachedServer]) is unconfirmed, never a
+  /// cancellation.
   DioException _discarded(
-    RequestOptions options,
-    Response<dynamic>? response,
-  ) => DioException(
-    requestOptions: options,
-    response: response,
-    type: DioExceptionType.cancel,
-    error: const StaleContextResponse(),
-    message: 'Answer for an earlier workspace discarded',
-  );
+    RequestOptions options, {
+    required bool reachedServer,
+  }) {
+    final unconfirmed = reachedServer && !_isRead(options);
+    return DioException(
+      requestOptions: options,
+      type: unconfirmed ? DioExceptionType.unknown : DioExceptionType.cancel,
+      error: StaleContextResponse(unconfirmed: unconfirmed),
+      message: unconfirmed
+          ? 'A change sent for an earlier workspace may have been applied'
+          : 'Answer for an earlier workspace discarded',
+    );
+  }
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
@@ -61,7 +81,10 @@ class ContextGenerationInterceptor extends Interceptor {
     ResponseInterceptorHandler handler,
   ) {
     if (isStale(response.requestOptions)) {
-      return handler.reject(_discarded(response.requestOptions, null), true);
+      return handler.reject(
+        _discarded(response.requestOptions, reachedServer: true),
+        true,
+      );
     }
     handler.next(response);
   }
@@ -69,7 +92,14 @@ class ContextGenerationInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     if (err.type != DioExceptionType.cancel && isStale(err.requestOptions)) {
-      return handler.next(_discarded(err.requestOptions, null));
+      // An error answer means the server saw it; a timeout might have
+      // reached it too. Only a connection that never opened did not.
+      return handler.next(
+        _discarded(
+          err.requestOptions,
+          reachedServer: err.type != DioExceptionType.connectionError,
+        ),
+      );
     }
     handler.next(err);
   }

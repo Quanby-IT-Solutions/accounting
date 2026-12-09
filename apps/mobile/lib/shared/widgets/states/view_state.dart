@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
 
 /// The shared screen states (P11, FND-4). Every screen uses these instead of
 /// its own spinners or error text, so loading, denied, failed, offline and
@@ -33,6 +34,10 @@ enum ViewState {
 ViewState viewStateForError(Object? error) {
   if (error is SessionCheckFailed) return ViewState.offline;
   if (error is DioException) {
+    final stale = error.error;
+    if (stale is StaleContextResponse && stale.unconfirmed) {
+      return ViewState.unconfirmed;
+    }
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:

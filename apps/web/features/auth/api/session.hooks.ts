@@ -1,7 +1,6 @@
 "use client"
 
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -50,6 +49,32 @@ export const sessionOptions = queryOptions({
 	retryDelay: 300,
 })
 
+const SIGN_OUT_NOTICE_KEY = "qei:sign-out-notice"
+
+/**
+ * Sign-out ends with a full page load, so a warning raised on the way out is
+ * carried to the sign-in page in sessionStorage (this tab only) and shown
+ * there once.
+ */
+function rememberSignOutNotice(message: string) {
+	try {
+		sessionStorage.setItem(SIGN_OUT_NOTICE_KEY, message)
+	} catch {
+		// Storage unavailable: the warning cannot outlive the page load.
+	}
+}
+
+/** The warning left by the last sign-out in this tab, removed once read. */
+export function takeSignOutNotice(): string | null {
+	try {
+		const message = sessionStorage.getItem(SIGN_OUT_NOTICE_KEY)
+		sessionStorage.removeItem(SIGN_OUT_NOTICE_KEY)
+		return message
+	} catch {
+		return null
+	}
+}
+
 /**
  * Mutation hook for signing out the current user.
  *
@@ -80,7 +105,8 @@ export function useSignOutMutation() {
 			try {
 				await clearOfflineDataAfterSignOut()
 			} catch {
-				toast.error(
+				// Shown on the sign-in page after the reload (P03, P12).
+				rememberSignOutNotice(
 					"Signed out, but saved offline data could not be cleared. Clear this site's browser data on shared devices."
 				)
 			} finally {

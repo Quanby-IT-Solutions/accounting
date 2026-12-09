@@ -302,8 +302,9 @@ class WorkspaceController extends _$WorkspaceController {
         : current.directory.byId(branchId) == null) {
       return;
     }
-    // Choosing a branch starts a new context, like any switch (RF-2).
-    _context.advance();
+    // Choosing a branch starts a new context, like any switch (RF-2):
+    // the generation moves on and anything in flight is cancelled.
+    _leaveContext();
     state = AsyncData(
       _ready(
         userId,

@@ -227,18 +227,25 @@ describe("Native workspace switch (WSP-1, e2e)", () => {
 
 	it("keeps an invalid switch body a 400 with no audit row", async () => {
 		const staff = await companyOf(STAFF)
+		const denials = async () =>
+			Number(
+				(
+					await db.query<{ n: string }>(
+						`SELECT count(*) AS n FROM audit_logs WHERE module = 'client-workspaces'
+						 AND activity = 'Denied workspace switch' AND user_id = $1 AND id > $2`,
+						[staff.id, firstAuditId]
+					)
+				).rows[0]!.n
+			)
+		const before = await denials()
 		const { jar } = await signIn(demoAccount(STAFF))
 		const bad = await call("POST", "/api/v1/client-workspaces/switch", jar, {
 			companyId: "x",
 			sessionId: "someone-else",
 		})
 		expect(bad.status).toBe(400)
-		const audit = await db.query(
-			`SELECT 1 FROM audit_logs WHERE module = 'client-workspaces' AND user_id = $1
-			 AND activity = 'Denied workspace switch' AND id > $2`,
-			[staff.id, firstAuditId]
-		)
-		expect(audit.rows).toHaveLength(1)
+		// Only a refusal is audited; a malformed request is not.
+		expect(await denials()).toBe(before)
 	})
 
 	it("a permitted switch is idempotent: repeated, it succeeds and the session stays put", async () => {

@@ -147,3 +147,27 @@ test("a seller switch refused by the server keeps the web session in its workspa
 	expect(problems, JSON.stringify(problems, null, 2)).toEqual([])
 	expect(carriedOver, "requests sent with the signed-out user's workspace").toEqual([])
 })
+
+test("a warning raised during sign-out is shown once on the sign-in page after the reload", async ({
+	page,
+}) => {
+	const problems = watchBrowser(page)
+	await page.goto("/login")
+	await page.evaluate(() =>
+		sessionStorage.setItem(
+			"qei:sign-out-notice",
+			"Signed out, but saved offline data could not be cleared."
+		)
+	)
+	await page.reload()
+	await expect(
+		page.getByText("Signed out, but saved offline data could not be cleared.")
+	).toBeVisible()
+	expect(await page.evaluate(() => sessionStorage.getItem("qei:sign-out-notice"))).toBeNull()
+	await page.reload()
+	await expect(page.getByRole("button", { name: "Sign in with email" })).toBeVisible()
+	await expect(
+		page.getByText("Signed out, but saved offline data could not be cleared.")
+	).toHaveCount(0)
+	expect(problems, JSON.stringify(problems, null, 2)).toEqual([])
+})

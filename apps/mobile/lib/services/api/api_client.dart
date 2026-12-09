@@ -60,13 +60,14 @@ Future<Dio> createDio(
   // Workspace headers, shared cancellation and 403 handling (MOB-2).
   if (workspaceInterceptor != null) dio.interceptors.add(workspaceInterceptor);
 
-  // Drops answers sent for an earlier workspace context (WSP-1, RF-2).
+  // Activity-driven renewal and 401 revocation (FND-3).
+  if (sessionInterceptor != null) dio.interceptors.add(sessionInterceptor);
+
+  // Drops answers sent for an earlier workspace context (WSP-1, RF-2). After
+  // the session interceptor, so a stale 401 still reports a revoked session.
   if (contextGenerationInterceptor != null) {
     dio.interceptors.add(contextGenerationInterceptor);
   }
-
-  // Activity-driven renewal and 401 revocation (FND-3).
-  if (sessionInterceptor != null) dio.interceptors.add(sessionInterceptor);
 
   return dio;
 }

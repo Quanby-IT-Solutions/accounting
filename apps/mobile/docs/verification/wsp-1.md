@@ -189,6 +189,52 @@ Earlier on this code (unchanged since):
 Two earlier back-to-back rounds of every suite also passed (password change
 runs once per sandbox by design).
 
+## Independent review
+
+A separate reviewer agent read the diff (`0d5f406a..HEAD`) against the
+ticket without this record and ran the unit suites (46/46 Flutter, 98/98
+client-workspaces Jest).
+
+| Criterion | Reviewer's verdict                               |
+| --------- | ------------------------------------------------ |
+| 1         | MET                                              |
+| 2         | PARTIAL at review time (gaps below, since fixed) |
+| 3         | MET                                              |
+| 4         | MET                                              |
+| 5         | MET                                              |
+
+**Fixed after the review:**
+
+- **Stale writes (P08):** a write whose answer arrives after a switch was
+  reported as cancelled ("not sent"). A non-GET that may have reached the
+  server is now `StaleContextResponse(unconfirmed: true)`, mapped to the P11
+  _unconfirmed_ state; reads stay cancellations. Unit tests cover both.
+- **Stale 401:** the generation check now runs after the session
+  interceptor, so a 401 arriving after a switch still reports the revoked
+  session. A red/green unit test shows 0 reports before and 1 after.
+- **Choosing a branch:** it now cancels in-flight requests, like any switch.
+- **Shared-device warning lost (P03, P12):** the "offline data could not be
+  cleared" warning was lost to the sign-out reload. It is now carried in
+  `sessionStorage` to the sign-in page and shown once; a browser test covers
+  it.
+- **Order-dependent e2e test:** it now counts its own rows.
+
+**Open for the owner.** These are policy decisions; I can't approve them
+myself:
+
+- **B1:** pre-existing tests were changed.
+  - The FND-4 capability test now encodes the web's always-reachable rule
+    for `/accounting/client-workspaces` (DOMAIN-MODEL row updated).
+  - The device suites of FND-2, FND-3, ACC-1 and ACC-2 now share the
+    sign-in limit helper.
+- **M1:** scope. The mobile rules say a mobile ticket changes nothing under
+  `apps/backend`, `apps/web` or `packages/`. WSP-1's denial audit requires
+  backend code. The middleware route pattern and the web sign-out fix are
+  separate concerns found during validation and could be split out.
+- **Unused unsaved-changes registry:** no form uses `UnsavedChanges` yet (no
+  form screens exist before INV-5). The prompt is proven with a registered
+  stand-in form, on the device and in widget tests.
+
 ## Commands
 
 ```bash

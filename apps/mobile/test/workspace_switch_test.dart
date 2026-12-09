@@ -4,6 +4,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/services/storage/secure_storage_service.dart';
+import 'package:mobile/services/storage/secure_cookie_storage.dart';
+import 'package:mobile/services/api/session_interceptor.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -185,6 +191,54 @@ void main() {
       );
     });
 
+    test('a write answered after the switch is unconfirmed, not cancelled '
+        '(P08: it may have been applied)', () async {
+      final answer = Completer<ResponseBody>();
+      adapter.handler = (_) => answer.future;
+      final write = dio.post<Object?>('/v1/invoices', data: {'n': 1});
+      await adapter.reached('/v1/invoices');
+      generation.advance();
+      answer.complete(_json({'id': 7}, status: 201));
+      final error = await write.then<Object?>(
+        (value) => value,
+        onError: (Object e) => e,
+      );
+      expect(
+        error,
+        isA<DioException>()
+            .having((e) => e.type, 'type', DioExceptionType.unknown)
+            .having(
+              (e) => (e.error! as StaleContextResponse).unconfirmed,
+              'unconfirmed',
+              isTrue,
+            )
+            .having((e) => e.response, 'response', isNull),
+      );
+      expect(viewStateForError(error), ViewState.unconfirmed);
+    });
+
+    test('a stale read is a plain cancellation, never unconfirmed', () async {
+      final answer = Completer<ResponseBody>();
+      adapter.handler = (_) => answer.future;
+      final read = dio.get<Object?>('/v1/invoices');
+      await adapter.reached('/v1/invoices');
+      generation.advance();
+      answer.complete(_json({'id': 7}));
+      final error = await read.then<Object?>(
+        (value) => value,
+        onError: (Object e) => e,
+      );
+      expect(
+        (error! as DioException).error,
+        isA<StaleContextResponse>().having(
+          (e) => e.unconfirmed,
+          'unconfirmed',
+          isFalse,
+        ),
+      );
+      expect(viewStateForError(error), isNot(ViewState.unconfirmed));
+    });
+
     test('auth calls are not workspace data and are never discarded', () async {
       final answer = Completer<ResponseBody>();
       adapter.handler = (_) => answer.future;
@@ -194,6 +248,31 @@ void main() {
       answer.complete(_json({'session': null}));
       expect((await session).data, {'session': null});
     });
+  });
+
+  test('a stale 401 still reports the revoked session (session interceptor '
+      'runs before the generation check)', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final generation = ContextGenerationInterceptor();
+    final session = SessionInterceptor();
+    var revoked = 0;
+    session.onRevoked = () => revoked++;
+    final dio = await createDio(
+      SecureStorageService(),
+      cookieJar: PersistCookieJar(storage: SecureCookieStorage()),
+      contextGenerationInterceptor: generation,
+      sessionInterceptor: session,
+    );
+    final adapter = _StubAdapter((_) async => _json({}, status: 401));
+    final answer = Completer<ResponseBody>();
+    adapter.handler = (_) => answer.future;
+    dio.httpClientAdapter = adapter;
+    final call = dio.get<Object?>('/v1/invoices');
+    await adapter.reached('/v1/invoices');
+    generation.advance();
+    answer.complete(_json({'message': 'Unauthorized'}, status: 401));
+    await call.then<Object?>((value) => value, onError: (Object e) => e);
+    expect(revoked, 1);
   });
 
   group('seller directory', () {
