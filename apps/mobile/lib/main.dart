@@ -67,6 +67,9 @@ Future<void> _bootstrap() async {
         workspaceInterceptorProvider.overrideWithValue(
           apiClient.workspaceInterceptor,
         ),
+        sessionInterceptorProvider.overrideWithValue(
+          apiClient.sessionInterceptor,
+        ),
       ],
       child: const App(),
     ),

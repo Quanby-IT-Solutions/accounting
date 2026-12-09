@@ -35,6 +35,30 @@ function isWorkspaceIdentity(value: unknown): value is string {
 	)
 }
 
+/** Better Auth's APIError for a session it refuses (status "UNAUTHORIZED", statusCode 401). */
+function isUnauthorizedAuthError(error: unknown): boolean {
+	if (!error || typeof error !== "object") return false
+	const { statusCode, status } = error as { statusCode?: unknown; status?: unknown }
+	return statusCode === 401 || status === "UNAUTHORIZED"
+}
+
+/**
+ * The request's session without renewing it. A session Better Auth refuses
+ * while projecting the workspace (suspended or locked account, missing user)
+ * is a 401, not an unexpected 500, so clients treat it as revocation (FND-3).
+ */
+async function readSession(headers: Record<string, string | string[] | undefined> | undefined) {
+	try {
+		return await getAuth().api.getSession({
+			headers: fromNodeHeaders(headers ?? {}),
+			query: { disableRefresh: true },
+		})
+	} catch (error) {
+		if (isUnauthorizedAuthError(error)) throw new UnauthorizedException("Your session has expired")
+		throw error
+	}
+}
+
 @Injectable()
 export class FreshActorGuard implements CanActivate {
 	constructor(private readonly reflector: Reflector) {}
@@ -48,12 +72,7 @@ export class FreshActorGuard implements CanActivate {
 		const expectedUserId = request.headers?.["x-workspace-user-id"]
 		const hasWorkspaceBinding = expectedCompanyId !== undefined || expectedUserId !== undefined
 		const session =
-			request.session === undefined
-				? await getAuth().api.getSession({
-						headers: fromNodeHeaders(request.headers ?? {}),
-						query: { disableRefresh: true },
-					})
-				: request.session
+			request.session === undefined ? await readSession(request.headers) : request.session
 		// Authentication and explicit integration guards decide anonymous/optional access.
 		if (!session?.user?.id) {
 			if (hasWorkspaceBinding) throw new ForbiddenException(WORKSPACE_CHANGED_MESSAGE)

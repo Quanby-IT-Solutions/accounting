@@ -2,6 +2,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/services/api/session_interceptor.dart';
 import 'package:mobile/services/api/workspace_interceptor.dart';
 import 'package:mobile/services/storage/secure_cookie_storage.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
@@ -28,6 +29,7 @@ Future<Dio> createDio(
   SecureStorageService storage, {
   required PersistCookieJar cookieJar,
   WorkspaceInterceptor? workspaceInterceptor,
+  SessionInterceptor? sessionInterceptor,
 }) async {
   // Better Auth performs CSRF validation on POST requests by checking
   // the Origin header against its trustedOrigins list. Native mobile
@@ -56,6 +58,9 @@ Future<Dio> createDio(
   // Workspace headers, shared cancellation and 403 handling (MOB-2).
   if (workspaceInterceptor != null) dio.interceptors.add(workspaceInterceptor);
 
+  // Activity-driven renewal and 401 revocation (FND-3).
+  if (sessionInterceptor != null) dio.interceptors.add(sessionInterceptor);
+
   return dio;
 }
 
@@ -70,25 +75,30 @@ class ApiClient {
     required this.dio,
     required this.cookieJar,
     required this.workspaceInterceptor,
+    required this.sessionInterceptor,
   });
 
   final Dio dio;
   final PersistCookieJar cookieJar;
   final WorkspaceInterceptor workspaceInterceptor;
+  final SessionInterceptor sessionInterceptor;
 }
 
 /// Build the [Dio] client and hand back its jar alongside it.
 Future<ApiClient> createApiClient(SecureStorageService storage) async {
   final cookieJar = PersistCookieJar(storage: SecureCookieStorage());
   final workspaceInterceptor = WorkspaceInterceptor();
+  final sessionInterceptor = SessionInterceptor();
   return ApiClient(
     dio: await createDio(
       storage,
       cookieJar: cookieJar,
       workspaceInterceptor: workspaceInterceptor,
+      sessionInterceptor: sessionInterceptor,
     ),
     cookieJar: cookieJar,
     workspaceInterceptor: workspaceInterceptor,
+    sessionInterceptor: sessionInterceptor,
   );
 }
 
@@ -121,3 +131,11 @@ WorkspaceInterceptor workspaceInterceptor(Ref ref) {
     'workspaceInterceptorProvider must be overridden in ProviderScope',
   );
 }
+
+/// Provider for the interceptor that reports activity and revocation (FND-3).
+///
+/// Overridden in main.dart with the instance installed on the live [Dio].
+/// The default is a fresh interceptor installed on no client: it sees no
+/// traffic, so code that wires its callbacks works unchanged in tests.
+@Riverpod(keepAlive: true)
+SessionInterceptor sessionInterceptor(Ref ref) => SessionInterceptor();

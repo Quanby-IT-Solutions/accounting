@@ -3,6 +3,8 @@ import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/data/models/user_model.dart';
 import 'package:mobile/services/analytics/analytics_service.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/session_interceptor.dart';
 
 part 'auth_provider.g.dart';
 
@@ -17,7 +19,16 @@ class AuthState extends _$AuthState {
   /// answer yet", not "signed out": the router keeps the startup screen with
   /// a retry (P01).
   @override
-  Future<SessionModel?> build() => _checkSession();
+  Future<SessionModel?> build() {
+    _sessionEvents
+      ..onActivity = renewIfDue
+      ..onRevoked = handleRevoked;
+    return _checkSession();
+  }
+
+  SessionInterceptor get _sessionEvents => ref.read(sessionInterceptorProvider);
+
+  bool _renewing = false;
 
   /// Runs the session check again after [SessionCheckFailed].
   Future<void> retrySessionCheck() async {
@@ -30,7 +41,47 @@ class AuthState extends _$AuthState {
   Future<SessionModel?> _checkSession() async {
     final session = await ref.read(authRepositoryProvider).getSession();
     _syncIdentity(session);
+    if (session != null) _sessionEvents.markSignedIn();
     return session;
+  }
+
+  /// Called on authenticated activity once per renewal interval (FND-3).
+  ///
+  /// Checks the session, renewing it through the server's POST path when it
+  /// is due. A session the server ended goes to [handleRevoked]. No answer
+  /// (timeout, no connection) leaves everything as it is: the user keeps
+  /// working and the next activity tries again (`temporarily_unavailable`
+  /// never means signed out, P01). The state is not replaced on success: a
+  /// renewal must not rebuild the workspace (P03).
+  Future<void> renewIfDue() async {
+    if (_renewing || state.value == null) return;
+    _renewing = true;
+    try {
+      final session = await ref.read(authRepositoryProvider).getSession();
+      if (session == null) {
+        await handleRevoked();
+      } else {
+        _sessionEvents.markSignedIn();
+      }
+    } on SessionCheckFailed {
+      // No answer is not a sign-out.
+    } finally {
+      _renewing = false;
+    }
+  }
+
+  /// The server ended the session (an authenticated call answered 401, or a
+  /// session check came back empty): go to sign-in without calling the
+  /// server. Workspace data leaves the view because the workspace controller
+  /// rebuilds for no user (WSP-2); unsynced drafts stay (PRD D3).
+  Future<void> handleRevoked() async {
+    if (state.value == null) return;
+    _syncIdentity(null);
+    try {
+      await ref.read(authRepositoryProvider).clearRevokedSession();
+    } finally {
+      state = const AsyncData(null);
+    }
   }
 
   Future<void> signIn({required String email, required String password}) async {
@@ -41,6 +92,7 @@ class AuthState extends _$AuthState {
           .signIn(email: email, password: password),
     );
     _syncIdentity(state.hasValue ? state.value : null);
+    if (state.value != null) _sessionEvents.markSignedIn();
   }
 
   Future<void> signOut() async {
@@ -62,6 +114,25 @@ class AuthState extends _$AuthState {
   void _syncIdentity(SessionModel? session) =>
       AnalyticsIdentity.apply(session?.user.id);
 }
+
+/// The session states of DOMAIN-MODEL "Session" (P01, F1):
+/// `unknown → checking → active | signed_out | temporarily_unavailable`.
+enum SessionStatus { checking, active, signedOut, temporarilyUnavailable }
+
+/// The [SessionStatus] of an auth state. A failed check is
+/// [SessionStatus.temporarilyUnavailable] (offer Retry), never
+/// [SessionStatus.signedOut].
+SessionStatus sessionStatusOf(AsyncValue<SessionModel?> state) {
+  if (state.isLoading) return SessionStatus.checking;
+  if (state.error is SessionCheckFailed) {
+    return SessionStatus.temporarilyUnavailable;
+  }
+  return state.value == null ? SessionStatus.signedOut : SessionStatus.active;
+}
+
+@riverpod
+SessionStatus sessionStatus(Ref ref) =>
+    sessionStatusOf(ref.watch(authStateProvider));
 
 @riverpod
 bool isAuthenticated(Ref ref) {

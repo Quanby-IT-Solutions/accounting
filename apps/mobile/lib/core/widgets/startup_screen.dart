@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 
 /// Shown while the launch's session check runs.
@@ -16,7 +15,8 @@ class StartupScreen extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
     final auth = ref.watch(authStateProvider);
-    final failed = !auth.isLoading && auth.error is SessionCheckFailed;
+    final failed =
+        sessionStatusOf(auth) == SessionStatus.temporarilyUnavailable;
 
     return Scaffold(
       body: Center(

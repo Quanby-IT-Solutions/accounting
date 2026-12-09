@@ -148,9 +148,52 @@ class AuthRepository {
     final body = _parseJsonBody(response);
     if (status == 200 && body != null && body['user'] is Map) {
       if (_mustChangePassword(body)) return null;
+      final session = SessionModel.fromAuthResponse(body);
+      if (body['needsRefresh'] != true) return session;
+      return _renew(current: session);
+    }
+    return null;
+  }
+
+  /// Renews the session through the server's only renewal path,
+  /// `POST /auth/get-session` (`deferSessionRefresh`: a GET never writes).
+  /// The server extends the expiry and sends a fresh cookie, which the
+  /// [CookieManager] stores in the same Keychain/Keystore jar.
+  ///
+  /// The server ending the session (401, 403 or an empty answer) returns
+  /// `null`. A renewal that gets no answer (timeout, no connection, 5xx)
+  /// keeps [current]: the session is still valid and the next activity tries
+  /// again. A bad network never signs the user out (P01).
+  Future<SessionModel?> _renew({required SessionModel current}) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.post(ApiConstants.getSession, data: const {});
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 401 || status == 403) return null;
+      _logDebug('renew failed without an answer; keeping the session');
+      return current;
+    }
+    final status = response.statusCode ?? 0;
+    if (status >= 500) return current;
+    final body = _parseJsonBody(response);
+    if (status == 200 && body != null && body['user'] is Map) {
+      if (_mustChangePassword(body)) return null;
+      _logDebug('session renewed');
       return SessionModel.fromAuthResponse(body);
     }
     return null;
+  }
+
+  /// The server ended the session (sign-out elsewhere, password change,
+  /// suspension, assignment change): drop the dead cookie and session token.
+  ///
+  /// Unlike [signOut] this does not call the server (the session is already
+  /// gone) and does not clear the rest of secure storage: unsynced drafts and
+  /// their keys stay on the device for the same user's next sign-in (PRD D3).
+  Future<void> clearRevokedSession() async {
+    await _cookieJar.deleteAll();
+    await _storage.deleteSessionToken();
   }
 }
 

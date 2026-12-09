@@ -33,7 +33,7 @@ final class AuthStateProvider
   AuthState create() => AuthState();
 }
 
-String _$authStateHash() => r'dcb2422307675c9b89b9ca76c54a3993f17ea940';
+String _$authStateHash() => r'9b4417acf5ad30f78370d9d60bab3a546c50d15d';
 
 abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
   FutureOr<SessionModel?> build();
@@ -53,6 +53,47 @@ abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
     element.handleValue(ref, created);
   }
 }
+
+@ProviderFor(sessionStatus)
+const sessionStatusProvider = SessionStatusProvider._();
+
+final class SessionStatusProvider
+    extends $FunctionalProvider<SessionStatus, SessionStatus, SessionStatus>
+    with $Provider<SessionStatus> {
+  const SessionStatusProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'sessionStatusProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$sessionStatusHash();
+
+  @$internal
+  @override
+  $ProviderElement<SessionStatus> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  SessionStatus create(Ref ref) {
+    return sessionStatus(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(SessionStatus value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<SessionStatus>(value),
+    );
+  }
+}
+
+String _$sessionStatusHash() => r'd210d600333db35183f2b11efbac8df27ed1a8d7';
 
 @ProviderFor(isAuthenticated)
 const isAuthenticatedProvider = IsAuthenticatedProvider._();

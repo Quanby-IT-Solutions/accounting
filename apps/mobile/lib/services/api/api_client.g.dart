@@ -180,3 +180,68 @@ final class WorkspaceInterceptorProvider
 
 String _$workspaceInterceptorHash() =>
     r'ded3afa685257e1382e48a5457f537ed5d8cb3ad';
+
+/// Provider for the interceptor that reports activity and revocation (FND-3).
+///
+/// Overridden in main.dart with the instance installed on the live [Dio].
+/// The default is a fresh interceptor installed on no client: it sees no
+/// traffic, so code that wires its callbacks works unchanged in tests.
+
+@ProviderFor(sessionInterceptor)
+const sessionInterceptorProvider = SessionInterceptorProvider._();
+
+/// Provider for the interceptor that reports activity and revocation (FND-3).
+///
+/// Overridden in main.dart with the instance installed on the live [Dio].
+/// The default is a fresh interceptor installed on no client: it sees no
+/// traffic, so code that wires its callbacks works unchanged in tests.
+
+final class SessionInterceptorProvider
+    extends
+        $FunctionalProvider<
+          SessionInterceptor,
+          SessionInterceptor,
+          SessionInterceptor
+        >
+    with $Provider<SessionInterceptor> {
+  /// Provider for the interceptor that reports activity and revocation (FND-3).
+  ///
+  /// Overridden in main.dart with the instance installed on the live [Dio].
+  /// The default is a fresh interceptor installed on no client: it sees no
+  /// traffic, so code that wires its callbacks works unchanged in tests.
+  const SessionInterceptorProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'sessionInterceptorProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$sessionInterceptorHash();
+
+  @$internal
+  @override
+  $ProviderElement<SessionInterceptor> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  SessionInterceptor create(Ref ref) {
+    return sessionInterceptor(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(SessionInterceptor value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<SessionInterceptor>(value),
+    );
+  }
+}
+
+String _$sessionInterceptorHash() =>
+    r'49ef64a51e363f0ab4a60e62b447737a3f8ffdfc';
