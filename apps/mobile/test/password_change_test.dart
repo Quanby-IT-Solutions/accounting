@@ -367,7 +367,8 @@ void main() {
   });
 
   test('a remembered destination the app has no page for is dropped', () {
-    expect(AppRoutes.destinations, isEmpty, reason: 'no deep pages yet');
+    // FND-4 registered the shell pages; only exact pages are returned to.
+    expect(registeredReturnTo('/invoices'), '/invoices');
     expect(registeredReturnTo('/invoices/42'), isNull);
     expect(registeredReturnTo('//evil.example'), isNull);
   });

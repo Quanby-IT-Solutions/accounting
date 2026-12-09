@@ -1,0 +1,195 @@
+/// The capability key map (FND-4; this file is owned by FND-4).
+///
+/// Keys and their rules are exactly the "Permission-key convention" table in
+/// docs/DOMAIN-MODEL.md. A key is granted when every server fact in its row
+/// is true. Feature tickets may add only keys listed there; a new key needs
+/// that table changed first. Keys only drive the UI: the server rechecks every
+/// action (`FreshActorGuard`, `assertActionPageAccess`).
+library;
+
+/// Page-grant routes (`packages/contracts/src/app-routes.ts`).
+abstract final class GrantRoutes {
+  static const dashboard = '/dashboard';
+  static const account = '/account';
+  static const clientWorkspaces = '/accounting/client-workspaces';
+  static const salesInvoice = '/accounting/sales-invoice';
+  static const creditMemo = '/accounting/credit-memo';
+  static const companyProfile = '/accounting/company-profile';
+  static const invoiceSetup = '/accounting/invoice-setup';
+  static const taxConfiguration = '/accounting/tax-configuration';
+  static const posTerminals = '/accounting/pos-terminals';
+  static const customers = '/accounting/customers';
+  static const productsServices = '/accounting/products-services';
+  static const userManagement = '/accounting/user-management';
+  static const manualInvoices = '/accounting/manual-invoices';
+  static const offlineOfficialNumbers = '/accounting/offline-official-numbers';
+  static const offlineReconciliation = '/accounting/offline-reconciliation';
+  static const downtimeReport =
+      '/accounting/reports/invoices-issued-during-downtime';
+}
+
+/// Every capability key in the DOMAIN-MODEL table.
+abstract final class Capability {
+  static const dashboardReportView = 'dashboard.report.view';
+  static const accountProfileManage = 'account.profile.manage';
+  static const workspaceCompanySwitch = 'workspace.company.switch';
+  static const workspaceBranchSelect = 'workspace.branch.select';
+  static const invoiceRegisterView = 'invoice.register.view';
+  static const invoiceDraftWrite = 'invoice.draft.write';
+  static const invoicePostWrite = 'invoice.post.write';
+  static const invoiceDocumentRetry = 'invoice.document.retry';
+  static const invoiceDeliverySend = 'invoice.delivery.send';
+  static const creditMemoView = 'credit.memo.view';
+  static const creditMemoRequest = 'credit.memo.request';
+  static const creditMemoApprove = 'credit.memo.approve';
+  static const creditMemoPost = 'credit.memo.post';
+  static const creditRefundManage = 'credit.refund.manage';
+  static const setupCompanyManage = 'setup.company.manage';
+  static const setupInvoiceManage = 'setup.invoice.manage';
+  static const setupTaxManage = 'setup.tax.manage';
+  static const setupBranchManage = 'setup.branch.manage';
+  static const setupTerminalManage = 'setup.terminal.manage';
+  static const setupCustomerManage = 'setup.customer.manage';
+  static const setupCatalogManage = 'setup.catalog.manage';
+  static const setupUserManage = 'setup.user.manage';
+  static const downtimeManualView = 'downtime.manual.view';
+  static const downtimeNumbersView = 'downtime.numbers.view';
+  static const downtimeReconciliationView = 'downtime.reconciliation.view';
+  static const downtimeReportView = 'downtime.report.view';
+  static const downtimePaperRecord = 'downtime.paper.record';
+
+  /// Gated (COL-1): never granted until product approves collections.
+  static const collectionPaymentRecord = 'collection.payment.record';
+
+  static const all = {
+    dashboardReportView,
+    accountProfileManage,
+    workspaceCompanySwitch,
+    workspaceBranchSelect,
+    invoiceRegisterView,
+    invoiceDraftWrite,
+    invoicePostWrite,
+    invoiceDocumentRetry,
+    invoiceDeliverySend,
+    creditMemoView,
+    creditMemoRequest,
+    creditMemoApprove,
+    creditMemoPost,
+    creditRefundManage,
+    setupCompanyManage,
+    setupInvoiceManage,
+    setupTaxManage,
+    setupBranchManage,
+    setupTerminalManage,
+    setupCustomerManage,
+    setupCatalogManage,
+    setupUserManage,
+    downtimeManualView,
+    downtimeNumbersView,
+    downtimeReconciliationView,
+    downtimeReportView,
+    downtimePaperRecord,
+    collectionPaymentRecord,
+  };
+}
+
+/// The server facts the keys are computed from: `allowedRoutes` from
+/// `GET /workspace-data/route-access`, the rest from the session.
+class AccessFacts {
+  const AccessFacts({
+    required this.allowedRoutes,
+    required this.isReadOnlyWorkspace,
+    required this.isFirmAdmin,
+    required this.isAdmin,
+    required this.workspaceRole,
+    required this.isClientWorkspace,
+    required this.hasWorkspace,
+    required this.concreteBranch,
+  });
+
+  final Set<String> allowedRoutes;
+  final bool isReadOnlyWorkspace;
+  final bool isFirmAdmin;
+
+  /// Home `isAdmin` (the session's value in the home company).
+  final bool isAdmin;
+
+  /// `administrator`, `accountant`, `viewer` in a client workspace, else null.
+  final String? workspaceRole;
+  final bool isClientWorkspace;
+
+  /// An authenticated, resolved workspace exists.
+  final bool hasWorkspace;
+
+  /// The resolved branch is a branch, not "All branches" (P04).
+  final bool concreteBranch;
+
+  bool grant(String route) => allowedRoutes.contains(route);
+
+  /// "write": a page grant and not a read-only workspace.
+  bool write(String route) => grant(route) && !isReadOnlyWorkspace;
+
+  /// Administrator authority: `workspaceRole = administrator`, or home
+  /// `isAdmin` in the home company.
+  bool get administrator =>
+      workspaceRole == 'administrator' || (!isClientWorkspace && isAdmin);
+}
+
+/// The granted keys for [facts], row by row from the DOMAIN-MODEL table.
+Set<String> computeCapabilities(AccessFacts facts) {
+  final f = facts;
+  final draft = f.write(GrantRoutes.salesInvoice) && f.concreteBranch;
+  final rows = <String, bool>{
+    Capability.dashboardReportView: f.grant(GrantRoutes.dashboard),
+    Capability.accountProfileManage: f.grant(GrantRoutes.account),
+    Capability.workspaceCompanySwitch:
+        f.isFirmAdmin && f.grant(GrantRoutes.clientWorkspaces),
+    Capability.workspaceBranchSelect: f.hasWorkspace,
+    Capability.invoiceRegisterView: f.grant(GrantRoutes.salesInvoice),
+    Capability.invoiceDraftWrite: draft,
+    Capability.invoicePostWrite: draft,
+    Capability.invoiceDocumentRetry: f.write(GrantRoutes.salesInvoice),
+    Capability.invoiceDeliverySend: f.write(GrantRoutes.salesInvoice),
+    Capability.creditMemoView: f.grant(GrantRoutes.creditMemo),
+    Capability.creditMemoRequest: f.write(GrantRoutes.creditMemo),
+    Capability.creditMemoApprove: f.write(GrantRoutes.creditMemo),
+    Capability.creditMemoPost: f.write(GrantRoutes.creditMemo),
+    Capability.creditRefundManage: f.write(GrantRoutes.creditMemo),
+    Capability.setupCompanyManage: f.write(GrantRoutes.companyProfile),
+    Capability.setupInvoiceManage: f.write(GrantRoutes.invoiceSetup),
+    Capability.setupTaxManage: f.write(GrantRoutes.taxConfiguration),
+    // The row names no page; branch saves are guarded by the company-profile
+    // grant on the server (POST /workspace-data/branches), so that is it.
+    Capability.setupBranchManage:
+        f.administrator && f.write(GrantRoutes.companyProfile),
+    Capability.setupTerminalManage: f.write(GrantRoutes.posTerminals),
+    Capability.setupCustomerManage: f.write(GrantRoutes.customers),
+    Capability.setupCatalogManage: f.write(GrantRoutes.productsServices),
+    Capability.setupUserManage:
+        f.write(GrantRoutes.userManagement) && f.administrator,
+    Capability.downtimeManualView: f.grant(GrantRoutes.manualInvoices),
+    Capability.downtimeNumbersView: f.grant(GrantRoutes.offlineOfficialNumbers),
+    Capability.downtimeReconciliationView: f.grant(
+      GrantRoutes.offlineReconciliation,
+    ),
+    Capability.downtimeReportView: f.grant(GrantRoutes.downtimeReport),
+    Capability.downtimePaperRecord: f.write(GrantRoutes.downtimeReport),
+    Capability.collectionPaymentRecord: false,
+  };
+  return {
+    for (final row in rows.entries)
+      if (row.value) row.key,
+  };
+}
+
+/// The capabilities and facts of the current workspace.
+class Access {
+  const Access(this.facts, this.keys);
+
+  final AccessFacts facts;
+  final Set<String> keys;
+
+  bool can(String key) => keys.contains(key);
+  bool grant(String route) => facts.grant(route);
+  bool get readOnly => facts.isReadOnlyWorkspace;
+}

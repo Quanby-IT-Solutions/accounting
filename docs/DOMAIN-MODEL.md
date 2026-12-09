@@ -56,7 +56,7 @@ A key is **granted in the UI** when every server fact in its row is true. Server
 | `setup.company.manage` | write on `/accounting/company-profile` | SET-1, SET-2 |
 | `setup.invoice.manage` | write on `/accounting/invoice-setup` (template via `/accounting/receipt-template`) | SET-3 |
 | `setup.tax.manage` | write on `/accounting/tax-configuration` | SET-4 |
-| `setup.branch.manage` | administrator authority (`workspaceRole = administrator`, or home `isAdmin` in the home company) and write | SET-5 |
+| `setup.branch.manage` | administrator authority (`workspaceRole = administrator`, or home `isAdmin` in the home company) and write on `/accounting/company-profile` (the grant the server checks on branch saves) | SET-5 |
 | `setup.terminal.manage` | write on `/accounting/pos-terminals` | SET-6 |
 | `setup.customer.manage` | write on `/accounting/customers` | SET-7 |
 | `setup.catalog.manage` | write on `/accounting/products-services` | SET-8, INV-11 (inline create) |

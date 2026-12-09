@@ -7,7 +7,8 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/screens/change_password_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
-import 'package:mobile/features/home/presentation/screens/home_screen.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/screens/workspace_screen.dart';
 
@@ -37,7 +38,10 @@ class AppRoutes {
   /// that is not one of these is dropped, so a deep link to a page the app
   /// does not have never ends on "Page not found". Feature tickets add their
   /// routes here as they register them.
-  static const destinations = <String>{};
+  static final destinations = <String>{
+    '/more',
+    for (final destination in shellDestinations) destination.path,
+  };
 
   /// Query parameter carrying where the user was heading before sign-in.
   static const returnToParameter = 'from';
@@ -49,11 +53,7 @@ String? registeredReturnTo(String? from) {
   final safe = safeReturnTo(from);
   if (safe == null) return null;
   final path = Uri.tryParse(safe)?.path;
-  return AppRoutes.destinations.any(
-        (route) => path == route || (path?.startsWith('$route/') ?? false),
-      )
-      ? safe
-      : null;
+  return AppRoutes.destinations.contains(path) ? safe : null;
 }
 
 /// [location] when it is a safe in-app destination to return to after
@@ -234,9 +234,23 @@ GoRouter appRouter(Ref ref) {
         path: AppRoutes.workspace,
         builder: (context, state) => const WorkspaceScreen(),
       ),
-      GoRoute(
-        path: AppRoutes.home,
-        builder: (context, state) => const HomeScreen(),
+      ShellRoute(
+        builder: (context, state, child) => AppShell(child: child),
+        routes: [
+          GoRoute(
+            path: AppRoutes.home,
+            builder: (context, state) => const ShellHome(),
+          ),
+          GoRoute(
+            path: '/more',
+            builder: (context, state) => const MoreScreen(),
+          ),
+          for (final destination in shellDestinations)
+            GoRoute(
+              path: destination.path,
+              builder: (context, state) => DestinationPage(destination),
+            ),
+        ],
       ),
     ],
     errorBuilder: (context, state) =>

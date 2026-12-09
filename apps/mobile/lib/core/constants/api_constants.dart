@@ -89,4 +89,7 @@ class ApiConstants {
   static String get switchClientWorkspace =>
       '$versionedUrl/client-workspaces/switch';
   static String get branchWorkspaces => '$versionedUrl/branch-workspaces';
+
+  /// The user's page grants (`allowedRoutes`), for visibility only (FND-4).
+  static String get routeAccess => '$versionedUrl/workspace-data/route-access';
 }

@@ -197,9 +197,9 @@ void main() {
       expect(find.text('Verify it’s you'), findsNothing);
       expect(
         find.text('Choose workspace').evaluate().isNotEmpty ||
-            find.text('Signed in').evaluate().isNotEmpty,
+            find.byType(NavigationBar).evaluate().isNotEmpty,
         isTrue,
-        reason: 'landed on workspace selection or home',
+        reason: 'landed on workspace selection or the shell',
       );
       await quiet();
     },

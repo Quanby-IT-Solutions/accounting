@@ -362,6 +362,7 @@ async function main() {
 		}
 		writePrivateJson(SANDBOX_CREDENTIALS_FILE, {
 			...buildCredentialsFile({ apiBaseUrls, accounts }),
+			clientWorkspaceId: clientId,
 			mailInbox: {
 				web: mailApi,
 				androidEmulator: `http://10.0.2.2:${mail.apiPort}`,

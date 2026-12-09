@@ -1,0 +1,334 @@
+import 'package:flutter/material.dart';
+import 'package:mobile/core/access/capabilities.dart';
+
+/// Where a destination sits in the shell (guide §1, `docs/navigation.md`).
+enum DestinationGroup { tab, setup, offline, account }
+
+/// One action on a placeholder screen, gated by a capability key. Feature
+/// tickets replace the placeholders; the gating rule stays (FND-4 AC3).
+class GatedActionSpec {
+  const GatedActionSpec(this.label, this.capability, this.icon);
+
+  final String label;
+  final String capability;
+  final IconData icon;
+}
+
+/// A navigation destination: its route, who may see it, and the ticket that
+/// fills it in.
+class Destination {
+  const Destination({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.path,
+    required this.group,
+    required this.visible,
+    required this.ticket,
+    this.action,
+  });
+
+  final String id;
+  final String label;
+  final IconData icon;
+  final String path;
+  final DestinationGroup group;
+
+  /// From server facts only: a `*.view` key where DOMAIN-MODEL has one,
+  /// otherwise the page grant (viewing a setup screen needs only its grant).
+  final bool Function(Access access) visible;
+
+  /// The ticket that builds the real screen.
+  final String ticket;
+  final GatedActionSpec? action;
+}
+
+bool _invoiceGrant(Access a) =>
+    a.grant(GrantRoutes.salesInvoice) ||
+    a.grant('/accounting/sales-invoice-official-receipt');
+
+/// The approved navigation: Dashboard, Invoices, Credit Memos and More, with
+/// the eight setup destinations, offline and downtime, and Account in More.
+const shellDestinations = <Destination>[
+  Destination(
+    id: 'dashboard',
+    label: 'Dashboard',
+    icon: Icons.space_dashboard_outlined,
+    path: '/dashboard',
+    group: DestinationGroup.tab,
+    visible: _dashboard,
+    ticket: 'DSH-1',
+  ),
+  Destination(
+    id: 'invoices',
+    label: 'Invoices',
+    icon: Icons.receipt_long_outlined,
+    path: '/invoices',
+    group: DestinationGroup.tab,
+    visible: _invoices,
+    ticket: 'INV-1',
+    action: GatedActionSpec(
+      'New invoice',
+      Capability.invoiceDraftWrite,
+      Icons.add,
+    ),
+  ),
+  Destination(
+    id: 'credit-memos',
+    label: 'Credit Memos',
+    icon: Icons.assignment_return_outlined,
+    path: '/credit-memos',
+    group: DestinationGroup.tab,
+    visible: _creditMemos,
+    ticket: 'CRD-1',
+    action: GatedActionSpec(
+      'Request credit memo',
+      Capability.creditMemoRequest,
+      Icons.add,
+    ),
+  ),
+  // More → Setup, in the web's order.
+  Destination(
+    id: 'company-profile',
+    label: 'Company Profile',
+    icon: Icons.business_outlined,
+    path: '/more/company-profile',
+    group: DestinationGroup.setup,
+    visible: _companyProfile,
+    ticket: 'SET-1',
+    action: GatedActionSpec(
+      'Edit company',
+      Capability.setupCompanyManage,
+      Icons.edit,
+    ),
+  ),
+  Destination(
+    id: 'invoice-setup',
+    label: 'Invoice Setup',
+    icon: Icons.tune,
+    path: '/more/invoice-setup',
+    group: DestinationGroup.setup,
+    visible: _invoiceSetup,
+    ticket: 'SET-3',
+    action: GatedActionSpec(
+      'Edit invoice setup',
+      Capability.setupInvoiceManage,
+      Icons.edit,
+    ),
+  ),
+  Destination(
+    id: 'tax-settings',
+    label: 'Tax Settings',
+    icon: Icons.percent,
+    path: '/more/tax-settings',
+    group: DestinationGroup.setup,
+    visible: _taxSettings,
+    ticket: 'SET-4',
+    action: GatedActionSpec(
+      'Add tax code',
+      Capability.setupTaxManage,
+      Icons.add,
+    ),
+  ),
+  Destination(
+    id: 'branch-numbering',
+    label: 'Branch & Numbering',
+    icon: Icons.account_tree_outlined,
+    path: '/more/branch-numbering',
+    group: DestinationGroup.setup,
+    visible: _branchNumbering,
+    ticket: 'SET-5',
+    action: GatedActionSpec(
+      'Add branch',
+      Capability.setupBranchManage,
+      Icons.add,
+    ),
+  ),
+  Destination(
+    id: 'terminals',
+    label: 'Terminals',
+    icon: Icons.point_of_sale,
+    path: '/more/terminals',
+    group: DestinationGroup.setup,
+    visible: _terminals,
+    ticket: 'SET-6',
+    action: GatedActionSpec(
+      'Add terminal',
+      Capability.setupTerminalManage,
+      Icons.add,
+    ),
+  ),
+  Destination(
+    id: 'customers',
+    label: 'Customers',
+    icon: Icons.people_outline,
+    path: '/more/customers',
+    group: DestinationGroup.setup,
+    visible: _customers,
+    ticket: 'SET-7',
+    action: GatedActionSpec(
+      'Add customer',
+      Capability.setupCustomerManage,
+      Icons.person_add,
+    ),
+  ),
+  Destination(
+    id: 'products-services',
+    label: 'Products and Services',
+    icon: Icons.inventory_2_outlined,
+    path: '/more/products-services',
+    group: DestinationGroup.setup,
+    visible: _productsServices,
+    ticket: 'SET-8',
+    action: GatedActionSpec(
+      'Add item',
+      Capability.setupCatalogManage,
+      Icons.add,
+    ),
+  ),
+  Destination(
+    id: 'user-management',
+    label: 'User Management',
+    icon: Icons.manage_accounts_outlined,
+    path: '/more/user-management',
+    group: DestinationGroup.setup,
+    visible: _userManagement,
+    ticket: 'SET-9',
+    action: GatedActionSpec(
+      'Add user',
+      Capability.setupUserManage,
+      Icons.person_add,
+    ),
+  ),
+  // More → offline and downtime.
+  Destination(
+    id: 'offline-queue',
+    label: 'Offline Queue',
+    icon: Icons.cloud_queue,
+    path: '/more/offline-queue',
+    group: DestinationGroup.offline,
+    visible: _offlineQueue,
+    ticket: 'OFF-3',
+    action: GatedActionSpec(
+      'Sync now',
+      Capability.invoiceDraftWrite,
+      Icons.sync,
+    ),
+  ),
+  Destination(
+    id: 'downtime-records',
+    label: 'Downtime Records',
+    icon: Icons.history,
+    path: '/more/downtime-records',
+    group: DestinationGroup.offline,
+    visible: _downtimeRecords,
+    ticket: 'OFF-5',
+  ),
+  Destination(
+    id: 'reconciliation',
+    label: 'Reconciliation',
+    icon: Icons.fact_check_outlined,
+    path: '/more/reconciliation',
+    group: DestinationGroup.offline,
+    visible: _reconciliation,
+    ticket: 'OFF-6',
+  ),
+  Destination(
+    id: 'downtime-report',
+    label: 'Downtime Report',
+    icon: Icons.summarize_outlined,
+    path: '/more/downtime-report',
+    group: DestinationGroup.offline,
+    visible: _downtimeReport,
+    ticket: 'OFF-7',
+    action: GatedActionSpec(
+      'Record paper invoice',
+      Capability.downtimePaperRecord,
+      Icons.note_add,
+    ),
+  ),
+  // More → Account.
+  Destination(
+    id: 'account',
+    label: 'Account',
+    icon: Icons.person_outline,
+    path: '/more/account',
+    group: DestinationGroup.account,
+    visible: _account,
+    ticket: 'ACC-6',
+  ),
+];
+
+bool _dashboard(Access a) => a.can(Capability.dashboardReportView);
+bool _invoices(Access a) => a.can(Capability.invoiceRegisterView);
+bool _creditMemos(Access a) => a.can(Capability.creditMemoView);
+bool _companyProfile(Access a) => a.grant(GrantRoutes.companyProfile);
+// The web's rule for Invoice Setup (packages/contracts isRouteAllowedByUser).
+bool _invoiceSetup(Access a) =>
+    _invoiceGrant(a) ||
+    [
+      GrantRoutes.invoiceSetup,
+      '/accounting/receipt-template',
+      GrantRoutes.companyProfile,
+      '/accounting/branch-setup',
+      GrantRoutes.taxConfiguration,
+    ].any(a.grant);
+bool _taxSettings(Access a) => a.grant(GrantRoutes.taxConfiguration);
+// The web's rule for Branch & Numbering (/settings/branches).
+bool _branchNumbering(Access a) =>
+    _invoiceGrant(a) || a.grant(GrantRoutes.companyProfile);
+bool _terminals(Access a) => a.grant(GrantRoutes.posTerminals);
+bool _customers(Access a) => a.grant(GrantRoutes.customers);
+bool _productsServices(Access a) => a.grant(GrantRoutes.productsServices);
+bool _userManagement(Access a) => a.grant(GrantRoutes.userManagement);
+// Offline capture needs draft authority (OFF-1); a reporting context can't.
+bool _offlineQueue(Access a) => a.can(Capability.invoiceDraftWrite);
+bool _downtimeRecords(Access a) => a.can(Capability.downtimeManualView);
+bool _reconciliation(Access a) => a.can(Capability.downtimeReconciliationView);
+bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);
+bool _account(Access a) => a.can(Capability.accountProfileManage);
+
+/// The destination a location belongs to, if any.
+Destination? destinationFor(String location) {
+  final path = Uri.tryParse(location)?.path ?? location;
+  for (final destination in shellDestinations) {
+    if (path == destination.path || path.startsWith('${destination.path}/')) {
+      return destination;
+    }
+  }
+  return null;
+}
+
+/// The first tab [access] may see; More when none.
+String firstVisibleTab(Access access) => shellDestinations
+    .where((d) => d.group == DestinationGroup.tab && d.visible(access))
+    .map((d) => d.path)
+    .followedBy(const ['/more'])
+    .first;
+
+/// How an action shows: [enabled] when its key is granted, [readOnly] when
+/// only the read-only workspace blocks it (disabled with the reason), and
+/// [hidden] when the grant is missing.
+enum ActionAvailability { enabled, readOnly, hidden }
+
+ActionAvailability actionAvailability(Access access, String capability) {
+  if (access.can(capability)) return ActionAvailability.enabled;
+  if (!access.readOnly) return ActionAvailability.hidden;
+  final writable = AccessFacts(
+    allowedRoutes: access.facts.allowedRoutes,
+    isReadOnlyWorkspace: false,
+    isFirmAdmin: access.facts.isFirmAdmin,
+    isAdmin: access.facts.isAdmin,
+    workspaceRole: access.facts.workspaceRole,
+    isClientWorkspace: access.facts.isClientWorkspace,
+    hasWorkspace: access.facts.hasWorkspace,
+    concreteBranch: access.facts.concreteBranch,
+  );
+  return computeCapabilities(writable).contains(capability)
+      ? ActionAvailability.readOnly
+      : ActionAvailability.hidden;
+}
+
+/// The reason shown on an action disabled by a read-only workspace (G08).
+const readOnlyReason =
+    'This workspace is read-only. Changes, uploads and retries are turned off.';

@@ -13,6 +13,11 @@ _UserModel _$UserModelFromJson(Map<String, dynamic> json) => _UserModel(
   image: json['image'] as String?,
   emailVerified: json['emailVerified'] as bool? ?? false,
   mustChangePassword: json['mustChangePassword'] as bool? ?? false,
+  isAdmin: json['isAdmin'] as bool? ?? false,
+  isFirmAdmin: json['isFirmAdmin'] as bool? ?? false,
+  isReadOnlyWorkspace: json['isReadOnlyWorkspace'] as bool? ?? false,
+  isClientWorkspace: json['isClientWorkspace'] as bool? ?? false,
+  workspaceRole: json['workspaceRole'] as String?,
   createdAt: json['createdAt'] == null
       ? null
       : DateTime.parse(json['createdAt'] as String),
@@ -29,6 +34,11 @@ Map<String, dynamic> _$UserModelToJson(_UserModel instance) =>
       'image': instance.image,
       'emailVerified': instance.emailVerified,
       'mustChangePassword': instance.mustChangePassword,
+      'isAdmin': instance.isAdmin,
+      'isFirmAdmin': instance.isFirmAdmin,
+      'isReadOnlyWorkspace': instance.isReadOnlyWorkspace,
+      'isClientWorkspace': instance.isClientWorkspace,
+      'workspaceRole': instance.workspaceRole,
       'createdAt': instance.createdAt?.toIso8601String(),
       'updatedAt': instance.updatedAt?.toIso8601String(),
     };

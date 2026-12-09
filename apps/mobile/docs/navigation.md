@@ -44,6 +44,24 @@ Company and branch selection stay reachable from the shell header, as on the web
 ## Rules
 
 - **Visibility comes from page grants**, read from `GET /api/v1/workspace-data/route-access` → `allowedRoutes`. Hide a destination the user isn't granted. Hiding isn't authorization: the server rechecks every request (PRD D6). Never unlock a destination from a role label.
-- A **read-only workspace** (`isReadOnlyWorkspace`) shows the same destinations with mutations hidden (G08).
+- A **read-only workspace** (`isReadOnlyWorkspace`) shows the same destinations with mutations hidden, or disabled with the reason (G08).
 - **Gated features** (`gated-features.md`) never get a destination, even if a route or contract exists.
 - Don't add destinations for retired modules (procurement, purchasing, payroll, general ledger, tax-return filing, subscription billing, platform operations; guide §1).
+
+## Implementation (FND-4)
+
+| Piece                                                                                                                                                                                          | File                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Capability keys, computed from server facts exactly as the DOMAIN-MODEL table says                                                                                                             | `lib/core/access/capabilities.dart`         |
+| Reading the facts: `GET /workspace-data/route-access` (`allowedRoutes`) and the session (`isReadOnlyWorkspace`, `isFirmAdmin`, `isAdmin`, `workspaceRole`, `isClientWorkspace`), per workspace | `lib/core/access/access_provider.dart`      |
+| Destinations, their visibility rule and their placeholder action                                                                                                                               | `lib/core/navigation/destinations.dart`     |
+| Shell (bottom navigation, More, denied deep links, leaving a revoked destination)                                                                                                              | `lib/core/navigation/shell/app_shell.dart`  |
+| Shared P11 states: loading, refreshing, empty, denied, failed, offline, unconfirmed                                                                                                            | `lib/shared/widgets/states/view_state.dart` |
+
+- **Tabs** use their `*.view` key (`dashboard.report.view`, `invoice.register.view`, `credit.memo.view`). Setup destinations need only their page grant, as on the web; Invoice Setup and Branch & Numbering follow the web's wider rule (`isRouteAllowedByUser`). Offline Queue needs `invoice.draft.write`, so it is hidden in "All branches" and in read-only workspaces.
+- **Mobile paths** are `/dashboard`, `/invoices`, `/credit-memos`, `/more` and `/more/<destination>`. Only these exact paths are accepted as a sign-in return-to.
+- **Deep links** to a destination the user may not see show the denied state, never the screen.
+- **Read-only workspaces**: an action whose key is missing only because of `isReadOnlyWorkspace` is shown disabled with the reason "This workspace is read-only. Changes, uploads and retries are turned off." Any other missing key hides it.
+- **Refresh**: grants are re-read for every new workspace, on app resume, on a tab tap, and on pull-to-refresh in More. While a refresh runs, the earlier screen stays with a progress bar (refreshing). If the new grants take away the destination on screen, the shell goes to the first allowed tab and says "You no longer have access to …". A server change to a user's grants also ends their sessions (`users.update`), so in practice the next request signs them out and the next session carries the new grants; the shell handles both.
+- **Failures** map to P11 states by status and type only: 403 is denied, timeouts and lost connections are offline (never a sign-out, P01), anything else is failed, with Retry.
+- `setup.branch.manage` checks write on `/accounting/company-profile`, the grant the server checks when branches are saved (DOMAIN-MODEL table).

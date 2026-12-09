@@ -1,0 +1,254 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/workspace/presentation/widgets/workspace_indicator.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
+
+/// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
+/// each tab shown only when its `*.view` key is granted.
+///
+/// Grants are re-read on resume and when a tab is tapped. If a refresh takes
+/// away the destination on screen, the shell leaves it for the first allowed
+/// tab and says why (AC4).
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () => ref.invalidate(accessProvider),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _leaveIfDenied(Access? previous, Access next) {
+    final location = GoRouterState.of(context).matchedLocation;
+    final destination = destinationFor(location);
+    if (destination == null) return;
+    // Only a destination that WAS allowed is left. A first load (no previous
+    // access) of a hidden one stays and shows the denied state (AC2).
+    final wasVisible = previous != null && destination.visible(previous);
+    if (destination.visible(next) || !wasVisible) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('You no longer have access to ${destination.label}.'),
+      ),
+    );
+    context.go(firstVisibleTab(next));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<AsyncValue<Access?>>(accessProvider, (previous, next) {
+      final now = next.value;
+      if (now != null && !next.isLoading) _leaveIfDenied(previous?.value, now);
+    });
+    final access = ref.watch(accessProvider);
+    final location = GoRouterState.of(context).matchedLocation;
+    final current = access.value;
+
+    final tabs = current == null
+        ? const <Destination>[]
+        : shellDestinations
+              .where(
+                (d) => d.group == DestinationGroup.tab && d.visible(current),
+              )
+              .toList();
+    final items = [
+      for (final tab in tabs)
+        (path: tab.path, label: tab.label, icon: tab.icon),
+      (path: '/more', label: 'More', icon: Icons.menu),
+    ];
+    final selected = items.indexWhere(
+      (item) => location == item.path || location.startsWith('${item.path}/'),
+    );
+
+    final Widget body;
+    if (current == null && access.hasError) {
+      body = StateView(
+        viewStateForError(access.error),
+        onRetry: () => ref.invalidate(accessProvider),
+      );
+    } else if (current == null) {
+      body = const StateView(ViewState.loading);
+    } else {
+      body = widget.child;
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const WorkspaceIndicator(),
+        actions: const [ThemeModeIconButton()],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(4),
+          child: RefreshingIndicator(
+            active: access.isLoading && current != null,
+          ),
+        ),
+      ),
+      body: SafeArea(child: body),
+      bottomNavigationBar: current == null
+          ? null
+          : NavigationBar(
+              selectedIndex: selected < 0 ? items.length - 1 : selected,
+              onDestinationSelected: (index) {
+                ref.invalidate(accessProvider);
+                context.go(items[index].path);
+              },
+              destinations: [
+                for (final item in items)
+                  NavigationDestination(
+                    icon: Icon(item.icon),
+                    label: item.label,
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+/// `/`: sends the user to the first tab they may see.
+class ShellHome extends ConsumerWidget {
+  const ShellHome({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go(firstVisibleTab(access));
+      });
+    }
+    return const StateView(ViewState.loading);
+  }
+}
+
+/// A destination's screen. A deep link to a destination the user may not see
+/// shows the denied state, never the screen (AC2). Until its ticket lands the
+/// screen is a placeholder with its one gated action (AC3).
+class DestinationPage extends ConsumerWidget {
+  const DestinationPage(this.destination, {super.key});
+
+  final Destination destination;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const StateView(ViewState.loading);
+    if (!destination.visible(access)) return const StateView(ViewState.denied);
+    final theme = Theme.of(context);
+    final action = destination.action;
+    final availability = action == null
+        ? ActionAvailability.hidden
+        : actionAvailability(access, action.capability);
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Semantics(
+          header: true,
+          child: Text(destination.label, style: theme.textTheme.headlineSmall),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'This screen arrives with ${destination.ticket}.',
+          style: theme.textTheme.bodyMedium,
+        ),
+        if (availability != ActionAvailability.hidden) ...[
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            onPressed: availability == ActionAvailability.enabled
+                ? () => ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      content: Text(
+                        '${action!.label} arrives with ${destination.ticket}.',
+                      ),
+                    ),
+                  )
+                : null,
+            icon: Icon(action!.icon),
+            label: Text(action.label),
+          ),
+          if (availability == ActionAvailability.readOnly) ...[
+            const SizedBox(height: 8),
+            Text(readOnlyReason, style: theme.textTheme.bodySmall),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
+/// More: Setup, offline and downtime, and Account, each entry shown only
+/// when allowed; pull to re-read grants; sign out.
+class MoreScreen extends ConsumerWidget {
+  const MoreScreen({super.key});
+
+  static const _sections = {
+    DestinationGroup.setup: 'Setup',
+    DestinationGroup.offline: 'Offline and downtime',
+    DestinationGroup.account: 'Account',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const StateView(ViewState.loading);
+    final theme = Theme.of(context);
+    return RefreshIndicator(
+      onRefresh: () => ref.refresh(accessProvider.future),
+      child: ListView(
+        children: [
+          for (final section in _sections.entries) ...[
+            if (shellDestinations.any(
+              (d) => d.group == section.key && d.visible(access),
+            ))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Semantics(
+                  header: true,
+                  child: Text(section.value, style: theme.textTheme.titleSmall),
+                ),
+              ),
+            for (final destination in shellDestinations.where(
+              (d) => d.group == section.key && d.visible(access),
+            ))
+              ListTile(
+                leading: Icon(destination.icon),
+                title: Text(destination.label),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.go(destination.path),
+              ),
+          ],
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('Sign out'),
+            onTap: () => ref.read(authStateProvider.notifier).signOut(),
+          ),
+        ],
+      ),
+    );
+  }
+}

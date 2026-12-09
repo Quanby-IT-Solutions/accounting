@@ -134,9 +134,9 @@ void main() {
       expect(find.text('Set a new password'), findsNothing);
       expect(
         find.text('Choose workspace').evaluate().isNotEmpty ||
-            find.text('Signed in').evaluate().isNotEmpty,
+            find.byType(NavigationBar).evaluate().isNotEmpty,
         isTrue,
-        reason: 'continued to workspace selection or home',
+        reason: 'continued to workspace selection or the shell',
       );
     },
     skip: skip,
