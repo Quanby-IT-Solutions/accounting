@@ -1,6 +1,5 @@
 "use client"
 
-import { useRouter } from "next/navigation"
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -54,10 +53,9 @@ export const sessionOptions = queryOptions({
 /**
  * Mutation hook for signing out the current user.
  *
- * Invalidates the session query and redirects to home page on success.
+ * Clears this user's queries and offline data, then loads /login as a new page.
  */
 export function useSignOutMutation() {
-	const router = useRouter()
 	const queryClient = useQueryClient()
 
 	return useMutation({
@@ -86,10 +84,14 @@ export function useSignOutMutation() {
 					"Signed out, but saved offline data could not be cleared. Clear this site's browser data on shared devices."
 				)
 			} finally {
+				await queryClient.cancelQueries()
 				queryClient.clear()
 			}
-			router.push("/login")
-			router.refresh()
+			// A full page load, like sign-in. A soft navigation kept the signed-out
+			// user's page alive behind /login: its mounted queries and workspace
+			// fetch guards fired again, with that user's workspace headers, as soon
+			// as the next user's session existed (P03).
+			window.location.replace("/login")
 		},
 	})
 }

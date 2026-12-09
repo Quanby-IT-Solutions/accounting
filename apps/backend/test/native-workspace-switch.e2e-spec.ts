@@ -241,6 +241,55 @@ describe("Native workspace switch (WSP-1, e2e)", () => {
 		expect(audit.rows).toHaveLength(1)
 	})
 
+	it("a permitted switch is idempotent: repeated, it succeeds and the session stays put", async () => {
+		const staff = await companyOf(STAFF)
+		const { jar } = await signIn(demoAccount(STAFF))
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const own = await call("POST", "/api/v1/client-workspaces/switch", jar, {
+				companyId: staff.company_id,
+			})
+			expect(own.status).toBeLessThan(300)
+			expect(own.body?.companyId).toBe(staff.company_id)
+		}
+		const session = await db.query<{ active_company_id: string | null }>(
+			"SELECT active_company_id FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
+			[staff.id]
+		)
+		// The home company is stored as "no active client".
+		expect(session.rows[0]?.active_company_id ?? null).toBeNull()
+		const after = await call("GET", "/api/v1/auth/get-session?disableRefresh=true", jar)
+		expect(after.body?.user?.companyId).toBe(staff.company_id)
+	})
+
+	it("a refused switch, repeated, is refused and audited every time and never moves the session", async () => {
+		const staff = await companyOf(STAFF)
+		const foreign = await companyOf(OTHER_COMPANY_ADMIN)
+		const before = Number(
+			(
+				await db.query<{ n: string }>(
+					`SELECT count(*) AS n FROM audit_logs WHERE module = 'client-workspaces'
+					 AND activity = 'Denied workspace switch' AND user_id = $1 AND id > $2`,
+					[staff.id, firstAuditId]
+				)
+			).rows[0]!.n
+		)
+		const { jar } = await signIn(demoAccount(STAFF))
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const denied = await call("POST", "/api/v1/client-workspaces/switch", jar, {
+				companyId: foreign.company_id,
+			})
+			expect(denied.status).toBe(403)
+		}
+		const rows = await db.query<{ n: string }>(
+			`SELECT count(*) AS n FROM audit_logs WHERE module = 'client-workspaces'
+			 AND activity = 'Denied workspace switch' AND user_id = $1 AND id > $2`,
+			[staff.id, firstAuditId]
+		)
+		expect(Number(rows.rows[0]!.n)).toBe(before + 2)
+		const after = await call("GET", "/api/v1/auth/get-session?disableRefresh=true", jar)
+		expect(after.body?.user?.companyId).toBe(staff.company_id)
+	})
+
 	it("logs no server error or warning, at start or for the refusal", () => {
 		expect(logs.filter(line => /\b(ERROR|WARN)\b/.test(line))).toEqual([])
 	})

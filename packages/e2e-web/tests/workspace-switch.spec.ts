@@ -34,9 +34,18 @@ type Problem = { kind: string; detail: string }
 /** Records everything a browser user would see in the console and network tab. */
 function watchBrowser(page: Page, allowed: (url: string, status: number) => boolean = () => false) {
 	const problems: Problem[] = []
+	// The suite shares the sign-in limit; a 429 on sign-in is waited out on
+	// purpose (signInAs above), and Chromium logs it as a failed resource.
+	const signInLimited = (url: string, status: number) =>
+		status === 429 && url.includes("/auth/sign-in/email")
+	let limitedSignIns = 0
 	page.on("console", message => {
-		if (message.type() === "error" || message.type() === "warning")
-			problems.push({ kind: `console.${message.type()}`, detail: message.text() })
+		if (message.type() !== "error" && message.type() !== "warning") return
+		if (limitedSignIns > 0 && message.text().includes("status of 429")) {
+			limitedSignIns--
+			return
+		}
+		problems.push({ kind: `console.${message.type()}`, detail: message.text() })
 	})
 	page.on("pageerror", error => problems.push({ kind: "pageerror", detail: error.message }))
 	page.on("requestfailed", request => {
@@ -50,6 +59,10 @@ function watchBrowser(page: Page, allowed: (url: string, status: number) => bool
 	})
 	page.on("response", response => {
 		const status = response.status()
+		if (signInLimited(response.url(), status)) {
+			limitedSignIns++
+			return
+		}
 		if (status >= 400 && !allowed(response.url(), status))
 			problems.push({
 				kind: `http ${status}`,
@@ -85,18 +98,28 @@ test("the web app works on the WSP-1 backend with a clean console and network", 
 	expect(problems, JSON.stringify(problems, null, 2)).toEqual([])
 })
 
+async function logOut(page: Page, name: string) {
+	await page.getByText(name).click()
+	await page.getByRole("menuitem", { name: "Log out" }).click()
+	await page.waitForURL(/\/login/)
+}
+
 test("a seller switch refused by the server keeps the web session in its workspace, with a clean console", async ({
 	page,
-	browser,
 }) => {
-	// The South company's ID, as South's administrator sees it, from a separate
-	// browser, so branch staff start in a fresh one as a real user would.
-	const other = await browser.newContext()
-	const southPage = await other.newPage()
-	await signInAs(southPage, SOUTH_ADMIN)
-	await southPage.waitForURL(url => !url.pathname.startsWith("/login"))
-	const south = (await workspace(southPage)).companyId
-	await other.close()
+	// The South company's ID, as South's administrator sees it, in this same
+	// tab: the next user must not inherit anything from it.
+	await signInAs(page, SOUTH_ADMIN)
+	await page.waitForURL(url => !url.pathname.startsWith("/login"))
+	const southUser = await workspace(page)
+	const south = southUser.companyId
+	await logOut(page, SOUTH_ADMIN)
+	// No request after sign-out may carry the signed-out user's workspace.
+	const carriedOver: string[] = []
+	page.on("request", async request => {
+		if ((await request.allHeaders())["x-workspace-user-id"] === southUser.userId)
+			carriedOver.push(`${request.method()} ${request.url()}`)
+	})
 
 	const problems = watchBrowser(page)
 	await signInAs(page, NORTH_BRANCH_STAFF)
@@ -122,4 +145,5 @@ test("a seller switch refused by the server keeps the web session in its workspa
 	await expect(page.locator("body")).not.toContainText(/something went wrong|application error/i)
 
 	expect(problems, JSON.stringify(problems, null, 2)).toEqual([])
+	expect(carriedOver, "requests sent with the signed-out user's workspace").toEqual([])
 })

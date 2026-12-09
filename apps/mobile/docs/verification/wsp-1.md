@@ -92,19 +92,52 @@ It fails on any console error or warning, page error, failed request, or
 - **Whole Playwright suite** (`pnpm --filter @repo/e2e-web e2e`): 16
   passed. The 4 skips are the suite's existing `skip`/`fixme` items.
 
-**Pre-existing web defect, outside WSP-1.** If one user signs out and
-another signs in in the same browser tab, without a page reload, the web
-dashboard reuses the previous user's state. Branch staff then request
-`invoice-reports?branchId=<another branch>` and `einvoice/branches` and get
-403s (P03 on the web).
+**Web defect found by this check, fixed.** When one user signed out and
+another signed in in the same tab, the signed-out user's page stayed alive
+behind `/login`, because sign-out used a soft navigation. Its mounted
+dashboard queries and workspace fetch guards fired again as soon as the
+next user's session existed, carrying the previous user's
+`x-workspace-*` headers: `invoice-reports?branchId=<their branch>` and
+`einvoice/branches`, both 403 (P03).
 
-- Reproduced with no workspace switch at all.
-- Reproduced with the original middleware line, so WSP-1 didn't cause it.
-- WSP-1 is a mobile ticket and the web dashboard is outside it, so it isn't
-  fixed here. Next action: a web ticket to reset the dashboard's queries and
-  filters when the signed-in user changes.
-- The WSP-1 browser spec starts staff in a fresh browser context, as a real
-  user would.
+- Confirmed by logging the failing requests' `x-workspace-user-id`: it was
+  the signed-out user's, sent while the page was still `/login`.
+- It also happened with the original middleware line, so WSP-1 didn't cause
+  it.
+- **Fix** (`apps/web/features/auth/api/session.hooks.ts`): sign-out cancels
+  and clears its queries, then leaves with a full page load, as sign-in
+  already does.
+- Trade-off: the "Signed out successfully" toast no longer stays on screen,
+  because the page reloads.
+- The spec checks that no request after sign-out carries the previous
+  user's workspace.
+
+| Sign-out       | Refusal-test runs failing (10 runs each, same tab, `--repeat-each=10`) |
+| -------------- | ---------------------------------------------------------------------- |
+| Before the fix | 8 (`branchId=4`, `einvoice/branches`, previous user's headers)         |
+| After the fix  | 0                                                                      |
+
+The whole Playwright suite then passed twice in a row: 16 passed each time,
+plus the 4 existing skips.
+
+## Audit spine
+
+This repository has no shared `writeAudit()`. The only one is a private
+method in `payments.service.ts` that wraps `recordWorkspaceAudit`. The audit
+spine is `recordWorkspaceAudit` (`apps/backend/src/common/audit/`) over
+`recordAuditEvent` (`@repo/db/audit-log`), and that's what the denial audit
+(`workspace-switch-denials.ts`) calls.
+
+## Repeats and failure branches against Postgres
+
+`native-workspace-switch.e2e-spec.ts` (6 passed) also checks:
+
+- **Idempotency:** a permitted switch into the user's own company, sent
+  twice, succeeds both times, and the session stays put (`active_company_id`
+  null).
+- **Repeated refusal:** sent twice, it is refused twice and audited twice
+  (exactly two more `Denied workspace switch` rows), and the session never
+  moves.
 
 ## Console and network on the device
 
