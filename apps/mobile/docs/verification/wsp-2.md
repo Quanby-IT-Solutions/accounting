@@ -19,9 +19,13 @@ against the FND-2 sandbox (harness Postgres, never the shared database).
 - **Permission branch and audit rows:** none. The ticket says "No
   capability key: this applies to every authenticated user", and it adds no
   server endpoint or server write, so there is no 403 path and no audit row.
-- **Browser console and network:** none. WSP-2 changes nothing under
-  `apps/web`, `apps/backend` or `packages/`; the cache is on the device only.
-  The device equivalents are below.
+- **Browser console and network:** WSP-2 changes nothing under `apps/web`,
+  `apps/backend` or `packages/`; the cache is on the device only. As a
+  check that the web app is unaffected, the Playwright suite ran on commit
+  `65948c16`: 17 passed (plus the 4 existing skips). That includes the
+  WSP-1 browser spec, which fails on any console error or warning, page
+  error, failed request or unexpected 4xx/5xx. The device equivalents are
+  below.
 - **Audit spine:** no audit is written, so `recordWorkspaceAudit`/`writeAudit`
   is not involved.
 
