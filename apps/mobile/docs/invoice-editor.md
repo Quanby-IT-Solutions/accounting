@@ -84,3 +84,7 @@ input asks "Discard and switch" (`confirmWorkspaceSwitch`).
 
 `test/invoice_editor_test.dart` (new). `test/invoice_pickers_test.dart` is
 unchanged and still passes.
+
+## Create & Post (INV-6)
+
+The editor ends with Create & Post (`InvoiceSubmitSection`, `lib/features/invoices/presentation/widgets/invoice_submit_section.dart`). It is on only with a ready server preview and `invoice.post.write`. The controller saves an `operation_record` first, then sends `salesInvoices.create` once with the record UUID as its `Idempotency-Key`, locks the entries while it is out, and shows the posted invoice (official number, date, link to `/invoices/{id}`) or "Outcome unknown" with Try again. See [`invoice-create-post.md`](invoice-create-post.md).

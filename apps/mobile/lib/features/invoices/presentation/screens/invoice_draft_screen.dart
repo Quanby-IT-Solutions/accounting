@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// Shown on a forced open without `invoice.draft.write` (INV-4 AC5).
@@ -22,7 +26,9 @@ const draftDeniedMessage =
 /// [template]; opened on its own it still refuses without the grant.
 ///
 /// Opening it sends nothing. The preview is asked, debounced, once there is
-/// a buyer name and at least one line. Nothing here saves (INV-6 does).
+/// a buyer name and at least one line. Create & Post (INV-6) saves the
+/// operation on the phone first, then sends it once; the posted invoice
+/// replaces the form with its official number and a link to it.
 class InvoiceDraftScreen extends ConsumerStatefulWidget {
   const InvoiceDraftScreen({super.key, this.template});
 
@@ -50,6 +56,14 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       // RF-2: a workspace switch asks before discarding this input.
       onDirtyChanged: (dirty) =>
           dirty ? _unsaved.mark(this) : _unsaved.clear(this),
+      create: (body, key) => ref
+          .read(invoiceEditorRepositoryProvider)
+          .createAndPost(body, key: key),
+      // Read at the first tap only: opening the editor touches nothing.
+      records: () => ref.read(operationRecordStoreProvider),
+      onRegisterStale: () {
+        if (mounted) ref.invalidate(invoiceRegisterProvider);
+      },
     )..addListener(_sync);
   }
 
@@ -99,32 +113,70 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       return StateView(ViewState.denied, message: reason ?? draftDeniedMessage);
     }
     final template = widget.template;
+    final canPost = access.can(Capability.invoicePostWrite);
     return ListenableBuilder(
       listenable: _draft,
-      builder: (context, _) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        children: [
-          InvoiceHeaderSection(
-            workspace: workspace,
-            template:
-                template != null && template.companyId == workspace.companyId
-                ? template
-                : null,
-          ),
-          const Divider(height: 32),
-          InvoiceBuyerSection(
-            controller: _draft,
-            nameController: _buyerName,
-            onPickCustomer: _pickCustomer,
-          ),
-          const Divider(height: 32),
-          InvoiceLinesSection(controller: _draft, onAddItem: _pickItem),
-          const Divider(height: 32),
-          InvoiceNotesSection(controller: _draft, notesController: _notes),
-          const Divider(height: 32),
-          InvoicePreviewSection(controller: _draft),
-        ],
-      ),
+      builder: (context, _) {
+        final posted = _draft.posted;
+        if (posted != null) {
+          return InvoicePostedView(
+            invoice: posted,
+            onOpen: () => context.go('/invoices/${posted.id}'),
+            onNew: _draft.startOver,
+          );
+        }
+        final locked = _draft.locked;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            // While a request is out or its outcome is unknown, the entries
+            // stay as sent (AC1, AC4).
+            IgnorePointer(
+              ignoring: locked,
+              child: Opacity(
+                opacity: locked ? 0.6 : 1,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InvoiceHeaderSection(
+                      workspace: workspace,
+                      template:
+                          template != null &&
+                              template.companyId == workspace.companyId
+                          ? template
+                          : null,
+                    ),
+                    const Divider(height: 32),
+                    InvoiceBuyerSection(
+                      controller: _draft,
+                      nameController: _buyerName,
+                      onPickCustomer: _pickCustomer,
+                    ),
+                    const Divider(height: 32),
+                    InvoiceLinesSection(
+                      controller: _draft,
+                      onAddItem: _pickItem,
+                    ),
+                    const Divider(height: 32),
+                    InvoiceNotesSection(
+                      controller: _draft,
+                      notesController: _notes,
+                    ),
+                    const Divider(height: 32),
+                    InvoicePreviewSection(controller: _draft),
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: 32),
+            InvoiceSubmitSection(
+              controller: _draft,
+              canPost: canPost,
+              onOpenRegister: () => context.go('/invoices'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

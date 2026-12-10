@@ -25,7 +25,14 @@ enum WriteOperation {
   /// SET-8: creates or edits one catalog item ({mode, id, ...draft}). Not
   /// resent automatically: a lost answer is shown, and the user saves again
   /// with the same key.
-  catalogSave('catalog.save', replaySafe: false);
+  catalogSave('catalog.save', replaySafe: false),
+
+  /// INV-6: creates and posts one cash invoice
+  /// (`POST /sales-invoice-official-receipt/invoices`). Never resent
+  /// automatically: a lost answer shows "Outcome unknown", and only the
+  /// user's Try again sends it again, with the same key and the stored
+  /// payload (`operation_record`), which the server posts once.
+  invoiceCreate('invoice.create', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

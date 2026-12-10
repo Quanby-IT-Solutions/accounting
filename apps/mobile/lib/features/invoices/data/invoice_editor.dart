@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'invoice_editor.g.dart';
@@ -297,6 +298,50 @@ Map<String, Object?> previewBody({
   };
 }
 
+/// INV-6: what `salesInvoices.create` answers for a cash invoice: the posted
+/// invoice with its official number and date (decimal strings, P05).
+class PostedInvoice {
+  const PostedInvoice({
+    required this.id,
+    required this.number,
+    required this.status,
+    required this.transactionDate,
+    required this.totalAmountDue,
+  });
+
+  final int id;
+
+  /// The official number (`invoiceNo`, else the primary document number).
+  final String number;
+  final String status;
+  final String transactionDate;
+  final String totalAmountDue;
+}
+
+PostedInvoice parsePostedInvoice(Object? json) {
+  if (json is! Map || json['id'] is! int) {
+    throw const MalformedInvoiceEditorAnswer();
+  }
+  String text(String key) {
+    final value = json[key];
+    return value is String ? value : '';
+  }
+
+  final number = [
+    text('invoiceNo'),
+    text('primaryDocumentNo'),
+    text('receiptNo'),
+  ].firstWhere((n) => n.isNotEmpty, orElse: () => '');
+  if (number.isEmpty) throw const MalformedInvoiceEditorAnswer();
+  return PostedInvoice(
+    id: json['id'] as int,
+    number: number,
+    status: text('status'),
+    transactionDate: text('transactionDate'),
+    totalAmountDue: text('totalAmountDue'),
+  );
+}
+
 class InvoiceEditorRepository {
   InvoiceEditorRepository(this._dio);
 
@@ -336,6 +381,32 @@ class InvoiceEditorRepository {
         data: body,
       );
       return parseInvoicePreview(response.data);
+    } on DioException catch (error) {
+      final refused = previewRefusalOf(error);
+      if (refused != null) throw refused;
+      rethrow;
+    }
+  }
+
+  /// INV-6: `POST /sales-invoice-official-receipt/invoices`, which saves and
+  /// posts a cash invoice in one transaction. Sent with
+  /// `Idempotency-Key: [key]` (the `operation_record` UUID) as
+  /// [WriteOperation.invoiceCreate], which is never resent automatically. A
+  /// refusal with reasons is an [InvoicePreviewRefused].
+  Future<PostedInvoice> createAndPost(
+    Map<String, Object?> body, {
+    required String key,
+  }) async {
+    try {
+      return await sendWrite(WriteOperation.invoiceCreate, (options) async {
+        final response = await _dio.post<Object?>(
+          '${ApiConstants.versionedUrl}/sales-invoice-official-receipt/'
+          'invoices',
+          data: body,
+          options: options,
+        );
+        return parsePostedInvoice(response.data);
+      }, key: key);
     } on DioException catch (error) {
       final refused = previewRefusalOf(error);
       if (refused != null) throw refused;
