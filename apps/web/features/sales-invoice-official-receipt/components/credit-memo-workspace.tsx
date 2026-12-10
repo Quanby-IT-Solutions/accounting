@@ -35,14 +35,14 @@ type ReadState = {
 	isPlaceholderData: boolean
 	fetchStatus: string
 }
-function fresh(query: ReadState) {
+/** A confirmed answer, possibly being refreshed in the background. */
+function settled(query: ReadState) {
 	return (
-		!query.isError &&
-		!query.isFetching &&
-		!query.isPending &&
-		!query.isPlaceholderData &&
-		query.fetchStatus !== "paused"
+		!query.isError && !query.isPending && !query.isPlaceholderData && query.fetchStatus !== "paused"
 	)
+}
+function fresh(query: ReadState) {
+	return settled(query) && !query.isFetching
 }
 
 export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; userId: string }) {
@@ -102,14 +102,19 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 		staleTime: 0,
 		refetchOnWindowFocus: true,
 	})
-	const branchReady =
+	// The confirmed branch scope. A background refresh of the same directory
+	// keeps it, so the invoice list is not switched off and on (which aborted
+	// the list request in flight). Nothing is shown until the refresh is done:
+	// the screen still waits for `branchReady`.
+	const branchKnown =
 		connected &&
-		fresh(directory) &&
+		settled(directory) &&
 		Boolean(directory.data) &&
 		(directory.data?.actorBranchId === null ||
 			(Number.isSafeInteger(directory.data?.actorBranchId) &&
 				Number(directory.data?.actorBranchId) > 0))
-	const actorBranchId = branchReady ? (workspace.branchId ?? directory.data!.actorBranchId) : null
+	const branchReady = branchKnown && !directory.isFetching
+	const actorBranchId = branchKnown ? (workspace.branchId ?? directory.data!.actorBranchId) : null
 	const listInput = {
 		...(currentSearch.applied ? { search: currentSearch.applied } : {}),
 		...(actorBranchId ? { branchId: actorBranchId } : {}),
@@ -132,7 +137,7 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 			if (!Array.isArray(rows)) throw new Error("The invoice list could not be verified.")
 			return rows
 		},
-		enabled: Boolean(branchReady),
+		enabled: Boolean(branchKnown),
 		retry: false,
 		networkMode: "always",
 		staleTime: 0,
