@@ -102,4 +102,12 @@ class ApiConstants {
   /// is (guide M06).
   static String get salesInvoices =>
       '$versionedUrl/sales-invoice-official-receipt/invoices';
+
+  /// The saved PDF archive (`transaction_documents`, INV-2): the list, and
+  /// `/{id}/content` for the exact archived bytes.
+  static String get documents => '$versionedUrl/accounting/documents';
+
+  /// Server-rendered invoice PDF; for a draft, watermarked "DRAFT - NOT
+  /// ISSUED" (INV-2).
+  static String get invoicePdf => '$versionedUrl/accounting/invoice-pdf';
 }

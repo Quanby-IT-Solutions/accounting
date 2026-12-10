@@ -179,28 +179,3 @@ Future<void> invoiceRegisterDeniedProbe(Ref ref) async {
     // Refused (403, audited by the server) or failed: denied either way.
   }
 }
-
-/// One invoice opened from the register or an old link
-/// (`salesInvoices.get`). The server checks company and branch; a row from
-/// another branch is refused there.
-@Riverpod(retry: _noRetry)
-Future<RegisterRow> openedInvoice(Ref ref, int id) async {
-  final workspace = ref.watch(currentWorkspaceProvider);
-  final access = await ref.watch(accessProvider.future);
-  if (workspace == null || access == null) throw const RegisterNotGranted();
-  if (!access.can(Capability.invoiceRegisterView)) {
-    throw const RegisterNotGranted();
-  }
-  final json = await ref.read(invoiceRegisterRepositoryProvider).invoice(id);
-  // `get` does not carry the register's derived fields; the source is
-  // worked out the same way the server does.
-  final source = json['recordOrigin'] == 'historical'
-      ? 'historical'
-      : (json['manualSerial'] is String &&
-            (json['manualSerial'] as String).trim().isNotEmpty)
-      ? 'manual'
-      : json['status'] == 'draft'
-      ? 'draft'
-      : 'electronic';
-  return parseRegisterRow({...json, 'source': source});
-}

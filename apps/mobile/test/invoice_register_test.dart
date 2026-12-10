@@ -16,6 +16,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -326,7 +327,7 @@ void main() {
           GoRoute(
             path: '/invoices/:id',
             builder: (context, state) => Scaffold(
-              body: InvoiceOpenScreen(
+              body: InvoiceDetailScreen(
                 id: int.parse(state.pathParameters['id']!),
               ),
             ),
@@ -474,7 +475,7 @@ void main() {
       server.openStatus = 200;
       await pump(tester, location: '/invoices/5');
       expect(find.text('Invoice 000005'), findsOneWidget);
-      expect(find.textContaining('arrive with INV-2'), findsOneWidget);
+      expect(find.text('Saved PDF versions'), findsOneWidget);
     });
 
     testWidgets('AC5: without invoice.register.view the server is still asked; '
@@ -644,8 +645,26 @@ class _Server implements HttpClientAdapter {
         return _json({'message': 'not here'}, status: openStatus);
       }
       final id = int.parse(uri.pathSegments.last);
-      final json = _invoice(id)..remove('source');
+      // `salesInvoices.get` carries the saved amounts and lines (INV-2).
+      final json = _invoice(id)
+        ..remove('source')
+        ..addAll({
+          'documentLabel': 'Invoice',
+          'status': 'posted',
+          'paymentStatus': 'paid',
+          'customerId': 3,
+          'grossAmount': '1120.00',
+          'discountAmount': '0.00',
+          'outputVatAmount': '120.00',
+          'netAmount': '1000.00',
+          'withholdingTax': '0.00',
+          'amountPaid': '1120.00',
+          'lineItems': const <Object?>[],
+        });
       return _json(json);
+    }
+    if (uri.path.endsWith('/accounting/documents')) {
+      return _json({'documents': const <Object?>[]});
     }
     pages.add(uri);
     if (status != 200) return _json({'message': 'refused'}, status: status);

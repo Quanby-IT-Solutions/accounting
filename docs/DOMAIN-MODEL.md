@@ -43,7 +43,7 @@ A key is **granted in the UI** when every server fact in its row is true. Server
 | `account.profile.manage` | grant `/account` | ACC-5, ACC-6, ACC-7 |
 | `workspace.company.switch` | `isFirmAdmin` and grant `/accounting/client-workspaces` (the account-level chooser, which `isRouteAllowedByUser` always allows; `route-access` never lists it) | WSP-1 |
 | `workspace.branch.select` | an authenticated workspace; staff are fixed to their assigned branch | WSP-1 |
-| `invoice.register.view` | grant `/accounting/sales-invoice` (the register itself, `salesInvoices.list` with `limit`, is checked by the server against `/accounting/sales-invoice` or `/accounting/credit-memo`, and a refusal is audited; the unpaged list stays a shared read) | INV-1, INV-2, DLV-3 |
+| `invoice.register.view` | grant `/accounting/sales-invoice` (the register itself, `salesInvoices.list` with `limit`, is checked by the server against `/accounting/sales-invoice` or `/accounting/credit-memo`, and a refusal is audited; the unpaged list stays a shared read). Saved PDFs (`/accounting/documents`, its `/content`) are checked against `/accounting/sales-invoice` or `/accounting/sales-invoice-official-receipt`, and a refusal is audited (`module document-archive`) | INV-1, INV-2, DLV-3 |
 | `invoice.draft.write` | write on `/accounting/sales-invoice` and a concrete branch | WSP-3, INV-4, INV-5, INV-9 to INV-14, OFF-1 to OFF-4 |
 | `invoice.post.write` | `invoice.draft.write` (the server rechecks scope, series and readiness) | INV-6, INV-7, INV-8 |
 | `invoice.document.retry` | write on `/accounting/sales-invoice` | INV-3 |

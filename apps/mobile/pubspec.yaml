@@ -49,6 +49,7 @@ dependencies:
   drift: ^2.28.0
   sqlite3: ^2.7.0
   sqlcipher_flutter_libs: ^0.6.7
+  printing: ^5.15.1
 
 dev_dependencies:
   flutter_test:

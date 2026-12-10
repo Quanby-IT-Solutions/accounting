@@ -1,0 +1,367 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/features/invoices/data/invoice_register.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'invoice_documents.g.dart';
+
+/// The server answered something that is not what was asked for. Shown as
+/// failed, never guessed.
+class MalformedDocument implements Exception {
+  const MalformedDocument();
+}
+
+/// One saved line of an invoice, as the server stored it (P05: strings).
+class InvoiceLine {
+  const InvoiceLine({
+    required this.lineNo,
+    required this.description,
+    required this.quantity,
+    required this.unitPrice,
+    required this.netAmount,
+  });
+
+  final int lineNo;
+  final String description;
+  final String quantity;
+  final String unitPrice;
+  final String netAmount;
+}
+
+/// The saved facts of an invoice (`salesInvoices.get`), never rebuilt from
+/// today's profile or catalog.
+class InvoiceDetail {
+  const InvoiceDetail({
+    required this.id,
+    required this.number,
+    required this.documentLabel,
+    required this.date,
+    required this.dueDate,
+    required this.status,
+    required this.paymentStatus,
+    required this.source,
+    required this.buyer,
+    required this.lines,
+    required this.gross,
+    required this.discount,
+    required this.vat,
+    required this.net,
+    required this.withholding,
+    required this.totalDue,
+    required this.paid,
+    required this.balance,
+  });
+
+  final int id;
+  final String number;
+  final String documentLabel;
+  final BusinessDate? date;
+  final BusinessDate? dueDate;
+  final String status;
+  final String paymentStatus;
+  final InvoiceSource source;
+
+  /// The buyer's name when the server says it (historical imports carry it);
+  /// otherwise `null` and the screen uses what the register showed.
+  final String? buyer;
+  final List<InvoiceLine> lines;
+  final String gross;
+  final String discount;
+  final String vat;
+  final String net;
+  final String withholding;
+  final String totalDue;
+  final String paid;
+  final String balance;
+
+  bool get isDraft => status == 'draft';
+}
+
+InvoiceDetail parseInvoiceDetail(Object? json) {
+  if (json is! Map) throw const MalformedDocument();
+  String money(String key, [Map? from]) {
+    final value = (from ?? json)[key];
+    if (value is String && isDecimalString(value)) return value;
+    throw const MalformedDocument();
+  }
+
+  String? text(String key) {
+    final value = json[key];
+    return value is String && value.trim().isNotEmpty ? value : null;
+  }
+
+  final id = json['id'];
+  final status = json['status'];
+  if (id is! int || status is! String) throw const MalformedDocument();
+  final manual = json['manualSerial'];
+  final source = json['recordOrigin'] == 'historical'
+      ? InvoiceSource.historical
+      : manual is String && manual.trim().isNotEmpty
+      ? InvoiceSource.manual
+      : status == 'draft'
+      ? InvoiceSource.draft
+      : InvoiceSource.electronic;
+  final rawLines = json['lineItems'];
+  if (rawLines is! List) throw const MalformedDocument();
+  final lines = <InvoiceLine>[
+    for (final line in rawLines)
+      if (line is Map && line['lineNo'] is int)
+        InvoiceLine(
+          lineNo: line['lineNo'] as int,
+          description: line['description'] is String
+              ? line['description'] as String
+              : '',
+          quantity: money('quantity', line),
+          unitPrice: money('unitPrice', line),
+          netAmount: money('netAmount', line),
+        )
+      else
+        throw const MalformedDocument(),
+  ];
+  return InvoiceDetail(
+    id: id,
+    number:
+        text('invoiceNo') ??
+        text('primaryDocumentNo') ??
+        text('receiptNo') ??
+        '—',
+    documentLabel: text('documentLabel') ?? 'Invoice',
+    date: json['transactionDate'] is String
+        ? BusinessDate.tryParse(json['transactionDate'] as String)
+        : null,
+    dueDate: json['dueDate'] is String
+        ? BusinessDate.tryParse(json['dueDate'] as String)
+        : null,
+    status: status,
+    paymentStatus: json['paymentStatus'] is String
+        ? json['paymentStatus'] as String
+        : 'unconfirmed',
+    source: source,
+    buyer: source == InvoiceSource.historical
+        ? text('sourceCustomerName')
+        : json['customerId'] == null
+        ? 'Walk-in Customer'
+        : null,
+    lines: lines,
+    gross: money('grossAmount'),
+    discount: money('discountAmount'),
+    vat: money('outputVatAmount'),
+    net: money('netAmount'),
+    withholding: money('withholdingTax'),
+    totalDue: money('totalAmountDue'),
+    paid: money('amountPaid'),
+    balance: money('balanceDue'),
+  );
+}
+
+/// A saved PDF's preparation state (P13, RF-4). Separate from the invoice's
+/// own status: a pending PDF is not a failed posting.
+enum DocumentStatus {
+  ready('PDF ready'),
+  pending('PDF being prepared'),
+  failed('PDF preparation failed');
+
+  const DocumentStatus(this.label);
+  final String label;
+}
+
+/// One saved version (`transaction_documents` through `/accounting/documents`).
+class SavedDocument {
+  const SavedDocument({
+    required this.id,
+    required this.event,
+    required this.status,
+    required this.documentNumber,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String event;
+  final DocumentStatus status;
+  final String documentNumber;
+  final DateTime createdAt;
+
+  /// The web's wording for the event that saved this version.
+  String get eventLabel => switch (event) {
+    'posted' || 'invoice_posted' => 'Issued',
+    'invoice_qr_updated' => 'Updated copy with QR',
+    'created' => 'Created',
+    'draft_created' => 'Draft created',
+    'updated' => 'Edited',
+    'draft_updated' => 'Draft edited',
+    'current_record_preserved' => 'Current record preserved',
+    'payment_recorded' => 'Payment recorded',
+    'payment_reversed' => 'Payment reversed',
+    'discount_updated' => 'Discount updated',
+    'invoice_voided' => 'Voided',
+    'invoice_refunded' => 'Refunded',
+    'sales_return' => 'Sales return',
+    _ => 'Saved snapshot',
+  };
+}
+
+final _uuid = RegExp(
+  r'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$',
+  caseSensitive: false,
+);
+
+/// The archive lists `ready` or `pending`; a pending version whose last
+/// attempt failed (an error code) is shown as failed, still awaiting retry.
+List<SavedDocument> parseSavedDocuments(Object? body) {
+  if (body is! Map || body['documents'] is! List) {
+    throw const MalformedDocument();
+  }
+  final out = <SavedDocument>[];
+  for (final item in body['documents'] as List) {
+    if (item is! Map) throw const MalformedDocument();
+    final id = item['id'];
+    final createdAt = DateTime.tryParse('${item['createdAt']}');
+    final status = item['status'];
+    if (id is! String || !_uuid.hasMatch(id) || createdAt == null) {
+      throw const MalformedDocument();
+    }
+    if (item['kind'] != 'invoice') continue;
+    final errored =
+        item['lastErrorCode'] is String &&
+        (item['lastErrorCode'] as String).isNotEmpty;
+    out.add(
+      SavedDocument(
+        id: id,
+        event: '${item['event']}',
+        status: switch (status) {
+          'ready' => DocumentStatus.ready,
+          'pending' when errored => DocumentStatus.failed,
+          'pending' => DocumentStatus.pending,
+          _ => throw const MalformedDocument(),
+        },
+        documentNumber: '${item['documentNumber'] ?? ''}',
+        createdAt: createdAt,
+      ),
+    );
+  }
+  // The original first, then later versions, as saved.
+  out.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  return out;
+}
+
+/// Why a saved PDF could not be read, by the server's code (never its text).
+enum DocumentReadFailure { pending, unavailable, integrity, denied, other }
+
+DocumentReadFailure documentReadFailureOf(DioException error) {
+  final status = error.response?.statusCode;
+  if (status == 403 || status == 404) return DocumentReadFailure.denied;
+  var body = error.response?.data;
+  // A PDF request asks for bytes, so its error body arrives as bytes too.
+  if (body is List<int>) {
+    try {
+      body = jsonDecode(utf8.decode(body));
+    } catch (_) {
+      body = null;
+    }
+  }
+  Object? code;
+  if (body is Map) {
+    final nested = body['error'];
+    final details = nested is Map ? nested['details'] : null;
+    code =
+        body['code'] ??
+        (details is Map ? details['code'] : null) ??
+        (nested is Map ? nested['code'] : null);
+  }
+  return switch (code) {
+    'DOCUMENT_PDF_PENDING' => DocumentReadFailure.pending,
+    'DOCUMENT_PDF_UNAVAILABLE' => DocumentReadFailure.unavailable,
+    'DOCUMENT_PDF_INTEGRITY_FAILED' => DocumentReadFailure.integrity,
+    _ => DocumentReadFailure.other,
+  };
+}
+
+/// The exact saved bytes, and where they came from.
+class PdfBytes {
+  const PdfBytes(this.bytes, {this.fromCache = false});
+
+  final Uint8List bytes;
+
+  /// Read from this workspace's PDF cache because the server could not be
+  /// reached (WSP-2). Never used after the server refused access.
+  final bool fromCache;
+}
+
+/// `salesInvoices.get`, the archive, and the draft preview. The server
+/// checks the grant, company and branch on each.
+class InvoiceDocumentsRepository {
+  InvoiceDocumentsRepository(this._dio);
+
+  final Dio _dio;
+
+  static final _noStore = Options(headers: {'Cache-Control': 'no-store'});
+
+  Future<InvoiceDetail> invoice(int id) async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.salesInvoices}/$id',
+      options: _noStore,
+    );
+    return parseInvoiceDetail(response.data);
+  }
+
+  Future<List<SavedDocument>> documents(int invoiceId) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.documents,
+      queryParameters: {'invoiceId': '$invoiceId'},
+      options: _noStore,
+    );
+    return parseSavedDocuments(response.data);
+  }
+
+  /// `GET /accounting/documents/{id}/content`: the archived bytes, as the
+  /// web gets them.
+  Future<Uint8List> content(String documentId) async {
+    if (!_uuid.hasMatch(documentId)) throw const MalformedDocument();
+    final response = await _dio.get<List<int>>(
+      '${ApiConstants.documents}/$documentId/content',
+      options: Options(
+        responseType: ResponseType.bytes,
+        headers: {'Cache-Control': 'no-store', 'Accept': 'application/pdf'},
+      ),
+    );
+    return _pdf(response.data);
+  }
+
+  /// `POST /accounting/invoice-pdf` for a draft: rendered by the server and
+  /// watermarked "DRAFT - NOT ISSUED". Reading it changes nothing.
+  Future<Uint8List> draftPreview(int invoiceId) async {
+    final response = await _dio.post<List<int>>(
+      ApiConstants.invoicePdf,
+      data: {'id': invoiceId},
+      options: Options(
+        responseType: ResponseType.bytes,
+        headers: {'Accept': 'application/pdf'},
+      ),
+    );
+    return _pdf(response.data);
+  }
+
+  static Uint8List _pdf(List<int>? data) {
+    if (data == null || data.length < 5) throw const MalformedDocument();
+    final bytes = Uint8List.fromList(data);
+    // %PDF-
+    if (bytes[0] != 0x25 ||
+        bytes[1] != 0x50 ||
+        bytes[2] != 0x44 ||
+        bytes[3] != 0x46 ||
+        bytes[4] != 0x2d) {
+      throw const MalformedDocument();
+    }
+    return bytes;
+  }
+}
+
+@riverpod
+InvoiceDocumentsRepository invoiceDocumentsRepository(Ref ref) =>
+    InvoiceDocumentsRepository(ref.watch(dioProvider));

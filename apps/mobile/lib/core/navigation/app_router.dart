@@ -10,6 +10,7 @@ import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -245,6 +246,26 @@ GoRouter appRouter(Ref ref) {
           child: const WorkspaceScreen(),
         ),
       ),
+      // Saved PDF versions and a draft's preview, full-screen (INV-2).
+      GoRoute(
+        path: '/invoices/:id/documents/:documentId',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          final document = state.pathParameters['documentId'] ?? '';
+          return id == null || id <= 0
+              ? const Scaffold(body: StateView(ViewState.failed))
+              : PdfViewerScreen.saved(invoiceId: id, documentId: document);
+        },
+      ),
+      GoRoute(
+        path: '/invoices/:id/draft-pdf',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          return id == null || id <= 0
+              ? const Scaffold(body: StateView(ViewState.failed))
+              : PdfViewerScreen.draft(invoiceId: id);
+        },
+      ),
       ShellRoute(
         pageBuilder: (context, state, child) => NoTransitionPage(
           key: state.pageKey,
@@ -270,15 +291,20 @@ GoRouter appRouter(Ref ref) {
                 _ => DestinationPage(destination),
               },
             ),
-          // An invoice opened from the register or an old link (INV-1 AC4;
-          // the detail itself arrives with INV-2).
+          // An invoice opened from the register or an old link: its saved
+          // facts and PDF versions (INV-1 AC4, INV-2).
           GoRoute(
             path: '/invoices/:id',
             builder: (context, state) {
               final id = int.tryParse(state.pathParameters['id'] ?? '');
               return id == null || id <= 0
                   ? const StateView(ViewState.failed)
-                  : InvoiceOpenScreen(id: id);
+                  : InvoiceDetailScreen(
+                      id: id,
+                      buyerHint: state.extra is String
+                          ? state.extra as String
+                          : null,
+                    );
             },
           ),
         ],

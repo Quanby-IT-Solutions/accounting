@@ -26,7 +26,9 @@ INSERT INTO sales_invoice (company_id, branch_id, receipt_no, invoice_no, transa
 SELECT s.company_id, r.branch, 'R-INV1DEV-' || r.key, r.invoice_no, 'T-INV1DEV-' || r.key,
   r.status::transaction_status, r.day::timestamp, r.origin, r.buyer, r.net::numeric, r.balance::numeric
 FROM rows r, staff s
-ON CONFLICT DO NOTHING;
+WHERE NOT EXISTS (
+  SELECT 1 FROM sales_invoice x WHERE x.transaction_no = 'T-INV1DEV-' || r.key
+);
 
 UPDATE sales_invoice SET manual_serial = 'MS-INV1DEV'
 WHERE transaction_no = 'T-INV1DEV-M';

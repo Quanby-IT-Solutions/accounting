@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -459,9 +458,9 @@ class _RowTile extends ConsumerWidget {
         button: true,
         label: summary,
         excludeSemantics: true,
-        onTap: () => context.go('/invoices/${row.id}'),
+        onTap: () => context.go('/invoices/${row.id}', extra: row.buyer),
         child: InkWell(
-          onTap: () => context.go('/invoices/${row.id}'),
+          onTap: () => context.go('/invoices/${row.id}', extra: row.buyer),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
             child: Row(
@@ -562,67 +561,6 @@ class _Chip extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         child: Text(label, style: theme.textTheme.labelMedium),
-      ),
-    );
-  }
-}
-
-/// An invoice opened from the register or an old link (`/invoices/:id`).
-/// The server checks company and branch: a row from another branch is
-/// refused (404 "not in this workspace" or 403), shown as denied (AC4).
-/// The full detail and PDFs arrive with INV-2.
-class InvoiceOpenScreen extends ConsumerWidget {
-  const InvoiceOpenScreen({super.key, required this.id});
-
-  final int id;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final invoice = ref.watch(openedInvoiceProvider(id));
-    final theme = Theme.of(context);
-    return invoice.when(
-      loading: () => const StateView(ViewState.loading),
-      error: (error, _) {
-        final state = viewStateForError(error);
-        final refused =
-            error is RegisterNotGranted ||
-            state == ViewState.denied ||
-            (error is DioException && error.response?.statusCode == 404);
-        return refused
-            ? const StateView(
-                ViewState.denied,
-                message:
-                    'This invoice is not in your current workspace, or your '
-                    'account does not have access to it.',
-              )
-            : StateView(
-                state,
-                onRetry: () => ref.invalidate(openedInvoiceProvider(id)),
-              );
-      },
-      data: (row) => ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Invoice ${row.number}',
-              style: theme.textTheme.headlineSmall,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text('${row.source.label} · ${row.statusLabel}'),
-          Text(row.date?.label ?? 'No date'),
-          Text(row.buyer ?? 'No buyer name'),
-          const SizedBox(height: 8),
-          Text('Total ${formatMoney(row.total)}'),
-          Text('Balance ${formatMoney(row.balance)}'),
-          const SizedBox(height: 16),
-          Text(
-            'The full detail and saved PDFs arrive with INV-2.',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
       ),
     );
   }

@@ -209,16 +209,6 @@ class InvoiceRegisterRepository {
     if (body is! List) throw const MalformedRegister();
     return body;
   }
-
-  Future<Map<String, Object?>> invoice(int id) async {
-    final response = await _dio.get<Object?>(
-      '${ApiConstants.salesInvoices}/$id',
-      options: Options(headers: {'Cache-Control': 'no-store'}),
-    );
-    final body = response.data;
-    if (body is! Map) throw const MalformedRegister();
-    return Map<String, Object?>.from(body);
-  }
 }
 
 @riverpod

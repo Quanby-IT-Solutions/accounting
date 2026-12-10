@@ -5,7 +5,6 @@ import { createDBClient } from "@repo/db/client"
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 
 import type { CurrentActor } from "./actor-policy"
-import { requiredActionPages } from "./page-access"
 import type { PageAccessRequirement } from "./require-any-page"
 
 export const AUDIT_PAGE_DENIAL = "company:audit-page-denial"
@@ -46,6 +45,10 @@ export async function recordPageDenial(
 	audit: PageDenialAudit
 ) {
 	try {
+		// Loaded here, not at the top: page-access pulls in the contract
+		// package, and controllers that only carry the marker (and their
+		// specs) must not.
+		const { requiredActionPages } = await import("./page-access")
 		const method = String(request.method ?? "GET").toUpperCase()
 		const path = String(request.path ?? request.url ?? "").split("?")[0] ?? ""
 		await recordWorkspaceAudit(createDBClient(), {

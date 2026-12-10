@@ -1,0 +1,617 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+
+/// The label every draft preview carries (AC5).
+const draftNotIssued = 'DRAFT – NOT ISSUED';
+
+/// Whether [error] means the server refused this invoice or document (403,
+/// or 404 "not in this company and branch workspace"), or the key is missing.
+bool isRefusal(Object? error) =>
+    error is RegisterNotGranted ||
+    (error is DioException &&
+        (error.response?.statusCode == 403 ||
+            error.response?.statusCode == 404));
+
+const _refusedMessage =
+    'This invoice or its saved documents are not in your current workspace, '
+    'or your account does not have access to them.';
+
+/// Invoice detail (INV-2, M11): the saved facts from `salesInvoices.get`,
+/// loaded fresh, and its saved PDF versions from the archive, original first,
+/// each with its own document status (P13).
+class InvoiceDetailScreen extends ConsumerWidget {
+  const InvoiceDetailScreen({super.key, required this.id, this.buyerHint});
+
+  final int id;
+
+  /// The buyer name the register showed, when opened from it.
+  final String? buyerHint;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const StateView(ViewState.loading);
+    if (!access.can(Capability.invoiceRegisterView)) {
+      return const StateView(ViewState.denied, message: _refusedMessage);
+    }
+    final detail = ref.watch(invoiceDetailProvider(id));
+    return detail.when(
+      loading: () => const StateView(ViewState.loading),
+      error: (error, _) => isRefusal(error)
+          ? const StateView(ViewState.denied, message: _refusedMessage)
+          : StateView(
+              viewStateForError(error),
+              onRetry: () => ref.invalidate(invoiceDetailProvider(id)),
+            ),
+      data: (invoice) => RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(invoiceDocumentsProvider(id));
+          final _ = await ref.refresh(invoiceDetailProvider(id).future);
+        },
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            _Facts(invoice: invoice, buyerHint: buyerHint),
+            const SizedBox(height: 24),
+            if (invoice.isDraft)
+              _DraftPreview(invoice: invoice)
+            else
+              _Versions(invoiceId: invoice.id),
+            const SizedBox(height: 24),
+            // Last: a long invoice's lines never push its PDFs out of reach.
+            _Lines(invoice: invoice),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Facts extends StatelessWidget {
+  const _Facts({required this.invoice, required this.buyerHint});
+
+  final InvoiceDetail invoice;
+  final String? buyerHint;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = ReportStatusLabel.of(invoice.status);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            'Invoice ${invoice.number}',
+            style: theme.textTheme.headlineSmall,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            if (invoice.documentLabel != 'Invoice') _Tag(invoice.documentLabel),
+            _Tag(invoice.source.label),
+            _Tag('Invoice: $status', semantics: 'Invoice status, $status'),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _Row('Date', invoice.date?.label ?? 'No date'),
+        if (invoice.dueDate != null) _Row('Due date', invoice.dueDate!.label),
+        _Row('Buyer', invoice.buyer ?? buyerHint ?? 'Not recorded'),
+        _Row('Payment', _paymentLabel(invoice.paymentStatus)),
+        const Divider(height: 24),
+        _Row('Gross', formatMoney(invoice.gross)),
+        _Row('Discount', formatMoney(invoice.discount)),
+        _Row('VAT', formatMoney(invoice.vat)),
+        _Row('Net', formatMoney(invoice.net)),
+        if (invoice.withholding != '0.00')
+          _Row('Withholding tax', formatMoney(invoice.withholding)),
+        _Row('Total due', formatMoney(invoice.totalDue), strong: true),
+        _Row('Paid', formatMoney(invoice.paid)),
+        _Row('Balance', formatMoney(invoice.balance), strong: true),
+      ],
+    );
+  }
+
+  static String _paymentLabel(String status) => switch (status) {
+    'paid' => 'Paid',
+    'partially_paid' => 'Partially paid',
+    'unpaid' => 'Unpaid',
+    _ => 'Not confirmed',
+  };
+}
+
+class _Lines extends StatelessWidget {
+  const _Lines({required this.invoice});
+
+  final InvoiceDetail invoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            'Lines (${invoice.lines.length})',
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
+        for (final line in invoice.lines)
+          _Row(
+            '${line.lineNo}. ${line.description.isEmpty ? 'Item' : line.description}'
+            ' (${line.quantity} × ${formatMoney(line.unitPrice)})',
+            formatMoney(line.netAmount),
+          ),
+        if (invoice.lines.isEmpty) const _Row('No lines saved', ''),
+      ],
+    );
+  }
+}
+
+/// Status labels shared with the register (`ReportStatus`).
+abstract final class ReportStatusLabel {
+  static String of(String status) => switch (status) {
+    'draft' => 'Draft',
+    'posted' => 'Posted',
+    'paid' => 'Paid',
+    'partially_paid' => 'Partially paid',
+    'voided' => 'Voided',
+    'refunded' => 'Refunded',
+    'cancelled' => 'Cancelled',
+    _ => status,
+  };
+}
+
+class _Versions extends ConsumerWidget {
+  const _Versions({required this.invoiceId});
+
+  final int invoiceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final documents = ref.watch(invoiceDocumentsProvider(invoiceId));
+    final header = Semantics(
+      header: true,
+      child: Text('Saved PDF versions', style: theme.textTheme.titleMedium),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        const SizedBox(height: 8),
+        documents.when(
+          loading: () => const StateView(ViewState.loading),
+          error: (error, _) => isRefusal(error)
+              ? const StateView(ViewState.denied, message: _refusedMessage)
+              : StateView(
+                  viewStateForError(error),
+                  onRetry: () =>
+                      ref.invalidate(invoiceDocumentsProvider(invoiceId)),
+                ),
+          data: (versions) => versions.isEmpty
+              ? const StateView(
+                  ViewState.empty,
+                  message: 'No PDF has been saved for this invoice yet.',
+                )
+              : Column(
+                  children: [
+                    for (final (index, version) in versions.indexed)
+                      _VersionTile(
+                        invoiceId: invoiceId,
+                        version: version,
+                        original: index == 0,
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _VersionTile extends StatelessWidget {
+  const _VersionTile({
+    required this.invoiceId,
+    required this.version,
+    required this.original,
+  });
+
+  final int invoiceId;
+  final SavedDocument version;
+  final bool original;
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = version.status == DocumentStatus.ready;
+    final title = original
+        ? '${version.eventLabel} (original)'
+        : version.eventLabel;
+    final saved = 'Saved ${formatManilaInstant(version.createdAt)}';
+    final note = switch (version.status) {
+      DocumentStatus.ready => 'Open to view, share or print.',
+      DocumentStatus.pending =>
+        'The record is saved. Its PDF is still being prepared.',
+      DocumentStatus.failed =>
+        'The record is saved. Preparing its PDF failed and will be retried.',
+    };
+    return Card(
+      child: Semantics(
+        container: true,
+        button: ready,
+        label: '$title, $saved, document status ${version.status.label}. $note',
+        excludeSemantics: true,
+        onTap: ready ? () => _open(context) : null,
+        child: ListTile(
+          enabled: true,
+          onTap: ready ? () => _open(context) : null,
+          leading: Icon(
+            ready
+                ? Icons.picture_as_pdf_outlined
+                : version.status == DocumentStatus.failed
+                ? Icons.error_outline
+                : Icons.hourglass_empty,
+          ),
+          title: Text(title),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('$saved\n$note'),
+              const SizedBox(height: 6),
+              _Tag('Document: ${version.status.label}'),
+            ],
+          ),
+          isThreeLine: true,
+        ),
+      ),
+    );
+  }
+
+  void _open(BuildContext context) =>
+      context.push('/invoices/$invoiceId/documents/${version.id}');
+}
+
+class _DraftPreview extends StatelessWidget {
+  const _DraftPreview({required this.invoice});
+
+  final InvoiceDetail invoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text('Draft PDF', style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'A draft has no saved versions. Its preview is rendered by the '
+          'server and marked $draftNotIssued.',
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: () => context.push('/invoices/${invoice.id}/draft-pdf'),
+          icon: const Icon(Icons.preview_outlined),
+          label: const Text('Preview draft PDF'),
+        ),
+      ],
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row(this.label, this.value, {this.strong = false});
+
+  final String label;
+  final String value;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      container: true,
+      label: value.isEmpty ? label : '$label, $value',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: strong
+                    ? theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      )
+                    : theme.textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag(this.label, {this.semantics});
+
+  final String label;
+  final String? semantics;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      label: semantics ?? label,
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: theme.colorScheme.outline),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: Text(label, style: theme.textTheme.labelMedium),
+        ),
+      ),
+    );
+  }
+}
+
+/// A saved version, or a draft's preview, full-screen (AC2, AC5): every page
+/// at A4 width, with share (which also saves to Files) and print. The bytes
+/// shown are exactly the server's.
+class PdfViewerScreen extends ConsumerWidget {
+  const PdfViewerScreen.saved({
+    super.key,
+    required this.invoiceId,
+    required String this.documentId,
+  }) : draft = false;
+
+  const PdfViewerScreen.draft({super.key, required this.invoiceId})
+    : documentId = null,
+      draft = true;
+
+  final int invoiceId;
+  final String? documentId;
+  final bool draft;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final title = draft ? 'Draft PDF' : 'Saved PDF';
+    void back() =>
+        context.canPop() ? context.pop() : context.go('/invoices/$invoiceId');
+    final AsyncValue<PdfBytes> pdf = draft
+        ? ref
+              .watch(draftPdfProvider(invoiceId))
+              .whenData((bytes) => PdfBytes(bytes))
+        : ref.watch(savedPdfProvider(documentId!));
+    final ready = pdf.value;
+    final filename = draft
+        ? 'draft-invoice-$invoiceId.pdf'
+        : 'invoice-$invoiceId-${documentId!.substring(0, 8)}.pdf';
+    return Scaffold(
+      appBar: AppBar(
+        leading: BackButton(onPressed: back),
+        title: Text(title),
+        actions: [
+          if (ready != null) ...[
+            IconButton(
+              tooltip: 'Share or save',
+              icon: const Icon(Icons.ios_share),
+              onPressed: () =>
+                  ref.read(pdfPlatformProvider).share(ready.bytes, filename),
+            ),
+            IconButton(
+              tooltip: 'Print',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () =>
+                  ref.read(pdfPlatformProvider).print(ready.bytes, filename),
+            ),
+          ],
+        ],
+      ),
+      body: SafeArea(
+        child: pdf.when(
+          loading: () => const StateView(ViewState.loading),
+          error: (error, _) => _failure(ref, error),
+          data: (bytes) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (draft)
+                const _Banner(
+                  draftNotIssued,
+                  semantics: 'Draft, not issued. This is not an invoice.',
+                ),
+              if (bytes.fromCache)
+                const _Banner(
+                  'You’re offline. Showing the copy saved on this phone.',
+                ),
+              Expanded(child: _Pages(bytes: bytes.bytes)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _failure(WidgetRef ref, Object error) {
+    void retry() => draft
+        ? ref.invalidate(draftPdfProvider(invoiceId))
+        : ref.invalidate(savedPdfProvider(documentId!));
+    if (isRefusal(error)) {
+      // Never a local rendering in place of a refused document (AC4).
+      return const StateView(
+        ViewState.denied,
+        message:
+            'This saved document is not available to your account in this '
+            'workspace.',
+      );
+    }
+    if (error is DioException && error.type == DioExceptionType.badResponse) {
+      return switch (documentReadFailureOf(error)) {
+        DocumentReadFailure.pending => StateView(
+          ViewState.failed,
+          title: 'PDF being prepared',
+          message:
+              'The record is saved. Its PDF is still being prepared. Try again '
+              'in a moment.',
+          onRetry: retry,
+        ),
+        DocumentReadFailure.unavailable ||
+        DocumentReadFailure.integrity => StateView(
+          ViewState.failed,
+          title: 'PDF preparation failed',
+          message:
+              'The original saved PDF could not be read. The record is saved; '
+              'ask your administrator to check the archive.',
+          onRetry: retry,
+        ),
+        _ => StateView(ViewState.failed, onRetry: retry),
+      };
+    }
+    return StateView(viewStateForError(error), onRetry: retry);
+  }
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner(this.text, {this.semantics});
+
+  final String text;
+  final String? semantics;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: semantics ?? text,
+      excludeSemantics: true,
+      child: Material(
+        color: theme.colorScheme.errorContainer,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.onErrorContainer,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Every page of the PDF, in order, fitted to the screen width (A4 pages).
+class _Pages extends ConsumerStatefulWidget {
+  const _Pages({required this.bytes});
+
+  final Uint8List bytes;
+
+  @override
+  ConsumerState<_Pages> createState() => _PagesState();
+}
+
+class _PagesState extends ConsumerState<_Pages> {
+  final _pages = <PdfPageImage>[];
+  Object? _error;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ref
+        .read(pdfPlatformProvider)
+        .pages(widget.bytes)
+        .listen(
+          (page) {
+            if (mounted) setState(() => _pages.add(page));
+          },
+          onError: (Object error) {
+            if (mounted) setState(() => _error = error);
+          },
+          onDone: () {
+            if (mounted) setState(() => _done = true);
+          },
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) {
+      return const StateView(
+        ViewState.failed,
+        message: 'This PDF could not be displayed on this phone.',
+      );
+    }
+    if (_pages.isEmpty && !_done) return const StateView(ViewState.loading);
+    final total = _done ? _pages.length : null;
+    return ListView.builder(
+      padding: const EdgeInsets.all(8),
+      itemCount: _pages.length + (_done ? 0 : 1),
+      itemBuilder: (context, index) {
+        if (index == _pages.length) {
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(
+              child: CircularProgressIndicator(semanticsLabel: 'Loading pages'),
+            ),
+          );
+        }
+        final page = _pages[index];
+        final label = total == null
+            ? 'Page ${index + 1}'
+            : 'Page ${index + 1} of $total';
+        return Semantics(
+          image: true,
+          label: label,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: AspectRatio(
+              aspectRatio: page.width / page.height,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: Colors.black26),
+                ),
+                child: RawImage(image: page.image, fit: BoxFit.contain),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

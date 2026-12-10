@@ -37,7 +37,7 @@ A visible row is not automatically eligible for any action:
 
 ## Opening a row
 
-A row, or an old link `/invoices/:id`, opens with `salesInvoices.get`. The server checks the company and the branch. An invoice from another branch is refused with **404** ("not found in this company and branch workspace"; the server does not confirm it exists), and the app shows the denied state. The full detail and PDFs arrive with INV-2.
+A row, or an old link `/invoices/:id`, opens with `salesInvoices.get`. The server checks the company and the branch. An invoice from another branch is refused with **404** ("not found in this company and branch workspace"; the server does not confirm it exists), and the app shows the denied state. The detail and its saved PDFs are described in [`invoice-detail.md`](invoice-detail.md) (INV-2).
 
 ## Access
 
