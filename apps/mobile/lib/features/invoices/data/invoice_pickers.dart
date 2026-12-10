@@ -101,14 +101,30 @@ class BuyerPick {
 /// unit price typed on the editor (INV-5). Both stay the strings the user
 /// typed: the server accepts or refuses them, and prices the line (P05).
 class LinePick {
-  const LinePick(this.item, {this.quantity = '1', String? unitPrice})
-    : _unitPrice = unitPrice;
+  const LinePick(
+    this.item, {
+    this.quantity = '1',
+    String? unitPrice,
+    this.taxConfigId,
+    this.discountAmount = '',
+    this.vatInclusive = true,
+  }) : _unitPrice = unitPrice;
 
   final CatalogItem item;
 
   /// The quantity as typed; a new line starts at 1.
   final String quantity;
   final String? _unitPrice;
+
+  /// INV-9: the tax treatment picked (a `tax_configurations` ID), or `null`
+  /// to leave it to the server's item setting.
+  final String? taxConfigId;
+
+  /// INV-9: the ordinary discount as typed; empty for none.
+  final String discountAmount;
+
+  /// INV-9: whether the unit price includes VAT (a new line does).
+  final bool vatInclusive;
 
   /// The unit price as typed; a new line starts at the item's saved price.
   String get unitPrice => _unitPrice ?? item.unitPrice;
@@ -117,11 +133,30 @@ class LinePick {
   String get label => item.name;
   String get detail => itemPriceLabel(item);
 
-  LinePick withQuantity(String value) =>
-      LinePick(item, quantity: value, unitPrice: unitPrice);
+  LinePick _copy({
+    String? quantity,
+    String? unitPrice,
+    String? Function()? taxConfigId,
+    String? discountAmount,
+    bool? vatInclusive,
+  }) => LinePick(
+    item,
+    quantity: quantity ?? this.quantity,
+    unitPrice: unitPrice ?? this.unitPrice,
+    taxConfigId: taxConfigId != null ? taxConfigId() : this.taxConfigId,
+    discountAmount: discountAmount ?? this.discountAmount,
+    vatInclusive: vatInclusive ?? this.vatInclusive,
+  );
 
-  LinePick withUnitPrice(String value) =>
-      LinePick(item, quantity: quantity, unitPrice: value);
+  LinePick withQuantity(String value) => _copy(quantity: value);
+
+  LinePick withUnitPrice(String value) => _copy(unitPrice: value);
+
+  LinePick withTaxConfig(String? id) => _copy(taxConfigId: () => id);
+
+  LinePick withDiscount(String value) => _copy(discountAmount: value);
+
+  LinePick withVatInclusive(bool value) => _copy(vatInclusive: value);
 }
 
 /// Whether [a] and [b] are the same workspace context: same user, company,

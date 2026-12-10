@@ -64,6 +64,9 @@ const recordSaveFailedText =
 /// The line fields that show their own error under the field.
 const linePreviewFields = {'quantity', 'unitPrice'};
 
+/// INV-9: the invoice field the CWT entry shows its own error under.
+const withholdingPreviewField = 'withholdingTax';
+
 /// The new-invoice editor's state (INV-5): the buyer, the lines, the notes
 /// and the server preview. The section widgets read it and call it; it owns
 /// the debounce and drops any answer that no longer matches (an older
@@ -100,6 +103,7 @@ class InvoiceDraftController extends ChangeNotifier {
   final _lineKeys = <int>[];
   int _nextLineKey = 0;
   String _notes = '';
+  String _withholding = '';
 
   PreviewPhase _phase = PreviewPhase.idle;
   InvoicePreview? _preview;
@@ -119,7 +123,17 @@ class InvoiceDraftController extends ChangeNotifier {
   /// earlier line is removed.
   int lineKey(int index) => _lineKeys[index];
   String get notes => _notes;
+
+  /// INV-9: the recorded CWT as typed; empty for none.
+  String get withholdingTax => _withholding;
   PreviewPhase get phase => _phase;
+
+  /// INV-9 AC4: the totals on screen are the server's answer to earlier
+  /// entries; an updated answer is on its way. The phone never works out an
+  /// amount of its own (P05), so nothing shown is a device figure.
+  bool get previewStale =>
+      _preview != null &&
+      (_phase == PreviewPhase.waiting || _phase == PreviewPhase.loading);
 
   /// The last totals the server sent for the current input, or `null`.
   InvoicePreview? get preview => _preview;
@@ -138,7 +152,8 @@ class InvoiceDraftController extends ChangeNotifier {
       _buyer.name.isNotEmpty ||
       _buyer.customer != null ||
       _lines.isNotEmpty ||
-      _notes.trim().isNotEmpty;
+      _notes.trim().isNotEmpty ||
+      _withholding.trim().isNotEmpty;
 
   /// The reasons the server gave for line [index]'s [field].
   List<String> lineFieldErrors(int index, String field) => [
@@ -159,11 +174,20 @@ class InvoiceDraftController extends ChangeNotifier {
       if (error.line == null && error.field == 'customerId') error.message,
   ];
 
+  /// INV-9: the reasons about the recorded CWT, shown under its field.
+  List<String> get withholdingErrors => [
+    for (final error in _errors)
+      if (error.line == null && error.field == withholdingPreviewField)
+        error.message,
+  ];
+
   /// The reasons about the whole invoice, or about a line the editor does
   /// not hold.
   List<String> get invoiceErrors => [
     for (final error in _errors)
-      if ((error.line == null && error.field != 'customerId') ||
+      if ((error.line == null &&
+              error.field != 'customerId' &&
+              error.field != withholdingPreviewField) ||
           (error.line != null && error.line! > _lines.length))
         error.message,
   ];
@@ -175,9 +199,11 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
-  void addItem(CatalogItem item) {
+  /// Adds [item] as a line. INV-9: [taxConfigId] is the treatment its saved
+  /// tax code names, when that one is allowed for the seller.
+  void addItem(CatalogItem item, {String? taxConfigId}) {
     if (locked) return;
-    _lines.add(LinePick(item));
+    _lines.add(LinePick(item, taxConfigId: taxConfigId));
     _lineKeys.add(_nextLineKey++);
     _changed();
   }
@@ -212,6 +238,38 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
+  /// INV-9: line [index]'s tax treatment, or `null` for the item's setting.
+  void setLineTax(int index, String? taxConfigId) {
+    if (locked) return;
+    if (_lines[index].taxConfigId == taxConfigId) return;
+    _lines[index] = _lines[index].withTaxConfig(taxConfigId);
+    _changed();
+  }
+
+  /// INV-9: line [index]'s ordinary discount, as typed.
+  void setLineDiscount(int index, String discount) {
+    if (locked) return;
+    if (_lines[index].discountAmount == discount) return;
+    _lines[index] = _lines[index].withDiscount(discount);
+    _changed();
+  }
+
+  /// INV-9: whether line [index]'s unit price includes VAT.
+  void setLineVatInclusive(int index, bool inclusive) {
+    if (locked) return;
+    if (_lines[index].vatInclusive == inclusive) return;
+    _lines[index] = _lines[index].withVatInclusive(inclusive);
+    _changed();
+  }
+
+  /// INV-9: the CWT the buyer withholds, as typed.
+  void setWithholdingTax(String amount) {
+    if (locked) return;
+    if (_withholding == amount) return;
+    _withholding = amount;
+    _changed();
+  }
+
   /// Asks again now, after a failed preview.
   void retry() {
     if (!canPreview) return;
@@ -230,6 +288,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _lines.clear();
     _lineKeys.clear();
     _notes = '';
+    _withholding = '';
     _preview = null;
     _errors = const [];
     _failure = null;
@@ -277,6 +336,7 @@ class InvoiceDraftController extends ChangeNotifier {
       lines: _lines,
       notes: _notes,
       now: _clock(),
+      withholdingTax: _withholding,
     );
     bool current() =>
         !_disposed &&
@@ -366,6 +426,7 @@ class InvoiceDraftController extends ChangeNotifier {
       lines: _lines,
       notes: _notes,
       now: _clock(),
+      withholdingTax: _withholding,
     );
     // The server's business date from the preview (P06).
     if (preview.transactionDate.isNotEmpty) {
@@ -424,6 +485,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _lines.clear();
     _lineKeys.clear();
     _notes = '';
+    _withholding = '';
     _preview = null;
     _errors = const [];
     _failure = null;
