@@ -9,7 +9,8 @@ import 'package:dio/dio.dart';
 /// proven replay-safe there is resent automatically.
 enum WriteOperation {
   setupSkipStep('setup.skipStep', replaySafe: true),
-  setupFinishOnboarding('setup.finishOnboarding', replaySafe: true);
+  setupFinishOnboarding('setup.finishOnboarding', replaySafe: true),
+  setupSaveCompany('setup.saveCompany', replaySafe: true);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

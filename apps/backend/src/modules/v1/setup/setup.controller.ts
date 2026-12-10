@@ -15,7 +15,11 @@ import {
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import type { CurrentActor } from "@/common/security/actor-policy"
-import { AuditPageDenial, recordPageDenial } from "@/common/security/audit-page-denial"
+import {
+	AuditPageDenial,
+	recordPageDenial,
+	type PageDenialAudit,
+} from "@/common/security/audit-page-denial"
 import { RequireAnyPage, RequireSetupPage } from "@/common/security/require-any-page"
 
 import { SetupService, type SaveSetupStepInput } from "./setup.service"
@@ -25,19 +29,18 @@ import { SetupService, type SaveSetupStepInput } from "./setup.service"
 // administrator rule the service applies to skip and finish (`requireAdmin`)
 // is checked first here so its refusal is audited too.
 const SETUP_PROGRESS_AUDIT = { module: "setup", entityName: "Setup progress" }
+// Company Profile saves (SET-1): same module, their own entity name.
+const COMPANY_PROFILE_AUDIT = { module: "setup", entityName: "Company profile" }
 const SETUP_PROGRESS_PAGES = { routes: ["/accounting/company-profile"] as const }
 type SetupRequest = { currentActor?: CurrentActor; method?: string; path?: string; url?: string }
 
-export async function requireSetupAdministrator(request: SetupRequest | undefined) {
+export async function requireSetupAdministrator(
+	request: SetupRequest | undefined,
+	audit: PageDenialAudit = SETUP_PROGRESS_AUDIT
+) {
 	const actor = request?.currentActor
 	if (actor && !actor.isAdmin) {
-		await recordPageDenial(
-			actor,
-			SETUP_PROGRESS_PAGES,
-			request,
-			SETUP_PROGRESS_AUDIT,
-			"administrator_required"
-		)
+		await recordPageDenial(actor, SETUP_PROGRESS_PAGES, request, audit, "administrator_required")
 		throw new ForbiddenException("Company administrator access is required for Company Profile.")
 	}
 }
@@ -59,15 +62,19 @@ export class SetupController {
 
 	@Post("save-step")
 	@RequireSetupPage("step")
+	@AuditPageDenial(COMPANY_PROFILE_AUDIT)
 	async saveStep(
 		@Body()
 		body: SaveSetupStepInput,
 		@Session()
-		session: UserSession
+		session: UserSession,
+		@Req() request?: SetupRequest
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		if (body?.step !== "company" && body?.step !== "tax")
 			throw new BadRequestException("Invalid invoice setup step.")
+		// The service requires an administrator for the company step only.
+		if (body.step === "company") await requireSetupAdministrator(request, COMPANY_PROFILE_AUDIT)
 		return this.service.saveStep(body, session.user.id)
 	}
 
