@@ -10,6 +10,8 @@ import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/screens/workspace_screen.dart';
 
@@ -260,11 +262,25 @@ GoRouter appRouter(Ref ref) {
           for (final destination in shellDestinations)
             GoRoute(
               path: destination.path,
-              builder: (context, state) => destination.id == 'dashboard'
-                  // The dashboard's own screen (DSH-1).
-                  ? const DashboardScreen()
-                  : DestinationPage(destination),
+              builder: (context, state) => switch (destination.id) {
+                // The dashboard's own screen (DSH-1).
+                'dashboard' => const DashboardScreen(),
+                // The invoice register (INV-1).
+                'invoices' => const InvoiceRegisterScreen(),
+                _ => DestinationPage(destination),
+              },
             ),
+          // An invoice opened from the register or an old link (INV-1 AC4;
+          // the detail itself arrives with INV-2).
+          GoRoute(
+            path: '/invoices/:id',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              return id == null || id <= 0
+                  ? const StateView(ViewState.failed)
+                  : InvoiceOpenScreen(id: id);
+            },
+          ),
         ],
       ),
     ],

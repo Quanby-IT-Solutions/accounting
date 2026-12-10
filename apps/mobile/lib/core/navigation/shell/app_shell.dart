@@ -300,7 +300,6 @@ class DestinationPage extends ConsumerWidget {
     final access = ref.watch(accessProvider).value;
     if (access == null) return const StateView(ViewState.loading);
     if (!destination.visible(access)) return const StateView(ViewState.denied);
-    final revalidation = ref.watch(resumeRevalidationProvider);
     final theme = Theme.of(context);
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -314,6 +313,30 @@ class DestinationPage extends ConsumerWidget {
           'This screen arrives with ${destination.ticket}.',
           style: theme.textTheme.bodyMedium,
         ),
+        DestinationActions(destination),
+      ],
+    );
+  }
+}
+
+/// A destination's gated actions (FND-4 AC3): enabled when the key is
+/// granted, disabled with the reason when only the context blocks it
+/// (read-only, All branches, or access being rechecked, WSP-4), hidden
+/// otherwise. Until each action's ticket lands it says when it arrives.
+class DestinationActions extends ConsumerWidget {
+  const DestinationActions(this.destination, {super.key});
+
+  final Destination destination;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final revalidation = ref.watch(resumeRevalidationProvider);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         for (final action in destination.actions)
           if (actionAvailability(
                 access,
@@ -329,7 +352,8 @@ class DestinationPage extends ConsumerWidget {
                       SnackBar(
                         behavior: SnackBarBehavior.floating,
                         content: Text(
-                          '${action.label} arrives with ${destination.ticket}.',
+                          '${action.label} arrives with '
+                          '${action.ticket ?? destination.ticket}.',
                         ),
                       ),
                     )

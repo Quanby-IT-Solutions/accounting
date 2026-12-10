@@ -14,6 +14,14 @@ const InvoiceNumberDigitsSchema = z
 	.max(MAX_INVOICE_NUMBER_DIGITS)
 
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+/**
+ * Where an invoice comes from (INV-1). Historical imports first, then paper
+ * (manual) invoices, then drafts; everything else is system-issued
+ * electronic. Only `electronic` invoices can be credited or delivered.
+ */
+export const InvoiceSourceSchema = z.enum(["electronic", "draft", "historical", "manual"])
+
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
 const NonNegativeMoneyStringSchema = MoneyStringSchema.refine(
@@ -288,6 +296,9 @@ export const SalesPaymentSchema = z.object({
 })
 
 export const SalesInvoiceSchema = z.object({
+	// Register mode only (INV-1): the row's source and buyer display name.
+	source: InvoiceSourceSchema.optional(),
+	buyerName: z.string().nullable().optional(),
 	offlineReference: z.string().nullable().optional(),
 	offlineCreatedAt: DateTimeStringSchema.nullable().optional(),
 	offlineProvisionalNumber: z.string().nullable().optional(),
@@ -407,6 +418,14 @@ export const ListSalesInvoicesSchema = z.object({
 	branchId: z.number().int().positive().optional(),
 	terminalId: z.number().int().positive().optional(),
 	customerId: z.number().int().positive().optional(),
+	// Register mode (INV-1): with `limit`, the server pages, filters these in
+	// the query and checks the register's page grant. Without it, the list is
+	// unchanged.
+	from: DateStringSchema.optional(),
+	to: DateStringSchema.optional(),
+	source: InvoiceSourceSchema.optional(),
+	limit: z.number().int().min(1).max(100).optional(),
+	offset: z.number().int().min(0).max(1_000_000).optional(),
 })
 
 export const SalesInvoiceIdSchema = z.object({

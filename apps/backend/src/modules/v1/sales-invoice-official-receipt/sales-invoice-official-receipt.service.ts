@@ -130,6 +130,12 @@ import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-crea
 import { assertBenefitIssuanceDate, invoiceDateAtBoundary } from "./invoice-issuance-date"
 import { ensureInvoicePostingAccount } from "./invoice-posting-accounts"
 import { resolveInvoicePostingTaxLines } from "./invoice-posting-tax"
+import {
+	assertRegisterAccess,
+	invoiceSourceOf,
+	isRegisterRequest,
+	registerConditions,
+} from "./invoice-register"
 import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
@@ -637,6 +643,8 @@ export class SalesInvoiceOfficialReceiptService {
 	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
+		// Register mode (INV-1): paged and filtered in the query, grant-checked.
+		if (isRegisterRequest(input)) return this.listRegister(input, actorId)
 		const scope = await requireCompanyBranchScope(
 			actorId,
 			{ requestedBranchId: input.branchId },
@@ -675,6 +683,61 @@ export class SalesInvoiceOfficialReceiptService {
 				.toLowerCase()
 				.includes(search)
 		)
+	}
+
+	/** One page of the invoice register, newest first, with source and buyer. */
+	private async listRegister(
+		input: SalesInvoiceListInput,
+		actorId: string
+	): Promise<SalesInvoiceOutput[]> {
+		await assertRegisterAccess(actorId)
+		const scope = await requireCompanyBranchScope(
+			actorId,
+			{ requestedBranchId: input.branchId },
+			this.db
+		)
+		const rows = await this.db
+			.select()
+			.from(salesInvoices)
+			.where(
+				and(
+					eq(salesInvoices.companyId, scope.companyId),
+					input.status ? eq(salesInvoices.status, input.status) : undefined,
+					scope.branchId !== null ? eq(salesInvoices.branchId, scope.branchId) : undefined,
+					input.terminalId ? eq(salesInvoices.terminalId, input.terminalId) : undefined,
+					input.customerId ? eq(salesInvoices.customerId, input.customerId) : undefined,
+					...registerConditions(input)
+				)
+			)
+			.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
+			.limit(input.limit!)
+			.offset(input.offset ?? 0)
+		const invoices = await this.hydrateInvoices(rows)
+		const customerIds = [
+			...new Set(rows.map(row => row.customerId).filter((id): id is number => id !== null)),
+		]
+		const names = new Map(
+			customerIds.length
+				? (
+						await this.db
+							.select({ id: customers.id, name: customers.name })
+							.from(customers)
+							.where(
+								and(inArray(customers.id, customerIds), eq(customers.companyId, scope.companyId))
+							)
+					).map(row => [row.id, row.name] as const)
+				: []
+		)
+		return invoices.map(invoice => ({
+			...invoice,
+			source: invoiceSourceOf(invoice),
+			buyerName:
+				invoice.recordOrigin === "historical"
+					? (invoice.sourceCustomerName ?? null)
+					: invoice.customerId === null
+						? "Walk-in Customer"
+						: (names.get(invoice.customerId) ?? null),
+		}))
 	}
 
 	async get(id: number, actorId?: string): Promise<SalesInvoiceOutput> {

@@ -1,0 +1,226 @@
+import 'package:dio/dio.dart';
+import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/features/dashboard/data/dashboard_report.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'invoice_register.g.dart';
+
+/// Where an invoice comes from (`InvoiceSourceSchema`, INV-1). The server
+/// decides it; the app only shows it. Only [electronic] invoices can ever be
+/// credited, shared or emailed.
+enum InvoiceSource {
+  electronic('electronic', 'Electronic'),
+  draft('draft', 'Draft'),
+  historical('historical', 'Historical import'),
+  manual('manual', 'Paper (manual)');
+
+  const InvoiceSource(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static InvoiceSource? fromWire(Object? value) {
+    for (final source in values) {
+      if (source.wire == value) return source;
+    }
+    return null;
+  }
+}
+
+/// What the register asks the server for. Every filter is applied by the
+/// server; the company and branch come from the workspace headers.
+class RegisterFilters {
+  const RegisterFilters({
+    this.status,
+    this.source,
+    this.from,
+    this.to,
+    this.search = '',
+  });
+
+  final ReportStatus? status;
+  final InvoiceSource? source;
+  final BusinessDate? from;
+  final BusinessDate? to;
+  final String search;
+
+  bool get isDefault =>
+      status == null &&
+      source == null &&
+      from == null &&
+      to == null &&
+      search.isEmpty;
+
+  RegisterFilters copyWith({
+    ReportStatus? Function()? status,
+    InvoiceSource? Function()? source,
+    BusinessDate? Function()? from,
+    BusinessDate? Function()? to,
+    String? search,
+  }) => RegisterFilters(
+    status: status == null ? this.status : status(),
+    source: source == null ? this.source : source(),
+    from: from == null ? this.from : from(),
+    to: to == null ? this.to : to(),
+    search: search ?? this.search,
+  );
+
+  /// The `salesInvoices.list` query in register mode.
+  Map<String, String> toQuery({required int limit, required int offset}) => {
+    'limit': '$limit',
+    'offset': '$offset',
+    'status': ?status?.wire,
+    'source': ?source?.wire,
+    'from': ?from?.toIso(),
+    'to': ?to?.toIso(),
+    if (search.trim().isNotEmpty) 'search': search.trim(),
+  };
+
+  /// A stable key for the cached first page of these filters.
+  String get cacheKey {
+    final query = toQuery(limit: 0, offset: 0)
+      ..remove('limit')
+      ..remove('offset');
+    final keys = query.keys.toList()..sort();
+    return 'invoice-register?${keys.map((k) => '$k=${query[k]}').join('&')}';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RegisterFilters &&
+      other.status == status &&
+      other.source == source &&
+      other.from == from &&
+      other.to == to &&
+      other.search == search;
+
+  @override
+  int get hashCode => Object.hash(status, source, from, to, search);
+}
+
+/// One register row: the server's values, shown as they came. Numbers stay
+/// strings (leading zeros kept); amounts stay decimal strings (P05).
+class RegisterRow {
+  const RegisterRow({
+    required this.id,
+    required this.number,
+    required this.date,
+    required this.buyer,
+    required this.branchId,
+    required this.status,
+    required this.source,
+    required this.total,
+    required this.balance,
+  });
+
+  final int id;
+  final String number;
+  final BusinessDate? date;
+  final String? buyer;
+  final int? branchId;
+  final String status;
+  final InvoiceSource source;
+  final String total;
+  final String balance;
+
+  /// Issued electronically and not void or cancelled: the only rows that
+  /// could ever offer credit, buyer link or email (AC3).
+  bool get isIssuedElectronic =>
+      source == InvoiceSource.electronic &&
+      const {'posted', 'paid', 'partially_paid', 'refunded'}.contains(status);
+
+  String get statusLabel {
+    for (final known in ReportStatus.values) {
+      if (known.wire == status) return known.label;
+    }
+    return status;
+  }
+}
+
+/// The server answered something that is not a register page. Shown as
+/// failed, never guessed.
+class MalformedRegister implements Exception {
+  const MalformedRegister();
+}
+
+RegisterRow parseRegisterRow(Object? json) {
+  if (json is! Map) throw const MalformedRegister();
+  final id = json['id'];
+  final source = InvoiceSource.fromWire(json['source']);
+  final status = json['status'];
+  String money(String key) {
+    final value = json[key];
+    if (value is String && isDecimalString(value)) return value;
+    throw const MalformedRegister();
+  }
+
+  String? text(String key) {
+    final value = json[key];
+    return value is String && value.trim().isNotEmpty ? value : null;
+  }
+
+  if (id is! int || source == null || status is! String) {
+    throw const MalformedRegister();
+  }
+  final date = json['transactionDate'];
+  return RegisterRow(
+    id: id,
+    number:
+        text('invoiceNo') ??
+        text('primaryDocumentNo') ??
+        text('receiptNo') ??
+        '—',
+    date: date is String ? BusinessDate.tryParse(date) : null,
+    buyer: text('buyerName'),
+    branchId: json['branchId'] is int ? json['branchId'] as int : null,
+    status: status,
+    source: source,
+    total: money('totalAmountDue'),
+    balance: money('balanceDue'),
+  );
+}
+
+List<RegisterRow> parseRegisterPage(Object? body) {
+  if (body is! List) throw const MalformedRegister();
+  return [for (final row in body) parseRegisterRow(row)];
+}
+
+/// `salesInvoices.list` in register mode, and `salesInvoices.get` for an
+/// opened row. The server checks the grant, the workspace and the branch.
+class InvoiceRegisterRepository {
+  InvoiceRegisterRepository(this._dio);
+
+  final Dio _dio;
+
+  /// Raw rows, as cached, for [filters] from [offset].
+  Future<List<Object?>> pageJson(
+    RegisterFilters filters, {
+    required int limit,
+    required int offset,
+  }) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.salesInvoices,
+      queryParameters: filters.toQuery(limit: limit, offset: offset),
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    final body = response.data;
+    if (body is! List) throw const MalformedRegister();
+    return body;
+  }
+
+  Future<Map<String, Object?>> invoice(int id) async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.salesInvoices}/$id',
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    final body = response.data;
+    if (body is! Map) throw const MalformedRegister();
+    return Map<String, Object?>.from(body);
+  }
+}
+
+@riverpod
+InvoiceRegisterRepository invoiceRegisterRepository(Ref ref) =>
+    InvoiceRegisterRepository(ref.watch(dioProvider));
