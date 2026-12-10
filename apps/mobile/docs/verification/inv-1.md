@@ -63,17 +63,24 @@ check of the web callers.
 - **States:** the denied, offline and empty states are the shared, announced
   P11 views.
 
-## Console and network
+## Console and network (owner decision, standing)
 
-- **Console:** the emulator's logcat, which counts for the mobile UI per the
-  WSP-4 owner decision. 0 Flutter errors or warnings, 0 crashes, 0 widget
-  exceptions.
+The owner confirmed for INV-1, and made it a **standing rule for every later
+mobile-UI ticket** (2026-12-10): the Flutter app cannot run in Chrome (it has
+no web target, and its cookie jar and SQLCipher cache are native), so the
+emulator's logcat and the device network log are the console and network
+check.
+
+- **Console (logcat):** 0 Flutter errors or warnings, 0 crashes, 0 widget
+  exceptions over the whole batch.
 - **Network:** every request in the device tests is logged.
   - The only non-2xx answers are the deliberate refusals: the other branch's
     invoice, and the register with its dashboard in AC5.
   - The only transport errors are the deliberate offline step.
 - **Backend log:** no ERROR or WARN lines in the sandbox or in the backend
   e2e runs.
+- **Web:** `apps/web` is unchanged. Its unpaged list is untouched by INV-1,
+  which the backend e2e checks, and the web typecheck is clean.
 
 ## Final run (on this code)
 
