@@ -33,7 +33,32 @@ and a changed body with the same key is refused with 409.
 | `document.retry`         | `POST /accounting/documents/{id}/retry` | `{}` | per tap on a failed version | **Yes**: same key returns the stored answer (`ready` or `pending`) and the document is not processed again (attempt count unchanged). Retrying a PDF that is already ready only re-checks it. | `document-archive-retry.e2e-spec.ts` › replay | INV-3 |
 | `customer.save`          | `POST /workspace-data/customers` | `{mode, id?, ...draft}` (the loaded record with the edits) | per save, kept until the server answers | **No**: not resent automatically. The replay test is written but has not run yet; a lost answer is shown, and the next Save tap sends the same key. | `mobile-idempotency.e2e-spec.ts` › customer.save | SET-7 |
 | `catalog.save`           | `POST /workspace-data/products-services` | `{mode, id?, ...draft}` (the loaded record with the edits; account mappings and the statutory classification left out, so they stay as saved) | per save, kept until the server answers | **No**: not resent automatically. The replay test is written but has not run yet; a lost answer is shown, and the next Save tap sends the same key. | `mobile-idempotency.e2e-spec.ts` › catalog.save | SET-8 |
+| `invoice.create` (`salesInvoices.create`) | `POST /sales-invoice-official-receipt/invoices` | the draft-save body (`CreateSalesInvoiceSchema`), cash sale, the server's business date from the preview | the `operation_record` UUID, saved with the payload before dispatch | **No** (never resent automatically). Server: the same key and body return the stored posted invoice and no second invoice is made; a changed body with that key is a 409; a refusal frees the key. After a lost answer the app shows "Outcome unknown"; only the user's Try again resends, with the same key and the stored payload. | `invoice-create-idempotency.e2e-spec.ts` (written, not run: no Docker here); `orpc-idempotent-response.spec.ts` (unit, runs) | INV-6 |
+| `invoice.post` (`salesInvoices.post`) | `POST /sales-invoice-official-receipt/invoices/{id}/post` | `{}` | (not sent by the app yet; INV-8) | Not in `WriteOperation` yet. Server: posting an already posted invoice returns it unchanged; with a key, a replay returns the stored answer and another invoice ID with that key is a 409. | `invoice-create-idempotency.e2e-spec.ts` › post (not run) | INV-6 |
 
+
+## oRPC routes (INV-6)
+
+Does the global `IdempotencyInterceptor` apply to the oRPC invoice routes
+(`salesInvoices.create`, `salesInvoices.post`)? **Partly, before INV-6.** It ran
+and reserved the key, so a second request with the same key never reached the
+route and a changed body got 409. But an oRPC route sends its own answer inside
+`@orpc/nest`'s route interceptor, so the global interceptor saw `undefined`:
+
+- the receipt stored no answer, so a replay got 409 "This change is already
+  syncing. Retry it." forever instead of the stored answer;
+- an oRPC refusal (400, 403, 404) is sent as a response, not thrown, so its key
+  was never freed.
+
+INV-6 fixes this narrowly (`apps/backend/src/common/interceptors/orpc-idempotent-response.ts`):
+the interceptor marks a request that carries a valid key, and oRPC's
+send-response hook (`sendResponseInterceptors` in `common/orpc/orpc.module.ts`)
+copies the status and body onto that request only. The receipt stores the body;
+a status of 400 or more frees the key. A request **without** the header is not
+marked and not touched, so it behaves exactly as before (SYNC-2 diff empty).
+
+This also repairs the SET-7 `customer.save` and SET-8 `catalog.save` rows, which
+are oRPC routes on `mobile-app`: their replays now get the stored answer.
 
 ## Reads that lead to a write
 
@@ -48,7 +73,8 @@ A later write ticket adds:
 
 1. its operation to `WriteOperation` (with `replaySafe`);
 2. a row here;
-3. a replay test in `mobile-idempotency.e2e-spec.ts`;
+3. a replay test in a new e2e spec file (AGENTS.md keeps existing test files
+   unmodified; INV-5 and INV-6 use their own files);
 4. its mutation to `apps/backend/test/setup-read-only.e2e-spec.ts` (or that
    ticket's read-only spec), proving a read-only workspace is refused (G08).
 
