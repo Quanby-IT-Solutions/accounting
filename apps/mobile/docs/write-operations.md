@@ -75,6 +75,13 @@ is not a write: it saves nothing and takes no `Idempotency-Key`. The tax, discou
 and CWT entries only change what the existing INV-6 `invoice.create` body carries,
 which stays not replay-safe. See [`invoice-tax-review.md`](invoice-tax-review.md).
 
+## INV-10 adds no write
+
+INV-10 (statutory benefit in the invoice editor) adds no row and no
+`WriteOperation`. The beneficiary and verification ride on the preview, which
+is not a write, and on the existing INV-6 `invoice.create` body, which stays not
+replay-safe. See [`invoice-statutory-benefit.md`](invoice-statutory-benefit.md).
+
 ## Adding a row
 
 A later write ticket adds:

@@ -92,3 +92,7 @@ The editor ends with Create & Post (`InvoiceSubmitSection`, `lib/features/invoic
 ## Tax, discount and CWT (INV-9)
 
 Each line can carry a tax treatment, a price basis and a discount, and the invoice a recorded CWT. See [`invoice-tax-review.md`](invoice-tax-review.md).
+
+## Statutory benefit (INV-10)
+
+A verified statutory benefit for eligible items: beneficiary, programme verification and reverification. See [`invoice-statutory-benefit.md`](invoice-statutory-benefit.md).
