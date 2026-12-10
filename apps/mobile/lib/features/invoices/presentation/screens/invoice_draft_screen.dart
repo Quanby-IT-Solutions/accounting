@@ -9,6 +9,7 @@ import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -96,6 +97,18 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     if (picked != null && mounted) _draft.addItem(picked);
   }
 
+  /// INV-11 AC1: a typed line; no catalog record is made.
+  Future<void> _addFreeText() async {
+    final line = await addFreeTextLine(context, ref);
+    if (line != null && mounted) _draft.addLine(line);
+  }
+
+  /// INV-11 AC2: the saved item, by the ID the server answered, used once.
+  Future<void> _createItem() async {
+    final item = await createItemInline(context, ref);
+    if (item != null && mounted) _draft.addItem(item);
+  }
+
   @override
   Widget build(BuildContext context) {
     // A switch drops what was entered in the other company, and any preview
@@ -156,6 +169,11 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                     InvoiceLinesSection(
                       controller: _draft,
                       onAddItem: _pickItem,
+                      onAddFreeText: _addFreeText,
+                      // AC3: hidden without `setup.catalog.manage`.
+                      onCreateItem: canCreateItemInline(access)
+                          ? _createItem
+                          : null,
                     ),
                     const Divider(height: 32),
                     InvoiceNotesSection(
