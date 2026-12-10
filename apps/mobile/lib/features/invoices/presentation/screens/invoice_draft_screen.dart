@@ -8,11 +8,13 @@ import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart'
     show sameWorkspace;
+import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/invoices/data/ocr_upload.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
@@ -36,7 +38,9 @@ const draftDeniedMessage =
 /// replaces the form with its official number and a link to it.
 ///
 /// Scan document (INV-12) opens the capture and upload sheet. Its OCR
-/// result is kept here for review (INV-13) and never changes the entries.
+/// result is kept here. A strong result in an empty editor is applied and
+/// marked "from OCR"; any other opens the review (INV-13), where the user
+/// confirms each entry.
 class InvoiceDraftScreen extends ConsumerStatefulWidget {
   const InvoiceDraftScreen({super.key, this.template});
 
@@ -55,6 +59,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
 
   /// The last OCR result for this workspace (INV-12), for INV-13's review.
   OcrResult? _lastScan;
+
+  /// Whether [_lastScan] was applied without review (INV-13 AC1).
+  bool _autoApplied = false;
 
   @override
   void initState() {
@@ -83,7 +90,8 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   void _sync() {
     final name = _draft.buyer.name;
     if (_buyerName.text != name) _buyerName.text = name;
-    if (_draft.notes.isEmpty && _notes.text.isNotEmpty) _notes.clear();
+    // A switch or Clear empties it; an applied scan fills it (INV-13).
+    if (_notes.text != _draft.notes) _notes.text = _draft.notes;
   }
 
   @override
@@ -114,7 +122,32 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     final result = await showInvoiceScanSheet(context);
     if (result == null || !mounted) return;
     if (!sameWorkspace(workspace, ref.read(currentWorkspaceProvider))) return;
-    setState(() => _lastScan = result);
+    final proposal = proposeInvoice(result);
+    // INV-13 AC1: a strong result fills an empty editor on its own.
+    final auto = proposal.strong && !_draft.hasInput && !_draft.locked;
+    if (auto) _draft.applyOcr(OcrApplyChoice.auto(proposal));
+    setState(() {
+      _lastScan = result;
+      _autoApplied = auto;
+    });
+    if (!auto) await _review();
+  }
+
+  /// INV-13: the review of the last scan. What the user confirms is applied
+  /// only if the editor is still open, in the same workspace (RF-2).
+  Future<void> _review() async {
+    final scan = _lastScan;
+    if (scan == null) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    final choice = await showOcrReviewSheet(
+      context,
+      proposal: proposeInvoice(scan),
+      currentBuyer: _draft.buyer,
+      currentNotes: _draft.notes,
+    );
+    if (choice == null || !mounted || !identical(scan, _lastScan)) return;
+    if (!sameWorkspace(workspace, ref.read(currentWorkspaceProvider))) return;
+    _draft.applyOcr(choice);
   }
 
   @override
@@ -124,7 +157,10 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     ref.listen(currentWorkspaceProvider, (previous, next) {
       _draft.switchedTo(next);
       if (_lastScan != null && !sameWorkspace(previous, next)) {
-        setState(() => _lastScan = null);
+        setState(() {
+          _lastScan = null;
+          _autoApplied = false;
+        });
       }
     });
     final access = ref.watch(accessProvider).value;
@@ -173,7 +209,12 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                           : null,
                     ),
                     const SizedBox(height: 12),
-                    InvoiceScanSection(onScan: _scan, lastScan: _lastScan),
+                    InvoiceScanSection(
+                      onScan: _scan,
+                      lastScan: _lastScan,
+                      autoApplied: _autoApplied,
+                      onReview: _review,
+                    ),
                     const Divider(height: 32),
                     InvoiceBuyerSection(
                       controller: _draft,
