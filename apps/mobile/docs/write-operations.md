@@ -35,6 +35,13 @@ and a changed body with the same key is refused with 409.
 | `catalog.save`           | `POST /workspace-data/products-services` | `{mode, id?, ...draft}` (the loaded record with the edits; account mappings and the statutory classification left out, so they stay as saved) | per save, kept until the server answers | **No**: not resent automatically. The replay test is written but has not run yet; a lost answer is shown, and the next Save tap sends the same key. | `mobile-idempotency.e2e-spec.ts` › catalog.save | SET-8 |
 
 
+## Reads that lead to a write
+
+The invoice customer and item pickers (INV-4, `/invoices/new`) only read
+`GET /workspace-data/customers` and `GET /workspace-data/products-services`.
+They send no write, so there is no row for them here (see
+[`invoice-pickers.md`](invoice-pickers.md)).
+
 ## Adding a row
 
 A later write ticket adds:
