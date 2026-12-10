@@ -10,7 +10,8 @@
  *   - Same key, different request: 409, and nothing changes.
  *   - A new key is a new intent.
  *
- * Rows so far: setup.skipStep, setup.finishOnboarding. Each later write
+ * Rows so far: setup.skipStep, setup.finishOnboarding, setup.saveCompany
+ * (SET-1). Each later write
  * ticket adds its row here before using automatic retry. Runs only through the
  * harness (`pnpm --filter @repo/e2e-web backend-e2e`).
  */
@@ -102,6 +103,35 @@ describe("Mobile write register: replay-safe writes (WSP-3, e2e)", () => {
 		)
 		expect(again.status).toBe(201)
 		expect((await progress()).finished_at).toEqual(finishedAt)
+	})
+
+	it("setup.saveCompany: a replay returns the stored answer and does not save again; a changed body is refused", async () => {
+		const loaded = (await api.call("GET", "/setup/module-records?module=company-profile")).json
+			.records[0]
+		const { id: _id, referenceNo: _ref, ...record } = loaded
+		const body = {
+			step: "company",
+			draft: { ...record, tin: "123-456-702-00000", tradeName: "South Replay Check" },
+		}
+		const headers = { "idempotency-key": randomUUID() }
+		const updatedAt = async () =>
+			(await db.query("SELECT updated_at FROM companies WHERE id = $1", [api.user.companyId]))
+				.rows[0].updated_at
+		const first = await api.call("POST", "/setup/save-step", body, headers)
+		expect(first.status).toBe(201)
+		const afterFirst = await updatedAt()
+		const replay = await api.call("POST", "/setup/save-step", body, headers)
+		expect(replay.status).toBe(201)
+		expect(replay.json).toEqual(first.json)
+		expect(await updatedAt()).toEqual(afterFirst)
+		const changed = await api.call(
+			"POST",
+			"/setup/save-step",
+			{ ...body, draft: { ...body.draft, tradeName: "Different" } },
+			headers
+		)
+		expect(changed.status).toBe(409)
+		expect(await updatedAt()).toEqual(afterFirst)
 	})
 
 	it("logs no errors while running", () => {

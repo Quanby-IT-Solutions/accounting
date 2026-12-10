@@ -10,6 +10,7 @@ import 'package:dio/dio.dart';
 enum WriteOperation {
   setupSkipStep('setup.skipStep', replaySafe: true),
   setupFinishOnboarding('setup.finishOnboarding', replaySafe: true),
+  setupSaveCompany('setup.saveCompany', replaySafe: true),
 
   /// INV-3: re-runs the archive worker for one saved PDF. It never touches the
   /// invoice or its payments. The same key returns the stored answer, so a

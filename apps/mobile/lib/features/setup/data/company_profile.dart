@@ -1,0 +1,120 @@
+import 'package:dio/dio.dart';
+import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'company_profile.g.dart';
+
+/// The server answered something that is not a company profile.
+class MalformedCompanyProfile implements Exception {
+  const MalformedCompanyProfile();
+}
+
+/// The saved Company Profile (`GET /setup/module-records?module=
+/// company-profile`): the company row as the server reads it, and the
+/// software/provider facts the platform manages (read-only).
+class CompanyProfile {
+  const CompanyProfile({required this.record, required this.managed});
+
+  /// Every saved field, by the server's key. A save sends all of them back,
+  /// with the edits: a key left out would be saved blank.
+  final Map<String, Object?> record;
+
+  /// `softwareName`, `softwareVersion`, `posSupplierAccreditationNo`.
+  final Map<String, String> managed;
+
+  /// No company exists yet for this workspace. Loading never creates one.
+  bool get empty => record.isEmpty;
+
+  String text(String key) {
+    final value = record[key];
+    return value is String ? value : '';
+  }
+
+  /// The draft a save sends: the saved record with [edits] on top.
+  Map<String, Object?> draft(Map<String, String> edits) => {
+    for (final entry in record.entries)
+      if (entry.key != 'id' && entry.key != 'referenceNo')
+        entry.key: entry.value,
+    ...edits,
+  };
+}
+
+CompanyProfile parseCompanyProfile(Object? json) {
+  if (json is! Map || json['records'] is! List) {
+    throw const MalformedCompanyProfile();
+  }
+  final records = json['records'] as List;
+  final managed = json['managedFields'];
+  final first = records.isEmpty ? null : records.first;
+  if (first != null && first is! Map) throw const MalformedCompanyProfile();
+  return CompanyProfile(
+    record: first == null ? const {} : Map<String, Object?>.from(first as Map),
+    managed: {
+      if (managed is Map)
+        for (final entry in managed.entries)
+          if (entry.value is String) '${entry.key}': entry.value as String,
+    },
+  );
+}
+
+/// A save the server refused with a reason: `error.details.field` names the
+/// field when it is one (SET-1); the message is the server's.
+class CompanyProfileRefused implements Exception {
+  const CompanyProfileRefused(this.message, {this.field});
+
+  final String message;
+  final String? field;
+}
+
+/// The server's 400 for a save, read by its body (the field key, never the
+/// message text). `null` when [error] is not a validation refusal.
+CompanyProfileRefused? companyProfileRefusalOf(DioException error) {
+  if (error.response?.statusCode != 400) return null;
+  final body = error.response?.data;
+  final nested = body is Map ? body['error'] : null;
+  final message = nested is Map
+      ? nested['message']
+      : body is Map
+      ? body['message']
+      : null;
+  final details = nested is Map ? nested['details'] : null;
+  final field = details is Map ? details['field'] : null;
+  if (message is! String || message.trim().isEmpty) return null;
+  return CompanyProfileRefused(
+    message.trim(),
+    field: field is String ? field : null,
+  );
+}
+
+class CompanyProfileRepository {
+  CompanyProfileRepository(this._dio);
+
+  final Dio _dio;
+
+  Future<CompanyProfile> load() async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.versionedUrl}/setup/module-records',
+      queryParameters: const {'module': 'company-profile'},
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    return parseCompanyProfile(response.data);
+  }
+
+  /// `POST /setup/save-step` with the company step: a registered replay-safe
+  /// write. [key] is the intent's key, kept by the screen until the server
+  /// answers.
+  Future<void> save(Map<String, Object?> draft, {required String key}) =>
+      sendWrite(WriteOperation.setupSaveCompany, (options) async {
+        await _dio.post<Object?>(
+          '${ApiConstants.versionedUrl}/setup/save-step',
+          data: {'step': 'company', 'draft': draft},
+          options: options,
+        );
+      }, key: key);
+}
+
+@riverpod
+CompanyProfileRepository companyProfileRepository(Ref ref) =>
+    CompanyProfileRepository(ref.watch(dioProvider));

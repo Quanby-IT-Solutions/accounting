@@ -9,16 +9,26 @@ export type CompanyRegisteredTaxType = {
 	filingDueDate: string
 }
 
-function optionalText(value: unknown, label: string, maxLength: number): string | null {
+/** `field` (SET-1) names the Company Profile key the message belongs to. */
+function refuse(message: string, field?: string): never {
+	throw new BadRequestException(field ? { message, field } : message)
+}
+
+function optionalText(
+	value: unknown,
+	label: string,
+	maxLength: number,
+	field?: string
+): string | null {
 	if (value === undefined || value === null || value === "") return null
 	if (typeof value !== "string" || value.trim().length > maxLength) {
-		throw new BadRequestException(`${label} must be text of at most ${maxLength} characters.`)
+		refuse(`${label} must be text of at most ${maxLength} characters.`, field)
 	}
 	return value.trim() || null
 }
 
-function certificateDate(value: unknown, label: string): string | null {
-	const date = optionalText(value, label, 10)
+function certificateDate(value: unknown, label: string, field?: string): string | null {
+	const date = optionalText(value, label, 10, field)
 	if (!date) return null
 	const parsed = new Date(`${date}T00:00:00.000Z`)
 	if (
@@ -27,7 +37,7 @@ function certificateDate(value: unknown, label: string): string | null {
 		Number.isNaN(parsed.getTime()) ||
 		parsed.toISOString().slice(0, 10) !== date
 	) {
-		throw new BadRequestException(`${label} must be a valid date in YYYY-MM-DD format.`)
+		refuse(`${label} must be a valid date in YYYY-MM-DD format.`, field)
 	}
 	return date
 }
@@ -81,18 +91,21 @@ export function normalizeCompanyCorTaxDetails(draft: Readonly<Record<string, unk
 		dtiPsicDescriptor: optionalText(
 			draft.dtiPsicDescriptor,
 			"Line of Business / Registered Activity",
-			2000
+			2000,
+			"dtiPsicDescriptor"
 		),
-		taxpayerType: optionalText(draft.taxpayerType, "Taxpayer Type", 160),
-		psicCode: optionalText(draft.psicCode, "PSIC Code", 50),
+		taxpayerType: optionalText(draft.taxpayerType, "Taxpayer Type", 160, "taxpayerType"),
+		psicCode: optionalText(draft.psicCode, "PSIC Code", 50, "psicCode"),
 		businessRegistrationCategory: optionalText(
 			draft.businessRegistrationCategory,
 			"Business Registration Category",
-			160
+			160,
+			"businessRegistrationCategory"
 		),
 		businessRegistrationDate: certificateDate(
 			draft.businessRegistrationDate,
-			"Business Registration Date"
+			"Business Registration Date",
+			"businessRegistrationDate"
 		),
 		registeredTaxTypes: parseCompanyRegisteredTaxTypes(draft.registeredTaxTypes),
 	}

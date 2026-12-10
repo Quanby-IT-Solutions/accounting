@@ -53,7 +53,7 @@ A key is **granted in the UI** when every server fact in its row is true. Server
 | `credit.memo.approve` | write on `/accounting/credit-memo` (no separate person is enforced today) | CRD-3 |
 | `credit.memo.post` | write on `/accounting/credit-memo` | CRD-4 |
 | `credit.refund.manage` | write on `/accounting/credit-memo` | CRD-5, CRD-6 |
-| `setup.company.manage` | write on `/accounting/company-profile` | SET-1, SET-2 |
+| `setup.company.manage` | write on `/accounting/company-profile`; the company save also needs administrator authority (server), and every refusal is audited (`module setup`, `Company profile`) | SET-1, SET-2 |
 | `setup.invoice.manage` | write on `/accounting/invoice-setup` (template via `/accounting/receipt-template`) | SET-3 |
 | `setup.tax.manage` | write on `/accounting/tax-configuration` | SET-4 |
 | `setup.branch.manage` | administrator authority (`workspaceRole = administrator`, or home `isAdmin` in the home company) and write on `/accounting/company-profile` (the grant the server checks on branch saves) | SET-5 |

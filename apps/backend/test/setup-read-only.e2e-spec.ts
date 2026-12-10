@@ -1,7 +1,7 @@
 /**
- * WSP-3 (G08, P15). Setup progress mutations from a session that may not
- * write them: skip-step, finish-onboarding and complete answer 403, change
- * nothing, and each refusal is audited once in `audit_logs` (module `setup`).
+ * WSP-3, SET-1 (G08, P15). Setup mutations from a session that may not
+ * write them: skip-step, finish-onboarding, complete and the Company Profile
+ * save (save-step, company) answer 403, change nothing, and each refusal is audited once in `audit_logs` (module `setup`).
  *
  *   - read-only client workspace (a `viewer` membership): every mutation
  *   - a company user without write authority
@@ -35,6 +35,8 @@ const MUTATIONS = [
 	{ route: "/setup/skip-step", body: { step: "template" } },
 	{ route: "/setup/finish-onboarding", body: {} },
 	{ route: "/setup/complete", body: {} },
+	// SET-1: a Company Profile save.
+	{ route: "/setup/save-step", body: { step: "company", draft: { legalName: "Refused" } } },
 ] as const
 
 describe("Setup progress from a read-only session (WSP-3, G08, e2e)", () => {
