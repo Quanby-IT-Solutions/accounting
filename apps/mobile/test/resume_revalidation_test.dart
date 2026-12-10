@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/setup/data/setup_readiness.dart';
+import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -337,6 +339,20 @@ void main() {
           ),
           sharedPreferencesProvider.overrideWithValue(prefs),
           resumeRevalidationProvider.overrideWith(() => _Fixed(revalidation)),
+          // A ready seller (WSP-3 gates issuing on setup readiness).
+          setupReadinessProvider.overrideWith(
+            (ref) async => parseSetupReadiness({
+              'isComplete': true,
+              'onboardingFinished': true,
+              'requirements': const <String, Object?>{},
+              'setupSteps': const {
+                'company': true,
+                'tax': true,
+                'template': true,
+              },
+              'skippedSteps': const <Object?>[],
+            }),
+          ),
           currentWorkspaceProvider.overrideWithValue(
             const Workspace(
               userId: 'u1',

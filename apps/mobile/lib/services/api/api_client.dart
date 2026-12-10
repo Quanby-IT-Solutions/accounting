@@ -1,6 +1,7 @@
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/session_interceptor.dart';
@@ -59,6 +60,9 @@ Future<Dio> createDio(
 
   // Workspace headers, shared cancellation and 403 handling (MOB-2).
   if (workspaceInterceptor != null) dio.interceptors.add(workspaceInterceptor);
+
+  // `Idempotency-Key` on registered writes (WSP-3, P09).
+  dio.interceptors.add(IdempotencyInterceptor());
 
   // Activity-driven renewal and 401 revocation (FND-3).
   if (sessionInterceptor != null) dio.interceptors.add(sessionInterceptor);

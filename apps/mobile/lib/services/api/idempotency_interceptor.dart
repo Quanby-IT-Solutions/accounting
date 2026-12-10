@@ -1,0 +1,91 @@
+import 'dart:math';
+
+import 'package:dio/dio.dart';
+
+/// The write register (WSP-3, P08, P09, PRD D15). Every write the app may
+/// resend after a lost response is listed here and in
+/// `apps/mobile/docs/write-operations.md`, with a replay test in
+/// `apps/backend/test/mobile-idempotency.e2e-spec.ts`. Only an operation
+/// proven replay-safe there is resent automatically.
+enum WriteOperation {
+  setupSkipStep('setup.skipStep', replaySafe: true),
+  setupFinishOnboarding('setup.finishOnboarding', replaySafe: true);
+
+  const WriteOperation(this.id, {required this.replaySafe});
+
+  final String id;
+
+  /// Proven by the replay e2e test: the same key and body give the stored
+  /// answer, and the write takes effect once.
+  final bool replaySafe;
+}
+
+/// `RequestOptions.extra` keys.
+const idempotencyKeyExtra = 'idempotencyKey';
+const writeOperationExtra = 'writeOperation';
+
+final _uuid = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+);
+final _random = Random.secure();
+
+/// A new key for one intent: a random UUID v4. A retry of the same intent
+/// reuses it; a changed request is a new intent with a new key (P09).
+String newIdempotencyKey() {
+  final bytes = List<int>.generate(16, (_) => _random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+/// The options a registered write is sent with.
+Options writeOptions(WriteOperation operation, String key) => Options(
+  extra: {idempotencyKeyExtra: key, writeOperationExtra: operation.id},
+);
+
+/// Adds `Idempotency-Key` to a write that carries one in its extras. The
+/// backend's IdempotencyInterceptor stores the answer per user, company and
+/// key: the same request again gets the stored answer, and a different
+/// request with that key gets 409.
+class IdempotencyInterceptor extends Interceptor {
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    final key = options.extra[idempotencyKeyExtra];
+    final write = !const {'GET', 'HEAD', 'OPTIONS'}.contains(options.method);
+    if (write && key is String && _uuid.hasMatch(key)) {
+      options.headers['Idempotency-Key'] = key;
+    }
+    handler.next(options);
+  }
+}
+
+/// Whether [error] means the request may have reached the server but its
+/// answer was lost: the only case where the same intent is resent.
+bool responseLost(DioException error) => switch (error.type) {
+  DioExceptionType.connectionError ||
+  DioExceptionType.receiveTimeout ||
+  DioExceptionType.sendTimeout ||
+  DioExceptionType.unknown => error.response == null,
+  _ => false,
+};
+
+/// Sends a registered write. If its answer is lost and [operation] is
+/// replay-safe, sends it once more with the same key; the server then
+/// answers with what it stored, so the write still takes effect once (P08).
+/// Anything else (a refusal, paused writes, a second loss) reaches the
+/// caller.
+Future<T> sendWrite<T>(
+  WriteOperation operation,
+  Future<T> Function(Options options) send, {
+  String? key,
+}) async {
+  final options = writeOptions(operation, key ?? newIdempotencyKey());
+  try {
+    return await send(options);
+  } on DioException catch (error) {
+    if (!operation.replaySafe || !responseLost(error)) rethrow;
+    return send(options);
+  }
+}

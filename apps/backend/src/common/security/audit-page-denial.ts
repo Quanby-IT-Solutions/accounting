@@ -23,6 +23,20 @@ export type PageDenialAudit = {
  */
 export const AuditPageDenial = (audit: PageDenialAudit) => SetMetadata(AUDIT_PAGE_DENIAL, audit)
 
+/**
+ * Why a marked endpoint refused (WSP-3). A page-grant refusal keeps the DSH-1
+ * row exactly; the others add `reason` to it.
+ */
+export type PageDenialReason =
+	"page_grant" | "read_only_workspace" | "read_only_company_access" | "administrator_required"
+
+const REASON_LABEL: Record<PageDenialReason, string> = {
+	page_grant: "page grant",
+	read_only_workspace: "read-only workspace",
+	read_only_company_access: "read-only company access",
+	administrator_required: "administrator required",
+}
+
 const logger = new Logger("PageDenialAudit")
 
 type DeniedRequest = {
@@ -42,7 +56,8 @@ export async function recordPageDenial(
 	actor: CurrentActor,
 	requirement: PageAccessRequirement,
 	request: DeniedRequest,
-	audit: PageDenialAudit
+	audit: PageDenialAudit,
+	reason: PageDenialReason = "page_grant"
 ) {
 	try {
 		// Loaded here, not at the top: page-access pulls in the contract
@@ -60,13 +75,14 @@ export async function recordPageDenial(
 			action: method === "GET" || method === "HEAD" ? "read" : "update",
 			module: audit.module,
 			entityName: audit.entityName,
-			activity: `Denied ${audit.entityName.toLowerCase()} (page grant)`,
+			activity: `Denied ${audit.entityName.toLowerCase()} (${REASON_LABEL[reason]})`,
 			newValues: {
 				outcome: "denied",
 				status: 403,
 				method,
 				path,
 				requiredPages: [...requiredActionPages(requirement, request)],
+				...(reason === "page_grant" ? {} : { reason }),
 			},
 		})
 	} catch {

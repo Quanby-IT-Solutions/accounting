@@ -332,22 +332,51 @@ enum ActionAvailability {
   allBranches,
   checking,
   offline,
+  setupChecking,
+  setupUnavailable,
+  setupIncomplete,
   hidden,
 }
 
+/// Whether the server says the seller may issue (WSP-3, `GET /setup/state`).
+/// Only the issuing actions (create and post) depend on it.
+enum IssueReadiness { notApplicable, checking, failed, incomplete, ready }
+
+/// The actions that issue, and so wait for setup readiness (WSP-3).
+const issuingCapabilities = {
+  Capability.invoiceDraftWrite,
+  Capability.invoicePostWrite,
+};
+
 /// [revalidation] is the resume check (WSP-4): until it confirms access, a
 /// granted action is shown disabled with the reason, never enabled.
+///
+/// [readiness] is setup readiness (WSP-3): an issuing action stays disabled
+/// while it loads, if it could not be loaded, and until the server says the
+/// seller is ready. None of these is a denial (P11).
 ActionAvailability actionAvailability(
   Access access,
   String capability, {
   RevalidationState revalidation = RevalidationState.idle,
+  IssueReadiness readiness = IssueReadiness.notApplicable,
 }) {
   final granted = _grantAvailability(access, capability);
   if (granted != ActionAvailability.enabled) return granted;
-  return switch (revalidation.phase) {
+  final resumed = switch (revalidation.phase) {
     RevalidationPhase.idle => ActionAvailability.enabled,
     RevalidationPhase.checking => ActionAvailability.checking,
     RevalidationPhase.unconfirmed => ActionAvailability.offline,
+  };
+  if (resumed != ActionAvailability.enabled ||
+      !issuingCapabilities.contains(capability)) {
+    return resumed;
+  }
+  return switch (readiness) {
+    IssueReadiness.notApplicable ||
+    IssueReadiness.ready => ActionAvailability.enabled,
+    IssueReadiness.checking => ActionAvailability.setupChecking,
+    IssueReadiness.failed => ActionAvailability.setupUnavailable,
+    IssueReadiness.incomplete => ActionAvailability.setupIncomplete,
   };
 }
 
@@ -373,8 +402,24 @@ String? disabledReason(ActionAvailability availability) =>
       ActionAvailability.allBranches => allBranchesReason,
       ActionAvailability.checking => checkingAccessReason,
       ActionAvailability.offline => unconfirmedAccessReason,
+      ActionAvailability.setupChecking => setupCheckingReason,
+      ActionAvailability.setupUnavailable => setupUnavailableReason,
+      ActionAvailability.setupIncomplete => setupIncompleteReason,
       _ => null,
     };
+
+/// Setup readiness is loading (WSP-3). Not a denial (P11).
+const setupCheckingReason =
+    'Checking invoice setup. Creating and posting start once it is confirmed.';
+
+/// Setup readiness could not be loaded (WSP-3). Not a denial (P11).
+const setupUnavailableReason =
+    'Invoice setup could not be checked. Creating and posting stay off until '
+    'it loads.';
+
+/// The server says the seller is not ready to issue (WSP-3).
+const setupIncompleteReason =
+    'Invoice setup is not finished. Creating and posting start once it is.';
 
 /// The reason shown on actions while access is checked after a resume
 /// (WSP-4).

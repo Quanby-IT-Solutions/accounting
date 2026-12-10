@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_readiness_panel.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
@@ -154,6 +155,9 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       DestinationActions(
         shellDestinations.firstWhere((d) => d.id == 'invoices'),
       ),
+      // What setup is missing before issuing (WSP-3), for everyone who sees
+      // the register: read-only users get the read-only view (G08).
+      const SetupReadinessPanel(),
       const SizedBox(height: 16),
       _Filters(
         filters: filters,

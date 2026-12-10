@@ -618,6 +618,17 @@ class _Server implements HttpClientAdapter {
         reason: 'offline',
       );
     }
+    // A ready seller's setup state (WSP-3 gates issuing on it).
+    if (uri.path.endsWith('/setup/state')) {
+      return _json({
+        'companyId': 'c',
+        'isComplete': true,
+        'onboardingFinished': true,
+        'requirements': const <String, Object?>{},
+        'setupSteps': const {'company': true, 'tax': true, 'template': true},
+        'skippedSteps': const <Object?>[],
+      });
+    }
     if (uri.path.endsWith('/branch-workspaces')) {
       return _json({
         'companyId': 'north',

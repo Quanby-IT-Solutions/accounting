@@ -3,18 +3,44 @@ import {
 	Body,
 	Controller,
 	Delete,
+	ForbiddenException,
 	Get,
 	Param,
 	Patch,
 	Post,
 	Query,
+	Req,
 	UnauthorizedException,
 } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import type { CurrentActor } from "@/common/security/actor-policy"
+import { AuditPageDenial, recordPageDenial } from "@/common/security/audit-page-denial"
 import { RequireAnyPage, RequireSetupPage } from "@/common/security/require-any-page"
 
 import { SetupService, type SaveSetupStepInput } from "./setup.service"
+
+// Setup progress mutations (WSP-3, G08): every refusal is audited, with the
+// same 403 as before. The guard audits read-only and page-grant refusals; the
+// administrator rule the service applies to skip and finish (`requireAdmin`)
+// is checked first here so its refusal is audited too.
+const SETUP_PROGRESS_AUDIT = { module: "setup", entityName: "Setup progress" }
+const SETUP_PROGRESS_PAGES = { routes: ["/accounting/company-profile"] as const }
+type SetupRequest = { currentActor?: CurrentActor; method?: string; path?: string; url?: string }
+
+export async function requireSetupAdministrator(request: SetupRequest | undefined) {
+	const actor = request?.currentActor
+	if (actor && !actor.isAdmin) {
+		await recordPageDenial(
+			actor,
+			SETUP_PROGRESS_PAGES,
+			request,
+			SETUP_PROGRESS_AUDIT,
+			"administrator_required"
+		)
+		throw new ForbiddenException("Company administrator access is required for Company Profile.")
+	}
+}
 
 function requireInvoiceTaxModule(moduleKey: unknown) {
 	if (moduleKey !== "tax") throw new BadRequestException("Invalid invoice setup module.")
@@ -96,25 +122,35 @@ export class SetupController {
 
 	@Post("complete")
 	@RequireAnyPage("/accounting/company-profile")
+	@AuditPageDenial(SETUP_PROGRESS_AUDIT)
 	async complete(
 		@Session()
 		session: UserSession
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		// No administrator rule here: the service lets any writer complete setup.
 		return this.service.complete(session.user.id)
 	}
 
 	@Post("skip-step")
 	@RequireAnyPage("/accounting/company-profile")
-	async skipStep(@Body() body: { step?: unknown } | null, @Session() session: UserSession) {
+	@AuditPageDenial(SETUP_PROGRESS_AUDIT)
+	async skipStep(
+		@Body() body: { step?: unknown } | null,
+		@Session() session: UserSession,
+		@Req() request?: SetupRequest
+	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		await requireSetupAdministrator(request)
 		return this.service.skipStep(body?.step, session.user.id)
 	}
 
 	@Post("finish-onboarding")
 	@RequireAnyPage("/accounting/company-profile")
-	async finishOnboarding(@Session() session: UserSession) {
+	@AuditPageDenial(SETUP_PROGRESS_AUDIT)
+	async finishOnboarding(@Session() session: UserSession, @Req() request?: SetupRequest) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		await requireSetupAdministrator(request)
 		return this.service.finishOnboarding(session.user.id)
 	}
 

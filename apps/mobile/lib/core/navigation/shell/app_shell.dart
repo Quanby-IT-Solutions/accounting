@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -333,6 +334,16 @@ class DestinationActions extends ConsumerWidget {
     final access = ref.watch(accessProvider).value;
     if (access == null) return const SizedBox.shrink();
     final revalidation = ref.watch(resumeRevalidationProvider);
+    // Issuing waits for the server's setup readiness (WSP-3); asked only
+    // where an issuing action is shown.
+    final issues = destination.actions.any(
+      (action) =>
+          issuingCapabilities.contains(action.capability) &&
+          access.can(action.capability),
+    );
+    final readiness = issues
+        ? issueReadinessOf(ref.watch(setupReadinessProvider))
+        : IssueReadiness.notApplicable;
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -342,6 +353,7 @@ class DestinationActions extends ConsumerWidget {
                 access,
                 action.capability,
                 revalidation: revalidation,
+                readiness: readiness,
               )
               case final availability
               when availability != ActionAvailability.hidden) ...[

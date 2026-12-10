@@ -19,7 +19,12 @@ import {
 	isPlatformAdministrator,
 	requireHomeActor,
 } from "./actor-policy"
-import { AUDIT_PAGE_DENIAL, recordPageDenial, type PageDenialAudit } from "./audit-page-denial"
+import {
+	AUDIT_PAGE_DENIAL,
+	recordPageDenial,
+	type PageDenialAudit,
+	type PageDenialReason,
+} from "./audit-page-denial"
 import { parseWorkspaceBranchHeader, resolveCompanyBranchScope } from "./company-branch-scope"
 import { assertActionPageAccess } from "./page-access"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
@@ -162,13 +167,28 @@ export class FreshActorGuard implements CanActivate {
 		if (actor.mustChangePassword && !isPasswordChange && !isOwnProfileRead) {
 			throw new ForbiddenException("Change your password before continuing")
 		}
+		const requiredPages = this.reflector.getAllAndOverride<PageAccessRequirement>(
+			REQUIRED_PAGE_ACCESS,
+			[context.getHandler(), context.getClass()]
+		)
+		// Opt-in (DSH-1, WSP-3): a marked endpoint's refusals are audited.
+		const audit = this.reflector.getAllAndOverride<PageDenialAudit>(AUDIT_PAGE_DENIAL, [
+			context.getHandler(),
+			context.getClass(),
+		])
+		const auditRefusal = async (reason: PageDenialReason) => {
+			if (audit && requiredPages)
+				await recordPageDenial(actor, requiredPages, request, audit, reason)
+		}
 		if (
 			actor.workspaceRole === "viewer" &&
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!isOwnAccountChange &&
 			!isWorkspaceManagement
-		)
+		) {
+			await auditRefusal("read_only_workspace")
 			throw new ForbiddenException("This client workspace is read-only")
+		}
 		if (
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!actor.isAdmin &&
@@ -177,6 +197,7 @@ export class FreshActorGuard implements CanActivate {
 			!isOwnAccountChange &&
 			!isWorkspaceManagement
 		) {
+			await auditRefusal("read_only_company_access")
 			throw new ForbiddenException("This account has read-only company access")
 		}
 		if (
@@ -189,21 +210,11 @@ export class FreshActorGuard implements CanActivate {
 		) {
 			throw new ForbiddenException("Company administrator access is required for user management")
 		}
-		const requiredPages = this.reflector.getAllAndOverride<PageAccessRequirement>(
-			REQUIRED_PAGE_ACCESS,
-			[context.getHandler(), context.getClass()]
-		)
 		if (requiredPages) {
 			try {
 				await assertActionPageAccess(actor, requiredPages, request)
 			} catch (error) {
-				// Opt-in (DSH-1): a marked endpoint's page-grant refusal is audited.
-				const audit = this.reflector.getAllAndOverride<PageDenialAudit>(AUDIT_PAGE_DENIAL, [
-					context.getHandler(),
-					context.getClass(),
-				])
-				if (audit && error instanceof ForbiddenException)
-					await recordPageDenial(actor, requiredPages, request, audit)
+				if (error instanceof ForbiddenException) await auditRefusal("page_grant")
 				throw error
 			}
 		}
