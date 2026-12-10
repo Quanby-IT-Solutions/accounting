@@ -506,6 +506,61 @@ export const CreateSalesInvoiceSchema = z
 	})
 	.superRefine(validateBeneficiaryIdPair)
 
+/**
+ * INV-5: the input of a totals preview. It is the draft-save body, so a
+ * preview and the save that follows are priced from the same request.
+ */
+export const PreviewSalesInvoiceTotalsSchema = CreateSalesInvoiceSchema
+
+/** The fields a refused preview can name (INV-5 AC3). */
+export const salesInvoicePreviewFields = [
+	"customerId",
+	"productServiceId",
+	"quantity",
+	"unitPrice",
+	"discountAmount",
+	"taxConfigId",
+	"withholdingTax",
+	"statutoryBenefitVerification",
+] as const
+
+/**
+ * One reason a preview was refused: the 1-based line it is about (`null` for
+ * the whole invoice), the field it names when it names one, and the server's
+ * message. Sent as `data.fieldErrors` on the 400.
+ */
+export const SalesInvoicePreviewFieldErrorSchema = z.object({
+	line: z.number().int().positive().nullable(),
+	field: z.enum(salesInvoicePreviewFields).nullable(),
+	message: z.string(),
+})
+
+/** One priced line of a preview: a saved line without its ID. */
+export const SalesInvoiceTotalsPreviewLineSchema = SalesInvoiceLineSchema.omit({ id: true })
+
+/**
+ * INV-5: the server's totals for an unsaved invoice. Nothing is written and
+ * no number is allocated; `preview` is always true so a client can't mistake
+ * it for a saved invoice. Every amount is a decimal string (P05).
+ */
+export const SalesInvoiceTotalsPreviewSchema = z.object({
+	preview: z.literal(true),
+	/** The Philippine business date the server priced it for (P06). */
+	transactionDate: DateStringSchema,
+	sellerVatRegistrationType: SellerVatRegistrationTypeSchema,
+	grossAmount: MoneyStringSchema,
+	discountAmount: MoneyStringSchema,
+	vatableAmount: MoneyStringSchema,
+	vatExemptAmount: MoneyStringSchema,
+	zeroRatedAmount: MoneyStringSchema,
+	outputVatAmount: MoneyStringSchema,
+	netAmount: MoneyStringSchema,
+	statutoryDiscountAmount: MoneyStringSchema,
+	withholdingTax: MoneyStringSchema,
+	amountDue: MoneyStringSchema,
+	lines: z.array(SalesInvoiceTotalsPreviewLineSchema),
+})
+
 export const UpdateSalesInvoiceSchema = z
 	.object({
 		statutoryBenefitClearConfirmed: z.boolean().optional(),
@@ -863,3 +918,5 @@ export type UpdateSalesInvoiceInput = z.infer<typeof UpdateSalesInvoiceSchema>
 export type RecordQlegalPlatformFeeInput = z.infer<typeof RecordQlegalPlatformFeeSchema>
 export type RecordQlegalSalesInvoiceInput = z.infer<typeof RecordQlegalSalesInvoiceSchema>
 export type ReceiptTemplate = z.infer<typeof ReceiptTemplateSchema>
+export type SalesInvoiceTotalsPreview = z.infer<typeof SalesInvoiceTotalsPreviewSchema>
+export type SalesInvoicePreviewFieldError = z.infer<typeof SalesInvoicePreviewFieldErrorSchema>
