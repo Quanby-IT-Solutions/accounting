@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
@@ -13,6 +14,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -30,6 +32,10 @@ class AppRoutes {
   /// Shown until the launch's session check answers, and with a retry while
   /// it can't get an answer (P01).
   static const startup = '/startup';
+
+  /// The new-invoice editor (INV-4). Also the Invoices destination's
+  /// "New invoice" action route in `destinations.dart`.
+  static const newInvoice = '/invoices/new';
 
   /// Company and branch selection, and its loading and retry states (MOB-2).
   static const workspace = '/workspace';
@@ -294,9 +300,18 @@ GoRouter appRouter(Ref ref) {
                 'company-profile' => const CompanyProfileScreen(),
                 // Customers (SET-7).
                 'customers' => const CustomersScreen(),
+                // Products and services (SET-8).
+                'products-services' => const ProductsServicesScreen(),
                 _ => DestinationPage(destination),
               },
             ),
+          // The new-invoice editor (INV-4: buyer and lines; INV-5 completes
+          // it). Registered before /invoices/:id so "new" is never read as
+          // an invoice ID.
+          GoRoute(
+            path: AppRoutes.newInvoice,
+            builder: (context, state) => const InvoiceDraftScreen(),
+          ),
           // An invoice opened from the register or an old link: its saved
           // facts and PDF versions (INV-1 AC4, INV-2).
           GoRoute(

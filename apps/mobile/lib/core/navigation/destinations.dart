@@ -8,7 +8,13 @@ enum DestinationGroup { tab, setup, offline, account }
 /// One action on a placeholder screen, gated by a capability key. Feature
 /// tickets replace the placeholders; the gating rule stays (FND-4 AC3).
 class GatedActionSpec {
-  const GatedActionSpec(this.label, this.capability, this.icon, {this.ticket});
+  const GatedActionSpec(
+    this.label,
+    this.capability,
+    this.icon, {
+    this.ticket,
+    this.route,
+  });
 
   final String label;
   final String capability;
@@ -16,6 +22,10 @@ class GatedActionSpec {
 
   /// The ticket that brings the action, when not the destination's own.
   final String? ticket;
+
+  /// The screen an enabled action opens, once its ticket has built one.
+  /// Without it the action only says when it arrives.
+  final String? route;
 }
 
 /// A navigation destination: its route, who may see it, and the ticket that
@@ -72,11 +82,13 @@ const shellDestinations = <Destination>[
     visible: _invoices,
     ticket: 'INV-1',
     actions: [
+      // INV-4 opens the buyer and lines editor; INV-5 completes it.
       GatedActionSpec(
         'New invoice',
         Capability.invoiceDraftWrite,
         Icons.add,
         ticket: 'INV-5',
+        route: '/invoices/new',
       ),
       GatedActionSpec(
         'Post invoice',

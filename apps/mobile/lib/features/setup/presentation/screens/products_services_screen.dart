@@ -1,0 +1,580 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/setup/data/products_services.dart';
+import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+
+final _amount = RegExp(r'^\d{1,14}(\.\d{1,2})?$');
+
+/// The web form's rules (Products and Services `validateDraft` and its
+/// required fields), checked before sending. The server checks them again
+/// (SET-8 AC1); its answer wins. [create] is true for a new item.
+Map<String, String> validateItemDraft(
+  Map<String, String> draft, {
+  required bool create,
+}) {
+  final errors = <String, String>{};
+  String v(String key) => (draft[key] ?? '').trim();
+  final type = v('type');
+  if (create && !newItemTypes.contains(type)) {
+    errors['type'] = 'Choose Product or Service for a new item.';
+  }
+  if (v('name').isEmpty) errors['name'] = 'Item name is required.';
+  if (v('description').isEmpty) {
+    errors['description'] = 'Description is required.';
+  }
+  if (type == 'Product' && v('sku').isEmpty) {
+    errors['sku'] = 'SKU is required for Products.';
+  }
+  for (final (key, label) in const [
+    ('unitPrice', 'Unit price'),
+    ('cost', 'Cost'),
+  ]) {
+    if (!_amount.hasMatch(v(key))) {
+      errors[key] = '$label must be zero or a positive amount.';
+    }
+  }
+  return errors;
+}
+
+/// Products and Services (SET-8, M22): Products, Services and legacy Fees as
+/// tabs, with archived items behind a filter.
+class ProductsServicesScreen extends ConsumerStatefulWidget {
+  const ProductsServicesScreen({super.key});
+
+  @override
+  ConsumerState<ProductsServicesScreen> createState() =>
+      _ProductsServicesScreenState();
+}
+
+class _ProductsServicesScreenState
+    extends ConsumerState<ProductsServicesScreen> {
+  final _search = TextEditingController();
+  String _tab = 'Product';
+  bool _showArchived = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(Catalog catalog, CatalogItem? item) async {
+    final saved = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ItemFormScreen(
+          item: item,
+          newTypes: catalog.newTypes,
+          initialType: item == null && catalog.newTypes.contains(_tab)
+              ? _tab
+              : null,
+        ),
+      ),
+    );
+    if (saved != null && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    if (access == null || workspace == null) {
+      return const StateView(ViewState.loading);
+    }
+    if (!access.grant(GrantRoutes.productsServices)) {
+      return const StateView(ViewState.denied);
+    }
+    final availability = actionAvailability(
+      access,
+      Capability.setupCatalogManage,
+      revalidation: ref.watch(resumeRevalidationProvider),
+    );
+    final catalog = ref.watch(catalogProvider);
+    return switch (catalog) {
+      AsyncData(:final value) => RefreshIndicator(
+        onRefresh: () => ref.refresh(catalogProvider.future),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Products and Services',
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (availability != ActionAvailability.hidden &&
+                availability != ActionAvailability.readOnly)
+              FilledButton.icon(
+                onPressed:
+                    availability == ActionAvailability.enabled &&
+                        value.newTypes.isNotEmpty
+                    ? () => _open(value, null)
+                    : null,
+                icon: const Icon(Icons.add),
+                label: const Text('Add item'),
+              ),
+            if (availability != ActionAvailability.enabled) ...[
+              const SizedBox(height: 8),
+              Text(
+                disabledReason(availability) ??
+                    'Your account can view the catalog but not change it.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              segments: [
+                const ButtonSegment(value: 'Product', label: Text('Products')),
+                const ButtonSegment(value: 'Service', label: Text('Services')),
+                if (value.items.any((i) => i.type == 'Fee'))
+                  const ButtonSegment(value: 'Fee', label: Text('Fees')),
+              ],
+              selected: {_tab},
+              onSelectionChanged: (s) => setState(() => _tab = s.first),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Search items',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show archived and inactive'),
+              value: _showArchived,
+              onChanged: (v) => setState(() => _showArchived = v),
+            ),
+            ..._rows(value),
+          ],
+        ),
+      ),
+      AsyncError(:final error) => StateView(
+        viewStateForError(error),
+        onRetry: () => ref.invalidate(catalogProvider),
+      ),
+      _ => const StateView(ViewState.loading),
+    };
+  }
+
+  List<Widget> _rows(Catalog catalog) {
+    final query = _search.text.trim().toLowerCase();
+    final shown = catalog.items.where((i) {
+      if (i.type != _tab) return false;
+      if (!_showArchived && !i.active) return false;
+      if (query.isEmpty) return true;
+      return i.name.toLowerCase().contains(query) ||
+          i.sku.toLowerCase().contains(query);
+    }).toList();
+    if (shown.isEmpty) {
+      return [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Text('No items match.', textAlign: TextAlign.center),
+        ),
+      ];
+    }
+    return [
+      for (final item in shown)
+        Card(
+          child: ListTile(
+            onTap: () => _open(catalog, item),
+            title: Text(item.name),
+            subtitle: Text(
+              [
+                if (item.sku.isNotEmpty) item.sku,
+                if (item.unit.isNotEmpty) item.unit,
+                'Price ${item.unitPrice}',
+              ].join(' · '),
+            ),
+            trailing: item.active ? null : _Tag(item.status),
+          ),
+        ),
+    ];
+  }
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).colorScheme.outline),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+  );
+}
+
+const _textFields = <(String, String, TextInputType)>[
+  ('name', 'Name', TextInputType.text),
+  ('description', 'Description', TextInputType.multiline),
+  ('sku', 'SKU', TextInputType.text),
+  ('unit', 'Billing unit (optional)', TextInputType.text),
+  ('unitPrice', 'Unit price', TextInputType.numberWithOptions(decimal: true)),
+  ('cost', 'Cost', TextInputType.numberWithOptions(decimal: true)),
+  ('notes', 'Notes', TextInputType.multiline),
+];
+
+/// Add or edit one catalog item, and archive or restore it (SET-8).
+class ItemFormScreen extends ConsumerStatefulWidget {
+  const ItemFormScreen({
+    super.key,
+    this.item,
+    this.newTypes = newItemTypes,
+    this.initialType,
+  });
+
+  /// `null` adds a new item.
+  final CatalogItem? item;
+
+  /// Types a new item may have (the issuing scope's, never Fee).
+  final List<String> newTypes;
+  final String? initialType;
+
+  @override
+  ConsumerState<ItemFormScreen> createState() => _ItemFormScreenState();
+}
+
+class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
+  late final Map<String, TextEditingController> _text;
+  late String _type;
+  late String _status;
+  late String _discountable;
+  final _errors = <String, String>{};
+  String? _banner;
+  bool _busy = false;
+  Object? _workspace;
+
+  /// The intent's key, kept until the server answers (P08, P09).
+  String? _key;
+
+  CatalogItem? get _saved => widget.item;
+
+  @override
+  void initState() {
+    super.initState();
+    final i = _saved;
+    _text = {
+      for (final (key, _, _) in _textFields)
+        key: TextEditingController(
+          text: i == null
+              ? (key == 'unitPrice' || key == 'cost' ? '0.00' : '')
+              : i.text(key),
+        )..addListener(_changed),
+    };
+    _type = i != null
+        ? i.type
+        : widget.initialType ??
+              (widget.newTypes.isEmpty ? 'Product' : widget.newTypes.first);
+    _status = i == null || !itemStatuses.contains(i.status)
+        ? 'Draft'
+        : i.status;
+    _discountable = i?.text('discountable') == 'Yes' ? 'Yes' : 'No';
+    _workspace = ref.read(currentWorkspaceProvider);
+  }
+
+  void _changed() => setState(() => _key = null);
+
+  @override
+  void dispose() {
+    for (final c in _text.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Map<String, String> get _values => {
+    for (final entry in _text.entries) entry.key: entry.value.text.trim(),
+    'type': _type,
+    'discountable': _discountable,
+    if (_saved == null || _saved!.status != 'Archived') 'status': _status,
+  };
+
+  Future<void> _send(Map<String, String> edits, {required String done}) async {
+    if (_busy) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    final create = _saved == null;
+    setState(() {
+      _busy = true;
+      _banner = null;
+      _errors.clear();
+    });
+    final key = _key ??= newIdempotencyKey();
+    try {
+      final draft = create
+          ? <String, Object?>{'isFood': 'No', ...edits}
+          : _saved!.draft(edits);
+      await ref
+          .read(catalogRepositoryProvider)
+          .save(draft, create: create, key: key);
+      if (!_stillHere(workspace)) return;
+      _key = null;
+      ref.invalidate(catalogProvider);
+      if (mounted) Navigator.of(context).pop(done);
+    } on DioException catch (error) {
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      final refusal = catalogRefusalOf(error);
+      setState(() {
+        if (!responseLost(error)) _key = null;
+        if (refusal != null &&
+            refusal.field != null &&
+            (_text.containsKey(refusal.field) || refusal.field == 'type')) {
+          _errors[refusal.field!] = refusal.message;
+          _banner = 'Not saved. Check the highlighted field.';
+        } else if (refusal != null) {
+          _banner = 'Not saved: ${refusal.message}';
+        } else if (error.response?.statusCode == 403) {
+          _banner =
+              'Not saved. The server did not accept this change for your '
+              'account in this workspace.';
+        } else if (error.error is WritesPaused) {
+          _banner = 'Not saved: $checkingAccessReason';
+        } else {
+          _banner = responseLost(error)
+              ? 'The answer was lost. Your entries are kept; save again to '
+                    'send the same change.'
+              : 'Not saved. Your entries are kept. Try again.';
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  bool _stillHere(Object? workspace) =>
+      mounted && ref.read(currentWorkspaceProvider) == workspace;
+
+  Future<void> _save() async {
+    final values = _values;
+    final errors = validateItemDraft(values, create: _saved == null);
+    if (errors.isNotEmpty) {
+      setState(() {
+        _errors
+          ..clear()
+          ..addAll(errors);
+        _banner = 'Not saved. Check the highlighted fields.';
+      });
+      return;
+    }
+    await _send(values, done: _saved == null ? 'Item added' : 'Item saved');
+  }
+
+  Future<void> _setStatus(String status) async {
+    if (status == 'Archived') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Archive this item?'),
+          content: const Text(
+            'It stops being offered for new invoice lines. Issued invoices '
+            'keep their saved prices. You can restore it later.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Archive'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    _key = null;
+    await _send({
+      'status': status,
+    }, done: status == 'Archived' ? 'Item archived' : 'Item restored');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A switch closes the form: nothing typed for another company is kept
+    // or sent (P03).
+    ref.listen(currentWorkspaceProvider, (_, next) {
+      if (next != _workspace && mounted) Navigator.of(context).maybePop();
+    });
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final availability = access == null
+        ? ActionAvailability.hidden
+        : actionAvailability(
+            access,
+            Capability.setupCatalogManage,
+            revalidation: ref.watch(resumeRevalidationProvider),
+          );
+    final canEdit = availability == ActionAvailability.enabled && !_busy;
+    final saved = _saved;
+    final archived = saved?.status == 'Archived';
+    final typeOptions = saved == null
+        ? widget.newTypes
+        : {saved.type, ...widget.newTypes}.toList();
+    return Scaffold(
+      appBar: AppBar(title: Text(saved == null ? 'Add item' : 'Item')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (availability != ActionAvailability.enabled)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                disabledReason(availability) ??
+                    'Your account can view this item but not change it.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (typeOptions.isNotEmpty) ...[
+            _choice(
+              'Item type',
+              'type',
+              _type,
+              typeOptions,
+              canEdit,
+              (v) => _type = v,
+            ),
+            const SizedBox(height: 12),
+          ],
+          for (final (key, label, keyboard) in _textFields)
+            if (key != 'sku' || _type == 'Product') ...[
+              TextFormField(
+                controller: _text[key],
+                enabled: canEdit,
+                keyboardType: keyboard,
+                maxLines: key == 'notes' || key == 'description' ? null : 1,
+                decoration: InputDecoration(
+                  labelText: label,
+                  errorText: _errors[key],
+                  errorMaxLines: 3,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (key == 'sku' && saved != null && saved.barcode.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Barcode ${saved.barcode} (derived from the SKU)',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+            ],
+          _choice(
+            'Discountable',
+            'discountable',
+            _discountable,
+            const ['Yes', 'No'],
+            canEdit,
+            (v) => _discountable = v,
+          ),
+          const SizedBox(height: 12),
+          if (!archived) ...[
+            _choice(
+              'Status',
+              'status',
+              _status,
+              itemStatuses,
+              canEdit,
+              (v) => _status = v,
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (saved != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Statutory benefit classification: ${saved.statutoryLabel}. '
+                'It is reviewed with evidence on the web and kept as saved.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (_banner case final banner?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                banner,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          if (availability != ActionAvailability.hidden &&
+              availability != ActionAvailability.readOnly) ...[
+            FilledButton(
+              onPressed: canEdit ? _save : null,
+              child: Text(
+                _busy
+                    ? 'Saving…'
+                    : saved == null
+                    ? 'Add item'
+                    : 'Save item',
+              ),
+            ),
+            if (saved != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: canEdit
+                    ? () => _setStatus(archived ? 'Active' : 'Archived')
+                    : null,
+                child: Text(archived ? 'Restore item' : 'Archive item'),
+              ),
+            ],
+          ],
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  Widget _choice(
+    String label,
+    String key,
+    String value,
+    List<String> options,
+    bool enabled,
+    void Function(String) set,
+  ) => DropdownButtonFormField<String>(
+    initialValue: options.contains(value) ? value : null,
+    isExpanded: true,
+    decoration: InputDecoration(
+      labelText: label,
+      errorText: _errors[key],
+      border: const OutlineInputBorder(),
+    ),
+    items: [
+      for (final option in options)
+        DropdownMenuItem(value: option, child: Text(option)),
+    ],
+    onChanged: enabled
+        ? (v) => setState(() {
+            set(v ?? value);
+            _key = null;
+          })
+        : null,
+  );
+}

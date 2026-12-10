@@ -13,6 +13,7 @@ import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { QlegalAccess, QlegalActor } from "@/common/qlegal/qlegal-access"
+import { AuditPageDenial } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
@@ -70,6 +71,8 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.create)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	// INV-4 (AC5): a refused draft save answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice draft" })
 	async create(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.create).handler(async ({ input }) =>
 			templateResponse(
@@ -80,6 +83,7 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.update)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice draft" })
 	async update(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.update).handler(async ({ input }) =>
 			templateResponse(

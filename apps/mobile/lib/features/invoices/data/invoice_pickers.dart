@@ -1,0 +1,122 @@
+import 'package:mobile/features/setup/data/customers.dart';
+import 'package:mobile/features/setup/data/products_services.dart';
+import 'package:mobile/features/workspace/data/workspace_models.dart';
+
+/// INV-4 (M08): what the invoice's customer and item pickers offer, and how a
+/// picked buyer behaves. Everything here comes from the SET-7 and SET-8 reads
+/// (`GET /workspace-data/customers`, `GET /workspace-data/products-services`),
+/// which the server already scopes to the current company.
+
+/// The company's protected walk-in record (SET-7): offered first in every
+/// search, and never edited from the invoice.
+bool isWalkIn(Customer customer) => customer.protected && customer.walkIn;
+
+/// The customers the picker offers: the protected walk-in first, then the
+/// active customers in the server's order. Archived, draft and for-review
+/// customers never appear.
+List<Customer> pickableCustomers(List<Customer> all) => [
+  ...all.where(isWalkIn),
+  for (final customer in all)
+    if (!isWalkIn(customer) && customer.active) customer,
+];
+
+/// [pickable] narrowed by [query] (name, customer number or TIN, any case).
+/// The walk-in stays offered whatever the query (AC1).
+List<Customer> searchCustomers(List<Customer> pickable, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return pickable;
+  return [
+    for (final customer in pickable)
+      if (isWalkIn(customer) ||
+          customer.name.toLowerCase().contains(q) ||
+          customer.customerNo.toLowerCase().contains(q) ||
+          customer.text('tin').toLowerCase().contains(q))
+        customer,
+  ];
+}
+
+/// The items the picker offers: SET-8's [sellableItems] (active, and of a
+/// type the issuing scope allows), narrowed by [query] (name, SKU or
+/// barcode, any case).
+List<CatalogItem> searchItems(Catalog catalog, String query) {
+  final q = query.trim().toLowerCase();
+  return [
+    for (final item in sellableItems(catalog))
+      if (q.isEmpty ||
+          item.name.toLowerCase().contains(q) ||
+          item.sku.toLowerCase().contains(q) ||
+          item.barcode.toLowerCase().contains(q))
+        item,
+  ];
+}
+
+/// How an item reads in the picker and on a line: SKU and the unit price
+/// exactly as the server sent it, a decimal string (P05). Nothing is
+/// rounded or recomputed on the phone.
+String itemPriceLabel(CatalogItem item) {
+  final sku = item.sku.isEmpty ? 'No SKU' : 'SKU ${item.sku}';
+  final unit = item.unit.isEmpty ? '' : ' per ${item.unit}';
+  return '$sku · ${item.unitPrice}$unit';
+}
+
+/// The text shown while no customer record is selected (AC2).
+const noCustomerSelected = 'No customer selected';
+
+/// The invoice's buyer: the typed name and, when one was picked, the
+/// customer record it came from.
+class BuyerPick {
+  const BuyerPick({this.name = '', this.customer});
+
+  /// The buyer name as shown in the field.
+  final String name;
+
+  /// The picked record, or `null`.
+  final Customer? customer;
+
+  /// The ID a draft would send, or `null`: never a hidden earlier pick.
+  String? get customerId => customer?.id;
+
+  /// The walk-in is protected: its name can't be edited on the invoice;
+  /// clear it to type another buyer.
+  bool get locked => customer != null && isWalkIn(customer!);
+
+  /// The line under the buyer name.
+  String get label => customer == null
+      ? noCustomerSelected
+      : '${customer!.customerNo} · ${customer!.type}';
+
+  /// [picked] as the buyer, with its saved name.
+  BuyerPick pick(Customer picked) =>
+      BuyerPick(name: picked.name, customer: picked);
+
+  /// The name typed by the user. Any change to the text drops the picked
+  /// record, so the ID can't stay behind a different name (AC2).
+  BuyerPick typed(String text) => text == name ? this : BuyerPick(name: text);
+
+  /// No buyer.
+  static const empty = BuyerPick();
+}
+
+/// One invoice line picked from the catalog. INV-5 adds quantities, the
+/// preview and the save; INV-4 only picks the item.
+class LinePick {
+  const LinePick(this.item);
+
+  final CatalogItem item;
+
+  String get itemId => item.id;
+  String get label => item.name;
+  String get detail => itemPriceLabel(item);
+}
+
+/// Whether [a] and [b] are the same workspace context: same user, company,
+/// branch and context generation. Anything else is a switch (P03): an open
+/// picker closes and what it loaded is dropped.
+bool sameWorkspace(Workspace? a, Workspace? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null) return false;
+  return a.userId == b.userId &&
+      a.companyId == b.companyId &&
+      a.branchId == b.branchId &&
+      a.generation == b.generation;
+}

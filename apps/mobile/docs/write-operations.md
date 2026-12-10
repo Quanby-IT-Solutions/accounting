@@ -32,7 +32,15 @@ and a changed body with the same key is refused with 409.
 | `setup.saveCompany`      | `POST /setup/save-step`         | `{step: "company", draft}` (the loaded record with the edits) | per edit, kept until the server answers | **Yes**: same key and body return the stored answer and the company is not updated again (`updated_at` unchanged); a changed draft with that key is a 409. | `mobile-idempotency.e2e-spec.ts` › setup.saveCompany      | SET-1  |
 | `document.retry`         | `POST /accounting/documents/{id}/retry` | `{}` | per tap on a failed version | **Yes**: same key returns the stored answer (`ready` or `pending`) and the document is not processed again (attempt count unchanged). Retrying a PDF that is already ready only re-checks it. | `document-archive-retry.e2e-spec.ts` › replay | INV-3 |
 | `customer.save`          | `POST /workspace-data/customers` | `{mode, id?, ...draft}` (the loaded record with the edits) | per save, kept until the server answers | **No**: not resent automatically. The replay test is written but has not run yet; a lost answer is shown, and the next Save tap sends the same key. | `mobile-idempotency.e2e-spec.ts` › customer.save | SET-7 |
+| `catalog.save`           | `POST /workspace-data/products-services` | `{mode, id?, ...draft}` (the loaded record with the edits; account mappings and the statutory classification left out, so they stay as saved) | per save, kept until the server answers | **No**: not resent automatically. The replay test is written but has not run yet; a lost answer is shown, and the next Save tap sends the same key. | `mobile-idempotency.e2e-spec.ts` › catalog.save | SET-8 |
 
+
+## Reads that lead to a write
+
+The invoice customer and item pickers (INV-4, `/invoices/new`) only read
+`GET /workspace-data/customers` and `GET /workspace-data/products-services`.
+They send no write, so there is no row for them here (see
+[`invoice-pickers.md`](invoice-pickers.md)).
 
 ## Adding a row
 

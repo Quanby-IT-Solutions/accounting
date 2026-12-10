@@ -10,7 +10,7 @@
  *   - Same key, different request: 409, and nothing changes.
  *   - A new key is a new intent.
  *
- * Rows so far: setup.skipStep, setup.finishOnboarding, setup.saveCompany, customer.save
+ * Rows so far: setup.skipStep, setup.finishOnboarding, setup.saveCompany, customer.save, catalog.save
  * (SET-1). Each later write
  * ticket adds its row here before using automatic retry. Runs only through the
  * harness (`pnpm --filter @repo/e2e-web backend-e2e`).
@@ -170,6 +170,48 @@ describe("Mobile write register: replay-safe writes (WSP-3, e2e)", () => {
 			"POST",
 			"/workspace-data/customers",
 			{ ...body, name: "Different" },
+			headers
+		)
+		expect(changed.status).toBe(409)
+		expect(await count()).toBe(1)
+	})
+
+	it("catalog.save (SET-8): a replay returns the stored answer and creates one item; a changed body is refused", async () => {
+		const sku = `SET8-REPLAY-${randomUUID().slice(0, 8)}`
+		const body = {
+			mode: "create",
+			status: "Active",
+			type: "Service",
+			sku,
+			name: "SET-8 Replay Service",
+			description: "SET-8 Replay Service",
+			unit: "hour",
+			unitPrice: "100.00",
+			cost: "0.00",
+			discountable: "No",
+			isFood: "No",
+		}
+		const headers = { "idempotency-key": randomUUID() }
+		const count = async () =>
+			Number(
+				(
+					await db.query(
+						"SELECT count(*) AS n FROM products_services WHERE company_id = $1 AND sku = $2",
+						[api.user.companyId, sku]
+					)
+				).rows[0].n
+			)
+		const first = await api.call("POST", "/workspace-data/products-services", body, headers)
+		expect(first.status).toBeLessThan(300)
+		expect(await count()).toBe(1)
+		const replay = await api.call("POST", "/workspace-data/products-services", body, headers)
+		expect(replay.status).toBe(first.status)
+		expect(replay.json).toEqual(first.json)
+		expect(await count()).toBe(1)
+		const changed = await api.call(
+			"POST",
+			"/workspace-data/products-services",
+			{ ...body, unitPrice: "200.00" },
 			headers
 		)
 		expect(changed.status).toBe(409)
