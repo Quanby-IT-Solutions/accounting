@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -151,6 +152,41 @@ class InvoiceDraftController extends ChangeNotifier {
   Object? get failure => _failure;
   bool get dirty => _dirty;
 
+  // INV-13: entries applied from an OCR scan, marked "from OCR" until the
+  // user changes them.
+  final _fromOcr = <String>{};
+
+  bool get buyerFromOcr => _fromOcr.contains('buyer');
+  bool get notesFromOcr => _fromOcr.contains('notes');
+  bool lineFromOcr(int index) => _fromOcr.contains('line:${_lineKeys[index]}');
+  bool get hasOcrEntries => _fromOcr.isNotEmpty;
+
+  /// Applies what the user confirmed from a scan (or a strong result into
+  /// an empty editor, AC1). Only the entries in [choice] change: the buyer
+  /// and notes are replaced, lines are added. Returns `false`, changing
+  /// nothing, while the entries are locked.
+  bool applyOcr(OcrApplyChoice choice) {
+    if (locked || choice.isEmpty) return false;
+    final buyer = choice.buyer;
+    if (buyer != null) {
+      _buyer = buyer;
+      _fromOcr.add('buyer');
+    }
+    final notes = choice.notes;
+    if (notes != null) {
+      _notes = notes;
+      _fromOcr.add('notes');
+    }
+    for (final line in choice.lines) {
+      _lines.add(line);
+      final key = _nextLineKey++;
+      _lineKeys.add(key);
+      _fromOcr.add('line:$key');
+    }
+    _changed();
+    return true;
+  }
+
   /// Whether the server is asked: a buyer name, at least one line and a
   /// concrete branch.
   bool get canPreview =>
@@ -210,6 +246,7 @@ class InvoiceDraftController extends ChangeNotifier {
     if (locked) return;
     if (identical(buyer, _buyer)) return;
     _buyer = buyer;
+    _fromOcr.remove('buyer');
     _changed();
   }
 
@@ -222,6 +259,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   void removeLine(int index) {
     if (locked) return;
+    _fromOcr.remove('line:${_lineKeys[index]}');
     _lines.removeAt(index);
     _lineKeys.removeAt(index);
     // The reasons were numbered for the old lines.
@@ -247,6 +285,7 @@ class InvoiceDraftController extends ChangeNotifier {
     if (locked) return;
     if (_notes == notes) return;
     _notes = notes;
+    _fromOcr.remove('notes');
     _changed();
   }
 
@@ -293,6 +332,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _lineKeys.clear();
     _notes = '';
     _clearCharge();
+    _fromOcr.clear();
     _preview = null;
     _errors = const [];
     _failure = null;
@@ -493,6 +533,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _lineKeys.clear();
     _notes = '';
     _clearCharge();
+    _fromOcr.clear();
     _preview = null;
     _errors = const [];
     _failure = null;
