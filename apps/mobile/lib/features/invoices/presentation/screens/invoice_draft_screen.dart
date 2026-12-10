@@ -8,6 +8,7 @@ import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
@@ -174,6 +175,17 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
               canPost: canPost,
               onOpenRegister: () => context.go('/invoices'),
             ),
+            // INV-14: the editor's historical mode, for evidence of a past
+            // sale. Pushed, so this form stays as it is underneath.
+            if (!locked) ...[
+              const SizedBox(height: 16),
+              TextButton.icon(
+                key: const ValueKey('invoice-record-historical'),
+                onPressed: () => context.push(historicalRecordRoute),
+                icon: const Icon(Icons.history),
+                label: const Text(recordHistoricalLinkLabel),
+              ),
+            ],
           ],
         );
       },
