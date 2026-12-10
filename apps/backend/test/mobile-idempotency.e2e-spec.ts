@@ -10,7 +10,7 @@
  *   - Same key, different request: 409, and nothing changes.
  *   - A new key is a new intent.
  *
- * Rows so far: setup.skipStep, setup.finishOnboarding, setup.saveCompany
+ * Rows so far: setup.skipStep, setup.finishOnboarding, setup.saveCompany, customer.save
  * (SET-1). Each later write
  * ticket adds its row here before using automatic retry. Runs only through the
  * harness (`pnpm --filter @repo/e2e-web backend-e2e`).
@@ -132,6 +132,48 @@ describe("Mobile write register: replay-safe writes (WSP-3, e2e)", () => {
 		)
 		expect(changed.status).toBe(409)
 		expect(await updatedAt()).toEqual(afterFirst)
+	})
+
+	it("customer.save (SET-7): a replay returns the stored answer and creates one customer; a changed body is refused", async () => {
+		const customerNo = `SET7-REPLAY-${randomUUID().slice(0, 8)}`
+		const body = {
+			mode: "create",
+			status: "Active",
+			customerNo,
+			type: "Company",
+			name: "SET-7 Replay Buyer",
+			tin: "123-456-789-00000",
+			email: "replay@example.com",
+			phone: "09170000000",
+			address: "Replay Street",
+			creditLimit: "0.00",
+			arStatus: "Cash Only",
+		}
+		const headers = { "idempotency-key": randomUUID() }
+		const count = async () =>
+			Number(
+				(
+					await db.query(
+						"SELECT count(*) AS n FROM customers WHERE company_id = $1 AND customer_no = $2",
+						[api.user.companyId, customerNo]
+					)
+				).rows[0].n
+			)
+		const first = await api.call("POST", "/workspace-data/customers", body, headers)
+		expect(first.status).toBeLessThan(300)
+		expect(await count()).toBe(1)
+		const replay = await api.call("POST", "/workspace-data/customers", body, headers)
+		expect(replay.status).toBe(first.status)
+		expect(replay.json).toEqual(first.json)
+		expect(await count()).toBe(1)
+		const changed = await api.call(
+			"POST",
+			"/workspace-data/customers",
+			{ ...body, name: "Different" },
+			headers
+		)
+		expect(changed.status).toBe(409)
+		expect(await count()).toBe(1)
 	})
 
 	it("logs no errors while running", () => {
