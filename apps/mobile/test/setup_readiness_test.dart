@@ -285,10 +285,11 @@ void main() {
           throwsA(isA<DioException>()),
         );
         expect(server.writes, hasLength(3));
-        // Every registered write is replay-safe except SET-7's customer save,
-        // which is never resent until its replay test has run.
+        // Every registered write is replay-safe except SET-7's customer save
+        // and SET-8's catalog save, never resent until their replay tests run.
         expect(WriteOperation.values.where((op) => !op.replaySafe), [
           WriteOperation.customerSave,
+          WriteOperation.catalogSave,
         ]);
       },
     );
