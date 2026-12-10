@@ -11,6 +11,7 @@ import {
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import type { Request as ExpressRequest, Response as ExpressResponse } from "express"
 
+import { AuditPageDenial } from "@/common/security/audit-page-denial"
 import { RequireAnyPage, RequireCustomerMutationPage } from "@/common/security/require-any-page"
 
 import * as branches from "./branches"
@@ -210,6 +211,8 @@ export class WorkspaceDataController {
 
 	@Post("customers")
 	@RequireCustomerMutationPage()
+	// SET-7 (G08): a refused save answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "setup", entityName: "Customer" })
 	async customers_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,
