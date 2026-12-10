@@ -1,10 +1,15 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/services/local_db/local_database.dart';
+import 'package:mobile/services/local_db/operation_records.dart';
+import 'package:mobile/services/local_db/workspace_cache.dart';
 
 /// How long the editor waits after the last change before it asks the
 /// server for the totals.
@@ -31,6 +36,31 @@ enum PreviewPhase {
   failed,
 }
 
+/// Where Create & Post is (INV-6).
+enum SubmitPhase {
+  /// Nothing sent yet, or the entries changed since a refusal.
+  editing,
+
+  /// The operation is saved and the request is on its way.
+  sending,
+
+  /// The server answered with the posted invoice.
+  posted,
+
+  /// The server refused it with reasons; nothing was saved.
+  refused,
+
+  /// The server refused it for lack of `invoice.post.write` (403).
+  denied,
+
+  /// The answer was lost: it may or may not have been posted (P08).
+  unknown,
+}
+
+/// Shown when the operation could not be saved on the phone (nothing sent).
+const recordSaveFailedText =
+    'This invoice could not be prepared on this phone. Nothing was sent.';
+
 /// The line fields that show their own error under the field.
 const linePreviewFields = {'quantity', 'unitPrice'};
 
@@ -47,9 +77,15 @@ class InvoiceDraftController extends ChangeNotifier {
     this.debounce = previewDebounce,
     this.onDirtyChanged,
     DateTime Function()? clock,
+    Future<PostedInvoice> Function(Map<String, Object?> body, String key)?
+    create,
+    OperationRecordStore Function()? records,
+    this.onRegisterStale,
   }) : _send = send,
        _workspace = workspace,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _create = create,
+       _records = records;
 
   final Future<InvoicePreview> Function(Map<String, Object?> body) _send;
   final Duration debounce;
@@ -133,18 +169,21 @@ class InvoiceDraftController extends ChangeNotifier {
   ];
 
   void setBuyer(BuyerPick buyer) {
+    if (locked) return;
     if (identical(buyer, _buyer)) return;
     _buyer = buyer;
     _changed();
   }
 
   void addItem(CatalogItem item) {
+    if (locked) return;
     _lines.add(LinePick(item));
     _lineKeys.add(_nextLineKey++);
     _changed();
   }
 
   void removeLine(int index) {
+    if (locked) return;
     _lines.removeAt(index);
     _lineKeys.removeAt(index);
     // The reasons were numbered for the old lines.
@@ -153,18 +192,21 @@ class InvoiceDraftController extends ChangeNotifier {
   }
 
   void setQuantity(int index, String quantity) {
+    if (locked) return;
     if (_lines[index].quantity == quantity) return;
     _lines[index] = _lines[index].withQuantity(quantity);
     _changed();
   }
 
   void setUnitPrice(int index, String unitPrice) {
+    if (locked) return;
     if (_lines[index].unitPrice == unitPrice) return;
     _lines[index] = _lines[index].withUnitPrice(unitPrice);
     _changed();
   }
 
   void setNotes(String notes) {
+    if (locked) return;
     if (_notes == notes) return;
     _notes = notes;
     _changed();
@@ -192,11 +234,17 @@ class InvoiceDraftController extends ChangeNotifier {
     _errors = const [];
     _failure = null;
     _phase = PreviewPhase.idle;
+    _resetSubmit();
     _setDirty(false);
     notifyListeners();
   }
 
   void _changed() {
+    if (_submit == SubmitPhase.refused || _submit == SubmitPhase.denied) {
+      // A changed invoice is a new intent; the old reasons no longer apply.
+      _submit = SubmitPhase.editing;
+      _submitErrors = const [];
+    }
     _setDirty(hasInput);
     _timer?.cancel();
     // Any answer to an earlier request is now out of date.
@@ -256,6 +304,211 @@ class InvoiceDraftController extends ChangeNotifier {
       _phase = PreviewPhase.failed;
     }
     notifyListeners();
+  }
+
+  // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
+
+  final Future<PostedInvoice> Function(Map<String, Object?> body, String key)?
+  _create;
+  final OperationRecordStore Function()? _records;
+
+  /// Told when the invoice register may be out of date (a post, or an
+  /// unknown outcome).
+  final void Function()? onRegisterStale;
+
+  SubmitPhase _submit = SubmitPhase.editing;
+  List<String> _submitErrors = const [];
+  PostedInvoice? _posted;
+  OperationRecord? _operation;
+  CacheContext? _operationContext;
+
+  SubmitPhase get submitPhase => _submit;
+  List<String> get submitErrors => _submitErrors;
+
+  /// The posted invoice, once the server answered with it.
+  PostedInvoice? get posted => _posted;
+
+  /// The kept operation's UUID (its idempotency key), while one is open.
+  String? get operationId => _operation?.operationUuid;
+
+  /// The entries can't change: a request is out, its outcome is unknown,
+  /// or the invoice is posted.
+  bool get locked =>
+      _submit == SubmitPhase.sending ||
+      _submit == SubmitPhase.unknown ||
+      _submit == SubmitPhase.posted;
+
+  /// Create & Post needs the server's preview of exactly these entries.
+  bool get canCreateAndPost =>
+      _create != null &&
+      _records != null &&
+      !locked &&
+      canPreview &&
+      _phase == PreviewPhase.ready &&
+      _preview != null;
+
+  /// Saves the operation (UUID and payload) on the phone, then sends it once
+  /// with that UUID as its `Idempotency-Key` (AC1).
+  Future<void> createAndPost() async {
+    final workspace = _workspace;
+    final branchId = workspace?.branchId;
+    final preview = _preview;
+    if (!canCreateAndPost ||
+        workspace == null ||
+        branchId == null ||
+        preview == null) {
+      return;
+    }
+    final body = previewBody(
+      companyId: workspace.companyId,
+      branchId: branchId,
+      buyer: _buyer,
+      lines: _lines,
+      notes: _notes,
+      now: _clock(),
+    );
+    // The server's business date from the preview (P06).
+    if (preview.transactionDate.isNotEmpty) {
+      body['transactionDate'] = preview.transactionDate;
+    }
+    _submit = SubmitPhase.sending;
+    _submitErrors = const [];
+    notifyListeners();
+    final context = CacheContext.of(workspace);
+    final OperationRecord operation;
+    try {
+      operation = await _records!().begin(
+        context,
+        operation: WriteOperation.invoiceCreate,
+        payload: body,
+      );
+    } catch (_) {
+      if (_disposed) return;
+      _submit = SubmitPhase.refused;
+      _submitErrors = const [recordSaveFailedText];
+      notifyListeners();
+      return;
+    }
+    _operation = operation;
+    _operationContext = context;
+    await _dispatch(workspace, context, operation, body);
+  }
+
+  /// After an unknown outcome: sends the same operation again, with the same
+  /// key and the stored payload (AC4). Only the user's tap does this.
+  Future<void> retryCreate() async {
+    final operation = _operation;
+    final context = _operationContext;
+    final workspace = _workspace;
+    if (_submit != SubmitPhase.unknown ||
+        operation == null ||
+        context == null ||
+        workspace == null) {
+      return;
+    }
+    _submit = SubmitPhase.sending;
+    notifyListeners();
+    await _dispatch(
+      workspace,
+      context,
+      operation,
+      OperationRecordStore.payloadOf(operation),
+    );
+  }
+
+  /// Back to an empty editor after a post.
+  void startOver() {
+    _timer?.cancel();
+    _request++;
+    _buyer = BuyerPick.empty;
+    _lines.clear();
+    _lineKeys.clear();
+    _notes = '';
+    _preview = null;
+    _errors = const [];
+    _failure = null;
+    _phase = PreviewPhase.idle;
+    _resetSubmit();
+    _setDirty(false);
+    notifyListeners();
+  }
+
+  Future<void> _dispatch(
+    Workspace workspace,
+    CacheContext context,
+    OperationRecord operation,
+    Map<String, Object?> body,
+  ) async {
+    final records = _records!();
+    final uuid = operation.operationUuid;
+    bool current() => !_disposed && sameWorkspace(workspace, _workspace);
+    Future<void> unknown() async {
+      await records.settle(context, uuid, OperationState.unknown);
+      onRegisterStale?.call();
+      if (current()) _submit = SubmitPhase.unknown;
+    }
+
+    Future<void> refused(SubmitPhase phase, List<String> reasons) async {
+      await records.settle(context, uuid, OperationState.refused);
+      if (!current()) return;
+      _submit = phase;
+      _submitErrors = reasons;
+      _operation = null;
+      _operationContext = null;
+    }
+
+    try {
+      await records.markAttempt(context, uuid);
+      final posted = await _create!(body, uuid);
+      await records.settle(
+        context,
+        uuid,
+        OperationState.confirmed,
+        serverRecordId: '${posted.id}',
+      );
+      onRegisterStale?.call();
+      if (current()) {
+        _posted = posted;
+        _submit = SubmitPhase.posted;
+        _submitErrors = const [];
+        _setDirty(false);
+      }
+    } on InvoicePreviewRefused catch (error) {
+      await refused(SubmitPhase.refused, [
+        for (final reason in error.errors) reason.message,
+      ]);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 403) {
+        await refused(SubmitPhase.denied, const []);
+      } else if (status != null &&
+          status >= 400 &&
+          status < 500 &&
+          !const {408, 409, 429}.contains(status)) {
+        final data = error.response?.data;
+        final message = data is Map ? data['message'] : null;
+        await refused(SubmitPhase.refused, [
+          message is String && message.trim().isNotEmpty
+              ? message.trim()
+              : 'The server refused this invoice (HTTP $status).',
+        ]);
+      } else {
+        // Lost in transport, a 409 "already syncing", a timeout or a 5xx:
+        // the invoice may exist (P08).
+        await unknown();
+      }
+    } catch (_) {
+      await unknown();
+    }
+    if (current()) notifyListeners();
+  }
+
+  void _resetSubmit() {
+    _submit = SubmitPhase.editing;
+    _submitErrors = const [];
+    _posted = null;
+    _operation = null;
+    _operationContext = null;
   }
 
   void _setDirty(bool dirty) {
