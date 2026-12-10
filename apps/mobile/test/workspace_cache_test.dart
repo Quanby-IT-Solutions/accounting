@@ -97,7 +97,7 @@ void main() {
               .map((m) => m.group(1)!)
               .toList();
       expect(columns, documented);
-      expect(db.schemaVersion, 1);
+      expect(db.schemaVersion, 2);
     });
 
     test('the key is a random 256-bit value kept in secure storage', () async {
