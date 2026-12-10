@@ -64,6 +64,9 @@ const recordSaveFailedText =
 /// The line fields that show their own error under the field.
 const linePreviewFields = {'quantity', 'unitPrice'};
 
+/// INV-7: the charge-sale fields that show their own error under the field.
+const chargePreviewFields = {'salesType', 'dueDate', 'terms'};
+
 /// The new-invoice editor's state (INV-5): the buyer, the lines, the notes
 /// and the server preview. The section widgets read it and call it; it owns
 /// the debounce and drops any answer that no longer matches (an older
@@ -100,6 +103,9 @@ class InvoiceDraftController extends ChangeNotifier {
   final _lineKeys = <int>[];
   int _nextLineKey = 0;
   String _notes = '';
+  SaleType _saleType = SaleType.cash;
+  String _dueDate = '';
+  String _terms = '';
 
   PreviewPhase _phase = PreviewPhase.idle;
   InvoicePreview? _preview;
@@ -119,6 +125,25 @@ class InvoiceDraftController extends ChangeNotifier {
   /// earlier line is removed.
   int lineKey(int index) => _lineKeys[index];
   String get notes => _notes;
+
+  /// INV-7: the sale type chosen. See [effectiveSaleType] for the one sent.
+  SaleType get saleType => _saleType;
+
+  /// The due date as `YYYY-MM-DD`, or empty.
+  String get dueDate => _dueDate;
+  String get terms => _terms;
+
+  /// A charge sale needs a picked customer record that can carry a
+  /// receivable: not a typed name, and not the protected walk-in (AC1).
+  bool get canCharge => _buyer.customer != null && !_buyer.locked;
+
+  /// The sale type sent: a charge only while [canCharge]; otherwise cash.
+  SaleType get effectiveSaleType => _saleType == SaleType.charge && canCharge
+      ? SaleType.charge
+      : SaleType.cash;
+
+  /// Whether the due date and terms fields are shown (AC1).
+  bool get showsChargeFields => effectiveSaleType == SaleType.charge;
   PreviewPhase get phase => _phase;
 
   /// The last totals the server sent for the current input, or `null`.
@@ -138,7 +163,10 @@ class InvoiceDraftController extends ChangeNotifier {
       _buyer.name.isNotEmpty ||
       _buyer.customer != null ||
       _lines.isNotEmpty ||
-      _notes.trim().isNotEmpty;
+      _notes.trim().isNotEmpty ||
+      _saleType != SaleType.cash ||
+      _dueDate.isNotEmpty ||
+      _terms.trim().isNotEmpty;
 
   /// The reasons the server gave for line [index]'s [field].
   List<String> lineFieldErrors(int index, String field) => [
@@ -159,11 +187,21 @@ class InvoiceDraftController extends ChangeNotifier {
       if (error.line == null && error.field == 'customerId') error.message,
   ];
 
+  /// The reasons about a charge-sale [field] (`dueDate`, `terms` or
+  /// `salesType`), shown under that field (INV-7).
+  List<String> chargeFieldErrors(String field) => [
+    for (final error in _errors)
+      if (error.line == null && error.field == field) error.message,
+  ];
+
   /// The reasons about the whole invoice, or about a line the editor does
-  /// not hold.
+  /// not hold. A charge field's reason is here while its field is hidden.
   List<String> get invoiceErrors => [
     for (final error in _errors)
-      if ((error.line == null && error.field != 'customerId') ||
+      if ((error.line == null &&
+              error.field != 'customerId' &&
+              !(showsChargeFields &&
+                  chargePreviewFields.contains(error.field))) ||
           (error.line != null && error.line! > _lines.length))
         error.message,
   ];
@@ -212,6 +250,30 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
+  /// INV-7: cash or charge. The due date and terms are kept when switching
+  /// back to cash; they are only sent with a charge sale.
+  void setSaleType(SaleType saleType) {
+    if (locked) return;
+    if (_saleType == saleType) return;
+    _saleType = saleType;
+    _changed();
+  }
+
+  /// [dueDate] as `YYYY-MM-DD`, or empty to clear it.
+  void setDueDate(String dueDate) {
+    if (locked) return;
+    if (_dueDate == dueDate) return;
+    _dueDate = dueDate;
+    _changed();
+  }
+
+  void setTerms(String terms) {
+    if (locked) return;
+    if (_terms == terms) return;
+    _terms = terms;
+    _changed();
+  }
+
   /// Asks again now, after a failed preview.
   void retry() {
     if (!canPreview) return;
@@ -230,6 +292,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _lines.clear();
     _lineKeys.clear();
     _notes = '';
+    _clearCharge();
     _preview = null;
     _errors = const [];
     _failure = null;
@@ -237,6 +300,12 @@ class InvoiceDraftController extends ChangeNotifier {
     _resetSubmit();
     _setDirty(false);
     notifyListeners();
+  }
+
+  void _clearCharge() {
+    _saleType = SaleType.cash;
+    _dueDate = '';
+    _terms = '';
   }
 
   void _changed() {
@@ -270,14 +339,7 @@ class InvoiceDraftController extends ChangeNotifier {
     final request = ++_request;
     _phase = PreviewPhase.loading;
     notifyListeners();
-    final body = previewBody(
-      companyId: workspace.companyId,
-      branchId: branchId,
-      buyer: _buyer,
-      lines: _lines,
-      notes: _notes,
-      now: _clock(),
-    );
+    final body = _body(workspace.companyId, branchId);
     bool current() =>
         !_disposed &&
         request == _request &&
@@ -305,6 +367,19 @@ class InvoiceDraftController extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// The preview and create body for what the editor holds now.
+  Map<String, Object?> _body(String companyId, int branchId) => previewBody(
+    companyId: companyId,
+    branchId: branchId,
+    buyer: _buyer,
+    lines: _lines,
+    notes: _notes,
+    now: _clock(),
+    saleType: effectiveSaleType,
+    dueDate: _dueDate,
+    terms: _terms,
+  );
 
   // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
 
@@ -359,14 +434,7 @@ class InvoiceDraftController extends ChangeNotifier {
         preview == null) {
       return;
     }
-    final body = previewBody(
-      companyId: workspace.companyId,
-      branchId: branchId,
-      buyer: _buyer,
-      lines: _lines,
-      notes: _notes,
-      now: _clock(),
-    );
+    final body = _body(workspace.companyId, branchId);
     // The server's business date from the preview (P06).
     if (preview.transactionDate.isNotEmpty) {
       body['transactionDate'] = preview.transactionDate;
@@ -424,6 +492,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _lines.clear();
     _lineKeys.clear();
     _notes = '';
+    _clearCharge();
     _preview = null;
     _errors = const [];
     _failure = null;
