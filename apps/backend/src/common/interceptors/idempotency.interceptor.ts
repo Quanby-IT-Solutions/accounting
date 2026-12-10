@@ -13,6 +13,8 @@ import { catchError, switchMap, tap } from "rxjs/operators"
 import { createDBClient } from "@repo/db/client"
 import { gamPageCollections } from "@repo/db/schema"
 
+import { expectIdempotentResponse, takeIdempotentResponse } from "./orpc-idempotent-response"
+
 const MODULE_KEY = "idempotency-receipts"
 
 type Actor = { id?: string; companyId?: string | null }
@@ -64,11 +66,23 @@ export class IdempotencyInterceptor implements NestInterceptor {
 				return from(this.reserve(collectionKey, userId, hash)).pipe(
 					switchMap(reserved => {
 						if (!reserved) return from(this.replay(collectionKey, hash))
+						// INV-6 (AC3): an oRPC route sends its own answer, so the value seen
+						// here is undefined; its send-response hook keeps the answer instead.
+						expectIdempotentResponse(request)
 						return next.handle().pipe(
 							tap(body => {
-								void this.complete(collectionKey, hash, body).catch(() => undefined)
+								const sent = takeIdempotentResponse(request)
+								if (sent && sent.status >= 400) {
+									// A refused oRPC write took no effect: free the key, as a thrown error does.
+									void this.release(collectionKey).catch(() => undefined)
+									return
+								}
+								void this.complete(collectionKey, hash, sent ? sent.body : body).catch(
+									() => undefined
+								)
 							}),
 							catchError(error => {
+								takeIdempotentResponse(request)
 								void this.release(collectionKey).catch(() => undefined)
 								return throwError(() => error)
 							})
