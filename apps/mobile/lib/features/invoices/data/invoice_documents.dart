@@ -7,6 +7,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'invoice_documents.g.dart';
@@ -282,6 +283,24 @@ DocumentReadFailure documentReadFailureOf(DioException error) {
   };
 }
 
+/// What `POST /accounting/documents/{id}/retry` answered (INV-3). `ready`
+/// means the worker finished the PDF within the request; `pending` means it
+/// is queued, backing off, or another worker holds it. Either way the record
+/// is unchanged: the retry only re-runs the archive worker (RF-4, P13).
+enum DocumentRetryResult { ready, pending }
+
+DocumentRetryResult parseRetryResult(Object? body) {
+  if (body is Map) {
+    switch (body['status']) {
+      case 'ready':
+        return DocumentRetryResult.ready;
+      case 'pending':
+        return DocumentRetryResult.pending;
+    }
+  }
+  throw const MalformedDocument();
+}
+
 /// The exact saved bytes, and where they came from.
 class PdfBytes {
   const PdfBytes(this.bytes, {this.fromCache = false});
@@ -346,6 +365,26 @@ class InvoiceDocumentsRepository {
     );
     return _pdf(response.data);
   }
+
+  /// `POST /accounting/documents/{id}/retry` (INV-3, `invoice.document.retry`).
+  /// Sent through the write register: one [key] per intent, so a resend after
+  /// a lost answer gets the stored answer and prepares the PDF once (P08,
+  /// P09). The server renders inside the request (up to its 60 s deadline),
+  /// so this request waits longer than the app's default.
+  Future<DocumentRetryResult> retry(String documentId, {String? key}) async {
+    if (!_uuid.hasMatch(documentId)) throw const MalformedDocument();
+    return sendWrite(WriteOperation.documentRetry, (options) async {
+      final response = await _dio.post<Object?>(
+        '${ApiConstants.documents}/$documentId/retry',
+        data: const <String, Object?>{},
+        options: options.copyWith(receiveTimeout: _retryTimeout),
+      );
+      return parseRetryResult(response.data);
+    }, key: key);
+  }
+
+  /// A little longer than the server's own 60 s document deadline.
+  static const _retryTimeout = Duration(seconds: 70);
 
   static Uint8List _pdf(List<int>? data) {
     if (data == null || data.length < 5) throw const MalformedDocument();
