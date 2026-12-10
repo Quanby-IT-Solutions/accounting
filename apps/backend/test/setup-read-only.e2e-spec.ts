@@ -8,8 +8,9 @@
  *   - staff without the Company Profile page grant
  *   - an accountant given a Company Profile grant row (not grantable to accountants)
  *
- * The North administrator's skip and finish still work. Later write tickets
- * add their mutations here. Runs only through the harness
+ * SET-7 adds a forced customer save (`POST /workspace-data/customers`) as
+ * its own cases. The North administrator's skip and finish still work. Later
+ * write tickets add their mutations here. Runs only through the harness
  * (`pnpm --filter @repo/e2e-web backend-e2e`).
  */
 import { Client } from "pg"
@@ -196,6 +197,90 @@ describe("Setup progress from a read-only session (WSP-3, G08, e2e)", () => {
 		// administrator rule; that rule is audited too (setup.controller.spec.ts).
 		await refusedEverywhere(demoAccount(HEAD_OFFICE), {
 			message: "This action's workspace page is not enabled for your account",
+		})
+	})
+
+	// SET-7 (G08): a forced customer save. Separate cases, not MUTATIONS: the
+	// customer save has its own page requirement, so the shared loop's
+	// Company Profile expectations don't apply to it.
+	const CUSTOMER_PATH = "/api/v1/workspace-data/customers"
+	const CUSTOMER_SAVE = {
+		mode: "create",
+		status: "Active",
+		customerNo: "SET7-REFUSED",
+		type: "Company",
+		name: "Refused buyer",
+		tin: "123-456-789-00000",
+		email: "",
+		phone: "",
+		address: "Refused address",
+		creditLimit: "0.00",
+		arStatus: "Cash Only",
+	}
+	const refusedCustomers = async () =>
+		Number(
+			(
+				await db.query("SELECT count(*) AS n FROM customers WHERE customer_no = $1", [
+					CUSTOMER_SAVE.customerNo,
+				])
+			).rows[0].n
+		)
+	const customerDenials = async (userId: string) =>
+		(
+			await db.query(
+				`SELECT action, module, company_id, user_id, new_values FROM audit_logs
+				 WHERE id > $1 AND module = 'setup' AND user_id = $2 AND new_values->>'path' = $3
+				 ORDER BY id`,
+				[firstAuditId, userId, CUSTOMER_PATH]
+			)
+		).rows
+
+	async function customerSaveRefused(
+		account: Account,
+		expected: { message: string; reason: string },
+		prepare?: (call: any) => Promise<void>
+	) {
+		const { call, user } = await backend.signIn(account)
+		if (prepare) await prepare(call)
+		const before = await refusedCustomers()
+		const answer = await call("POST", "/workspace-data/customers", CUSTOMER_SAVE)
+		expect({ status: answer.status, message: messageOf(answer.json) }).toEqual({
+			status: 403,
+			message: expected.message,
+		})
+		expect(await refusedCustomers()).toBe(before)
+		const rows = await customerDenials(user.id)
+		expect(rows).toHaveLength(1)
+		expect(rows[0]).toMatchObject({ action: "update", module: "setup", user_id: user.id })
+		expect(rows[0].new_values).toMatchObject({
+			outcome: "denied",
+			status: 403,
+			method: "POST",
+			path: CUSTOMER_PATH,
+			reason: expected.reason,
+		})
+		return rows
+	}
+
+	it("SET-7: a read-only client workspace cannot save a customer; the refusal is audited", async () => {
+		const rows = await customerSaveRefused(
+			{ email: VIEWER.email, password: VIEWER.password },
+			{ message: "This client workspace is read-only", reason: "read_only_workspace" },
+			async call => {
+				expect(
+					(await call("POST", "/client-workspaces/switch", { companyId: clientId })).status
+				).toBeLessThan(300)
+				// Reading the directory still works.
+				expect((await call("GET", "/workspace-data/customers")).status).toBe(200)
+			}
+		)
+		expect(rows[0].company_id).toBe(clientId)
+	})
+
+	it("SET-7: a user without write authority cannot save a customer; the refusal is audited", async () => {
+		await customerSaveRefused(demoAccount(SOUTH_STAFF), {
+			message: "This account has read-only company access",
+			reason: "read_only_company_access",
 		})
 	})
 

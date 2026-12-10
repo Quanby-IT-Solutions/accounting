@@ -1,5 +1,10 @@
 import { sql } from "drizzle-orm"
 
+import {
+	CUSTOMER_PROTECTED_FIELDS,
+	customerSaveIssue,
+	CustomerSaveSchema,
+} from "@repo/contracts/src/customer-dto"
 import { createDBClient } from "@repo/db/client"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
@@ -151,9 +156,15 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		const companyId = await getCompanyId(db, session.user.id)
 		if (!companyId) return Response.json({ message: "No company found for user." }, { status: 409 })
 
-		const body = (await request.json()) as Record<string, unknown>
-		const id = body.id as string | undefined
-		const mode = body.mode as string | undefined
+		const raw = (await request.json().catch(() => null)) as unknown
+		// SET-7: the published DTO (`@repo/contracts` customer-dto). The web
+		// form's rules now also fail here; today's web bodies still parse.
+		const parsed = CustomerSaveSchema.safeParse(raw ?? {})
+		if (!parsed.success) return Response.json(customerSaveIssue(parsed.error), { status: 400 })
+		const draft = parsed.data
+		const body = draft as unknown as Record<string, unknown>
+		const id = draft.id === null || draft.id === undefined ? undefined : String(draft.id)
+		const mode = draft.mode
 		if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
 			return Response.json(
 				{ message: "A valid record ID is required for editing." },
@@ -161,42 +172,66 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			)
 		}
 		const now = new Date()
-		const status = STATUS_TO_DB[String(body.status ?? "Active")]
-		if (!status)
-			return Response.json({ message: "Select a valid customer status." }, { status: 400 })
+		const status = STATUS_TO_DB[draft.status]!
 		const isActive = status === "active"
-		const customerType = TYPE_TO_DB[String(body.type ?? "Individual")] ?? "individual"
-		const arStatus = AR_TO_DB[String(body.arStatus ?? "Cash Only")] ?? "cash_only"
-
+		const customerType = TYPE_TO_DB[draft.type]!
+		const arStatus = AR_TO_DB[draft.arStatus]!
+		const wantsProtected = draft.isProtected === true || draft.isProtected === "Yes"
+		// Only the system's walk-in record is protected; a new one never is.
+		if (mode !== "edit" && wantsProtected)
+			return Response.json(
+				{ message: "A new customer cannot be marked protected.", field: "isProtected" },
+				{ status: 400 }
+			)
 		if (mode === "edit" && id) {
-			if (!isActive) {
-				const existing = rows<{ isProtected: boolean }>(
-					await db.execute(sql`
-						SELECT is_protected AS "isProtected"
-						FROM customers
-						WHERE id = ${Number(id)} AND company_id = ${companyId}
-					`)
-				)[0]
-				if (existing?.isProtected)
+			const existing = rows<{
+				isProtected: boolean
+				customerNo?: string
+				type?: string
+				name?: string
+			}>(
+				await db.execute(sql`
+					SELECT is_protected AS "isProtected", customer_no AS "customerNo", type::text, name
+					FROM customers
+					WHERE id = ${Number(id)} AND company_id = ${companyId}
+				`)
+			)[0]
+			if (existing?.isProtected) {
+				if (!isActive)
 					return Response.json(
 						{ message: "Protected customer must remain active." },
 						{ status: 409 }
 					)
+				// The walk-in record's identity is fixed (SET-7 AC2).
+				const saved: Record<(typeof CUSTOMER_PROTECTED_FIELDS)[number], string> = {
+					customerNo: existing.customerNo ?? "",
+					type: TYPE_FROM_DB[existing.type ?? ""] ?? existing.type ?? "",
+					name: existing.name ?? "",
+					status: "Active",
+				}
+				const changed = CUSTOMER_PROTECTED_FIELDS.find(field => draft[field] !== saved[field])
+				if (changed)
+					return Response.json(
+						{
+							message: "The protected customer's number, type, name and status can't be changed.",
+							field: changed,
+						},
+						{ status: 409 }
+					)
 			}
-
 			const updated = await db.execute(sql`
 				UPDATE customers
 				SET
-					customer_no  = ${String(body.customerNo ?? "")},
+					customer_no  = ${draft.customerNo},
 					type         = ${customerType}::customer_type,
-					name         = ${String(body.name ?? "")},
-					tin          = ${String(body.tin ?? "")},
-					email        = ${String(body.email ?? "")},
-					phone        = ${String(body.phone ?? "")},
-					address      = ${String(body.address ?? "")},
-					credit_limit = ${String(body.creditLimit ?? "0")},
+					name         = ${draft.name},
+					tin          = ${draft.tin},
+					email        = ${draft.email},
+					phone        = ${draft.phone},
+					address      = ${draft.address},
+					credit_limit = ${draft.creditLimit},
 					ar_status    = ${arStatus}::customer_ar_status,
-					notes        = ${body.notes ? String(body.notes) : null},
+					notes        = ${draft.notes || null},
 					is_active    = ${isActive},
 					status       = ${status},
 					updated_at   = ${now}
@@ -216,17 +251,17 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				)
 				VALUES (
 					${companyId},
-					${String(body.customerNo ?? "")},
+					${draft.customerNo},
 					${customerType}::customer_type,
-					${String(body.name ?? "")},
-					${String(body.tin ?? "")},
-					${String(body.email ?? "")},
-					${String(body.phone ?? "")},
-					${String(body.address ?? "")},
-					${String(body.creditLimit ?? "0")},
+					${draft.name},
+					${draft.tin},
+					${draft.email},
+					${draft.phone},
+					${draft.address},
+					${draft.creditLimit},
 					${arStatus}::customer_ar_status,
-					${String(body.isProtected ?? "No") === "Yes"},
-					${body.notes ? String(body.notes) : null},
+					${false},
+					${draft.notes || null},
 					${isActive},
 					${status},
 					${now},

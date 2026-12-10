@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
@@ -291,6 +292,8 @@ GoRouter appRouter(Ref ref) {
                 'invoices' => const InvoiceRegisterScreen(),
                 // Company identity and registration (SET-1).
                 'company-profile' => const CompanyProfileScreen(),
+                // Customers (SET-7).
+                'customers' => const CustomersScreen(),
                 _ => DestinationPage(destination),
               },
             ),
