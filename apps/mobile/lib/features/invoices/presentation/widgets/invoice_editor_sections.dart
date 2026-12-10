@@ -383,6 +383,12 @@ const previewRefusedText =
     'The server could not price this invoice. Check the marked entries.';
 const previewFailedText = 'The preview could not be loaded.';
 
+/// INV-9 AC4: shown over totals that answer earlier entries while the
+/// server prices the current ones. Only the server's figures are posted.
+const previewStaleText =
+    'Estimate: these totals are for your earlier entries. The server is '
+    'updating them, and only its figures are posted.';
+
 /// The server's totals, labelled as a preview (AC2). Amounts are shown
 /// exactly as the server sent them.
 class InvoicePreviewSection extends StatelessWidget {
@@ -408,6 +414,14 @@ class InvoicePreviewSection extends StatelessWidget {
           const SizedBox(height: 8),
           if (busy) ...[
             const LinearProgressIndicator(semanticsLabel: 'Updating preview'),
+            const SizedBox(height: 8),
+          ],
+          if (controller.previewStale) ...[
+            Text(
+              previewStaleText,
+              key: const ValueKey('invoice-preview-estimate'),
+              style: theme.textTheme.bodySmall,
+            ),
             const SizedBox(height: 8),
           ],
           switch (controller.phase) {

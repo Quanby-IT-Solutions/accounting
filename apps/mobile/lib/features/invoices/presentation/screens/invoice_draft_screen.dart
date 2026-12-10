@@ -6,11 +6,13 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -42,6 +44,7 @@ class InvoiceDraftScreen extends ConsumerStatefulWidget {
 class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   final _buyerName = TextEditingController();
   final _notes = TextEditingController();
+  final _withholding = TextEditingController();
   late final UnsavedChanges _unsaved;
   late final InvoiceDraftController _draft;
 
@@ -73,6 +76,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     final name = _draft.buyer.name;
     if (_buyerName.text != name) _buyerName.text = name;
     if (_draft.notes.isEmpty && _notes.text.isNotEmpty) _notes.clear();
+    if (_draft.withholdingTax.isEmpty && _withholding.text.isNotEmpty) {
+      _withholding.clear();
+    }
   }
 
   @override
@@ -83,7 +89,17 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       ..dispose();
     _buyerName.dispose();
     _notes.dispose();
+    _withholding.dispose();
     super.dispose();
+  }
+
+  /// INV-9: the seller's registration, from the template, else the preview.
+  String get _sellerType {
+    final template = widget.template;
+    if (template != null && template.sellerVatRegistrationType.isNotEmpty) {
+      return template.sellerVatRegistrationType;
+    }
+    return _draft.preview?.sellerVatRegistrationType ?? '';
   }
 
   Future<void> _pickCustomer() async {
@@ -93,7 +109,16 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
 
   Future<void> _pickItem() async {
     final picked = await pickItem(context, ref);
-    if (picked != null && mounted) _draft.addItem(picked);
+    if (picked == null || !mounted) return;
+    // INV-9: start from the treatment the item's tax code names, when the
+    // seller may use it.
+    final taxes = ref.read(invoiceTaxOptionsProvider).value;
+    _draft.addItem(
+      picked,
+      taxConfigId: taxes == null
+          ? null
+          : defaultTaxFor(picked, allowedTaxOptions(taxes, _sellerType)),
+    );
   }
 
   @override
@@ -114,6 +139,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     }
     final template = widget.template;
     final canPost = access.can(Capability.invoicePostWrite);
+    final taxes = ref.watch(invoiceTaxOptionsProvider);
     return ListenableBuilder(
       listenable: _draft,
       builder: (context, _) {
@@ -156,6 +182,16 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                     InvoiceLinesSection(
                       controller: _draft,
                       onAddItem: _pickItem,
+                    ),
+                    const Divider(height: 32),
+                    InvoiceTaxReviewSection(
+                      controller: _draft,
+                      withholdingController: _withholding,
+                      taxOptions: taxes.value,
+                      sellerVatRegistrationType: _sellerType,
+                      loading: taxes.isLoading && !taxes.hasValue,
+                      failed: taxes.hasError && !taxes.hasValue,
+                      onRetry: () => ref.invalidate(invoiceTaxOptionsProvider),
                     ),
                     const Divider(height: 32),
                     InvoiceNotesSection(
