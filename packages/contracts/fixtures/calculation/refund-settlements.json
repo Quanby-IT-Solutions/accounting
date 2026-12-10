@@ -1,0 +1,132 @@
+{
+	"category": "refund_settlements",
+	"label": "Refund settlements",
+	"cases": [
+		{
+			"id": "refund-after-price-credit",
+			"title": "Cash refund of a posted price credit on a paid invoice",
+			"seller": "vat",
+			"kind": "refund",
+			"error": false,
+			"input": {
+				"invoice": {
+					"lines": [
+						{
+							"description": "Synthetic item",
+							"quantity": "2",
+							"unitPrice": "560.00",
+							"tax": "VAT12"
+						}
+					]
+				},
+				"credit": {
+					"memoKind": "price_reduction",
+					"quantityReturned": 0,
+					"returnAmount": 112
+				},
+				"refund": {
+					"refundMethod": "cash",
+					"refundAmount": 112
+				}
+			},
+			"expected": {
+				"creditMemo": {
+					"memoKind": "price_reduction",
+					"quantitySold": "2.0000",
+					"quantityReturned": "0.0000",
+					"returnAmount": "112.00",
+					"outputVatAmount": "12.00",
+					"originalNetAmount": "1120.00",
+					"returnableAmount": "1008.00",
+					"approvalStatus": "posted",
+					"postingStatus": "posted"
+				},
+				"refund": {
+					"refundMethod": "cash",
+					"refundAmount": "112.00",
+					"outputVatAmount": "0.00",
+					"tenderReversalAmount": "112.00",
+					"originalNetAmount": "1120.00",
+					"refundableBalance": "0.00",
+					"approvalStatus": "posted",
+					"postingStatus": "posted"
+				},
+				"invoiceAfter": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "1120.00",
+					"discountAmount": "0.00",
+					"vatableAmount": "1000.00",
+					"vatExemptAmount": "0.00",
+					"zeroRatedAmount": "0.00",
+					"outputVatAmount": "120.00",
+					"netAmount": "1120.00",
+					"scPwdDiscount": "0.00",
+					"withholdingTax": "0.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "1120.00",
+					"amountPaid": "1008.00",
+					"balanceDue": "0.00"
+				}
+			},
+			"display": {
+				"creditMemo.returnAmount": "₱112.00",
+				"creditMemo.outputVatAmount": "₱12.00",
+				"creditMemo.originalNetAmount": "₱1,120.00",
+				"creditMemo.returnableAmount": "₱1,008.00",
+				"refund.refundAmount": "₱112.00",
+				"refund.outputVatAmount": "₱0.00",
+				"refund.tenderReversalAmount": "₱112.00",
+				"refund.originalNetAmount": "₱1,120.00",
+				"refund.refundableBalance": "₱0.00",
+				"invoiceAfter.grossAmount": "₱1,120.00",
+				"invoiceAfter.discountAmount": "₱0.00",
+				"invoiceAfter.vatableAmount": "₱1,000.00",
+				"invoiceAfter.vatExemptAmount": "₱0.00",
+				"invoiceAfter.zeroRatedAmount": "₱0.00",
+				"invoiceAfter.outputVatAmount": "₱120.00",
+				"invoiceAfter.netAmount": "₱1,120.00",
+				"invoiceAfter.scPwdDiscount": "₱0.00",
+				"invoiceAfter.withholdingTax": "₱0.00",
+				"invoiceAfter.additionalVat": "₱0.00",
+				"invoiceAfter.totalAmountDue": "₱1,120.00",
+				"invoiceAfter.amountPaid": "₱1,008.00",
+				"invoiceAfter.balanceDue": "₱0.00"
+			}
+		},
+		{
+			"id": "refund-above-credit",
+			"title": "A refund above the credit memo is refused",
+			"seller": "vat",
+			"kind": "refund",
+			"error": true,
+			"input": {
+				"invoice": {
+					"lines": [
+						{
+							"description": "Synthetic item",
+							"quantity": "2",
+							"unitPrice": "560.00",
+							"tax": "VAT12"
+						}
+					]
+				},
+				"credit": {
+					"memoKind": "price_reduction",
+					"quantityReturned": 0,
+					"returnAmount": 112
+				},
+				"refund": {
+					"refundMethod": "cash",
+					"refundAmount": 500
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "Refund amount exceeds refundable balance."
+			}
+		}
+	]
+}

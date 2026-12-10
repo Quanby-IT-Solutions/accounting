@@ -1,0 +1,185 @@
+{
+	"category": "returns_price_credits",
+	"label": "Returns and price credits",
+	"cases": [
+		{
+			"id": "quantity-return",
+			"title": "Return one of two units: proportional VAT is reversed",
+			"seller": "vat",
+			"kind": "credit",
+			"error": false,
+			"input": {
+				"invoice": {
+					"lines": [
+						{
+							"description": "Synthetic item",
+							"quantity": "2",
+							"unitPrice": "560.00",
+							"tax": "VAT12"
+						}
+					]
+				},
+				"credit": {
+					"memoKind": "quantity_return",
+					"quantityReturned": 1,
+					"returnAmount": 560,
+					"restock": false
+				}
+			},
+			"expected": {
+				"creditMemo": {
+					"memoKind": "quantity_return",
+					"quantitySold": "2.0000",
+					"quantityReturned": "1.0000",
+					"returnAmount": "560.00",
+					"outputVatAmount": "60.00",
+					"originalNetAmount": "1120.00",
+					"returnableAmount": "560.00",
+					"approvalStatus": "posted",
+					"postingStatus": "posted"
+				},
+				"invoiceAfter": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "1120.00",
+					"discountAmount": "0.00",
+					"vatableAmount": "1000.00",
+					"vatExemptAmount": "0.00",
+					"zeroRatedAmount": "0.00",
+					"outputVatAmount": "120.00",
+					"netAmount": "1120.00",
+					"scPwdDiscount": "0.00",
+					"withholdingTax": "0.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "1120.00",
+					"amountPaid": "1120.00",
+					"balanceDue": "0.00"
+				}
+			},
+			"display": {
+				"creditMemo.returnAmount": "₱560.00",
+				"creditMemo.outputVatAmount": "₱60.00",
+				"creditMemo.originalNetAmount": "₱1,120.00",
+				"creditMemo.returnableAmount": "₱560.00",
+				"invoiceAfter.grossAmount": "₱1,120.00",
+				"invoiceAfter.discountAmount": "₱0.00",
+				"invoiceAfter.vatableAmount": "₱1,000.00",
+				"invoiceAfter.vatExemptAmount": "₱0.00",
+				"invoiceAfter.zeroRatedAmount": "₱0.00",
+				"invoiceAfter.outputVatAmount": "₱120.00",
+				"invoiceAfter.netAmount": "₱1,120.00",
+				"invoiceAfter.scPwdDiscount": "₱0.00",
+				"invoiceAfter.withholdingTax": "₱0.00",
+				"invoiceAfter.additionalVat": "₱0.00",
+				"invoiceAfter.totalAmountDue": "₱1,120.00",
+				"invoiceAfter.amountPaid": "₱1,120.00",
+				"invoiceAfter.balanceDue": "₱0.00"
+			}
+		},
+		{
+			"id": "price-reduction",
+			"title": "A price credit with no goods returned",
+			"seller": "vat",
+			"kind": "credit",
+			"error": false,
+			"input": {
+				"invoice": {
+					"lines": [
+						{
+							"description": "Synthetic item",
+							"quantity": "2",
+							"unitPrice": "560.00",
+							"tax": "VAT12"
+						}
+					]
+				},
+				"credit": {
+					"memoKind": "price_reduction",
+					"quantityReturned": 0,
+					"returnAmount": 112
+				}
+			},
+			"expected": {
+				"creditMemo": {
+					"memoKind": "price_reduction",
+					"quantitySold": "2.0000",
+					"quantityReturned": "0.0000",
+					"returnAmount": "112.00",
+					"outputVatAmount": "12.00",
+					"originalNetAmount": "1120.00",
+					"returnableAmount": "1008.00",
+					"approvalStatus": "posted",
+					"postingStatus": "posted"
+				},
+				"invoiceAfter": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "1120.00",
+					"discountAmount": "0.00",
+					"vatableAmount": "1000.00",
+					"vatExemptAmount": "0.00",
+					"zeroRatedAmount": "0.00",
+					"outputVatAmount": "120.00",
+					"netAmount": "1120.00",
+					"scPwdDiscount": "0.00",
+					"withholdingTax": "0.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "1120.00",
+					"amountPaid": "1120.00",
+					"balanceDue": "0.00"
+				}
+			},
+			"display": {
+				"creditMemo.returnAmount": "₱112.00",
+				"creditMemo.outputVatAmount": "₱12.00",
+				"creditMemo.originalNetAmount": "₱1,120.00",
+				"creditMemo.returnableAmount": "₱1,008.00",
+				"invoiceAfter.grossAmount": "₱1,120.00",
+				"invoiceAfter.discountAmount": "₱0.00",
+				"invoiceAfter.vatableAmount": "₱1,000.00",
+				"invoiceAfter.vatExemptAmount": "₱0.00",
+				"invoiceAfter.zeroRatedAmount": "₱0.00",
+				"invoiceAfter.outputVatAmount": "₱120.00",
+				"invoiceAfter.netAmount": "₱1,120.00",
+				"invoiceAfter.scPwdDiscount": "₱0.00",
+				"invoiceAfter.withholdingTax": "₱0.00",
+				"invoiceAfter.additionalVat": "₱0.00",
+				"invoiceAfter.totalAmountDue": "₱1,120.00",
+				"invoiceAfter.amountPaid": "₱1,120.00",
+				"invoiceAfter.balanceDue": "₱0.00"
+			}
+		},
+		{
+			"id": "credit-exceeds-line",
+			"title": "A credit above what remains on the line is refused",
+			"seller": "vat",
+			"kind": "credit",
+			"error": true,
+			"input": {
+				"invoice": {
+					"lines": [
+						{
+							"description": "Synthetic item",
+							"quantity": "2",
+							"unitPrice": "560.00",
+							"tax": "VAT12"
+						}
+					]
+				},
+				"credit": {
+					"memoKind": "price_reduction",
+					"quantityReturned": 0,
+					"returnAmount": 2000
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "Credit amount exceeds the original invoice or selected line's remaining value for this quantity."
+			}
+		}
+	]
+}

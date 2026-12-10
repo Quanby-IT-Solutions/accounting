@@ -5,6 +5,7 @@
 	"scripts": {
 		"e2e": "node scripts/run-e2e.mjs",
 		"backend-e2e": "node scripts/run-backend-e2e.mjs",
+		"calculation-fixtures": "node scripts/calculation-fixtures.mjs",
 		"sandbox": "node scripts/sandbox.mjs",
 		"test:e2e": "playwright test",
 		"show-report": "playwright show-report"

@@ -1,0 +1,60 @@
+name: Calculation fixtures
+
+# FND-5 (AC3). Regenerates the guide §6 calculation golden fixtures from the
+# real backend on the throwaway E2E harness database (Docker; never a
+# configured database) and fails when:
+#   - the backend now produces values different from the committed fixtures
+#     (regenerate with `pnpm --filter @repo/backend fixtures:calculation` and
+#     commit the diff), or
+#   - a pull request changes the committed fixtures and nobody has added the
+#     `calculation-fixtures-approved` label after reviewing the new values.
+# Its own workflow (ci.yml belongs to SYNC-1): adding or removing a label
+# re-runs it. Non-blocking like every job until CI-6 makes checks required
+# (PRD D15).
+on:
+  pull_request:
+    branches: [electronic-invoicing]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - "apps/backend/**"
+      - "packages/contracts/**"
+      - "packages/db/src/**"
+      - "packages/e2e-web/scripts/**"
+      - "scripts/check-calculation-fixtures.mjs"
+      - ".github/workflows/calculation-fixtures.yml"
+  push:
+    branches: [electronic-invoicing]
+  workflow_dispatch:
+
+concurrency:
+  group: calculation-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  calculation-fixtures:
+    name: Calculation fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the base comparison needs history
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @repo/backend fixtures:calculation
+      - name: Check drift and approval
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            node scripts/check-calculation-fixtures.mjs --base "origin/$BASE_REF" --labels "$LABELS"
+          else
+            node scripts/check-calculation-fixtures.mjs
+          fi

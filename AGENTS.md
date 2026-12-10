@@ -528,6 +528,7 @@ Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed
 - Money is a decimal string end to end; never parse it into `double` for a total, VAT or credit (P05). Business dates are Asia/Manila (P06). The server allocates invoice numbers (P07).
 - Invoice register (INV-1): `salesInvoices.list` in register mode (`limit`, `offset`, `from`, `to`, `source`, `search`) only; the server pages and filters. Show each row's `source` as a label, and offer credit, buyer link or email only on an issued `electronic` row (`registerRowActions`). The first page may be cached through `WorkspaceCacheStore`; a refused register never shows it.
 - Invoice detail (INV-2): facts from `salesInvoices.get`, versions from `/accounting/documents?invoiceId`, bytes from `/accounting/documents/{id}/content` shown unchanged; a draft's preview only from `/accounting/invoice-pdf`. Document status (ready, being prepared, failed) is shown apart from the invoice status. A refused (403/404) document shows denied, deletes the kept copy and is never rendered locally; the kept copy (WSP-2 PDF directory) is shown only offline. PDF platform calls go through `pdfPlatformProvider`.
+- Calculation fixtures (FND-5): `test/fixtures/calculation_test.dart` runs the server-produced guide §6 cases in `packages/contracts/fixtures/calculation/`; `formatMoney` must reproduce every `display` string. Add a case in `packages/e2e-web/scripts/calculation-cases.mjs` and regenerate (`pnpm --filter @repo/backend fixtures:calculation`); never hand-edit the JSON.
 - Display money with `core/format/money.dart` (`formatMoney`, digit for digit from the decimal string) and business dates with `core/format/business_date.dart` (`BusinessDate.todayInManila`, `reportPeriodError`). Report totals come from the server; a refused or failed report shows its state, never earlier numbers (DSH-1).
 - Offline: only prepared draft invoices may ever work offline; no automatic offline mutation queue (P12).
 - Cache (WSP-2): read screens cache only through `WorkspaceCacheStore` with `CacheContext.of(currentWorkspace)`: an encrypted `cache_entry` row or the context's PDF directory. Never `shared_preferences`, plain files or a provider that outlives the workspace. The purge on switch, sign-out and access loss covers only data stored that way (`apps/mobile/docs/workspace-cache.md`).
@@ -700,6 +701,7 @@ export const thingsContract = {
 - Relative imports inside packages use the `.js` extension (ESM output).
 - Money fields are decimal strings in schemas (P05). Do not change an existing schema's shape; older clients and the other app depend on it.
 - Do not add or rename route paths in `app-routes.ts` unless the ticket says so (D6).
+- `fixtures/calculation/` and `fixtures/documents/` are generated from the real backend (FND-5, `pnpm --filter @repo/backend fixtures:calculation` / `fixtures:documents`). Never hand-edit them. A changed expected value needs the `calculation-fixtures-approved` label on the pull request (`.github/workflows/calculation-fixtures.yml`).
 
 ### Tests
 

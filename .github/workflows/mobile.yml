@@ -16,6 +16,8 @@ on:
       - "packages/observability/src/redaction-manifest.json"
       - "packages/observability/src/redaction.ts"
       - "scripts/check-apk-assets.sh"
+      # FND-5: test/fixtures/calculation_test.dart runs the shared fixtures.
+      - "packages/contracts/fixtures/calculation/**"
   push:
     branches: [electronic-invoicing]
     paths:
@@ -25,6 +27,7 @@ on:
       - "packages/observability/src/redaction-manifest.json"
       - "packages/observability/src/redaction.ts"
       - "scripts/check-apk-assets.sh"
+      - "packages/contracts/fixtures/calculation/**"
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,173 @@
+{
+	"category": "rejected_legacy_facts",
+	"label": "Rejected ambiguous legacy facts",
+	"cases": [
+		{
+			"id": "legacy-missing-evidence",
+			"title": "A historical record without evidence or a source reference",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": true,
+			"input": {
+				"invoice": {
+					"header": {
+						"recordOrigin": "historical",
+						"originalInvoiceNo": "SYN-H-0001",
+						"sourceCustomerName": "Synthetic Legacy Buyer",
+						"historicalSellerVatRegistrationType": "vat",
+						"historicalFactsConfirmed": true,
+						"historicalReceivableConfirmed": true
+					},
+					"lines": [
+						{
+							"description": "Synthetic legacy line",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"historicalTaxType": "vatable",
+							"recordedVatAmount": "120.00"
+						}
+					]
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "Historical records require an evidence type and workbook/sheet/cell or original-document reference."
+			}
+		},
+		{
+			"id": "legacy-missing-buyer",
+			"title": "A historical record without the verified source buyer",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": true,
+			"input": {
+				"invoice": {
+					"header": {
+						"recordOrigin": "historical",
+						"originalInvoiceNo": "SYN-H-0001",
+						"evidenceType": "original_invoice",
+						"sourceReference": "Synthetic scan, page 1",
+						"historicalSellerVatRegistrationType": "vat",
+						"historicalFactsConfirmed": true,
+						"historicalReceivableConfirmed": true
+					},
+					"lines": [
+						{
+							"description": "Synthetic legacy line",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"historicalTaxType": "vatable",
+							"recordedVatAmount": "120.00"
+						}
+					]
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "The verified source customer name is required for historical capture."
+			}
+		},
+		{
+			"id": "legacy-non-vat-with-vat",
+			"title": "A historical NON-VAT invoice that claims VAT",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": true,
+			"input": {
+				"invoice": {
+					"header": {
+						"recordOrigin": "historical",
+						"originalInvoiceNo": "SYN-H-0001",
+						"sourceCustomerName": "Synthetic Legacy Buyer",
+						"evidenceType": "original_invoice",
+						"sourceReference": "Synthetic scan, page 1",
+						"historicalSellerVatRegistrationType": "non_vat",
+						"historicalFactsConfirmed": true,
+						"historicalReceivableConfirmed": true
+					},
+					"lines": [
+						{
+							"description": "Synthetic legacy line",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"historicalTaxType": "vatable",
+							"recordedVatAmount": "120.00"
+						}
+					]
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "A historical NON-VAT invoice cannot contain VAT or VAT-registered treatments."
+			}
+		},
+		{
+			"id": "legacy-precision-loss",
+			"title": "A historical price that would need rounding",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": true,
+			"input": {
+				"invoice": {
+					"header": {
+						"recordOrigin": "historical",
+						"originalInvoiceNo": "SYN-H-0001",
+						"sourceCustomerName": "Synthetic Legacy Buyer",
+						"evidenceType": "original_invoice",
+						"sourceReference": "Synthetic scan, page 1",
+						"historicalSellerVatRegistrationType": "vat",
+						"historicalFactsConfirmed": true,
+						"historicalReceivableConfirmed": true
+					},
+					"lines": [
+						{
+							"description": "Synthetic legacy line",
+							"quantity": "1",
+							"unitPrice": "1120.005",
+							"historicalTaxType": "vatable",
+							"recordedVatAmount": "120.00"
+						}
+					]
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "Historical unit price supports at most 2 decimal places and 14 integer digits. Preserve the source precision for review instead of rounding it."
+			}
+		},
+		{
+			"id": "legacy-vat-exceeds-line",
+			"title": "Recorded VAT larger than the line",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": true,
+			"input": {
+				"invoice": {
+					"header": {
+						"recordOrigin": "historical",
+						"originalInvoiceNo": "SYN-H-0001",
+						"sourceCustomerName": "Synthetic Legacy Buyer",
+						"evidenceType": "original_invoice",
+						"sourceReference": "Synthetic scan, page 1",
+						"historicalSellerVatRegistrationType": "vat",
+						"historicalFactsConfirmed": true,
+						"historicalReceivableConfirmed": true
+					},
+					"lines": [
+						{
+							"description": "Synthetic legacy line",
+							"quantity": "1",
+							"unitPrice": "100.00",
+							"historicalTaxType": "vatable",
+							"recordedVatAmount": "150.00"
+						}
+					]
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "Recorded VAT is invalid for the source line."
+			}
+		}
+	]
+}

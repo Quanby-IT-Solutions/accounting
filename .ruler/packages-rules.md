@@ -86,6 +86,7 @@ export const thingsContract = {
 - Relative imports inside packages use the `.js` extension (ESM output).
 - Money fields are decimal strings in schemas (P05). Do not change an existing schema's shape; older clients and the other app depend on it.
 - Do not add or rename route paths in `app-routes.ts` unless the ticket says so (D6).
+- `fixtures/calculation/` and `fixtures/documents/` are generated from the real backend (FND-5, `pnpm --filter @repo/backend fixtures:calculation` / `fixtures:documents`). Never hand-edit them. A changed expected value needs the `calculation-fixtures-approved` label on the pull request (`.github/workflows/calculation-fixtures.yml`).
 
 ### Tests
 
