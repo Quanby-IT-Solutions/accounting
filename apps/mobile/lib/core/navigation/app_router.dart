@@ -14,7 +14,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
-import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_editor_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -305,12 +305,14 @@ GoRouter appRouter(Ref ref) {
                 _ => DestinationPage(destination),
               },
             ),
-          // The new-invoice editor (INV-4: buyer and lines; INV-5 completes
-          // it). Registered before /invoices/:id so "new" is never read as
-          // an invoice ID.
+          // The new-invoice editor (INV-4 buyer and lines, INV-5 header,
+          // quantities and server preview). The screen gates itself, so a
+          // deep link meets the same rules as the New invoice button.
+          // Registered before /invoices/:id so "new" is never read as an
+          // invoice ID.
           GoRoute(
             path: AppRoutes.newInvoice,
-            builder: (context, state) => const InvoiceDraftScreen(),
+            builder: (context, state) => const InvoiceEditorScreen(),
           ),
           // An invoice opened from the register or an old link: its saved
           // facts and PDF versions (INV-1 AC4, INV-2).
