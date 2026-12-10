@@ -45,6 +45,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   final _buyerName = TextEditingController();
   final _notes = TextEditingController();
   final _withholding = TextEditingController();
+  bool _taxesWanted = false;
   late final UnsavedChanges _unsaved;
   late final InvoiceDraftController _draft;
 
@@ -112,13 +113,35 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     if (picked == null || !mounted) return;
     // INV-9: start from the treatment the item's tax code names, when the
     // seller may use it.
-    final taxes = ref.read(invoiceTaxOptionsProvider).value;
+    // The treatments load on the first item, not on open: opening the editor
+    // sends nothing, and the picker's own read stays the only one until then.
+    if (!_taxesWanted) setState(() => _taxesWanted = true);
+    final loaded = ref.read(invoiceTaxOptionsProvider).value;
     _draft.addItem(
       picked,
-      taxConfigId: taxes == null
+      taxConfigId: loaded == null
           ? null
-          : defaultTaxFor(picked, allowedTaxOptions(taxes, _sellerType)),
+          : defaultTaxFor(picked, allowedTaxOptions(loaded, _sellerType)),
     );
+    if (loaded != null) return;
+    // Not loaded yet: give the new line its item's treatment once they are,
+    // unless the user has picked one by then.
+    final index = _draft.lines.length - 1;
+    final List<TaxOption> taxes;
+    try {
+      taxes = await ref.read(invoiceTaxOptionsProvider.future);
+    } on Object {
+      return;
+    }
+    if (!mounted) return;
+    final lines = _draft.lines;
+    if (index >= lines.length ||
+        !identical(lines[index].item, picked) ||
+        lines[index].taxConfigId != null) {
+      return;
+    }
+    final tax = defaultTaxFor(picked, allowedTaxOptions(taxes, _sellerType));
+    if (tax != null) _draft.setLineTax(index, tax);
   }
 
   @override
@@ -139,7 +162,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     }
     final template = widget.template;
     final canPost = access.can(Capability.invoicePostWrite);
-    final taxes = ref.watch(invoiceTaxOptionsProvider);
+    final AsyncValue<List<TaxOption>> taxes = _taxesWanted
+        ? ref.watch(invoiceTaxOptionsProvider)
+        : const AsyncData(<TaxOption>[]);
     return ListenableBuilder(
       listenable: _draft,
       builder: (context, _) {
