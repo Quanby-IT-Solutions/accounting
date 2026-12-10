@@ -49,10 +49,10 @@ database. How it works: [`../invoice-detail.md`](../invoice-detail.md).
 
 | #   | Criterion                                                                                   | Verdict                    | Proof |
 | --- | ------------------------------------------------------------------------------------------- | -------------------------- | ----- |
-| 1   | A `failed` version: Retry calls `POST …/retry` once, disabled until the answer, shows `pending` | PASS (unit, API); device not run | **Unit:** `one tap sends one retry…`, `a double tap while busy sends nothing more`, `AC2: tap sends one retry, shows it as being prepared…` (one POST, button disabled while in flight, version shown as "PDF being prepared"). **API (local):** a posted invoice's versions fail naturally on this PC (`DOCUMENT_RENDER_OR_STORAGE_UNAVAILABLE`, no storage configured). `POST /api/v1/accounting/documents/{id}/retry` as the branch writer answers 201 `{"status":"pending"}`. **Device:** not run, see "Blockers". |
-| 2   | After a retry the invoice number, totals and payments are unchanged                         | PASS (API, local)          | Before and after the retries, `GET …/invoices/1`: `SI-B001-000000000001`, status `paid`, amount due `1120.00`, paid `1120.00`, balance `0.00`, 1 payment. Identical. No new saved version was created (4 before, 4 after). The backend e2e spec repeats this on the harness, not run here. |
-| 3   | Read-only user or no `invoice.document.retry`: Retry hidden; forced call 403 and audited    | PASS (unit); 403 + audit not reproducible locally | **Unit:** `AC3: no register grant, or a read-only workspace, shows no Retry` and `AC3: read-only workspace shows no Retry`; `a refusal is shown in fixed words and nothing else is sent`. **API:** the demo seed has no read-only or no-grant user, and making one needs a grant change, so a forced 403 and its `audit_logs` row were not reproduced. Scope refusals were: another branch's staff (`head-office@north`) and another company (`branch-1@south`) get 404 with no detail. The e2e spec covers the 403 (not run). |
-| 4   | Lost answer: the next tap refreshes the list first and retries only if still `failed` (P08) | PASS (unit)                | **Unit:** `two lost answers leave it unconfirmed; the next tap reads the list…`, `after a lost answer, a version that is no longer failed is not…`, `a malformed answer is treated as unconfirmed`. **API replay:** see below. Device airplane-mode check not run. |
+| 1   | A `failed` version: Retry calls `POST …/retry` once, disabled until the answer, shows `pending` | PASS (unit, API, device) | **Unit:** `one tap sends one retry…`, `a double tap while busy sends nothing more`, `AC2: tap sends one retry, shows it as being prepared…` (one POST, button disabled while in flight, version shown as "PDF being prepared"). **API (local):** a posted invoice's versions fail naturally on this PC (`DOCUMENT_RENDER_OR_STORAGE_UNAVAILABLE`, no storage configured). `POST /api/v1/accounting/documents/{id}/retry` as the branch writer answers 201 `{"status":"pending"}`. **Device (Samsung SM A725F, Android 14):** as `branch-1@north` on `SI-B001-000000000001`, each of 3 failed versions shows "Document: PDF preparation failed" and a 48 dp Retry PDF preparation button (`04-detail-failed-versions.png`). One tap on "Issued" turned only that version into "Document: PDF being prepared" with "Retry requested. The record is saved; its PDF is being prepared." (`06-after-tap.png`, `07-after-answer.png`). The other two failed versions kept their button. The in-flight disabled state was too short to catch on a local backend; the unit tests cover it. |
+| 2   | After a retry the invoice number, totals and payments are unchanged                         | PASS (API, device)          | Before and after the retries, `GET …/invoices/1`: `SI-B001-000000000001`, status `paid`, amount due `1120.00`, paid `1120.00`, balance `0.00`, 1 payment. Identical. No new saved version was created (4 before, 4 after). On the device the facts (Total due 1,120.00, Paid 1,120.00, Balance 0.00, Invoice: Paid) are the same before and after the tap (`05-facts-before.png`, `08-facts-after.png`). The backend e2e spec repeats this on the harness, not run here. |
+| 3   | Read-only user or no `invoice.document.retry`: Retry hidden; forced call 403 and audited    | PASS (unit); 403 + audit and device check not reproducible locally | **Unit:** `AC3: no register grant, or a read-only workspace, shows no Retry` and `AC3: read-only workspace shows no Retry`; `a refusal is shown in fixed words and nothing else is sent`. **API:** the demo seed has no read-only or no-grant user, and making one needs a grant change, so a forced 403 and its `audit_logs` row were not reproduced. Scope refusals were: another branch's staff (`head-office@north`) and another company (`branch-1@south`) get 404 with no detail. The e2e spec covers the 403 (not run). |
+| 4   | Lost answer: the next tap refreshes the list first and retries only if still `failed` (P08) | PASS (unit)                | **Unit:** `two lost answers leave it unconfirmed; the next tap reads the list…`, `after a lost answer, a version that is no longer failed is not…`, `a malformed answer is treated as unconfirmed`. **API replay:** see below. Not exercised on the device: cutting the connection mid-request would drop the wireless adb link, so the lost-answer path is covered by the unit tests only. |
 
 ## Replay (write register, same key)
 
@@ -80,16 +80,28 @@ document, so "All branches" does not block an explicit retry.
   (unit test `large text and a 48dp target`). The notice is a live region.
 - Each version stays one semantics node with its document status.
 
-## Blockers
+## Device run
 
-- **Device run not done.** `flutter run` on the Samsung (`SM A725F`, Android
-  14, wireless adb) failed in `:app:mergeDebugNativeLibs` with "There is not
-  enough space on the disk". Drive C: had about 0.1 to 0.3 GB free. Nothing
-  was deleted to make room. The device walk (sections above) needs to be done
-  once space is freed.
+- Samsung `SM A725F` (Android 14, wireless adb), `adb reverse tcp:3000`,
+  `flutter run --dart-define=API_BASE_URL=http://localhost:3000/api`, signed in
+  as `branch-1@north` (North Branch). Screenshots are kept outside the repo in
+  `C:\Users\USER\accounting-plans\qa\inv-3\`.
+- A first launch failed with "not enough space on the disk" (C: had under
+  0.3 GB). It was re-run after space was freed.
+- On a local backend with no storage configured, every PDF version fails on its
+  own, so the failed state is real, not faked. A retry cannot succeed here, so
+  "ready after retry" was not seen. The version shows as being prepared, and the
+  worker's backoff applies.
+- Later runs raised every version's `attempts` (7 to 8) because the archive
+  worker also retries on its own, so the counter alone can't show a single retry.
+
+## Blockers and gaps
+
+- **Not run on the device:** the lost-answer path (AC4) and the read-only and
+  no-grant users (AC3). The seed has no such user and making one needs a grant
+  change.
 - **Backend e2e not run.** It needs the Docker harness, and Docker is not
   installed on this PC. No CI job runs backend e2e.
-
 ## Deviations from the plan, recorded
 
 - `document.retry` is registered **replay-safe** (the plan proposed not
@@ -107,7 +119,7 @@ document, so "All branches" does not block an explicit retry.
 | `dart format` (changed files)                      | 0 changed |
 | `flutter analyze lib test`                         | No issues |
 | `flutter test test/invoice_document_retry_test.dart` | 20 passed |
-| `flutter test` (full, earlier on this code)        | 401 passed, 2 failed: `analytics_identity_test` and `auth_hardening_test` compare CRLF line endings, a Windows checkout issue that predates this ticket |
+| `flutter test` (full, on the merged code)          | 414 passed, 2 failed: `analytics_identity_test` and `auth_hardening_test` compare CRLF line endings, a Windows checkout issue that predates this ticket |
 | Backend e2e                                        | Not run (no Docker) |
 
 ## Not in this ticket
