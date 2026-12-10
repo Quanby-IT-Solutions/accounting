@@ -35,23 +35,57 @@ class CacheEntries extends Table {
   ];
 }
 
+/// The persisted operation of every financial write (INV-6, owner of
+/// `operation_record`, RF-3). Columns exactly as DOMAIN-MODEL.md lists them.
+/// Saved with its UUID and payload before the request is sent (P09); the UUID
+/// is the request's `Idempotency-Key`. `replay_safe` comes from the write
+/// register (`WriteOperation.replaySafe`).
+@DataClassName('OperationRecord')
+class OperationRecords extends Table {
+  @override
+  String get tableName => 'operation_record';
+
+  TextColumn get operationUuid => text().named('operation_uuid')();
+  TextColumn get kind => text()();
+  TextColumn get contextJson => text().named('context_json')();
+  TextColumn get payloadJson => text().named('payload_json')();
+  TextColumn get payloadHash => text().named('payload_hash')();
+
+  /// `pending`, `confirmed`, `unknown` or `refused` (`OperationState`).
+  TextColumn get state => text()();
+  BoolColumn get replaySafe => boolean().named('replay_safe')();
+  TextColumn get serverRecordId =>
+      text().named('server_record_id').nullable()();
+  DateTimeColumn get createdAt => dateTime().named('created_at')();
+  DateTimeColumn get lastAttemptAt =>
+      dateTime().named('last_attempt_at').nullable()();
+
+  @override
+  Set<Column> get primaryKey => {operationUuid};
+}
+
 /// The encrypted local database of one user in one environment
 /// (`LocalDatabase(env,user)` in DOMAIN-MODEL.md).
 ///
 /// Tables are added only through numbered migrations by their owning ticket
 /// (DOMAIN-MODEL "Cross-epic ownership risks"): migration 1 is WSP-2's
-/// `cache_entry`.
-@DriftDatabase(tables: [CacheEntries])
+/// `cache_entry`; migration 2 is INV-6's `operation_record`.
+@DriftDatabase(tables: [CacheEntries, OperationRecords])
 class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    // Migration 1 (WSP-2): cache_entry.
+    // A new database gets every table: cache_entry (1) and
+    // operation_record (2).
     onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      // Migration 2 (INV-6): operation_record. cache_entry is untouched.
+      if (from < 2) await m.createTable(operationRecords);
+    },
   );
 }
 

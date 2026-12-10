@@ -614,15 +614,674 @@ class CacheEntriesCompanion extends UpdateCompanion<CacheEntry> {
   }
 }
 
+class $OperationRecordsTable extends OperationRecords
+    with TableInfo<$OperationRecordsTable, OperationRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OperationRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _operationUuidMeta = const VerificationMeta(
+    'operationUuid',
+  );
+  @override
+  late final GeneratedColumn<String> operationUuid = GeneratedColumn<String>(
+    'operation_uuid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contextJsonMeta = const VerificationMeta(
+    'contextJson',
+  );
+  @override
+  late final GeneratedColumn<String> contextJson = GeneratedColumn<String>(
+    'context_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _stateMeta = const VerificationMeta('state');
+  @override
+  late final GeneratedColumn<String> state = GeneratedColumn<String>(
+    'state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _replaySafeMeta = const VerificationMeta(
+    'replaySafe',
+  );
+  @override
+  late final GeneratedColumn<bool> replaySafe = GeneratedColumn<bool>(
+    'replay_safe',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("replay_safe" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _serverRecordIdMeta = const VerificationMeta(
+    'serverRecordId',
+  );
+  @override
+  late final GeneratedColumn<String> serverRecordId = GeneratedColumn<String>(
+    'server_record_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastAttemptAtMeta = const VerificationMeta(
+    'lastAttemptAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastAttemptAt =
+      GeneratedColumn<DateTime>(
+        'last_attempt_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  @override
+  List<GeneratedColumn> get $columns => [
+    operationUuid,
+    kind,
+    contextJson,
+    payloadJson,
+    payloadHash,
+    state,
+    replaySafe,
+    serverRecordId,
+    createdAt,
+    lastAttemptAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'operation_record';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OperationRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('operation_uuid')) {
+      context.handle(
+        _operationUuidMeta,
+        operationUuid.isAcceptableOrUnknown(
+          data['operation_uuid']!,
+          _operationUuidMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_operationUuidMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('context_json')) {
+      context.handle(
+        _contextJsonMeta,
+        contextJson.isAcceptableOrUnknown(
+          data['context_json']!,
+          _contextJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_contextJsonMeta);
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadJsonMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('state')) {
+      context.handle(
+        _stateMeta,
+        state.isAcceptableOrUnknown(data['state']!, _stateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stateMeta);
+    }
+    if (data.containsKey('replay_safe')) {
+      context.handle(
+        _replaySafeMeta,
+        replaySafe.isAcceptableOrUnknown(data['replay_safe']!, _replaySafeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_replaySafeMeta);
+    }
+    if (data.containsKey('server_record_id')) {
+      context.handle(
+        _serverRecordIdMeta,
+        serverRecordId.isAcceptableOrUnknown(
+          data['server_record_id']!,
+          _serverRecordIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('last_attempt_at')) {
+      context.handle(
+        _lastAttemptAtMeta,
+        lastAttemptAt.isAcceptableOrUnknown(
+          data['last_attempt_at']!,
+          _lastAttemptAtMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {operationUuid};
+  @override
+  OperationRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OperationRecord(
+      operationUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}operation_uuid'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      contextJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}context_json'],
+      )!,
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      state: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state'],
+      )!,
+      replaySafe: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}replay_safe'],
+      )!,
+      serverRecordId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_record_id'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      lastAttemptAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_attempt_at'],
+      ),
+    );
+  }
+
+  @override
+  $OperationRecordsTable createAlias(String alias) {
+    return $OperationRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class OperationRecord extends DataClass implements Insertable<OperationRecord> {
+  final String operationUuid;
+  final String kind;
+  final String contextJson;
+  final String payloadJson;
+  final String payloadHash;
+
+  /// `pending`, `confirmed`, `unknown` or `refused` (`OperationState`).
+  final String state;
+  final bool replaySafe;
+  final String? serverRecordId;
+  final DateTime createdAt;
+  final DateTime? lastAttemptAt;
+  const OperationRecord({
+    required this.operationUuid,
+    required this.kind,
+    required this.contextJson,
+    required this.payloadJson,
+    required this.payloadHash,
+    required this.state,
+    required this.replaySafe,
+    this.serverRecordId,
+    required this.createdAt,
+    this.lastAttemptAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['operation_uuid'] = Variable<String>(operationUuid);
+    map['kind'] = Variable<String>(kind);
+    map['context_json'] = Variable<String>(contextJson);
+    map['payload_json'] = Variable<String>(payloadJson);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['state'] = Variable<String>(state);
+    map['replay_safe'] = Variable<bool>(replaySafe);
+    if (!nullToAbsent || serverRecordId != null) {
+      map['server_record_id'] = Variable<String>(serverRecordId);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || lastAttemptAt != null) {
+      map['last_attempt_at'] = Variable<DateTime>(lastAttemptAt);
+    }
+    return map;
+  }
+
+  OperationRecordsCompanion toCompanion(bool nullToAbsent) {
+    return OperationRecordsCompanion(
+      operationUuid: Value(operationUuid),
+      kind: Value(kind),
+      contextJson: Value(contextJson),
+      payloadJson: Value(payloadJson),
+      payloadHash: Value(payloadHash),
+      state: Value(state),
+      replaySafe: Value(replaySafe),
+      serverRecordId: serverRecordId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverRecordId),
+      createdAt: Value(createdAt),
+      lastAttemptAt: lastAttemptAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastAttemptAt),
+    );
+  }
+
+  factory OperationRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OperationRecord(
+      operationUuid: serializer.fromJson<String>(json['operationUuid']),
+      kind: serializer.fromJson<String>(json['kind']),
+      contextJson: serializer.fromJson<String>(json['contextJson']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      state: serializer.fromJson<String>(json['state']),
+      replaySafe: serializer.fromJson<bool>(json['replaySafe']),
+      serverRecordId: serializer.fromJson<String?>(json['serverRecordId']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      lastAttemptAt: serializer.fromJson<DateTime?>(json['lastAttemptAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'operationUuid': serializer.toJson<String>(operationUuid),
+      'kind': serializer.toJson<String>(kind),
+      'contextJson': serializer.toJson<String>(contextJson),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'state': serializer.toJson<String>(state),
+      'replaySafe': serializer.toJson<bool>(replaySafe),
+      'serverRecordId': serializer.toJson<String?>(serverRecordId),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'lastAttemptAt': serializer.toJson<DateTime?>(lastAttemptAt),
+    };
+  }
+
+  OperationRecord copyWith({
+    String? operationUuid,
+    String? kind,
+    String? contextJson,
+    String? payloadJson,
+    String? payloadHash,
+    String? state,
+    bool? replaySafe,
+    Value<String?> serverRecordId = const Value.absent(),
+    DateTime? createdAt,
+    Value<DateTime?> lastAttemptAt = const Value.absent(),
+  }) => OperationRecord(
+    operationUuid: operationUuid ?? this.operationUuid,
+    kind: kind ?? this.kind,
+    contextJson: contextJson ?? this.contextJson,
+    payloadJson: payloadJson ?? this.payloadJson,
+    payloadHash: payloadHash ?? this.payloadHash,
+    state: state ?? this.state,
+    replaySafe: replaySafe ?? this.replaySafe,
+    serverRecordId: serverRecordId.present
+        ? serverRecordId.value
+        : this.serverRecordId,
+    createdAt: createdAt ?? this.createdAt,
+    lastAttemptAt: lastAttemptAt.present
+        ? lastAttemptAt.value
+        : this.lastAttemptAt,
+  );
+  OperationRecord copyWithCompanion(OperationRecordsCompanion data) {
+    return OperationRecord(
+      operationUuid: data.operationUuid.present
+          ? data.operationUuid.value
+          : this.operationUuid,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      contextJson: data.contextJson.present
+          ? data.contextJson.value
+          : this.contextJson,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      state: data.state.present ? data.state.value : this.state,
+      replaySafe: data.replaySafe.present
+          ? data.replaySafe.value
+          : this.replaySafe,
+      serverRecordId: data.serverRecordId.present
+          ? data.serverRecordId.value
+          : this.serverRecordId,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      lastAttemptAt: data.lastAttemptAt.present
+          ? data.lastAttemptAt.value
+          : this.lastAttemptAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OperationRecord(')
+          ..write('operationUuid: $operationUuid, ')
+          ..write('kind: $kind, ')
+          ..write('contextJson: $contextJson, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('state: $state, ')
+          ..write('replaySafe: $replaySafe, ')
+          ..write('serverRecordId: $serverRecordId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('lastAttemptAt: $lastAttemptAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    operationUuid,
+    kind,
+    contextJson,
+    payloadJson,
+    payloadHash,
+    state,
+    replaySafe,
+    serverRecordId,
+    createdAt,
+    lastAttemptAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OperationRecord &&
+          other.operationUuid == this.operationUuid &&
+          other.kind == this.kind &&
+          other.contextJson == this.contextJson &&
+          other.payloadJson == this.payloadJson &&
+          other.payloadHash == this.payloadHash &&
+          other.state == this.state &&
+          other.replaySafe == this.replaySafe &&
+          other.serverRecordId == this.serverRecordId &&
+          other.createdAt == this.createdAt &&
+          other.lastAttemptAt == this.lastAttemptAt);
+}
+
+class OperationRecordsCompanion extends UpdateCompanion<OperationRecord> {
+  final Value<String> operationUuid;
+  final Value<String> kind;
+  final Value<String> contextJson;
+  final Value<String> payloadJson;
+  final Value<String> payloadHash;
+  final Value<String> state;
+  final Value<bool> replaySafe;
+  final Value<String?> serverRecordId;
+  final Value<DateTime> createdAt;
+  final Value<DateTime?> lastAttemptAt;
+  final Value<int> rowid;
+  const OperationRecordsCompanion({
+    this.operationUuid = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.contextJson = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.state = const Value.absent(),
+    this.replaySafe = const Value.absent(),
+    this.serverRecordId = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.lastAttemptAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OperationRecordsCompanion.insert({
+    required String operationUuid,
+    required String kind,
+    required String contextJson,
+    required String payloadJson,
+    required String payloadHash,
+    required String state,
+    required bool replaySafe,
+    this.serverRecordId = const Value.absent(),
+    required DateTime createdAt,
+    this.lastAttemptAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : operationUuid = Value(operationUuid),
+       kind = Value(kind),
+       contextJson = Value(contextJson),
+       payloadJson = Value(payloadJson),
+       payloadHash = Value(payloadHash),
+       state = Value(state),
+       replaySafe = Value(replaySafe),
+       createdAt = Value(createdAt);
+  static Insertable<OperationRecord> custom({
+    Expression<String>? operationUuid,
+    Expression<String>? kind,
+    Expression<String>? contextJson,
+    Expression<String>? payloadJson,
+    Expression<String>? payloadHash,
+    Expression<String>? state,
+    Expression<bool>? replaySafe,
+    Expression<String>? serverRecordId,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? lastAttemptAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (operationUuid != null) 'operation_uuid': operationUuid,
+      if (kind != null) 'kind': kind,
+      if (contextJson != null) 'context_json': contextJson,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (state != null) 'state': state,
+      if (replaySafe != null) 'replay_safe': replaySafe,
+      if (serverRecordId != null) 'server_record_id': serverRecordId,
+      if (createdAt != null) 'created_at': createdAt,
+      if (lastAttemptAt != null) 'last_attempt_at': lastAttemptAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OperationRecordsCompanion copyWith({
+    Value<String>? operationUuid,
+    Value<String>? kind,
+    Value<String>? contextJson,
+    Value<String>? payloadJson,
+    Value<String>? payloadHash,
+    Value<String>? state,
+    Value<bool>? replaySafe,
+    Value<String?>? serverRecordId,
+    Value<DateTime>? createdAt,
+    Value<DateTime?>? lastAttemptAt,
+    Value<int>? rowid,
+  }) {
+    return OperationRecordsCompanion(
+      operationUuid: operationUuid ?? this.operationUuid,
+      kind: kind ?? this.kind,
+      contextJson: contextJson ?? this.contextJson,
+      payloadJson: payloadJson ?? this.payloadJson,
+      payloadHash: payloadHash ?? this.payloadHash,
+      state: state ?? this.state,
+      replaySafe: replaySafe ?? this.replaySafe,
+      serverRecordId: serverRecordId ?? this.serverRecordId,
+      createdAt: createdAt ?? this.createdAt,
+      lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (operationUuid.present) {
+      map['operation_uuid'] = Variable<String>(operationUuid.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (contextJson.present) {
+      map['context_json'] = Variable<String>(contextJson.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (state.present) {
+      map['state'] = Variable<String>(state.value);
+    }
+    if (replaySafe.present) {
+      map['replay_safe'] = Variable<bool>(replaySafe.value);
+    }
+    if (serverRecordId.present) {
+      map['server_record_id'] = Variable<String>(serverRecordId.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (lastAttemptAt.present) {
+      map['last_attempt_at'] = Variable<DateTime>(lastAttemptAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OperationRecordsCompanion(')
+          ..write('operationUuid: $operationUuid, ')
+          ..write('kind: $kind, ')
+          ..write('contextJson: $contextJson, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('state: $state, ')
+          ..write('replaySafe: $replaySafe, ')
+          ..write('serverRecordId: $serverRecordId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('lastAttemptAt: $lastAttemptAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$LocalDatabase extends GeneratedDatabase {
   _$LocalDatabase(QueryExecutor e) : super(e);
   $LocalDatabaseManager get managers => $LocalDatabaseManager(this);
   late final $CacheEntriesTable cacheEntries = $CacheEntriesTable(this);
+  late final $OperationRecordsTable operationRecords = $OperationRecordsTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [cacheEntries];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    cacheEntries,
+    operationRecords,
+  ];
 }
 
 typedef $$CacheEntriesTableCreateCompanionBuilder =
@@ -918,10 +1577,331 @@ typedef $$CacheEntriesTableProcessedTableManager =
       CacheEntry,
       PrefetchHooks Function()
     >;
+typedef $$OperationRecordsTableCreateCompanionBuilder =
+    OperationRecordsCompanion Function({
+      required String operationUuid,
+      required String kind,
+      required String contextJson,
+      required String payloadJson,
+      required String payloadHash,
+      required String state,
+      required bool replaySafe,
+      Value<String?> serverRecordId,
+      required DateTime createdAt,
+      Value<DateTime?> lastAttemptAt,
+      Value<int> rowid,
+    });
+typedef $$OperationRecordsTableUpdateCompanionBuilder =
+    OperationRecordsCompanion Function({
+      Value<String> operationUuid,
+      Value<String> kind,
+      Value<String> contextJson,
+      Value<String> payloadJson,
+      Value<String> payloadHash,
+      Value<String> state,
+      Value<bool> replaySafe,
+      Value<String?> serverRecordId,
+      Value<DateTime> createdAt,
+      Value<DateTime?> lastAttemptAt,
+      Value<int> rowid,
+    });
+
+class $$OperationRecordsTableFilterComposer
+    extends Composer<_$LocalDatabase, $OperationRecordsTable> {
+  $$OperationRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get contextJson => $composableBuilder(
+    column: $table.contextJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get replaySafe => $composableBuilder(
+    column: $table.replaySafe,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverRecordId => $composableBuilder(
+    column: $table.serverRecordId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OperationRecordsTableOrderingComposer
+    extends Composer<_$LocalDatabase, $OperationRecordsTable> {
+  $$OperationRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get contextJson => $composableBuilder(
+    column: $table.contextJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get replaySafe => $composableBuilder(
+    column: $table.replaySafe,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serverRecordId => $composableBuilder(
+    column: $table.serverRecordId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OperationRecordsTableAnnotationComposer
+    extends Composer<_$LocalDatabase, $OperationRecordsTable> {
+  $$OperationRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get contextJson => $composableBuilder(
+    column: $table.contextJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get state =>
+      $composableBuilder(column: $table.state, builder: (column) => column);
+
+  GeneratedColumn<bool> get replaySafe => $composableBuilder(
+    column: $table.replaySafe,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get serverRecordId => $composableBuilder(
+    column: $table.serverRecordId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => column,
+  );
+}
+
+class $$OperationRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$LocalDatabase,
+          $OperationRecordsTable,
+          OperationRecord,
+          $$OperationRecordsTableFilterComposer,
+          $$OperationRecordsTableOrderingComposer,
+          $$OperationRecordsTableAnnotationComposer,
+          $$OperationRecordsTableCreateCompanionBuilder,
+          $$OperationRecordsTableUpdateCompanionBuilder,
+          (
+            OperationRecord,
+            BaseReferences<
+              _$LocalDatabase,
+              $OperationRecordsTable,
+              OperationRecord
+            >,
+          ),
+          OperationRecord,
+          PrefetchHooks Function()
+        > {
+  $$OperationRecordsTableTableManager(
+    _$LocalDatabase db,
+    $OperationRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OperationRecordsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OperationRecordsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$OperationRecordsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> operationUuid = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> contextJson = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> state = const Value.absent(),
+                Value<bool> replaySafe = const Value.absent(),
+                Value<String?> serverRecordId = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> lastAttemptAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OperationRecordsCompanion(
+                operationUuid: operationUuid,
+                kind: kind,
+                contextJson: contextJson,
+                payloadJson: payloadJson,
+                payloadHash: payloadHash,
+                state: state,
+                replaySafe: replaySafe,
+                serverRecordId: serverRecordId,
+                createdAt: createdAt,
+                lastAttemptAt: lastAttemptAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String operationUuid,
+                required String kind,
+                required String contextJson,
+                required String payloadJson,
+                required String payloadHash,
+                required String state,
+                required bool replaySafe,
+                Value<String?> serverRecordId = const Value.absent(),
+                required DateTime createdAt,
+                Value<DateTime?> lastAttemptAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OperationRecordsCompanion.insert(
+                operationUuid: operationUuid,
+                kind: kind,
+                contextJson: contextJson,
+                payloadJson: payloadJson,
+                payloadHash: payloadHash,
+                state: state,
+                replaySafe: replaySafe,
+                serverRecordId: serverRecordId,
+                createdAt: createdAt,
+                lastAttemptAt: lastAttemptAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OperationRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$LocalDatabase,
+      $OperationRecordsTable,
+      OperationRecord,
+      $$OperationRecordsTableFilterComposer,
+      $$OperationRecordsTableOrderingComposer,
+      $$OperationRecordsTableAnnotationComposer,
+      $$OperationRecordsTableCreateCompanionBuilder,
+      $$OperationRecordsTableUpdateCompanionBuilder,
+      (
+        OperationRecord,
+        BaseReferences<
+          _$LocalDatabase,
+          $OperationRecordsTable,
+          OperationRecord
+        >,
+      ),
+      OperationRecord,
+      PrefetchHooks Function()
+    >;
 
 class $LocalDatabaseManager {
   final _$LocalDatabase _db;
   $LocalDatabaseManager(this._db);
   $$CacheEntriesTableTableManager get cacheEntries =>
       $$CacheEntriesTableTableManager(_db, _db.cacheEntries);
+  $$OperationRecordsTableTableManager get operationRecords =>
+      $$OperationRecordsTableTableManager(_db, _db.operationRecords);
 }
