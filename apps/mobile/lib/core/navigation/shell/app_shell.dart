@@ -359,8 +359,11 @@ class DestinationActions extends ConsumerWidget {
               when availability != ActionAvailability.hidden) ...[
             const SizedBox(height: 24),
             FilledButton.icon(
-              onPressed: availability == ActionAvailability.enabled
-                  ? () => ScaffoldMessenger.of(context).showSnackBar(
+              onPressed: availability != ActionAvailability.enabled
+                  ? null
+                  : action.route != null
+                  ? () => context.push(action.route!)
+                  : () => ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         behavior: SnackBarBehavior.floating,
                         content: Text(
@@ -368,8 +371,7 @@ class DestinationActions extends ConsumerWidget {
                           '${action.ticket ?? destination.ticket}.',
                         ),
                       ),
-                    )
-                  : null,
+                    ),
               icon: Icon(action.icon),
               label: Text(action.label),
             ),
