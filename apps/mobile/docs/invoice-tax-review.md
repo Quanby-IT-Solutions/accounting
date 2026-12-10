@@ -34,7 +34,8 @@ entries.
 ## Where the treatments come from
 
 A separate `GET /workspace-data/products-services` (field `taxOptions`) loads
-them: one extra request. If it fails, the section says so, offers Retry, and
+them: one extra request, sent when the first item is added (opening the editor
+sends nothing). If it fails, the section says so, offers Retry, and
 lines use their item's tax setting.
 
 ## Request body
