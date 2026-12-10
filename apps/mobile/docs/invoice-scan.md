@@ -3,8 +3,9 @@
 The new-invoice editor has a **Scan document** button under the header. It
 opens a sheet where the user photographs or picks a source document, such
 as a paper invoice, and sends it to the server's OCR. The sheet hands the
-OCR result back to the editor. Nothing in the draft changes: reviewing and
-applying the result is INV-13.
+OCR result back to the editor. The sheet itself changes nothing in the
+draft. Reviewing and applying the result is described in
+[invoice-ocr-review.md](invoice-ocr-review.md) (INV-13).
 
 The editor already requires `invoice.draft.write`, so the button is only
 shown to users who can create invoice drafts.
