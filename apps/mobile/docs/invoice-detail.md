@@ -63,6 +63,16 @@ A ready version's bytes are kept in the workspace's PDF directory (`WorkspaceCac
 - A refusal (403 or 404) deletes the kept copy and shows denied.
 - A pending, unavailable or integrity answer shows that state, never the kept copy.
 
+## Retrying a failed PDF (INV-3)
+
+A version whose archive entry is `failed` (still pending, with an error code) shows **Retry PDF preparation** under it, for a user with `invoice.document.retry` (write on `/accounting/sales-invoice`). It is hidden in a read-only workspace or without the grant, and disabled with a reason while access is being checked or the phone is offline.
+
+- One tap sends one `POST /accounting/documents/{id}/retry` (`WriteOperation.documentRetry`, replay-safe, 70 s receive timeout because the server renders before it answers). The button is disabled while the request is in flight.
+- The answer is `ready` or `pending`. Either way the app reloads the version list. While the server keeps the old error code, the version is shown as "PDF being prepared" with "Retry requested. The record is saved; its PDF is being prepared." Up to three read-only checks follow (3 s, 6 s, 12 s). They never send another retry. If it is still not ready, the notice says so and Retry is offered again.
+- A lost answer is resent once with the same key by `sendWrite`. If that is lost too, the notice says it could not be confirmed. The next tap first reloads the list and sends a new retry only if the version is still failed.
+- 403 shows "You do not have permission to retry this PDF." and refreshes access. 404 shows the version is gone. 409 means a retry is already running. Only fixed wording is shown, never the server's text.
+- The backend is unchanged (no contract, schema or behaviour change). The archive worker's own backoff applies; the app does not add a delay between taps.
+
 ## Logs (P14)
 
 No PDF URL, document key or bytes are logged by the app. Requests and failures are classified by status and code only.
@@ -76,5 +86,7 @@ The document archive controller (`apps/backend/src/modules/document-archive/docu
 ## Tests
 
 - `test/invoice_detail_test.dart`: parsers, statuses, failure codes, requests, the PDF cache, and the screen (states, viewer, draft, accessibility, 200% text).
+- `test/invoice_document_retry_test.dart` (INV-3): the repository, replay with the same key, every refusal, unconfirmed answers, and the screen.
 - `integration_test/invoice_detail_test.dart`: the device proof against the sandbox. Seed with `node apps/mobile/integration_test/support/documents_seed.mjs` (also applies `register_seed.sql`).
+- `apps/backend/test/document-archive-retry.e2e-spec.ts` (INV-3): replay with the same key does not process again; unknown id 404; no grant 403.
 - `apps/backend/test/document-archive-denial.e2e-spec.ts`: exact bytes, 503 pending, the audited 403, and the long draft preview (needs poppler's `pdftotext` and `pdfinfo`).

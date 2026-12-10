@@ -8,7 +8,10 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/features/invoices/presentation/providers/document_retry_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -228,7 +231,7 @@ class _Versions extends ConsumerWidget {
   }
 }
 
-class _VersionTile extends StatelessWidget {
+class _VersionTile extends ConsumerWidget {
   const _VersionTile({
     required this.invoiceId,
     required this.version,
@@ -240,47 +243,117 @@ class _VersionTile extends StatelessWidget {
   final bool original;
 
   @override
-  Widget build(BuildContext context) {
-    final ready = version.status == DocumentStatus.ready;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final retry = ref.watch(documentRetryProvider(invoiceId));
+    // The archive keeps a failed version's error code until its PDF is ready,
+    // so a retry the server accepted shows as "being prepared" meanwhile.
+    final status =
+        version.status != DocumentStatus.ready &&
+            retry.requested.contains(version.id)
+        ? DocumentStatus.pending
+        : version.status;
+    final ready = status == DocumentStatus.ready;
     final title = original
         ? '${version.eventLabel} (original)'
         : version.eventLabel;
     final saved = 'Saved ${formatManilaInstant(version.createdAt)}';
-    final note = switch (version.status) {
+    final note = switch (status) {
       DocumentStatus.ready => 'Open to view, share or print.',
       DocumentStatus.pending =>
         'The record is saved. Its PDF is still being prepared.',
       DocumentStatus.failed =>
         'The record is saved. Preparing its PDF failed and will be retried.',
     };
+    final access = ref.watch(accessProvider).value;
+    // Hidden unless the capability is granted (INV-3 AC3): a read-only
+    // workspace or a missing grant shows no Retry at all.
+    final availability = access == null || status != DocumentStatus.failed
+        ? ActionAvailability.hidden
+        : actionAvailability(
+            access,
+            Capability.invoiceDocumentRetry,
+            revalidation: ref.watch(resumeRevalidationProvider),
+          );
+    final canRetry =
+        availability == ActionAvailability.enabled ||
+        availability == ActionAvailability.checking ||
+        availability == ActionAvailability.offline;
+    final busy = retry.busy.contains(version.id);
+    final notice = retry.notices[version.id];
     return Card(
-      child: Semantics(
-        container: true,
-        button: ready,
-        label: '$title, $saved, document status ${version.status.label}. $note',
-        excludeSemantics: true,
-        onTap: ready ? () => _open(context) : null,
-        child: ListTile(
-          enabled: true,
-          onTap: ready ? () => _open(context) : null,
-          leading: Icon(
-            ready
-                ? Icons.picture_as_pdf_outlined
-                : version.status == DocumentStatus.failed
-                ? Icons.error_outline
-                : Icons.hourglass_empty,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            container: true,
+            button: ready,
+            label: '$title, $saved, document status ${status.label}. $note',
+            excludeSemantics: true,
+            onTap: ready ? () => _open(context) : null,
+            child: ListTile(
+              enabled: true,
+              onTap: ready ? () => _open(context) : null,
+              leading: Icon(
+                ready
+                    ? Icons.picture_as_pdf_outlined
+                    : status == DocumentStatus.failed
+                    ? Icons.error_outline
+                    : Icons.hourglass_empty,
+              ),
+              title: Text(title),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('$saved\n$note'),
+                  const SizedBox(height: 6),
+                  _Tag('Document: ${status.label}'),
+                ],
+              ),
+              isThreeLine: true,
+            ),
           ),
-          title: Text(title),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('$saved\n$note'),
-              const SizedBox(height: 6),
-              _Tag('Document: ${version.status.label}'),
-            ],
-          ),
-          isThreeLine: true,
-        ),
+          if (canRetry || notice != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (canRetry)
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed:
+                          busy || availability != ActionAvailability.enabled
+                          ? null
+                          : () => ref
+                                .read(documentRetryProvider(invoiceId).notifier)
+                                .retry(version.id),
+                      icon: busy
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh),
+                      label: Text(busy ? 'Retrying…' : 'Retry PDF preparation'),
+                    ),
+                  if (canRetry && availability != ActionAvailability.enabled)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(disabledReason(availability) ?? ''),
+                    ),
+                  if (notice != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(notice.message),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -30,6 +30,8 @@ and a changed body with the same key is refused with 409.
 | `setup.skipStep`         | `POST /setup/skip-step`         | `{step}`                                                      | per step tapped                         | **Yes**: same key returns the stored state and the row is not written again; a different step with that key is a 409. The write itself is a set union.     | `mobile-idempotency.e2e-spec.ts` › setup.skipStep         | WSP-3  |
 | `setup.finishOnboarding` | `POST /setup/finish-onboarding` | `{}`                                                          | per tap                                 | **Yes**: same key returns the stored answer; `finished_at` is set once (`COALESCE`), even under a new key.                                                 | `mobile-idempotency.e2e-spec.ts` › setup.finishOnboarding | WSP-3  |
 | `setup.saveCompany`      | `POST /setup/save-step`         | `{step: "company", draft}` (the loaded record with the edits) | per edit, kept until the server answers | **Yes**: same key and body return the stored answer and the company is not updated again (`updated_at` unchanged); a changed draft with that key is a 409. | `mobile-idempotency.e2e-spec.ts` › setup.saveCompany      | SET-1  |
+| `document.retry`         | `POST /accounting/documents/{id}/retry` | `{}` | per tap on a failed version | **Yes**: same key returns the stored answer (`ready` or `pending`) and the document is not processed again (attempt count unchanged). Retrying a PDF that is already ready only re-checks it. | `document-archive-retry.e2e-spec.ts` › replay | INV-3 |
+
 
 ## Adding a row
 
