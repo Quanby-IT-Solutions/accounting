@@ -50,6 +50,8 @@ class AccessRepository {
   }
 }
 
+Duration? _noRetry(int retryCount, Object error) => null;
+
 @riverpod
 AccessRepository accessRepository(Ref ref) =>
     AccessRepository(ref.watch(dioProvider));
@@ -57,8 +59,10 @@ AccessRepository accessRepository(Ref ref) =>
 /// The current workspace's access, or `null` while no workspace is resolved.
 /// Refetched for every new workspace. `ref.invalidate(accessProvider)` re-reads
 /// it in place, keeping the previous value visible while it loads (the
-/// "refreshing" state); the shell does so on resume and on a tab change.
-@riverpod
+/// "refreshing" state); the resume check (WSP-4) and a tab change do so.
+/// No automatic retry: a failure shows its state and Retry (P01), and the
+/// resume check must not wait out a retry loop before saying it is offline.
+@Riverpod(retry: _noRetry)
 Future<Access?> access(Ref ref) async {
   final workspace = ref.watch(currentWorkspaceProvider);
   if (workspace == null) return null;

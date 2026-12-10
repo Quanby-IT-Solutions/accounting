@@ -58,7 +58,9 @@ String _$accessRepositoryHash() => r'a74eef14e4d20b04bbbb104778d7df43a674a2d2';
 /// The current workspace's access, or `null` while no workspace is resolved.
 /// Refetched for every new workspace. `ref.invalidate(accessProvider)` re-reads
 /// it in place, keeping the previous value visible while it loads (the
-/// "refreshing" state); the shell does so on resume and on a tab change.
+/// "refreshing" state); the resume check (WSP-4) and a tab change do so.
+/// No automatic retry: a failure shows its state and Retry (P01), and the
+/// resume check must not wait out a retry loop before saying it is offline.
 
 @ProviderFor(access)
 const accessProvider = AccessProvider._();
@@ -66,7 +68,9 @@ const accessProvider = AccessProvider._();
 /// The current workspace's access, or `null` while no workspace is resolved.
 /// Refetched for every new workspace. `ref.invalidate(accessProvider)` re-reads
 /// it in place, keeping the previous value visible while it loads (the
-/// "refreshing" state); the shell does so on resume and on a tab change.
+/// "refreshing" state); the resume check (WSP-4) and a tab change do so.
+/// No automatic retry: a failure shows its state and Retry (P01), and the
+/// resume check must not wait out a retry loop before saying it is offline.
 
 final class AccessProvider
     extends $FunctionalProvider<AsyncValue<Access?>, Access?, FutureOr<Access?>>
@@ -74,12 +78,14 @@ final class AccessProvider
   /// The current workspace's access, or `null` while no workspace is resolved.
   /// Refetched for every new workspace. `ref.invalidate(accessProvider)` re-reads
   /// it in place, keeping the previous value visible while it loads (the
-  /// "refreshing" state); the shell does so on resume and on a tab change.
+  /// "refreshing" state); the resume check (WSP-4) and a tab change do so.
+  /// No automatic retry: a failure shows its state and Retry (P01), and the
+  /// resume check must not wait out a retry loop before saying it is offline.
   const AccessProvider._()
     : super(
         from: null,
         argument: null,
-        retry: null,
+        retry: _noRetry,
         name: r'accessProvider',
         isAutoDispose: true,
         dependencies: null,
@@ -100,4 +106,4 @@ final class AccessProvider
   }
 }
 
-String _$accessHash() => r'3d550df5eec865a4b5212967cfb621cf03147528';
+String _$accessHash() => r'29c914496b7aa7b63f7a6f04b2c640d6fd85d7a8';

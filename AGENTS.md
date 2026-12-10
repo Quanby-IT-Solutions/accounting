@@ -527,6 +527,7 @@ Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed
 - Money is a decimal string end to end; never parse it into `double` for a total, VAT or credit (P05). Business dates are Asia/Manila (P06). The server allocates invoice numbers (P07).
 - Offline: only prepared draft invoices may ever work offline; no automatic offline mutation queue (P12).
 - Cache (WSP-2): read screens cache only through `WorkspaceCacheStore` with `CacheContext.of(currentWorkspace)`: an encrypted `cache_entry` row or the context's PDF directory. Never `shared_preferences`, plain files or a provider that outlives the workspace. The purge on switch, sign-out and access loss covers only data stored that way (`apps/mobile/docs/workspace-cache.md`).
+- Resume (WSP-4): `ResumeRevalidation` (`core/lifecycle/resume_revalidation.dart`) is the only resume handler; don't add another `AppLifecycleListener` for data. A gated action takes its availability from `actionAvailability(access, key, revalidation: ...)`, so it stays disabled while access is being, or could not be, rechecked. Writes go through the shared Dio, where `ContextGenerationInterceptor.writesPaused` refuses them meanwhile; never queue or replay one (P12).
 - No self-service account deletion (PRD D8) and no sign-up screen: accounts are created by administrators.
 
 ## Testing

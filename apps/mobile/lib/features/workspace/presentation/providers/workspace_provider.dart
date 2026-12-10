@@ -459,6 +459,54 @@ class WorkspaceController extends _$WorkspaceController {
   /// Tries again after a failed load.
   void retry() => ref.invalidateSelf();
 
+  /// Checks the ready workspace against the server after the app was away
+  /// (WSP-4, RF-2).
+  ///
+  /// Still offered: it is bound again under a new context generation, so
+  /// every open view reloads from the server and nothing loaded before the
+  /// app went away is kept (P03). Gone (another company in the session, the
+  /// branch removed or no longer assigned, or a 403): treated like lost
+  /// access, so it is purged and the user chooses again. No answer throws and
+  /// changes nothing; the caller keeps the app read-only.
+  Future<void> revalidate() async {
+    final current = readyWorkspace(state);
+    final userId = _userId;
+    if (current == null || userId == null) return;
+    final run = ++_run;
+    final BranchWorkspaceDirectory directory;
+    try {
+      directory = await _repository.loadBranches();
+    } on WorkspaceUnavailable {
+      // Refused (403). The interceptor may already have reported it.
+      if (run == _run && readyWorkspace(state) == current) _onRejected();
+      return;
+    } on WorkspaceUnverified {
+      if (run == _run && readyWorkspace(state) == current) _onRejected();
+      return;
+    }
+    if (run != _run || readyWorkspace(state) != current) return;
+    final branchId = current.branchId;
+    final stillOffered =
+        directory.companyId == current.companyId &&
+        (branchId == null
+            ? directory.isAdmin && directory.branches.length > 1
+            : directory.byId(branchId) != null);
+    if (!stillOffered) {
+      _onRejected();
+      return;
+    }
+    _leaveContext();
+    state = AsyncData(
+      _ready(
+        userId,
+        directory,
+        current.companyName,
+        branchId ?? _allBranches,
+        canSwitchCompany: current.canSwitchCompany,
+      ),
+    );
+  }
+
   void _onRejected() {
     // Server access to this context was lost: its cache goes too (WSP-2).
     final lost = readyWorkspace(state);

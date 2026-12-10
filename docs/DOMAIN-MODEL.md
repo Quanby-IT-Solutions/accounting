@@ -6,7 +6,7 @@ Names here are binding for every mobile ticket. Server table names are taken fro
 | Term | Meaning |
 |---|---|
 | **Workspace context** | The tuple *(environment, user, company, branch)*. `branch` is a branch ID or `all`. It is sent as `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` (P02). |
-| **Context generation** | A local counter that increases on every company or branch switch, sign-out or resume. A response tagged with an older generation is discarded (P03). |
+| **Context generation** | A local counter that increases on every company or branch switch, sign-out, or resume after more than 60 s away (WSP-4). A response tagged with an older generation is discarded (P03). |
 | **Seller** | The company invoices are issued for. A firm administrator picks it from client workspaces; everyone else uses their home company. |
 | **Issuing branch** | A concrete branch. Required to create, post, credit or record downtime evidence. |
 | **Reporting context** | `branch = all`. Read and report only; it can never issue (P04). |

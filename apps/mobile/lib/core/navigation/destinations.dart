@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 
 /// Where a destination sits in the shell (guide §1, `docs/navigation.md`).
 enum DestinationGroup { tab, setup, offline, account }
@@ -309,11 +310,35 @@ String firstVisibleTab(Access access) => shellDestinations
 
 /// How an action shows: [enabled] when its key is granted; disabled with a
 /// reason when only the context blocks it ([readOnly]: a read-only
-/// workspace, G08; [allBranches]: the "All branches" reporting context, P04);
-/// [hidden] when the grant is missing.
-enum ActionAvailability { enabled, readOnly, allBranches, hidden }
+/// workspace, G08; [allBranches]: the "All branches" reporting context, P04;
+/// [checking] and [offline]: access is being, or could not be, confirmed
+/// after the app came back, WSP-4); [hidden] when the grant is missing.
+enum ActionAvailability {
+  enabled,
+  readOnly,
+  allBranches,
+  checking,
+  offline,
+  hidden,
+}
 
-ActionAvailability actionAvailability(Access access, String capability) {
+/// [revalidation] is the resume check (WSP-4): until it confirms access, a
+/// granted action is shown disabled with the reason, never enabled.
+ActionAvailability actionAvailability(
+  Access access,
+  String capability, {
+  RevalidationState revalidation = RevalidationState.idle,
+}) {
+  final granted = _grantAvailability(access, capability);
+  if (granted != ActionAvailability.enabled) return granted;
+  return switch (revalidation.phase) {
+    RevalidationPhase.idle => ActionAvailability.enabled,
+    RevalidationPhase.checking => ActionAvailability.checking,
+    RevalidationPhase.unconfirmed => ActionAvailability.offline,
+  };
+}
+
+ActionAvailability _grantAvailability(Access access, String capability) {
   if (access.can(capability)) return ActionAvailability.enabled;
   final facts = access.facts;
   bool grantedIf({required bool readOnly, required bool concrete}) =>
@@ -333,8 +358,20 @@ String? disabledReason(ActionAvailability availability) =>
     switch (availability) {
       ActionAvailability.readOnly => readOnlyReason,
       ActionAvailability.allBranches => allBranchesReason,
+      ActionAvailability.checking => checkingAccessReason,
+      ActionAvailability.offline => unconfirmedAccessReason,
       _ => null,
     };
+
+/// The reason shown on actions while access is checked after a resume
+/// (WSP-4).
+const checkingAccessReason =
+    'Checking your session and workspace. Changes are paused until it '
+    'finishes.';
+
+/// The reason shown on actions when that check could not finish (WSP-4).
+const unconfirmedAccessReason =
+    'Your access could not be checked. Changes are paused until it can be.';
 
 /// The reason shown on an action disabled by a read-only workspace (G08).
 const readOnlyReason =

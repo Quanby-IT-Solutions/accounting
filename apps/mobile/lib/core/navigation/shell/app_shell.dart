@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -13,9 +14,11 @@ import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 /// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
 /// each tab shown only when its `*.view` key is granted.
 ///
-/// Grants are re-read on resume and when a tab is tapped. If a refresh takes
-/// away the destination on screen, the shell leaves it for the first allowed
-/// tab and says why (AC4).
+/// Grants are re-read on resume ([ResumeRevalidation], WSP-4) and when a tab
+/// is tapped. If a refresh takes away the destination on screen, the shell
+/// leaves it for the first allowed tab and says why (AC4). While the resume
+/// check runs the page stays, marked refreshing; if it cannot finish, an
+/// offline (or failed) notice with Retry says the app is read-only.
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.child});
 
@@ -26,8 +29,6 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  late final AppLifecycleListener _lifecycle;
-
   /// Holds the whole shell for keyboard traversal; never focused itself.
   final _focusRoot = FocusNode(
     debugLabel: 'AppShell',
@@ -36,16 +37,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   );
 
   @override
-  void initState() {
-    super.initState();
-    _lifecycle = AppLifecycleListener(
-      onResume: () => ref.invalidate(accessProvider),
-    );
-  }
-
-  @override
   void dispose() {
-    _lifecycle.dispose();
     _focusRoot.dispose();
     super.dispose();
   }
@@ -141,7 +133,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4),
           child: RefreshingIndicator(
-            active: access.isLoading && current != null,
+            active:
+                (access.isLoading && current != null) ||
+                ref.watch(resumeRevalidationProvider).phase ==
+                    RevalidationPhase.checking,
           ),
         ),
       ),
@@ -150,6 +145,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           children: [
             // The context every screen works in (WSP-1).
             const WorkspaceBanner(),
+            const _UnconfirmedAccessNotice(),
             Expanded(
               // Its own semantics container: the nested navigator's route
               // blocks the semantics of whatever is painted before it in the
@@ -186,6 +182,56 @@ class _AppShellState extends ConsumerState<AppShell> {
                   ),
               ],
             ),
+    );
+  }
+}
+
+/// Shown when the resume check could not confirm access (WSP-4): the page
+/// below keeps what it had, read-only, and nothing is sent until Retry or the
+/// next resume confirms it.
+class _UnconfirmedAccessNotice extends ConsumerWidget {
+  const _UnconfirmedAccessNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final check = ref.watch(resumeRevalidationProvider);
+    if (check.phase != RevalidationPhase.unconfirmed) {
+      return const SizedBox.shrink();
+    }
+    final offline = check.failure == ViewState.offline;
+    final copy = StateView.defaults(check.failure ?? ViewState.failed);
+    final theme = Theme.of(context);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Material(
+        color: theme.colorScheme.surfaceContainerHighest,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          child: Row(
+            children: [
+              Icon(copy.icon, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  offline
+                      ? 'You’re offline. Showing what was loaded earlier, '
+                            'read-only. Nothing is sent until your access is '
+                            'checked.'
+                      : 'Your access could not be checked. Showing what was '
+                            'loaded earlier, read-only.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+              TextButton(
+                onPressed: () =>
+                    ref.read(resumeRevalidationProvider.notifier).revalidate(),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -254,6 +300,7 @@ class DestinationPage extends ConsumerWidget {
     final access = ref.watch(accessProvider).value;
     if (access == null) return const StateView(ViewState.loading);
     if (!destination.visible(access)) return const StateView(ViewState.denied);
+    final revalidation = ref.watch(resumeRevalidationProvider);
     final theme = Theme.of(context);
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -268,7 +315,11 @@ class DestinationPage extends ConsumerWidget {
           style: theme.textTheme.bodyMedium,
         ),
         for (final action in destination.actions)
-          if (actionAvailability(access, action.capability)
+          if (actionAvailability(
+                access,
+                action.capability,
+                revalidation: revalidation,
+              )
               case final availability
               when availability != ActionAvailability.hidden) ...[
             const SizedBox(height: 24),

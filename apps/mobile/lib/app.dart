@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/theme/theme_provider.dart';
 
@@ -24,6 +25,9 @@ class App extends ConsumerWidget {
       theme: light,
       darkTheme: dark,
       routerConfig: router,
+      // Session and workspace are checked again on resume (WSP-4).
+      builder: (context, child) =>
+          ResumeRevalidationScope(child: child ?? const SizedBox.shrink()),
     );
   }
 }

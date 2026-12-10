@@ -14,9 +14,21 @@ class StaleContextResponse implements Exception {
   final bool unconfirmed;
 }
 
+/// A write refused on the device because the session and workspace are being
+/// rechecked after the app came back (WSP-4). It never reached the server.
+class WritesPaused implements Exception {
+  const WritesPaused();
+}
+
 /// Tags every request with the workspace context generation it was sent
 /// under, and discards any answer that arrives after the generation moved on
 /// (WSP-1, risky flow RF-2).
+///
+/// While [writesPaused] is set (a resume revalidation is running or could not
+/// finish, WSP-4), every write (any method but GET and HEAD) outside `/auth`
+/// is refused here, before it is sent, with [WritesPaused]. Nothing is queued
+/// or replayed later: the caller sees the refusal and the screen keeps its
+/// entered values.
 ///
 /// Cancelling in-flight requests on a switch ([WorkspaceInterceptor.reset])
 /// stops most late answers; this catches the rest: a response already on its
@@ -69,9 +81,24 @@ class ContextGenerationInterceptor extends Interceptor {
     );
   }
 
+  /// Writes are refused until the session and workspace are confirmed again
+  /// (WSP-4).
+  bool writesPaused = false;
+
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    if (!_isAuth(options.uri.path)) options.extra[_key] = _generation;
+    final auth = _isAuth(options.uri.path);
+    if (writesPaused && !auth && !_isRead(options)) {
+      return handler.reject(
+        DioException(
+          requestOptions: options,
+          type: DioExceptionType.cancel,
+          error: const WritesPaused(),
+          message: 'Changes are paused while access is checked again',
+        ),
+      );
+    }
+    if (!auth) options.extra[_key] = _generation;
     handler.next(options);
   }
 

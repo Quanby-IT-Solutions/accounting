@@ -71,6 +71,22 @@ class AuthState extends _$AuthState {
     }
   }
 
+  /// Checks the session again when the app comes back (WSP-4, RF-1). An empty
+  /// answer runs [handleRevoked] (the FND-3 revocation path) and returns
+  /// `false`. No answer throws [SessionCheckFailed] and changes nothing: the
+  /// caller keeps the app read-only, never signs out (P01). The state is not
+  /// replaced on success, so the workspace is not rebuilt by this check.
+  Future<bool> revalidateSession() async {
+    if (state.value == null) return false;
+    final session = await ref.read(authRepositoryProvider).getSession();
+    if (session == null) {
+      await handleRevoked();
+      return false;
+    }
+    _sessionEvents.markSignedIn();
+    return true;
+  }
+
   /// The server ended the session (an authenticated call answered 401, or a
   /// session check came back empty): go to sign-in without calling the
   /// server. Workspace data leaves the view because the workspace controller
