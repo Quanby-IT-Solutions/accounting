@@ -82,6 +82,32 @@ check.
 - **Web:** `apps/web` is unchanged. Its unpaged list is untouched by INV-1,
   which the backend e2e checks, and the web typecheck is clean.
 
+## Claude in Chrome: the web callers of the changed endpoint
+
+Run in real Chrome (Claude in Chrome) on the INV-1 code: a fresh sandbox
+backend (`SANDBOX_EXTRA_ORIGINS=http://localhost:3001`), seeded with
+`register_seed.sql`, and the web app rebuilt against the changed contract on
+`localhost:3001`. The owner signed in as the business administrator; Claude
+never handled the password.
+
+| Page                        | Console    | Network                                                                                                                     |
+| --------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `/login`                    | 0 messages | all 200                                                                                                                     |
+| `/dashboard`                | 0 messages | every `/api/v1/*` call 200 (`invoice-reports` 200)                                                                          |
+| `/accounting/sales-invoice` | 0 messages | 30 API calls, all 200. The unchanged unpaged `salesInvoices.list` returns 200 and renders the seeded `0000770005`           |
+| `/accounting/credit-memo`   | 0 messages | Every call 200, except one `salesInvoices.list?branchId=2` cancelled by the browser (`ERR_ABORTED`), then repeated with 200 |
+
+**The cancelled request.** It is the web app's own TanStack query
+cancellation, and it happened on two loads in a row:
+
+- `credit-memo-workspace.tsx` passes the query's abort `signal`.
+- Its key includes the company, user and branch, which resolve while the
+  page loads, so the outdated request is cancelled and refetched.
+
+That file was last changed on Dec 4, before INV-1. INV-1 changes no web code,
+and the unpaged list it calls is unchanged (the backend e2e checks this). So
+this is existing, intended client behaviour, not a failure from INV-1.
+
 ## Final run (on this code)
 
 | Check                                                              | Result                                                                                                                                                                                                                                                                             |
