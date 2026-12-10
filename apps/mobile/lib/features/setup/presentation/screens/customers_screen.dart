@@ -1,0 +1,525 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/setup/data/customers.dart';
+import 'package:mobile/features/setup/presentation/providers/customers_provider.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+
+/// The web form's rules (Customers page `validateDraft`), checked before
+/// sending. The server checks them again (SET-7 AC1); its answer wins.
+Map<String, String> validateCustomerDraft(Map<String, String> draft) {
+  final errors = <String, String>{};
+  String v(String key) => (draft[key] ?? '').trim();
+  if (v('customerNo').isEmpty) {
+    errors['customerNo'] = 'Customer number is required.';
+  }
+  if (v('name').isEmpty) errors['name'] = 'Customer name is required.';
+  if (v('type') != 'Walk-in') {
+    for (final (key, label) in const [
+      ('tin', 'TIN'),
+      ('email', 'Email'),
+      ('phone', 'Phone'),
+      ('address', 'Address'),
+    ]) {
+      if (v(key).isEmpty) errors[key] = '$label is required.';
+    }
+  }
+  final limit = v('creditLimit');
+  if (limit.isNotEmpty && !RegExp(r'^\d{1,14}(\.\d{1,2})?$').hasMatch(limit)) {
+    errors['creditLimit'] = 'Credit limit must be zero or a positive amount.';
+  }
+  return errors;
+}
+
+/// Customers (SET-7, M21): the list, with archived records behind a filter.
+class CustomersScreen extends ConsumerStatefulWidget {
+  const CustomersScreen({super.key});
+
+  @override
+  ConsumerState<CustomersScreen> createState() => _CustomersScreenState();
+}
+
+class _CustomersScreenState extends ConsumerState<CustomersScreen> {
+  final _search = TextEditingController();
+  bool _showArchived = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(Customer? customer) async {
+    final saved = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => CustomerFormScreen(customer: customer)),
+    );
+    if (saved != null && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    if (access == null || workspace == null) {
+      return const StateView(ViewState.loading);
+    }
+    if (!access.grant(GrantRoutes.customers)) {
+      return const StateView(ViewState.denied);
+    }
+    final availability = actionAvailability(
+      access,
+      Capability.setupCustomerManage,
+      revalidation: ref.watch(resumeRevalidationProvider),
+    );
+    final customers = ref.watch(customersProvider);
+    return switch (customers) {
+      AsyncData(:final value) => RefreshIndicator(
+        onRefresh: () => ref.refresh(customersProvider.future),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Semantics(
+              header: true,
+              child: Text('Customers', style: theme.textTheme.headlineSmall),
+            ),
+            const SizedBox(height: 12),
+            if (availability != ActionAvailability.hidden &&
+                availability != ActionAvailability.readOnly)
+              FilledButton.icon(
+                onPressed: availability == ActionAvailability.enabled
+                    ? () => _open(null)
+                    : null,
+                icon: const Icon(Icons.add),
+                label: const Text('Add customer'),
+              ),
+            if (availability != ActionAvailability.enabled) ...[
+              const SizedBox(height: 8),
+              Text(
+                disabledReason(availability) ??
+                    'Your account can view customers but not change them.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Search customers',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show archived and inactive'),
+              value: _showArchived,
+              onChanged: (value) => setState(() => _showArchived = value),
+            ),
+            ..._rows(value),
+          ],
+        ),
+      ),
+      AsyncError(:final error) => StateView(
+        viewStateForError(error),
+        onRetry: () => ref.invalidate(customersProvider),
+      ),
+      _ => const StateView(ViewState.loading),
+    };
+  }
+
+  List<Widget> _rows(List<Customer> all) {
+    final query = _search.text.trim().toLowerCase();
+    final shown = all.where((c) {
+      if (!_showArchived && !c.active) return false;
+      if (query.isEmpty) return true;
+      return c.name.toLowerCase().contains(query) ||
+          c.customerNo.toLowerCase().contains(query) ||
+          c.text('tin').toLowerCase().contains(query);
+    }).toList();
+    if (shown.isEmpty) {
+      return [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Text('No customers match.', textAlign: TextAlign.center),
+        ),
+      ];
+    }
+    return [
+      for (final customer in shown)
+        Card(
+          child: ListTile(
+            onTap: () => _open(customer),
+            title: Text(customer.name),
+            subtitle: Text(
+              '${customer.customerNo} · ${customer.type}\n'
+              'AR: ${customer.arStatus} · Credit limit ${customer.creditLimit}',
+            ),
+            isThreeLine: true,
+            trailing: Wrap(
+              spacing: 4,
+              direction: Axis.vertical,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              children: [
+                if (customer.protected) const _Tag('Protected'),
+                if (!customer.active) _Tag(customer.status),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).colorScheme.outline),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+  );
+}
+
+const _textFields = <(String, String, TextInputType)>[
+  ('customerNo', 'Customer number', TextInputType.text),
+  ('name', 'Customer name', TextInputType.text),
+  ('tin', 'TIN', TextInputType.text),
+  ('email', 'Email', TextInputType.emailAddress),
+  ('phone', 'Phone', TextInputType.phone),
+  ('address', 'Address', TextInputType.streetAddress),
+  (
+    'creditLimit',
+    'Credit limit',
+    TextInputType.numberWithOptions(decimal: true),
+  ),
+  ('notes', 'Notes', TextInputType.multiline),
+];
+
+/// Add or edit one customer, and archive or restore it (SET-7).
+class CustomerFormScreen extends ConsumerStatefulWidget {
+  const CustomerFormScreen({super.key, this.customer});
+
+  /// `null` adds a new customer.
+  final Customer? customer;
+
+  @override
+  ConsumerState<CustomerFormScreen> createState() => _CustomerFormScreenState();
+}
+
+class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
+  late final Map<String, TextEditingController> _text;
+  late String _type;
+  late String _arStatus;
+  final _errors = <String, String>{};
+  String? _banner;
+  bool _busy = false;
+  Object? _workspace;
+
+  /// The intent's key, kept until the server answers (P08, P09).
+  String? _key;
+
+  Customer? get _saved => widget.customer;
+  bool get _protected => _saved?.protected ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = _saved;
+    _text = {
+      for (final (key, _, _) in _textFields)
+        key: TextEditingController(
+          text: c == null ? (key == 'creditLimit' ? '0.00' : '') : c.text(key),
+        )..addListener(_changed),
+    };
+    _type = c != null && customerTypes.contains(c.type) ? c.type : 'Company';
+    _arStatus = c != null && customerArStatuses.contains(c.arStatus)
+        ? c.arStatus
+        : 'Good Standing';
+    _workspace = ref.read(currentWorkspaceProvider);
+  }
+
+  void _changed() => setState(() => _key = null);
+
+  @override
+  void dispose() {
+    for (final c in _text.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Map<String, String> get _values => {
+    for (final entry in _text.entries) entry.key: entry.value.text.trim(),
+    'type': _type,
+    'arStatus': _arStatus,
+  };
+
+  Future<void> _send(Map<String, String> edits, {required String done}) async {
+    if (_busy) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    final create = _saved == null;
+    setState(() {
+      _busy = true;
+      _banner = null;
+      _errors.clear();
+    });
+    final key = _key ??= newIdempotencyKey();
+    try {
+      final draft = create
+          ? <String, Object?>{'status': 'Active', ...edits}
+          : _saved!.draft(edits);
+      await ref
+          .read(customersRepositoryProvider)
+          .save(draft, create: create, key: key);
+      if (!_stillHere(workspace)) return;
+      _key = null;
+      ref.invalidate(customersProvider);
+      if (mounted) Navigator.of(context).pop(done);
+    } on DioException catch (error) {
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      final refusal = customerRefusalOf(error);
+      setState(() {
+        if (!responseLost(error)) _key = null;
+        if (refusal != null &&
+            refusal.field != null &&
+            _text.containsKey(refusal.field)) {
+          _errors[refusal.field!] = refusal.message;
+          _banner = 'Not saved. Check the highlighted field.';
+        } else if (refusal != null) {
+          _banner = 'Not saved: ${refusal.message}';
+        } else if (error.response?.statusCode == 403) {
+          _banner =
+              'Not saved. The server did not accept this change for your '
+              'account in this workspace.';
+        } else if (error.error is WritesPaused) {
+          _banner = 'Not saved: $checkingAccessReason';
+        } else {
+          _banner = responseLost(error)
+              ? 'The answer was lost. Your entries are kept; save again to '
+                    'send the same change.'
+              : 'Not saved. Your entries are kept. Try again.';
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  bool _stillHere(Object? workspace) =>
+      mounted && ref.read(currentWorkspaceProvider) == workspace;
+
+  Future<void> _save() async {
+    final values = _values;
+    final errors = validateCustomerDraft(values);
+    if (errors.isNotEmpty) {
+      setState(() {
+        _errors
+          ..clear()
+          ..addAll(errors);
+        _banner = 'Not saved. Check the highlighted fields.';
+      });
+      return;
+    }
+    await _send(
+      values,
+      done: _saved == null ? 'Customer added' : 'Customer saved',
+    );
+  }
+
+  Future<void> _setStatus(String status) async {
+    if (status == 'Archived') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Archive this customer?'),
+          content: const Text(
+            'It stops being offered for new invoices. Issued invoices keep '
+            'their saved buyer details. You can restore it later.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Archive'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    _key = null;
+    await _send({
+      'status': status,
+    }, done: status == 'Archived' ? 'Customer archived' : 'Customer restored');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A switch closes the form: nothing typed for another company is kept
+    // or sent (P03).
+    ref.listen(currentWorkspaceProvider, (_, next) {
+      if (next != _workspace && mounted) Navigator.of(context).maybePop();
+    });
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final availability = access == null
+        ? ActionAvailability.hidden
+        : actionAvailability(
+            access,
+            Capability.setupCustomerManage,
+            revalidation: ref.watch(resumeRevalidationProvider),
+          );
+    final canEdit = availability == ActionAvailability.enabled && !_busy;
+    final saved = _saved;
+    final locked = {
+      if (_protected) ...['customerNo', 'name'],
+    };
+    return Scaffold(
+      appBar: AppBar(title: Text(saved == null ? 'Add customer' : 'Customer')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_protected)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Protected walk-in record: its number, type, name and status '
+                "can't be changed, and it can't be archived.",
+              ),
+            ),
+          if (availability != ActionAvailability.enabled)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                disabledReason(availability) ??
+                    'Your account can view this customer but not change it.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          for (final (key, label, keyboard) in _textFields) ...[
+            if (key == 'name') ...[
+              _choice(
+                'Customer type',
+                'type',
+                _type,
+                customerTypes,
+                canEdit && !_protected,
+                (v) => _type = v,
+              ),
+              const SizedBox(height: 12),
+            ],
+            TextFormField(
+              controller: _text[key],
+              enabled: canEdit && !locked.contains(key),
+              keyboardType: keyboard,
+              maxLines: key == 'notes' || key == 'address' ? null : 1,
+              decoration: InputDecoration(
+                labelText: label,
+                errorText: _errors[key],
+                errorMaxLines: 3,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (key == 'creditLimit') ...[
+              _choice(
+                'AR status',
+                'arStatus',
+                _arStatus,
+                customerArStatuses,
+                canEdit,
+                (v) => _arStatus = v,
+              ),
+              const SizedBox(height: 12),
+            ],
+          ],
+          if (_banner case final banner?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                banner,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          if (availability != ActionAvailability.hidden &&
+              availability != ActionAvailability.readOnly) ...[
+            FilledButton(
+              onPressed: canEdit ? _save : null,
+              child: Text(
+                _busy
+                    ? 'Saving…'
+                    : saved == null
+                    ? 'Add customer'
+                    : 'Save customer',
+              ),
+            ),
+            if (saved != null && !_protected) ...[
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: canEdit
+                    ? () => _setStatus(saved.active ? 'Archived' : 'Active')
+                    : null,
+                child: Text(
+                  saved.active ? 'Archive customer' : 'Restore customer',
+                ),
+              ),
+            ],
+          ],
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  Widget _choice(
+    String label,
+    String key,
+    String value,
+    List<String> options,
+    bool enabled,
+    void Function(String) set,
+  ) => DropdownButtonFormField<String>(
+    initialValue: value,
+    isExpanded: true,
+    decoration: InputDecoration(
+      labelText: label,
+      errorText: _errors[key],
+      border: const OutlineInputBorder(),
+    ),
+    items: [
+      for (final option in options)
+        DropdownMenuItem(value: option, child: Text(option)),
+    ],
+    onChanged: enabled
+        ? (v) => setState(() {
+            set(v ?? value);
+            _key = null;
+          })
+        : null,
+  );
+}

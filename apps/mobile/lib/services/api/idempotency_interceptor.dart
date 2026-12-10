@@ -15,7 +15,12 @@ enum WriteOperation {
   /// INV-3: re-runs the archive worker for one saved PDF. It never touches the
   /// invoice or its payments. The same key returns the stored answer, so a
   /// resend after a lost answer cannot prepare the PDF twice.
-  documentRetry('document.retry', replaySafe: true);
+  documentRetry('document.retry', replaySafe: true),
+
+  /// SET-7: creates or edits one customer ({mode, id, ...draft}). Not
+  /// resent automatically: a lost answer is shown, and the user saves again
+  /// with the same key.
+  customerSave('customer.save', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 
