@@ -9,6 +9,9 @@ import 'package:mobile/features/invoices/data/ocr_upload.dart';
 /// Amounts stay the strings OCR read, with separators and the currency
 /// removed; the phone never adds or rounds them (P05).
 
+/// The mark on an entry applied from a scan (AC1).
+const fromOcrText = 'From OCR. Check it against the paper invoice.';
+
 /// The least confidence (0-100) a result needs to be applied without
 /// review.
 const ocrAutoApplyConfidence = 85.0;

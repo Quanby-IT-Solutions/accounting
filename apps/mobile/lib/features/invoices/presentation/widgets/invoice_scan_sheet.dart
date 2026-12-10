@@ -275,9 +275,21 @@ class _InvoiceScanSheetState extends ConsumerState<InvoiceScanSheet> {
 /// back. The invoice entries are never changed here; INV-13 reviews the
 /// result and applies what the user confirms.
 class InvoiceScanSection extends StatelessWidget {
-  const InvoiceScanSection({super.key, required this.onScan, this.lastScan});
+  const InvoiceScanSection({
+    super.key,
+    required this.onScan,
+    this.lastScan,
+    this.autoApplied = false,
+    this.onReview,
+  });
 
   final VoidCallback onScan;
+
+  /// INV-13: the last scan was applied without review.
+  final bool autoApplied;
+
+  /// INV-13: opens the review of the last scan.
+  final VoidCallback? onReview;
 
   /// The last OCR result for this editor, or `null`.
   final OcrResult? lastScan;
@@ -301,16 +313,32 @@ class InvoiceScanSection extends StatelessWidget {
             child: Semantics(
               liveRegion: true,
               child: Text(
-                scanSummary(scan),
+                autoApplied ? autoAppliedText : scanSummary(scan),
                 key: const ValueKey('invoice-scan-summary'),
                 style: theme.textTheme.bodySmall,
               ),
+            ),
+          ),
+        if (scan != null && onReview != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const ValueKey('invoice-scan-review'),
+              onPressed: onReview,
+              child: const Text(reviewScanLabel),
             ),
           ),
       ],
     );
   }
 }
+
+/// INV-13: shown after a strong result was applied into an empty editor.
+const autoAppliedText =
+    'Applied from the scan: the buyer name and a source note, marked '
+    '\u201cFrom OCR\u201d. Check them against the paper invoice. Add the '
+    'lines from Review scan.';
+const reviewScanLabel = 'Review scan';
 
 /// What the editor says about a scan that came back.
 String scanSummary(OcrResult scan) {
