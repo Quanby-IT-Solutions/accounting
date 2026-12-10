@@ -109,6 +109,8 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.post)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	// INV-8 (AC5): a refused post answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice post" })
 	async post(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.post).handler(async ({ input }) =>
 			templateResponse(this.service.post(input.id, session.user.id))
