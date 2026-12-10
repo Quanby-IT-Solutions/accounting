@@ -1179,6 +1179,13 @@ describe("reviewed per-item statutory benefits", () => {
 		const { service } = fixture({ products, additionalTaxes: [exempt], regime })
 		return service.computeTotals(lines, "company-a", false, false, undefined, service.db, verified)
 	}
+	// SET-8 AC4: an archived item is never sellable, even if a stale picker sent it.
+	it("refuses an archived catalog item on an invoice line", async () => {
+		await expect(calculate([product(1, [], { status: "archived" })], [line(1)])).rejects.toThrow(
+			"Product/service 1 is not active."
+		)
+	})
+
 	it("applies 20%, 5% and ordinary treatment independently without a commercial flag veto", async () => {
 		const result = await calculate(
 			[product(1, ["sc_pwd_20"]), product(2, []), product(3, ["bnpc_general_5"])],

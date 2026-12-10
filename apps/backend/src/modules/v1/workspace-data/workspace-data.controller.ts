@@ -189,6 +189,8 @@ export class WorkspaceDataController {
 
 	@Post("products-services")
 	@RequireAnyPage("/accounting/products-services")
+	// SET-8 (G08): a refused save answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "setup", entityName: "Product/Service" })
 	async products_services_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,

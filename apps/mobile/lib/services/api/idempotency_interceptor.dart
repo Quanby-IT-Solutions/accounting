@@ -20,7 +20,12 @@ enum WriteOperation {
   /// SET-7: creates or edits one customer ({mode, id, ...draft}). Not
   /// resent automatically: a lost answer is shown, and the user saves again
   /// with the same key.
-  customerSave('customer.save', replaySafe: false);
+  customerSave('customer.save', replaySafe: false),
+
+  /// SET-8: creates or edits one catalog item ({mode, id, ...draft}). Not
+  /// resent automatically: a lost answer is shown, and the user saves again
+  /// with the same key.
+  catalogSave('catalog.save', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 
