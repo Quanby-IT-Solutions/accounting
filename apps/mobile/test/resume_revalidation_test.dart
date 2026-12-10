@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -419,6 +420,59 @@ void main() {
       expect(find.text(unconfirmedAccessReason), findsNWidgets(2));
       // The page itself stays (what was loaded earlier), not an error page.
       expect(find.text('Invoices'), findsWidgets);
+    });
+
+    testWidgets('the offline notice is announced and Retry works from the '
+        'keyboard', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpShell(
+        tester,
+        const RevalidationState(
+          RevalidationPhase.unconfirmed,
+          failure: ViewState.offline,
+        ),
+      );
+      // A live region, so screen readers announce it when it appears.
+      final notice = tester.getSemantics(find.textContaining('You’re offline'));
+      SemanticsNode? node = notice;
+      var live = false;
+      while (node != null && !live) {
+        live = node.getSemanticsData().flagsCollection.isLiveRegion;
+        node = node.parent;
+      }
+      expect(live, isTrue, reason: 'the notice is a live region');
+      expect(
+        tester.getSemantics(find.widgetWithText(TextButton, 'Retry')),
+        matchesSemantics(
+          label: 'Retry',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          isFocusable: true,
+          hasTapAction: true,
+          hasFocusAction: true,
+        ),
+      );
+      // Tab reaches Retry.
+      var reached = false;
+      for (var i = 0; i < 30 && !reached; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final focused = FocusManager.instance.primaryFocus?.context;
+        reached =
+            focused != null &&
+            find
+                .descendant(
+                  of: find.byElementPredicate((e) => identical(e, focused)),
+                  matching: find.text('Retry'),
+                )
+                .evaluate()
+                .isNotEmpty;
+      }
+      expect(reached, isTrue, reason: 'Tab reaches Retry');
+      // Narrow phone width: no overflow.
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
     });
 
     testWidgets('confirmed: actions enabled, no notice', (tester) async {

@@ -34,25 +34,40 @@ After a failed refresh offline, actions stayed enabled on the old grants.
 
 Both were restored, and all 15 pass.
 
-## Permission branch and audit
+## Permission branch
 
-WSP-4 has no capability key ("this applies to every authenticated user"). On
-the device, the AC1 test sends one write after the check has allowed writes
-again: a seller switch to a company the user cannot open. The server answers
-**403**, and the denial lands in `audit_logs` (sandbox Postgres, read-only
-SELECT), row 19:
+WSP-4 has no capability key ("No capability key: this applies to every
+authenticated user"), so there is no allow/deny pair or denial audit of its
+own. The server-side guarantee it relies on was checked on the device: a write
+sent during the check is refused on the device and never reaches the server,
+and the same write sent after it is answered by the server (here 403, audited
+by WSP-1 as `audit_logs` row 19, `outcome: denied`). WSP-4 writes no audit.
 
-```
-update | Client workspace | {"status": 403, "outcome": "denied", "actorRole": "accountant", "sessionId": "••••••", "requestedCompanyId": "not-a-company", ...}
-```
+## Console, network and accessibility (owner decision)
 
-The same write sent during the check was refused on the device and never
-reached the server, so no row was written for it. WSP-4 writes no audit of its
-own; the row comes from WSP-1's `recordWorkspaceAudit`.
+WSP-4's UI is mobile-only. `apps/mobile` has no web target, and its session
+cookie jar (Keychain/Keystore) and SQLCipher cache are native, so the
+screens cannot run in Chrome. **Owner decision (2026-12-10): the device
+checks count** as WSP-4's console and network validation:
+
+- **Console:** the emulator's logcat over the whole run: 0 Flutter errors or
+  warnings, 0 crashes, 0 widget exceptions.
+- **Network:** the device tests log every request and how it ended, plus a
+  wire log of what was actually sent. The only non-2xx answer is the
+  deliberate refused write. The only cancellations are the paused write and
+  the stale read, both asserted.
+- **Accessibility** (unit tests):
+  - the "Refreshing" bar is in the semantics tree;
+  - disabled actions show their reason as text;
+  - the offline notice is a live region, so it is announced;
+  - Retry is a labelled, focusable, enabled button that Tab reaches;
+  - the shell renders without overflow.
 
 ## Checks that do not apply
 
-- **Web:** WSP-4 changes nothing under `apps/web`, `apps/backend` or `packages/`.
+- **Web:** WSP-4 changes nothing under `apps/web`, `apps/backend` or
+  `packages/`. The last Chrome check of the web app is in `wsp-2.md` (commit
+  `0c9d375f`).
 - **Risky flows RF-1 and RF-2:**
   - RF-1: a timeout never signs out; a revocation takes the FND-3 path.
   - RF-2: the generation increases and old answers are dropped.
@@ -64,7 +79,7 @@ own; the row comes from WSP-1's `recordWorkspaceAudit`.
 | Check                                  | Result                                                                                                                                                                            |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `flutter analyze` / `dart format`      | No issues / clean                                                                                                                                                                 |
-| `flutter test` (all unit tests)        | 246 passed (231 before + 15 new); no existing test changed                                                                                                                        |
+| `flutter test` (all unit tests)        | 247 passed (231 before + 16 new); no existing test changed                                                                                                                        |
 | Device, one fresh sandbox, every suite | resume_revalidation 4/4, workspace_cache 4/4, workspace_switch 6/6, navigation_shell 4/4, second_factor 6/6, password_change 1/1, sandbox_reachability 1/1, session_transport 4/4 |
 | App log (logcat) over the run          | 0 Flutter E/W, 0 crashes, 0 widget exceptions                                                                                                                                     |
 | Backend log over the run               | "backend logged no ERROR or WARN lines while running"                                                                                                                             |
