@@ -19,6 +19,7 @@ import {
 	isPlatformAdministrator,
 	requireHomeActor,
 } from "./actor-policy"
+import { AUDIT_PAGE_DENIAL, recordPageDenial, type PageDenialAudit } from "./audit-page-denial"
 import { parseWorkspaceBranchHeader, resolveCompanyBranchScope } from "./company-branch-scope"
 import { assertActionPageAccess } from "./page-access"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
@@ -192,7 +193,20 @@ export class FreshActorGuard implements CanActivate {
 			REQUIRED_PAGE_ACCESS,
 			[context.getHandler(), context.getClass()]
 		)
-		if (requiredPages) await assertActionPageAccess(actor, requiredPages, request)
+		if (requiredPages) {
+			try {
+				await assertActionPageAccess(actor, requiredPages, request)
+			} catch (error) {
+				// Opt-in (DSH-1): a marked endpoint's page-grant refusal is audited.
+				const audit = this.reflector.getAllAndOverride<PageDenialAudit>(AUDIT_PAGE_DENIAL, [
+					context.getHandler(),
+					context.getClass(),
+				])
+				if (audit && error instanceof ForbiddenException)
+					await recordPageDenial(actor, requiredPages, request, audit)
+				throw error
+			}
+		}
 		request.session = { ...session, user: { ...session.user, ...actor } }
 		request.user = request.session.user
 		request.currentActor = actor

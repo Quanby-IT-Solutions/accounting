@@ -9,6 +9,7 @@ import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/screens/workspace_screen.dart';
 
@@ -259,7 +260,10 @@ GoRouter appRouter(Ref ref) {
           for (final destination in shellDestinations)
             GoRoute(
               path: destination.path,
-              builder: (context, state) => DestinationPage(destination),
+              builder: (context, state) => destination.id == 'dashboard'
+                  // The dashboard's own screen (DSH-1).
+                  ? const DashboardScreen()
+                  : DestinationPage(destination),
             ),
         ],
       ),

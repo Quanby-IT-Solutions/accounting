@@ -92,4 +92,8 @@ class ApiConstants {
 
   /// The user's page grants (`allowedRoutes`), for visibility only (FND-4).
   static String get routeAccess => '$versionedUrl/workspace-data/route-access';
+
+  /// The server's invoice report: totals and counts for a period
+  /// (`invoiceReports.overview`, DSH-1).
+  static String get invoiceReports => '$versionedUrl/invoice-reports';
 }

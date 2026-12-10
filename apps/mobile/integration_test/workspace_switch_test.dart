@@ -19,7 +19,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
-import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
@@ -771,7 +771,7 @@ void main() {
       // An open form with unsaved input, and the page it sits on.
       final form = Object();
       containerOf(tester).read(unsavedChangesProvider.notifier).mark(form);
-      final pageBefore = tester.element(find.byType(DestinationPage));
+      final pageBefore = tester.element(find.byType(DashboardScreen));
 
       await tester.tap(switchButton);
       await until(tester, find.text('Seller'));
@@ -827,7 +827,7 @@ void main() {
       // The form was discarded and the screen rebuilt for the new context.
       expect(containerOf(tester).read(unsavedChangesProvider), isEmpty);
       await tester.pumpAndSettle();
-      final pageAfter = tester.element(find.byType(DestinationPage));
+      final pageAfter = tester.element(find.byType(DashboardScreen));
       expect(identical(pageAfter, pageBefore), isFalse);
       expect(find.text(firm.companyName), findsNothing);
 

@@ -106,6 +106,7 @@ const rows = await createDBClient().select().from(userPageAccess).where(eq(userP
 
 - `FreshActorGuard` is the global `APP_GUARD`. It resolves the actor from the session, checks the `x-workspace-*` headers and binds the actor (`workspace-context.ts`). Do not add another auth guard or role guard.
 - Declare page requirements on actions with `@RequireAnyPage("/accounting/...")`, `@RequireSetupPage(...)` or `@RequireCustomerMutationPage()` (`common/security/require-any-page.ts`). Use route paths from `@repo/contracts` `app-routes.ts`. **No permission keys** (PRD D6).
+- A ticket that needs a page-grant refusal audited (P15) marks the controller or handler with `@AuditPageDenial({ module, entityName })` (`common/security/audit-page-denial.ts`): `FreshActorGuard` then writes one masked `audit_logs` row through `recordWorkspaceAudit` and still answers the same 403. Unmarked endpoints write nothing. First user: `invoice-reports` (DSH-1).
 - Scope every query by the resolved actor's company and branch (`company-branch-scope.ts`, `workspace-sql.ts`, `actor-policy.ts`). Never trust a company, branch or user ID taken from the body or headers alone (P02).
 - Anonymous access (`@AllowAnonymous()` from `@thallesp/nestjs-better-auth`) is only for endpoints that are public today (buyer links, health, sign-in flows). Do not add new public endpoints without the ticket saying so.
 

@@ -3,6 +3,7 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { AuditPageDenial } from "@/common/security/audit-page-denial"
 import { withHttpErrors } from "@/common/security/orpc-http-error"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
@@ -11,6 +12,8 @@ import { InvoiceReportsService } from "./invoice-reports.service"
 
 @Controller()
 @RequireAnyPage("/accounting/sales-invoice")
+// A refused report is audited (DSH-1, P15).
+@AuditPageDenial({ module: "invoice-reports", entityName: "Invoice report" })
 export class InvoiceReportsController {
 	constructor(private readonly service: InvoiceReportsService) {}
 	@Header("Cache-Control", "private, no-store")

@@ -39,7 +39,7 @@ A key is **granted in the UI** when every server fact in its row is true. Server
 
 | Capability key | Server facts | Used by |
 |---|---|---|
-| `dashboard.report.view` | grant `/dashboard` | DSH-1, DSH-2 |
+| `dashboard.report.view` | grant `/dashboard` (route-access always includes it, `normalizeAllowedRoutes`; the report itself, `GET /invoice-reports`, is checked by the server against `/accounting/sales-invoice`, and a refusal is audited) | DSH-1, DSH-2 |
 | `account.profile.manage` | grant `/account` | ACC-5, ACC-6, ACC-7 |
 | `workspace.company.switch` | `isFirmAdmin` and grant `/accounting/client-workspaces` (the account-level chooser, which `isRouteAllowedByUser` always allows; `route-access` never lists it) | WSP-1 |
 | `workspace.branch.select` | an authenticated workspace; staff are fixed to their assigned branch | WSP-1 |
