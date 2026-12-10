@@ -67,6 +67,14 @@ The invoice customer and item pickers (INV-4, `/invoices/new`) only read
 They send no write, so there is no row for them here (see
 [`invoice-pickers.md`](invoice-pickers.md)).
 
+## INV-9 adds no write
+
+INV-9 (tax, discount and CWT review in the invoice editor) adds no row and no
+`WriteOperation`. The server preview it reads (`salesInvoices.previewTotals`, `POST /sales-invoice-official-receipt/totals-preview`)
+is not a write: it saves nothing and takes no `Idempotency-Key`. The tax, discount
+and CWT entries only change what the existing INV-6 `invoice.create` body carries,
+which stays not replay-safe. See [`invoice-tax-review.md`](invoice-tax-review.md).
+
 ## Adding a row
 
 A later write ticket adds:
