@@ -17,6 +17,7 @@ import { AuditPageDenial } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import { InvoicePreviewRefused } from "./invoice-totals-preview"
 import { QlegalServiceInvoicesService } from "./qlegal-service-invoices.service"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -44,6 +45,20 @@ async function templateResponse<T>(operation: Promise<T>): Promise<T> {
 			}
 		}
 		throw error
+	}
+}
+
+/** INV-5 (AC3): a refused preview names its lines and fields in `data.fieldErrors`. */
+async function previewResponse<T>(operation: Promise<T>): Promise<T> {
+	try {
+		return await operation
+	} catch (error) {
+		if (error instanceof InvoicePreviewRefused)
+			throw new ORPCError("BAD_REQUEST", {
+				message: error.message,
+				data: { fieldErrors: error.fieldErrors },
+			})
+		return templateResponse(Promise.reject(error))
 	}
 }
 
@@ -158,6 +173,16 @@ export class SalesInvoiceOfficialReceiptController {
 	async preview(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.preview).handler(async ({ input }) =>
 			templateResponse(this.service.preview(input.id, session.user.id))
+		)
+	}
+
+	@Implement(v1.salesInvoices.previewTotals)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	// INV-5 (AC5): a refused totals preview answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice preview" })
+	async previewTotals(@Session() session: UserSession) {
+		return implement(v1.salesInvoices.previewTotals).handler(async ({ input }) =>
+			previewResponse(this.service.previewTotals(input, session.user.id))
 		)
 	}
 

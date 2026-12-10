@@ -137,10 +137,17 @@ import {
 	registerConditions,
 } from "./invoice-register"
 import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
+import {
+	InvoicePreviewRefused,
+	invoiceTotalsPreview,
+	lineRefusals,
+	previewInvoiceError,
+} from "./invoice-totals-preview"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
 type SalesInvoiceCreateInput = V1Inputs["salesInvoices"]["create"]
+type SalesInvoiceTotalsPreviewOutput = V1Outputs["salesInvoices"]["previewTotals"]
 type SalesInvoiceUpdateInput = V1Inputs["salesInvoices"]["update"]
 type SalesInvoicePrintInput = V1Inputs["salesInvoices"]["recordPrint"]
 type QlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
@@ -1121,6 +1128,87 @@ export class SalesInvoiceOfficialReceiptService {
 		if (createdInvoice.sendToBuyerOnPost && createdInvoice.postingStatus === "posted")
 			await this.deliverBuyerCopy(createdInvoice.id, actorId, true)
 		return createdInvoice
+	}
+
+	/**
+	 * INV-5: the server's totals for an unsaved invoice, priced with the same
+	 * scope, customer and line rules as a draft save (`create`) and the same
+	 * `computeTotals`, inside a transaction that writes nothing. No number is
+	 * allocated. INV-9 and INV-10 reuse it for tax and statutory review.
+	 *
+	 * A refusal is an `InvoicePreviewRefused` naming the lines and fields it is
+	 * about. Unlike a save, a buyer without a customer record can be previewed:
+	 * the totals don't depend on it, and the save still requires one.
+	 */
+	async previewTotals(
+		input: SalesInvoiceCreateInput,
+		actorId: string
+	): Promise<SalesInvoiceTotalsPreviewOutput> {
+		const scope = await requireCompanyBranchScope(
+			actorId,
+			{ write: true, requestedBranchId: input.branchId, requireConcrete: true },
+			this.db
+		)
+		if (input.companyId !== scope.companyId)
+			throw new NotFoundException("Invoice not found in this company workspace.")
+		input = { ...input, branchId: scope.branchId! }
+		await this.assertCompany(input.companyId, actorId)
+		try {
+			if (input.recordOrigin === "historical")
+				throw new BadRequestException(
+					"Historical records keep the amounts on the original invoice; they have no live preview."
+				)
+			if (input.customerId) await this.assertCreateUpdatePreconditions(input)
+			else await this.assertInvoiceScope(input.companyId, input.documentType)
+			if (input.oscaPwdIdNo?.trim() && !input.statutoryBenefitVerification)
+				throw new BadRequestException(
+					"Review item classifications and verify the statutory benefit before applying an automatic discount."
+				)
+			// The server's Philippine business date, never the phone's (P06).
+			const { businessDate } = invoiceDateAtBoundary("electronic", input.transactionDate)
+			const priced = { ...input, transactionDate: businessDate }
+			return await this.db.transaction(async tx => {
+				const benefitContext = await this.prepareStatutoryBenefitContext(priced, actorId, tx)
+				const price = (lines: SalesInvoiceCreateInput["lineItems"], additionalVat?: string) =>
+					this.computeTotals(
+						lines,
+						priced.companyId,
+						false,
+						shouldAutoPostInvoice({}),
+						additionalVat,
+						tx,
+						benefitContext
+					)
+				let computed: ComputedTotals
+				try {
+					computed = await price(priced.lineItems, priced.additionalVat)
+				} catch (error) {
+					if (!(error instanceof BadRequestException)) throw error
+					// Price each line on its own to name the ones refused (AC3).
+					const lines = await lineRefusals(priced.lineItems, line => price([line]))
+					throw new InvoicePreviewRefused(
+						lines.length ? lines : [previewInvoiceError(error.message)]
+					)
+				}
+				const totals = await this.applyGroupAllocation(
+					tx,
+					priced,
+					computed,
+					Boolean(benefitContext)
+				)
+				const adjustments = normalizedInvoiceAdjustments(priced, totals)
+				return invoiceTotalsPreview(
+					totals,
+					adjustments.withholdingTax,
+					computeTotalAmountDue({ ...totals, ...adjustments }),
+					businessDate
+				)
+			})
+		} catch (error) {
+			if (error instanceof InvoicePreviewRefused || !(error instanceof BadRequestException))
+				throw error
+			throw new InvoicePreviewRefused([previewInvoiceError(error.message)])
+		}
 	}
 
 	async update(input: SalesInvoiceUpdateInput, actorId?: string): Promise<SalesInvoiceOutput> {
