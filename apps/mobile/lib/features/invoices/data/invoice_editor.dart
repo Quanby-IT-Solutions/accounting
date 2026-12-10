@@ -288,6 +288,9 @@ String previewRequestDate(DateTime now) =>
 /// its discount when entered and its price basis; the invoice sends the
 /// recorded CWT (`withholdingTax`) when entered. A line with none of these
 /// sends the INV-6 body unchanged.
+///
+/// INV-10: [benefit] is the beneficiary and verification part
+/// (`benefitPayload`); empty when no benefit is entered.
 Map<String, Object?> previewBody({
   required String companyId,
   required int branchId,
@@ -296,6 +299,7 @@ Map<String, Object?> previewBody({
   required String notes,
   required DateTime now,
   String withholdingTax = '',
+  Map<String, Object?> benefit = const {},
 }) {
   final customerId = int.tryParse(buyer.customerId ?? '');
   return {
@@ -308,6 +312,7 @@ Map<String, Object?> previewBody({
     if (notes.trim().isNotEmpty) 'notes': notes.trim(),
     if (withholdingTax.trim().isNotEmpty)
       'withholdingTax': withholdingTax.trim(),
+    ...benefit,
     'lineItems': [
       for (final line in lines)
         {
