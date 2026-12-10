@@ -97,29 +97,35 @@ never handled the password.
 | `/accounting/sales-invoice` | 0 messages | 30 API calls, all 200. The unchanged unpaged `salesInvoices.list` returns 200 and renders the seeded `0000770005`           |
 | `/accounting/credit-memo`   | 0 messages | Every call 200, except one `salesInvoices.list?branchId=2` cancelled by the browser (`ERR_ABORTED`), then repeated with 200 |
 
-**The cancelled request, root-caused.** It is a client-side cancellation by
-the web credit-memo page, which INV-1 did not change (last changed Dec 4).
-It is not a server failure: no status was returned, and the server answered
-the request before it and the one after it with 200. Sequence, from
-`features/sales-invoice-official-receipt/components/credit-memo-workspace.tsx`:
+**The cancelled request: root-caused and fixed (`fa6f2095`).** The web
+credit-memo page switched its invoice list off while its branch directory
+refreshed in the background (`staleTime: 0`, `refetchOnWindowFocus`; the
+list was gated on the directory being `fresh()`, i.e. not fetching), then on
+again. TanStack therefore aborted the list request in flight
+(`net::ERR_ABORTED`).
 
-1. The list query is enabled only while `branchReady`, which requires the
-   branch-directory query to be `fresh()`: `!isFetching`, `!isPending`, and
-   not an error.
-2. The branch directory has `staleTime: 0` and `refetchOnWindowFocus`, so it
-   fetches again during load. The network log shows `/einvoice/branches`
-   twice.
-3. While it refetches, the list is disabled. When it finishes, the list is
-   enabled again and refetches. The list's earlier request is still in
-   flight, and its `queryFn` passes TanStack's abort `signal`, so TanStack
-   aborts it (`ERR_ABORTED`) and sends the new request (200).
+The list now keys and runs on the _confirmed_ branch scope: `branchKnown`,
+i.e. settled even while refreshing. The screen still shows nothing until the
+refresh is done (`branchReady`), as the existing
+`credit-memo-workspace.test.mjs` requires: "cannot expose stale credit
+details".
 
-This is the page deliberately waiting for a verified, fresh branch scope
-before trusting the invoice list. It reproduced on two loads in a row. The
-request is the unpaged list (no `limit`), whose server path INV-1 leaves
-unchanged (the backend e2e checks this). Removing the cancellation would mean
-changing web code outside this mobile ticket; it is noted here for a web
-ticket if wanted, not changed.
+Proof:
+
+- **Unit:** `scripts/__tests__/credit-memo-list-stability.test.mjs`, 3
+  tests: during a refresh the list stays enabled with the same key and the
+  picker stays hidden; error, pending, placeholder or paused still disable it;
+  a new branch scope gives a new key. On the old code the refresh test fails.
+  The 65 existing credit-memo and credit-panel tests pass unmodified.
+- **Real browser (Playwright Chromium, the project's suite):**
+  `packages/e2e-web/tests/credit-memo-list.spec.ts` loads the credit-memo
+  page three times. It fails on any aborted or failed invoice-list request,
+  any 4xx/5xx and any console error or warning.
+  - Old code: 3 `ERR_ABORTED`, failed.
+  - Fixed code: passed.
+  - Full web suite: 18 passed, 4 existing skips.
+- **Checks:** web typecheck and lint clean, web build ok,
+  `scripts/ci-unit-tests.sh` exit 0 (1418 passed).
 
 **The Flutter screen in Chrome.** It cannot be run there: `apps/mobile` has
 no web target, and its Keychain/Keystore cookie jar and SQLCipher cache are
