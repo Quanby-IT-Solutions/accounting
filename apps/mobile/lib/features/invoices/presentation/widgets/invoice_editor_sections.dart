@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -146,7 +147,7 @@ class InvoiceBuyerSection extends StatelessWidget {
             helperText: buyer.locked
                 ? 'The walk-in customer is protected. Clear it to type '
                       'another buyer.'
-                : null,
+                : (controller.buyerFromOcr ? fromOcrText : null),
           ),
         ),
         const SizedBox(height: 8),
@@ -389,9 +390,10 @@ class InvoiceNotesSection extends StatelessWidget {
         minLines: 1,
         maxLines: 4,
         onChanged: controller.setNotes,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Notes (optional)',
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
+          helperText: controller.notesFromOcr ? fromOcrText : null,
         ),
       ),
     ],

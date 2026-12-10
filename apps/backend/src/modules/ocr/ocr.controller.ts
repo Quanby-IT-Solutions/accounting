@@ -18,6 +18,9 @@ import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import type { Request, Response } from "express"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
+import { AuditPageDenial } from "@/common/security/audit-page-denial"
+import { OCR_INVOICE_PAGE_DENIAL } from "@/common/security/ocr-document-page"
+import { RequireOcrDocumentPage } from "@/common/security/require-any-page"
 
 import { ocrRequestId } from "./ocr-request-id"
 import { OcrUploadService, type OcrUploadOwner } from "./ocr-upload.service"
@@ -39,12 +42,19 @@ export class OcrController {
 		return { userId: actor.id, sessionId: session.session.id, companyId: actor.companyId }
 	}
 
+	// INV-12, INV-13: an invoice scan needs an invoice entry page; a refusal is
+	// audited. Other document types are unchanged. Cancel stays open to the
+	// owner, so a scan can always be released.
 	@Post("uploads")
+	@RequireOcrDocumentPage()
+	@AuditPageDenial(OCR_INVOICE_PAGE_DENIAL)
 	async createUpload(@Body() body: unknown, @Session() session: UserSession) {
 		return this.uploads.create(await this.uploadOwner(session), body)
 	}
 
 	@Post("uploads/:id/parts/:index")
+	@RequireOcrDocumentPage()
+	@AuditPageDenial(OCR_INVOICE_PAGE_DENIAL)
 	async uploadPart(
 		@Param("id") id: string,
 		@Param("index", ParseIntPipe) index: number,
@@ -60,6 +70,8 @@ export class OcrController {
 	}
 
 	@Post("uploads/:id/process")
+	@RequireOcrDocumentPage()
+	@AuditPageDenial(OCR_INVOICE_PAGE_DENIAL)
 	async processUpload(
 		@Param("id") id: string,
 		@Body() body: unknown,
@@ -101,6 +113,8 @@ export class OcrController {
 	}
 
 	@Post("source-document")
+	@RequireOcrDocumentPage()
+	@AuditPageDenial(OCR_INVOICE_PAGE_DENIAL)
 	@UseInterceptors(
 		FileInterceptor("file", {
 			// Busboy emits partsLimit when the count reaches the budget, including the accepted file.

@@ -32,6 +32,10 @@ enum WriteOperation {
   /// automatically: a lost answer shows "Outcome unknown", and only the
   /// user's Try again sends it again, with the same key and the stored
   /// payload (`operation_record`), which the server posts once.
+  ///
+  /// INV-14's Save Historical Draft is the same route with
+  /// `recordOrigin: "historical"`, sent the same way; the server keeps that
+  /// record a draft (no number, payment or post).
   invoiceCreate('invoice.create', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});

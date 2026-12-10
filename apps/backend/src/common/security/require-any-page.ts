@@ -7,6 +7,7 @@ export type PageAccessRequirement =
 	| { routes: readonly AppRoutePath[] }
 	| { setupField: "step" | "module"; source: "body" | "params" }
 	| { customerMutation: true }
+	| { ocrDocument: true }
 
 /** Action permissions are explicit; shared lookup GETs do not inherit page restrictions. */
 export const RequireAnyPage = (...routes: AppRoutePath[]) =>
@@ -20,3 +21,10 @@ export const RequireSetupPage = (
 /** Invoice entry can create a customer, but cannot edit/archive the directory. */
 export const RequireCustomerMutationPage = () =>
 	SetMetadata(REQUIRED_PAGE_ACCESS, { customerMutation: true } satisfies PageAccessRequirement)
+
+/**
+ * INV-12: an OCR scan of a sales invoice needs an invoice entry page; other
+ * document types keep their earlier rules (`ocr-document-page.ts`).
+ */
+export const RequireOcrDocumentPage = () =>
+	SetMetadata(REQUIRED_PAGE_ACCESS, { ocrDocument: true } satisfies PageAccessRequirement)

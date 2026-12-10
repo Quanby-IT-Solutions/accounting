@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera is used only when you photograph a paper invoice, so it can be scanned into an invoice draft.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Your photos are used only when you choose a picture of an invoice, so it can be scanned into an invoice draft.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
