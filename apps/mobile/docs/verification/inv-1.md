@@ -97,16 +97,35 @@ never handled the password.
 | `/accounting/sales-invoice` | 0 messages | 30 API calls, all 200. The unchanged unpaged `salesInvoices.list` returns 200 and renders the seeded `0000770005`           |
 | `/accounting/credit-memo`   | 0 messages | Every call 200, except one `salesInvoices.list?branchId=2` cancelled by the browser (`ERR_ABORTED`), then repeated with 200 |
 
-**The cancelled request.** It is the web app's own TanStack query
-cancellation, and it happened on two loads in a row:
+**The cancelled request, root-caused.** It is a client-side cancellation by
+the web credit-memo page, which INV-1 did not change (last changed Dec 4).
+It is not a server failure: no status was returned, and the server answered
+the request before it and the one after it with 200. Sequence, from
+`features/sales-invoice-official-receipt/components/credit-memo-workspace.tsx`:
 
-- `credit-memo-workspace.tsx` passes the query's abort `signal`.
-- Its key includes the company, user and branch, which resolve while the
-  page loads, so the outdated request is cancelled and refetched.
+1. The list query is enabled only while `branchReady`, which requires the
+   branch-directory query to be `fresh()`: `!isFetching`, `!isPending`, and
+   not an error.
+2. The branch directory has `staleTime: 0` and `refetchOnWindowFocus`, so it
+   fetches again during load. The network log shows `/einvoice/branches`
+   twice.
+3. While it refetches, the list is disabled. When it finishes, the list is
+   enabled again and refetches. The list's earlier request is still in
+   flight, and its `queryFn` passes TanStack's abort `signal`, so TanStack
+   aborts it (`ERR_ABORTED`) and sends the new request (200).
 
-That file was last changed on Dec 4, before INV-1. INV-1 changes no web code,
-and the unpaged list it calls is unchanged (the backend e2e checks this). So
-this is existing, intended client behaviour, not a failure from INV-1.
+This is the page deliberately waiting for a verified, fresh branch scope
+before trusting the invoice list. It reproduced on two loads in a row. The
+request is the unpaged list (no `limit`), whose server path INV-1 leaves
+unchanged (the backend e2e checks this). Removing the cancellation would mean
+changing web code outside this mobile ticket; it is noted here for a web
+ticket if wanted, not changed.
+
+**The Flutter screen in Chrome.** It cannot be run there: `apps/mobile` has
+no web target, and its Keychain/Keystore cookie jar and SQLCipher cache are
+native. The owner's standing rule therefore uses the emulator logcat and the
+device network log for the Flutter UI (see above), and Chrome for the web
+pages that call the changed endpoint (this section).
 
 ## Final run (on this code)
 
