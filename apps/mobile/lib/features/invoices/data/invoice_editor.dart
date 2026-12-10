@@ -1,0 +1,349 @@
+import 'package:dio/dio.dart';
+import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'invoice_editor.g.dart';
+
+/// INV-5: what the invoice editor reads from the server. The template is
+/// `salesInvoices.getTemplate`; the totals are `salesInvoices.previewTotals`
+/// (`POST /sales-invoice-official-receipt/totals-preview`), which prices an
+/// unsaved invoice and writes nothing. Every amount is the server's decimal
+/// string (P05): the phone never adds, rounds or recomputes money.
+
+/// The server answered something that is not a template or a preview.
+class MalformedInvoiceEditorAnswer implements Exception {
+  const MalformedInvoiceEditorAnswer();
+}
+
+/// The template for a VAT seller, and for a non-VAT seller.
+const vatInvoiceTemplate = 'vat_invoice';
+const nonVatInvoiceTemplate = 'non_vat_invoice';
+
+/// The template type the editor uses for a seller's VAT registration
+/// (`sellerVatRegistrationType`): `non_vat_invoice` for a non-VAT seller,
+/// otherwise `vat_invoice`.
+String templateTypeFor(String sellerVatRegistrationType) =>
+    sellerVatRegistrationType == 'non_vat'
+    ? nonVatInvoiceTemplate
+    : vatInvoiceTemplate;
+
+/// The parts of the company's receipt template the editor's header shows.
+class InvoiceTemplate {
+  const InvoiceTemplate({
+    required this.companyId,
+    required this.templateType,
+    required this.sellerVatRegistrationType,
+    required this.brandName,
+    required this.documentTitle,
+    required this.sellerRegisteredName,
+    required this.sellerTin,
+    required this.sellerAddress,
+  });
+
+  final String companyId;
+  final String templateType;
+
+  /// `vat`, `non_vat` or `unconfigured`.
+  final String sellerVatRegistrationType;
+  final String brandName;
+  final String documentTitle;
+  final String sellerRegisteredName;
+  final String sellerTin;
+  final String sellerAddress;
+}
+
+InvoiceTemplate parseInvoiceTemplate(Object? json) {
+  if (json is! Map) throw const MalformedInvoiceEditorAnswer();
+  String text(String key) {
+    final value = json[key];
+    return value is String ? value : '';
+  }
+
+  final companyId = text('companyId');
+  final templateType = text('templateType');
+  if (companyId.isEmpty || templateType.isEmpty) {
+    throw const MalformedInvoiceEditorAnswer();
+  }
+  return InvoiceTemplate(
+    companyId: companyId,
+    templateType: templateType,
+    sellerVatRegistrationType: text('sellerVatRegistrationType'),
+    brandName: text('brandName'),
+    documentTitle: text('documentTitle'),
+    sellerRegisteredName: text('sellerRegisteredName'),
+    sellerTin: text('sellerTin'),
+    sellerAddress: text('sellerAddress'),
+  );
+}
+
+/// One priced line of a preview, as the server sent it.
+class PreviewLine {
+  const PreviewLine({
+    required this.lineNo,
+    required this.description,
+    required this.quantity,
+    required this.unitPrice,
+    required this.vatAmount,
+    required this.netAmount,
+    required this.grossAmount,
+  });
+
+  final int lineNo;
+  final String description;
+  final String quantity;
+  final String unitPrice;
+  final String vatAmount;
+  final String netAmount;
+  final String grossAmount;
+}
+
+/// The server's totals for an unsaved invoice. [preview] is always true on
+/// the wire; the editor labels everything here as a preview.
+class InvoicePreview {
+  const InvoicePreview({
+    required this.transactionDate,
+    required this.sellerVatRegistrationType,
+    required this.totals,
+    required this.lines,
+  });
+
+  /// The Philippine business date the server priced it for (P06).
+  final String transactionDate;
+  final String sellerVatRegistrationType;
+
+  /// The totals in the order they are shown: label and decimal string.
+  final List<(String, String)> totals;
+  final List<PreviewLine> lines;
+
+  /// The amount due, as the server sent it.
+  String get amountDue => totals.last.$2;
+}
+
+/// The totals a preview shows, by the server's key, in order.
+const previewTotalLabels = [
+  ('grossAmount', 'Gross amount'),
+  ('discountAmount', 'Discount'),
+  ('vatableAmount', 'VATable sales'),
+  ('vatExemptAmount', 'VAT-exempt sales'),
+  ('zeroRatedAmount', 'Zero-rated sales'),
+  ('outputVatAmount', 'VAT'),
+  ('netAmount', 'Net amount'),
+  ('statutoryDiscountAmount', 'SC/PWD discount'),
+  ('withholdingTax', 'Withholding tax'),
+  ('amountDue', 'Amount due'),
+];
+
+InvoicePreview parseInvoicePreview(Object? json) {
+  if (json is! Map || json['preview'] != true || json['lines'] is! List) {
+    throw const MalformedInvoiceEditorAnswer();
+  }
+  String money(Map row, String key) {
+    final value = row[key];
+    if (value is! String) throw const MalformedInvoiceEditorAnswer();
+    return value;
+  }
+
+  return InvoicePreview(
+    transactionDate: json['transactionDate'] is String
+        ? json['transactionDate'] as String
+        : '',
+    sellerVatRegistrationType: json['sellerVatRegistrationType'] is String
+        ? json['sellerVatRegistrationType'] as String
+        : '',
+    totals: [
+      for (final (key, label) in previewTotalLabels) (label, money(json, key)),
+    ],
+    lines: [
+      for (final row in json['lines'] as List)
+        if (row is Map)
+          PreviewLine(
+            lineNo: row['lineNo'] is int ? row['lineNo'] as int : 0,
+            description: row['description'] is String
+                ? row['description'] as String
+                : '',
+            quantity: money(row, 'quantity'),
+            unitPrice: money(row, 'unitPrice'),
+            vatAmount: money(row, 'vatAmount'),
+            netAmount: money(row, 'netAmount'),
+            grossAmount: money(row, 'grossAmount'),
+          )
+        else
+          throw const MalformedInvoiceEditorAnswer(),
+    ],
+  );
+}
+
+/// One reason a preview was refused: the 1-based [line] it is about (`null`
+/// for the whole invoice), the [field] it names, and the server's message.
+class PreviewFieldError {
+  const PreviewFieldError({this.line, this.field, required this.message});
+
+  final int? line;
+  final String? field;
+  final String message;
+}
+
+/// A preview the server refused with reasons (400).
+class InvoicePreviewRefused implements Exception {
+  const InvoicePreviewRefused(this.errors);
+
+  final List<PreviewFieldError> errors;
+}
+
+String _clip(String text) {
+  final trimmed = text.trim();
+  return trimmed.length > 300 ? trimmed.substring(0, 300) : trimmed;
+}
+
+/// The reasons in a refused preview. The endpoint's own refusals arrive as
+/// `data.fieldErrors` (`[{line, field, message}]`); a body the contract
+/// rejects arrives as `data.issues` (`[{path, message}]`, where a path
+/// `["lineItems", 0, "quantity"]` is line 1's quantity). Both are read.
+/// `null` when [error] is not a 400 with reasons.
+InvoicePreviewRefused? previewRefusalOf(DioException error) {
+  if (error.response?.statusCode != 400) return null;
+  final body = error.response?.data;
+  final data = body is Map ? body['data'] : null;
+  final errors = <PreviewFieldError>[];
+  final fieldErrors = data is Map ? data['fieldErrors'] : null;
+  if (fieldErrors is List) {
+    for (final row in fieldErrors) {
+      if (row is! Map || row['message'] is! String) continue;
+      final line = row['line'];
+      final field = row['field'];
+      errors.add(
+        PreviewFieldError(
+          line: line is int && line > 0 ? line : null,
+          field: field is String ? field : null,
+          message: _clip(row['message'] as String),
+        ),
+      );
+    }
+  }
+  final issues = data is Map ? data['issues'] : null;
+  if (issues is List) {
+    for (final issue in issues) {
+      if (issue is! Map || issue['message'] is! String) continue;
+      final path = issue['path'] is List ? issue['path'] as List : const [];
+      int? line;
+      String? field;
+      if (path.length >= 2 && path[0] == 'lineItems' && path[1] is int) {
+        line = (path[1] as int) + 1;
+        field = path.length >= 3 && path[2] is String
+            ? path[2] as String
+            : null;
+      } else if (path.isNotEmpty && path.first is String) {
+        field = path.first as String;
+      }
+      errors.add(
+        PreviewFieldError(
+          line: line,
+          field: field,
+          message: _clip(issue['message'] as String),
+        ),
+      );
+    }
+  }
+  if (errors.isEmpty) {
+    final message = body is Map ? body['message'] : null;
+    if (message is! String || message.trim().isEmpty) return null;
+    errors.add(PreviewFieldError(message: _clip(message)));
+  }
+  return InvoicePreviewRefused(errors);
+}
+
+/// The date a preview body carries. The server replaces it with its own
+/// Philippine business date (P06); it is only there because the draft-save
+/// body requires one.
+String previewRequestDate(DateTime now) =>
+    '${now.year.toString().padLeft(4, '0')}-'
+    '${now.month.toString().padLeft(2, '0')}-'
+    '${now.day.toString().padLeft(2, '0')}';
+
+/// The preview request: the draft-save body (`CreateSalesInvoiceSchema`)
+/// built from what the editor holds. The buyer's record is sent when one
+/// was picked; quantities and prices are sent as typed, so the server is
+/// the one that accepts or refuses them (AC3).
+Map<String, Object?> previewBody({
+  required String companyId,
+  required int branchId,
+  required BuyerPick buyer,
+  required List<LinePick> lines,
+  required String notes,
+  required DateTime now,
+}) {
+  final customerId = int.tryParse(buyer.customerId ?? '');
+  return {
+    'companyId': companyId,
+    'branchId': branchId,
+    if (customerId != null) 'customerId': customerId,
+    'transactionDate': previewRequestDate(now),
+    'documentType': 'sales_invoice',
+    'salesType': 'cash',
+    if (notes.trim().isNotEmpty) 'notes': notes.trim(),
+    'lineItems': [
+      for (final line in lines)
+        {
+          if (int.tryParse(line.itemId) case final id?) 'productServiceId': id,
+          'description': line.label,
+          if (line.item.unit.isNotEmpty) 'unit': line.item.unit,
+          'quantity': line.quantity.trim(),
+          'unitPrice': line.unitPrice.trim(),
+          'vatInclusive': true,
+        },
+    ],
+  };
+}
+
+class InvoiceEditorRepository {
+  InvoiceEditorRepository(this._dio);
+
+  final Dio _dio;
+
+  /// `GET /sales-invoice-official-receipt/receipt-template/{companyId}`.
+  Future<InvoiceTemplate> template(
+    String companyId,
+    String templateType,
+  ) async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.versionedUrl}/sales-invoice-official-receipt/'
+      'receipt-template/${Uri.encodeComponent(companyId)}',
+      queryParameters: {'templateType': templateType},
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    return parseInvoiceTemplate(response.data);
+  }
+
+  /// The seller's template: `vat_invoice` first, which carries the seller's
+  /// VAT registration; a non-VAT seller then gets `non_vat_invoice`.
+  Future<InvoiceTemplate> sellerTemplate(String companyId) async {
+    final vat = await template(companyId, vatInvoiceTemplate);
+    final type = templateTypeFor(vat.sellerVatRegistrationType);
+    return type == vat.templateType ? vat : template(companyId, type);
+  }
+
+  /// `POST /sales-invoice-official-receipt/totals-preview`. Not a write:
+  /// nothing is saved and no number is allocated, so it carries no
+  /// idempotency key and is not in the write register. A refusal with
+  /// reasons is an [InvoicePreviewRefused].
+  Future<InvoicePreview> previewTotals(Map<String, Object?> body) async {
+    try {
+      final response = await _dio.post<Object?>(
+        '${ApiConstants.versionedUrl}/sales-invoice-official-receipt/'
+        'totals-preview',
+        data: body,
+      );
+      return parseInvoicePreview(response.data);
+    } on DioException catch (error) {
+      final refused = previewRefusalOf(error);
+      if (refused != null) throw refused;
+      rethrow;
+    }
+  }
+}
+
+@riverpod
+InvoiceEditorRepository invoiceEditorRepository(Ref ref) =>
+    InvoiceEditorRepository(ref.watch(dioProvider));

@@ -97,16 +97,31 @@ class BuyerPick {
   static const empty = BuyerPick();
 }
 
-/// One invoice line picked from the catalog. INV-5 adds quantities, the
-/// preview and the save; INV-4 only picks the item.
+/// One invoice line picked from the catalog (INV-4), with the quantity and
+/// unit price typed on the editor (INV-5). Both stay the strings the user
+/// typed: the server accepts or refuses them, and prices the line (P05).
 class LinePick {
-  const LinePick(this.item);
+  const LinePick(this.item, {this.quantity = '1', String? unitPrice})
+    : _unitPrice = unitPrice;
 
   final CatalogItem item;
+
+  /// The quantity as typed; a new line starts at 1.
+  final String quantity;
+  final String? _unitPrice;
+
+  /// The unit price as typed; a new line starts at the item's saved price.
+  String get unitPrice => _unitPrice ?? item.unitPrice;
 
   String get itemId => item.id;
   String get label => item.name;
   String get detail => itemPriceLabel(item);
+
+  LinePick withQuantity(String value) =>
+      LinePick(item, quantity: value, unitPrice: unitPrice);
+
+  LinePick withUnitPrice(String value) =>
+      LinePick(item, quantity: quantity, unitPrice: value);
 }
 
 /// Whether [a] and [b] are the same workspace context: same user, company,

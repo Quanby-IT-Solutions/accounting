@@ -7,6 +7,7 @@ import {
 	InvoicePdfSchema,
 	ListSalesInvoicesSchema,
 	PostSalesInvoiceSchema,
+	PreviewSalesInvoiceTotalsSchema,
 	QlegalServiceInvoiceSchema,
 	ReceiptTemplateSchema,
 	RecordQlegalPlatformFeeSchema,
@@ -16,6 +17,7 @@ import {
 	SalesInvoiceIdSchema,
 	SalesInvoiceReceiptPreviewSchema,
 	SalesInvoiceSchema,
+	SalesInvoiceTotalsPreviewSchema,
 	UpdateReceiptTemplateSchema,
 	UpdateSalesInvoiceSchema,
 } from "./sales-invoice-official-receipt.schema.js"
@@ -122,6 +124,17 @@ export const salesInvoicesContract = {
 		})
 		.input(SalesInvoiceIdSchema)
 		.output(SalesInvoiceReceiptPreviewSchema),
+
+	// INV-5: totals for an unsaved invoice; nothing is written.
+	previewTotals: oc
+		.route({
+			method: "POST",
+			path: "/sales-invoice-official-receipt/totals-preview",
+			summary: "Preview the server's totals for an unsaved sales invoice",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(PreviewSalesInvoiceTotalsSchema)
+		.output(SalesInvoiceTotalsPreviewSchema),
 
 	recordPrint: oc
 		.route({

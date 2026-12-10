@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
-import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/core/navigation/unsaved_changes.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
-import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
@@ -14,11 +16,18 @@ const draftDeniedMessage =
     'Your account can\u2019t create invoices in this workspace. Ask your '
     'administrator if you need it.';
 
-/// The new-invoice editor's buyer and lines (INV-4, M08): pick the buyer
-/// and catalog items from the company's master records. INV-5 adds the
-/// header, quantities, the server preview and the save; nothing here writes.
+/// The new-invoice editor's form (INV-4, INV-5): header, buyer, lines,
+/// notes and the server preview, each a section widget over one
+/// [InvoiceDraftController]. [InvoiceEditorScreen] gates it and loads
+/// [template]; opened on its own it still refuses without the grant.
+///
+/// Opening it sends nothing. The preview is asked, debounced, once there is
+/// a buyer name and at least one line. Nothing here saves (INV-6 does).
 class InvoiceDraftScreen extends ConsumerStatefulWidget {
-  const InvoiceDraftScreen({super.key});
+  const InvoiceDraftScreen({super.key, this.template});
+
+  /// The seller's template, or `null` while none is shown (no branding).
+  final InvoiceTemplate? template;
 
   @override
   ConsumerState<InvoiceDraftScreen> createState() => _InvoiceDraftScreenState();
@@ -26,46 +35,58 @@ class InvoiceDraftScreen extends ConsumerStatefulWidget {
 
 class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   final _buyerName = TextEditingController();
-  BuyerPick _buyer = BuyerPick.empty;
-  final _lines = <LinePick>[];
-  Workspace? _workspace;
+  final _notes = TextEditingController();
+  late final UnsavedChanges _unsaved;
+  late final InvoiceDraftController _draft;
 
   @override
   void initState() {
     super.initState();
-    _workspace = ref.read(currentWorkspaceProvider);
+    _unsaved = ref.read(unsavedChangesProvider.notifier);
+    _draft = InvoiceDraftController(
+      send: (body) =>
+          ref.read(invoiceEditorRepositoryProvider).previewTotals(body),
+      workspace: ref.read(currentWorkspaceProvider),
+      // RF-2: a workspace switch asks before discarding this input.
+      onDirtyChanged: (dirty) =>
+          dirty ? _unsaved.mark(this) : _unsaved.clear(this),
+    )..addListener(_sync);
+  }
+
+  /// Keeps the text fields in step with the controller (a pick fills the
+  /// buyer name; a switch or Clear empties it).
+  void _sync() {
+    final name = _draft.buyer.name;
+    if (_buyerName.text != name) _buyerName.text = name;
+    if (_draft.notes.isEmpty && _notes.text.isNotEmpty) _notes.clear();
   }
 
   @override
   void dispose() {
+    if (_draft.dirty) _unsaved.clear(this);
+    _draft
+      ..removeListener(_sync)
+      ..dispose();
     _buyerName.dispose();
+    _notes.dispose();
     super.dispose();
   }
 
-  void _setBuyer(BuyerPick buyer) => setState(() {
-    _buyer = buyer;
-    if (_buyerName.text != buyer.name) _buyerName.text = buyer.name;
-  });
-
   Future<void> _pickCustomer() async {
     final picked = await pickCustomer(context, ref);
-    if (picked != null && mounted) _setBuyer(_buyer.pick(picked));
+    if (picked != null && mounted) _draft.setBuyer(_draft.buyer.pick(picked));
   }
 
   Future<void> _pickItem() async {
     final picked = await pickItem(context, ref);
-    if (picked != null && mounted) setState(() => _lines.add(LinePick(picked)));
+    if (picked != null && mounted) _draft.addItem(picked);
   }
 
   @override
   Widget build(BuildContext context) {
-    // A switch drops what was picked in the other company (P03).
-    ref.listen(currentWorkspaceProvider, (_, next) {
-      if (sameWorkspace(_workspace, next)) return;
-      _workspace = next;
-      _lines.clear();
-      _setBuyer(BuyerPick.empty);
-    });
+    // A switch drops what was entered in the other company, and any preview
+    // answer still on its way (P03).
+    ref.listen(currentWorkspaceProvider, (_, next) => _draft.switchedTo(next));
     final access = ref.watch(accessProvider).value;
     final workspace = ref.watch(currentWorkspaceProvider);
     if (access == null || workspace == null) {
@@ -77,90 +98,33 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       );
       return StateView(ViewState.denied, message: reason ?? draftDeniedMessage);
     }
-    final theme = Theme.of(context);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      children: [
-        Semantics(
-          header: true,
-          child: Text('New invoice', style: theme.textTheme.headlineSmall),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Pick the buyer and items. The header, quantities, preview and '
-          'saving arrive with INV-5.',
-          style: theme.textTheme.bodySmall,
-        ),
-        const SizedBox(height: 16),
-        Text('Buyer', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _buyerName,
-          readOnly: _buyer.locked,
-          onChanged: (text) => setState(() => _buyer = _buyer.typed(text)),
-          decoration: InputDecoration(
-            labelText: 'Buyer name',
-            border: const OutlineInputBorder(),
-            helperText: _buyer.locked
-                ? 'The walk-in customer is protected. Clear it to type '
-                      'another buyer.'
+    final template = widget.template;
+    return ListenableBuilder(
+      listenable: _draft,
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          InvoiceHeaderSection(
+            workspace: workspace,
+            template:
+                template != null && template.companyId == workspace.companyId
+                ? template
                 : null,
           ),
-        ),
-        const SizedBox(height: 8),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            _buyer.label,
-            key: const ValueKey('buyer-selection'),
-            style: theme.textTheme.bodyMedium,
+          const Divider(height: 32),
+          InvoiceBuyerSection(
+            controller: _draft,
+            nameController: _buyerName,
+            onPickCustomer: _pickCustomer,
           ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.tonalIcon(
-              onPressed: _pickCustomer,
-              icon: const Icon(Icons.person_search),
-              label: const Text('Pick customer'),
-            ),
-            if (_buyer.customer != null || _buyer.name.isNotEmpty)
-              OutlinedButton(
-                onPressed: () => _setBuyer(BuyerPick.empty),
-                child: const Text('Clear buyer'),
-              ),
-          ],
-        ),
-        const Divider(height: 32),
-        Text('Lines', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        if (_lines.isEmpty)
-          Text('No items yet.', style: theme.textTheme.bodyMedium)
-        else
-          for (final (index, line) in _lines.indexed)
-            Card(
-              child: ListTile(
-                title: Text(line.label),
-                subtitle: Text(line.detail),
-                trailing: IconButton(
-                  tooltip: 'Remove ${line.label}',
-                  icon: const Icon(Icons.close),
-                  onPressed: () => setState(() => _lines.removeAt(index)),
-                ),
-              ),
-            ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.tonalIcon(
-            onPressed: _pickItem,
-            icon: const Icon(Icons.add),
-            label: const Text('Add item'),
-          ),
-        ),
-      ],
+          const Divider(height: 32),
+          InvoiceLinesSection(controller: _draft, onAddItem: _pickItem),
+          const Divider(height: 32),
+          InvoiceNotesSection(controller: _draft, notesController: _notes),
+          const Divider(height: 32),
+          InvoicePreviewSection(controller: _draft),
+        ],
+      ),
     );
   }
 }
