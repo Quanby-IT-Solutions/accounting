@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
+import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -256,6 +260,8 @@ class _ReportView extends ConsumerWidget {
       children: [
         RefreshingIndicator(active: report.isLoading),
         _Totals(report: value),
+        const SizedBox(height: 24),
+        _Preview(report: value, loading: report.isLoading),
       ],
     );
   }
@@ -358,6 +364,259 @@ class _Row extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The invoices behind the totals (DSH-2): at most 100, from the same
+/// answer as the totals, so the same filters. The app never sums them.
+class _Preview extends ConsumerWidget {
+  const _Preview({required this.report, required this.loading});
+
+  final DashboardReport report;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final count = report.totals.recordCount;
+    final rows = report.rows;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final filters = ref.watch(dashboardFiltersProvider);
+    final access = ref.watch(accessProvider).value;
+    final canOpen = access?.can(Capability.invoiceRegisterView) ?? false;
+    final companyWide = workspace?.branchId == null && filters.branchId == null;
+    final summary = count == 0
+        ? 'No invoices match these filters.'
+        : report.truncated
+        ? 'Showing the first ${formatCount(rows.length)} of '
+              '${formatCount(count)} matching invoices.'
+        : count == 1
+        ? '1 matching invoice.'
+        : '${formatCount(count)} matching invoices.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text('Matching invoices', style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: 4),
+        Text(summary, style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 12),
+        _ExportButton(report: report, loading: loading),
+        const SizedBox(height: 12),
+        for (final row in rows)
+          _PreviewRow(row: row, showBranch: companyWide, canOpen: canOpen),
+      ],
+    );
+  }
+}
+
+class _PreviewRow extends StatelessWidget {
+  const _PreviewRow({
+    required this.row,
+    required this.showBranch,
+    required this.canOpen,
+  });
+
+  final ReportRow row;
+  final bool showBranch;
+  final bool canOpen;
+
+  static final _zero = RegExp(r'^0*\.?0*$');
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final customer = row.customerName?.trim().isNotEmpty == true
+        ? row.customerName!
+        : 'No customer';
+    final hasRefunds = !_zero.hasMatch(row.tenderRefunds);
+    final branch = showBranch ? row.branchName : null;
+    final label = [
+      'Invoice ${row.invoiceNo}',
+      row.issueDate.label,
+      customer,
+      ?branch,
+      row.status.label,
+      'Net ${formatMoney(row.netAmount)}',
+      'Outstanding ${formatMoney(row.outstanding)}',
+      if (hasRefunds)
+        'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
+      if (!row.includedInTotals) 'Not in sales totals',
+    ].join(', ');
+    final content = Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                row.invoiceNo,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(row.status.label, style: theme.textTheme.labelMedium),
+              if (!row.includedInTotals)
+                Text(
+                  'Not in sales totals',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${row.issueDate.label} · $customer',
+            style: theme.textTheme.bodyMedium,
+          ),
+          if (branch != null) Text(branch, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 16,
+            runSpacing: 2,
+            children: [
+              Text(
+                'Net ${formatMoney(row.netAmount)}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                'Outstanding ${formatMoney(row.outstanding)}',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+          ),
+          // Shown apart, never netted against the amount above (M05).
+          if (hasRefunds)
+            Text(
+              'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
+              style: theme.textTheme.bodySmall,
+            ),
+        ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      button: canOpen,
+      label: label,
+      excludeSemantics: true,
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        clipBehavior: Clip.antiAlias,
+        child: canOpen
+            ? InkWell(
+                onTap: () =>
+                    context.go('/invoices/${row.id}', extra: row.customerName),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: content,
+                ),
+              )
+            : content,
+      ),
+    );
+  }
+}
+
+/// "Export CSV" (DSH-2). The file is the server's
+/// (`invoiceReports.exportCsv`) for the filters the totals were loaded with,
+/// checked for formula cells, then handed to the OS share sheet.
+class _ExportButton extends ConsumerWidget {
+  const _ExportButton({required this.report, required this.loading});
+
+  final DashboardReport report;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final state = ref.watch(dashboardExportProvider);
+    final availability = access == null
+        ? ActionAvailability.hidden
+        : actionAvailability(
+            access,
+            Capability.dashboardReportView,
+            revalidation: ref.watch(resumeRevalidationProvider),
+          );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final reason = disabledReason(availability);
+    final enabled =
+        availability == ActionAvailability.enabled &&
+        !loading &&
+        !state.busy &&
+        report.totals.recordCount > 0;
+    final outcome = state.outcome;
+    final message = outcome == null
+        ? null
+        : csvExportMessage(outcome, count: report.totals.recordCount);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: enabled
+                ? () {
+                    final box = context.findRenderObject() as RenderBox?;
+                    final origin = box == null
+                        ? null
+                        : box.localToGlobal(Offset.zero) & box.size;
+                    ref
+                        .read(dashboardExportProvider.notifier)
+                        .export(
+                          report,
+                          ref.read(dashboardFiltersProvider),
+                          origin: origin,
+                        );
+                  }
+                : null,
+            icon: state.busy
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.ios_share),
+            label: Text(state.busy ? 'Preparing export' : 'Export CSV'),
+          ),
+        ),
+        if (reason != null) ...[
+          const SizedBox(height: 4),
+          Text(reason, style: theme.textTheme.bodySmall),
+        ],
+        Semantics(
+          liveRegion: true,
+          container: true,
+          child: message == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    message,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color:
+                          outcome == CsvExportOutcome.changed ||
+                              outcome == CsvExportOutcome.review ||
+                              outcome == CsvExportOutcome.tooLarge
+                          ? null
+                          : theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }

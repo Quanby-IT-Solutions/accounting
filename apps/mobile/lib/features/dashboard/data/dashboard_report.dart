@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
@@ -133,12 +136,76 @@ class ReportTotals {
   final String tenderRefunds;
 }
 
+/// One invoice behind the totals (`InvoiceReportRowSchema`), shown in the
+/// preview (DSH-2). Amounts stay decimal strings (P05); the app never sums
+/// rows, the totals are the server's.
+class ReportRow {
+  const ReportRow({
+    required this.id,
+    required this.invoiceNo,
+    required this.issueDate,
+    required this.branchName,
+    required this.customerName,
+    required this.status,
+    required this.delivery,
+    required this.originalAmount,
+    required this.creditAmount,
+    required this.netAmount,
+    required this.outstanding,
+    required this.tenderRefunds,
+    required this.includedInTotals,
+  });
+
+  final int id;
+
+  /// As the server wrote it: leading zeros are kept.
+  final String invoiceNo;
+  final BusinessDate issueDate;
+  final String? branchName;
+  final String? customerName;
+  final ReportStatus status;
+  final ReportDelivery delivery;
+  final String originalAmount;
+  final String creditAmount;
+  final String netAmount;
+  final String outstanding;
+
+  /// Recorded tender refunds. Shown apart from the net amount: they are
+  /// never subtracted from it (M05).
+  final String tenderRefunds;
+
+  /// False for drafts, voided or cancelled invoices and historical imports,
+  /// which the server leaves out of the amounts.
+  final bool includedInTotals;
+}
+
 class DashboardReport {
-  const DashboardReport({required this.generatedAt, required this.totals});
+  const DashboardReport({
+    required this.generatedAt,
+    required this.totals,
+    this.rows = const [],
+    this.rowLimit = previewRowLimit,
+    this.truncated = false,
+  });
 
   final DateTime generatedAt;
   final ReportTotals totals;
+
+  /// The first matching invoices, at most [rowLimit] (DSH-2). They come from
+  /// the same request, and so the same filters, as [totals].
+  final List<ReportRow> rows;
+  final int rowLimit;
+
+  /// More invoices match than [rows] holds.
+  final bool truncated;
 }
+
+/// The most rows the server previews (`INVOICE_REPORT_PREVIEW_LIMIT`).
+const previewRowLimit = 100;
+
+/// The most invoices one CSV may hold (`INVOICE_REPORT_EXPORT_LIMIT`). Above
+/// it the app asks for a narrower range and sends nothing.
+const csvExportLimit = 10000;
 
 /// The server answered something that is not a report. Shown as "failed",
 /// never as numbers.
@@ -163,7 +230,22 @@ DashboardReport parseDashboardReport(Object? body) {
     throw const MalformedReport();
   }
 
+  final rowLimit = body['rowLimit'];
+  final truncated = body['truncated'];
+  final rows = body['rows'];
+  if (rowLimit is! int ||
+      rowLimit < 1 ||
+      rowLimit > previewRowLimit ||
+      truncated is! bool ||
+      rows is! List ||
+      rows.length > rowLimit) {
+    throw const MalformedReport();
+  }
+
   return DashboardReport(
+    rowLimit: rowLimit,
+    truncated: truncated,
+    rows: [for (final row in rows) parseReportRow(row)],
     generatedAt: generatedAt,
     totals: ReportTotals(
       recordCount: count('recordCount'),
@@ -180,6 +262,102 @@ DashboardReport parseDashboardReport(Object? body) {
   );
 }
 
+/// One preview row, strictly: anything unexpected makes the whole report
+/// "failed" rather than showing a guess.
+ReportRow parseReportRow(Object? row) {
+  if (row is! Map) throw const MalformedReport();
+  String money(String key) {
+    final value = row[key];
+    if (value is String && isDecimalString(value)) return value;
+    throw const MalformedReport();
+  }
+
+  String? optionalText(String key) {
+    final value = row[key];
+    if (value == null || value is String) return value as String?;
+    throw const MalformedReport();
+  }
+
+  final id = row['id'];
+  final invoiceNo = row['invoiceNo'];
+  final issueDate = row['issueDate'] is String
+      ? BusinessDate.tryParse(row['issueDate'] as String)
+      : null;
+  final status = ReportStatus.values
+      .where((s) => s.wire == row['status'])
+      .firstOrNull;
+  final delivery = ReportDelivery.values
+      .where((d) => d.wire == row['deliveryStatus'])
+      .firstOrNull;
+  final included = row['includedInTotals'];
+  if (id is! int ||
+      id <= 0 ||
+      invoiceNo is! String ||
+      issueDate == null ||
+      status == null ||
+      delivery == null ||
+      included is! bool) {
+    throw const MalformedReport();
+  }
+  return ReportRow(
+    id: id,
+    invoiceNo: invoiceNo,
+    issueDate: issueDate,
+    branchName: optionalText('branchName'),
+    customerName: optionalText('customerName'),
+    status: status,
+    delivery: delivery,
+    originalAmount: money('originalAmount'),
+    creditAmount: money('creditAmount'),
+    netAmount: money('netAmount'),
+    outstanding: money('outstanding'),
+    tenderRefunds: money('tenderRefunds'),
+    includedInTotals: included,
+  );
+}
+
+/// The server's CSV of the report (`invoiceReports.exportCsv`, DSH-2): the
+/// exact bytes it wrote, unchanged.
+class CsvExport {
+  const CsvExport({
+    required this.fileName,
+    required this.bytes,
+    required this.rowCount,
+  });
+
+  final String fileName;
+  final Uint8List bytes;
+  final int rowCount;
+}
+
+/// The server answered something that is not a CSV export.
+class MalformedCsvExport implements Exception {
+  const MalformedCsvExport();
+}
+
+CsvExport parseCsvExport(Object? body) {
+  if (body is! Map) throw const MalformedCsvExport();
+  final fileName = body['fileName'];
+  final mimeType = body['mimeType'];
+  final encoded = body['bodyBase64'];
+  final rowCount = body['rowCount'];
+  if (fileName is! String ||
+      mimeType != 'text/csv' ||
+      encoded is! String ||
+      rowCount is! int ||
+      rowCount < 0 ||
+      rowCount > csvExportLimit) {
+    throw const MalformedCsvExport();
+  }
+  final Uint8List bytes;
+  try {
+    bytes = base64Decode(encoded);
+  } on FormatException {
+    throw const MalformedCsvExport();
+  }
+  return CsvExport(fileName: fileName, bytes: bytes, rowCount: rowCount);
+}
+
 /// `invoiceReports.overview` (`GET /invoice-reports`). The server checks the
 /// page grant, the workspace and the period again, and audits a refusal.
 class DashboardRepository {
@@ -194,6 +372,22 @@ class DashboardRepository {
       options: Options(headers: {'Cache-Control': 'no-store'}),
     );
     return parseDashboardReport(response.data);
+  }
+
+  /// `invoiceReports.exportCsv` (`GET /invoice-reports/csv`) with the same
+  /// query as [overview], so the file matches the totals and the preview.
+  /// Up to 10,000 rows travel as base64 JSON, so this request alone waits
+  /// up to a minute. A refusal is 403, audited by the server.
+  Future<CsvExport> exportCsv(ReportFilters filters) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.invoiceReportsCsv,
+      queryParameters: filters.toQuery(),
+      options: Options(
+        headers: {'Cache-Control': 'no-store'},
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+    );
+    return parseCsvExport(response.data);
   }
 }
 

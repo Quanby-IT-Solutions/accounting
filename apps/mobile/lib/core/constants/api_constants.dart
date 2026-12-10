@@ -97,6 +97,9 @@ class ApiConstants {
   /// (`invoiceReports.overview`, DSH-1).
   static String get invoiceReports => '$versionedUrl/invoice-reports';
 
+  /// The same report as a CSV file (`invoiceReports.exportCsv`, DSH-2).
+  static String get invoiceReportsCsv => '$versionedUrl/invoice-reports/csv';
+
   /// Invoices (`salesInvoices.list` and `salesInvoices.get`). The legacy
   /// "official receipt" in the path does not change what a primary invoice
   /// is (guide M06).
