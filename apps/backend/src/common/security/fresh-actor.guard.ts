@@ -26,7 +26,7 @@ import {
 	type PageDenialReason,
 } from "./audit-page-denial"
 import { parseWorkspaceBranchHeader, resolveCompanyBranchScope } from "./company-branch-scope"
-import { assertActionPageAccess } from "./page-access"
+import { assertActionPageAccess, requirementApplies } from "./page-access"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
 import { bindWorkspaceActor } from "./workspace-context"
 
@@ -167,10 +167,13 @@ export class FreshActorGuard implements CanActivate {
 		if (actor.mustChangePassword && !isPasswordChange && !isOwnProfileRead) {
 			throw new ForbiddenException("Change your password before continuing")
 		}
-		const requiredPages = this.reflector.getAllAndOverride<PageAccessRequirement>(
+		const declaredPages = this.reflector.getAllAndOverride<PageAccessRequirement>(
 			REQUIRED_PAGE_ACCESS,
 			[context.getHandler(), context.getClass()]
 		)
+		// An OCR scan needs an invoice entry page only for a sales invoice (INV-12).
+		const requiredPages =
+			declaredPages && requirementApplies(declaredPages, request) ? declaredPages : undefined
 		// Opt-in (DSH-1, WSP-3): a marked endpoint's refusals are audited.
 		const audit = this.reflector.getAllAndOverride<PageDenialAudit>(AUDIT_PAGE_DENIAL, [
 			context.getHandler(),
