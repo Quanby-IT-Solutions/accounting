@@ -1,14 +1,24 @@
-import { Controller, HttpException } from "@nestjs/common"
+import { Controller, HttpException, SetMetadata } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { AUDIT_PAGE_DENIAL, type PageDenialAudit } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { RefundTransactionsService } from "../refund-transactions/refund-transactions.service"
 import { SalesReturnsService } from "../sales-returns/sales-returns.service"
 import { InvoiceCreditsService } from "./invoice-credits.service"
+
+/**
+ * The credit and refund histories and a posted memo's PDF (CRD-1) audit a
+ * page-grant refusal (P15): the caller gets the same 403, and one masked
+ * `audit_logs` row is written. The writes are left unmarked here. This is
+ * exactly `@AuditPageDenial(...)` (`SetMetadata(AUDIT_PAGE_DENIAL, audit)`).
+ */
+const creditReadAudit: PageDenialAudit = { module: "invoice-credits", entityName: "Credit memo" }
+const auditCreditRead = SetMetadata(AUDIT_PAGE_DENIAL, creditReadAudit)
 
 @Controller()
 @RequireAnyPage("/accounting/sales-invoice")
@@ -41,6 +51,7 @@ export class InvoiceCreditsController {
 		}
 	}
 
+	@auditCreditRead
 	@Implement(v1.invoiceCredits.listCreditMemos)
 	async listCreditMemos(@Session() session: UserSession) {
 		return implement(v1.invoiceCredits.listCreditMemos).handler(async ({ input }) =>
@@ -82,6 +93,7 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditCreditRead
 	@Implement(v1.invoiceCredits.creditMemoPdf)
 	async creditMemoPdf(@Session() session: UserSession) {
 		return implement(v1.invoiceCredits.creditMemoPdf).handler(async ({ input }) =>
@@ -89,6 +101,7 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditCreditRead
 	@Implement(v1.invoiceCredits.listRefunds)
 	async listRefunds(@Session() session: UserSession) {
 		return implement(v1.invoiceCredits.listRefunds).handler(async ({ input }) =>

@@ -49,7 +49,20 @@ enum WriteOperation {
   /// INV-14's Save Historical Draft is the same route with
   /// `recordOrigin: "historical"`, sent the same way; the server keeps that
   /// record a draft (no number, payment or post).
-  invoiceCreate('invoice.create', replaySafe: false);
+  invoiceCreate('invoice.create', replaySafe: false),
+
+  /// INV-8: saves an eligible draft
+  /// (`PATCH /sales-invoice-official-receipt/invoices/{id}`), keeping its
+  /// record ID. Never resent automatically: a lost answer shows "Outcome
+  /// unknown", and only the user's Try again resends, with the same key and
+  /// the stored payload (`operation_record`).
+  invoiceUpdate('invoice.update', replaySafe: false),
+
+  /// INV-8: posts a saved draft
+  /// (`POST /sales-invoice-official-receipt/invoices/{id}/post`). Never
+  /// resent automatically; the server posts a record once and returns an
+  /// already posted invoice unchanged.
+  invoicePost('invoice.post', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

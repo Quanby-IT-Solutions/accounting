@@ -13,9 +13,12 @@ import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_draft_edit_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_editor_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -279,6 +282,16 @@ GoRouter appRouter(Ref ref) {
               : PdfViewerScreen.draft(invoiceId: id);
         },
       ),
+      // A posted credit memo's PDF, full-screen (CRD-1).
+      GoRoute(
+        path: '/credit-memos/memos/:memoId/pdf',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['memoId'] ?? '');
+          return id == null || id <= 0
+              ? const Scaffold(body: StateView(ViewState.failed))
+              : CreditMemoPdfScreen(memoId: id);
+        },
+      ),
       ShellRoute(
         pageBuilder: (context, state, child) => NoTransitionPage(
           key: state.pageKey,
@@ -301,6 +314,8 @@ GoRouter appRouter(Ref ref) {
                 'dashboard' => const DashboardScreen(),
                 // The invoice register (INV-1).
                 'invoices' => const InvoiceRegisterScreen(),
+                // Credit memos and refunds, by source invoice (CRD-1).
+                'credit-memos' => const CreditMemosScreen(),
                 // Company identity and registration (SET-1).
                 'company-profile' => const CompanyProfileScreen(),
                 // Customers (SET-7).
@@ -326,6 +341,43 @@ GoRouter appRouter(Ref ref) {
           GoRoute(
             path: AppRoutes.newHistoricalInvoice,
             builder: (context, state) => const HistoricalRecordScreen(),
+          ),
+          // A saved draft in the editor, Save & Post mode (INV-8). Gated by
+          // the screen; registered before /invoices/:id.
+          GoRoute(
+            path: '/invoices/:id/edit',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              return id == null || id <= 0
+                  ? const StateView(ViewState.failed)
+                  : InvoiceDraftEditScreen(id: id);
+            },
+          ),
+          // An invoice's credit memo and refund histories, and one memo
+          // (CRD-1).
+          GoRoute(
+            path: '/credit-memos/invoices/:id',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              return id == null || id <= 0
+                  ? const StateView(ViewState.failed)
+                  : InvoiceCreditsScreen(
+                      invoiceId: id,
+                      invoiceNo: state.extra is String
+                          ? state.extra as String
+                          : null,
+                    );
+            },
+          ),
+          GoRoute(
+            path: '/credit-memos/invoices/:id/memos/:memoId',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              final memo = int.tryParse(state.pathParameters['memoId'] ?? '');
+              return id == null || id <= 0 || memo == null || memo <= 0
+                  ? const StateView(ViewState.failed)
+                  : CreditMemoDetailScreen(invoiceId: id, memoId: memo);
+            },
           ),
           // An invoice opened from the register or an old link: its saved
           // facts and PDF versions (INV-1 AC4, INV-2).

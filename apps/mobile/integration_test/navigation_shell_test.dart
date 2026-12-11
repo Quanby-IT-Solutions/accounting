@@ -180,10 +180,18 @@ void main() {
         expect(changed.statusCode, 200);
       }
 
+      // CRD-1: Credit Memos follows the invoice grants, as on the server.
+      const invoiceGrants = {
+        GrantRoutes.salesInvoice,
+        GrantRoutes.salesInvoiceOfficialReceipt,
+      };
+      final start = original.any(invoiceGrants.contains)
+          ? original
+          : {...original, GrantRoutes.salesInvoice};
       try {
         // Start from a known state: the staff member has Credit Memos.
-        if (!original.contains(GrantRoutes.creditMemo)) {
-          await setRoutes({...original, GrantRoutes.creditMemo});
+        if (start != original) {
+          await setRoutes(start);
           staffClient = await signedIn(staff);
         }
         final before = await AccessRepository(
@@ -191,7 +199,7 @@ void main() {
         ).load(workspace(branchId: 3));
         expect(before.can(Capability.creditMemoView), isTrue);
 
-        await setRoutes({...original}..remove(GrantRoutes.creditMemo));
+        await setRoutes({...start}..removeAll(invoiceGrants));
 
         // The server ended the staff member's sessions with the change.
         await expectLater(
@@ -216,7 +224,7 @@ void main() {
           isFalse,
         );
       } finally {
-        await setRoutes({...original, GrantRoutes.creditMemo});
+        await setRoutes(start);
       }
     },
     skip: skip,

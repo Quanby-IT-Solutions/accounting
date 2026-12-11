@@ -295,6 +295,8 @@ void main() {
           WriteOperation.taxUpdate,
           WriteOperation.taxStatus,
           WriteOperation.invoiceCreate,
+          WriteOperation.invoiceUpdate,
+          WriteOperation.invoicePost,
         ]);
       },
     );

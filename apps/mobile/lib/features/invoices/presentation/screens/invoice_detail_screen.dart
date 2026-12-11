@@ -14,6 +14,7 @@ import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/presentation/providers/document_retry_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// The label every draft preview carries (AC5).
@@ -67,6 +68,8 @@ class InvoiceDetailScreen extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
             _Facts(invoice: invoice, buyerHint: buyerHint),
+            // INV-8: Edit draft, or why a posted invoice can't be edited.
+            InvoiceEditEntry(invoice: invoice),
             const SizedBox(height: 24),
             if (invoice.isDraft)
               _DraftPreview(invoice: invoice)
@@ -532,7 +535,7 @@ class PdfViewerScreen extends ConsumerWidget {
                 const _Banner(
                   'You’re offline. Showing the copy saved on this phone.',
                 ),
-              Expanded(child: _Pages(bytes: bytes.bytes)),
+              Expanded(child: PdfPages(bytes: bytes.bytes)),
             ],
           ),
         ),
@@ -612,16 +615,17 @@ class _Banner extends StatelessWidget {
 }
 
 /// Every page of the PDF, in order, fitted to the screen width (A4 pages).
-class _Pages extends ConsumerStatefulWidget {
-  const _Pages({required this.bytes});
+/// Shared by the credit memo viewer (CRD-1).
+class PdfPages extends ConsumerStatefulWidget {
+  const PdfPages({super.key, required this.bytes});
 
   final Uint8List bytes;
 
   @override
-  ConsumerState<_Pages> createState() => _PagesState();
+  ConsumerState<PdfPages> createState() => _PdfPagesState();
 }
 
-class _PagesState extends ConsumerState<_Pages> {
+class _PdfPagesState extends ConsumerState<PdfPages> {
   final _pages = <PdfPageImage>[];
   Object? _error;
   bool _done = false;

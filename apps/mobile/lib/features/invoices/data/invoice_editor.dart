@@ -420,6 +420,23 @@ PostedInvoice parsePostedInvoice(Object? json) {
   );
 }
 
+/// INV-8: the server answered a create with a saved draft instead of a
+/// posted invoice (AC1). The app keeps [id] and offers Save & Post for that
+/// record, never a second create.
+class SavedUnpostedDraft implements Exception {
+  const SavedUnpostedDraft(this.id);
+
+  final int id;
+}
+
+/// The saved draft [json] carries, or `null` when it is not one: a create
+/// answer with `status: "draft"` and a positive integer `id`.
+SavedUnpostedDraft? savedUnpostedDraftOf(Object? json) {
+  if (json is! Map || json['status'] != 'draft') return null;
+  final id = json['id'];
+  return id is int && id > 0 ? SavedUnpostedDraft(id) : null;
+}
+
 class InvoiceEditorRepository {
   InvoiceEditorRepository(this._dio);
 
@@ -471,7 +488,8 @@ class InvoiceEditorRepository {
   /// the same way (same route, same register row). Sent with
   /// `Idempotency-Key: [key]` (the `operation_record` UUID) as
   /// [WriteOperation.invoiceCreate], which is never resent automatically. A
-  /// refusal with reasons is an [InvoicePreviewRefused].
+  /// refusal with reasons is an [InvoicePreviewRefused]. A saved but
+  /// unposted answer (`status: "draft"`) is a [SavedUnpostedDraft] (INV-8).
   Future<PostedInvoice> createAndPost(
     Map<String, Object?> body, {
     required String key,
@@ -484,6 +502,9 @@ class InvoiceEditorRepository {
           data: body,
           options: options,
         );
+        // INV-8 (AC1): saved but not posted. The caller keeps this record.
+        final draft = savedUnpostedDraftOf(response.data);
+        if (draft != null) throw draft;
         return parsePostedInvoice(response.data);
       }, key: key);
     } on DioException catch (error) {
