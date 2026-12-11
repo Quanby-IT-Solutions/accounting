@@ -7,13 +7,17 @@ import type { Request, Response } from "express"
 import { defaultAppRole, toAppRole, type QuanbyAppRole } from "@repo/contracts"
 
 import { isPlatformAdministrator } from "@/common/security/actor-policy"
+import { AuditPageDenial } from "@/common/security/audit-page-denial"
 import { withHttpErrors } from "@/common/security/orpc-http-error"
 import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
+import { RequireUserAdministration } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { UsersService } from "./users.service"
 
 type UserRecord = Awaited<ReturnType<UsersService["findOne"]>>
+
+const STAFF_ACCOUNT_AUDIT = { module: "setup", entityName: "Staff account" }
 
 @Controller()
 export class UsersController {
@@ -83,6 +87,8 @@ export class UsersController {
 		})
 	}
 
+	@RequireUserAdministration()
+	@AuditPageDenial(STAFF_ACCOUNT_AUDIT)
 	@Implement(v1.users.create)
 	async createUser(@Session() session: UserSession) {
 		return implement(v1.users.create).handler(async ({ input }) => {
@@ -91,6 +97,8 @@ export class UsersController {
 		})
 	}
 
+	@RequireUserAdministration()
+	@AuditPageDenial(STAFF_ACCOUNT_AUDIT)
 	@Implement(v1.users.update)
 	async updateUser(@Session() session: UserSession) {
 		return implement(v1.users.update).handler(async ({ input }) => {
