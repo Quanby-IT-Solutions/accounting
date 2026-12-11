@@ -19,9 +19,49 @@ const MODULE_KEY = "idempotency-receipts"
 
 type Actor = { id?: string; companyId?: string | null }
 
+// SET-9: routes that take credentials or answer with a token or sign-in link.
+// They never get a receipt, whatever header is sent: a receipt keeps the
+// request hash and the whole response. Matched as Express routes them.
+const NEVER_RECEIPTED = [
+	/^\/api\/v\d+\/auth(?:\/|$)/i,
+	/^\/api\/v\d+\/users\/forgot-password(?:\/|$)/i,
+	/^\/api\/v\d+\/users\/[^/]+\/reset-password(?:\/|$)/i,
+	/^\/api\/v\d+\/einvoice\/buyer(?:-link)?(?:\/|$)/i,
+]
+
+function neverReceipted(url: string) {
+	const path = url.split("?")[0]!
+	return NEVER_RECEIPTED.some(route => route.test(path))
+}
+
+// A key that names a password value, such as password, newPassword,
+// currentPassword, temporaryPassword or passwordConfirmation. Flags like
+// mustChangePassword are booleans and stay in the hash.
+const PASSWORD_KEY = /(?:password|passwd|passphrase|pwd)(?:_?confirm(?:ation)?)?$/i
+
+/**
+ * SET-9: no password enters the hash input, on any route and at any depth, so a
+ * receipt holds nothing derived from one. Two requests that differ only in a
+ * password are the same intent. Every other field is hashed as sent.
+ */
+function withoutPasswords(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(withoutPasswords)
+	if (!value || typeof value !== "object") return value
+	const prototype = Object.getPrototypeOf(value)
+	if (prototype !== Object.prototype && prototype !== null) return value
+	return Object.fromEntries(
+		Object.entries(value)
+			.filter(
+				([key, field]) =>
+					!(PASSWORD_KEY.test(key) && (typeof field === "string" || typeof field === "number"))
+			)
+			.map(([key, field]) => [key, withoutPasswords(field)])
+	)
+}
+
 function requestHash(method: string, url: string, body: unknown) {
 	return createHash("sha256")
-		.update(JSON.stringify({ method, url, body: body ?? null }))
+		.update(JSON.stringify({ method, url, body: withoutPasswords(body ?? null) }))
 		.digest("hex")
 }
 
@@ -47,6 +87,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
 		const key = Array.isArray(header) ? header[0] : header
 		if (!key || !/^[0-9a-f-]{36}$/i.test(key)) return next.handle()
 		if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return next.handle()
+		if (neverReceipted(request.originalUrl)) return next.handle()
 		const actor = request.user?.id ? request.user : request.currentActor
 		const userId = actor?.id
 		const companyId = actor?.companyId

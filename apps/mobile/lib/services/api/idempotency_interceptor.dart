@@ -12,6 +12,15 @@ enum WriteOperation {
   setupFinishOnboarding('setup.finishOnboarding', replaySafe: true),
   setupSaveCompany('setup.saveCompany', replaySafe: true),
 
+  /// SET-9: creates one staff account (`users.create`). Not resent
+  /// automatically: a lost answer is shown, and the user saves again with
+  /// the same key.
+  userCreate('user.create', replaySafe: false),
+
+  /// SET-9: edits or deactivates one staff account (`users.update`). Not
+  /// resent automatically.
+  userUpdate('user.update', replaySafe: false),
+
   /// INV-3: re-runs the archive worker for one saved PDF. It never touches the
   /// invoice or its payments. The same key returns the stored answer, so a
   /// resend after a lost answer cannot prepare the PDF twice.

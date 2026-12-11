@@ -5,6 +5,7 @@ import 'package:mobile/features/setup/presentation/screens/company_profile_scree
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/tax_settings_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/user_management_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
@@ -324,6 +325,8 @@ GoRouter appRouter(Ref ref) {
                 'products-services' => const ProductsServicesScreen(),
                 // Tax settings (SET-4).
                 'tax-settings' => const TaxSettingsScreen(),
+                // Staff accounts (SET-9).
+                'user-management' => const UserManagementScreen(),
                 _ => DestinationPage(destination),
               },
             ),
