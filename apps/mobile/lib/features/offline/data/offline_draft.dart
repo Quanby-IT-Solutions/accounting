@@ -1,0 +1,321 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:drift/drift.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/features/credits/data/credit_request.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/setup/data/customers.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/local_db/local_database.dart';
+import 'package:mobile/services/local_db/operation_records.dart';
+import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'offline_draft.g.dart';
+
+/// The most unsynced offline drafts one user may hold on the device (M24).
+const maxUnsyncedDrafts = 200;
+
+/// The largest payload the server syncs: its canonical JSON (M24).
+const maxPayloadBytes = 128 * 1024;
+
+/// Statuses that no longer count as unsynced.
+const _settled = {'synced', 'discarded'};
+
+/// A new random UUID v4 (the offline operation's `mutationId`).
+String newOperationUuid() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+/// [instant] as the server's canonical device timestamp
+/// (`YYYY-MM-DDTHH:mm:ss.sssZ`, UTC, milliseconds).
+String canonicalInstant(DateTime instant) {
+  final utc = instant.toUtc();
+  final ms = DateTime.utc(
+    utc.year,
+    utc.month,
+    utc.day,
+    utc.hour,
+    utc.minute,
+    utc.second,
+    utc.millisecond,
+  );
+  return ms.toIso8601String();
+}
+
+final _uuid = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+  caseSensitive: false,
+);
+
+/// The draft reference: `OFF-YYYYMMDD-HHmmssSSS-<UUID hex, upper case>` in
+/// Philippine time (UTC+08). A port of `formatOfflineInvoiceReference`
+/// (`packages/contracts/src/offline-invoice.ts`), which the server checks at
+/// sync. A draft reference, never an official number.
+String formatOfflineReference(String createdAt, String operationUuid) {
+  final parsed = DateTime.tryParse(createdAt);
+  if (parsed == null ||
+      !parsed.isUtc ||
+      canonicalInstant(parsed) != createdAt) {
+    throw ArgumentError('A canonical UTC device timestamp is required.');
+  }
+  if (!_uuid.hasMatch(operationUuid)) {
+    throw ArgumentError('A valid offline operation UUID is required.');
+  }
+  final local = parsed.add(const Duration(hours: 8));
+  String two(int v) => v.toString().padLeft(2, '0');
+  final date =
+      '${local.year.toString().padLeft(4, '0')}'
+      '${two(local.month)}${two(local.day)}';
+  final time =
+      '${two(local.hour)}${two(local.minute)}${two(local.second)}'
+      '${local.millisecond.toString().padLeft(3, '0')}';
+  return 'OFF-$date-$time-${operationUuid.replaceAll('-', '').toUpperCase()}';
+}
+
+/// [value] as JSON with object keys sorted, the way the server measures and
+/// hashes an offline payload.
+String canonicalJson(Object? value) {
+  Object? sorted(Object? v) => switch (v) {
+    Map() => {
+      for (final key in (v.keys.map((k) => '$k').toList()..sort()))
+        key: sorted(v[key]),
+    },
+    List() => [for (final item in v) sorted(item)],
+    _ => v,
+  };
+  return jsonEncode(sorted(value));
+}
+
+/// A customer the offline editor may pick: cached while online (walk-in
+/// first, then active customers).
+class OfflineCustomer {
+  const OfflineCustomer({
+    required this.id,
+    required this.name,
+    required this.walkIn,
+  });
+
+  final int id;
+  final String name;
+  final bool walkIn;
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'walkIn': walkIn};
+
+  static OfflineCustomer? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id'];
+    final name = json['name'];
+    if (id is! int || id <= 0 || name is! String) return null;
+    return OfflineCustomer(id: id, name: name, walkIn: json['walkIn'] == true);
+  }
+}
+
+/// One line typed offline: free text, quantity and unit price as decimal
+/// strings (P05). The server prices and taxes it when the draft is reviewed
+/// online (F3).
+class OfflineLine {
+  const OfflineLine({
+    required this.description,
+    required this.quantity,
+    required this.unitPrice,
+  });
+
+  final String description;
+  final String quantity;
+  final String unitPrice;
+
+  bool get valid {
+    final qty = scaledDecimal(quantity, quantityPlaces);
+    final price = scaledDecimal(unitPrice, moneyPlaces);
+    return description.trim().isNotEmpty &&
+        qty != null &&
+        qty > BigInt.zero &&
+        price != null;
+  }
+}
+
+enum OfflineDraftProblem {
+  notReady(
+    'Offline capture is off: prepare this phone for this workspace while '
+    'online first.',
+  ),
+  noCustomers(
+    'No customers are saved on this phone. Open the Offline Queue once while '
+    'online to save them.',
+  ),
+  customer('Choose the customer.'),
+  lines(
+    'Add at least one line with a description, a quantity above zero and a '
+    'unit price (up to 2 decimal places).',
+  ),
+  tooLarge(
+    'This draft is larger than 128 KiB, the most the server accepts. Remove '
+    'lines or shorten the text.',
+  ),
+  tooMany(
+    'This phone already holds 200 unsynced offline drafts. Sync them before '
+    'capturing more.',
+  );
+
+  const OfflineDraftProblem(this.message);
+  final String message;
+}
+
+/// The `offline/sync` payload of one draft (`CreateSalesInvoiceSchema`):
+/// the prepared company and branch, the picked customer, the capture's
+/// Philippine date as the preview date (the server sets the issuance day,
+/// P06), a cash sale and the typed lines.
+Map<String, Object?> offlinePayload({
+  required String companyId,
+  required int branchId,
+  required int customerId,
+  required DateTime capturedAt,
+  required List<OfflineLine> lines,
+}) => {
+  'companyId': companyId,
+  'branchId': branchId,
+  'customerId': customerId,
+  'transactionDate': BusinessDate.todayInManila(capturedAt).toIso(),
+  'salesType': 'cash',
+  'lineItems': [
+    for (final line in lines)
+      {
+        'description': line.description.trim(),
+        'quantity': unscaled(
+          scaledDecimal(line.quantity, quantityPlaces)!,
+          quantityPlaces,
+          trim: true,
+        ),
+        'unitPrice': unscaled(
+          scaledDecimal(line.unitPrice, moneyPlaces)!,
+          moneyPlaces,
+        ),
+        'vatInclusive': true,
+      },
+  ],
+};
+
+/// The device capture instant of [draft], in UTC with its milliseconds.
+extension OfflineDraftCapture on OfflineDraft {
+  DateTime get capturedAt =>
+      DateTime.fromMillisecondsSinceEpoch(capturedAtDevice, isUtc: true);
+
+  /// The sync's `createdAt`, which the OFF reference was made from.
+  String get createdAt => canonicalInstant(capturedAt);
+}
+
+/// `offline_draft` rows in the user's encrypted local database (the same
+/// `LocalDatabase(env,user)` as the WSP-2 cache).
+class OfflineDraftStore {
+  OfflineDraftStore({
+    required Future<LocalDatabase> Function(CacheContext context) database,
+  }) : _database = database;
+
+  final Future<LocalDatabase> Function(CacheContext context) _database;
+
+  /// Unsynced drafts of [context]'s user on this device (every context).
+  Future<int> unsynced(CacheContext context) async {
+    final db = await _database(context);
+    final count = db.offlineDrafts.id.count();
+    final query = db.selectOnly(db.offlineDrafts)
+      ..addColumns([count])
+      ..where(
+        db.offlineDrafts.env.equals(context.env) &
+            db.offlineDrafts.userId.equals(context.userId) &
+            db.offlineDrafts.status.isNotIn(_settled),
+      );
+    return (await query.getSingle()).read(count) ?? 0;
+  }
+
+  /// Writes one captured draft and returns it as stored. Called before the
+  /// screen confirms anything (AC1).
+  Future<OfflineDraft> capture(
+    CacheContext context, {
+    required String operationUuid,
+    required String offReference,
+    required DateTime capturedAt,
+    required String payloadJson,
+  }) async {
+    final db = await _database(context);
+    final id = await db
+        .into(db.offlineDrafts)
+        .insert(
+          OfflineDraftsCompanion.insert(
+            env: context.env,
+            userId: context.userId,
+            companyId: context.companyId,
+            branchId: context.branch,
+            offReference: offReference,
+            operationUuid: operationUuid,
+            capturedAtDevice: capturedAt.toUtc().millisecondsSinceEpoch,
+            payloadJson: payloadJson,
+            payloadHash: OperationRecordStore.hashOf(payloadJson),
+            status: 'captured',
+          ),
+        );
+    return (db.select(
+      db.offlineDrafts,
+    )..where((t) => t.id.equals(id))).getSingle();
+  }
+
+  /// [context]'s drafts, newest first. Never another context's (P03).
+  Future<List<OfflineDraft>> list(CacheContext context) async {
+    final db = await _database(context);
+    return (db.select(db.offlineDrafts)
+          ..where(
+            (t) =>
+                t.env.equals(context.env) &
+                t.userId.equals(context.userId) &
+                t.companyId.equals(context.companyId) &
+                t.branchId.equals(context.branch),
+          )
+          ..orderBy([(t) => OrderingTerm.desc(t.id)]))
+        .get();
+  }
+}
+
+@Riverpod(keepAlive: true)
+OfflineDraftStore offlineDraftStore(Ref ref) {
+  final cache = ref.watch(workspaceCacheStoreProvider);
+  return OfflineDraftStore(
+    database: (context) => cache.databaseFor(context.env, context.userId),
+  );
+}
+
+/// The cache resource holding the customers the offline editor offers.
+const offlineCustomersResource = 'offline.customers';
+
+/// The customers the offline editor offers, from [all] (walk-in first, then
+/// active customers; INV-4's rule).
+List<OfflineCustomer> offlineCustomersOf(List<Customer> all) => [
+  for (final customer in pickableCustomers(all))
+    if (int.tryParse(customer.id) case final id? when id > 0)
+      OfflineCustomer(id: id, name: customer.name, walkIn: isWalkIn(customer)),
+];
+
+/// The cached customers of the current workspace, or an empty list.
+@riverpod
+Future<List<OfflineCustomer>> offlineCustomers(Ref ref) async {
+  final workspace = ref.watch(currentWorkspaceProvider);
+  if (workspace == null) return const [];
+  try {
+    final cached = await ref
+        .read(workspaceCacheStoreProvider)
+        .read(CacheContext.of(workspace), offlineCustomersResource);
+    if (cached is! List) return const [];
+    return [
+      for (final row in cached)
+        if (OfflineCustomer.fromJson(row) case final customer?) customer,
+    ];
+  } catch (_) {
+    return const [];
+  }
+}

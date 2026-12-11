@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
 import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
@@ -459,6 +460,13 @@ GoRouter appRouter(Ref ref) {
                           builder: (context, state) =>
                               const OfflinePreparationScreen(),
                         ),
+                      // Offline draft capture (OFF-2), under Offline Queue.
+                      if (destination.path == '/more/offline-queue')
+                        GoRoute(
+                          path: 'new',
+                          builder: (context, state) =>
+                              const OfflineDraftScreen(),
+                        ),
                       if (destination.path == '/more/account')
                         GoRoute(
                           path: AppRoutes.security.substring(
@@ -503,6 +511,8 @@ GoRouter appRouter(Ref ref) {
 
 /// The screen for [destination] in the shell.
 Widget destinationScreen(Destination destination) => switch (destination.id) {
+  // Offline drafts and their actions (OFF-2; sync is OFF-3).
+  'offline-queue' => OfflineQueueScreen(destination),
   // Own profile, avatar and signature (ACC-6). Gated by the
   // screen: without the grant it opens read-only.
   'account' => const AccountScreen(),

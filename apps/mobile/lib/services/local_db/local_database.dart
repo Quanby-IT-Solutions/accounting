@@ -92,30 +92,67 @@ class PreparedSnapshots extends Table {
   ];
 }
 
+/// An offline sales draft (OFF-2, owner of `offline_draft`): captured on the
+/// device with its operation UUID and OFF reference, never issued here.
+/// Columns exactly as DOMAIN-MODEL.md lists them; never relabelled to another
+/// context (P03).
+@DataClassName('OfflineDraft')
+class OfflineDrafts extends Table {
+  @override
+  String get tableName => 'offline_draft';
+
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get env => text()();
+  TextColumn get userId => text().named('user_id')();
+  TextColumn get companyId => text().named('company_id')();
+  TextColumn get branchId => text().named('branch_id')();
+  TextColumn get offReference => text().named('off_reference')();
+  TextColumn get operationUuid => text().named('operation_uuid').unique()();
+
+  /// The device's canonical UTC instant, in epoch milliseconds (drift's
+  /// date column keeps whole seconds; the OFF reference and the sync's
+  /// `createdAt` need the milliseconds). Provenance only (P06).
+  IntColumn get capturedAtDevice => integer().named('captured_at_device')();
+  TextColumn get payloadJson => text().named('payload_json')();
+  TextColumn get payloadHash => text().named('payload_hash')();
+
+  /// `captured`, `pending`, `syncing`, `synced`, `failed`, `unconfirmed` or
+  /// `discarded` (DOMAIN-MODEL state machine); never `issued`.
+  TextColumn get status => text()();
+  TextColumn get serverRecordId =>
+      text().named('server_record_id').nullable()();
+  TextColumn get serverSerial => text().named('server_serial').nullable()();
+  TextColumn get lastError => text().named('last_error').nullable()();
+}
+
 /// The encrypted local database of one user in one environment
 /// (`LocalDatabase(env,user)` in DOMAIN-MODEL.md).
 ///
 /// Tables are added only through numbered migrations by their owning ticket
 /// (DOMAIN-MODEL "Cross-epic ownership risks"): migration 1 is WSP-2's
 /// `cache_entry`; migration 2 is INV-6's `operation_record`; migration 3 is
-/// OFF-1's `prepared_snapshot`.
-@DriftDatabase(tables: [CacheEntries, OperationRecords, PreparedSnapshots])
+/// OFF-1's `prepared_snapshot`; migration 4 is OFF-2's `offline_draft`.
+@DriftDatabase(
+  tables: [CacheEntries, OperationRecords, PreparedSnapshots, OfflineDrafts],
+)
 class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     // A new database gets every table: cache_entry (1), operation_record
-    // (2) and prepared_snapshot (3).
+    // (2), prepared_snapshot (3) and offline_draft (4).
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
       // Migration 2 (INV-6): operation_record. cache_entry is untouched.
       if (from < 2) await m.createTable(operationRecords);
       // Migration 3 (OFF-1): prepared_snapshot. The others are untouched.
       if (from < 3) await m.createTable(preparedSnapshots);
+      // Migration 4 (OFF-2): offline_draft. The others are untouched.
+      if (from < 4) await m.createTable(offlineDrafts);
     },
   );
 }
