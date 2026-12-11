@@ -152,6 +152,7 @@ WHERE a.module = 'sales-invoice' AND a.new_values->>'outcome' = 'denied' ORDER B
 | `flutter analyze` | No issues |
 | `dart format` (changed files) | clean |
 | `flutter test` (whole suite) | all passed except `password_recovery` (pre-existing) and `invoice_detail_test` › "a long invoice…", a defect this ticket caused (the email section pushed the PDFs below the fold). Fixed by moving the section under the PDFs; `invoice_detail_test`, `buyer_email_test` and `buyer_link_test` then 56 passed |
+| After merging `origin/mobile-app` (PR #37, R2-UX fixes) before the push | `flutter analyze` no issues; `flutter test` 1051 passed, 1 pre-existing failure (`password_recovery`) |
 | `flutter test test/buyer_email_test.dart` | 11 passed |
 | Red check (AC3 automatic resend) | 2 failed while broken; all passed restored |
 | Device `integration_test/buyer_email_test.dart` | AC4 passed (run 1); AC1-AC2 passed (run 2, after a test-only scroll fix) |
