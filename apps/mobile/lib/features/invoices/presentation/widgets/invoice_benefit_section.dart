@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/features/invoices/data/invoice_benefit.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 
 /// Explains the section under its heading.
 const benefitHelpText =
@@ -118,6 +119,19 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
                     ? null
                     : (ticked) =>
                           draft.setBenefitFlag(field.key, ticked ?? false),
+              )
+            else if (field.kind == BenefitFieldKind.date)
+              CalendarDateField(
+                fieldKey: ValueKey('benefit-${field.key}'),
+                label: field.label,
+                controller: _text(field.key, benefit.text(field.key)),
+                readOnly: locked,
+                clearable: true,
+                lastDate: DateTime.now(),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9\-]')),
+                ],
+                onChanged: (value) => draft.setBenefitText(field.key, value),
               )
             else
               TextField(

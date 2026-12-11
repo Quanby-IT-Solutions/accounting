@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/account/data/account_profile.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 
 const saveProfileLabel = 'Save profile';
 
@@ -140,18 +141,30 @@ class _ProfileSectionState extends ConsumerState<ProfileSection> {
         ),
         for (final key in selfProfileKeys) ...[
           const SizedBox(height: 12),
-          TextFormField(
-            controller: _text[key],
-            enabled: enabled,
-            keyboardType: _labels[key]!.$3,
-            onChanged: (_) => _edited(key),
-            decoration: InputDecoration(
-              labelText: _labels[key]!.$1,
+          if (key == 'birthdate')
+            CalendarDateField(
+              label: _labels[key]!.$1,
+              controller: _text[key]!,
+              enabled: enabled,
               helperText: _labels[key]!.$2,
               errorText: _errors[key],
-              border: const OutlineInputBorder(),
+              clearable: true,
+              lastDate: DateTime.now(),
+              onChanged: (_) => _edited(key),
+            )
+          else
+            TextFormField(
+              controller: _text[key],
+              enabled: enabled,
+              keyboardType: _labels[key]!.$3,
+              onChanged: (_) => _edited(key),
+              decoration: InputDecoration(
+                labelText: _labels[key]!.$1,
+                helperText: _labels[key]!.$2,
+                errorText: _errors[key],
+                border: const OutlineInputBorder(),
+              ),
             ),
-          ),
         ],
         if (_banner case final banner?) ...[
           const SizedBox(height: 8),
