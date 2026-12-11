@@ -383,7 +383,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
       return [
         _note(
           'Branch: ${match?.label ?? (id == null ? 'not assigned' : 'assigned')}'
-          '. Changing it is not part of this screen.',
+          '. Change it under Pages and branch access.',
         ),
       ];
     }

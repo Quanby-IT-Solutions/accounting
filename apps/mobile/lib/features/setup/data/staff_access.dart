@@ -1,0 +1,99 @@
+/// Page grants and branch assignment of one staff member (SET-10, M23).
+///
+/// The pages mirror `packages/contracts/src/app-routes.ts`
+/// (`ACCOUNTANT_APP_ROUTE_PATHS`): the only pages staff can be granted. The
+/// administrator-only pages are not offered, and the server rejects them.
+library;
+
+/// Always granted to every account.
+const dashboardPage = '/dashboard';
+
+class StaffPage {
+  const StaffPage(this.route, this.label);
+
+  final String route;
+  final String label;
+}
+
+/// The grantable pages under their web categories, in the web's order.
+const staffPageGroups = <(String, List<StaffPage>)>[
+  (
+    'Workspace',
+    [
+      StaffPage(dashboardPage, 'Dashboard'),
+      StaffPage('/account', 'My Account'),
+      StaffPage('/accounting', 'Accounting'),
+    ],
+  ),
+  (
+    'Setup',
+    [
+      StaffPage('/accounting/invoice-setup', 'Invoice Setup'),
+      StaffPage('/accounting/tax-configuration', 'Tax Configuration'),
+      StaffPage('/accounting/products-services', 'Products and Services'),
+      StaffPage('/accounting/customers', 'Customers'),
+      StaffPage('/accounting/pos-terminals', 'POS Terminals'),
+    ],
+  ),
+  (
+    'Sales',
+    [
+      StaffPage('/accounting/receipt-template', 'Invoice Template'),
+      StaffPage('/accounting/sales-invoice', 'Invoice'),
+      StaffPage('/accounting/credit-memo', 'Credit Memo'),
+    ],
+  ),
+  (
+    'Books of Accounts',
+    [
+      StaffPage(
+        '/accounting/manual-invoices',
+        'Manual Invoices During Downtime',
+      ),
+      StaffPage(
+        '/accounting/offline-official-numbers',
+        'Offline Official Numbers',
+      ),
+      StaffPage(
+        '/accounting/offline-reconciliation',
+        'Offline Invoice Reconciliation',
+      ),
+    ],
+  ),
+  (
+    'Reports',
+    [
+      StaffPage(
+        '/accounting/reports/invoices-issued-during-downtime',
+        'Invoices Issued During Downtime (Offline)',
+      ),
+    ],
+  ),
+  (
+    'Accounting Extensions',
+    [
+      StaffPage(
+        '/accounting/sales-invoice-official-receipt',
+        'Sales Invoice / Official Receipt',
+      ),
+    ],
+  ),
+];
+
+/// The `users.update` body for a new page selection and branch: only what
+/// changed, because the server signs the person out on a real change. A grant
+/// the checklist does not show stays in the list as it was.
+Map<String, Object?> staffAccessChanges({
+  required Iterable<String> savedPages,
+  required Iterable<String> pages,
+  required int? savedBranchId,
+  required int? branchId,
+}) {
+  final before = savedPages.toSet();
+  final after = {dashboardPage, ...pages};
+  return {
+    if (before.length != after.length || !before.containsAll(after))
+      'allowedRoutes': after.toList(),
+    if (branchId != null && branchId != savedBranchId) 'branchId': branchId,
+  };
+}
