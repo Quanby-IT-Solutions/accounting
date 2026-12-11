@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,9 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_provi
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/list_footer.dart';
+import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// An action a register row may offer. Only issued electronic invoices ever
@@ -83,6 +88,13 @@ class InvoiceRegisterScreen extends ConsumerStatefulWidget {
 
 class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
   final _search = TextEditingController();
+  // Not kept in PageStorage, so a list rebuilt after a new query starts
+  // at the top instead of restoring the old offset.
+  final _scroll = ScrollController(keepScrollOffset: false);
+  Timer? _debounce;
+
+  /// The filters whose first page already auto-loaded the next one.
+  RegisterFilters? _filledFor;
 
   @override
   void initState() {
@@ -94,7 +106,9 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -124,7 +138,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       confirmText: 'Apply',
     );
     if (picked == null || !mounted) return;
-    _filters.set(
+    _setFilters(
       _current.copyWith(
         from: () => BusinessDate.fromPicked(picked.start),
         to: () => BusinessDate.fromPicked(picked.end),
@@ -133,10 +147,137 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
   }
 
   bool _onScroll(ScrollNotification notification) {
-    if (notification.metrics.extentAfter < 400) {
+    if (notification.metrics.axis == Axis.vertical &&
+        notification.metrics.extentAfter < 400) {
       ref.read(invoiceRegisterProvider.notifier).loadMore();
     }
     return false;
+  }
+
+  /// Search after a 400 ms pause, as well as on submit. Never re-sends the
+  /// same search (each set is a new server query).
+  void _onSearchChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      final search = value.trim();
+      if (search != _current.search) {
+        _filters.set(_current.copyWith(search: search));
+        _toTop();
+      }
+    });
+  }
+
+  void _submitSearch(String value) {
+    _debounce?.cancel();
+    final search = value.trim();
+    if (search != _current.search) {
+      _filters.set(_current.copyWith(search: search));
+    }
+    _toTop();
+  }
+
+  /// Asks to scroll back to the top once the list for the new query is
+  /// built (a new query can swap the list for the loading view).
+  void _toTop() => _topPending = true;
+
+  bool _topPending = false;
+
+  void _applyPendingTop() {
+    if (!_topPending) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _stepTop());
+  }
+
+  /// Jumps to the top after the frame. When the rows above the viewport
+  /// were not built (the list was scrolled down), the sliver answers a
+  /// jump to 0 by moving the offset back by the height of the child it
+  /// inserts above, one child per layout. So the jump repeats on the next
+  /// frames until the offset stays 0.
+  void _stepTop() {
+    if (!mounted || !_topPending) return;
+    if (!_scroll.hasClients) {
+      if (_topTries++ > 200) {
+        _topPending = false;
+        _topTries = 0;
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) => _stepTop());
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
+    if (_scroll.offset == 0) {
+      _topPending = false;
+      _topTries = 0;
+      return;
+    }
+    if (_topTries++ > 200) {
+      _topPending = false;
+      _topTries = 0;
+      return;
+    }
+    _scroll.jumpTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _stepTop());
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  int _topTries = 0;
+
+  /// Applies a filter change (Status, Source, dates or clearing) together
+  /// with the search text currently in the box, so a search typed within
+  /// the 400 ms pause is not lost. Cancels that pause.
+  void _setFilters(RegisterFilters filters) {
+    _debounce?.cancel();
+    _filters.set(filters.copyWith(search: _search.text.trim()));
+    _toTop();
+  }
+
+  /// Clears the search box and every filter.
+  void _clearFilters() {
+    _search.clear();
+    _setFilters(const RegisterFilters());
+  }
+
+  Future<void> _pickStatus() async {
+    final picked = await showListFilterSheet<ReportStatus>(
+      context,
+      title: 'Status',
+      selected: _current.status,
+      options: [
+        (null, 'All statuses'),
+        for (final status in ReportStatus.values) (status, status.label),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    _setFilters(_current.copyWith(status: () => picked.value));
+  }
+
+  Future<void> _pickSource() async {
+    final picked = await showListFilterSheet<InvoiceSource>(
+      context,
+      title: 'Source',
+      selected: _current.source,
+      options: [
+        (null, 'All sources'),
+        for (final source in InvoiceSource.values) (source, source.label),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    _setFilters(_current.copyWith(source: () => picked.value));
+  }
+
+  /// When the first page does not fill the screen and more may exist, the
+  /// next page loads once by itself (scrolling cannot trigger it).
+  void _fillViewport(RegisterState state, RegisterFilters filters) {
+    if (!state.hasMore || state.loadingMore || state.moreError != null) return;
+    if (identical(_filledFor, filters)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      if (identical(_filledFor, filters)) return;
+      if (_scroll.position.maxScrollExtent <= 0) {
+        _filledFor = filters;
+        ref.read(invoiceRegisterProvider.notifier).loadMore();
+      }
+    });
   }
 
   @override
@@ -152,10 +293,12 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       return const StateView(ViewState.denied);
     }
     final filters = ref.watch(invoiceRegisterFiltersProvider);
+    _applyPendingTop();
     final register = ref.watch(invoiceRegisterProvider);
     final cached = ref.watch(cachedRegisterPageProvider).value;
     final theme = Theme.of(context);
 
+    // Scrolls with the rows; the search and filters stay pinned above.
     final header = <Widget>[
       Semantics(
         header: true,
@@ -177,13 +320,6 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       // What setup is missing before issuing (WSP-3), for everyone who sees
       // the register: read-only users get the read-only view (G08).
       const SetupReadinessPanel(),
-      const SizedBox(height: 16),
-      _Filters(
-        filters: filters,
-        search: _search,
-        onPickPeriod: _pickPeriod,
-        onChanged: _filters.set,
-      ),
       const SizedBox(height: 12),
     ];
 
@@ -194,12 +330,34 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     final errorState = error == null ? null : viewStateForError(error);
     List<RegisterRow>? rows;
     Widget? notice;
+    Widget pinned(Widget body, {String? count}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Filters(
+          filters: filters,
+          search: _search,
+          countText: count,
+          onPickPeriod: _pickPeriod,
+          onPickStatus: _pickStatus,
+          onPickSource: _pickSource,
+          onSearchChanged: _onSearchChanged,
+          onSubmitSearch: _submitSearch,
+          onChanged: _setFilters,
+          onClear: _clearFilters,
+        ),
+        Expanded(child: body),
+      ],
+    );
+    Widget plain(Widget state) => pinned(
+      ListView(
+        controller: _scroll,
+        padding: const EdgeInsets.all(16),
+        children: [...header, state],
+      ),
+    );
     if (errorState == ViewState.denied || error is RegisterNotGranted) {
       // Refused: nothing from a cache either (AC4, AC5).
-      return ListView(
-        padding: const EdgeInsets.all(16),
-        children: [...header, const StateView(ViewState.denied)],
-      );
+      return plain(const StateView(ViewState.denied));
     } else if (error != null) {
       if (cached != null && errorState == ViewState.offline) {
         rows = cached.rows;
@@ -209,24 +367,15 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
           onRetry: () => ref.invalidate(invoiceRegisterProvider),
         );
       } else {
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            ...header,
-            StateView(
-              errorState ?? ViewState.failed,
-              onRetry: () => ref.invalidate(invoiceRegisterProvider),
-            ),
-          ],
+        return plain(
+          StateView(
+            errorState ?? ViewState.failed,
+            onRetry: () => ref.invalidate(invoiceRegisterProvider),
+          ),
         );
       }
     } else if (register.isLoading && !register.hasValue) {
-      if (cached == null) {
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [...header, const StateView(ViewState.loading)],
-        );
-      }
+      if (cached == null) return plain(const StateView(ViewState.loading));
       rows = cached.rows;
       notice = const _Notice(
         'Showing the saved first page while it refreshes.',
@@ -237,76 +386,98 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     final live = notice == null && state != null;
 
     if (rows.isEmpty && live) {
-      return RefreshIndicator(
-        onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            ...header,
-            StateView(
-              ViewState.empty,
-              message: filters.isDefault
-                  ? 'There are no invoices in this workspace yet.'
-                  : 'No invoices match these filters.',
-            ),
-          ],
+      return pinned(
+        RefreshIndicator(
+          onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
+          child: ListView(
+            controller: _scroll,
+            padding: const EdgeInsets.all(16),
+            children: [
+              ...header,
+              StateView(
+                ViewState.empty,
+                message: filters.isDefault
+                    ? 'There are no invoices in this workspace yet.'
+                    : 'No invoices match these filters.',
+              ),
+              if (!filters.isDefault)
+                Center(
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: _clearFilters,
+                    child: const Text('Clear filters'),
+                  ),
+                ),
+            ],
+          ),
         ),
       );
     }
 
     final shown = rows;
-    final tail = live ? _tail(state) : null;
-    return NotificationListener<ScrollNotification>(
-      onNotification: live ? _onScroll : null,
-      child: RefreshIndicator(
-        onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
-        child: ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount:
-              header.length + (notice == null ? 0 : 1) + shown.length + 1,
-          itemBuilder: (context, index) {
-            if (index < header.length) return header[index];
-            index -= header.length;
-            if (notice != null) {
-              if (index == 0) return notice;
-              index -= 1;
-            }
-            if (index < shown.length) {
-              return _RowTile(row: shown[index], access: access, stale: !live);
-            }
-            return tail ?? const SizedBox(height: 24);
-          },
+    if (live) _fillViewport(state, filters);
+    // The server sends no total: never claim one (spec, Copy).
+    final count = live
+        ? state.hasMore
+              ? 'Showing ${countNoun(shown.length, 'invoice')}'
+              : 'Showing all ${countNoun(shown.length, 'invoice')}'
+        : null;
+    final footer = live
+        ? ListFooter(
+            state: state.loadingMore
+                ? ListFooterState.loading
+                : state.moreError != null
+                ? ListFooterState.error
+                : state.hasMore
+                ? ListFooterState.hasMore
+                : ListFooterState.end,
+            endText: 'End of the list.',
+            onLoadMore: () =>
+                ref.read(invoiceRegisterProvider.notifier).loadMore(),
+            onRetry: () =>
+                ref.read(invoiceRegisterProvider.notifier).loadMore(),
+          )
+        : const SizedBox(height: 24);
+    return pinned(
+      count: count,
+      ScrollToTopButton.overlay(
+        controller: _scroll,
+        list: NotificationListener<ScrollNotification>(
+          onNotification: live ? _onScroll : null,
+          child: RefreshIndicator(
+            onRefresh: () {
+              _filledFor = null;
+              return ref.refresh(invoiceRegisterProvider.future);
+            },
+            child: ListView.builder(
+              controller: _scroll,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.all(16),
+              itemCount:
+                  header.length + (notice == null ? 0 : 1) + shown.length + 1,
+              itemBuilder: (context, index) {
+                if (index < header.length) return header[index];
+                index -= header.length;
+                if (notice != null) {
+                  if (index == 0) return notice;
+                  index -= 1;
+                }
+                if (index < shown.length) {
+                  return _RowTile(
+                    row: shown[index],
+                    access: access,
+                    stale: !live,
+                  );
+                }
+                return footer;
+              },
+            ),
+          ),
         ),
       ),
     );
-  }
-
-  Widget? _tail(RegisterState state) {
-    if (state.loadingMore) {
-      return const Padding(
-        padding: EdgeInsets.all(16),
-        child: Center(
-          child: CircularProgressIndicator(semanticsLabel: 'Loading more'),
-        ),
-      );
-    }
-    if (state.moreError != null) {
-      return StateView(
-        viewStateForError(state.moreError),
-        onRetry: () => ref.read(invoiceRegisterProvider.notifier).loadMore(),
-      );
-    }
-    if (!state.hasMore) {
-      return Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          'End of the list.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      );
-    }
-    return const SizedBox(height: 48);
   }
 }
 
@@ -335,101 +506,79 @@ class _Notice extends StatelessWidget {
   );
 }
 
+/// The pinned search and filter chips (list UX spec, section 3.1). Unset
+/// chips read just "Status", "Source" and "Dates"; the date chip keeps the
+/// label `Invoice dates, <period>. Change`.
 class _Filters extends StatelessWidget {
   const _Filters({
     required this.filters,
     required this.search,
+    required this.countText,
     required this.onPickPeriod,
+    required this.onPickStatus,
+    required this.onPickSource,
+    required this.onSearchChanged,
+    required this.onSubmitSearch,
     required this.onChanged,
+    required this.onClear,
   });
 
   final RegisterFilters filters;
   final TextEditingController search;
+  final String? countText;
   final VoidCallback onPickPeriod;
+  final VoidCallback onPickStatus;
+  final VoidCallback onPickSource;
+  final ValueChanged<String> onSearchChanged;
+  final ValueChanged<String> onSubmitSearch;
   final ValueChanged<RegisterFilters> onChanged;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
-    final period = filters.from == null || filters.to == null
-        ? 'Any date'
-        : '${filters.from!.label} – ${filters.to!.label}';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: search,
-          decoration: InputDecoration(
-            labelText: 'Search',
-            hintText: 'Invoice number or buyer',
-            suffixIcon: IconButton(
-              tooltip: 'Search',
-              icon: const Icon(Icons.search),
-              onPressed: () =>
-                  onChanged(filters.copyWith(search: search.text.trim())),
-            ),
+    final dated = filters.from != null && filters.to != null;
+    final period = dated
+        ? '${filters.from!.label} – ${filters.to!.label}'
+        : 'Any date';
+    return ListFilterBar(
+      search: TextField(
+        controller: search,
+        decoration: InputDecoration(
+          labelText: 'Search',
+          hintText: 'Invoice number or buyer',
+          suffixIcon: IconButton(
+            tooltip: 'Search',
+            icon: const Icon(Icons.search),
+            onPressed: () => onSubmitSearch(search.text),
           ),
-          inputFormatters: [LengthLimitingTextInputFormatter(100)],
-          textInputAction: TextInputAction.search,
-          onSubmitted: (value) =>
-              onChanged(filters.copyWith(search: value.trim())),
         ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<ReportStatus?>(
-          initialValue: filters.status,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Status'),
-          items: [
-            const DropdownMenuItem(value: null, child: Text('All statuses')),
-            for (final status in ReportStatus.values)
-              DropdownMenuItem(value: status, child: Text(status.label)),
-          ],
-          onChanged: (value) =>
-              onChanged(filters.copyWith(status: () => value)),
+        inputFormatters: [LengthLimitingTextInputFormatter(100)],
+        textInputAction: TextInputAction.search,
+        onChanged: onSearchChanged,
+        onSubmitted: onSubmitSearch,
+      ),
+      filters: [
+        ListFilterChip(
+          label: 'Status',
+          value: filters.status?.label,
+          onTap: onPickStatus,
         ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<InvoiceSource?>(
-          initialValue: filters.source,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Source'),
-          items: [
-            const DropdownMenuItem(value: null, child: Text('All sources')),
-            for (final source in InvoiceSource.values)
-              DropdownMenuItem(value: source, child: Text(source.label)),
-          ],
-          onChanged: (value) =>
-              onChanged(filters.copyWith(source: () => value)),
+        ListFilterChip(
+          label: 'Source',
+          value: filters.source?.label,
+          onTap: onPickSource,
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                button: true,
-                label: 'Invoice dates, $period. Change',
-                excludeSemantics: true,
-                child: InkWell(
-                  onTap: onPickPeriod,
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Invoice dates (Philippine dates)',
-                      suffixIcon: Icon(Icons.date_range),
-                    ),
-                    child: Text(period),
-                  ),
-                ),
-              ),
-            ),
-            if (filters.from != null)
-              IconButton(
-                tooltip: 'Any date',
-                icon: const Icon(Icons.clear),
-                onPressed: () => onChanged(
-                  filters.copyWith(from: () => null, to: () => null),
-                ),
-              ),
-          ],
+        ListFilterChip(
+          label: 'Dates',
+          value: dated ? period : null,
+          semanticsLabel: 'Invoice dates, $period. Change',
+          onTap: onPickPeriod,
         ),
       ],
+      onClearFilters: filters.isDefault && search.text.isEmpty
+          ? null
+          : onClear,
+      countText: countText,
     );
   }
 }

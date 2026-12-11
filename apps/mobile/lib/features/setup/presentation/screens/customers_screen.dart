@@ -11,6 +11,10 @@ import 'package:mobile/features/setup/presentation/providers/customers_provider.
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/lists/chunked_list.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/list_footer.dart';
+import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// The web form's rules (Customers page `validateDraft`), checked before
@@ -50,9 +54,12 @@ class CustomersScreen extends ConsumerStatefulWidget {
 class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   final _search = TextEditingController();
   bool _showArchived = false;
+  final _scroll = ScrollController();
+  final _chunks = ChunkedList<Customer>();
 
   @override
   void dispose() {
+    _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -86,53 +93,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     );
     final customers = ref.watch(customersProvider);
     return switch (customers) {
-      AsyncData(:final value) => RefreshIndicator(
-        onRefresh: () => ref.refresh(customersProvider.future),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Semantics(
-              header: true,
-              child: Text('Customers', style: theme.textTheme.headlineSmall),
-            ),
-            const SizedBox(height: 12),
-            if (availability != ActionAvailability.hidden &&
-                availability != ActionAvailability.readOnly)
-              FilledButton.icon(
-                onPressed: availability == ActionAvailability.enabled
-                    ? () => _open(null)
-                    : null,
-                icon: const Icon(Icons.add),
-                label: const Text('Add customer'),
-              ),
-            if (availability != ActionAvailability.enabled) ...[
-              const SizedBox(height: 8),
-              Text(
-                disabledReason(availability) ??
-                    'Your account can view customers but not change them.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Search customers',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show archived and inactive'),
-              value: _showArchived,
-              onChanged: (value) => setState(() => _showArchived = value),
-            ),
-            ..._rows(value),
-          ],
-        ),
-      ),
+      AsyncData(:final value) => _list(value, availability, theme),
       AsyncError(:final error) => StateView(
         viewStateForError(error),
         onRetry: () => ref.invalidate(customersProvider),
@@ -141,47 +102,175 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     };
   }
 
-  List<Widget> _rows(List<Customer> all) {
+  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  /// A new search shows its results from the top.
+  void _onSearchChanged() {
+    setState(() {});
+    _toTop();
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _search.clear();
+      _showArchived = false;
+    });
+    _toTop();
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical &&
+        notification.metrics.extentAfter < 400 &&
+        _chunks.hasMore) {
+      setState(_chunks.showMore);
+    }
+    return false;
+  }
+
+  /// The list (client mode, list UX spec): the full array stays in memory,
+  /// 25 rows show at a time, and search and the archived switch stay
+  /// pinned above it.
+  Widget _list(
+    List<Customer> all,
+    ActionAvailability availability,
+    ThemeData theme,
+  ) {
     final query = _search.text.trim().toLowerCase();
-    final shown = all.where((c) {
+    final matching = all.where((c) {
       if (!_showArchived && !c.active) return false;
       if (query.isEmpty) return true;
       return c.name.toLowerCase().contains(query) ||
           c.customerNo.toLowerCase().contains(query) ||
           c.text('tin').toLowerCase().contains(query);
     }).toList();
-    if (shown.isEmpty) {
-      return [
+    final listed = all.where((c) => _showArchived || c.active).length;
+    _chunks.update(matching, resetKey: (query, _showArchived));
+    final shown = _chunks.visible;
+    final header = <Widget>[
+      Semantics(
+        header: true,
+        child: Text('Customers', style: theme.textTheme.headlineSmall),
+      ),
+      const SizedBox(height: 12),
+      if (availability != ActionAvailability.hidden &&
+          availability != ActionAvailability.readOnly)
+        FilledButton.icon(
+          onPressed: availability == ActionAvailability.enabled
+              ? () => _open(null)
+              : null,
+          icon: const Icon(Icons.add),
+          label: const Text('Add customer'),
+        ),
+      if (availability != ActionAvailability.enabled) ...[
+        const SizedBox(height: 8),
+        Text(
+          disabledReason(availability) ??
+              'Your account can view customers but not change them.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+      const SizedBox(height: 12),
+      if (shown.isEmpty)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 24),
           child: Text('No customers match.', textAlign: TextAlign.center),
         ),
-      ];
-    }
-    return [
-      for (final customer in shown)
-        Card(
-          child: ListTile(
-            onTap: () => _open(customer),
-            title: Text(customer.name),
-            subtitle: Text(
-              '${customer.customerNo} · ${customer.type}\n'
-              'AR: ${customer.arStatus} · Credit limit ${customer.creditLimit}',
+    ];
+    final count = query.isEmpty
+        ? 'Showing ${_chunks.visibleCount} of '
+              '${countNoun(listed, 'customer')}'
+        : 'Showing ${_chunks.visibleCount} of '
+              '${countNoun(matching.length, 'matching customer')}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListFilterBar(
+          search: TextField(
+            controller: _search,
+            onChanged: (_) => _onSearchChanged(),
+            decoration: const InputDecoration(
+              labelText: 'Search customers',
+              prefixIcon: Icon(Icons.search),
+              border: OutlineInputBorder(),
             ),
-            isThreeLine: true,
-            trailing: Wrap(
-              spacing: 4,
-              direction: Axis.vertical,
-              crossAxisAlignment: WrapCrossAlignment.end,
-              children: [
-                if (customer.protected) const _Tag('Protected'),
-                if (!customer.active) _Tag(customer.status),
-              ],
+          ),
+          below: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show archived and inactive'),
+              value: _showArchived,
+              onChanged: (value) {
+                setState(() => _showArchived = value);
+                _toTop();
+              },
+            ),
+          ],
+          onClearFilters: _filtered ? _clearFilters : null,
+          countText: count,
+        ),
+        Expanded(
+          child: ScrollToTopButton.overlay(
+            controller: _scroll,
+            list: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: RefreshIndicator(
+                onRefresh: () {
+                  setState(_chunks.reset);
+                  return ref.refresh(customersProvider.future);
+                },
+                child: ListView.builder(
+                  controller: _scroll,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: header.length + shown.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index < header.length) return header[index];
+                    index -= header.length;
+                    if (index < shown.length) return _tile(shown[index]);
+                    return ListFooter(
+                      state: _chunks.hasMore
+                          ? ListFooterState.hasMore
+                          : shown.isEmpty
+                          ? ListFooterState.none
+                          : ListFooterState.end,
+                      endText: 'All ${shown.length} shown',
+                      onLoadMore: () => setState(_chunks.showMore),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ),
-    ];
+      ],
+    );
   }
+
+  Widget _tile(Customer customer) => Card(
+    child: ListTile(
+      onTap: () => _open(customer),
+      title: Text(customer.name),
+      subtitle: Text(
+        '${customer.customerNo} · ${customer.type}\n'
+        'AR: ${customer.arStatus} · Credit limit ${customer.creditLimit}',
+      ),
+      isThreeLine: true,
+      trailing: Wrap(
+        spacing: 4,
+        direction: Axis.vertical,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        children: [
+          if (customer.protected) const _Tag('Protected'),
+          if (!customer.active) _Tag(customer.status),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Tag extends StatelessWidget {

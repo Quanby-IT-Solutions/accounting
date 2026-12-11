@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,9 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/list_footer.dart';
+import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// Whether [error] means the server refused (403 or 404), or the key is
@@ -32,11 +37,91 @@ class CreditMemosScreen extends ConsumerStatefulWidget {
 
 class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
   final _search = TextEditingController();
+  final _scroll = ScrollController();
+  Timer? _debounce;
+
+  /// Pages in a row that added no issued invoice. After one, the next page
+  /// loads by itself, at most [_maxEmptyPages] in a row; then the button
+  /// shows (list UX spec, section 4).
+  int _emptyStreak = 0;
+  int? _rowsBeforeLoad;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  CreditSourceInvoices get _notifier =>
+      ref.read(creditSourceInvoicesProvider.notifier);
+
+  void _setSearch(String value) {
+    _debounce?.cancel();
+    _emptyStreak = 0;
+    ref.read(creditSourceSearchProvider.notifier).set(value);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _onSearchChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      if (value.trim() != ref.read(creditSourceSearchProvider)) {
+        _setSearch(value);
+      }
+    });
+  }
+
+  /// Asks for the next page, remembering how many rows were shown.
+  void _loadMore({bool byUser = false}) {
+    final current = ref.read(creditSourceInvoicesProvider).value;
+    if (current == null ||
+        !current.hasMore ||
+        current.loadingMore ||
+        current.moreError != null && !byUser) {
+      return;
+    }
+    if (byUser) _emptyStreak = 0;
+    _rowsBeforeLoad = current.rows.length;
+    _notifier.loadMore();
+  }
+
+  /// After a page that adds no issued invoice, loads the next one by itself
+  /// (infinite scroll cannot fire when nothing new shows), up to
+  /// [_maxEmptyPages] in a row.
+  void _onSources(AsyncValue<CreditSources>? previous, AsyncValue<CreditSources> next) {
+    final state = next.value;
+    if (state == null || next.isLoading || state.loadingMore) return;
+    if (state.moreError != null) {
+      _rowsBeforeLoad = null;
+      return;
+    }
+    final before = _rowsBeforeLoad;
+    final firstPage = previous?.value == null || previous!.isLoading;
+    if (before == null && !firstPage) return;
+    _rowsBeforeLoad = null;
+    if (firstPage) _emptyStreak = 0;
+    final added = state.rows.length - (before ?? 0);
+    if (added > 0 || !state.hasMore) {
+      _emptyStreak = 0;
+      return;
+    }
+    _emptyStreak++;
+    if (_emptyStreak > _maxEmptyPages) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadMore();
+    });
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical &&
+        notification.metrics.extentAfter < 400 &&
+        _emptyStreak <= _maxEmptyPages) {
+      _loadMore();
+    }
+    return false;
   }
 
   @override
@@ -47,9 +132,11 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
       return const StateView(ViewState.denied);
     }
     final theme = Theme.of(context);
+    ref.listen(creditSourceInvoicesProvider, _onSources);
     final sources = ref.watch(creditSourceInvoicesProvider);
     void reload() => ref.invalidate(creditSourceInvoicesProvider);
 
+    // Scrolls with the rows; the search stays pinned above.
     final header = <Widget>[
       Semantics(
         header: true,
@@ -64,29 +151,17 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
         style: theme.textTheme.bodyMedium,
       ),
       const SizedBox(height: 12),
-      TextField(
-        controller: _search,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          labelText: 'Search invoices',
-          prefixIcon: const Icon(Icons.search),
-          border: const OutlineInputBorder(),
-          suffixIcon: IconButton(
-            tooltip: 'Clear search',
-            icon: const Icon(Icons.clear),
-            onPressed: () {
-              _search.clear();
-              ref.read(creditSourceSearchProvider.notifier).set('');
-            },
-          ),
-        ),
-        onSubmitted: (value) =>
-            ref.read(creditSourceSearchProvider.notifier).set(value),
-      ),
-      const SizedBox(height: 12),
     ];
 
-    final List<Widget> body = sources.when(
+    final data = sources.isLoading ? null : sources.value;
+    final rows = data?.rows ?? const <RegisterRow>[];
+    final String? count = data == null || (rows.isEmpty && !data.hasMore)
+        ? null
+        : data.hasMore
+        ? 'Showing ${countNoun(rows.length, 'invoice')}'
+        : 'Showing all ${countNoun(rows.length, 'invoice')}';
+
+    final List<Widget> lead = sources.when(
       skipLoadingOnRefresh: false,
       loading: () => const [StateView(ViewState.loading)],
       error: (error, _) => [
@@ -103,42 +178,91 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
                 ? 'There are no issued invoices in this workspace yet.'
                 : 'No issued invoices match this search.',
           ),
-        for (final row in state.rows) _SourceTile(row: row),
-        if (state.moreError != null)
-          StateView(
-            viewStateForError(state.moreError),
-            onRetry: () =>
-                ref.read(creditSourceInvoicesProvider.notifier).loadMore(),
-          )
-        else if (state.loadingMore)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(
-              child: CircularProgressIndicator(semanticsLabel: 'Loading more'),
-            ),
-          )
-        else if (state.hasMore)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: () =>
-                  ref.read(creditSourceInvoicesProvider.notifier).loadMore(),
-              child: const Text('Show more invoices'),
-            ),
-          ),
       ],
     );
+    final footer = data == null
+        ? null
+        : ListFooter(
+            state: data.moreError != null
+                ? ListFooterState.error
+                : data.loadingMore
+                ? ListFooterState.loading
+                : data.hasMore
+                ? ListFooterState.hasMore
+                : rows.isEmpty
+                ? ListFooterState.none
+                : ListFooterState.end,
+            loadMoreLabel: 'Show more invoices',
+            endText: 'All ${rows.length} shown',
+            onLoadMore: () => _loadMore(byUser: true),
+            onRetry: () => _loadMore(byUser: true),
+          );
+    final itemCount =
+        header.length + lead.length + rows.length + (footer == null ? 0 : 1);
 
-    return RefreshIndicator(
-      onRefresh: () => ref.refresh(creditSourceInvoicesProvider.future),
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [...header, ...body],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListFilterBar(
+          search: TextField(
+            controller: _search,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              labelText: 'Search invoices',
+              prefixIcon: const Icon(Icons.search),
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.clear),
+                onPressed: () {
+                  _search.clear();
+                  _setSearch('');
+                },
+              ),
+            ),
+            onChanged: _onSearchChanged,
+            onSubmitted: _setSearch,
+          ),
+          countText: count,
+        ),
+        Expanded(
+          child: ScrollToTopButton.overlay(
+            controller: _scroll,
+            list: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: RefreshIndicator(
+                onRefresh: () {
+                  _emptyStreak = 0;
+                  return ref.refresh(creditSourceInvoicesProvider.future);
+                },
+                child: ListView.builder(
+                  controller: _scroll,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: itemCount,
+                  itemBuilder: (context, index) {
+                    if (index < header.length) return header[index];
+                    index -= header.length;
+                    if (index < lead.length) return lead[index];
+                    index -= lead.length;
+                    if (index < rows.length) {
+                      return _SourceTile(row: rows[index]);
+                    }
+                    return footer!;
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
+
+/// Empty pages auto-loaded in a row before the button takes over.
+const _maxEmptyPages = 3;
 
 class _SourceTile extends StatelessWidget {
   const _SourceTile({required this.row});
