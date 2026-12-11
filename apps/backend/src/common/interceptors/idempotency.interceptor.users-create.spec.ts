@@ -126,8 +126,9 @@ describe("SET-9 users.create receipt", () => {
 		["POST", "/api/v1/users/staff-1/reset-password"],
 		["PATCH", "/api/v1/users/staff-1"],
 		["POST", "/api/v1/client-workspaces/c1/users"],
-	])("hashes the whole body of every other request: %s %s", async (method, url) => {
-		await send(account(FIRST_PASSWORD), url, method)
-		expect(mockState.row?.requestHash).toBe(sha(method, url, account(FIRST_PASSWORD)))
+	])("hashes a body without passwords whole: %s %s", async (method, url) => {
+		const body = { email: "staff@example.test", name: "Staff", mustChangePassword: true }
+		await send(body, url, method)
+		expect(mockState.row?.requestHash).toBe(sha(method, url, body))
 	})
 })

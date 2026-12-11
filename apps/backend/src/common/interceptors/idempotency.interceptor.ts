@@ -19,24 +19,34 @@ const MODULE_KEY = "idempotency-receipts"
 
 type Actor = { id?: string; companyId?: string | null }
 
-// users.create, matched as Express routes it: any case, optional trailing slash.
-const USERS_CREATE_URL = /^\/api\/v\d+\/users\/?(?:\?|$)/i
+// A key that names a password value, such as password, newPassword,
+// currentPassword, temporaryPassword or passwordConfirmation. Flags like
+// mustChangePassword are booleans and stay in the hash.
+const PASSWORD_KEY = /(?:password|passwd|passphrase|pwd)(?:_?confirm(?:ation)?)?$/i
 
 /**
- * SET-9: the temporary password of users.create never enters the hash input, so
- * a receipt holds nothing derived from it. Two creates that differ only in the
- * password are the same intent. Every other request is hashed whole.
+ * SET-9: no password enters the hash input, on any route and at any depth, so a
+ * receipt holds nothing derived from one. Two requests that differ only in a
+ * password are the same intent. Every other field is hashed as sent.
  */
-function hashedBody(method: string, url: string, body: unknown) {
-	if (method !== "POST" || !USERS_CREATE_URL.test(url) || !body || typeof body !== "object")
-		return body ?? null
-	const { password: _password, ...rest } = body as Record<string, unknown>
-	return rest
+function withoutPasswords(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(withoutPasswords)
+	if (!value || typeof value !== "object") return value
+	const prototype = Object.getPrototypeOf(value)
+	if (prototype !== Object.prototype && prototype !== null) return value
+	return Object.fromEntries(
+		Object.entries(value)
+			.filter(
+				([key, field]) =>
+					!(PASSWORD_KEY.test(key) && (typeof field === "string" || typeof field === "number"))
+			)
+			.map(([key, field]) => [key, withoutPasswords(field)])
+	)
 }
 
 function requestHash(method: string, url: string, body: unknown) {
 	return createHash("sha256")
-		.update(JSON.stringify({ method, url, body: hashedBody(method, url, body) }))
+		.update(JSON.stringify({ method, url, body: withoutPasswords(body ?? null) }))
 		.digest("hex")
 }
 
