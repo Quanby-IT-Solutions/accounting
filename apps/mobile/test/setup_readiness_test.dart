@@ -290,10 +290,15 @@ void main() {
         expect(WriteOperation.values.where((op) => !op.replaySafe), [
           WriteOperation.customerSave,
           WriteOperation.catalogSave,
+          // SET-4 (approved by the user, Dec 11).
+          WriteOperation.taxCreate,
+          WriteOperation.taxUpdate,
+          WriteOperation.taxStatus,
           WriteOperation.branchSave,
           WriteOperation.branchSeriesSave,
           WriteOperation.invoiceCreate,
-          WriteOperation.invoiceUpdate, WriteOperation.invoicePost,
+          WriteOperation.invoiceUpdate,
+          WriteOperation.invoicePost,
         ]);
       },
     );
