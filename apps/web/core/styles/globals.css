@@ -66,6 +66,7 @@
 	--brand-verified: #0faa68;
 	--brand-mint: #eafbf1;
 	--brand-ink: #0a1f19;
+	--brand-gold: #a16207;
 	--brand-body-font: "Inter", system-ui, sans-serif;
 	--brand-heading-font: "Parkinsans", "Inter", Arial, sans-serif;
 	--workspace-background: #fafafa;
@@ -102,7 +103,7 @@
 	--marker-ring: inset 0 0 0 1px var(--brand-verified);
 	--dashboard-collections: var(--chart-2);
 	--status-online: var(--chart-2);
-	--status-offline: #a16207;
+	--status-offline: var(--brand-gold);
 	--status-checking: var(--muted-foreground);
 	--notification-dot: var(--brand-verified);
 	--setup-marker: var(--brand-verified);
@@ -271,7 +272,8 @@
 
 .dark {
 	color-scheme: dark;
-	--status-offline: #fcd34d;
+	--brand-gold: #fcd34d;
+	--status-offline: var(--brand-gold);
 	--workspace-background: #141414;
 	--workspace-surface: #101010;
 	--workspace-header: var(--workspace-surface);

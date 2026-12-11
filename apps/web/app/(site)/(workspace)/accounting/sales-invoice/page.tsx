@@ -106,6 +106,7 @@ import {
 	type SalesInvoice,
 	type SalesInvoiceListInput,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
+import { InvoiceItemDescription } from "@/features/sales-invoice-official-receipt/components/invoice-item-description"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import { InvoicePreviewSkeleton } from "@/features/sales-invoice-official-receipt/components/invoice-preview-skeleton"
 import {
@@ -2293,7 +2294,7 @@ export default function SalesInvoicePage() {
 				? invoicePagination.pageItems[0]
 				: undefined
 	const extraColumnClass = showAdditionalColumns ? "" : "hidden"
-	const invoiceColumnCount = showAdditionalColumns ? 10 : 7
+	const invoiceColumnCount = showAdditionalColumns ? 11 : 8
 	function selectInvoiceReview(invoiceId: number, trigger: HTMLButtonElement | null) {
 		reviewTriggerRef.current = trigger
 		setReviewSelection({ scope: reviewScope, id: invoiceId })
@@ -4082,7 +4083,7 @@ export default function SalesInvoicePage() {
 									aria-labelledby="invoice-register-title"
 									sizing="natural"
 									containerClassName="rounded-none border-0 shadow-none!"
-									className={`${showAdditionalColumns ? "min-w-[64rem]" : "min-w-[40rem]"} [&_th]:bg-muted/65 [--table-row-border:var(--border)]! [&_td]:px-3 [&_td]:py-2 [&_th]:px-3`}
+									className={`${showAdditionalColumns ? "min-w-[71rem]" : "min-w-[47rem]"} [&_th]:bg-muted/65 [--table-row-border:var(--border)]! [&_td]:px-3 [&_td]:py-2 [&_th]:px-3`}
 								>
 									<TableHeader className="[&_th]:text-muted-foreground! [&_th]:text-xs [&_th]:font-semibold">
 										<TableRow className="hover:bg-transparent">
@@ -4093,6 +4094,9 @@ export default function SalesInvoicePage() {
 												Invoice no.
 											</TableHead>
 											<TableHead scope="col">Customer</TableHead>
+											<TableHead scope="col" className="whitespace-nowrap">
+												Item description
+											</TableHead>
 											<TableHead scope="col">Issued</TableHead>
 											<TableHead scope="col" className={extraColumnClass}>
 												Type
@@ -4207,7 +4211,7 @@ export default function SalesInvoicePage() {
 																		}
 																		aria-label={`Review invoice ${invoiceNumber(invoice)}`}
 																		disabled={!canReviewInvoices}
-																		className="hover:text-primary focus-visible:outline-ring cursor-pointer rounded-sm text-left font-semibold tabular-nums outline-offset-2 hover:underline focus-visible:outline-2 disabled:opacity-70"
+																		className="hover:text-primary focus-visible:outline-ring cursor-pointer rounded-sm text-left font-semibold whitespace-nowrap tabular-nums outline-offset-2 hover:underline focus-visible:outline-2 disabled:opacity-70"
 																		onClick={event =>
 																			selectInvoiceReview(invoice.id, event.currentTarget)
 																		}
@@ -4230,6 +4234,9 @@ export default function SalesInvoicePage() {
 															</TableCell>
 															<TableCell data-label="Customer">
 																{registerCustomerName(invoice)}
+															</TableCell>
+															<TableCell data-label="Item description">
+																<InvoiceItemDescription lineItems={invoice.lineItems} />
 															</TableCell>
 															<TableCell data-label="Invoice Date">
 																<div>
@@ -4285,7 +4292,7 @@ export default function SalesInvoicePage() {
 																<div>
 																	<Badge
 																		variant="outline"
-																		className="h-auto whitespace-normal capitalize"
+																		className="h-auto wrap-normal whitespace-normal capitalize"
 																	>
 																		<span
 																			className={`size-1.5 shrink-0 rounded-full ${invoice.status === "paid" && !isUnconfirmedHistoricalInvoice(invoice) ? "bg-(--brand-verified)" : "bg-muted-foreground/60"}`}
