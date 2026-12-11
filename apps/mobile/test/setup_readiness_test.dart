@@ -288,6 +288,8 @@ void main() {
         // Every registered write is replay-safe except SET-7's customer save
         // and SET-8's catalog save, never resent until their replay tests run.
         expect(WriteOperation.values.where((op) => !op.replaySafe), [
+          WriteOperation.userCreate,
+          WriteOperation.userUpdate,
           WriteOperation.customerSave,
           WriteOperation.catalogSave, WriteOperation.invoiceCreate,
           WriteOperation.invoiceUpdate, WriteOperation.invoicePost,
