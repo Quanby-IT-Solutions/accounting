@@ -150,6 +150,7 @@ No web check was needed.
 | `flutter analyze` | No issues |
 | `dart format` (changed files) | clean |
 | `flutter test` (whole suite) | all passed except `invoice_register_test` › AC5, a defect in this ticket (fixed); then `invoice_register_test` and `invoice_scan_test` 32 passed |
+| After merging `origin/mobile-app` (PR #38) before the push | `flutter analyze` no issues; `flutter test` 1095 passed, 0 failed |
 | `flutter test test/invoice_scan_test.dart` | 10 passed |
 | Red check (skip the server lookup) | 5 failed while broken; all passed restored |
 | Device `integration_test/invoice_scan_test.dart` | AC1-AC4 passed (run 2); AC5 passed (run 4); notes above |
