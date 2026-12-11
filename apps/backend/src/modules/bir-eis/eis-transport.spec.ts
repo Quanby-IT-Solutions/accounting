@@ -18,9 +18,17 @@ const pair = generateKeyPairSync("rsa", { modulusLength: 2048 })
 const now = new Date("2026-11-28T07:30:45Z")
 const sessionKey = "1234567890ABCDEFGHIJKLMNOPQRSTUV"
 const submitId = "20146IT4-20261128-012345abcdef"
-const document = { CompInvoiceId: "000010", EisUniqueId: "2026112820146IT40000000A", Amount: 100 }
+const document = {
+	CompInvoiceId: "000010",
+	IssueDtm: "20261128",
+	EisUniqueId: "2026112820146IT40000000A",
+	Amount: 100,
+	ItemList: [{ Qty: 1, SalesAmt: 100 }],
+}
 const settings: EisCertificationSettings = {
+	schemaProfile: "cas-v2.1",
 	companyId: "synthetic-company",
+	reportingScope: { companyId: "synthetic-company", ownBillingOnly: false },
 	accreditationId: "20146IT4",
 	applicationId: "TESTAPP1",
 	applicationKey: "application-test-key",
@@ -49,7 +57,7 @@ const job = (values: Partial<EisJob> = {}): EisJob => ({
 	documentNo: "000010",
 	eventType: "invoice_posted",
 	environment: "certification",
-	snapshot: { version: 1 },
+	snapshot: { version: 1, profile: "cas-v2.1" },
 	payloadHash: "synthetic-hash",
 	submitId,
 	submittedAt: null,
@@ -215,6 +223,146 @@ describe("legacy CAS transport mechanics (not standalone approval)", () => {
 		})
 		expect(fetcher).toHaveBeenCalledTimes(2)
 	})
+	it("enforces the 100-document wire limit before authentication", async () => {
+		const documents = Array.from({ length: 101 }, (_, index) => ({
+			...document,
+			EisUniqueId: `2026112820146IT4${String(index).padStart(8, "0")}`,
+		}))
+		const { client, fetcher } = transport((_input, init) => {
+			const wireBody = JSON.parse(String(init?.body))
+			expect(wireBody.submitId).toBe(submitId)
+			const signedDocuments = eisDecrypt(wireBody.data, sessionKey).split(",")
+			expect(signedDocuments).toHaveLength(100)
+			const sentUids = signedDocuments.map(signed => {
+				const payload = signed.split(".")[1]!
+				return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).EisUniqueId
+			})
+			expect(sentUids).toEqual(documents.slice(0, 100).map(item => item.EisUniqueId))
+			return response({ status: "1", data: eisEncrypt(JSON.stringify(identity()), sessionKey) })
+		})
+		jest.mocked(buildEisDocuments).mockReturnValue(documents)
+		await expect(client.submit(job(), new AbortController().signal)).resolves.toMatchObject({
+			kind: "needs_review",
+			code: "EIS_DOCUMENT_COUNT_INVALID",
+			ambiguous: false,
+		})
+		expect(fetcher).not.toHaveBeenCalled()
+
+		jest.mocked(buildEisDocuments).mockReturnValue(documents.slice(0, 100))
+		await expect(client.submit(job(), new AbortController().signal)).resolves.toMatchObject({
+			kind: "pending",
+			code: "EIS_RECEIVED_AWAITING_PROCESSING",
+		})
+		expect(fetcher).toHaveBeenCalledTimes(2)
+	})
+	it("checks each outbound JSON line count before authentication or signing", async () => {
+		const maxLines = Array.from({ length: 1_000 }, () => ({ Qty: 1, SalesAmt: 1 }))
+		const maxDocument = { ...document, ItemList: maxLines }
+		const { client, fetcher } = transport((_input, init) => {
+			const encrypted = JSON.parse(String(init?.body)).data
+			const payload = eisDecrypt(encrypted, sessionKey).split(".")[1]!
+			const sent = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"))
+			expect(sent.ItemList).toHaveLength(1_000)
+			return response({ status: "1", data: eisEncrypt(JSON.stringify(identity()), sessionKey) })
+		})
+
+		jest.mocked(buildEisDocuments).mockReturnValue([
+			maxDocument,
+			{
+				...document,
+				EisUniqueId: "2026112820146IT40000000B",
+				ItemList: [...maxLines, maxLines[0]],
+			},
+		])
+		await expect(client.submit(job(), new AbortController().signal)).resolves.toMatchObject({
+			kind: "needs_review",
+			code: "EIS_ITEM_COUNT_INVALID",
+			ambiguous: false,
+		})
+		expect(fetcher).not.toHaveBeenCalled()
+
+		jest.mocked(buildEisDocuments).mockReturnValue([maxDocument])
+		await expect(client.submit(job(), new AbortController().signal)).resolves.toMatchObject({
+			kind: "pending",
+			code: "EIS_RECEIVED_AWAITING_PROCESSING",
+		})
+		expect(fetcher).toHaveBeenCalledTimes(2)
+	})
+	it("holds duplicate document identities before authentication", async () => {
+		jest.mocked(buildEisDocuments).mockReturnValue([document, { ...document, Amount: 500 }])
+		const { client, fetcher } = transport(() => response({}))
+		await expect(client.submit(job(), new AbortController().signal)).resolves.toMatchObject({
+			kind: "needs_review",
+			code: "EIS_DOCUMENT_IDENTITIES_INVALID",
+			ambiguous: false,
+		})
+		expect(fetcher).not.toHaveBeenCalled()
+	})
+	it.each([
+		"2026112720146IT40000000A",
+		"20261128OTHERID10000000A",
+		"2026112820146IT4000000-A",
+		"2026112820146IT40000000",
+	])(
+		"rejects mismatched or malformed document identity %s before authentication",
+		async EisUniqueId => {
+			jest.mocked(buildEisDocuments).mockReturnValue([{ ...document, EisUniqueId }])
+			const { client, fetcher } = transport(() => response({}))
+			await expect(client.submit(job(), new AbortController().signal)).resolves.toMatchObject({
+				kind: "needs_review",
+				code: "EIS_DOCUMENT_IDENTITIES_INVALID",
+			})
+			expect(fetcher).not.toHaveBeenCalled()
+		}
+	)
+	it("reconciles a duplicate submit response by querying the original ID until a terminal result", async () => {
+		const operation = jest
+			.fn<Response, [input: string | URL | Request, init?: RequestInit]>()
+			.mockImplementationOnce((input, init) => {
+				expect(String(input)).toBe(`${EIS_CERTIFICATION_ORIGIN}${settings.submitPath}`)
+				expect(init?.method).toBe("POST")
+				expect(JSON.parse(String(init?.body)).submitId).toBe(submitId)
+				return response({ status: "0", errorDetails: { errorCode: "E14" } })
+			})
+			.mockImplementationOnce(() => response({ status: "0", errorDetails: { errorCode: "E16" } }))
+			.mockImplementationOnce(() =>
+				response({
+					status: "1",
+					data: {
+						...identity(),
+						processStatusCode: "01",
+						totalCountQuantity: 1,
+						successCountQuantity: 1,
+						failCountQuantity: 0,
+						processedDocuments: [{ invoiceUid: document.EisUniqueId, resultStatusCode: "SUC001" }],
+					},
+				})
+			)
+		const { client, fetcher } = transport(operation)
+		const signal = new AbortController().signal
+		await expect(client.submit(job(), signal)).resolves.toMatchObject({
+			kind: "pending",
+			code: "EIS_DUPLICATE_SUBMIT_ID",
+			ambiguous: true,
+		})
+		await expect(client.inquire(job({ action: "inquiry" }), signal)).resolves.toMatchObject({
+			kind: "pending",
+			code: "EIS_RESULT_NOT_AVAILABLE",
+			ambiguous: true,
+		})
+		await expect(client.inquire(job({ action: "inquiry" }), signal)).resolves.toMatchObject({
+			kind: "accepted",
+			documentResults: [{ invoiceUid: document.EisUniqueId, status: "accepted", code: "SUC001" }],
+		})
+		expect(fetcher).toHaveBeenCalledTimes(4)
+		const inquiryUrl = `${EIS_CERTIFICATION_ORIGIN}/invoice_result/${submitId}`
+		expect(operation.mock.calls.slice(1).map(([url, init]) => [String(url), init?.method])).toEqual(
+			[
+				[inquiryUrl, "GET"],
+				[inquiryUrl, "GET"],
+			]
+		)
+	})
 	it("accepts only a final, matching success result and reuses an unexpired authentication session", async () => {
 		const { client, fetcher } = transport((input, init) => {
 			expect(String(input)).toBe(`${EIS_CERTIFICATION_ORIGIN}/invoice_result/${submitId}`)
@@ -374,7 +522,7 @@ describe("legacy CAS transport mechanics (not standalone approval)", () => {
 		).toBe("EIS_ACCREDITATION_CHANGED")
 		expect(fetcher).not.toHaveBeenCalled()
 	})
-	it("sends real mapped mixed CAS documents and accepts their independently correlated results", async () => {
+	it("reuses the same mapped EIS IDs after a failed attempt and correlates the final result", async () => {
 		const actual = jest.requireActual<{ buildEisDocuments: typeof buildEisDocuments }>(
 			"./eis-payload"
 		)
@@ -426,14 +574,19 @@ describe("legacy CAS transport mechanics (not standalone approval)", () => {
 			})),
 		}
 		const documents = actual.buildEisDocuments(source, settings.accreditationId)
+		let submissionCount = 0
 		const { client } = transport((_input, init) => {
 			if (init?.method === "POST") {
+				submissionCount += 1
 				const sent = JSON.parse(String(init.body))
+				expect(sent.submitId).toBe(submitId)
 				const tokens = eisDecrypt(sent.data, sessionKey).split(",")
 				expect(tokens).toHaveLength(3)
 				expect(
 					tokens.map(token => JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()))
 				).toEqual(documents)
+				if (submissionCount === 1)
+					return response({ status: "0", errorDetails: { errorCode: "E03" } })
 				return response({ status: "1", data: eisEncrypt(JSON.stringify(identity()), sessionKey) })
 			}
 			return response({
@@ -451,7 +604,14 @@ describe("legacy CAS transport mechanics (not standalone approval)", () => {
 			})
 		})
 		const sourceJob = job({ invoiceId: 25, snapshot: source })
-		expect((await client.submit(sourceJob, new AbortController().signal)).kind).toBe("pending")
+		await expect(client.submit(sourceJob, new AbortController().signal)).resolves.toMatchObject({
+			kind: "retry",
+			code: "EIS_REMOTE_E03",
+			ambiguous: false,
+		})
+		const retryJob = { ...sourceJob, attemptCount: 2, retryCount: 1 }
+		expect((await client.submit(retryJob, new AbortController().signal)).kind).toBe("pending")
 		expect((await client.inquire(sourceJob, new AbortController().signal)).kind).toBe("accepted")
+		expect(submissionCount).toBe(2)
 	})
 })

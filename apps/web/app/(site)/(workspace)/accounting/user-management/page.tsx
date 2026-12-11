@@ -23,6 +23,7 @@ import {
 import { getPasswordPolicyErrors, PASSWORD_REQUIREMENTS } from "@repo/contracts/password-policy"
 
 import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
+import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import {
 	AlertDialog,
@@ -451,6 +452,9 @@ export default function UserManagementPage() {
 		}
 	}
 
+	if (usersQuery.isLoading || workspaceAccess.isLoading)
+		return <WorkspacePageSkeleton pathname="/accounting/user-management" />
+
 	return (
 		<PsmsModulePage
 			title="User Management"
@@ -471,7 +475,7 @@ export default function UserManagementPage() {
 						size="sm"
 						className="flex-1 gap-1.5 sm:flex-none"
 						onClick={openCreateDialog}
-						disabled={!canCreateUsers || busy || usersQuery.isLoading || usersQuery.isError}
+						disabled={!canCreateUsers || busy || usersQuery.isError}
 					>
 						<HugeiconsIcon icon={Add01Icon} className="size-4" />
 						Create Account
@@ -502,7 +506,7 @@ export default function UserManagementPage() {
 						</a>
 					</p>
 				) : null}
-				{!usersQuery.isLoading && !usersQuery.isError && !canManageUsers ? (
+				{!usersQuery.isError && !canManageUsers ? (
 					<p
 						role="status"
 						className="bg-muted/40 text-muted-foreground rounded-xl border p-4 text-sm"
@@ -511,24 +515,18 @@ export default function UserManagementPage() {
 					</p>
 				) : null}
 				<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-					<DirectorySummaryCard
-						label="Team members"
-						value={usersQuery.isLoading ? "—" : metrics.total}
-					/>
+					<DirectorySummaryCard label="Team members" value={metrics.total} />
 					<DirectorySummaryCard
 						valueClassName="text-emerald-600 dark:text-emerald-400"
 						label="Active accounts"
-						value={usersQuery.isLoading ? "—" : metrics.active}
+						value={metrics.active}
 					/>
 					<DirectorySummaryCard
 						valueClassName="text-slate-500 dark:text-slate-400"
 						label="Inactive accounts"
-						value={usersQuery.isLoading ? "—" : metrics.inactive}
+						value={metrics.inactive}
 					/>
-					<DirectorySummaryCard
-						label="Custom access"
-						value={usersQuery.isLoading ? "—" : metrics.limited}
-					/>
+					<DirectorySummaryCard label="Custom access" value={metrics.limited} />
 				</div>
 
 				<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_160px]">
@@ -539,7 +537,7 @@ export default function UserManagementPage() {
 						<div className="relative">
 							<HugeiconsIcon
 								icon={Search01Icon}
-								className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2"
+								className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
 							/>
 							<Input
 								id="user-search"
@@ -599,14 +597,12 @@ export default function UserManagementPage() {
 						</Select>
 					</div>
 				</div>
-				{!usersQuery.isLoading ? (
-					<p role="status" className="text-muted-foreground text-sm">
-						{filteredUsers.length} of {users.length} accounts match the current filters.
-					</p>
-				) : null}
+				<p role="status" className="text-muted-foreground text-sm">
+					{filteredUsers.length} of {users.length} accounts match the current filters.
+				</p>
 				<section
 					aria-label="Team directory"
-					className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border"
+					className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"
 				>
 					<Table
 						sizing="natural"
@@ -624,34 +620,28 @@ export default function UserManagementPage() {
 						</colgroup>
 						<TableHeader>
 							<TableRow>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									User
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Role
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Workspace access
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Last Login
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
-							{usersQuery.isLoading ? (
-								<TableRow>
-									<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
-										Loading user accounts...
-									</TableCell>
-								</TableRow>
-							) : filteredUsers.length === 0 ? (
+							{filteredUsers.length === 0 ? (
 								<TableRow>
 									<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
 										<HugeiconsIcon icon={UserIcon} className="mx-auto mb-2 size-10 opacity-30" />
@@ -733,7 +723,7 @@ export default function UserManagementPage() {
 															? "text-muted-foreground"
 															: user.lockedAt
 																? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-																: "bg-emerald-500/8 border-emerald-600/20 text-emerald-700 dark:text-emerald-300"
+																: "border-emerald-600/20 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
 													}
 												>
 													<span
@@ -1377,7 +1367,7 @@ function UserDialog({
 													onCheckedChange={checked => toggleRoute(route.path, checked === true)}
 												/>
 												<span>
-													<span className="block font-medium leading-none">{route.label}</span>
+													<span className="block leading-none font-medium">{route.label}</span>
 													{route.path === DASHBOARD_ROUTE ? (
 														<span className="text-muted-foreground text-[10px]">
 															Always included

@@ -135,6 +135,7 @@ it("does not claim, prepare or finish queue work with an injected transport", as
 	} satisfies EisRepository
 	const transport = {
 		createSubmitId: jest.fn(),
+		prepareDocumentUids: jest.fn(),
 		submit: jest.fn(),
 		inquire: jest.fn(),
 	} satisfies EisTransport
@@ -145,7 +146,7 @@ it("does not claim, prepare or finish queue work with an injected transport", as
 
 it("pauses direct posted-invoice capture before any source SQL", async () => {
 	const tx = { execute: jest.fn() }
-	await expect(capturePostedInvoiceForEis(tx, job.invoiceId, [])).resolves.toBeNull()
+	await expect(capturePostedInvoiceForEis(tx, job.invoiceId, null)).resolves.toBeNull()
 	expect(tx.execute).not.toHaveBeenCalled()
 })
 
@@ -166,7 +167,7 @@ it("keeps all direct repository mutation entrypoints read-only while gated", asy
 	const tx = { execute: jest.fn() }
 	const repository = new PgEisRepository(tx)
 	await expect(repository.claim(job.companyId)).resolves.toBeNull()
-	await expect(repository.prepareSubmission(job, job.submitId!)).resolves.toBe(false)
+	await expect(repository.prepareSubmission(job, job.submitId!, [])).resolves.toBe(false)
 	await expect(
 		repository.finish(job, {
 			status: "accepted",

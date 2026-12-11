@@ -1,6 +1,6 @@
-# Quanby E-Invoicing
+# invoices.ph
 
-Current product release: **Quanby E-Invoicing — Version 1** (`1.0.0`). Product identity is separate from API versions and BIR payload profile versions; existing issued archive identities remain captured facts.
+The customer-facing app is **invoices.ph — Version 1** (`1.0.0`), powered by Quanby Solutions Inc. **Quanby E-Invoicing — Version 1** remains the registered software identity on tax documents. The rebrand does not change API versions, BIR payload profiles, or identities captured on issued documents.
 
 The `electronic-invoicing` branch runs the invoice workspace against the existing shared database.
 

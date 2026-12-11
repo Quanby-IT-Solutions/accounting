@@ -106,6 +106,7 @@ function providerFixture({
 	denied = false,
 	branchWorkspace = null,
 	savedBranch,
+	mutations = [{ id: "pending-a", status: "pending" }],
 } = {}) {
 	const order = []
 	const context = {
@@ -124,7 +125,7 @@ function providerFixture({
 			return state
 		},
 		async listMutations() {
-			return [{ id: "pending-a", status: "pending" }]
+			return mutations
 		},
 		async readQueryCache() {
 			order.push("read")
@@ -276,6 +277,30 @@ test("a saved different company never hydrates or enables the offline workspace"
 	assert.equal(fixture.order.includes("hydrate"), false)
 	assert.match(value.error, /Open this company online first/)
 	fixture.cleanup()
+})
+
+test("retained acknowledgments remain visible separately from unsynced intents after reload", async () => {
+	const f = providerFixture({
+		mutations: [
+			{ id: "pending-a", status: "pending" },
+			...Array.from({ length: 21 }, (_, index) => ({
+				id: `receipt-${index}`,
+				status: "synced",
+				result: { recordId: String(index + 1), referenceNo: `BR-${index + 1}` },
+			})),
+		],
+	})
+	f.render()
+	await settle()
+	const value = f.render()
+	assert.deepEqual(
+		Array.from(value.drafts, row => row.id),
+		["pending-a"]
+	)
+	assert.equal(value.syncedDrafts.length, 20)
+	assert.equal(value.syncedDrafts[0].id, "receipt-20")
+	assert.equal(value.syncedDrafts.at(-1).id, "receipt-1")
+	f.cleanup()
 })
 
 test("network failure retains a prepared matching lease, while an explicit access denial disables it", async () => {

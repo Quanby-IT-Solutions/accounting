@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { sql, type SQL } from "drizzle-orm"
 
+import { eisValidationMessage } from "./eis-result-messages"
 import { isStandaloneEisAuthorized } from "./eis-standalone-policy"
 import {
 	EIS_STATUSES,
@@ -18,10 +19,28 @@ export type EisExecutor = { execute(query: SQL): PromiseLike<unknown> }
 type Row = Record<string, unknown>
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const SUBMIT_ID = /^[A-Za-z0-9]{8}-\d{8}-[a-f0-9]{12}$/
+const EIS_DOCUMENT_UID = /^\d{8}[A-Za-z0-9]{16}$/
+const EIS_ACK_ID = /^BIR-[A-Za-z0-9-]{1,120}$/
 const rows = (result: unknown): Row[] =>
 	Array.isArray(result) ? result : ((result as { rows?: Row[] } | null)?.rows ?? [])
 const time = (value: unknown) =>
 	value === null || value === undefined ? null : new Date(value as string | Date).toISOString()
+
+export function canonicalEisDocumentUids(input: unknown): string[] | null {
+	if (!Array.isArray(input) || !input.length || input.length > 100) return null
+	const ids = new Set<string>()
+	for (const value of input) {
+		if (typeof value !== "string" || !EIS_DOCUMENT_UID.test(value) || ids.has(value)) return null
+		ids.add(value)
+	}
+	return [...ids].sort()
+}
+
+function isEisDocumentUidCollision(error: unknown) {
+	const outer = error as { code?: string; constraint?: string; cause?: unknown } | null
+	const database = (outer?.cause ?? outer) as { code?: string; constraint?: string } | null
+	return database?.code === "23505" && database.constraint === "eis_document_uids_pkey"
+}
 
 /** Stable JSON for immutable payload identity; never log the JSON or hash inputs. */
 export function canonicalEisJson(value: unknown): string {
@@ -183,6 +202,9 @@ export class PgEisRepository implements EisRepository {
 		if (!row) return null
 		if (!row.snapshot || typeof row.snapshot !== "object" || Array.isArray(row.snapshot))
 			throw new Error("EIS_SNAPSHOT_INVALID")
+		const documentUids =
+			row.document_uids == null ? undefined : canonicalEisDocumentUids(row.document_uids)
+		if (documentUids === null) throw new Error("EIS_DOCUMENT_IDENTITIES_INVALID")
 		return {
 			id: String(row.id),
 			companyId: String(row.company_id),
@@ -192,6 +214,7 @@ export class PgEisRepository implements EisRepository {
 			environment: "certification",
 			snapshot: row.snapshot as Record<string, unknown>,
 			payloadHash: String(row.payload_hash),
+			...(documentUids ? { documentUids } : {}),
 			submitId: typeof row.submit_id === "string" ? row.submit_id : null,
 			status: "sending",
 			submittedAt: time(row.submitted_at),
@@ -206,22 +229,69 @@ export class PgEisRepository implements EisRepository {
 		}
 	}
 
-	async prepareSubmission(job: EisJob, submitId: string): Promise<boolean> {
+	async prepareSubmission(
+		job: EisJob,
+		submitId: string,
+		documentUids: string[]
+	): Promise<boolean | "uid_conflict" | "uid_mismatch"> {
 		if (!isStandaloneEisAuthorized()) return false
 		if (!SUBMIT_ID.test(submitId)) return false
-		return (
-			rows(
+		const ids = canonicalEisDocumentUids(documentUids)
+		if (!ids || ids.some(id => id.slice(8, 16) !== submitId.slice(0, 8))) return "uid_mismatch"
+		const serialized = JSON.stringify(ids)
+		try {
+			const row = rows(
 				await this.db.execute(sql`
-			UPDATE public.eis_submissions SET submit_id=${submitId},reconcile_required=true,
-			submitted_at=coalesce(submitted_at,now()),reconciliation_started_at=coalesce(reconciliation_started_at,now()),updated_at=now()
-			WHERE id=${job.id}::uuid AND company_id=${job.companyId} AND lease_token=${job.leaseToken}::uuid
-			AND lease_until>now() AND status='sending' AND NOT reconcile_required
-			AND (submit_id IS NULL OR submit_id=${submitId})
-			AND NOT EXISTS(SELECT 1 FROM public.eis_submission_attempts a WHERE a.submission_id=eis_submissions.id AND a.document_results @> '[{"status":"accepted"}]'::jsonb)
-			RETURNING id
-		`)
-			).length === 1
-		)
+				WITH eligible AS MATERIALIZED (
+					SELECT s.id,s.document_uids,a.id AS attempt_id,s.submitted_at IS NOT NULL AS is_retransmission
+					FROM public.eis_submissions s
+					JOIN public.eis_submission_attempts a ON a.submission_id=s.id AND a.company_id=s.company_id
+						AND a.attempt_no=s.attempt_count AND a.status='started' AND a.action='submit'
+					WHERE s.id=${job.id}::uuid AND s.company_id=${job.companyId} AND s.lease_token=${job.leaseToken}::uuid
+						AND s.lease_until>now() AND s.status='sending' AND NOT s.reconcile_required
+						AND (s.submit_id IS NULL OR s.submit_id=${submitId})
+						AND NOT EXISTS(SELECT 1 FROM public.eis_submission_attempts a WHERE a.submission_id=s.id AND a.document_results @> '[{"status":"accepted"}]'::jsonb)
+					FOR UPDATE OF s
+				), requested AS (
+					SELECT jsonb_array_elements_text(${serialized}::jsonb) AS uid
+				), ownership AS (
+					SELECT count(r.invoice_uid) FILTER (WHERE r.submission_id=e.id) AS owned,
+						count(r.invoice_uid) FILTER (WHERE r.submission_id IS DISTINCT FROM e.id) AS conflicts,
+						(SELECT count(*) FROM public.eis_document_uids prior WHERE prior.submission_id=(SELECT id FROM eligible)) AS registered
+					FROM eligible e CROSS JOIN requested q LEFT JOIN public.eis_document_uids r ON r.invoice_uid=q.uid
+				), reserved AS (
+					INSERT INTO public.eis_document_uids(invoice_uid,submission_id)
+					SELECT q.uid,e.id FROM eligible e CROSS JOIN requested q CROSS JOIN ownership o
+					WHERE e.document_uids IS NULL AND o.conflicts=0 AND o.owned=o.registered
+						AND NOT EXISTS (SELECT 1 FROM public.eis_document_uids r WHERE r.invoice_uid=q.uid)
+					ORDER BY q.uid RETURNING invoice_uid
+				), prepared AS (
+					UPDATE public.eis_submissions s SET document_uids=coalesce(s.document_uids,${serialized}::jsonb),
+						submit_id=${submitId},reconcile_required=true,submitted_at=coalesce(s.submitted_at,now()),
+						reconciliation_started_at=coalesce(s.reconciliation_started_at,now()),updated_at=now()
+					FROM eligible e CROSS JOIN ownership o WHERE s.id=e.id AND o.conflicts=0 AND o.owned=o.registered AND (
+						(e.document_uids IS NULL AND o.owned+(SELECT count(*) FROM reserved)=${ids.length}) OR
+						(e.document_uids=${serialized}::jsonb AND o.owned=${ids.length})
+					) RETURNING e.attempt_id,e.is_retransmission
+				), recorded AS (
+					INSERT INTO public.eis_dispatch_events(attempt_id,is_retransmission,prepared_at)
+					SELECT attempt_id,is_retransmission,now() FROM prepared RETURNING attempt_id
+				)
+				SELECT CASE
+					WHEN EXISTS (SELECT 1 FROM recorded) THEN 'prepared'
+					WHEN NOT EXISTS (SELECT 1 FROM eligible) THEN 'unavailable'
+					WHEN conflicts>0 THEN 'uid_conflict'
+					ELSE 'uid_mismatch' END AS outcome FROM ownership
+			`)
+			)[0]
+			if (row?.outcome === "uid_conflict" || row?.outcome === "uid_mismatch") return row.outcome
+			return row?.outcome === "prepared"
+		} catch (error) {
+			// A concurrent claimant may win the unique UID race after this statement's snapshot.
+			// PostgreSQL rolls the entire statement back, including any other reserved class IDs.
+			if (isEisDocumentUidCollision(error)) return "uid_conflict"
+			throw error
+		}
 	}
 
 	async finish(job: EisJob, result: EisCompletion): Promise<boolean> {
@@ -236,6 +306,18 @@ export class PgEisRepository implements EisRepository {
 		const remote =
 			result.remoteReference && /^[A-Za-z0-9_.:-]{1,128}$/.test(result.remoteReference)
 				? result.remoteReference
+				: null
+		const acknowledgmentId = remote && EIS_ACK_ID.test(remote) ? remote : null
+		const providerRespondedAt =
+			result.providerRespondedAt &&
+			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(result.providerRespondedAt) &&
+			Number.isFinite(Date.parse(result.providerRespondedAt))
+				? result.providerRespondedAt
+				: null
+		const rejected = documentResults.find(row => row.status === "rejected")
+		const rejectionMessage =
+			result.status === "rejected" || rejected
+				? (eisValidationMessage(code) ?? eisValidationMessage(rejected?.code))
 				: null
 		const delay =
 			result.delayMs === null
@@ -253,12 +335,22 @@ export class PgEisRepository implements EisRepository {
 				remote_reference=coalesce(${remote},remote_reference),accepted_at=CASE WHEN ${result.status}='accepted' THEN now() ELSE accepted_at END,
 				lease_token=NULL,lease_until=NULL,updated_at=now()
 				WHERE id=${job.id}::uuid AND company_id=${job.companyId} AND lease_token=${job.leaseToken}::uuid
-				AND lease_until>now() AND status='sending' RETURNING id,company_id,attempt_count
+				AND lease_until>now() AND status='sending' RETURNING id,company_id,attempt_count,document_uids
 			), logged AS (
-				INSERT INTO public.eis_submission_attempts(id,submission_id,company_id,action,attempt_no,status,http_status,code,started_at,completed_at,document_results)
-				SELECT ${randomUUID()}::uuid,o.id,o.company_id,${job.action},o.attempt_count,${result.status},${httpStatus},${code},s.started_at,now(),${JSON.stringify(documentResults)}::jsonb
+				INSERT INTO public.eis_submission_attempts(id,submission_id,company_id,action,attempt_no,status,http_status,code,started_at,completed_at,
+					document_results,acknowledgment_id,acknowledged_at,provider_responded_at,rejection_message)
+				SELECT ${randomUUID()}::uuid,o.id,o.company_id,${job.action},o.attempt_count,${result.status},${httpStatus},${code},s.started_at,now(),
+					${JSON.stringify(documentResults)}::jsonb,${acknowledgmentId},CASE WHEN ${acknowledgmentId}::text IS NOT NULL THEN now() END,
+					${providerRespondedAt}::timestamptz,${rejectionMessage}
 				FROM owned o JOIN public.eis_submission_attempts s ON s.submission_id=o.id AND s.attempt_no=o.attempt_count AND s.status='started'
-				RETURNING submission_id
+				RETURNING submission_id,document_results
+			), observed_legacy AS (
+				INSERT INTO public.eis_document_uids(invoice_uid,submission_id)
+				SELECT r.value->>'invoiceUid',o.id FROM owned o JOIN logged l ON l.submission_id=o.id
+					CROSS JOIN LATERAL jsonb_array_elements(l.document_results) r
+				WHERE o.document_uids IS NULL AND r.value->>'invoiceUid' ~ '^[0-9]{8}[A-Za-z0-9]{16}$'
+				ORDER BY r.value->>'invoiceUid'
+				ON CONFLICT(invoice_uid) DO NOTHING
 			) SELECT id FROM owned WHERE EXISTS(SELECT 1 FROM logged)
 		`)
 			).length === 1
@@ -289,9 +381,11 @@ export class PgEisRepository implements EisRepository {
 		if (!row) return null
 		const attempts: EisAttempt[] = rows(
 			await this.db.execute(sql`
-			SELECT s.id,s.action,s.attempt_no,coalesce(c.status,s.status) AS status,c.http_status,s.started_at,c.completed_at,c.code,c.document_results
+			SELECT s.id,s.action,s.attempt_no,coalesce(c.status,s.status) AS status,c.http_status,s.started_at,c.completed_at,c.code,c.document_results,
+				c.acknowledgment_id,c.acknowledged_at,c.provider_responded_at,c.rejection_message,d.prepared_at,d.is_retransmission
 			FROM public.eis_submission_attempts s LEFT JOIN public.eis_submission_attempts c
 			ON c.submission_id=s.submission_id AND c.company_id=s.company_id AND c.attempt_no=s.attempt_no AND c.status<>'started'
+			LEFT JOIN public.eis_dispatch_events d ON d.attempt_id=s.id
 			WHERE s.company_id=${companyId} AND s.submission_id=${id}::uuid AND s.status='started'
 			ORDER BY s.attempt_no DESC LIMIT 100
 		`)
@@ -305,7 +399,17 @@ export class PgEisRepository implements EisRepository {
 					? null
 					: Number(attempt.http_status),
 			startedAt: time(attempt.started_at)!,
+			preparedAt: time(attempt.prepared_at),
+			isRetransmission:
+				typeof attempt.is_retransmission === "boolean" ? attempt.is_retransmission : null,
 			completedAt: time(attempt.completed_at),
+			resultCode: attempt.code == null ? null : sanitizedEisCode(attempt.code),
+			acknowledgmentId:
+				typeof attempt.acknowledgment_id === "string" ? attempt.acknowledgment_id : null,
+			acknowledgedAt: time(attempt.acknowledged_at),
+			providerRespondedAt: time(attempt.provider_responded_at),
+			rejectionMessage:
+				typeof attempt.rejection_message === "string" ? attempt.rejection_message : null,
 			error:
 				attempt.code === null ||
 				attempt.code === undefined ||

@@ -1,4 +1,5 @@
 import { ForbiddenException } from "@nestjs/common"
+import { createHash } from "node:crypto"
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { hashBuyerAccessToken } from "@repo/contracts/buyer-access-token"
@@ -19,7 +20,7 @@ jest.mock("@repo/db/schema-capability", () => ({
 	schemaCapability: jest.fn(async () => ({ birFunctional: true })),
 }))
 jest.mock("@/common/audit/record-workspace-audit", () => ({
-	recordWorkspaceAudit: jest.fn(async () => undefined),
+	recordWorkspaceAudit: jest.fn(async () => 1),
 }))
 jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
@@ -75,9 +76,16 @@ function fixture() {
 	const sendBuyerDocument = jest.fn(async (document: Row) => ({ success: Boolean(document.to) }))
 	const db = {
 		insert: (table: unknown) => ({
-			values: async (value: Row) => {
-				if (table === buyerInvoiceLinks) links.push({ id: links.length + 1, ...value })
-				else if (table === invoiceDeliveryEvents) deliveries.push(value)
+			values: (input: Row | Row[]) => {
+				const values = Array.isArray(input) ? input : [input]
+				if (table === buyerInvoiceLinks) {
+					const inserted = values.map((value, index) => ({
+						id: links.length + index + 1,
+						...value,
+					}))
+					links.push(...inserted)
+					return { returning: async () => inserted }
+				} else if (table === invoiceDeliveryEvents) deliveries.push(...values)
 				else throw new Error("Unexpected database insert")
 			},
 		}),
@@ -114,7 +122,15 @@ function fixture() {
 	}
 	const database = {
 		...db,
-		transaction: async (work: (tx: typeof db) => Promise<unknown>) => work(db),
+		transaction: async (work: (tx: typeof db) => Promise<unknown>) => {
+			const linkCount = links.length
+			try {
+				return await work(db)
+			} catch (error) {
+				links.length = linkCount
+				throw error
+			}
+		},
 	}
 	const service: any = Object.create(SalesInvoiceOfficialReceiptService.prototype)
 	Object.defineProperty(service, "db", { value: database })
@@ -124,7 +140,9 @@ function fixture() {
 	service.preview = jest.fn(async () => {
 		throw new Error("Frozen issuance identity must not be replaced")
 	})
-	jest.mocked(requireCompanyActor).mockResolvedValue({ companyId: "company-a" } as never)
+	jest
+		.mocked(requireCompanyActor)
+		.mockResolvedValue({ companyId: "company-a", isAdmin: true } as never)
 	return { service, invoice, links, deliveries, queries, db, sendBuyerDocument, receipt, template }
 }
 
@@ -142,6 +160,168 @@ afterEach(() => {
 	else process.env.NODE_ENV = originalEnvironment
 })
 
+describe("buyer invoice delivery history", () => {
+	it("returns scoped buyer document accesses alongside SMTP events in time order", async () => {
+		const f = fixture()
+		const emailTime = "2026-12-02T02:31:00.000Z"
+		const accessTime = "2026-12-02T02:32:00.000Z"
+		f.db.execute.mockImplementationOnce(async statement => {
+			const query = new PgDialect().sqlToQuery(statement)
+			expect(query.params).toEqual(["company-a", 5])
+			return {
+				rows: [
+					{
+						id: 2,
+						status: "sent",
+						occurredAt: new Date("2026-12-02T10:31:00.000Z"),
+						evidence: {
+							eventId: 2,
+							attemptId: 1,
+							protocol: "buyer-invoice-delivery-v1",
+							channel: "smtp",
+							occurredAt: emailTime,
+							recipient: "buyer@example.test",
+							messageId: "<smtp-message@example.test>",
+						},
+					},
+					{ id: 1, status: "pending", occurredAt: new Date(emailTime), evidence: null },
+				],
+			}
+		})
+		f.db.execute.mockImplementationOnce(async statement => {
+			const query = new PgDialect().sqlToQuery(statement)
+			expect(query.params).toEqual(["company-a", "5", 2, "buyer-invoice-share-v1"])
+			expect(query.sql).toContain("a.new_values->>'accessMethod' = 'buyer-link'")
+			expect(query.sql).toContain("PARTITION BY channel")
+			expect(query.sql).toContain("WHERE channel_position <= 100")
+			expect(query.sql).toContain('min("occurredAt") OVER (PARTITION BY channel)')
+			expect(query.sql).toContain("GROUP BY share_id, channel")
+			return {
+				rows: [
+					{
+						id: 4,
+						status: "accessed",
+						channel: "qr",
+						format: "pdf",
+						occurredAt: accessTime,
+						token: "private",
+						firstOpenedAt: now,
+					},
+					{ id: 3, status: "accessed", channel: "link", format: "html", occurredAt: accessTime },
+					{ id: 2, status: "accessed", channel: "email-link", format: "html", occurredAt: now },
+					{ id: 1, status: "accessed", channel: "link-or-qr", format: null, occurredAt: now },
+				],
+			}
+		})
+		const history = await f.service.buyerDeliveryHistory(5, "actor-a")
+		expect(history.map(({ channel }: Row) => channel)).toEqual([
+			"qr",
+			"link",
+			"smtp",
+			"unknown",
+			"email-link",
+			"link-or-qr",
+		])
+		expect(history[0]).toEqual({
+			id: 4,
+			status: "accessed",
+			occurredAt: accessTime,
+			channel: "qr",
+			format: "pdf",
+			firstOpenedAt: now.toISOString(),
+			attemptId: null,
+			recipient: null,
+			messageId: null,
+			errorCategory: null,
+		})
+		expect(history[2]).toMatchObject({
+			id: 2,
+			status: "sent",
+			occurredAt: emailTime,
+			recipient: "buyer@example.test",
+			messageId: "<smtp-message@example.test>",
+		})
+		expect(history[5]).not.toHaveProperty("format")
+	})
+
+	it("uses the stored time when SMTP timestamp evidence is malformed or not attributed", async () => {
+		const f = fixture()
+		const storedTime = "2026-12-02T02:31:00.000Z"
+		const proof = { protocol: "buyer-invoice-delivery-v1", channel: "smtp", attemptId: 1 }
+		f.db.execute
+			.mockResolvedValueOnce({
+				rows: [
+					{
+						id: 2,
+						status: "sent",
+						occurredAt: storedTime,
+						evidence: { ...proof, eventId: 2, occurredAt: "2026-12-02T10:31:00" },
+					},
+					{
+						id: 1,
+						status: "pending",
+						occurredAt: storedTime,
+						evidence: { ...proof, eventId: 10, occurredAt: "2026-12-02T10:31:00.000Z" },
+					},
+				],
+			})
+			.mockResolvedValueOnce({ rows: [] })
+		const history = await f.service.buyerDeliveryHistory(5, "actor-a")
+		expect(history).toMatchObject([
+			{ id: 2, channel: "smtp", occurredAt: storedTime },
+			{ id: 1, channel: "unknown", occurredAt: storedTime },
+		])
+	})
+
+	it("returns independent creation and first-open evidence for each share", async () => {
+		const f = fixture()
+		const createdAt = "2026-12-02T02:31:00.000Z"
+		const firstOpenedAt = "2026-12-02T02:32:00.000Z"
+		f.db.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({
+			rows: [
+				{
+					id: 3,
+					status: "created",
+					channel: "link",
+					occurredAt: createdAt,
+					tracksShare: true,
+					firstOpenedAt,
+				},
+				{
+					id: 3,
+					status: "created",
+					channel: "qr",
+					occurredAt: createdAt,
+					tracksShare: true,
+					firstOpenedAt: null,
+				},
+				{
+					id: 2,
+					status: "created",
+					channel: "link",
+					occurredAt: now,
+					tracksShare: false,
+					firstOpenedAt: null,
+				},
+			],
+		})
+		const [link, qr, olderLink] = await f.service.buyerDeliveryHistory(5, "actor-a")
+		expect(link).toMatchObject({
+			status: "created",
+			channel: "link",
+			occurredAt: createdAt,
+			firstOpenedAt,
+		})
+		expect(qr).toMatchObject({
+			status: "created",
+			channel: "qr",
+			occurredAt: createdAt,
+			firstOpenedAt: null,
+		})
+		expect(olderLink).not.toHaveProperty("firstOpenedAt")
+	})
+})
+
 describe("email-independent buyer invoice sharing", () => {
 	it("creates a canonical seven-day link with no buyer email or SMTP dependency, storing only its hash", async () => {
 		const f = fixture()
@@ -149,10 +329,15 @@ describe("email-independent buyer invoice sharing", () => {
 		const share = await f.service.createBuyerLink(5, "actor-a")
 		const url = new URL(share.buyerUrl)
 		const token = url.pathname.split("/").at(-1)!
+		const qrUrl = new URL(share.buyerQrUrl)
+		const qrToken = qrUrl.pathname.split("/").at(-1)!
 		expect(url.origin).toBe("https://invoices.example.test")
 		expect(url.pathname).toBe(`/application/buyer-invoice/${token}`)
 		expect(share).toMatchObject({ expiresAt, invoiceNo: "BR002-000005" })
-		expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+		expect(token).toMatch(/^b1l_[A-Za-z0-9_-]{43}$/)
+		expect(qrUrl.origin).toBe(url.origin)
+		expect(qrUrl.pathname).toBe(`/application/buyer-invoice/${qrToken}`)
+		expect(qrToken).toMatch(/^b1q_[A-Za-z0-9_-]{43}$/)
 		expect(f.links).toEqual([
 			{
 				id: 1,
@@ -161,8 +346,16 @@ describe("email-independent buyer invoice sharing", () => {
 				tokenHash: hashBuyerAccessToken(token),
 				expiresAt: new Date(expiresAt),
 			},
+			{
+				id: 2,
+				companyId: "company-a",
+				salesInvoiceId: 5,
+				tokenHash: hashBuyerAccessToken(qrToken),
+				expiresAt: new Date(expiresAt),
+			},
 		])
 		expect(JSON.stringify(f.links)).not.toContain(token)
+		expect(JSON.stringify(f.links)).not.toContain(qrToken)
 		expect(f.sendBuyerDocument).not.toHaveBeenCalled()
 		expect(f.queries.every(query => query.sql.includes("SELECT snapshot"))).toBe(true)
 		expect(requireCompanyActor).toHaveBeenCalledWith("actor-a")
@@ -171,10 +364,21 @@ describe("email-independent buyer invoice sharing", () => {
 			companyId: "company-a",
 			userId: "actor-a",
 			entityId: "5",
-			newValues: { expiresAt },
+			createdAt: now,
+			newValues: { protocol: "buyer-invoice-share-v1", linkId: 1, qrId: 2, expiresAt },
 		})
 		expect(JSON.stringify(audit)).not.toContain(token)
 		expect(JSON.stringify(audit)).not.toContain(share.buyerUrl)
+		expect(JSON.stringify(audit)).not.toContain(share.buyerQrUrl)
+	})
+
+	it("rolls back both shares if the creation audit cannot be recorded", async () => {
+		const f = fixture()
+		jest.mocked(recordWorkspaceAudit).mockResolvedValueOnce(null)
+		await expect(f.service.createBuyerLink(5, "actor-a")).rejects.toThrow(
+			"Buyer sharing could not be recorded."
+		)
+		expect(f.links).toHaveLength(0)
 	})
 
 	it("returns and audits the frozen issued number even when a legacy current row differs", async () => {
@@ -217,9 +421,11 @@ describe("email-independent buyer invoice sharing", () => {
 	it("requires the authenticated actor and enforces the existing company workspace check", async () => {
 		const f = fixture()
 		await expect(f.service.createBuyerLink(5, "")).rejects.toThrow("authenticated account")
-		jest.mocked(requireCompanyActor).mockResolvedValue({ companyId: "company-b" } as never)
+		jest
+			.mocked(requireCompanyActor)
+			.mockResolvedValue({ companyId: "company-b", isAdmin: true } as never)
 		await expect(f.service.createBuyerLink(5, "other-actor")).rejects.toThrow(
-			"not found in this company workspace"
+			"not found in this company and branch workspace"
 		)
 		jest
 			.mocked(requireCompanyActor)
@@ -253,7 +459,7 @@ describe("email-independent buyer invoice sharing", () => {
 		})
 		process.env.NODE_ENV = "production"
 		await expect(f.service.createBuyerLink(5, "actor-a")).rejects.toThrow("Configure FRONTEND_URL")
-		expect(f.links).toHaveLength(1)
+		expect(f.links).toHaveLength(2)
 	})
 
 	it("email delivery reuses the same hash-only link allocation and frozen invoice document", async () => {
@@ -264,23 +470,78 @@ describe("email-independent buyer invoice sharing", () => {
 		})
 		expect(f.links).toHaveLength(1)
 		expect(f.sendBuyerDocument).toHaveBeenCalledTimes(1)
+		const eventWrites = f.queries.filter(query =>
+			query.sql.includes("INSERT INTO invoice_delivery_events")
+		)
+		const summaryWrites = f.queries.filter(query => query.sql.includes("buyer_delivery_at ="))
+		expect(eventWrites).toHaveLength(2)
+		expect(summaryWrites).toHaveLength(2)
+		for (const write of eventWrites) {
+			expect(write.sql).toContain("$4::timestamptz AT TIME ZONE 'UTC'")
+			expect(write.params[3]).toBe(now.toISOString())
+		}
+		for (const write of summaryWrites) {
+			expect(write.sql).toContain("buyer_delivery_at = $2::timestamptz AT TIME ZONE 'UTC'")
+			expect(write.params[1]).toBe(now.toISOString())
+		}
 		const delivery = f.sendBuyerDocument.mock.calls[0]![0] as Row
 		const link = delivery.html.match(/href="([^"]+)"/)![1]
 		const token = new URL(link).pathname.split("/").at(-1)!
 		expect(link).toContain("/application/buyer-invoice/")
+		expect(token).toMatch(/^b1e_[A-Za-z0-9_-]{43}$/)
 		expect(f.links[0]!.tokenHash).toBe(hashBuyerAccessToken(token))
 		expect(JSON.parse(delivery.attachments[0].content.toString()).receipt).toEqual(f.receipt)
 		expect(f.service.preview).not.toHaveBeenCalled()
+		await f.service.publicBuyerInvoice(token)
+		expect(jest.mocked(recordWorkspaceAudit).mock.lastCall?.[1].newValues).toMatchObject({
+			accessMethod: "buyer-link",
+			deliveryMode: "email",
+		})
 	})
 })
 
 describe("anonymous buyer view and PDF", () => {
 	async function issuedLink(f: ReturnType<typeof fixture>) {
-		const share = await f.service.createBuyerLink(5, "actor-a")
+		const token = "synthetic-buyer-access-test-0001"
+		f.links.push({
+			companyId: "company-a",
+			salesInvoiceId: 5,
+			tokenHash: hashBuyerAccessToken(token),
+			expiresAt: new Date(expiresAt),
+		})
 		jest.mocked(requireCompanyActor).mockClear()
+		jest.mocked(recordWorkspaceAudit).mockClear()
 		f.db.execute.mockClear()
-		return new URL(share.buyerUrl).pathname.split("/").at(-1)!
+		return token
 	}
+
+	it("records distinct modes for the buyer link and QR, and rejects mode changes to a token", async () => {
+		const f = fixture()
+		const { buyerUrl, buyerQrUrl } = await f.service.createBuyerLink(5, "actor-a")
+		const linkToken = new URL(buyerUrl).pathname.split("/").at(-1)!
+		const qrToken = new URL(buyerQrUrl).pathname.split("/").at(-1)!
+		await f.service.publicBuyerInvoice(linkToken)
+		expect(jest.mocked(recordWorkspaceAudit).mock.lastCall?.[1].newValues).toMatchObject({
+			accessMethod: "buyer-link",
+			deliveryMode: "link",
+			buyerLinkId: 1,
+			format: "html",
+		})
+		await f.service.publicBuyerInvoicePdf(qrToken)
+		expect(jest.mocked(recordWorkspaceAudit).mock.lastCall?.[1].newValues).toMatchObject({
+			accessMethod: "buyer-link",
+			deliveryMode: "qr",
+			buyerLinkId: 2,
+			format: "pdf",
+		})
+		const auditCount = jest.mocked(recordWorkspaceAudit).mock.calls.length
+		await expect(
+			f.service.publicBuyerInvoice(linkToken.replace("b1l_", "b1q_"))
+		).rejects.toMatchObject({
+			status: 404,
+		})
+		expect(recordWorkspaceAudit).toHaveBeenCalledTimes(auditCount)
+	})
 
 	it.each(["publicBuyerInvoice", "publicBuyerInvoicePdf"])(
 		"%s needs no buyer account and renders the frozen issued identity",
@@ -296,6 +557,30 @@ describe("anonymous buyer view and PDF", () => {
 			expect(rendered.template).toEqual(f.template)
 			expect(requireCompanyActor).not.toHaveBeenCalled()
 			expect(f.service.preview).not.toHaveBeenCalled()
+			const format = method === "publicBuyerInvoice" ? "html" : "pdf"
+			const bytes =
+				format === "html" ? Buffer.from(result.html) : Buffer.from(result.pdfBase64, "base64")
+			expect(recordWorkspaceAudit).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					companyId: "company-a",
+					branchId: 2,
+					userId: null,
+					action: "read",
+					entityName: "sales_invoice",
+					entityId: "5",
+					newValues: {
+						accessMethod: "buyer-link",
+						format,
+						byteSize: bytes.length,
+						sha256: createHash("sha256").update(bytes).digest("hex"),
+					},
+				})
+			)
+			const proof = JSON.stringify(jest.mocked(recordWorkspaceAudit).mock.calls[0]?.[1])
+			expect(proof).not.toContain(token)
+			expect(proof).not.toContain(hashBuyerAccessToken(token))
+			expect(proof).not.toContain(f.invoice.buyerEmail)
 		}
 	)
 
@@ -317,8 +602,19 @@ describe("anonymous buyer view and PDF", () => {
 			await expect(f.service[method](token)).rejects.toMatchObject({ status: 404 })
 			expect(f.db.execute).not.toHaveBeenCalled()
 			expect(requireCompanyActor).not.toHaveBeenCalled()
+			expect(recordWorkspaceAudit).not.toHaveBeenCalled()
 		}
 	)
+
+	it("withholds buyer content when the access proof cannot be stored", async () => {
+		const f = fixture()
+		const token = await issuedLink(f)
+		jest.mocked(recordWorkspaceAudit).mockRejectedValueOnce(new Error("private database error"))
+		await expect(f.service.publicBuyerInvoice(token)).rejects.toMatchObject({
+			status: 503,
+			message: expect.not.stringContaining("private database error"),
+		})
+	})
 
 	it.each([
 		{ status: "voided" },

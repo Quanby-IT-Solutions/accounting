@@ -21,6 +21,8 @@ import {
 } from "@repo/contracts/receipt-template"
 import { SalesInvoiceReceiptPreviewSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 
+import { ArchiveAccessService } from "@/modules/document-archive/archive-access.service"
+
 import { InvoicePdfTimeoutError, runInvoicePdfJob } from "./invoice-pdf-job"
 import { qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
@@ -109,7 +111,10 @@ const requestSchema = z.union([
 
 @Controller({ path: "accounting/invoice-pdf", version: "1" })
 export class InvoicePdfController {
-	constructor(private readonly service: SalesInvoiceOfficialReceiptService) {}
+	constructor(
+		private readonly service: SalesInvoiceOfficialReceiptService,
+		private readonly access: ArchiveAccessService
+	) {}
 	@Post()
 	@Header("Cache-Control", "private, no-store")
 	async pdf(
@@ -133,12 +138,13 @@ export class InvoicePdfController {
 		try {
 			return await runInvoicePdfJob(async signal => {
 				let receipt: ReceiptPreviewData
+				let savedInvoice: Awaited<ReturnType<SalesInvoiceOfficialReceiptService["get"]>> | undefined
 				if ("id" in input) {
-					const invoice = await this.service.get(input.id, session.user.id)
+					savedInvoice = await this.service.get(input.id, session.user.id)
 					signal.throwIfAborted()
 					const preview = await this.service.preview(input.id, session.user.id)
 					signal.throwIfAborted()
-					receipt = qlegalReceiptPreview(invoice, preview)
+					receipt = qlegalReceiptPreview(savedInvoice, preview)
 				} else {
 					const paymentReceipt = input.receipt.paymentDetails !== undefined
 					receipt = {
@@ -156,12 +162,14 @@ export class InvoicePdfController {
 						)
 					// Authorization occurs before reading any company template or rendering.
 					await this.service.getTemplate(receipt.companyId, "vat_invoice", session.user.id)
-					await this.service.assertDraftBranchAccess(
+					signal.throwIfAborted()
+					const sellerIdentity = await this.service.draftSellerIdentity(
 						receipt.companyId,
 						receipt.branchId,
 						session.user.id
 					)
 					signal.throwIfAborted()
+					receipt = { ...receipt, ...sellerIdentity }
 					if (!paymentReceipt)
 						await this.service.assertInvoiceScope(
 							receipt.companyId,
@@ -178,11 +186,6 @@ export class InvoicePdfController {
 					"vat_invoice",
 					session.user.id
 				)
-				if (!("id" in input))
-					receipt = {
-						...receipt,
-						sellerVatRegistrationType: sellerTemplate.sellerVatRegistrationType,
-					}
 				const templateType = officialInvoiceTemplateType({
 					paymentReceipt: !("id" in input) && input.receipt.paymentDetails !== undefined,
 					sellerVatRegistrationType: receipt.sellerVatRegistrationType,
@@ -195,23 +198,15 @@ export class InvoicePdfController {
 						? sellerTemplate
 						: await this.service.getTemplate(receipt.companyId, templateType, session.user.id)
 				signal.throwIfAborted()
-				// Draft branding and seller identity always come from the authenticated company's template.
+				// Raw drafts use the authenticated company and registered issuing branch identity.
 				if (!("id" in input)) {
 					if (
-						template.sellerVatRegistrationType === "non_vat" &&
+						receipt.sellerVatRegistrationType === "non_vat" &&
 						(["vatable", "zero_rated"].includes(receipt.taxTreatment || "") ||
 							receipt.outputVat > 0 ||
 							(receipt.additionalVat ?? 0) > 0)
 					) {
 						throw new BadRequestException("NON-VAT businesses cannot issue a VAT invoice.")
-					}
-					receipt = {
-						...receipt,
-						sellerRegisteredName: template.sellerRegisteredName,
-						sellerTradeName: template.brandName,
-						sellerTin: template.sellerTin,
-						sellerVatRegistrationType: template.sellerVatRegistrationType,
-						sellerAddress: template.sellerAddress,
 					}
 				}
 				const pdf = await renderInvoicePdf(
@@ -219,6 +214,9 @@ export class InvoicePdfController {
 					{ ...template, templateType, showDraftBadge: false },
 					signal
 				)
+				signal.throwIfAborted()
+				if (savedInvoice)
+					await this.access.recordRenderedInvoicePdf(session.user.id, savedInvoice, pdf)
 				signal.throwIfAborted()
 				const name = receipt.documentNo.replace(/[^a-zA-Z0-9_-]/g, "-")
 				return new StreamableFile(pdf, {

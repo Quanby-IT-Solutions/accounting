@@ -134,7 +134,7 @@ export const einvoiceFunctionalContract = {
 		.route({
 			method: "GET",
 			path: "/einvoice/buyer-delivery-history/{id}",
-			summary: "Read recorded buyer invoice delivery attempts",
+			summary: "Read buyer invoice delivery and sharing history",
 			tags: [TAG],
 		})
 		.input(SendBuyerInvoiceSchema)

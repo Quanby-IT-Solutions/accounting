@@ -141,6 +141,7 @@ export const SendBuyerInvoiceSchema = z.object({
 
 export const BuyerShareLinkSchema = z.object({
 	buyerUrl: z.url(),
+	buyerQrUrl: z.url().optional(),
 	expiresAt: z.string(),
 	invoiceNo: z.string(),
 })
@@ -152,10 +153,12 @@ export const BuyerDeliveryResultSchema = z.object({
 
 export const BuyerDeliveryEventSchema = z.object({
 	id: z.number().int().positive(),
-	status: z.enum(["pending", "sent", "failed", "unknown"]),
+	status: z.enum(["pending", "sent", "failed", "unknown", "accessed", "created"]),
 	occurredAt: z.string(),
 	attemptId: z.number().int().positive().nullable(),
-	channel: z.enum(["smtp", "unknown"]),
+	channel: z.enum(["smtp", "unknown", "email-link", "link", "qr", "link-or-qr"]),
+	format: z.enum(["html", "pdf"]).optional(),
+	firstOpenedAt: z.string().nullable().optional(),
 	recipient: z.string().nullable(),
 	messageId: z.string().nullable(),
 	errorCategory: z
@@ -213,6 +216,7 @@ export const OfflineReconciliationSchema = z.object({
 			id: z.number().int(),
 			invoiceNo: z.string().nullable(),
 			provisionalNumber: z.string().nullable(),
+			offlineReference: z.string().nullable().optional(),
 			finalNumber: z.string().nullable(),
 			offlineCreatedAt: z.string().nullable(),
 			syncedAt: z.string().nullable(),
@@ -220,6 +224,7 @@ export const OfflineReconciliationSchema = z.object({
 			status: z.string(),
 			renumberedAt: z.string().nullable(),
 			reason: z.string().nullable(),
+			reviewReasons: z.array(z.string()).optional(),
 		})
 	),
 	notices: z.array(

@@ -438,30 +438,53 @@ export function InvoiceCreditPanel({
 			setRejectReason("")
 		}
 	}
-	async function downloadMemo(memo: CreditMemo) {
+	async function downloadMemo(memo: CreditMemo, format: "PDF" | "JSON") {
 		if (!online || !navigator.onLine) {
-			setError("Connect to the internet to download the credit memo PDF.")
+			setError(`Connect to the internet to download the credit memo ${format}.`)
 			return
 		}
 		await perform(
 			async () => {
-				const file = await queryClient.fetchQuery({
-					...orpc.invoiceCredits.creditMemoPdf.queryOptions({ input: { id: memo.id } }),
-					retry: false,
-					networkMode: "always",
-				})
-				const bytes = Uint8Array.from(atob(file.base64), value => value.charCodeAt(0))
-				const url = URL.createObjectURL(new Blob([bytes], { type: file.mimeType }))
+				let blob: Blob
+				let fileName: string
+				if (format === "JSON") {
+					const response = await fetch(`/api/v1/invoice-credits/${memo.id}/json`, {
+						cache: "no-store",
+						credentials: "same-origin",
+					})
+					if (!response.ok)
+						throw new Error(
+							getApiErrorMessage(
+								await response.json().catch(() => null),
+								"Unable to download this credit memo as JSON."
+							)
+						)
+					if (!response.headers.get("content-type")?.startsWith("application/json"))
+						throw new Error("The server did not return a credit memo JSON file.")
+					blob = await response.blob()
+					const serial = memo.adjustmentDocumentNo || memo.returnNo
+					fileName = `credit-memo-${serial.replace(/[^a-zA-Z0-9._-]/g, "_")}.json`
+				} else {
+					const file = await queryClient.fetchQuery({
+						...orpc.invoiceCredits.creditMemoPdf.queryOptions({ input: { id: memo.id } }),
+						retry: false,
+						networkMode: "always",
+					})
+					const bytes = Uint8Array.from(atob(file.base64), value => value.charCodeAt(0))
+					blob = new Blob([bytes], { type: file.mimeType })
+					fileName = file.fileName
+				}
+				const url = URL.createObjectURL(blob)
 				try {
 					const anchor = document.createElement("a")
 					anchor.href = url
-					anchor.download = file.fileName
+					anchor.download = fileName
 					anchor.click()
 				} finally {
 					URL.revokeObjectURL(url)
 				}
 			},
-			"Credit memo PDF downloaded.",
+			`Credit memo ${format} downloaded.`,
 			false
 		)
 	}
@@ -594,7 +617,7 @@ export function InvoiceCreditPanel({
 			) : null}
 			<div className="grid gap-4 lg:grid-cols-2">
 				<div className="space-y-3" data-testid="credit-memo-history">
-					<h4 className="text-xs font-semibold tracking-wide uppercase">Credit memos</h4>
+					<h4 className="text-xs font-semibold uppercase tracking-wide">Credit memos</h4>
 					{memos.map(memo => (
 						<article
 							key={memo.id}
@@ -621,7 +644,7 @@ export function InvoiceCreditPanel({
 									including VAT {currency(memo.outputVatAmount)}
 								</span>
 							</p>
-							<p className="text-muted-foreground text-xs break-words">{memo.returnReason}</p>
+							<p className="text-muted-foreground break-words text-xs">{memo.returnReason}</p>
 							{memo.restock ? (
 								<p className="text-muted-foreground text-xs">
 									Stock restoration requested; posting checks original inventory evidence.
@@ -629,14 +652,19 @@ export function InvoiceCreditPanel({
 							) : null}
 							{requestActions("credit", memo)}
 							{memo.postingStatus === "posted" ? (
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={!online || busy}
-									onClick={() => void downloadMemo(memo)}
-								>
-									Download credit memo PDF
-								</Button>
+								<div className="flex flex-wrap gap-2">
+									{(["PDF", "JSON"] as const).map(format => (
+										<Button
+											key={format}
+											size="sm"
+											variant="outline"
+											disabled={!online || busy}
+											onClick={() => void downloadMemo(memo, format)}
+										>
+											Download credit memo {format}
+										</Button>
+									))}
+								</div>
 							) : null}
 						</article>
 					))}
@@ -645,7 +673,7 @@ export function InvoiceCreditPanel({
 					) : null}
 				</div>
 				<div className="space-y-3" data-testid="refund-history">
-					<h4 className="text-xs font-semibold tracking-wide uppercase">Refund records</h4>
+					<h4 className="text-xs font-semibold uppercase tracking-wide">Refund records</h4>
 					{refundRows.map(row => (
 						<article
 							key={row.id}
@@ -670,7 +698,7 @@ export function InvoiceCreditPanel({
 									row.linkedReturnRef ||
 									"Not recorded"}
 							</p>
-							<p className="text-muted-foreground text-xs break-words">{row.refundReason}</p>
+							<p className="text-muted-foreground break-words text-xs">{row.refundReason}</p>
 							{requestActions("refund", row)}
 						</article>
 					))}

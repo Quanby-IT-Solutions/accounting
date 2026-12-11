@@ -27,6 +27,8 @@ import {
 } from "@repo/db/schema"
 import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
+import { recordInvoiceSeriesAudit } from "@/common/audit/invoice-series-audit"
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import type { V1Inputs } from "@/config/contract-types"
@@ -40,6 +42,17 @@ import {
 
 type SeriesTransaction = Pick<ReturnType<typeof createDBClient>, "execute">
 type LockedBranchSeries = typeof branchDocumentSeries.$inferSelect
+type BranchRegistration = {
+	id: number
+	code: string
+	name: string
+	address: string
+	seriesCode: string
+	tinBranchSuffix: string
+	isHeadOffice: boolean
+}
+const BRANCH_REGISTRATION_FIELDS = sql`id, code, name, address, series_code AS "seriesCode",
+	tin_branch_suffix AS "tinBranchSuffix", is_head_office AS "isHeadOffice"`
 // Keep legacy allocator checks type-checked while the policy currently always throws.
 const checkOfflineFinalIssuance: () => void = assertOfflineFinalIssuanceAllowed
 
@@ -416,7 +429,18 @@ export class EinvoiceFunctionalService {
 				`)
 				)
 				if (!permits) throw new BadRequestException("The branch series permits were not saved.")
-				return { ...row, ...permits }
+				const saved = { ...row, ...permits }
+				await recordInvoiceSeriesAudit(tx, {
+					companyId,
+					branchId: branch.id,
+					source: "branch",
+					userId: actorId,
+					id: saved.id,
+					action: current ? "update" : "create",
+					before: current ?? null,
+					after: saved,
+				})
+				return saved
 			})
 			const listed = await this.branchSeries(actorId)
 			const match = listed.find(row => row.id === saved.id && row.source === "branch")
@@ -478,7 +502,8 @@ export class EinvoiceFunctionalService {
 		const matches = rowsOf<LockedBranchSeries>(
 			await tx.execute(sql`
 			SELECT id, company_id AS "companyId", branch_code AS "branchCode", document_type AS "documentType",
-			prefix, start_no AS "startNo", next_no AS "nextNo", end_no AS "endNo"
+			prefix, start_no AS "startNo", next_no AS "nextNo", end_no AS "endNo",
+			is_active AS "isActive", atp_no AS "atpNo", ptu_no AS "ptuNo"
 			FROM branch_document_series WHERE company_id = ${companyId}
 			AND branch_code IN (${seriesCode}, ${fiveDigitBranchCode(seriesCode)})
 			AND document_type = ${documentType} AND is_active = true ORDER BY id FOR UPDATE
@@ -696,10 +721,22 @@ export class EinvoiceFunctionalService {
 			"0"
 		)
 		const now = new Date()
+		let savedId: number
 		try {
-			if (input.id) {
-				const updated = rowsOf<{ id: number }>(
-					await this.db.execute(sql`
+			savedId = await this.db.transaction(async tx => {
+				const [before] = input.id
+					? rowsOf<BranchRegistration>(
+							await tx.execute(sql`
+						SELECT ${BRANCH_REGISTRATION_FIELDS} FROM branches
+						WHERE id = ${input.id} AND company_id = ${companyId} FOR UPDATE
+					`)
+						)
+					: []
+				if (input.id && !before) throw new NotFoundException("Branch not found in this workspace.")
+				const [saved] = rowsOf<BranchRegistration>(
+					await tx.execute(
+						before
+							? sql`
 						UPDATE branches
 						SET code = ${storedCode},
 							name = ${input.name},
@@ -708,13 +745,10 @@ export class EinvoiceFunctionalService {
 							tin_branch_suffix = ${suffix},
 							is_head_office = ${seriesCode === HEAD_OFFICE_SERIES_CODE},
 							updated_at = ${now}
-						WHERE id = ${input.id} AND company_id = ${companyId}
-						RETURNING id
-					`)
-				)
-				if (!updated[0]) throw new NotFoundException("Branch not found in this workspace.")
-			} else {
-				await this.db.execute(sql`
+						WHERE id = ${before.id} AND company_id = ${companyId}
+						RETURNING ${BRANCH_REGISTRATION_FIELDS}
+					`
+							: sql`
 					INSERT INTO branches (
 						company_id, code, name, address, rdo_code, permit_to_use_no,
 						is_head_office, is_active, status, series_code, tin_branch_suffix, created_at, updated_at
@@ -724,8 +758,25 @@ export class EinvoiceFunctionalService {
 						${seriesCode === HEAD_OFFICE_SERIES_CODE}, true, 'active'::branch_status, ${seriesCode}, ${suffix},
 						${now}, ${now}
 					)
-				`)
-			}
+					RETURNING ${BRANCH_REGISTRATION_FIELDS}
+				`
+					)
+				)
+				if (!saved) throw new BadRequestException("The branch was not saved.")
+				await recordWorkspaceAudit(tx, {
+					companyId,
+					branchId: saved.id,
+					userId: actorId,
+					action: before ? "update" : "create",
+					module: "invoice-series",
+					entityName: "branches",
+					entityId: String(saved.id),
+					activity: `${before ? "Updated" : "Created"} invoicing branch ${seriesCode}`,
+					oldValues: before ?? null,
+					newValues: saved,
+				})
+				return saved.id
+			})
 		} catch (error) {
 			const code = (error as { code?: string; cause?: { code?: string } }).code
 			const cause = (error as { cause?: { code?: string } }).cause?.code
@@ -733,9 +784,7 @@ export class EinvoiceFunctionalService {
 				throw new ConflictException("That branch code is already used in this workspace.")
 			throw error
 		}
-		const saved = (await this.branchNames(companyId, true)).find(
-			branch => branch.code === seriesCode
-		)
+		const saved = (await this.branchNames(companyId, true)).find(branch => branch.id === savedId)
 		if (!saved) throw new BadRequestException("The branch was not saved.")
 		return saved
 	}

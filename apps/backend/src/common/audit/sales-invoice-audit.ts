@@ -1,4 +1,9 @@
+import { createHash } from "node:crypto"
+
+import type { WithholdingTaxAllocation } from "@repo/contracts"
 import type { AuditEventInput } from "@repo/db/audit-log"
+
+import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 
 export type SalesInvoiceAuditSource = {
 	id: number
@@ -14,6 +19,22 @@ export type SalesInvoiceAuditSource = {
 	balanceDue?: string | null
 	outputVatAmount?: string | null
 	discountAmount?: string | null
+	withholdingTaxAllocation?: WithholdingTaxAllocation | null
+	recordOrigin?: string | null
+	transactionDate?: Date | null
+	sourceReference?: string | null
+	evidenceType?: string | null
+	historicalFactsConfirmed?: boolean
+	historicalReceivableConfirmed?: boolean
+}
+
+type LocalPostingEvidence = {
+	lineCount: number
+	recordOrigin: "system_issued" | "historical"
+	documentDate: string
+	postedAt: Date
+	canonicalJournalEntryId: number
+	archiveDocumentId: string | null
 }
 
 const ACTIVITY = {
@@ -24,7 +45,7 @@ const ACTIVITY = {
 } as const
 
 export function salesInvoiceAuditValues(invoice: SalesInvoiceAuditSource) {
-	return {
+	const values = {
 		status: invoice.status,
 		invoiceNo: invoice.invoiceNo,
 		receiptNo: invoice.receiptNo ?? null,
@@ -34,8 +55,29 @@ export function salesInvoiceAuditValues(invoice: SalesInvoiceAuditSource) {
 		balanceDue: invoice.balanceDue ?? null,
 		outputVatAmount: invoice.outputVatAmount ?? null,
 		discountAmount: invoice.discountAmount ?? null,
+		...(invoice.withholdingTaxAllocation
+			? { withholdingTaxAllocation: invoice.withholdingTaxAllocation }
+			: {}),
 		branchId: invoice.branchId,
 		terminalId: invoice.terminalId,
+	}
+	if (invoice.recordOrigin !== "historical") return values
+
+	const { sourceReference, transactionDate, evidenceType } = invoice
+	return {
+		...values,
+		recordOrigin: "historical",
+		originalInvoiceNo: invoice.invoiceNo,
+		originalDocumentDate: transactionDate ? philippineDateOnly(transactionDate) : null,
+		evidenceType:
+			evidenceType === "original_invoice" || evidenceType === "client_ledger_extract"
+				? evidenceType
+				: null,
+		historicalFactsConfirmed: invoice.historicalFactsConfirmed === true,
+		historicalReceivableConfirmed: invoice.historicalReceivableConfirmed === true,
+		sourceReferenceSha256: sourceReference?.trim()
+			? createHash("sha256").update(sourceReference).digest("hex")
+			: null,
 	}
 }
 
@@ -44,8 +86,12 @@ export function salesInvoiceAuditEvent(input: {
 	invoice: SalesInvoiceAuditSource
 	userId?: string | null
 	before?: Record<string, unknown> | null
+	posting?: LocalPostingEvidence
+	draftLineCount?: number
 }): AuditEventInput {
 	const reference = input.invoice.invoiceNo?.trim() || input.invoice.receiptNo?.trim() || null
+	const posting = input.action === "post" ? input.posting : undefined
+	const draft = input.action === "create" || input.action === "update"
 	return {
 		companyId: input.invoice.companyId,
 		branchId: input.invoice.branchId,
@@ -58,6 +104,27 @@ export function salesInvoiceAuditEvent(input: {
 		activity: `${ACTIVITY[input.action]} sales invoice ${reference ?? input.invoice.id}`,
 		reference,
 		oldValues: input.before ?? null,
-		newValues: salesInvoiceAuditValues(input.invoice),
+		newValues: {
+			...salesInvoiceAuditValues(input.invoice),
+			...(draft && input.draftLineCount !== undefined
+				? {
+						validationScope: `local-invoice-${input.action}`,
+						validationResult: "passed",
+						validatedLineCount: input.draftLineCount,
+					}
+				: {}),
+			...(posting
+				? {
+						validationScope: "local-invoice-posting",
+						validationResult: "passed",
+						validatedLineCount: posting.lineCount,
+						recordOrigin: posting.recordOrigin,
+						documentDate: posting.documentDate,
+						postedAt: posting.postedAt.toISOString(),
+						canonicalJournalEntryId: posting.canonicalJournalEntryId,
+						archiveDocumentId: posting.archiveDocumentId,
+					}
+				: {}),
+		},
 	}
 }

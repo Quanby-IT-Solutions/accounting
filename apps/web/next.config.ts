@@ -37,6 +37,7 @@ const config: NextConfig = {
 
 	typescript: { ignoreBuildErrors: true },
 	experimental: {
+		agentUpgrade: "security",
 		webpackMemoryOptimizations: true,
 	},
 	// Allow a clean production verification build on hosts with limited disk space.

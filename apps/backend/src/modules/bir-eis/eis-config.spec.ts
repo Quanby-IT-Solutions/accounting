@@ -5,10 +5,10 @@ import { join } from "node:path"
 
 import { loadEisCertificationConfig } from "./eis-config"
 
-// Test-only module replacement exercises retained legacy mechanics, not standalone approval.
+// Test-only module replacement exercises configuration validation behind the real gate.
 jest.mock("./eis-standalone-policy", () => ({ isStandaloneEisAuthorized: () => true }))
 
-describe("legacy CAS configuration mechanics (not standalone approval)", () => {
+describe("CAS v2.2 certification configuration", () => {
 	const keys = generateKeyPairSync("rsa", { modulusLength: 2048 })
 	const directory = mkdtempSync(join(tmpdir(), "eis-config-owned-"))
 	const publicFile = join(directory, "synthetic-bir-public.pem")
@@ -37,9 +37,10 @@ describe("legacy CAS configuration mechanics (not standalone approval)", () => {
 		BIR_EIS_ENVIRONMENT: "certification",
 		BIR_EIS_ENDPOINTS_CONFIRMED: "true",
 		BIR_EIS_CERTIFICATION_DATA_CONFIRMED: "true",
-		BIR_EIS_SCHEMA_PROFILE: "cas-v2.1",
+		BIR_EIS_SCHEMA_PROFILE: "cas-v2.2",
 		BIR_EIS_COMPANY_ID: "synthetic-company",
-		BIR_EIS_ACCREDITATION_ID: "20146IT4",
+		ESP_OWN_BILLING_COMPANY_ID: "esp-company",
+		BIR_EIS_ACCREDITATION_ID: "20000001",
 		BIR_EIS_APPLICATION_ID: "APPTEST1",
 		BIR_EIS_APPLICATION_KEY: "synthetic-app-key",
 		BIR_EIS_USER_ID: "synthetic-user",
@@ -70,8 +71,33 @@ describe("legacy CAS configuration mechanics (not standalone approval)", () => {
 		expect(config.ready).toBe(true)
 		expect(config.missingConfig).toEqual([])
 		expect(config.settings?.password).toBe(" synthetic-password ")
+		expect(config.settings?.schemaProfile).toBe("cas-v2.2")
+		expect(config.settings?.accreditationId).toBe("20000001")
+		expect(config.settings?.reportingScope).toEqual({
+			companyId: "synthetic-company",
+			ownBillingOnly: false,
+		})
 		expect(config.settings?.authPath).toBe("/api/authentication")
 		expect(config.settings?.submitPath).toBe("/v2/invoices")
+	})
+	it("limits the ESP's certification account to its own billing", () => {
+		const config = loadEisCertificationConfig({
+			...valid(),
+			BIR_EIS_COMPANY_ID: "esp-company",
+		})
+		expect(config.settings?.reportingScope).toEqual({
+			companyId: "esp-company",
+			ownBillingOnly: true,
+		})
+	})
+	it("does not use live settings when the ESP home company is unclassified", () => {
+		const env = valid()
+		delete env.ESP_OWN_BILLING_COMPANY_ID
+		expect(loadEisCertificationConfig(env)).toMatchObject({
+			ready: false,
+			settings: null,
+			missingConfig: ["ESP_OWN_BILLING_COMPANY_ID"],
+		})
 	})
 	it("accepts the guide's base64 DER key files as well as PEM", () => {
 		const config = loadEisCertificationConfig({
@@ -81,7 +107,19 @@ describe("legacy CAS configuration mechanics (not standalone approval)", () => {
 		})
 		expect(config.ready).toBe(true)
 	})
+	it("accepts BIR's versioned certification endpoint paths on the fixed origin", () => {
+		const config = loadEisCertificationConfig({
+			...valid(),
+			BIR_EIS_AUTH_PATH: "/api/v2/authentication",
+			BIR_EIS_SUBMIT_PATH: "/api/v2/invoices",
+			BIR_EIS_INQUIRY_PATH: "/api/v2/invoice_result/{submitId}",
+		})
+		expect(config.ready).toBe(true)
+	})
 	it.each([
+		["BIR_EIS_SCHEMA_PROFILE", "cas-v2.1"],
+		["BIR_EIS_ACCREDITATION_ID", "00QPREVW"],
+		["BIR_EIS_ACCREDITATION_ID", "20146IT4"],
 		["BIR_EIS_ENVIRONMENT", "production"],
 		["BIR_EIS_BASE_URL", "https://eis-api.bir.gov.ph"],
 		["BIR_EIS_AUTH_PATH", "https://attacker.example/authentication"],

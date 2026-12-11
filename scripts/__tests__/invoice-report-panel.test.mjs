@@ -178,6 +178,9 @@ async function fixture({
 			"react": hooks,
 			"@repo/contracts/downtime-invoice-report": days,
 			"@/core/lib/api-error": apiError,
+			"@/core/components/loading/workspace-page-skeleton": {
+				WorkspacePageSkeleton: "WorkspacePageSkeleton",
+			},
 			"@/services/orpc/client": { orpc },
 			"@tanstack/react-query": {
 				useQueryClient: () => queryClient,
@@ -294,6 +297,167 @@ async function fixture({
 			for (const cleanup of cleanups) cleanup?.()
 		},
 	}
+}
+
+for (const availability of [undefined, false]) {
+	test(`own billing is not offered without server availability ${availability}`, async () => {
+		const page = await fixture({
+			data: { ...structuredClone(baseReport), ownBillingAvailable: availability },
+		})
+		assert.equal(
+			page.nodes().find(node => node.props.id === "invoice-report-own-billing"),
+			undefined
+		)
+		assert.equal(Object.hasOwn(page.queries.at(-1).input, "ownBillingOnly"), false)
+	})
+}
+
+test("server-enabled ESP own billing is opt-in and CSV retains the same applied date/filter", async () => {
+	const page = await fixture({
+		data: { ...structuredClone(baseReport), ownBillingAvailable: true },
+	})
+	let checkbox = page.nodes().find(node => node.props.id === "invoice-report-own-billing")
+	assert.ok(checkbox)
+	assert.equal(checkbox.props.checked, false)
+	assert.equal(
+		text(page.nodes().find(node => node.props.htmlFor === checkbox.props.id)),
+		"ESP own billing only"
+	)
+	assert.equal(Object.hasOwn(page.queries.at(-1).input, "ownBillingOnly"), false)
+	page.input("invoice-report-from", "2026-11-01")
+	page.input("invoice-report-to", "2026-11-30")
+	checkbox.props.onChange({ target: { checked: true } })
+	page.render()
+	await page.apply()
+	assert.deepEqual(JSON.parse(JSON.stringify(page.queries.at(-1).input)), {
+		from: "2026-11-01",
+		to: "2026-11-30",
+		ownBillingOnly: true,
+	})
+	assert.match(text(page.part("invoice-report-applied")), /ESP own billing only/)
+	checkbox = page.nodes().find(node => node.props.id === "invoice-report-own-billing")
+	checkbox.props.onChange({ target: { checked: false } })
+	page.render()
+	await page.click("Export applied report CSV")
+	assert.deepEqual(JSON.parse(JSON.stringify(page.exports[0].input)), {
+		from: "2026-11-01",
+		to: "2026-11-30",
+		ownBillingOnly: true,
+	})
+})
+
+test("a late own-billing CSV is discarded when server availability is lost", async () => {
+	let resolve
+	const response = new Promise(done => {
+		resolve = done
+	})
+	const queryState = { data: { ...structuredClone(baseReport), ownBillingAvailable: true } }
+	const page = await fixture({ queryState, exportResult: () => response })
+	page
+		.nodes()
+		.find(node => node.props.id === "invoice-report-own-billing")
+		.props.onChange({ target: { checked: true } })
+	page.render()
+	await page.apply()
+	page.button("Export applied report CSV").props.onClick()
+	queryState.data.ownBillingAvailable = false
+	page.render()
+	resolve(csvFile)
+	await page.flush()
+	assert.equal(page.downloads.length, 0)
+})
+
+for (const state of ["false", "error", "refreshing", "offline"]) {
+	test(`own billing has no stale authorization claim after availability becomes ${state}`, async () => {
+		const queryState = { data: { ...structuredClone(baseReport), ownBillingAvailable: true } }
+		const page = await fixture({ queryState })
+		page
+			.nodes()
+			.find(node => node.props.id === "invoice-report-own-billing")
+			.props.onChange({ target: { checked: true } })
+		page.render()
+		await page.apply()
+		page.input("invoice-report-search", "Unapplied draft")
+		if (state === "false") queryState.data.ownBillingAvailable = false
+		if (state === "error") queryState.isError = true
+		if (state === "refreshing") queryState.isFetching = true
+		if (state === "offline") page.setOnline(false)
+		page.render()
+		assert.equal(
+			page.nodes().find(node => node.props.id === "invoice-report-own-billing"),
+			undefined
+		)
+		assert.equal(page.part("invoice-report-financial-totals"), undefined)
+		assert.equal(page.button("Export applied report CSV").props.disabled, true)
+		await page.click("Clear ESP own-billing filter")
+		assert.equal(Object.hasOwn(page.queries.at(-1).input, "ownBillingOnly"), false)
+		assert.equal(Object.hasOwn(page.queries.at(-1).input, "search"), false)
+		assert.doesNotMatch(text(page.part("invoice-report-applied")), /ESP own billing only/)
+		assert.equal(page.exports.length, 0)
+	})
+}
+
+test("initial report loading reserves the shared dashboard layout without displaying financial values", async () => {
+	const queryState = {
+		data: undefined,
+		isPending: true,
+		isFetching: true,
+		fetchStatus: "fetching",
+	}
+	const page = await fixture({ queryState })
+	const skeleton = page.nodes().find(node => node.type === "WorkspacePageSkeleton")
+	assert.ok(skeleton)
+	assert.equal(skeleton.props.pathname, "/dashboard")
+	assert.equal(skeleton.props.contentOnly, true)
+	assert.equal(page.part("invoice-report-financial-totals"), undefined)
+	assert.equal(page.part("invoice-report-preview"), undefined)
+	assert.ok(!page.text().includes("BR-000042"))
+	Object.assign(queryState, {
+		data: structuredClone(baseReport),
+		isPending: false,
+		isFetching: false,
+		fetchStatus: "idle",
+	})
+	await page.flush()
+	assert.equal(
+		page.nodes().find(node => node.type === "WorkspacePageSkeleton"),
+		undefined
+	)
+	assert.ok(page.part("invoice-report-financial-totals"))
+	assert.ok(page.text().includes("BR-000042"))
+})
+
+test("background refresh keeps its existing stale-data notice instead of restarting the initial skeleton", async () => {
+	const page = await fixture({ queryState: { isFetching: true, fetchStatus: "fetching" } })
+	assert.equal(
+		page.nodes().find(node => node.type === "WorkspacePageSkeleton"),
+		undefined
+	)
+	assert.match(page.text(), /Refreshing the applied report/)
+	assert.equal(page.part("invoice-report-financial-totals"), undefined)
+	assert.ok(page.part("invoice-report-filters"))
+})
+
+for (const state of ["offline", "error", "paused"]) {
+	test(`${state} report states do not get covered by the initial loading skeleton`, async () => {
+		const page = await fixture({
+			online: state !== "offline",
+			queryState: {
+				data: undefined,
+				isPending: true,
+				isFetching: false,
+				isError: state === "error",
+				fetchStatus: state === "paused" ? "paused" : "idle",
+			},
+		})
+		assert.equal(
+			page.nodes().find(node => node.type === "WorkspacePageSkeleton"),
+			undefined
+		)
+		assert.ok(page.part("invoice-report-filters"))
+		if (state === "offline") assert.match(page.text(), /require a connection/)
+		if (state === "error") assert.match(page.text(), /report could not be refreshed/)
+	})
 }
 
 test("report defaults to the Philippine month-to-date and displays server totals without precision loss", async () => {

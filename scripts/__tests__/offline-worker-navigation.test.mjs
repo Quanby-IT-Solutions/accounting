@@ -220,6 +220,7 @@ test("a failed accounting navigation replays the last opened page instead of lea
 		headers: { "Content-Type": "text/html" },
 	})
 	const worker = workspaceWorker({
+		cached: false,
 		fetch: async () => {
 			if (!online) throw new TypeError("Failed to fetch")
 			return page
@@ -235,6 +236,95 @@ test("a failed accounting navigation replays the last opened page instead of lea
 	assert.equal(unseen.status, 503)
 	assert.equal(unseen.headers.get("Location"), null)
 	assert.equal(worker.storageAccesses, 0)
+})
+
+test("the public capture shell survives an outage and preserves its response policy", async () => {
+	const policy = "default-src 'none'"
+	const calls = []
+	let online = true
+	let status
+	const worker = workspaceWorker({
+		cached: false,
+		fetch: async (url, options) => {
+			if (!online) throw new TypeError("Offline")
+			const href = String(url?.url ?? url)
+			calls.push({ href, options })
+			if (status) return new Response("Sign in again", { status })
+			if (href === shellUrl) {
+				const shell = publicShell()
+				shell.headers.set("Content-Security-Policy", policy)
+				return shell
+			}
+			if (options?.headers?.RSC === "1") return new Response("no router data")
+			return new Response('<html data-qacctg-workspace="">Invoice</html>', {
+				headers: { "Content-Type": "text/html" },
+			})
+		},
+	})
+	assert.equal((await worker.prepare(["/accounting/sales-invoice"]).result).ok, true)
+	assert.equal(calls.find(call => call.href === shellUrl)?.options?.credentials, "omit")
+	const directLink = "/offline?returnTo=%2Faccounting%2Fsales-invoice&reason=connection"
+	status = 403
+	assert.equal((await worker.navigate(directLink)).status, 403)
+	assert.equal((await worker.navigate("/accounting/sales-invoice")).status, 403)
+	online = false
+	const direct = await worker.navigate(directLink)
+	assert.match(await direct.text(), /Saved workspace/)
+	assert.equal(direct.headers.get("Content-Security-Policy"), policy)
+	worker.stores.get(currentCache).delete(`${origin}/accounting/sales-invoice`)
+	const fallback = await worker.navigate("/accounting/sales-invoice?status=draft")
+	assert.match(await fallback.text(), /Saved workspace/)
+	assert.equal((await worker.navigate("/accounting/sales-invoice?invoice=42")).status, 503)
+	assert.equal(worker.storageAccesses, 0)
+})
+
+test("an unmarked public shell cannot be prepared or replayed from the cache", async () => {
+	let online = true
+	const worker = workspaceWorker({
+		cached: false,
+		fetch: async (_input, options) => {
+			if (!online) throw new TypeError("Offline")
+			if (options?.headers?.RSC === "1") return new Response("no router data")
+			return new Response('<html data-qacctg-workspace="">Sign in</html>', {
+				headers: { "Content-Type": "text/html" },
+			})
+		},
+	})
+	assert.equal((await worker.prepare(["/accounting/sales-invoice"]).result).ok, false)
+	online = false
+	assert.equal((await worker.navigate("/offline")).status, 503)
+})
+
+test("a gateway outage opens the saved form only on the bare invoice entry", async () => {
+	let status
+	const worker = workspaceWorker({
+		fetch: async () => new Response("Live error", { status }),
+	})
+	for (const gatewayStatus of [502, 503, 504]) {
+		status = gatewayStatus
+		for (const path of [
+			"/accounting/sales-invoice",
+			"/accounting/sales-invoice-official-receipt",
+		]) {
+			const capture = await worker.navigate(path)
+			assert.match(await capture.text(), /Saved workspace/, path)
+		}
+		for (const path of [
+			"/dashboard",
+			"/accounting/sales-invoice?invoice=42",
+			"/accounting/sales-invoice/scan/42",
+		])
+			assert.equal((await worker.navigate(path)).status, status, path)
+	}
+	for (const liveStatus of [401, 403, 404, 500]) {
+		status = liveStatus
+		assert.equal((await worker.navigate("/accounting/sales-invoice")).status, status)
+	}
+	const unprepared = workspaceWorker({
+		cached: false,
+		fetch: async () => new Response("Unavailable", { status: 503 }),
+	})
+	assert.equal((await unprepared.navigate("/accounting/sales-invoice")).status, 503)
 })
 
 test("an offline visit to a page that was not opened still stays in the cached workspace", async () => {
@@ -342,7 +432,7 @@ test("installation activates without crawling workspace pages or waiting on netw
 	assert.equal(worker.storageAccesses, 0)
 })
 
-test("preparation saves the requested page and its assets without waiting for optional router prefetch", async () => {
+test("preparation saves the requested page without waiting for router data or brand fonts", async () => {
 	const calls = []
 	let online = true
 	const worker = workspaceWorker({
@@ -350,7 +440,9 @@ test("preparation saves the requested page and its assets without waiting for op
 		fetch: async (url, options) => {
 			if (!online) throw new TypeError("Offline")
 			calls.push(String(url))
+			if (url === shellUrl) return publicShell()
 			if (options?.headers?.RSC === "1") return new Promise(() => {})
+			if (String(url).includes("/brand/fonts/")) return new Promise(() => {})
 			if (String(url).includes("/_next/static/"))
 				return new Response("window.invoiceReady = true", {
 					headers: { "Content-Type": "text/javascript" },
@@ -365,7 +457,11 @@ test("preparation saves the requested page and its assets without waiting for op
 	})
 	const prepared = worker.prepare(["/accounting/sales-invoice"])
 	assert.equal((await prepared.result).ok, true)
-	assert.equal(calls.filter(url => !url.includes("/_next/static/")).length, 2)
+	assert.equal(
+		calls.filter(url => !url.includes("/_next/static/") && !url.includes("/brand/fonts/")).length,
+		3
+	)
+	assert.equal(calls.filter(url => url.includes("/brand/fonts/")).length, 2)
 	assert.ok(
 		calls.every(
 			url => !url.endsWith("/dashboard") && !url.endsWith("/accounting/offline-reconciliation")
@@ -389,6 +485,7 @@ test("refresh replaces cached asset content even when the development chunk URL 
 		cached: false,
 		fetch: async (url, options) => {
 			if (!online) throw new TypeError("Offline")
+			if (url === shellUrl) return publicShell()
 			if (String(url).includes("/_next/static/")) {
 				assetRequests++
 				assert.equal(options.cache, "reload")
@@ -426,6 +523,7 @@ test("a stalled required asset returns a bounded failure and preparation can be 
 	const worker = workspaceWorker({
 		cached: false,
 		fetch: async (url, options) => {
+			if (url === shellUrl) return publicShell()
 			if (String(url).includes("/_next/static/")) {
 				assetStarted.resolve()
 				if (!assetAvailable)
@@ -481,8 +579,9 @@ test("preparation rejects signed-out HTML and unrelated paths instead of reporti
 test("offline router requests replay router data instead of a cached HTML document", async () => {
 	let online = true
 	const worker = workspaceWorker({
-		fetch: async (_url, options) => {
+		fetch: async (url, options) => {
 			if (!online) throw new TypeError("Offline")
+			if (url === shellUrl) return publicShell()
 			if (options?.headers?.RSC === "1")
 				return new Response("invoice-router-data", {
 					headers: { "Content-Type": "text/x-component" },
@@ -523,20 +622,32 @@ test("activation removes only obsolete public shell caches and preserves other s
 	assert.equal(worker.storageAccesses, 0)
 })
 
-test("invoice preparation saves the product mark for disconnected branding", async () => {
+test("invoice preparation saves the new logos and icons for disconnected branding", async () => {
 	let online = true
-	const markUrl = `${origin}/quanby-e-invoicing-mark.svg`
+	const assets = [
+		"/brand/invoices-ph-horizontal-full.svg",
+		"/brand/invoices-ph-horizontal-reversed.svg",
+		"/invoices-ph-icons/favicon.svg",
+	]
 	const worker = workspaceWorker({
 		cached: false,
 		fetch: async (url, options) => {
 			if (!online) throw new TypeError("Offline")
-			if (String(url) === markUrl)
-				return new Response("<svg><title>Quanby E-Invoicing</title></svg>", {
+			if (url === shellUrl)
+				return new Response(
+					`<!doctype html>${assets
+						.slice(0, 2)
+						.map(path => `<img src="${path}">`)
+						.join("")}`,
+					{ headers: { "Content-Type": "text/html", "X-QAcctg-Offline-Shell": "1" } }
+				)
+			if (assets.some(path => String(url) === `${origin}${path}`))
+				return new Response("<svg><title>invoices.ph</title></svg>", {
 					headers: { "Content-Type": "image/svg+xml" },
 				})
 			if (options?.headers?.RSC === "1") return new Response("{}")
 			return new Response(
-				'<html data-qacctg-workspace=""><img src="/quanby-e-invoicing-mark.svg"></html>',
+				`<html data-qacctg-workspace=""><link rel="icon" href="${assets[2]}"></html>`,
 				{
 					headers: { "Content-Type": "text/html" },
 				}
@@ -545,8 +656,10 @@ test("invoice preparation saves the product mark for disconnected branding", asy
 	})
 	assert.equal((await worker.prepare(["/accounting/sales-invoice"]).result).ok, true)
 	online = false
-	const mark = await worker.navigate("/quanby-e-invoicing-mark.svg", { mode: "cors" })
-	assert.equal(mark.headers.get("content-type"), "image/svg+xml")
-	assert.match(await mark.text(), /Quanby E-Invoicing/)
+	for (const path of assets) {
+		const mark = await worker.navigate(path, { mode: "cors" })
+		assert.equal(mark.headers.get("content-type"), "image/svg+xml")
+		assert.match(await mark.text(), /invoices\.ph/)
+	}
 	assert.equal(worker.storageAccesses, 0)
 })

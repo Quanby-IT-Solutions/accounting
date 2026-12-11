@@ -9,11 +9,15 @@ import {
 	Edit,
 	Eye,
 	PlusSignIcon,
+	QrCodeIcon,
+	SlidersHorizontalIcon,
 	TaskDone01Icon,
+	Time02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import type { WithholdingTaxAllocation } from "@repo/contracts"
 import {
 	allocateGroupStatutoryDiscount,
 	groupInvoiceFigures,
@@ -21,9 +25,15 @@ import {
 } from "@repo/contracts/bir-functional"
 import {
 	calculateRecordedInvoiceSummary,
+	invoiceMoney,
+	parseInvoiceMoneyCents,
 	type InvoiceCalculatedBenefit,
 } from "@repo/contracts/invoice-calculation"
-import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
+import {
+	BRAND_NAME,
+	PRODUCT_IDENTITY,
+	PRODUCT_VERSION_LABEL,
+} from "@repo/contracts/product-identity"
 import type {
 	StatutoryBenefitVerification,
 	StatutoryDiscountClassification,
@@ -32,6 +42,7 @@ import type {
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import { Checkbox } from "@/core/components/ui/checkbox"
 import {
 	Command,
 	CommandEmpty,
@@ -94,13 +105,16 @@ import {
 	type SalesInvoiceListInput,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
+import { InvoicePreviewSkeleton } from "@/features/sales-invoice-official-receipt/components/invoice-preview-skeleton"
 import {
 	InvoiceQrCode,
 	InvoiceQrEnlargeDialog,
 	InvoiceQrScanDialog,
 } from "@/features/sales-invoice-official-receipt/components/invoice-qr"
+import { InvoiceReviewCard } from "@/features/sales-invoice-official-receipt/components/invoice-review-card"
 import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
 import { StatutoryBenefitVerificationFields } from "@/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields"
+import { incompleteDraftFields } from "@/features/sales-invoice-official-receipt/lib/incomplete-invoice-draft"
 import {
 	normalizeInvoiceNumbering,
 	type InvoiceNumbering,
@@ -135,6 +149,7 @@ import {
 	isVisibleSalesInvoiceLine,
 	normalizeSalesInvoiceOcr,
 	reconcileSalesInvoiceOcrCustomer,
+	resolveInvoiceWithholdingAllocation,
 	selectInvoiceCustomer,
 	type SalesInvoiceEditorLine,
 } from "@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model"
@@ -162,6 +177,7 @@ const statusFilters = [
 	"all",
 	"submitted",
 	"draft",
+	"incomplete_drafts",
 	"paid",
 	"partially_paid",
 	"voided",
@@ -288,6 +304,7 @@ type SalesInvoiceRow = SalesInvoice & {
 	primaryDocumentNo?: string
 	documentLabel?: string
 	receiptNo?: string | null
+	pendingSync?: boolean
 	statutoryDiscountBreakdown?: StatutoryDiscountBreakdownRow[] | null
 	statutoryBenefitVerification?: StatutoryBenefitVerification | null
 }
@@ -295,6 +312,39 @@ type InvoiceListInput = NonNullable<SalesInvoiceListInput>
 type BackendInvoiceStatus = Exclude<InvoiceListInput["status"], undefined>
 type StatusFilter = (typeof statusFilters)[number]
 type DisplayInvoiceStatus = BackendInvoiceStatus | "submitted"
+const invoiceJsonExports = {
+	"invoice": {
+		path: (id: number) => `/api/v1/invoice-json/${id}`,
+		method: "GET",
+		filenamePrefix: "invoice",
+		error: "Unable to download this invoice as JSON.",
+	},
+	"sales-data": {
+		path: (id: number) => `/api/v1/invoice-json/${id}/sales-data`,
+		method: "GET",
+		filenamePrefix: "sales-data",
+		error: "Unable to download this invoice's sales data as JSON.",
+	},
+	"eis-preview": {
+		path: (id: number) => `/api/v1/invoice-json/${id}/eis-preview`,
+		method: "GET",
+		filenamePrefix: "bir-json-preview",
+		error: "Unable to download the BIR JSON preview for this invoice.",
+	},
+	"eis-files": {
+		path: (id: number) => `/api/v1/invoice-json/${id}/eis-preview/files`,
+		method: "GET",
+		filenamePrefix: "bir-cas-preview",
+		error: "Unable to download the BIR JSON files for this invoice.",
+	},
+	"audit": {
+		path: (id: number) => `/api/v1/invoice-audit/${id}`,
+		method: "POST",
+		filenamePrefix: "invoice-audit",
+		error: "Unable to download this invoice's audit history.",
+	},
+} as const
+type InvoiceJsonExportKind = keyof typeof invoiceJsonExports
 type InvoicePreviewFields = {
 	beneficiaryIdType?: BeneficiaryIdType | null
 	beneficiaryIdNo?: string | null
@@ -397,6 +447,7 @@ type InvoiceFormState = {
 	cardholderSignature: string
 	scPwdDiscount: string
 	withholdingTax: string
+	withholdingTaxAllocation: WithholdingTaxAllocation
 	additionalVat: string
 	lineItems: HistoricalEditorLine[]
 	productServiceId: string
@@ -591,6 +642,7 @@ const EMPTY_FORM: InvoiceFormState = {
 	cardholderSignature: "",
 	scPwdDiscount: "0.00",
 	withholdingTax: "0.00",
+	withholdingTaxAllocation: {},
 	additionalVat: "0.00",
 	lineItems: [createSalesInvoiceEditorLine({ id: "initial-line" })],
 	productServiceId: "",
@@ -982,9 +1034,18 @@ function philippineDatePreview(now = new Date()) {
 	return `${value("year")}-${value("month")}-${value("day")}`
 }
 
+const invoiceRegisterDate = new Intl.DateTimeFormat("en-PH", {
+	month: "short",
+	day: "numeric",
+	year: "numeric",
+	timeZone: "UTC",
+})
+
 function formatDate(value: string | null) {
 	if (!value) return "-"
-	return value
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+	const date = new Date(`${value}T00:00:00Z`)
+	return Number.isNaN(date.getTime()) ? value : invoiceRegisterDate.format(date)
 }
 
 function buyerDeliveryLabel(status: string | null | undefined) {
@@ -993,6 +1054,40 @@ function buyerDeliveryLabel(status: string | null | undefined) {
 	if (status === "failed") return "Failed"
 	if (status === "unknown") return "Unknown (legacy)"
 	return "No recorded send"
+}
+
+const deliveryHistoryLabels = {
+	email: "Email",
+	link: "Link",
+	qr: "QR",
+	legacy: "Link / QR",
+} as const
+
+type DeliveryHistoryMode = keyof typeof deliveryHistoryLabels
+
+const buyerAccessEventLabels: Partial<Record<string, string>> = {
+	"email-link": "Email link accessed",
+	"link": "Link accessed",
+	"qr": "QR accessed",
+	"link-or-qr": "Link / QR accessed",
+}
+
+function buyerDeliveryModes(invoice: SalesInvoiceRow, sending: boolean) {
+	const access = invoice.buyerAccessModes ?? []
+	const created = invoice.buyerCreatedModes ?? []
+	const status = sending ? "pending" : invoice.buyerDeliveryStatus
+	const modes: { mode: DeliveryHistoryMode; label: string }[] = []
+	if (access.includes("email")) modes.push({ mode: "email", label: "Email link accessed" })
+	else if (status === "sent") modes.push({ mode: "email", label: "Email accepted" })
+	else if (status === "pending") modes.push({ mode: "email", label: "Email sending" })
+	else if (status === "failed") modes.push({ mode: "email", label: "Email failed" })
+	else if (status === "unknown") modes.push({ mode: "email", label: "Legacy delivery" })
+	if (access.includes("link")) modes.push({ mode: "link", label: "Link accessed" })
+	else if (created.includes("link")) modes.push({ mode: "link", label: "Link created" })
+	if (access.includes("qr")) modes.push({ mode: "qr", label: "QR accessed" })
+	else if (created.includes("qr")) modes.push({ mode: "qr", label: "QR created" })
+	if (access.includes("legacy")) modes.push({ mode: "legacy", label: "Link / QR accessed" })
+	return modes
 }
 
 function deliveryTime(value: string | null | undefined) {
@@ -1045,7 +1140,14 @@ function isQlegalPlatformFeeInvoice(invoice: SalesInvoiceRow) {
 
 function backendStatusFilter(status: StatusFilter): BackendInvoiceStatus | undefined {
 	if (status === "all" || status === "submitted") return undefined
+	if (status === "incomplete_drafts") return "draft"
 	return status
+}
+
+function statusFilterLabel(status: StatusFilter) {
+	if (status === "all") return "All statuses"
+	if (status === "incomplete_drafts") return "Incomplete drafts"
+	return displayStatusLabel(status)
 }
 
 function displayInvoiceStatus(invoice: SalesInvoiceRow): DisplayInvoiceStatus {
@@ -1077,19 +1179,10 @@ function itemUnitPrice(item: ProductServiceOption | null | undefined, fallback: 
 	return item?.unitPrice || fallback
 }
 
-function statusClass(status: DisplayInvoiceStatus) {
-	if (status === "submitted")
-		return "bg-indigo-100 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300"
-	if (status === "paid")
-		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
-	if (status === "posted" || status === "partially_paid")
-		return "bg-sky-100 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300"
-	if (status === "draft")
-		return "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
-	if (status === "voided" || status === "refunded" || status === "cancelled") {
-		return "bg-destructive/15 text-destructive"
-	}
-	return "bg-muted text-muted-foreground"
+function registerStatusLabel(invoice: SalesInvoiceRow) {
+	return invoice.recordOrigin === "historical" && !invoice.historicalFactsConfirmed
+		? "Historical · Unconfirmed"
+		: displayStatusLabel(displayInvoiceStatus(invoice))
 }
 
 function recordedInvoiceSummary(invoice: SalesInvoiceRow | null | undefined) {
@@ -1236,6 +1329,7 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		cardholderSignature: invoice.cardholderSignature ?? "",
 		scPwdDiscount: invoice.scPwdDiscount ?? "0.00",
 		withholdingTax: invoice.withholdingTax ?? "0.00",
+		withholdingTaxAllocation: invoice.withholdingTaxAllocation ?? {},
 		additionalVat: invoice.additionalVat ?? "0.00",
 		lineItems: invoice.lineItems.map((line, index) =>
 			createSalesInvoiceEditorLine({
@@ -1282,13 +1376,14 @@ function canShareBuyerInvoice(invoice: SalesInvoiceRow) {
 		["posted", "paid", "partially_paid"].includes(invoice.status) &&
 		(!invoice.postingStatus || invoice.postingStatus === "posted") &&
 		Boolean(invoice.primaryDocumentNo || invoice.invoiceNo) &&
-		!(invoice as { pendingSync?: boolean }).pendingSync
+		!invoice.pendingSync
 	)
 }
 
 export default function SalesInvoicePage() {
 	const queryClient = useQueryClient()
 	const branchWorkspace = useOptionalBranchWorkspaces()
+	const workspaceBranchId = branchWorkspace?.branchId
 	function preferredWorkspaceBranch(options: InvoiceSetupOptions) {
 		return branchWorkspace
 			? branchWorkspace.branchId === null
@@ -1319,6 +1414,8 @@ export default function SalesInvoicePage() {
 		session?.user?.id
 	)
 	const workspaceUserId = session?.user?.id ?? offlineInvoiceContext?.userId
+	const workspaceCompanyId =
+		session?.user && "companyId" in session.user ? session.user.companyId : null
 	const isPending = isSessionPending && !offlineInvoiceContext
 	useEffect(() => {
 		const sync = () => setDeviceOnline(navigator.onLine)
@@ -1331,9 +1428,24 @@ export default function SalesInvoicePage() {
 		}
 	}, [])
 	useEffect(() => setSearch(sourceSearch), [sourceSearch])
-	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+	const reviewDraftsFromLink = searchParams.get("status") === "incomplete_drafts"
+	const [statusFilter, setStatusFilter] = useState<StatusFilter>(
+		reviewDraftsFromLink ? "incomplete_drafts" : "all"
+	)
+	const reviewingIncompleteDrafts = statusFilter === "incomplete_drafts"
+	useEffect(() => {
+		if (reviewDraftsFromLink) setStatusFilter("incomplete_drafts")
+	}, [reviewDraftsFromLink])
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
+	const [registerFiltersOpen, setRegisterFiltersOpen] = useState(false)
+	const [showAdditionalColumns, setShowAdditionalColumns] = useState(false)
+	const [reviewSelection, setReviewSelection] = useState<{
+		scope: string
+		id: number | null
+	} | null>(null)
+	const reviewPanelRef = useRef<HTMLDivElement>(null)
+	const reviewTriggerRef = useRef<HTMLButtonElement>(null)
 	const [formMode, setFormMode] = useState<FormMode>("create")
 	const [editingId, setEditingId] = useState<number | null>(null)
 	const linkedInvoice = searchParams.get("invoice")
@@ -1349,9 +1461,22 @@ export default function SalesInvoicePage() {
 	const [deliveryHistoryInvoice, setDeliveryHistoryInvoice] = useState<{
 		id: number
 		label: string
+		mode?: DeliveryHistoryMode
 	} | null>(null)
 	const [sendingInvoiceId, setSendingInvoiceId] = useState<number | null>(null)
 	const sendingInvoiceRequest = useRef<number | null>(null)
+	const [exportingJson, setExportingJson] = useState<{
+		invoiceId: number
+		kind: InvoiceJsonExportKind
+	} | null>(null)
+	const jsonExportRequest = useRef<AbortController | null>(null)
+	useEffect(() => {
+		setExportingJson(null)
+		return () => {
+			jsonExportRequest.current?.abort()
+			jsonExportRequest.current = null
+		}
+	}, [workspaceUserId, workspaceCompanyId, branchWorkspace?.branchId])
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
 	const [openCustomerPicker, setOpenCustomerPicker] = useState(false)
@@ -1383,6 +1508,59 @@ export default function SalesInvoicePage() {
 	const [groupDiscountReviewedForDate, setGroupDiscountReviewedForDate] = useState("")
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
+	const [localSave, setLocalSave] = useState<{ scope: string; reference: string } | null>(null)
+	const offlineSaveScope = JSON.stringify([workspaceUserId, workspaceCompanyId, workspaceBranchId])
+
+	async function downloadInvoiceJson(invoice: SalesInvoiceRow, kind: InvoiceJsonExportKind) {
+		if (jsonExportRequest.current) return
+		const request = new AbortController()
+		jsonExportRequest.current = request
+		setExportingJson({ invoiceId: invoice.id, kind })
+		setActionError(null)
+		const { path, method, filenamePrefix, error: errorMessage } = invoiceJsonExports[kind]
+		try {
+			const response = await fetch(path(invoice.id), {
+				method,
+				cache: "no-store",
+				signal: request.signal,
+			})
+			if (!response.ok) {
+				const body: unknown = await response.json().catch(() => null)
+				throw new Error(getApiErrorMessage(body, errorMessage))
+			}
+			const mediaType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
+			const archive = kind === "eis-files" && mediaType === "application/zip"
+			if (mediaType !== "application/json" && !archive) {
+				throw new Error(
+					kind === "eis-files"
+						? "The server did not return BIR JSON files."
+						: "The server did not return an invoice JSON file."
+				)
+			}
+			const file = await response.blob()
+			if (request.signal.aborted) return
+			const url = URL.createObjectURL(file)
+			const link = document.createElement("a")
+			link.href = url
+			const safeNumber = invoiceNumber(invoice).replace(/[^a-zA-Z0-9_-]/g, "-")
+			link.download = `${filenamePrefix}-${safeNumber}.${archive ? "zip" : "json"}`
+			try {
+				link.click()
+			} finally {
+				window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
+			}
+		} catch (error) {
+			if (!request.signal.aborted) {
+				setActionError(getApiErrorMessage(error, errorMessage))
+			}
+		} finally {
+			if (jsonExportRequest.current === request) {
+				jsonExportRequest.current = null
+				setExportingJson(null)
+			}
+		}
+	}
+
 	const [setupOptions, setSetupOptions] = useState<InvoiceSetupOptions>({
 		customers: [],
 		branches: [],
@@ -1712,6 +1890,7 @@ export default function SalesInvoicePage() {
 				cardholderSignature: extracted.cardholderSignature || base.cardholderSignature,
 				scPwdDiscount: extracted.scPwdDiscount || base.scPwdDiscount,
 				withholdingTax: extracted.withholdingTax || base.withholdingTax,
+				withholdingTaxAllocation: {},
 				additionalVat: sellerIsNonVat ? "0.00" : extracted.additionalVat || base.additionalVat,
 				lineItems,
 				productServiceId: lineItems[0]?.productServiceId ?? "",
@@ -1747,17 +1926,14 @@ export default function SalesInvoicePage() {
 		() => ({
 			search: search.trim() || undefined,
 			status: backendStatusFilter(statusFilter),
+			...(reviewingIncompleteDrafts && workspaceBranchId ? { branchId: workspaceBranchId } : {}),
 		}),
-		[search, statusFilter]
+		[search, statusFilter, reviewingIncompleteDrafts, workspaceBranchId]
 	)
 
 	const invoicesQuery = useSalesInvoicesQuery(listInput, !isPending)
 	const templateCompanyId = formState.companyId.trim()
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
-	const branchSeriesQuery = useQuery({
-		...orpc.einvoiceFunctional.branchSeries.queryOptions(),
-		enabled: !isPending,
-	})
 	const refetchTemplate = templateQuery.refetch
 	const matchingTemplate =
 		templateQuery.data?.companyId === templateCompanyId &&
@@ -1765,6 +1941,9 @@ export default function SalesInvoicePage() {
 			? templateQuery.data
 			: undefined
 	const isHistoricalRecord = formState.recordOrigin === "historical"
+	const reconcilingDraft = reviewingIncompleteDrafts && formMode === "edit" && !isHistoricalRecord
+	const hasNumberedDraft =
+		formMode === "edit" && !isHistoricalRecord && Boolean(formState.invoiceNo.trim())
 	const editingSourceInvoice =
 		formMode === "edit" ? invoicesQuery.data?.find(invoice => invoice.id === editingId) : undefined
 	const isManualPaperRecord = Boolean(editingSourceInvoice?.manualSerial?.trim())
@@ -2083,7 +2262,7 @@ export default function SalesInvoicePage() {
 	useEffect(() => {
 		let cancelled = false
 		if (isPending || !formState.companyId) return
-		if (isHistoricalRecord) {
+		if (isHistoricalRecord || workspaceBranchId === null) {
 			invoiceSeriesRevision.current++
 			invoiceSeriesRequest.current?.abort()
 			setInvoiceSeriesLoading(false)
@@ -2091,9 +2270,10 @@ export default function SalesInvoicePage() {
 		}
 		const controller = new AbortController()
 		const documentType = formState.documentType
-		const context = `${formState.companyId}:${documentType}`
+		const context = `${formState.companyId}:${workspaceBranchId ?? "company"}:${documentType}`
 		if (invoiceSeriesContext.current !== context) {
 			invoiceSeriesContext.current = context
+			setInvoiceSeries(null)
 			setInvoiceSeriesSetupMessage(null)
 		}
 		const revision = ++invoiceSeriesRevision.current
@@ -2107,12 +2287,18 @@ export default function SalesInvoicePage() {
 		})
 			.then(async response => {
 				if (response.status === 404 || response.status === 409) {
+					const details: unknown = workspaceBranchId
+						? await response.json().catch(() => null)
+						: null
 					if (current()) {
 						setInvoiceSeries(null)
 						setInvoiceSeriesSetupMessage(
-							response.status === 409
-								? `The ${invoiceDocumentLabel(documentType)} numbering range is exhausted. Add a new range to continue.`
-								: `No numbering range is saved for ${invoiceDocumentLabel(documentType)}. Configure the series for the invoice type your business has registered.`
+							getApiErrorMessage(
+								details,
+								response.status === 409
+									? `The ${invoiceDocumentLabel(documentType)} numbering range is exhausted. Add a new range to continue.`
+									: `No numbering range is saved for ${invoiceDocumentLabel(documentType)}. Configure the series for the invoice type your business has registered.`
+							)
 						)
 					}
 					return null
@@ -2130,7 +2316,12 @@ export default function SalesInvoicePage() {
 				if (!series) {
 					throw new Error("The invoice numbering response is incomplete. Please retry.")
 				}
-				const normalized = normalizeInvoiceNumbering(series, formState.companyId, documentType)
+				const normalized = normalizeInvoiceNumbering(
+					series,
+					formState.companyId,
+					documentType,
+					workspaceBranchId
+				)
 				if (normalized) {
 					setInvoiceSeries(normalized)
 					setInvoiceSeriesSetupMessage(null)
@@ -2162,15 +2353,20 @@ export default function SalesInvoicePage() {
 		settingsAttempt,
 		numberingAttempt,
 		isHistoricalRecord,
+		workspaceBranchId,
 	])
 
 	function handleNumberingSaved(series: InvoiceNumbering) {
 		const normalized = normalizeInvoiceNumbering(
 			series,
 			formState.companyId,
-			formState.documentType
+			formState.documentType,
+			workspaceBranchId ?? undefined
 		)
-		if (!normalized) return
+		if (!normalized) {
+			setNumberingAttempt(value => value + 1)
+			return
+		}
 		// A completed write is newer than any lookup already in flight.
 		invoiceSeriesRevision.current++
 		invoiceSeriesRequest.current?.abort()
@@ -2178,7 +2374,7 @@ export default function SalesInvoicePage() {
 		setInvoiceSeriesLoading(false)
 		setInvoiceSeriesError(null)
 		setInvoiceSeriesSetupMessage(null)
-		invoiceSeriesContext.current = `${normalized.companyId}:${normalized.documentType}`
+		invoiceSeriesContext.current = `${normalized.companyId}:${workspaceBranchId ?? "company"}:${normalized.documentType}`
 	}
 
 	useEffect(() => {
@@ -2203,7 +2399,7 @@ export default function SalesInvoicePage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby E-Invoicing", href: "/accounting" },
+		{ label: BRAND_NAME, href: "/accounting" },
 		{
 			label: "Sales",
 			href: "/accounting?category=sales",
@@ -2221,7 +2417,9 @@ export default function SalesInvoicePage() {
 				? true
 				: statusFilter === "submitted"
 					? displayInvoiceStatus(invoice) === "submitted"
-					: invoice.status === statusFilter
+					: statusFilter === "incomplete_drafts"
+						? incompleteDraftFields(invoice).length > 0
+						: invoice.status === statusFilter
 
 		return matchesDateFrom && matchesDateTo && matchesStatus
 	})
@@ -2229,6 +2427,19 @@ export default function SalesInvoicePage() {
 		invoices,
 		`${search}|${statusFilter}|${dateFrom}|${dateTo}`
 	)
+	const reviewScope = JSON.stringify([
+		offlineSaveScope,
+		search,
+		statusFilter,
+		dateFrom,
+		dateTo,
+		invoicePagination.page,
+		invoicePagination.pageSize,
+	])
+	useEffect(() => setReviewSelection(null), [reviewScope])
+	useEffect(() => {
+		if (reviewSelection && reviewSelection.id !== null) reviewPanelRef.current?.focus()
+	}, [reviewSelection])
 	const sendBuyer = useMutation({
 		...orpc.einvoiceFunctional.sendToBuyer.mutationOptions(),
 		retry: false,
@@ -2242,8 +2453,27 @@ export default function SalesInvoicePage() {
 		}),
 		enabled: !isPending && deliveryHistoryInvoice !== null,
 		retry: false,
+		staleTime: 0,
 		refetchOnWindowFocus: false,
 	})
+	const deliveryHistoryMode = deliveryHistoryInvoice?.mode
+	const visibleDeliveryEvents = deliveryHistory.data?.filter(event => {
+		if (!deliveryHistoryMode) return true
+		if (deliveryHistoryMode === "email")
+			return (
+				event.channel === "smtp" || event.channel === "unknown" || event.channel === "email-link"
+			)
+		return event.channel === (deliveryHistoryMode === "legacy" ? "link-or-qr" : deliveryHistoryMode)
+	})
+	const shareCreationEvents = visibleDeliveryEvents?.filter(event => event.status === "created")
+	const deliveryActivityEvents = visibleDeliveryEvents?.filter(event => event.status !== "created")
+	const firstRecordedShareOpen =
+		(deliveryHistoryMode === "link" || deliveryHistoryMode === "qr") &&
+		(!shareCreationEvents?.length ||
+			shareCreationEvents.some(event => event.firstOpenedAt === undefined))
+			? deliveryActivityEvents?.find(event => event.status === "accessed" && event.firstOpenedAt)
+					?.firstOpenedAt
+			: undefined
 
 	if (isPending) {
 		return (
@@ -2277,6 +2507,35 @@ export default function SalesInvoicePage() {
 	const invoiceServerUpgradeRequired =
 		invoicesQuery.isError &&
 		Boolean(invoiceListApiMessage?.includes("The database is missing required application setup."))
+	const canReviewInvoices =
+		!invoicesQuery.isError &&
+		!invoicesQuery.isPlaceholderData &&
+		!isInvoiceDataLoading &&
+		!branchWorkspace?.isSwitching &&
+		!branchWorkspace?.isStale
+	const reviewIsExplicit = reviewSelection?.scope === reviewScope
+	const defaultReview = !search && statusFilter === "all" && !dateFrom && !dateTo && !linkedInvoice
+	const reviewInvoice = !canReviewInvoices
+		? undefined
+		: reviewIsExplicit
+			? invoicePagination.pageItems.find(invoice => invoice.id === reviewSelection.id)
+			: defaultReview
+				? invoicePagination.pageItems[0]
+				: undefined
+	const extraColumnClass = showAdditionalColumns ? "" : "hidden"
+	const invoiceColumnCount = showAdditionalColumns ? 10 : 7
+	function registerCustomerName(invoice: SalesInvoiceRow) {
+		return (
+			(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
+			lookupById(setupOptions.customers, invoice.customerId)?.name ??
+			`Customer #${invoice.customerId ?? "-"}`
+		)
+	}
+	function registerDelivery(invoice: SalesInvoiceRow) {
+		return buyerDeliveryLabel(
+			sendingInvoiceId === invoice.id ? "pending" : invoice.buyerDeliveryStatus
+		)
+	}
 	const selectedCustomer = lookupById(setupOptions.customers, formState.customerId)
 	const selectableCustomers = setupOptions.customers.filter(
 		customer => customer.status === "Active" && customer.arStatus !== "Blocked"
@@ -2303,9 +2562,12 @@ export default function SalesInvoicePage() {
 							? "All branches (reporting only)"
 							: "Loading active branch workspace…"
 	const selectedBranchIsHeadOffice =
+		(activeWorkspaceBranch?.isHeadOffice === true &&
+			String(activeWorkspaceBranch.id) === formState.branchId) ||
 		selectedBranch?.seriesCode === "000" ||
 		selectedBranch?.code === "000" ||
 		selectedBranch?.code === "00000"
+	const usesBranchSeries = typeof workspaceBranchId === "number" && !selectedBranchIsHeadOffice
 	const registeredBranchAddress = selectedBranch?.address.trim() || ""
 	const registeredBranchSuffix = selectedBranch?.tinBranchSuffix.trim() || ""
 	const previewBranchSuffix = /^\d{3,5}$/.test(registeredBranchSuffix)
@@ -2495,7 +2757,8 @@ export default function SalesInvoicePage() {
 	const vatablePreviewAmount = parseMoney(editorTotals.vatableSales)
 	const matchingInvoiceSeries =
 		invoiceSeries?.companyId === formState.companyId &&
-		invoiceSeries.documentType === formState.documentType
+		invoiceSeries.documentType === formState.documentType &&
+		(workspaceBranchId === undefined || invoiceSeries.branchId === workspaceBranchId)
 			? invoiceSeries
 			: null
 	const terminalSeriesMatches =
@@ -2517,24 +2780,9 @@ export default function SalesInvoicePage() {
 	const previewPtuNo =
 		matchingInvoiceSeries?.ptuNo !== undefined ? matchingInvoiceSeries.ptuNo || "" : terminalPtuNo
 	const previewPtuDate = matchingInvoiceSeries?.ptuNo ? matchingInvoiceSeries.dateIssued || "" : ""
-	const selectedBranchSeries = (branchSeriesQuery.data ?? []).find(
-		row =>
-			row.source === "branch" &&
-			row.branchCode === selectedBranch?.seriesCode &&
-			(row.documentType === formState.documentType || row.documentType === "invoice")
-	)
-	const previewSeriesPrefix = selectedBranchSeries
-		? selectedBranchSeries.prefix
-		: (matchingInvoiceSeries?.prefix ?? null)
-	const previewSeriesNextNo = selectedBranchSeries
-		? selectedBranchSeries.nextNo
-		: (matchingInvoiceSeries?.nextNo ?? null)
-	const previewSeriesStartNo = selectedBranchSeries
-		? selectedBranchSeries.startNo
-		: (matchingInvoiceSeries?.startNo ?? null)
-	const previewSeriesEndNo = selectedBranchSeries
-		? selectedBranchSeries.endNo
-		: (matchingInvoiceSeries?.endNo ?? null)
+	const previewSeriesPrefix =
+		typeof workspaceBranchId === "number" ? (matchingInvoiceSeries?.prefix ?? "") : ""
+	const previewSeriesNextNo = matchingInvoiceSeries?.nextNo ?? null
 	const invoiceNumberDigits =
 		formMode === "edit" && formState.invoiceNo
 			? Math.max(6, formState.invoiceNo.length)
@@ -2549,28 +2797,18 @@ export default function SalesInvoicePage() {
 		String(previewSeriesNextNo).length > invoiceNumberDigits
 			? `The next invoice number needs more than ${invoiceNumberDigits} digits. Increase the invoice number digits in Invoice Template before saving.`
 			: null
-	const invoiceSeriesPreview =
-		previewSeriesPrefix !== null &&
-		previewSeriesPrefix !== undefined &&
-		previewSeriesNextNo !== null &&
-		previewSeriesNextNo !== undefined
-			? formMode === "create" && (templateSettingsLoading || templateSettingsError)
-				? "Waiting for invoice template"
-				: invoiceNumberLengthError
-					? "Number exceeds configured digits"
-					: `${selectedBranchSeries?.prefix ?? ""}${formatInvoiceSeriesPreview(previewSeriesNextNo, invoiceNumberDigits)}`
-			: "Not assigned"
-	const approvedSeriesPreview =
-		previewSeriesPrefix !== null &&
-		previewSeriesPrefix !== undefined &&
-		previewSeriesStartNo !== null &&
-		previewSeriesStartNo !== undefined &&
-		previewSeriesEndNo !== null &&
-		previewSeriesEndNo !== undefined
-			? formMode === "create" && (templateSettingsLoading || templateSettingsError)
-				? "Waiting for invoice template"
-				: `${formatInvoiceSeriesPreview(previewSeriesStartNo, invoiceNumberDigits)} to ${formatInvoiceSeriesPreview(previewSeriesEndNo, invoiceNumberDigits)}`
-			: "-"
+	const invoiceSeriesPreview = matchingInvoiceSeries
+		? formMode === "create" && (templateSettingsLoading || templateSettingsError)
+			? "Waiting for invoice template"
+			: invoiceNumberLengthError
+				? "Number exceeds configured digits"
+				: `${previewSeriesPrefix}${formatInvoiceSeriesPreview(matchingInvoiceSeries.nextNo, invoiceNumberDigits)}`
+		: "Not assigned"
+	const approvedSeriesPreview = matchingInvoiceSeries
+		? formMode === "create" && (templateSettingsLoading || templateSettingsError)
+			? "Waiting for invoice template"
+			: `${previewSeriesPrefix}${formatInvoiceSeriesPreview(matchingInvoiceSeries.startNo, invoiceNumberDigits)} to ${previewSeriesPrefix}${formatInvoiceSeriesPreview(matchingInvoiceSeries.endNo, invoiceNumberDigits)}`
+		: "-"
 	const calculatedTreatments = [
 		...new Set(
 			editorTotals.lines
@@ -2635,6 +2873,40 @@ export default function SalesInvoicePage() {
 				)
 			: null
 	const groupInvoice = groupFigures && !("error" in groupFigures) ? groupFigures : null
+	const recordedWithholdingInvoice = isRecordedBenefitMode ? formState.recordedBenefitInvoice : null
+	const allocationSupported =
+		!isHistoricalRecord &&
+		!sellerIsNonVat &&
+		!groupAllocation &&
+		!recordedWithholdingInvoice?.groupDiscountAllocation
+	const withholdingLines = !allocationSupported
+		? []
+		: recordedWithholdingInvoice
+			? recordedWithholdingInvoice.lineItems.map(line => {
+					const recorded = recordedWithholdingInvoice.statutoryDiscountBreakdown?.find(
+						row => row.lineNo === line.lineNo
+					)?.revenueAmount
+					const net = parseInvoiceMoneyCents(line.netAmount)
+					const vat = line.vatInclusive ? parseInvoiceMoneyCents(line.vatAmount) : 0n
+					return {
+						taxType: line.taxType,
+						revenueAmount:
+							recorded ?? (net === null || vat === null ? "" : invoiceMoney(net - vat)),
+					}
+				})
+			: editorTotals.lines.flatMap((line, index) =>
+					isEnteredSalesInvoiceLine(formState.lineItems[index]!)
+						? [{ taxType: effectiveLineTaxTypes[index], revenueAmount: line.revenueAmount }]
+						: []
+				)
+	const withholdingAllocation = resolveInvoiceWithholdingAllocation(
+		formState.withholdingTax,
+		withholdingLines,
+		formState.withholdingTaxAllocation
+	)
+	const hasEnteredWithholdingAllocation = Object.values(formState.withholdingTaxAllocation).some(
+		value => Boolean(value?.trim())
+	)
 	const draftReceiptData: ReceiptPreviewData =
 		isRecordedBenefitMode && formState.recordedBenefitInvoice
 			? buildInvoicePreviewFromInvoice(formState.recordedBenefitInvoice)
@@ -2881,6 +3153,7 @@ export default function SalesInvoicePage() {
 			cardholderSignature: "",
 			scPwdDiscount: "0.00",
 			withholdingTax: "0.00",
+			withholdingTaxAllocation: {},
 			additionalVat: "0.00",
 			lineItems: [createSalesInvoiceEditorLine()],
 			taxConfigId: sellerIsNonVat
@@ -3448,6 +3721,8 @@ export default function SalesInvoicePage() {
 		]
 			.filter(Boolean)
 			.join("\n")
+		const clearsSavedWithholdingAllocation =
+			formMode === "edit" && !isHistoricalRecord && (!isRecordedBenefitMode || allocationSupported)
 
 		return {
 			recordOrigin: formState.recordOrigin,
@@ -3535,6 +3810,9 @@ export default function SalesInvoicePage() {
 				? (formState.recordedBenefitInvoice?.scPwdDiscount ?? "0.00")
 				: editorTotals.scPwdDiscount,
 			withholdingTax: formState.withholdingTax || "0.00",
+			...(withholdingAllocation.allocation || clearsSavedWithholdingAllocation
+				? { withholdingTaxAllocation: withholdingAllocation.allocation }
+				: {}),
 			additionalVat: "0.00",
 			ownBilling: formState.ownBilling,
 			referenceInvoiceNo: formState.referenceInvoiceNo.trim() || undefined,
@@ -3547,6 +3825,9 @@ export default function SalesInvoicePage() {
 		setFormError(null)
 		setActionError(null)
 		try {
+			if (reconcilingDraft && (archiveReadOnly || !deviceOnline || !navigator.onLine))
+				throw new Error("Correcting a draft requires online access to its issuing branch.")
+			if (withholdingAllocation.error) throw new Error(withholdingAllocation.error)
 			if (
 				needsGroupDiscountDateReview() &&
 				groupDiscountReviewedForDate !== philippineDatePreview()
@@ -3597,7 +3878,7 @@ export default function SalesInvoicePage() {
 			if (formMode === "edit") {
 				if (!editingId) throw new Error("Select an invoice to edit.")
 				const saved = await updateMutation.mutateAsync({ id: editingId, ...payload })
-				if (!isHistoricalRecord && saved.postingStatus !== "posted") {
+				if (!isHistoricalRecord && !reconcilingDraft && saved.postingStatus !== "posted") {
 					const posted = await postMutation.mutateAsync({ id: editingId })
 					if (posted.postingStatus !== "posted")
 						throw new Error(
@@ -3607,10 +3888,11 @@ export default function SalesInvoicePage() {
 			} else {
 				const saved = await createMutation.mutateAsync(payload)
 				if ((saved as { pendingSync?: boolean }).pendingSync) {
+					setLocalSave({
+						scope: offlineSaveScope,
+						reference: saved.offlineReference || invoiceNumber(saved),
+					})
 					setIsFormOpen(false)
-					setFormError(
-						`Offline draft ${saved.offlineReference || invoiceNumber(saved)} is saved on this device. Reconnect to submit it for server issuance. No official invoice number has been issued.`
-					)
 					return
 				}
 				if (!isHistoricalRecord && saved.postingStatus !== "posted") {
@@ -3676,9 +3958,22 @@ export default function SalesInvoicePage() {
 		}
 	}
 
-	function openDeliveryHistory(invoice: SalesInvoiceRow) {
+	function openDeliveryHistory(invoice: SalesInvoiceRow, mode?: DeliveryHistoryMode) {
 		if (!Number.isSafeInteger(invoice.id) || invoice.id <= 0) return
-		setDeliveryHistoryInvoice({ id: invoice.id, label: invoiceNumber(invoice) })
+		setDeliveryHistoryInvoice({ id: invoice.id, label: invoiceNumber(invoice), mode })
+	}
+
+	async function createBuyerShare(invoiceId: number) {
+		const share = await createBuyerLink.mutateAsync({ id: invoiceId })
+		void Promise.allSettled([
+			queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.list.key() }),
+			queryClient.invalidateQueries({
+				queryKey: orpc.einvoiceFunctional.buyerDeliveryHistory.queryOptions({
+					input: { id: invoiceId },
+				}).queryKey,
+			}),
+		])
+		return share
 	}
 
 	function openBuyerSharing(invoice: SalesInvoiceRow, copyOnReady = false) {
@@ -3804,21 +4099,44 @@ export default function SalesInvoicePage() {
 	return (
 		<PsmsModulePage
 			title={documentTitle}
-			description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
 			breadcrumbs={breadcrumbs}
+			className="gap-4 [&>.psms-page-header]:pb-4 [&>.psms-page-header_h1]:text-[1.75rem]"
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
-					<Button type="button" size="sm" variant="outline" onClick={openInvoiceOcr}>
-						Upload or scan invoice
-					</Button>
-					<Button type="button" size="sm" className="gap-1.5" onClick={openCreateDialog}>
-						<HugeiconsIcon icon={Add01Icon} className="size-4" />
-						Create {documentTitle}
-					</Button>
+					{!deviceOnline && offlineInvoiceContext ? (
+						<Button
+							className="min-h-11"
+							nativeButton={false}
+							render={<a href="/offline#new-draft-section" />}
+						>
+							Create offline invoice draft
+						</Button>
+					) : (
+						<>
+							<Button type="button" size="sm" variant="outline" onClick={openInvoiceOcr}>
+								Upload or scan invoice
+							</Button>
+							<Button type="button" size="sm" className="gap-1.5" onClick={openCreateDialog}>
+								<HugeiconsIcon icon={Add01Icon} className="size-4" />
+								Create {documentTitle}
+							</Button>
+						</>
+					)}
 				</div>
 			}
 		>
 			<div className="space-y-4">
+				{localSave?.scope === offlineSaveScope ? (
+					<div role="status" className="bg-muted space-y-2 rounded-lg border p-4 text-sm">
+						<p>
+							Offline draft <span className="break-all">{localSave.reference}</span> is saved on
+							this device. Review and post after synchronization for sales reporting.
+						</p>
+						<a href="/offline#draft-queue" className="inline-flex min-h-11 items-center underline">
+							Open draft queue
+						</a>
+					</div>
+				) : null}
 				{invoicesQuery.isError ? (
 					<div
 						role="alert"
@@ -3860,389 +4178,682 @@ export default function SalesInvoicePage() {
 						</Button>
 					</div>
 				) : null}
-				<div className="space-y-4">
-					<div>
-						<h2 className="text-base font-semibold">Invoice register</h2>
-						<p className="text-muted-foreground mt-1 text-xs">
-							The filters below apply to this invoice register.
-						</p>
-					</div>
-					<SourceDocumentToolbar
-						id="sales-invoice-search"
-						search={search}
-						onSearchChange={setSearch}
-						placeholder="Invoice no., transaction no., or customer"
-						countLabel={
-							invoiceListUnavailable ? "Records unavailable" : `${invoices.length} invoices`
-						}
-						onReset={
-							search || statusFilter !== "all" || dateFrom || dateTo
-								? () => {
-										setSearch("")
-										setStatusFilter("all")
-										setDateFrom("")
-										setDateTo("")
-									}
-								: undefined
-						}
+				<div className="@container/review [--radius:0.5rem]">
+					<div
+						className="grid min-w-0 items-start gap-4 data-[review-open=true]:@min-[62rem]/review:grid-cols-[minmax(0,1fr)_clamp(17rem,27%,22rem)]"
+						data-review-open={Boolean(reviewInvoice)}
 					>
-						<div className="min-w-0 space-y-1.5">
-							<Label
-								htmlFor="sales-invoice-status"
-								className="text-muted-foreground text-xs font-medium"
-							>
-								Status
-							</Label>
-							<Select
-								value={statusFilter}
-								onValueChange={value =>
-									setStatusFilter((value || "all") as (typeof statusFilters)[number])
+						<section
+							aria-labelledby="invoice-register-title"
+							aria-describedby="invoice-register-description"
+							className="flex min-w-0 flex-col gap-3"
+						>
+							<h2 id="invoice-register-title" className="sr-only">
+								Invoice register
+							</h2>
+							<p
+								id="invoice-register-description"
+								className={
+									statusFilter === "incomplete_drafts" ? "text-muted-foreground text-xs" : "sr-only"
 								}
 							>
-								<SelectTrigger id="sales-invoice-status" className="h-9 w-full">
-									<SelectValue placeholder="Status" />
-								</SelectTrigger>
-								<SelectContent>
-									{statusFilters.map(status => (
-										<SelectItem key={status} value={status}>
-											{status === "all" ? "All statuses" : displayStatusLabel(status)}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-						<div className="min-w-0 space-y-1.5">
-							<Label
-								htmlFor="sales-invoice-date-from"
-								className="text-muted-foreground text-xs font-medium"
+								{statusFilter === "incomplete_drafts"
+									? "Review the fields shown, then edit and save the draft in its issuing branch workspace."
+									: "The filters below apply to this invoice register."}
+							</p>
+							<SourceDocumentToolbar
+								compact
+								id="sales-invoice-search"
+								search={search}
+								onSearchChange={setSearch}
+								placeholder="Invoice no., transaction no., or customer"
+								countLabel={
+									invoiceListUnavailable ? "Records unavailable" : `${invoices.length} invoices`
+								}
 							>
-								Date From
-							</Label>
-							<Input
-								id="sales-invoice-date-from"
-								type="date"
-								className="h-9"
-								value={dateFrom}
-								onChange={event => setDateFrom(event.target.value)}
-							/>
-						</div>
-						<div className="min-w-0 space-y-1.5">
-							<Label
-								htmlFor="sales-invoice-date-to"
-								className="text-muted-foreground text-xs font-medium"
-							>
-								Date To
-							</Label>
-							<Input
-								id="sales-invoice-date-to"
-								type="date"
-								className="h-9"
-								value={dateTo}
-								onChange={event => setDateTo(event.target.value)}
-							/>
-						</div>
-					</SourceDocumentToolbar>
-					<div className="flex justify-end">
-						<Button type="button" variant="outline" onClick={() => setScanOpen(true)}>
-							Scan QR
-						</Button>
-					</div>
-
-					{actionError ? (
-						<div role="alert" className="text-destructive border-b px-4 py-3 text-sm">
-							{actionError}
-						</div>
-					) : null}
-
-					<Table
-						sizing="natural"
-						stackOnSmallScreens
-						containerClassName="bg-background rounded-lg border shadow-xs"
-						className="w-full text-sm"
-					>
-						<colgroup>
-							{[6, 14, 10, 10, 13, 9, 9, 9, 11, 9].map((width, index) => (
-								<col key={index} style={{ width: `${width}%` }} />
-							))}
-						</colgroup>
-						<TableHeader className="dark:bg-muted/35 bg-gray-50">
-							<TableRow className="hover:bg-transparent">
-								<TableHead className="text-muted-foreground px-4 py-3 text-xs font-semibold uppercase tracking-wide">
-									QR
-								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									{documentTitle} No.
-								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									{documentTitle} Date
-								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									Type
-								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									Customer
-								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									Net
-								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									Balance
-								</TableHead>
-								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									Status
-								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									Buyer delivery
-								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-									Actions
-								</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{isInvoiceDataLoading
-								? Array.from({ length: invoicePagination.pageSize }).map((_, index) => (
-										<TableRow key={`invoice-skeleton-${index}`}>
-											<TableCell>
-												<Skeleton className="size-12" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="h-4 w-36" />
-												<Skeleton className="mt-2 h-3 w-44" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="h-4 w-24" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="h-6 w-28 rounded-full" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="h-4 w-28" />
-											</TableCell>
-											<TableCell className="text-right">
-												<Skeleton className="ml-auto h-4 w-24" />
-											</TableCell>
-											<TableCell className="text-right">
-												<Skeleton className="ml-auto h-4 w-24" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="h-6 w-20 rounded-full" />
-											</TableCell>
-											<TableCell className="text-right">
-												<Skeleton className="h-6 w-24 rounded-full" />
-											</TableCell>
-											<TableCell className="text-right">
-												<Skeleton className="ml-auto h-8 w-8 rounded-full" />
-											</TableCell>
-										</TableRow>
-									))
-								: invoicePagination.pageItems.map(invoice => {
-										const visibleStatus = displayInvoiceStatus(invoice)
-										const canEdit = invoice.status === "draft"
-										const canShare = canShareBuyerInvoice(invoice)
-										const canPost =
-											canEdit &&
-											(invoice.recordOrigin !== "historical" ||
-												(invoice.historicalFactsConfirmed === true &&
-													invoice.historicalReceivableConfirmed === true &&
-													invoice.evidenceType === "original_invoice" &&
-													Boolean(invoice.originalInvoiceNo)))
-
-										return (
-											<TableRow key={invoice.id}>
-												<TableCell data-label="QR">
-													<InvoiceQrCode
-														invoiceId={invoice.id}
-														label={`invoice ${invoiceNumber(invoice)}`}
-														disabled={!canShare}
-														onEnlarge={() => openBuyerSharing(invoice)}
-													/>
-												</TableCell>
-												<TableCell data-label="Invoice No.">
-													<div>
-														<div className="font-medium">{invoiceNumber(invoice)}</div>
-														<div className="mt-1 flex flex-wrap items-center gap-2">
-															<span className="text-muted-foreground text-xs">
-																{invoice.transactionNo}
-															</span>
-															{isQlegalPlatformFeeInvoice(invoice) ? (
-																<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-																	Quanby platform fee
-																</Badge>
-															) : null}
-														</div>
-													</div>
-												</TableCell>
-												<TableCell data-label="Invoice Date">
-													<div>
-														{isUnconfirmedHistoricalInvoice(invoice) &&
-														invoice.evidenceType === "client_ledger_extract" ? (
-															<span className="text-muted-foreground block text-xs">
-																Source record date
-															</span>
-														) : null}
-														{formatDate(invoice.transactionDate)}
-													</div>
-												</TableCell>
-												<TableCell data-label="Type">
-													<div>
-														<Badge
-															variant="outline"
-															className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
-														>
-															{invoice.recordOrigin === "historical" &&
-															invoice.evidenceType === "client_ledger_extract"
-																? "Original document type unconfirmed"
-																: (invoice.documentLabel ??
-																	(invoice.documentType === "service_invoice"
-																		? "Service Invoice"
-																		: "Sales Invoice"))}
-														</Badge>
-													</div>
-												</TableCell>
-												<TableCell data-label="Customer">
-													<div>
-														{(invoice.recordOrigin === "historical"
-															? invoice.sourceCustomerName
-															: null) ??
-															lookupById(setupOptions.customers, invoice.customerId)?.name ??
-															`Customer #${invoice.customerId ?? "-"}`}
-													</div>
-												</TableCell>
-												<TableCell className="text-right" data-label="Net">
-													<div>
-														{isUnconfirmedHistoricalInvoice(invoice) ? (
-															<span className="text-muted-foreground block text-xs">
-																Source amount
-															</span>
-														) : null}
-														{formatCurrency(invoice.netAmount)}
-													</div>
-												</TableCell>
-												<TableCell className="text-right" data-label="Balance">
-													<div>
-														{isUnconfirmedHistoricalInvoice(invoice)
-															? "Unconfirmed"
-															: formatCurrency(invoice.balanceDue)}
-													</div>
-												</TableCell>
-												<TableCell className="min-w-32" data-label="Status">
-													<div>
-														<span
-															className={`wrap-normal inline-flex max-w-full whitespace-normal rounded-full px-2 py-1 text-xs font-medium capitalize leading-snug ${statusClass(visibleStatus)}`}
-														>
-															{invoice.recordOrigin === "historical" &&
-															!invoice.historicalFactsConfirmed
-																? "Historical · Unconfirmed"
-																: displayStatusLabel(visibleStatus)}
-														</span>
-													</div>
-												</TableCell>
-												<TableCell
-													data-label="Buyer delivery"
-													data-testid={`invoice-${invoice.id}-buyer-delivery`}
+								<Popover open={registerFiltersOpen} onOpenChange={setRegisterFiltersOpen}>
+									<PopoverTrigger
+										render={<Button type="button" variant="outline" className="h-9 rounded-md" />}
+									>
+										<HugeiconsIcon
+											icon={SlidersHorizontalIcon}
+											data-icon="inline-start"
+											aria-hidden="true"
+										/>
+										Filters
+										{statusFilter !== "all" || dateFrom || dateTo ? (
+											<span
+												className="bg-primary size-1.5 rounded-full"
+												aria-label="Filters active"
+											/>
+										) : null}
+									</PopoverTrigger>
+									<PopoverContent
+										align="end"
+										aria-label="Invoice filters"
+										className="w-72 max-w-[calc(100vw-2rem)] gap-3 p-3"
+									>
+										<div className="min-w-0 space-y-1.5">
+											<Label
+												htmlFor="sales-invoice-status"
+												className="text-muted-foreground text-xs font-medium"
+											>
+												Status
+											</Label>
+											<Select
+												value={statusFilter}
+												onValueChange={value =>
+													setStatusFilter((value || "all") as (typeof statusFilters)[number])
+												}
+											>
+												<SelectTrigger id="sales-invoice-status" className="h-9 w-full">
+													<SelectValue placeholder="Status" />
+												</SelectTrigger>
+												<SelectContent>
+													{statusFilters.map(status => (
+														<SelectItem key={status} value={status}>
+															{statusFilterLabel(status)}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+										</div>
+										<div className="min-w-0 space-y-1.5">
+											<Label
+												htmlFor="sales-invoice-date-from"
+												className="text-muted-foreground text-xs font-medium"
+											>
+												Date From
+											</Label>
+											<Input
+												id="sales-invoice-date-from"
+												type="date"
+												className="h-9"
+												value={dateFrom}
+												onChange={event => setDateFrom(event.target.value)}
+											/>
+										</div>
+										<div className="min-w-0 space-y-1.5">
+											<Label
+												htmlFor="sales-invoice-date-to"
+												className="text-muted-foreground text-xs font-medium"
+											>
+												Date To
+											</Label>
+											<Input
+												id="sales-invoice-date-to"
+												type="date"
+												className="h-9"
+												value={dateTo}
+												onChange={event => setDateTo(event.target.value)}
+											/>
+										</div>
+										<Label className="flex items-center gap-2 font-normal">
+											<Checkbox
+												checked={showAdditionalColumns}
+												onCheckedChange={setShowAdditionalColumns}
+											/>
+											Show additional columns
+										</Label>
+										<div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+											<Button
+												type="button"
+												size="sm"
+												variant="ghost"
+												onClick={() => {
+													setRegisterFiltersOpen(false)
+													setScanOpen(true)
+												}}
+											>
+												<HugeiconsIcon
+													icon={QrCodeIcon}
+													data-icon="inline-start"
+													aria-hidden="true"
+												/>
+												Scan QR
+											</Button>
+											{search || statusFilter !== "all" || dateFrom || dateTo ? (
+												<Button
+													type="button"
+													size="sm"
+													variant="ghost"
+													onClick={() => {
+														setSearch("")
+														setStatusFilter("all")
+														setDateFrom("")
+														setDateTo("")
+													}}
 												>
-													<span className="text-sm">
-														{buyerDeliveryLabel(
-															sendingInvoiceId === invoice.id
-																? "pending"
-																: invoice.buyerDeliveryStatus
-														)}
-													</span>
-												</TableCell>
-												<TableCell className="text-right" data-label="Actions">
-													<div>
-														<RowActionsMenu label={`Actions for ${invoiceNumber(invoice)}`}>
-															<Button
-																type="button"
-																size="sm"
-																variant="ghost"
-																onClick={() => setDetailId(invoice.id)}
+													Clear filters
+												</Button>
+											) : null}
+										</div>
+									</PopoverContent>
+								</Popover>
+							</SourceDocumentToolbar>
+							{actionError ? (
+								<div role="alert" className="text-destructive border-b px-4 py-3 text-sm">
+									{actionError}
+								</div>
+							) : null}
+
+							<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
+								<Table
+									aria-labelledby="invoice-register-title"
+									sizing="natural"
+									containerClassName="rounded-none border-0 shadow-none!"
+									className={`${showAdditionalColumns ? "min-w-[64rem]" : "min-w-[40rem]"} [&_th]:bg-muted/65 [--table-row-border:var(--border)]! [&_td]:px-3 [&_td]:py-2 [&_th]:px-3`}
+								>
+									<TableHeader className="[&_th]:text-muted-foreground! [&_th]:text-xs [&_th]:font-semibold">
+										<TableRow className="hover:bg-transparent">
+											<TableHead scope="col" className={extraColumnClass}>
+												QR
+											</TableHead>
+											<TableHead scope="col" className="whitespace-nowrap">
+												Invoice no.
+											</TableHead>
+											<TableHead scope="col">Customer</TableHead>
+											<TableHead scope="col">Issued</TableHead>
+											<TableHead scope="col" className={extraColumnClass}>
+												Type
+											</TableHead>
+											<TableHead scope="col" className="text-right">
+												Total
+											</TableHead>
+											<TableHead scope="col" className={`text-right ${extraColumnClass}`}>
+												Balance
+											</TableHead>
+											<TableHead scope="col">Status</TableHead>
+											<TableHead scope="col" className="min-w-36 whitespace-nowrap">
+												Delivery mode
+											</TableHead>
+											<TableHead scope="col" className="w-10 text-right">
+												<span className="sr-only">Actions</span>
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody>
+										{isInvoiceDataLoading
+											? Array.from({ length: invoicePagination.pageSize }).map((_, index) => (
+													<TableRow key={`invoice-skeleton-${index}`}>
+														{Array.from({ length: invoiceColumnCount }, (_, column) => (
+															<TableCell key={column} className="h-11">
+																<Skeleton className="h-3 w-3/4 max-w-24" />
+															</TableCell>
+														))}
+													</TableRow>
+												))
+											: invoicePagination.pageItems.map(invoice => {
+													const isReviewed = reviewInvoice?.id === invoice.id
+													const deliveryModes = buyerDeliveryModes(
+														invoice,
+														sendingInvoiceId === invoice.id
+													)
+													const incompleteFields =
+														statusFilter === "incomplete_drafts"
+															? incompleteDraftFields(invoice)
+															: []
+													const reviewRequired = incompleteFields.length > 0
+													const repairBlocked =
+														reviewRequired &&
+														(!deviceOnline ||
+															archiveReadOnly ||
+															invoicesQuery.isError ||
+															!invoice.branchId ||
+															(workspaceBranchId !== undefined &&
+																invoice.branchId !== workspaceBranchId))
+													const canEdit = invoice.status === "draft" && !repairBlocked
+													const canShare = canShareBuyerInvoice(invoice)
+													const canExportJson =
+														Number.isSafeInteger(invoice.id) &&
+														invoice.id > 0 &&
+														invoice.recordOrigin !== "historical" &&
+														["posted", "paid", "partially_paid", "refunded"].includes(
+															invoice.status
+														) &&
+														(!invoice.postingStatus || invoice.postingStatus === "posted")
+													const canPost =
+														canEdit &&
+														!reviewRequired &&
+														(invoice.recordOrigin !== "historical" ||
+															(invoice.historicalFactsConfirmed === true &&
+																invoice.historicalReceivableConfirmed === true &&
+																invoice.evidenceType === "original_invoice" &&
+																Boolean(invoice.originalInvoiceNo)))
+
+													return (
+														<TableRow
+															key={invoice.id}
+															data-state={isReviewed ? "selected" : undefined}
+															className="data-[state=selected]:bg-[color-mix(in_srgb,var(--brand-verified)_9%,var(--card))]!"
+														>
+															<TableCell data-label="QR" className={extraColumnClass}>
+																<InvoiceQrCode
+																	invoiceId={invoice.id}
+																	label={`invoice ${invoiceNumber(invoice)}`}
+																	disabled={!canShare}
+																	onEnlarge={() => openBuyerSharing(invoice)}
+																/>
+															</TableCell>
+															<TableCell data-label="Invoice No.">
+																<div>
+																	<button
+																		id={`review-invoice-${invoice.id}`}
+																		type="button"
+																		aria-current={isReviewed ? "true" : undefined}
+																		aria-controls={
+																			isReviewed ? "invoice-register-details" : undefined
+																		}
+																		aria-label={`Review invoice ${invoiceNumber(invoice)}`}
+																		disabled={!canReviewInvoices}
+																		className="hover:text-primary focus-visible:outline-ring cursor-pointer rounded-sm text-left font-semibold tabular-nums outline-offset-2 hover:underline focus-visible:outline-2 disabled:opacity-70"
+																		onClick={event => {
+																			reviewTriggerRef.current = event.currentTarget
+																			setReviewSelection({ scope: reviewScope, id: invoice.id })
+																		}}
+																	>
+																		{invoiceNumber(invoice)}
+																	</button>
+																	<div className="flex flex-wrap items-center gap-2">
+																		<span
+																			className={`${extraColumnClass} text-muted-foreground text-xs`}
+																		>
+																			{invoice.transactionNo}
+																		</span>
+																		{isQlegalPlatformFeeInvoice(invoice) ? (
+																			<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+																				Quanby platform fee
+																			</Badge>
+																		) : null}
+																	</div>
+																</div>
+															</TableCell>
+															<TableCell data-label="Customer">
+																{registerCustomerName(invoice)}
+															</TableCell>
+															<TableCell data-label="Invoice Date">
+																<div>
+																	{isUnconfirmedHistoricalInvoice(invoice) &&
+																	invoice.evidenceType === "client_ledger_extract" ? (
+																		<span className="text-muted-foreground block text-xs">
+																			Source record date
+																		</span>
+																	) : null}
+																	{formatDate(invoice.transactionDate)}
+																</div>
+															</TableCell>
+															<TableCell data-label="Type" className={extraColumnClass}>
+																<div>
+																	<Badge
+																		variant="outline"
+																		className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
+																	>
+																		{invoice.recordOrigin === "historical" &&
+																		invoice.evidenceType === "client_ledger_extract"
+																			? "Original document type unconfirmed"
+																			: (invoice.documentLabel ??
+																				(invoice.documentType === "service_invoice"
+																					? "Service Invoice"
+																					: "Sales Invoice"))}
+																	</Badge>
+																</div>
+															</TableCell>
+															<TableCell
+																className="text-right font-semibold tabular-nums"
+																data-label="Net"
 															>
-																<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
-																View
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="ghost"
-																disabled={!canEdit}
-																onClick={() => openEditDialog(invoice)}
+																<div>
+																	{isUnconfirmedHistoricalInvoice(invoice) ? (
+																		<span className="text-muted-foreground block text-xs">
+																			Source amount
+																		</span>
+																	) : null}
+																	{formatCurrency(invoice.netAmount)}
+																</div>
+															</TableCell>
+															<TableCell
+																className={`text-right tabular-nums ${extraColumnClass}`}
+																data-label="Balance"
 															>
-																<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
-																Edit
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="ghost"
-																disabled={!canPost || postMutation.isPending}
-																onClick={() => void postInvoice(invoice)}
+																<div>
+																	{isUnconfirmedHistoricalInvoice(invoice)
+																		? "Unconfirmed"
+																		: formatCurrency(invoice.balanceDue)}
+																</div>
+															</TableCell>
+															<TableCell data-label="Status">
+																<div>
+																	<Badge
+																		variant="outline"
+																		className="h-auto whitespace-normal capitalize"
+																	>
+																		<span
+																			className={`size-1.5 shrink-0 rounded-full ${invoice.status === "paid" && !isUnconfirmedHistoricalInvoice(invoice) ? "bg-(--brand-verified)" : "bg-muted-foreground/60"}`}
+																			aria-hidden="true"
+																		/>
+																		{registerStatusLabel(invoice)}
+																	</Badge>
+																	{incompleteFields.length ? (
+																		<p className="text-muted-foreground mt-1 text-xs">
+																			Review {incompleteFields.join(", ").toLowerCase()}
+																			{!invoice.branchId
+																				? ". An administrator must review the issuing branch."
+																				: workspaceBranchId === null
+																					? `. Switch to ${branchWorkspace?.branches?.find(branch => branch.id === invoice.branchId)?.name || `branch ${invoice.branchId}`} to edit.`
+																					: null}
+																		</p>
+																	) : null}
+																</div>
+															</TableCell>
+															<TableCell
+																data-label="Delivery mode"
+																data-testid={`invoice-${invoice.id}-buyer-delivery`}
 															>
-																<HugeiconsIcon icon={TaskDone01Icon} className="mr-2 h-4 w-4" />
-																Post
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="ghost"
-																disabled={!canShare}
-																onClick={() => openBuyerSharing(invoice, true)}
-															>
-																Copy buyer link
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="ghost"
-																disabled={!Number.isSafeInteger(invoice.id) || invoice.id <= 0}
-																onClick={() => openDeliveryHistory(invoice)}
-															>
-																Delivery history
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="ghost"
-																disabled={
-																	!canShare ||
-																	!deviceOnline ||
-																	sendBuyer.isPending ||
-																	sendingInvoiceId !== null
-																}
-																onClick={() => void sendInvoiceToBuyer(invoice)}
-															>
-																{sendingInvoiceId === invoice.id
-																	? "Sending…"
-																	: invoice.buyerDeliveryStatus === "failed"
-																		? "Retry email"
-																		: "Send to buyer"}
-															</Button>
-														</RowActionsMenu>
-													</div>
+																{deliveryModes.length ? (
+																	<div className="flex flex-wrap gap-1">
+																		{deliveryModes.map(({ mode, label }) => (
+																			<Button
+																				key={mode}
+																				type="button"
+																				variant="ghost"
+																				size="xs"
+																				className="cursor-pointer rounded-full px-0"
+																				aria-haspopup="dialog"
+																				title={`View ${deliveryHistoryLabels[mode]} history`}
+																				disabled={
+																					!Number.isSafeInteger(invoice.id) || invoice.id <= 0
+																				}
+																				onClick={() => openDeliveryHistory(invoice, mode)}
+																			>
+																				<Badge variant="outline">
+																					<HugeiconsIcon
+																						icon={Time02Icon}
+																						className="text-muted-foreground"
+																						aria-hidden="true"
+																					/>
+																					{label}
+																				</Badge>
+																			</Button>
+																		))}
+																	</div>
+																) : (
+																	<span className="text-muted-foreground text-xs">
+																		No recorded delivery
+																	</span>
+																)}
+															</TableCell>
+															<TableCell className="text-right" data-label="Actions">
+																<div>
+																	<RowActionsMenu label={`Actions for ${invoiceNumber(invoice)}`}>
+																		<Button
+																			type="button"
+																			size="sm"
+																			variant="ghost"
+																			onClick={() => setDetailId(invoice.id)}
+																		>
+																			<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
+																			View
+																		</Button>
+																		{canExportJson ? (
+																			<Button
+																				type="button"
+																				size="sm"
+																				variant="ghost"
+																				disabled={
+																					!deviceOnline ||
+																					!workspaceUserId ||
+																					exportingJson !== null
+																				}
+																				onClick={() => void downloadInvoiceJson(invoice, "invoice")}
+																			>
+																				{exportingJson?.invoiceId === invoice.id &&
+																				exportingJson.kind === "invoice"
+																					? "Downloading JSON…"
+																					: "Download JSON"}
+																			</Button>
+																		) : null}
+																		{canExportJson ? (
+																			<Button
+																				type="button"
+																				size="sm"
+																				variant="ghost"
+																				disabled={
+																					!deviceOnline ||
+																					!workspaceUserId ||
+																					exportingJson !== null
+																				}
+																				onClick={() =>
+																					void downloadInvoiceJson(invoice, "sales-data")
+																				}
+																			>
+																				{exportingJson?.invoiceId === invoice.id &&
+																				exportingJson.kind === "sales-data"
+																					? "Downloading sales data JSON…"
+																					: "Download sales data JSON"}
+																			</Button>
+																		) : null}
+																		{canExportJson ? (
+																			<Button
+																				type="button"
+																				size="sm"
+																				variant="ghost"
+																				disabled={
+																					!deviceOnline ||
+																					!workspaceUserId ||
+																					exportingJson !== null
+																				}
+																				onClick={() =>
+																					void downloadInvoiceJson(invoice, "eis-preview")
+																				}
+																			>
+																				{exportingJson?.invoiceId === invoice.id &&
+																				exportingJson.kind === "eis-preview"
+																					? "Downloading BIR JSON preview…"
+																					: "Download BIR JSON preview"}
+																			</Button>
+																		) : null}
+																		{canExportJson ? (
+																			<Button
+																				type="button"
+																				size="sm"
+																				variant="ghost"
+																				disabled={
+																					!deviceOnline ||
+																					!workspaceUserId ||
+																					exportingJson !== null
+																				}
+																				onClick={() =>
+																					void downloadInvoiceJson(invoice, "eis-files")
+																				}
+																			>
+																				{exportingJson?.invoiceId === invoice.id &&
+																				exportingJson.kind === "eis-files"
+																					? "Downloading BIR JSON files…"
+																					: "Download BIR JSON files (preview)"}
+																			</Button>
+																		) : null}
+																		{canExportJson &&
+																		!archiveReadOnly &&
+																		session?.user &&
+																		"isAdmin" in session.user &&
+																		session.user.isAdmin === true ? (
+																			<Button
+																				type="button"
+																				size="sm"
+																				variant="ghost"
+																				disabled={!deviceOnline || exportingJson !== null}
+																				onClick={() => void downloadInvoiceJson(invoice, "audit")}
+																			>
+																				{exportingJson?.invoiceId === invoice.id &&
+																				exportingJson.kind === "audit"
+																					? "Downloading audit history…"
+																					: "Download audit history"}
+																			</Button>
+																		) : null}
+																		<Button
+																			type="button"
+																			size="sm"
+																			variant="ghost"
+																			disabled={!canEdit}
+																			onClick={() => {
+																				if (canEdit) openEditDialog(invoice)
+																			}}
+																		>
+																			<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
+																			Edit
+																		</Button>
+																		<Button
+																			type="button"
+																			size="sm"
+																			variant="ghost"
+																			disabled={!canPost || postMutation.isPending}
+																			onClick={() => {
+																				if (canPost) void postInvoice(invoice)
+																			}}
+																		>
+																			<HugeiconsIcon
+																				icon={TaskDone01Icon}
+																				className="mr-2 h-4 w-4"
+																			/>
+																			Post
+																		</Button>
+																		<Button
+																			type="button"
+																			size="sm"
+																			variant="ghost"
+																			disabled={!canShare}
+																			onClick={() => openBuyerSharing(invoice, true)}
+																		>
+																			Copy buyer link
+																		</Button>
+																		<Button
+																			type="button"
+																			size="sm"
+																			variant="ghost"
+																			disabled={
+																				!Number.isSafeInteger(invoice.id) || invoice.id <= 0
+																			}
+																			onClick={() => openDeliveryHistory(invoice)}
+																		>
+																			Delivery history
+																		</Button>
+																		<Button
+																			type="button"
+																			size="sm"
+																			variant="ghost"
+																			disabled={
+																				!canShare ||
+																				!deviceOnline ||
+																				sendBuyer.isPending ||
+																				sendingInvoiceId !== null
+																			}
+																			onClick={() => void sendInvoiceToBuyer(invoice)}
+																		>
+																			{sendingInvoiceId === invoice.id
+																				? "Sending…"
+																				: invoice.buyerDeliveryStatus === "failed"
+																					? "Retry email"
+																					: "Send to buyer"}
+																		</Button>
+																	</RowActionsMenu>
+																</div>
+															</TableCell>
+														</TableRow>
+													)
+												})}
+										{invoiceListUnavailable ? (
+											<TableRow>
+												<TableCell
+													colSpan={invoiceColumnCount}
+													className="text-muted-foreground h-24 text-center"
+												>
+													Invoice records are currently unavailable. Use Retry invoices to load
+													them.
 												</TableCell>
 											</TableRow>
-										)
-									})}
-							{invoiceListUnavailable ? (
-								<TableRow>
-									<TableCell colSpan={10} className="text-muted-foreground h-24 text-center">
-										Invoice records are currently unavailable. Use Retry invoices to load them.
-									</TableCell>
-								</TableRow>
-							) : null}
-							{!isInvoiceDataLoading && !invoiceListUnavailable && invoices.length === 0 ? (
-								<TableRow>
-									<TableCell colSpan={10} className="text-muted-foreground h-24 text-center">
-										No {documentTitle.toLowerCase()} records found.
-									</TableCell>
-								</TableRow>
-							) : null}
-						</TableBody>
-					</Table>
-					{!invoiceListUnavailable ? (
-						<RecordPagination {...invoicePagination} itemLabel={documentTitle.toLowerCase()} />
-					) : null}
+										) : null}
+										{!isInvoiceDataLoading && !invoiceListUnavailable && invoices.length === 0 ? (
+											<TableRow>
+												<TableCell
+													colSpan={invoiceColumnCount}
+													className="text-muted-foreground h-24 text-center"
+												>
+													{statusFilter === "incomplete_drafts"
+														? "No incomplete drafts match these filters."
+														: `No ${documentTitle.toLowerCase()} records found.`}
+												</TableCell>
+											</TableRow>
+										) : null}
+									</TableBody>
+								</Table>
+								{!invoiceListUnavailable ? (
+									<RecordPagination
+										{...invoicePagination}
+										itemLabel={documentTitle.toLowerCase()}
+										compact
+									/>
+								) : null}
+							</div>
+						</section>
+						{reviewInvoice ? (
+							<div
+								id="invoice-register-details"
+								ref={reviewPanelRef}
+								tabIndex={-1}
+								className={
+									reviewIsExplicit
+										? "order-first min-w-0 scroll-mt-20 outline-none @min-[62rem]/review:order-last"
+										: "hidden min-w-0 scroll-mt-20 outline-none @min-[62rem]/review:block"
+								}
+							>
+								<InvoiceReviewCard
+									invoiceNumber={invoiceNumber(reviewInvoice)}
+									staffQrInvoiceId={
+										Number.isSafeInteger(reviewInvoice.id) &&
+										reviewInvoice.id > 0 &&
+										!reviewInvoice.pendingSync
+											? reviewInvoice.id
+											: undefined
+									}
+									customerName={registerCustomerName(reviewInvoice)}
+									statusLabel={registerStatusLabel(reviewInvoice)}
+									paid={
+										reviewInvoice.status === "paid" &&
+										!isUnconfirmedHistoricalInvoice(reviewInvoice)
+									}
+									issued={formatDate(reviewInvoice.transactionDate)}
+									issuedLabel={
+										isUnconfirmedHistoricalInvoice(reviewInvoice) &&
+										reviewInvoice.evidenceType === "client_ledger_extract"
+											? "Source record date"
+											: undefined
+									}
+									total={formatCurrency(reviewInvoice.netAmount)}
+									totalLabel={
+										isUnconfirmedHistoricalInvoice(reviewInvoice) ? "Source amount" : undefined
+									}
+									balance={
+										isUnconfirmedHistoricalInvoice(reviewInvoice)
+											? "Unconfirmed"
+											: formatCurrency(reviewInvoice.balanceDue)
+									}
+									delivery={registerDelivery(reviewInvoice)}
+									onClose={() => {
+										setReviewSelection({ scope: reviewScope, id: null })
+										const trigger = reviewTriggerRef.current
+										if (trigger?.isConnected) trigger.focus()
+										else document.getElementById(`review-invoice-${reviewInvoice.id}`)?.focus()
+									}}
+									onOpenInvoice={() => setDetailId(reviewInvoice.id)}
+									onViewQr={
+										canShareBuyerInvoice(reviewInvoice)
+											? () => openBuyerSharing(reviewInvoice)
+											: undefined
+									}
+								/>
+							</div>
+						) : null}
+					</div>
 				</div>
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
@@ -4327,16 +4938,22 @@ export default function SalesInvoicePage() {
 											<p role="status" className="text-muted-foreground text-sm">
 												{invoiceSeriesSetupMessage}
 											</p>
-											<InvoiceSeriesSetup
-												companyId={formState.companyId}
-												documentType={formState.documentType}
-												canConfigure={Boolean(
-													session?.user &&
-													"isAdmin" in session.user &&
-													session.user.isAdmin === true
-												)}
-												onSaved={handleNumberingSaved}
-											/>
+											{usesBranchSeries ? (
+												<a className="text-primary underline" href="/settings/branches">
+													Open Branch &amp; Numbering
+												</a>
+											) : (
+												<InvoiceSeriesSetup
+													companyId={formState.companyId}
+													documentType={formState.documentType}
+													canConfigure={Boolean(
+														session?.user &&
+														"isAdmin" in session.user &&
+														session.user.isAdmin === true
+													)}
+													onSaved={handleNumberingSaved}
+												/>
+											)}
 										</div>
 									) : null}
 									{!setupOptionsLoading && !setupOptionsError && setupOptions.taxes.length === 0 ? (
@@ -4500,17 +5117,13 @@ export default function SalesInvoicePage() {
 														? "Copy the source document reference literally. Its original document type remains unconfirmed."
 														: isHistoricalRecord
 															? "Copy only the number printed on the original invoice. A ledger reference is not an official invoice number."
-															: "From the selected branch series. Head office 000 continues the company series. The number is confirmed when saved."}
+															: "From this workspace’s invoice series. The number is confirmed when saved."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2 md:col-span-2">
 												<Label htmlFor="invoice-branch">Issuing branch</Label>
 												{branchWorkspace ? (
-													<Input
-														id="invoice-branch"
-														readOnly
-														value={workspaceIssuingBranchLabel}
-													/>
+													<Input id="invoice-branch" readOnly value={workspaceIssuingBranchLabel} />
 												) : setupOptionsLoading ? (
 													<p role="status" className="text-muted-foreground text-sm">
 														Loading branches…
@@ -4530,7 +5143,7 @@ export default function SalesInvoicePage() {
 												) : (
 													<Select
 														value={formState.branchId}
-														disabled={isRecordedBenefitMode}
+														disabled={hasNumberedDraft || isRecordedBenefitMode}
 														onValueChange={value => updateForm("branchId", value ?? "")}
 													>
 														<SelectTrigger id="invoice-branch" className="h-9 w-full">
@@ -4569,11 +5182,6 @@ export default function SalesInvoicePage() {
 																Open Branch settings
 															</a>
 														) : null}
-													</p>
-												) : null}
-												{branchSeriesQuery.isError ? (
-													<p role="alert" className="text-destructive text-xs">
-														Unable to load this branch&apos;s invoice series.
 													</p>
 												) : null}
 											</div>
@@ -4666,7 +5274,11 @@ export default function SalesInvoicePage() {
 																? ""
 																: formState.documentType
 														}
-														disabled={isRecordedBenefitMode || allowedDocumentTypes.length < 2}
+														disabled={
+															hasNumberedDraft ||
+															isRecordedBenefitMode ||
+															allowedDocumentTypes.length < 2
+														}
 														onValueChange={value =>
 															updateForm("documentType", value ?? "sales_invoice")
 														}
@@ -4977,10 +5589,8 @@ export default function SalesInvoicePage() {
 											<div className="space-y-3">
 												{!deviceOnline && formMode !== "edit" ? (
 													<p role="status" className="bg-muted rounded-md border px-3 py-2 text-sm">
-														This device is offline. Saving keeps the invoice here and prints the
-														next number after the last invoice this device has synced. Reconnect to
-														give it the final number. Open Offline Invoice Reconciliation to see
-														what is still waiting.
+														Save a draft with a local reference. Reconnect to synchronize it, then
+														review and post it online for sales reporting.
 													</p>
 												) : null}
 												<div className="grid gap-3 sm:grid-cols-2">
@@ -6078,6 +6688,7 @@ export default function SalesInvoicePage() {
 																type="number"
 																min="0"
 																step="0.01"
+																readOnly={isRecordedBenefitMode}
 																value={formState.withholdingTax}
 																onChange={event => updateForm("withholdingTax", event.target.value)}
 																aria-describedby={
@@ -6098,6 +6709,73 @@ export default function SalesInvoicePage() {
 																	: "Charge Sales CWT is settled when payment is recorded."}
 															</p>
 														) : null}
+														{withholdingAllocation.classes.length > 0 && (
+															<fieldset
+																className="mt-3 space-y-2 rounded-md border p-3"
+																aria-describedby="invoice-withholding-allocation-help"
+															>
+																<legend className="px-1 text-sm font-medium">
+																	Withholding by tax class
+																</legend>
+																<p
+																	id="invoice-withholding-allocation-help"
+																	className="text-muted-foreground text-xs leading-relaxed"
+																>
+																	Enter the actual withheld amounts before issuing to enable BIR
+																	JSON for this mixed-tax invoice.
+																</p>
+																{withholdingAllocation.classes.map(({ taxType, label }) => (
+																	<div
+																		key={taxType}
+																		className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-3"
+																	>
+																		<Label htmlFor={`invoice-withholding-${taxType}`}>
+																			{label}
+																		</Label>
+																		<Input
+																			id={`invoice-withholding-${taxType}`}
+																			inputMode="decimal"
+																			placeholder="0.00"
+																			value={formState.withholdingTaxAllocation[taxType] ?? ""}
+																			onChange={event => {
+																				const value = event.target.value
+																				setFormState(current => ({
+																					...current,
+																					withholdingTaxAllocation: {
+																						...current.withholdingTaxAllocation,
+																						[taxType]: value,
+																					},
+																				}))
+																			}}
+																			className="h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm"
+																		/>
+																	</div>
+																))}
+																{hasEnteredWithholdingAllocation && (
+																	<div className="flex items-start justify-between gap-2">
+																		{withholdingAllocation.error && (
+																			<p role="alert" className="text-destructive text-xs">
+																				{withholdingAllocation.error}
+																			</p>
+																		)}
+																		<Button
+																			type="button"
+																			variant="ghost"
+																			size="sm"
+																			className="ml-auto shrink-0"
+																			onClick={() =>
+																				setFormState(current => ({
+																					...current,
+																					withholdingTaxAllocation: {},
+																				}))
+																			}
+																		>
+																			Clear breakdown
+																		</Button>
+																	</div>
+																)}
+															</fieldset>
+														)}
 													</div>
 													<div className="flex items-center justify-between gap-4 px-4 py-3">
 														<span className="text-sm font-medium">Amount Due</span>
@@ -6283,7 +6961,7 @@ export default function SalesInvoicePage() {
 												</p>
 											</div>
 										) : draftBranchIdentityLoading ? (
-											<p role="status">Loading the active branch workspace…</p>
+											<InvoicePreviewSkeleton label="Loading the active branch workspace…" />
 										) : draftBranchIdentityError ? (
 											<p
 												role="status"
@@ -6313,11 +6991,11 @@ export default function SalesInvoicePage() {
 												/>
 											</div>
 										) : templateSettingsLoading ? (
-											<p role="status">Loading invoice template settings…</p>
+											<InvoicePreviewSkeleton label="Loading invoice template settings…" />
 										) : templateSettingsError ? (
 											<p className="text-sm">Retry invoice settings to load the invoice preview.</p>
 										) : issuingScopeLoading ? (
-											<p role="status">Loading company invoice settings…</p>
+											<InvoicePreviewSkeleton label="Loading company invoice settings…" />
 										) : (
 											<p className="text-sm">
 												Complete{" "}
@@ -6352,6 +7030,7 @@ export default function SalesInvoicePage() {
 								onClick={submitForm}
 								disabled={
 									invoiceSettingsBlocked ||
+									(reconcilingDraft && (archiveReadOnly || !deviceOnline)) ||
 									createMutation.isPending ||
 									updateMutation.isPending ||
 									postMutation.isPending
@@ -6359,9 +7038,13 @@ export default function SalesInvoicePage() {
 							>
 								{isHistoricalRecord
 									? "Save Historical Draft"
-									: formMode === "edit"
-										? "Save & Post"
-										: "Create & Post Invoice"}
+									: reconcilingDraft
+										? "Save corrected draft"
+										: formMode === "edit"
+											? "Save & Post"
+											: deviceOnline
+												? "Create & Post Invoice"
+												: "Save on this device"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -6373,10 +7056,16 @@ export default function SalesInvoicePage() {
 				>
 					<DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
 						<DialogHeader>
-							<DialogTitle>Delivery history — {deliveryHistoryInvoice?.label}</DialogTitle>
+							<DialogTitle>
+								{deliveryHistoryMode
+									? `${deliveryHistoryLabels[deliveryHistoryMode]} history`
+									: "Delivery history"}{" "}
+								— {deliveryHistoryInvoice?.label}
+							</DialogTitle>
 							<DialogDescription>
-								SMTP acceptance does not confirm buyer receipt. Email sending and payment status are
-								tracked separately. Older events may have an unknown method.
+								{!deliveryHistoryMode || deliveryHistoryMode === "email"
+									? "SMTP acceptance records the mail server's handoff. Buyer receipt remains unconfirmed at that stage. Times are in Philippine time."
+									: "Times are in Philippine time."}
 							</DialogDescription>
 						</DialogHeader>
 						{deliveryHistory.isLoading ? (
@@ -6389,51 +7078,124 @@ export default function SalesInvoicePage() {
 								Delivery history could not be loaded. Try refreshing it.
 							</p>
 						) : null}
-						<div className="space-y-3" data-testid="buyer-delivery-history">
-							{(deliveryHistory.data ?? []).map(event => (
+						<div className="flex flex-col gap-3" data-testid="buyer-delivery-history">
+							{shareCreationEvents?.map(event => (
 								<section
-									key={event.id}
-									className="rounded-md border p-3"
-									data-testid={`buyer-delivery-event-${event.id}`}
+									key={`${event.channel}-created-${event.id}`}
+									className="rounded-md border p-3 text-sm"
+									data-testid={`buyer-share-event-${event.channel}-${event.id}`}
 								>
-									<div className="flex flex-wrap items-center justify-between gap-2">
-										<h3 className="text-sm font-semibold">
-											{event.channel === "smtp" ? "SMTP send attempt" : "Recorded delivery event"}
-										</h3>
-										<Badge variant="outline">
-											{buyerDeliveryLabel(
-												event.status === "sent" && event.channel !== "smtp"
-													? "unknown"
-													: event.status
-											)}
-										</Badge>
-									</div>
-									<dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-										{[
-											["Recorded", deliveryTime(event.occurredAt)],
-											["Method", event.channel === "smtp" ? "SMTP" : "Unknown (legacy)"],
-											["Recipient", event.recipient || "Not recorded"],
-											[
-												"Attempt",
-												event.attemptId === null ? "Not recorded" : String(event.attemptId),
-											],
-											...(event.messageId ? [["Message ID", event.messageId]] : []),
-											...(event.errorCategory
-												? [["Failure category", DELIVERY_ERROR_LABELS[event.errorCategory]]]
-												: []),
-										].map(([label, value]) => (
-											<div key={label}>
-												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="break-words">{value}</dd>
-											</div>
-										))}
+									{!deliveryHistoryMode ? (
+										<h3 className="mb-3 font-semibold">{event.channel === "qr" ? "QR" : "Link"}</h3>
+									) : null}
+									<dl className="grid gap-3 sm:grid-cols-2">
+										<div>
+											<dt className="text-muted-foreground text-xs">Created</dt>
+											<dd>
+												<time className="tabular-nums" dateTime={event.occurredAt}>
+													{deliveryTime(event.occurredAt)}
+												</time>
+											</dd>
+										</div>
+										<div>
+											<dt className="text-muted-foreground text-xs">First opened</dt>
+											<dd>
+												{event.firstOpenedAt ? (
+													<time className="tabular-nums" dateTime={event.firstOpenedAt}>
+														{deliveryTime(event.firstOpenedAt)}
+													</time>
+												) : event.firstOpenedAt === null ? (
+													"Not opened yet"
+												) : (
+													"Unavailable for this share"
+												)}
+											</dd>
+										</div>
 									</dl>
 								</section>
 							))}
+							{firstRecordedShareOpen ? (
+								<dl className="rounded-md border p-3 text-sm">
+									<dt className="text-muted-foreground text-xs">
+										First recorded opening for this channel
+									</dt>
+									<dd>
+										<time className="tabular-nums" dateTime={firstRecordedShareOpen}>
+											{deliveryTime(firstRecordedShareOpen)}
+										</time>
+									</dd>
+								</dl>
+							) : null}
+							{deliveryActivityEvents?.map(event =>
+								event.status === "accessed" ? (
+									<section
+										key={`access-${event.id}`}
+										className="flex flex-wrap items-start justify-between gap-2 rounded-md border p-3 text-sm"
+										data-testid={`buyer-access-event-${event.id}`}
+									>
+										<div className="space-y-1">
+											<h3 className="font-semibold">
+												{buyerAccessEventLabels[event.channel] ?? "Invoice accessed"}
+											</h3>
+											{event.format ? (
+												<p className="text-muted-foreground text-xs">
+													{event.format === "pdf" ? "Invoice PDF" : "Invoice page"}
+												</p>
+											) : null}
+										</div>
+										<time className="tabular-nums" dateTime={event.occurredAt}>
+											{deliveryTime(event.occurredAt)}
+										</time>
+									</section>
+								) : (
+									<section
+										key={event.id}
+										className="rounded-md border p-3"
+										data-testid={`buyer-delivery-event-${event.id}`}
+									>
+										<div className="flex flex-wrap items-center justify-between gap-2">
+											<h3 className="text-sm font-semibold">
+												{event.channel === "smtp" ? "SMTP send attempt" : "Recorded delivery event"}
+											</h3>
+											<Badge variant="outline">
+												{buyerDeliveryLabel(
+													event.status === "sent" && event.channel !== "smtp"
+														? "unknown"
+														: event.status
+												)}
+											</Badge>
+										</div>
+										<dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+											{[
+												["Recorded", deliveryTime(event.occurredAt)],
+												["Method", event.channel === "smtp" ? "SMTP" : "Unknown (legacy)"],
+												["Recipient", event.recipient || "Not recorded"],
+												[
+													"Attempt",
+													event.attemptId === null ? "Not recorded" : String(event.attemptId),
+												],
+												...(event.messageId ? [["Message ID", event.messageId]] : []),
+												...(event.errorCategory
+													? [["Failure category", DELIVERY_ERROR_LABELS[event.errorCategory]]]
+													: []),
+											].map(([label, value]) => (
+												<div key={label}>
+													<dt className="text-muted-foreground text-xs">{label}</dt>
+													<dd className="break-words">{value}</dd>
+												</div>
+											))}
+										</dl>
+									</section>
+								)
+							)}
 							{!deliveryHistory.isLoading &&
 							!deliveryHistory.isError &&
-							deliveryHistory.data?.length === 0 ? (
-								<p className="text-muted-foreground text-sm">No recorded delivery events.</p>
+							visibleDeliveryEvents?.length === 0 ? (
+								<p className="text-muted-foreground text-sm">
+									{deliveryHistoryMode
+										? "No recorded events for this channel."
+										: "No recorded delivery events."}
+								</p>
 							) : null}
 						</div>
 						<DialogFooter>
@@ -6463,7 +7225,7 @@ export default function SalesInvoicePage() {
 						)
 					)}
 					copyOnReady={enlargedQr?.copyOnReady ?? false}
-					onCreateBuyerLink={invoiceId => createBuyerLink.mutateAsync({ id: invoiceId })}
+					onCreateBuyerLink={createBuyerShare}
 					onOpenChange={open => {
 						if (!open) setEnlargedQr(null)
 					}}

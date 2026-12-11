@@ -1,6 +1,8 @@
 import { ForbiddenException, NotFoundException } from "@nestjs/common"
+import { createHash } from "node:crypto"
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import {
 	canWriteCompanyAccounting,
 	isPlatformAdministrator,
@@ -22,6 +24,7 @@ jest.mock("@/common/security/actor-policy", () => ({
 	isPlatformAdministrator: jest.fn(() => false),
 }))
 jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
 
 const documentId = "c4c1bd33-5fd6-456b-bfe1-4f2d532fb8b0"
 const actor = {
@@ -47,6 +50,7 @@ function fixture() {
 		source: source as typeof source | null,
 		paymentInvoice: 15 as number | null,
 		documents: [document],
+		issuedRecord: { documentNumber: "INV-15", snapshot: { version: 1 } },
 		branchExists: true,
 	}
 	const queries: ReturnType<PgDialect["sqlToQuery"]>[] = []
@@ -59,6 +63,8 @@ function fixture() {
 			return { rows: state.user ? [state.user] : [] }
 		}
 		if (query.sql.includes("FROM branches")) return { rows: state.branchExists ? [{ id: 2 }] : [] }
+		if (query.sql.includes('d.document_number AS "documentNumber",d.snapshot'))
+			return { rows: [state.issuedRecord] }
 		if (query.sql.includes("FROM transaction_documents")) return { rows: state.documents }
 		if (query.sql.includes("FROM sales_payments"))
 			return { rows: state.paymentInvoice === null ? [] : [{ invoiceId: state.paymentInvoice }] }
@@ -111,6 +117,118 @@ it("denies a live cross-branch invoice before reading archive metadata", async (
 		NotFoundException
 	)
 	expect(f.queries.some(query => query.sql.includes("FROM transaction_documents"))).toBe(false)
+})
+
+it("audits a payment-only metadata lookup against its authorized invoice", async () => {
+	const f = fixture()
+	const scope = await f.access.authorizeList("actor", { paymentId: 8 })
+	jest.mocked(recordWorkspaceAudit).mockResolvedValueOnce(1)
+	await f.access.recordArchiveLookup(scope, 1)
+	expect(recordWorkspaceAudit).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({
+			companyId: "company-a",
+			branchId: 2,
+			userId: "actor",
+			action: "read",
+			entityName: "sales_invoice",
+			entityId: "15",
+			newValues: {
+				accessMethod: "archive-metadata",
+				invoiceId: 15,
+				paymentId: 8,
+				documentCount: 1,
+			},
+		})
+	)
+})
+
+it("checks the fresh branch and requires an exact-byte audit for rendered invoice PDFs", async () => {
+	const f = fixture()
+	const bytes = Buffer.from("private invoice PDF")
+	await expect(
+		f.access.recordRenderedInvoicePdf("actor", { ...f.source, branchId: 3 }, bytes)
+	).rejects.toBeInstanceOf(NotFoundException)
+	expect(recordWorkspaceAudit).not.toHaveBeenCalled()
+	jest.mocked(recordWorkspaceAudit).mockResolvedValueOnce(null)
+	await expect(f.access.recordRenderedInvoicePdf("actor", f.source, bytes)).rejects.toMatchObject({
+		status: 503,
+	})
+	expect(recordWorkspaceAudit).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({
+			companyId: "company-a",
+			branchId: 2,
+			userId: "actor",
+			entityId: "15",
+			newValues: {
+				accessMethod: "invoice-pdf-render",
+				invoiceId: 15,
+				format: "pdf",
+				byteSize: bytes.length,
+				sha256: createHash("sha256").update(bytes).digest("hex"),
+			},
+		})
+	)
+	expect(JSON.stringify(jest.mocked(recordWorkspaceAudit).mock.calls)).not.toContain(
+		bytes.toString()
+	)
+})
+
+it("reads the earliest saved issued invoice under the authorized company and branch", async () => {
+	const f = fixture()
+	f.document.paymentId = null
+	f.document.sourceIdentity = { ...f.source, invoiceId: 15, paymentId: null }
+	await expect(f.access.readIssuedInvoice("actor", 15)).resolves.toMatchObject({
+		companyId: "company-a",
+		...f.state.issuedRecord,
+		auditAccess: { companyId: "company-a", documentId, invoiceId: 15, archivedBranchId: 2 },
+	})
+	const [metadata, content] = f.queries.filter(query =>
+		query.sql.includes("FROM transaction_documents")
+	)
+	expect(metadata?.sql).toContain("ORDER BY d.created_at ASC,d.id ASC LIMIT 1")
+	expect(content?.params).toEqual([documentId, "company-a", 15])
+	for (const query of [metadata, content]) {
+		expect(query?.sql).toContain(
+			"d.kind='invoice' AND d.event='invoice_posted' AND d.payment_id IS NULL"
+		)
+		expect(query?.sql).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/i)
+	}
+})
+
+it("rejects a cross-branch saved invoice before reading any snapshot content", async () => {
+	const f = fixture()
+	f.document.paymentId = null
+	f.document.sourceIdentity = { ...f.source, invoiceId: 15, branchId: 3, paymentId: null }
+	await expect(f.access.readIssuedInvoice("actor", 15)).rejects.toBeInstanceOf(ForbiddenException)
+	expect(
+		f.queries.some(query => query.sql.includes('d.document_number AS "documentNumber",d.snapshot'))
+	).toBe(false)
+})
+
+it("denies an issued archive whose captured company does not match the authorized workspace", async () => {
+	const f = fixture()
+	f.document.paymentId = null
+	f.document.sourceIdentity = {
+		...f.source,
+		companyId: "other-company",
+		invoiceId: 15,
+		paymentId: null,
+	}
+	await expect(f.access.readIssuedInvoice("actor", 15)).rejects.toBeInstanceOf(NotFoundException)
+	expect(
+		f.queries.some(query => query.sql.includes('d.document_number AS "documentNumber",d.snapshot'))
+	).toBe(false)
+})
+
+it("returns not found if an invoice has no issued archive", async () => {
+	const f = fixture()
+	f.state.documents.length = 0
+	await expect(f.access.readIssuedInvoice("actor", 15)).rejects.toBeInstanceOf(NotFoundException)
+	expect(
+		f.queries.some(query => query.sql.includes('d.document_number AS "documentNumber",d.snapshot'))
+	).toBe(false)
 })
 
 it("denies a known document UUID belonging to another live branch", async () => {
@@ -196,6 +314,46 @@ it("allows retained orphan content using strict frozen internal branch provenanc
 		/created_at|expires_at|accepted_at|ready_at|now\(/i
 	)
 })
+
+it.each([
+	["pdf", "read", undefined],
+	["zip", "export", "bir-cas-v2.2-files-preview"],
+] as const)(
+	"records the authenticated %s checksum and retired source branch without storing file contents",
+	async (format, action, profile) => {
+		const f = fixture()
+		f.home.isAdmin = true
+		f.state.source = null
+		f.state.paymentInvoice = null
+		const scope = await f.access.authorizeDocument("actor", documentId)
+		const bytes = Buffer.from("test private file contents")
+		jest.mocked(recordWorkspaceAudit).mockResolvedValueOnce(1)
+		await f.access.recordDocumentDelivery(scope, format, bytes, profile)
+		expect(recordWorkspaceAudit).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				companyId: "company-a",
+				branchId: null,
+				userId: "actor",
+				action,
+				module: "sales-invoice",
+				entityName: "transaction_documents",
+				entityId: documentId,
+				newValues: {
+					invoiceId: 15,
+					archiveBranchId: 2,
+					format,
+					...(profile ? { profile } : {}),
+					byteSize: bytes.length,
+					sha256: createHash("sha256").update(bytes).digest("hex"),
+				},
+			})
+		)
+		expect(JSON.stringify(jest.mocked(recordWorkspaceAudit).mock.calls)).not.toContain(
+			"private file contents"
+		)
+	}
+)
 
 it.each(["2", "00002", null])(
 	"does not infer an orphan's internal branch from legacy value %s",

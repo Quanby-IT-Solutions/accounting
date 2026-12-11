@@ -99,6 +99,7 @@ function fixture() {
 					})),
 			}
 		}
+		if (query.sql.includes("WITH buyer_audits AS")) return { rows: [] }
 		if (query.sql.includes('buyer_delivery_status AS "buyerDeliveryStatus"'))
 			return {
 				rows: [
@@ -354,7 +355,7 @@ describe("scoped invoice delivery history", () => {
 		})
 		const history = await f.service.buyerDeliveryHistory(5, "actor-a")
 		expect(history).toHaveLength(3)
-		expect(history[0]).toMatchObject({
+		expect(history.find((event: Row) => event.id === 90)).toMatchObject({
 			id: 90,
 			status: "sent",
 			occurredAt: "2026-12-01T12:00:00.000Z",
@@ -364,14 +365,19 @@ describe("scoped invoice delivery history", () => {
 			messageId: null,
 			errorCategory: null,
 		})
-		expect(history[1]).toMatchObject({
+		expect(
+			history.find((event: Row) => event.channel === "smtp" && event.status === "sent")
+		).toMatchObject({
 			channel: "smtp",
 			attemptId: 1,
 			recipient: "buyer@example.test",
 			messageId: "<smtp-accepted@example.test>",
 		})
-		expect(f.queries.at(-1)!.sql).toContain("AT TIME ZONE 'UTC'")
-		expect(f.queries.at(-1)!.params).toEqual(["company-a", 5])
+		const query = f.queries.find(query =>
+			query.sql.includes("FROM invoice_delivery_events e LEFT JOIN")
+		)
+		expect(query?.sql).toContain("AT TIME ZONE 'UTC'")
+		expect(query?.params).toEqual(["company-a", 5])
 		jest.mocked(requireCompanyActor).mockResolvedValueOnce({ companyId: "company-b" } as never)
 		await expect(f.service.buyerDeliveryHistory(5, "other-actor")).rejects.toThrow("not found")
 	})

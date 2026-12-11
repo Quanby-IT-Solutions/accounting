@@ -1,3 +1,5 @@
+import { BRAND_NAME } from "@repo/contracts/product-identity"
+
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { Skeleton } from "@/core/components/ui/skeleton"
 
@@ -7,7 +9,7 @@ export function LandingPageSkeleton() {
 	return (
 		<>
 			<span className="sr-only" role="status">
-				Loading Quanby E-Invoicing
+				Loading {BRAND_NAME}
 			</span>
 			<div className={styles.shell} aria-busy="true" data-loading-layout="landing">
 				<div className={styles.announcementWrap} aria-hidden="true">

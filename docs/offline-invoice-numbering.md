@@ -22,9 +22,16 @@ or permission to backdate official issuance.
 
 ## What happens after reconnection
 
+On the phone, open **Invoice** while signed in with the issuing branch selected
+and let the app prepare its saved workspace. The offline form uses customers and
+items saved during preparation. If you close the app, reopen **Invoice** to
+resume offline work.
+
 1. Pending local drafts are processed by recorded creation time, with the operation
    ID as a deterministic tie-breaker. Synchronization requires the app to be open,
-   connectivity and an authenticated session for the original user/company.
+   connectivity and an authenticated session for the original user and workspace.
+   After local access expires, the app keeps the queue and verifies current
+   access online before allowing it to be viewed or replayed.
 2. The server validates the draft, current access and the creation-time/reference
    pair. That pair is allowed only for sales drafts and participates in the
    operation's request hash. Ordinary invoice create/update requests cannot supply
@@ -42,6 +49,9 @@ or permission to backdate official issuance.
    retain the provisional reference and original capture time. The server invoice
    number stays the main document number; the offline reference is explicitly
    labeled as draft provenance.
+6. Open the acknowledged draft from the queue to review and post it online.
+   The invoice report shows the synchronized draft first and includes its amounts
+   in sales totals after posting completes.
 
 The server's existing `createdAt` remains its receipt/creation time. The separate
 `offlineCreatedAt` preserves the reported device instant in UTC. The reference and

@@ -6,6 +6,25 @@ The source is the **whole shared database**, including its existing schema and n
 
 The separate [Restic reference and synthetic fixture evidence](einvoice-backup-restic-reference.md) records verified command behavior and local file round-trip limits. That fixture did not validate a database export, deployed repository, key-recovery process or recovery-time objective.
 
+## Isolated encrypted recovery test
+
+The opt-in integration test creates a synthetic database in embedded PostgreSQL
+and a disposable local encrypted Restic repository. It restores the database
+image into a fresh instance, queries the saved invoice and audit rows, and checks
+the restored original PDF, repaired PDF, and attachment against the fixture.
+It uses a verified local Restic executable and runs without application or
+production credentials.
+
+```sh
+EINVOICE_TEST_RESTIC_BIN=/absolute/path/to/restic \
+  node --test scripts/__tests__/einvoice-backup.test.mjs
+```
+
+Keep the test diagnostic with the snapshot ID, manifest SHA-256, verified
+document counts, capture age and elapsed fixture restore time. Use the operational
+recovery drill below to measure deployment RTO and RPO, verify application
+access, and exercise the escrow procedure.
+
 ## Approval and ownership before activation
 
 Assign named owners and record their approval references before enabling the example:

@@ -67,6 +67,9 @@ function fixture() {
 			},
 		},
 		"@/core/components/ui/button": { Button: "Button" },
+		"@/core/components/loading/workspace-page-skeleton": {
+			WorkspacePageSkeleton: "WorkspacePageSkeleton",
+		},
 		"@/services/better-auth/auth-client": { authClient: { useSession: () => state.auth } },
 		"@/services/orpc/client": {
 			orpc: {
@@ -149,9 +152,39 @@ for (const [label, change] of [
 		const tree = f.render()
 		assert.equal(f.panel(tree), undefined)
 		assert.equal(f.queries.at(-1).enabled, false)
-		assert.ok(nodes(tree).some(node => node.props.role === "status"))
+		assert.ok(
+			nodes(tree).some(
+				node => node.props.role === "status" || node.type === "WorkspacePageSkeleton"
+			)
+		)
 	})
 }
+
+test("pending dashboard authentication reserves the report body with a shared skeleton", () => {
+	const f = fixture()
+	f.auth.isPending = true
+	const tree = f.render()
+	const skeleton = nodes(tree).find(node => node.type === "WorkspacePageSkeleton")
+	assert.ok(skeleton)
+	assert.equal(skeleton.props.pathname, "/dashboard")
+	assert.equal(skeleton.props.contentOnly, true)
+	assert.equal(f.panel(tree), undefined)
+	assert.equal(f.queries.at(-1).enabled, false)
+})
+
+test("background branch refresh and offline reports do not replace the page with an initial skeleton", () => {
+	for (const online of [true, false]) {
+		const f = fixture()
+		f.online = online
+		f.directory.isFetching = true
+		const tree = f.render()
+		assert.ok(f.panel(tree))
+		assert.equal(
+			nodes(tree).some(node => node.type === "WorkspacePageSkeleton"),
+			false
+		)
+	}
+})
 
 test("branch options respect the fresh directory's actor restriction", () => {
 	const f = fixture()

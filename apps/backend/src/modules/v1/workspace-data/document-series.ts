@@ -7,6 +7,7 @@ import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
 import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capability"
 
+import { recordInvoiceSeriesAudit } from "@/common/audit/invoice-series-audit"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { assertNoPrintedSeriesCollision } from "@/modules/v1/einvoice-functional/branch-series-policy"
 
@@ -301,6 +302,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			await tx.execute(
 				sql`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-series-config:${companyId}`}, 0))`
 			)
+			let retired: (typeof documentSeries.$inferSelect)[] = []
 			if (isPrimary) {
 				const current = await tx
 					.select()
@@ -339,23 +341,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				}
 				if (INVOICE_SERIES_TYPES.includes(documentType))
 					await assertCompanyInvoiceNamespace(tx, companyId, { startNo, endNo })
-				if (exhausted.length) {
-					// Issuing the final number can leave the old row active with nextNo
-					// beyond its range. Retire it only as part of this explicit new save.
-					await tx
-						.update(documentSeries)
-						.set({ status: "exhausted", isActive: false, updatedAt: new Date() })
-						.where(
-							and(
-								eq(documentSeries.companyId, companyId),
-								eq(documentSeries.documentType, documentType as SeriesDocType),
-								inArray(
-									documentSeries.id,
-									exhausted.map(series => series.id)
-								)
-							)
-						)
-				}
+				retired = exhausted.map(series => ({ ...series }))
 			}
 
 			if (adjustmentSeries) {
@@ -387,6 +373,31 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				return Response.json({ message: DATABASE_UPDATE_MESSAGE }, { status: 409 })
 			}
 			const { atpValidUntil, looseLeafPermitValidUntil, ...storedFooter } = footer.values
+			if (retired.length) {
+				// Issuing the final number can leave the exhausted row active until the next range is saved.
+				await tx
+					.update(documentSeries)
+					.set({ status: "exhausted", isActive: false, updatedAt: new Date() })
+					.where(
+						and(
+							eq(documentSeries.companyId, companyId),
+							eq(documentSeries.documentType, documentType as SeriesDocType),
+							inArray(
+								documentSeries.id,
+								retired.map(series => series.id)
+							)
+						)
+					)
+				for (const before of retired)
+					await recordInvoiceSeriesAudit(tx, {
+						companyId,
+						userId: session.user.id,
+						id: before.id,
+						action: "update",
+						before,
+						after: { ...before, status: "exhausted", isActive: false },
+					})
+			}
 			const [created] = await tx
 				.insert(documentSeries)
 				.values({
@@ -423,6 +434,15 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				`)
 			}
 
+			if (!created) throw new Error("Document series was not saved.")
+			await recordInvoiceSeriesAudit(tx, {
+				companyId,
+				userId: session.user.id,
+				id: created.id,
+				action: "create",
+				before: null,
+				after: { ...created, atpValidUntil, looseLeafPermitValidUntil },
+			})
 			return Response.json({ series: created }, { status: 201 })
 		})
 	} catch (error: unknown) {
@@ -593,6 +613,16 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 				`)
 			}
 
+			await recordInvoiceSeriesAudit(tx, {
+				companyId,
+				branchId: current.branchId,
+				terminalId: current.terminalId,
+				userId: session.user.id,
+				id,
+				action: "update",
+				before: current,
+				after: { ...updated, atpValidUntil, looseLeafPermitValidUntil },
+			})
 			return Response.json({ series: updated })
 		})
 	} catch (error) {
@@ -637,6 +667,16 @@ export async function DELETE(session: DataSession, request: Request): Promise<Re
 				)
 			}
 			await tx.delete(documentSeries).where(ownedSeries)
+			await recordInvoiceSeriesAudit(tx, {
+				companyId,
+				branchId: current.branchId,
+				terminalId: current.terminalId,
+				userId: session.user.id,
+				id,
+				action: "delete",
+				before: current,
+				after: null,
+			})
 
 			return Response.json({ message: "Series deleted." })
 		})

@@ -35,6 +35,10 @@ function fixture(initial: Record<string, unknown>, table: "products_services" | 
 		if (query.sql.includes("SELECT CONCAT(account_code")) return [{ display: "4000 - Sales" }]
 		if (query.sql.includes("FROM tax_configurations")) return []
 		if (query.sql.includes("SELECT id FROM companies")) return [{ id: "company-a" }]
+		if (query.sql.includes("FROM pos_terminals WHERE") && query.sql.includes("FOR UPDATE"))
+			return query.params[0] === 42 ? [{ ...state, id: 42 }] : []
+		if (query.sql.includes("FROM document_series WHERE") && query.sql.includes("FOR UPDATE"))
+			return []
 		if (query.sql.includes(`UPDATE ${table}`)) {
 			if (query.params.at(-2) !== 42) return []
 			const set = query.sql.split("SET")[1]?.split("WHERE")[0] ?? ""
@@ -50,7 +54,7 @@ function fixture(initial: Record<string, unknown>, table: "products_services" | 
 				)
 				if (query.params[Number(match[2]) - 1]) state[field] = query.params[Number(match[3]) - 1]
 			}
-			return [{ id: 42 }]
+			return [{ ...state, id: 42 }]
 		}
 		if (query.sql.includes("INSERT INTO products_services")) {
 			const insert = query.sql.match(

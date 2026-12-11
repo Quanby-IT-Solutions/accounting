@@ -36,6 +36,7 @@ export const InvoiceReportInputSchema = z
 		status: InvoiceReportStatusSchema.optional(),
 		deliveryStatus: InvoiceReportDeliverySchema.optional(),
 		search: z.string().trim().max(100).optional(),
+		ownBillingOnly: z.boolean().optional(),
 	})
 	.strict()
 	.superRefine((value, ctx) => {
@@ -77,6 +78,7 @@ export const InvoiceReportTotalsSchema = z.object({
 	tenderRefunds: money,
 })
 export const InvoiceReportOverviewSchema = z.object({
+	ownBillingAvailable: z.boolean().optional(),
 	generatedAt: z.string().datetime(),
 	totals: InvoiceReportTotalsSchema,
 	rows: z.array(InvoiceReportRowSchema).max(100),

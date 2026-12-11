@@ -11,6 +11,9 @@ export function invoiceReportQuery(
 ) {
 	const branch = branchId === null ? sql`` : sql`AND i.branch_id = ${branchId}`
 	const status = input.status ? sql`AND i.status::text = ${input.status}` : sql``
+	const ownBilling = input.ownBillingOnly
+		? sql`AND i.own_billing=true AND i.status::text <> 'draft'`
+		: sql``
 	const delivery = input.deliveryStatus
 		? sql`AND s."deliveryStatus" = ${input.deliveryStatus}`
 		: sql``
@@ -42,7 +45,7 @@ export function invoiceReportQuery(
 					AND d.snapshot->'receipt'->>'companyId'=i.company_id
 				ORDER BY d.created_at ASC,d.id ASC LIMIT 1
 			) issued ON true
-			WHERE i.company_id=${companyId} ${branch} ${status}
+			WHERE i.company_id=${companyId} ${branch} ${status} ${ownBilling}
 				AND i.record_origin='system_issued'
 				AND coalesce(to_jsonb(i)->>'manual_serial','')=''
 				AND i.status::text IN (${sql.join(

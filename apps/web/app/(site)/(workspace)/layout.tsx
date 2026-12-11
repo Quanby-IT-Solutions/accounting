@@ -3,7 +3,15 @@ import type { Route } from "next"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
-import { isRouteAllowedByUser, USER_MANAGEMENT_ROUTE } from "@repo/contracts"
+import {
+	INCIDENT_REPORTS_ROUTE,
+	isRouteAllowedByUser,
+	OPERATIONS_REPORT_ROUTE,
+	RELEASE_LOG_ROUTE,
+	SERVICE_NOTICES_ROUTE,
+	SUPPORT_TICKETS_ROUTE,
+	USER_MANAGEMENT_ROUTE,
+} from "@repo/contracts"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { ConnectionStatus } from "@/core/components/header/connection-status"
@@ -42,6 +50,8 @@ import { CompanyAssignmentRequired } from "./accounting/components/company-assig
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
 import styles from "./workspace-shell.module.css"
 
+const workspaceSidebarStyle = { "--sidebar-width": "15.5rem" } as CSSProperties
+
 export default async function RootLayout({
 	children,
 }: Readonly<{
@@ -71,9 +81,15 @@ export default async function RootLayout({
 		workspaceAccessUnavailable?: boolean
 	}
 	const isClientDirectory = pathname === "/accounting/client-workspaces"
+	const isReleaseLog = pathname === RELEASE_LOG_ROUTE
+	const isIncidentReports = pathname === INCIDENT_REPORTS_ROUTE
+	const isPlatformOperations =
+		isReleaseLog || isIncidentReports || pathname === OPERATIONS_REPORT_ROUTE
 	const isPlatformAdmin = "isPlatformAdmin" in user && user.isPlatformAdmin === true
 	const canSelectClients = isPlatformAdmin || ("isFirmAdmin" in user && user.isFirmAdmin === true)
 	if (isClientDirectory && !canSelectClients)
+		redirect(user.companyId ? "/dashboard" : SETUP_START_PATH)
+	if (isPlatformOperations && !isPlatformAdmin)
 		redirect(user.companyId ? "/dashboard" : SETUP_START_PATH)
 	const expectedCompanyId = requestHeaders.get("x-workspace-company-id")
 	const expectedUserId = requestHeaders.get("x-workspace-user-id")
@@ -91,12 +107,15 @@ export default async function RootLayout({
 			</a>
 		</main>
 	)
-	if (!isClientDirectory && (workspaceBindingMismatch || user.workspaceAccessUnavailable))
+	if (
+		!isClientDirectory &&
+		!isReleaseLog &&
+		(workspaceBindingMismatch || user.workspaceAccessUnavailable)
+	)
 		return workspaceRecovery
 	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
-	if (isClientDirectory) {
-		// Keep the account-level directory available without entering an unavailable
-		// company or requiring its onboarding/page grants to be complete.
+	if (isClientDirectory || isPlatformOperations) {
+		// Account-level administration is independent of company onboarding.
 		const [directorySetupState, directoryRouteAccess] =
 			user.companyId && !user.workspaceAccessUnavailable && !workspaceBindingMismatch
 				? await Promise.all([
@@ -107,10 +126,7 @@ export default async function RootLayout({
 		const hasCompanyContext =
 			directorySetupState !== null && directorySetupState.companyId === user.companyId
 		const directoryShell = (
-			<SidebarProvider
-				className={styles.workspace}
-				style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
-			>
+			<SidebarProvider className={styles.workspace} style={workspaceSidebarStyle}>
 				<a href="#workspace-content" className={styles.skipLink}>
 					Skip to content
 				</a>
@@ -119,6 +135,9 @@ export default async function RootLayout({
 					session={session}
 					allowedRoutes={[
 						"/accounting/client-workspaces",
+						...(isPlatformAdmin
+							? [RELEASE_LOG_ROUTE, INCIDENT_REPORTS_ROUTE, OPERATIONS_REPORT_ROUTE]
+							: []),
 						...(hasCompanyContext ? (directoryRouteAccess?.allowedRoutes ?? []) : []),
 					]}
 				/>
@@ -185,7 +204,12 @@ export default async function RootLayout({
 	if (!setupState.companyId && !isCompanyAdmin) return <CompanyAssignmentRequired />
 	const needsOnboarding = isCompanyAdmin && !setupState.onboardingFinished
 
-	if (needsOnboarding && !isSetupRoute(pathname)) {
+	if (
+		needsOnboarding &&
+		!isSetupRoute(pathname) &&
+		pathname !== SUPPORT_TICKETS_ROUTE &&
+		pathname !== SERVICE_NOTICES_ROUTE
+	) {
 		redirect(SETUP_START_PATH)
 	}
 
@@ -240,10 +264,7 @@ export default async function RootLayout({
 			<SessionActivity />
 			<SetupOnboardingProvider key={session.user.id} active={false} initialState={setupState}>
 				<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
-					<SidebarProvider
-						className={styles.workspace}
-						style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
-					>
+					<SidebarProvider className={styles.workspace} style={workspaceSidebarStyle}>
 						<a href="#workspace-content" className={styles.skipLink}>
 							Skip to content
 						</a>
@@ -262,10 +283,6 @@ export default async function RootLayout({
 											className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
 										/>
 										<div className={styles.pageContext}>
-											<span className={styles.workspaceLabel}>Invoicing</span>
-											<span className={styles.crumbSlash} aria-hidden="true">
-												/
-											</span>
 											<WorkspaceBreadcrumbs />
 										</div>
 									</div>

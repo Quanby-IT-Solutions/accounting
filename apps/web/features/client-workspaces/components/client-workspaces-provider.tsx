@@ -368,7 +368,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 		)
 	}
 	return (
-		<div className={`min-w-0 ${compact ? "w-full sm:max-w-sm" : "mt-3"}`}>
+		<div className={`min-w-0 ${compact ? "w-full sm:max-w-sm" : ""}`}>
 			<Dialog open={expanded && !blocked} onOpenChange={changeOpen}>
 				<DialogTrigger
 					render={
@@ -380,20 +380,22 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 							aria-label={`${canChooseClients ? "Switch workspace" : "Open company workspace"}, current ${activeName}`}
 							title={activeName}
 							disabled={blocked}
-							className="border-border/70 bg-muted/20 hover:bg-accent hover:border-border flex h-12 w-full min-w-0 justify-start gap-2.5 rounded-[10px] border px-2.5 text-left shadow-none group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0"
+							className={`flex h-11 w-full min-w-0 justify-start gap-2 rounded-md px-[7px] text-left shadow-none group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 hover:border-(--workspace-border) hover:bg-(--workspace-muted) aria-expanded:border-(--workspace-border) aria-expanded:bg-(--workspace-muted) ${compact ? "border-(--workspace-border) bg-(--workspace-surface)" : ""}`}
 						/>
 					}
 				>
 					<span
 						aria-hidden="true"
-						className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-[7px]"
+						className="text-primary flex size-7 shrink-0 items-center justify-center rounded-md border border-(--workspace-border) bg-(--workspace-surface)"
 					>
 						<HugeiconsIcon icon={Building03Icon} strokeWidth={1.8} className="size-4" />
 					</span>
 					<span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-						<span className="block truncate text-[13px] leading-5 font-semibold">{activeName}</span>
-						<span className="text-muted-foreground block text-[11px] leading-4">
-							{active?.invoiceCount} invoices · {modalTitle}
+						<span className="block truncate text-[13px] leading-[18px] font-semibold">
+							{activeName}
+						</span>
+						<span className="text-muted-foreground block truncate text-[11px] leading-[15px]">
+							{active ? `${active.invoiceCount} invoices` : "Switch workspace"}
 						</span>
 					</span>
 					<HugeiconsIcon

@@ -46,6 +46,15 @@ function load(path, imports = {}, globals = {}) {
 			...globals,
 			require(name) {
 				if (Object.hasOwn(imports, name)) return imports[name]
+				if (name.endsWith("/invoice-preview-skeleton"))
+					return load(
+						"apps/web/features/sales-invoice-official-receipt/components/invoice-preview-skeleton.tsx"
+					)
+				if (name.endsWith("/incomplete-invoice-draft"))
+					return load(
+						"apps/web/features/sales-invoice-official-receipt/lib/incomplete-invoice-draft.ts",
+						{ "@repo/contracts/invoice-calculation": calculation }
+					)
 				if (name === "@repo/contracts/product-identity")
 					return load("packages/contracts/src/product-identity.ts")
 				if (name === "@/core/lib/api-error") return load("apps/web/core/lib/api-error.ts")
@@ -58,6 +67,7 @@ function load(path, imports = {}, globals = {}) {
 					name.endsWith("/finance-summary-strip") ||
 					name.endsWith("/source-document-toolbar") ||
 					name.endsWith("/invoice-pdf-preview") ||
+					name.endsWith("/invoice-review-card") ||
 					name.endsWith("/bir-eis-status-panel") ||
 					name.endsWith("/receipt-document") ||
 					name.endsWith("/source-document-ocr-dialog") ||
@@ -120,6 +130,8 @@ function nodes(value) {
 function text(value) {
 	if (Array.isArray(value)) return value.map(text).join("")
 	if (value === null || value === undefined || typeof value === "boolean") return ""
+	if (typeof value === "object" && typeof value.type === "function")
+		return text(value.type(value.props))
 	return typeof value === "object" ? text(value.props?.children) : String(value)
 }
 const reply = (data, status = 200) => ({
@@ -161,6 +173,7 @@ async function mount({
 	deliveryHistoryQueryState = {},
 	online = true,
 	initialSearch = "",
+	initialStatus,
 	now,
 } = {}) {
 	const states = [],
@@ -231,7 +244,11 @@ async function mount({
 			if (delay?.url === url) await delay.promise
 			if (fail?.url === url)
 				return reply({ message: "Invoice settings unavailable." }, fail.status ?? 503)
-			return reply({ series: result.series }, result.status)
+			const scopedSeries =
+				result.series && branchWorkspace?.branchId != null
+					? { branchId: branchWorkspace.branchId, ...result.series }
+					: result.series
+			return reply({ series: scopedSeries }, result.status)
 		}
 		if (delay?.url === url) await delay.promise
 		if (fail?.url === url)
@@ -319,6 +336,7 @@ async function mount({
 	}
 	const searchParams = new URLSearchParams()
 	if (initialSearch) searchParams.set("search", initialSearch)
+	if (initialStatus) searchParams.set("status", initialStatus)
 	const navigations = []
 	const router = {
 		replace() {},
@@ -1422,6 +1440,19 @@ test("a failed initial invoice read shows a safe retry state instead of zero tot
 		false
 	)
 	assert.equal(page.writes.length, 0, "retrying a read cannot create or replace invoices")
+})
+
+test("initial template loading reserves a document-shaped skeleton without exposing an unfinished preview", async () => {
+	const page = await mount({ templateQueryState: { isLoading: true } })
+	await page.create()
+	const loading = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "invoice-preview-skeleton")
+	assert.ok(loading)
+	assert.equal(loading.props.role, "status")
+	assert.equal(loading.props["aria-busy"], "true")
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /Loading invoice template settings/)
 })
 
 const missingInvoiceSetupMessage =
@@ -2858,9 +2889,10 @@ for (const salesType of ["cash", "credit"]) {
 	})
 }
 
-test("an offline create result is shown as a local draft awaiting server issuance", async () => {
+test("offline saving confirms the local draft outside the closed editor", async () => {
 	const reference = "OFF-20261128-153045123-E4F156D2657C4B0180A9B49A8D0A1320"
 	const page = await mount({
+		online: false,
 		series: salesSeries,
 		customers: [directoryCustomerA],
 		onCreate: async payload => ({
@@ -2879,9 +2911,16 @@ test("an offline create result is shown as a local draft awaiting server issuanc
 	page.input("invoice-line-0-articles", "Offline service")
 	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
-	await page.submit("Create & Post Invoice")
-	assert.match(page.text(), /Offline draft OFF-.*Reconnect to submit it for server issuance/)
-	assert.match(page.text(), /No official invoice number has been issued/)
+	await page.submit("Save on this device")
+	const confirmation = page
+		.nodes()
+		.find(node => node.props.role === "status" && text(node).includes(reference))
+	assert.ok(confirmation)
+	assert.match(text(confirmation), /Review and post after synchronization/)
+	assert.ok(
+		!page.nodes().some(node => node.type === "Dialog" && nodes(node).includes(confirmation)),
+		"the confirmation remains visible after the form closes"
+	)
 	assert.doesNotMatch(page.text(), /Provisional No\.|final number follows/)
 	assert.equal(page.writes.filter(write => write.kind === "post").length, 0)
 	assert.equal(page.editorOpen(), false)
@@ -3035,7 +3074,7 @@ function mixedVatInvoice(overrides = {}) {
 }
 
 for (const priceBasis of ["inclusive", "exclusive"]) {
-	test(`a new ${priceBasis} invoice can mix VATable, exempt and zero-rated lines and posts their separate tax IDs`, async () => {
+	test(`a new ${priceBasis} invoice can mix VATable, exempt and zero-rated lines and post exact withholding`, async () => {
 		const page = await mount({
 			series: salesSeries,
 			taxes: mixedVatTaxes,
@@ -3096,6 +3135,14 @@ for (const priceBasis of ["inclusive", "exclusive"]) {
 			text(totals),
 			/VATable Sales.*100\.00VAT Amount.*12\.00VAT Exempt Sales.*50\.00Zero-Rated Sales.*30\.00/
 		)
+		page.input("invoice-withholding-tax", "3.05")
+		page.input("invoice-withholding-vatable", "1.25")
+		page.input("invoice-withholding-vat_exempt", "0.80")
+		await page.submit("Create & Post Invoice")
+		assert.equal(page.writes.length, 0, "a partial breakdown cannot be saved")
+		page.input("invoice-withholding-zero_rated", "31.00")
+		assert.match(page.text(), /within each invoice tax class’s sales/)
+		page.input("invoice-withholding-zero_rated", "1.00")
 		await page.submit("Create & Post Invoice")
 		const saved = page.writes.find(write => write.kind === "create")
 		assert.ok(saved)
@@ -3106,6 +3153,51 @@ for (const priceBasis of ["inclusive", "exclusive"]) {
 		assert.ok(
 			saved.payload.lineItems.every(line => line.vatInclusive === (priceBasis === "inclusive"))
 		)
+		assert.deepEqual(
+			{ ...saved.payload.withholdingTaxAllocation },
+			{ vatable: "1.25", vat_exempt: "0.80", zero_rated: "1.00" }
+		)
+	})
+}
+
+for (const outOfScope of [false, true]) {
+	test(`a saved draft drops its withholding breakdown when ${outOfScope ? "CAS mapping no longer applies" : "the user clears it"}`, async () => {
+		const invoice = mixedVatInvoice({
+			withholdingTax: "3.05",
+			withholdingTaxAllocation: { vatable: "1.25", vat_exempt: "0.80", zero_rated: "1.00" },
+		})
+		const page = await mount({
+			series: salesSeries,
+			invoices: [invoice],
+			taxes: [
+				...mixedVatTaxes,
+				{ id: "4", code: "OTHER", name: "Out of scope", taxType: "out_of_scope", rate: "0" },
+			],
+			customers: [{ id: "1", name: "Test buyer", status: "Active" }],
+			templateSettings: { sellerVatRegistrationType: "vat" },
+			onUpdate: async payload => ({ ...invoice, ...payload }),
+			onPost: async () => ({ ...invoice, postingStatus: "posted" }),
+		})
+		await page.edit()
+		const allocationField = () =>
+			page.nodes().find(node => node.props.id === "invoice-withholding-vatable")
+		assert.equal(allocationField()?.props.value, "1.25")
+		if (outOfScope) {
+			await page.select("invoice-line-2-tax-treatment", "4")
+			assert.equal(allocationField(), undefined)
+		} else {
+			const clear = page
+				.nodes()
+				.find(node => node.type === "Button" && text(node) === "Clear breakdown")
+			assert.ok(clear, "valid recorded amounts may be cleared directly")
+			clear.props.onClick()
+			page.render()
+			await page.flush()
+		}
+		await page.submit("Save & Post")
+		const saved = page.writes.find(write => write.kind === "update")
+		assert.equal(saved?.payload.withholdingTaxAllocation, null)
+		assert.equal(saved?.payload.withholdingTax, "3.05")
 	})
 }
 
@@ -3413,6 +3505,60 @@ function assertDocumentOnlyView(page, invoiceId) {
 	)
 	return dialog
 }
+
+test("selecting a different invoice updates its review without opening the saved document or writing", async () => {
+	const first = mixedVatInvoice({ status: "posted" })
+	const second = mixedVatInvoice({
+		id: 129,
+		primaryDocumentNo: "000129",
+		transactionNo: "TEST-129",
+		status: "paid",
+		balanceDue: "0.00",
+		buyerDeliveryStatus: "sent",
+	})
+	const page = await mount({ invoices: [first, second] })
+	const review = () => page.nodes().find(node => node.type === "InvoiceReviewCard")
+	const savedDocument = () =>
+		page.nodes().find(node => node.type === "InvoicePdfPreview" && node.props.invoiceId)
+	assert.equal(review().props.invoiceNumber, first.primaryDocumentNo)
+	assert.equal(savedDocument(), undefined)
+
+	const selectSecond = () =>
+		page.nodes().find(node => node.props.id === `review-invoice-${second.id}`)
+	const trigger = selectSecond()
+	assert.ok(trigger)
+	assert.equal(trigger.props["aria-current"], undefined)
+	let restoredFocus = false
+	trigger.props.onClick({
+		currentTarget: {
+			isConnected: true,
+			focus: () => {
+				restoredFocus = true
+			},
+		},
+	})
+	await page.flush()
+	assert.equal(review().props.invoiceNumber, second.primaryDocumentNo)
+	assert.equal(review().props.paid, true)
+	assert.equal(review().props.delivery, "SMTP accepted")
+	assert.equal(selectSecond().props["aria-current"], "true")
+	assert.equal(savedDocument(), undefined)
+	assert.equal(page.invoiceDocumentReads.length, 0)
+	assert.equal(page.writes.length, 0)
+
+	review().props.onOpenInvoice()
+	await page.flush()
+	const dialog = assertDocumentOnlyView(page, second.id)
+	dialog.props.onOpenChange(false)
+	await page.flush()
+	assert.equal(review().props.invoiceNumber, second.primaryDocumentNo)
+	assert.equal(savedDocument(), undefined)
+	review().props.onClose()
+	await page.flush()
+	assert.equal(review(), undefined)
+	assert.equal(restoredFocus, true)
+	assert.equal(page.writes.length, 0)
+})
 
 for (const [label, changes] of [
 	["issued", { status: "posted", postingStatus: "posted" }],
@@ -5371,12 +5517,30 @@ function deliveryAction(page, label) {
 	return button
 }
 
+test("creating buyer Link and QR shares refreshes the register and the matching history", async () => {
+	const invoice = mixedVatInvoice({ status: "paid", postingStatus: "posted" })
+	const page = await mount({ invoices: [invoice] })
+	deliveryAction(page, "Copy buyer link").props.onClick()
+	await page.flush()
+	const sharing = page.nodes().find(node => node.type === "InvoiceQrEnlargeDialog")
+	assert.equal(sharing.props.open, true)
+	assert.deepEqual(page.invalidations, [])
+	await sharing.props.onCreateBuyerLink(invoice.id)
+	assert.deepEqual(
+		page.writes.map(write => [write.kind, write.payload?.id]),
+		[["buyerLink", invoice.id]]
+	)
+	assert.ok(page.invalidations.some(([key]) => key === "invoiceList"))
+	assert.ok(page.invalidations.some(([key, id]) => key === "deliveryHistory" && id === invoice.id))
+	assert.deepEqual(page.deliveryHistoryReads, [])
+})
+
 for (const [status, label] of [
-	[null, "No recorded send"],
-	["pending", "Sending"],
-	["sent", "SMTP accepted"],
-	["failed", "Failed"],
-	["unknown", "Unknown (legacy)"],
+	[null, "No recorded delivery"],
+	["pending", "Email sending"],
+	["sent", "Email accepted"],
+	["failed", "Email failed"],
+	["unknown", "Legacy delivery"],
 ]) {
 	test(`buyer delivery ${status ?? "unset"} is separate from the paid invoice in the register`, async () => {
 		const invoice = mixedVatInvoice({
@@ -5417,6 +5581,207 @@ for (const [status, label] of [
 		assert.equal(page.writes.length, 0)
 	})
 }
+
+test("the delivery column shows recorded buyer channels without hiding the invoice status", async () => {
+	const invoice = mixedVatInvoice({
+		status: "paid",
+		postingStatus: "posted",
+		buyerDeliveryStatus: "sent",
+		buyerAccessModes: ["email", "link", "qr", "legacy"],
+	})
+	const page = await mount({ invoices: [invoice] })
+	const delivery = page
+		.nodes()
+		.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
+	assert.equal(delivery.props["data-label"], "Delivery mode")
+	assert.deepEqual(
+		nodes(delivery)
+			.filter(node => node.type === "Badge")
+			.map(text),
+		["Email link accessed", "Link accessed", "QR accessed", "Link / QR accessed"]
+	)
+	assert.doesNotMatch(text(delivery), /Email accepted/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("clicking delivery badges opens invoice-specific history filtered to each recorded channel", async () => {
+	const invoice = mixedVatInvoice({
+		id: 129,
+		status: "paid",
+		postingStatus: "posted",
+		buyerDeliveryStatus: "sent",
+		buyerAccessModes: ["email", "link", "qr", "legacy"],
+	})
+	const other = mixedVatInvoice({
+		status: "paid",
+		postingStatus: "posted",
+		buyerDeliveryStatus: "sent",
+	})
+	const accessEvent = {
+		status: "accessed",
+		attemptId: null,
+		recipient: null,
+		messageId: null,
+		errorCategory: null,
+		format: "html",
+	}
+	const events = [
+		{
+			id: 1,
+			status: "sent",
+			channel: "smtp",
+			occurredAt: "2026-12-02T01:01:01.000Z",
+			attemptId: 7,
+			recipient: "buyer@example.test",
+			messageId: "<smtp-message@example.test>",
+			errorCategory: null,
+		},
+		{ ...accessEvent, id: 2, channel: "email-link", occurredAt: "2026-12-02T02:02:02.000Z" },
+		{ ...accessEvent, id: 3, channel: "link", occurredAt: "2026-12-02T03:03:03.000Z" },
+		{ ...accessEvent, id: 4, channel: "qr", occurredAt: "2026-12-02T04:04:04.000Z" },
+		{ ...accessEvent, id: 5, channel: "link-or-qr", occurredAt: "2026-12-02T05:05:05.000Z" },
+	]
+	const displayTimes = ["9:01:01 AM", "10:02:02 AM", "11:03:03 AM", "12:04:04 PM", "1:05:05 PM"]
+	const page = await mount({
+		invoices: [other, invoice],
+		deliveryHistoryById: { [invoice.id]: events },
+	})
+	const history = () =>
+		page.nodes().find(node => node.props["data-testid"] === "buyer-delivery-history")
+	const historyDialog = () =>
+		page.nodes().find(node => node.type === "Dialog" && nodes(node).includes(history()))
+	assert.deepEqual(page.deliveryHistoryReads, [])
+	for (const [badge, title, expectedEvents] of [
+		["Email link accessed", /Email history/, [0, 1]],
+		["Link accessed", /Link history/, [2]],
+		["QR accessed", /QR history/, [3]],
+		["Link / QR accessed", /Link \/ QR history/, [4]],
+	]) {
+		const delivery = page
+			.nodes()
+			.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
+		const button = nodes(delivery).find(node => node.type === "Button" && text(node) === badge)
+		assert.ok(button, `${badge} is available for the selected invoice`)
+		button.props.onClick({ currentTarget: { isConnected: true, focus() {} } })
+		await page.flush()
+		const dialog = historyDialog()
+		assert.equal(dialog?.props.open, true)
+		assert.match(text(nodes(dialog).find(node => node.type === "DialogTitle")), title)
+		for (const [index, time] of displayTimes.entries()) {
+			assert.equal(
+				text(history()).includes(time),
+				expectedEvents.includes(index),
+				`${badge}: ${time}`
+			)
+		}
+		dialog.props.onOpenChange(false)
+		await page.flush()
+	}
+	assert.deepEqual(page.deliveryHistoryReads, [invoice.id])
+	assert.equal(page.writes.length, 0, "opening a delivery badge only reads history")
+})
+
+test("Link and QR show their creation times before opening and the first opening when recorded", async () => {
+	const createdOnly = mixedVatInvoice({
+		status: "paid",
+		postingStatus: "posted",
+		buyerCreatedModes: ["link", "qr"],
+	})
+	const linkOpened = mixedVatInvoice({
+		id: 129,
+		status: "paid",
+		postingStatus: "posted",
+		buyerCreatedModes: ["link", "qr"],
+		buyerAccessModes: ["link"],
+	})
+	const metadata = { attemptId: null, recipient: null, messageId: null, errorCategory: null }
+	const createdLink = {
+		...metadata,
+		id: 11,
+		status: "created",
+		channel: "link",
+		occurredAt: "2026-12-02T01:01:01.000Z",
+		firstOpenedAt: null,
+	}
+	const createdQr = {
+		...createdLink,
+		id: 12,
+		channel: "qr",
+		occurredAt: "2026-12-02T02:02:02.000Z",
+	}
+	const firstOpenedAt = "2026-12-02T03:03:03.000Z"
+	const page = await mount({
+		invoices: [createdOnly, linkOpened],
+		deliveryHistoryById: {
+			[createdOnly.id]: [createdQr, createdLink],
+			[linkOpened.id]: [
+				{
+					...metadata,
+					id: 13,
+					status: "accessed",
+					channel: "link",
+					occurredAt: "2026-12-02T04:04:04.000Z",
+					firstOpenedAt,
+					format: "html",
+				},
+				createdQr,
+				{ ...createdLink, firstOpenedAt },
+			],
+		},
+	})
+	const delivery = id =>
+		page.nodes().find(node => node.props["data-testid"] === `invoice-${id}-buyer-delivery`)
+	const history = () =>
+		page.nodes().find(node => node.props["data-testid"] === "buyer-delivery-history")
+	const historyDialog = () =>
+		page.nodes().find(node => node.type === "Dialog" && nodes(node).includes(history()))
+	assert.deepEqual(
+		nodes(delivery(createdOnly.id))
+			.filter(node => node.type === "Button")
+			.map(text),
+		["Link created", "QR created"]
+	)
+	for (const [invoice, badge, title, share, createdTime, openedTime] of [
+		[createdOnly, "Link created", /Link history/, createdLink, "9:01:01 AM", null],
+		[createdOnly, "QR created", /QR history/, createdQr, "10:02:02 AM", null],
+		[linkOpened, "Link accessed", /Link history/, createdLink, "9:01:01 AM", "11:03:03 AM"],
+	]) {
+		const button = nodes(delivery(invoice.id)).find(
+			node => node.type === "Button" && text(node) === badge
+		)
+		assert.ok(button, `${badge} appears in the invoice's Delivery mode column`)
+		button.props.onClick({ currentTarget: { isConnected: true, focus() {} } })
+		await page.flush()
+		const dialog = historyDialog()
+		assert.equal(dialog?.props.open, true)
+		assert.match(text(nodes(dialog).find(node => node.type === "DialogTitle")), title)
+		const shareCards = nodes(history()).filter(node =>
+			node.props["data-testid"]?.startsWith("buyer-share-event-")
+		)
+		assert.deepEqual(
+			shareCards.map(node => node.props["data-testid"]),
+			[`buyer-share-event-${share.channel}-${share.id}`],
+			"the badge filters out shares from the other channel"
+		)
+		const shareText = text(shareCards[0])
+		assert.match(shareText, /Created/)
+		assert.ok(shareText.includes(createdTime))
+		assert.match(shareText, /First opened/)
+		if (openedTime) {
+			assert.ok(
+				shareText.includes(openedTime),
+				"the creation card shows this share's first opening"
+			)
+			assert.doesNotMatch(shareText, /Not opened yet/)
+		} else {
+			assert.match(shareText, /Not opened yet/)
+		}
+		dialog.props.onOpenChange(false)
+		await page.flush()
+	}
+	assert.deepEqual(page.deliveryHistoryReads, [createdOnly.id, linkOpened.id])
+	assert.equal(page.writes.length, 0, "inspecting share timestamps never generates new links")
+})
 
 test("delivery history is requested only on opening and shows SMTP evidence and unknown legacy methods", async () => {
 	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
@@ -5481,7 +5846,7 @@ test("a pending email disables repeated sends, refreshes records on settlement a
 				.nodes()
 				.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
 		),
-		"Sending"
+		"Email sending"
 	)
 	assert.equal(invoice.status, "paid")
 	invoice.buyerDeliveryStatus = "sent"
@@ -5497,7 +5862,7 @@ test("a pending email disables repeated sends, refreshes records on settlement a
 				.nodes()
 				.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
 		),
-		"SMTP accepted"
+		"Email accepted"
 	)
 	assert.match(page.text(), /accepted by SMTP.*does not confirm receipt by the buyer/)
 	await page.flush()
@@ -5557,7 +5922,7 @@ test("an unconfirmed SMTP outcome stays pending and directs review without anoth
 				.nodes()
 				.find(node => node.props["data-testid"] === `invoice-${invoice.id}-buyer-delivery`)
 		),
-		"Sending"
+		"Email sending"
 	)
 	await page.flush()
 	assert.equal(page.writes.filter(row => row.kind === "email").length, 1)
@@ -5592,6 +5957,112 @@ test("offline email is disabled and its handler never invokes a send mutation or
 	send.props.onClick()
 	await page.flush()
 	assert.match(page.text(), /Connect to the internet.*Direct email requests are not queued offline/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("Incomplete drafts shows saved electronic drafts with missing fields and lists what to review", async () => {
+	const draft = mixedVatInvoice({ branchId: 1, customerId: 1, status: "draft" })
+	const incomplete = {
+		...draft,
+		customerId: null,
+		branchId: null,
+		transactionDate: null,
+		lineItems: [],
+	}
+	const page = await mount({
+		branches: registeredInvoiceBranches,
+		invoices: [
+			{ ...incomplete, id: 21 },
+			{
+				...draft,
+				id: 22,
+				lineItems: [{ ...draft.lineItems[0], description: "", quantity: "0", unitPrice: "-1" }],
+			},
+			{ ...draft, id: 23, lineItems: [{ ...draft.lineItems[0], unitPrice: "0.00" }] },
+			{ ...incomplete, id: 24, status: "paid" },
+			{ ...incomplete, id: 25, recordOrigin: "historical" },
+			{ ...incomplete, id: 26, manualSerial: "SOURCE-PAPER-1" },
+			{ ...incomplete, id: 27, pendingSync: true },
+		],
+	})
+	const invoiceRows = () =>
+		page
+			.nodes()
+			.map(node => node.props?.["data-testid"])
+			.filter(id => /^invoice-\d+-buyer-delivery$/.test(id ?? ""))
+	const filter = page
+		.nodes()
+		.find(node => node.type === "SelectItem" && node.props.value === "incomplete_drafts")
+	assert.equal(text(filter), "Incomplete drafts")
+	assert.equal(invoiceRows().length, 7)
+
+	await page.select("sales-invoice-status", "incomplete_drafts")
+	assert.deepEqual(invoiceRows(), ["invoice-21-buyer-delivery", "invoice-22-buyer-delivery"])
+	assert.match(page.text(), /Review issuing branch, customer, invoice date, line items/)
+	assert.match(page.text(), /Review item description, positive quantity, unit price/)
+	assert.equal(page.writes.length, 0)
+
+	await page.select("sales-invoice-status", "all")
+	assert.equal(invoiceRows().length, 7)
+})
+
+test("reconciliation opens the branch's incomplete drafts, saves the existing invoice and clears the finding", async () => {
+	const branch = registeredInvoiceBranches[0]
+	const invoice = mixedVatInvoice({
+		branchId: Number(branch.id),
+		customerId: 1,
+		status: "draft",
+		invoiceNo: null,
+		lineItems: [{ ...mixedVatInvoice().lineItems[0], description: "", taxConfigId: 15 }],
+	})
+	const page = await mount({
+		initialStatus: "incomplete_drafts",
+		series: salesSeries,
+		invoices: [invoice],
+		branchWorkspace: {
+			branchId: Number(branch.id),
+			branches: [{ ...branch, id: Number(branch.id) }],
+		},
+		branches: registeredInvoiceBranches,
+		customers: [{ id: "1", name: "Test buyer", status: "Active" }],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		taxes: [{ id: "15", code: "VAT", name: "VAT", taxType: "vatable", rate: "0.12" }],
+		onUpdate: async payload => Object.assign(invoice, payload),
+	})
+	assert.ok(
+		page.invoiceListInputs.some(
+			input => input.status === "draft" && input.branchId === Number(branch.id)
+		)
+	)
+	assert.match(page.text(), /Review item description/)
+	const post = page.nodes().find(node => node.type === "Button" && text(node).trim() === "Post")
+	assert.equal(post.props.disabled, true)
+	await post.props.onClick()
+	assert.equal(page.writes.length, 0)
+	await page.edit()
+	page.input("invoice-line-0-articles", "Reconciled description")
+	await page.submit("Save corrected draft")
+	assert.deepEqual(
+		page.writes.map(write => write.kind),
+		["update"]
+	)
+	assert.equal(page.writes[0].payload.id, invoice.id)
+	assert.equal(invoice.status, "draft")
+	assert.match(page.text(), /No incomplete drafts match these filters/)
+})
+
+test("reconciliation flags an unassigned legacy draft for branch review without offering a write", async () => {
+	const page = await mount({
+		initialStatus: "incomplete_drafts",
+		branchWorkspace: { branchId: null, branches: [] },
+		invoices: [mixedVatInvoice({ status: "draft", branchId: null })],
+	})
+	assert.match(page.text(), /An administrator must review the issuing branch/)
+	const edit = page.nodes().find(node => node.type === "Button" && text(node).trim() === "Edit")
+	assert.equal(edit.props.disabled, true)
+	edit.props.onClick()
+	await page.flush()
+	assert.equal(page.editorOpen(), false)
 	assert.equal(page.writes.length, 0)
 })
 
@@ -5671,6 +6142,48 @@ test("a concrete workspace branch is retained when a draft opens before branch s
 	assert.equal(page.draft().branchId, "22")
 	assert.equal(page.preview().props.receipt.branchId, "22")
 	assert.equal(page.writes.length, 0)
+})
+test("an invoice preview uses the selected branch's resolved number and permitted range", async () => {
+	const page = await mount({
+		series: {
+			...salesSeries,
+			branchId: 22,
+			prefix: "BR2-",
+			startNo: 40,
+			nextNo: 42,
+			endNo: 80,
+			ptuNo: "PTU-002",
+		},
+		branches: registeredInvoiceBranches,
+		branchWorkspace: { branchId: 22, isAdmin: true },
+	})
+	await page.create()
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.documentNo, "BR2-000042")
+	assert.equal(receipt.approvedInclusiveSeries, "BR2-000040 to BR2-000080")
+	assert.equal(receipt.ptuNo, "PTU-002")
+})
+
+test("a branch cannot use a number returned for the old workspace", async () => {
+	const page = await mount({
+		series: { ...salesSeries, branchId: 21, prefix: "BR1-" },
+		branches: registeredInvoiceBranches,
+		branchWorkspace: { branchId: 22, isAdmin: true },
+	})
+	await page.create()
+	assert.equal(page.preview().props.receipt.documentNo, "Not assigned")
+	await page.submitBlocked()
+})
+
+test("a branch without a series routes setup to its branch settings", async () => {
+	const page = await mount({
+		branches: registeredInvoiceBranches,
+		branchWorkspace: { branchId: 22, isAdmin: true },
+	})
+	await page.create()
+	assert.ok(page.nodes().some(node => node.props.href === "/settings/branches"))
+	assert.ok(page.nodes().every(node => node.type !== "InvoiceSeriesSetup"))
+	await page.submitBlocked()
 })
 test("All branches directs branch selection to the workspace and cannot issue a draft", async () => {
 	const page = await mount({

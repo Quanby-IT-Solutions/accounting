@@ -4,6 +4,7 @@ export { MAX_INVOICE_SERIAL }
 
 export type InvoiceNumbering = {
 	companyId: string
+	branchId?: number
 	documentType: "sales_invoice" | "service_invoice" | "commercial_invoice"
 	prefix: string
 	startNo: number
@@ -23,7 +24,8 @@ export type InvoiceNumbering = {
 export function normalizeInvoiceNumbering(
 	value: unknown,
 	companyId: string,
-	documentType: InvoiceNumbering["documentType"]
+	documentType: InvoiceNumbering["documentType"],
+	branchId?: number
 ): InvoiceNumbering | null {
 	if (
 		!value ||
@@ -36,6 +38,11 @@ export function normalizeInvoiceNumbering(
 	const raw = value as Record<string, unknown>
 	if (
 		(raw.companyId !== undefined && raw.companyId !== companyId) ||
+		(branchId !== undefined && raw.branchId !== branchId) ||
+		(raw.branchId != null &&
+			(typeof raw.branchId !== "number" ||
+				!Number.isSafeInteger(raw.branchId) ||
+				raw.branchId < 1)) ||
 		(raw.documentType !== undefined &&
 			raw.documentType !== documentType &&
 			raw.documentType !== "invoice") ||
@@ -60,6 +67,7 @@ export function normalizeInvoiceNumbering(
 		return null
 	const series: InvoiceNumbering = {
 		companyId,
+		...(typeof raw.branchId === "number" ? { branchId: raw.branchId } : {}),
 		documentType,
 		prefix: raw.prefix,
 		startNo: startNo as number,

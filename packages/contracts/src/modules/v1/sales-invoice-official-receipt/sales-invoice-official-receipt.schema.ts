@@ -20,6 +20,17 @@ const NonNegativeMoneyStringSchema = MoneyStringSchema.refine(
 	value => Number.isFinite(Number(value)) && Number(value) >= 0,
 	"Amount must be zero or greater."
 )
+const WithholdingAllocationAmountSchema = z
+	.string()
+	.trim()
+	.regex(/^\d{1,14}(?:\.\d{1,2})?$/)
+export const WithholdingTaxAllocationSchema = z.strictObject({
+	vatable: WithholdingAllocationAmountSchema.optional(),
+	zero_rated: WithholdingAllocationAmountSchema.optional(),
+	vat_exempt: WithholdingAllocationAmountSchema.optional(),
+	non_vat: WithholdingAllocationAmountSchema.optional(),
+})
+export type WithholdingTaxAllocation = z.infer<typeof WithholdingTaxAllocationSchema>
 
 const BeneficiaryIdTypeSchema = z.enum(BENEFICIARY_ID_TYPES)
 const VerifiedQuantitySchema = z
@@ -333,6 +344,8 @@ export const SalesInvoiceSchema = z.object({
 	buyerEmail: z.string().nullable().optional(),
 	buyerDeliveryStatus: z.enum(["pending", "sent", "failed", "unknown"]).nullable().optional(),
 	buyerDeliveryAt: DateTimeStringSchema.nullable().optional(),
+	buyerAccessModes: z.array(z.enum(["email", "link", "qr", "legacy"])).optional(),
+	buyerCreatedModes: z.array(z.enum(["link", "qr"])).optional(),
 	sendToBuyerOnPost: z.boolean().nullable().optional(),
 	manualSerial: z.string().nullable().optional(),
 	downtimeReason: z.string().nullable().optional(),
@@ -386,6 +399,7 @@ export const SalesInvoiceSchema = z.object({
 	netAmount: MoneyStringSchema,
 	scPwdDiscount: MoneyStringSchema,
 	withholdingTax: MoneyStringSchema,
+	withholdingTaxAllocation: WithholdingTaxAllocationSchema.nullish(),
 	additionalVat: MoneyStringSchema,
 	totalAmountDue: MoneyStringSchema,
 	amountPaid: MoneyStringSchema,
@@ -479,6 +493,7 @@ export const CreateSalesInvoiceSchema = z
 			.optional(),
 		scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
 		withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
+		withholdingTaxAllocation: WithholdingTaxAllocationSchema.nullish(),
 		additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
 		ownBilling: z.boolean().optional(),
 		referenceInvoiceNo: z.string().trim().max(40).optional(),
@@ -545,6 +560,7 @@ export const UpdateSalesInvoiceSchema = z
 			.optional(),
 		scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
 		withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
+		withholdingTaxAllocation: WithholdingTaxAllocationSchema.nullish(),
 		additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
 		ownBilling: z.boolean().optional(),
 		referenceInvoiceNo: z.string().trim().max(40).optional(),

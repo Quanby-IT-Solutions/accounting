@@ -309,6 +309,7 @@ async function templateFixture(
 			: undefined,
 		refetch: async () => undefined,
 	}
+	const access = { data: { canWrite: false }, isError: false, isFetching: false }
 	const companyScope = scopedCompanyId ?? (storedTemplate ? query.data.companyId : null)
 	const typedQueries = Object.fromEntries(
 		Object.entries(templateResponsesByType).map(([type, value]) => [
@@ -404,8 +405,12 @@ async function templateFixture(
 			"@/features/sales-invoice-official-receipt/components/receipt-template-editor": {
 				ReceiptTemplateEditor,
 			},
-			"@/features/invoice-setup/components/invoice-setup-overview": {
-				InvoiceSetupOverview: "InvoiceSetupOverview",
+			"@/features/branch-workspaces/components/branch-workspaces-provider": {
+				useOptionalBranchWorkspaces: () => ({ identity: { companyId: companyScope } }),
+			},
+			"@tanstack/react-query": { useQuery: () => access },
+			"@/services/orpc/client": {
+				orpc: { einvoiceFunctional: { branchDirectory: { queryOptions: () => ({}) } } },
 			},
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": {
 				...receiptTemplate,
@@ -455,7 +460,7 @@ async function templateFixture(
 		routed,
 		refreshes,
 		editor: () => nodes(runtime.render(Page)).find(node => node.type === ReceiptTemplateEditor),
-		overview: () => nodes(tree).find(node => node.type === "InvoiceSetupOverview"),
+		access,
 		async reloadType(type, patch) {
 			Object.assign(typedQueries[type], patch)
 			if (patch.data)
@@ -511,7 +516,7 @@ test("Invoice Setup starts read-only and reuses the existing editor without comp
 		nodes(tree).find(node => node.type === "PsmsModulePage").props.title,
 		"Invoice Setup"
 	)
-	assert.ok(fixture.overview())
+	assert.doesNotMatch(text(tree), /Current workspace|Set up your invoices/i)
 	assert.equal(
 		nodes(tree).some(node => node.type === "InvoiceFooterSettings"),
 		false
@@ -543,18 +548,16 @@ test("verified Invoice Setup write access uses the existing save path and can be
 		},
 		{ pathname: "/accounting/invoice-setup", onboarding: false }
 	)
-	fixture.overview().props.onWriteAccessChange(true)
+	fixture.access.data.canWrite = true
 	fixture.render()
 	assert.equal(fixture.editor().props.readOnly, false)
-	assert.equal(fixture.overview().props.invoiceNumberDigits, 8)
-	assert.equal(fixture.overview().props.documentType, "sales_invoice")
 	fixture.editor().props.onTemplateChange({ brandName: "Edited business" })
 	fixture.render()
 	await fixture.editor().props.onSave()
 	assert.equal(fixture.mutations.length, 1)
 	assert.equal(fixture.mutations[0].companyId, "company-a")
 	assert.equal(fixture.mutations[0].brandName, "Edited business")
-	fixture.overview().props.onWriteAccessChange(false)
+	fixture.access.data.canWrite = false
 	fixture.render()
 	assert.equal(fixture.editor().props.readOnly, true)
 	fixture.editor().props.onTemplateChange({ brandName: "Blocked later" })
@@ -562,6 +565,12 @@ test("verified Invoice Setup write access uses the existing save path and can be
 	assert.equal(fixture.mutations.length, 1)
 	assert.equal(fixture.editor().props.template.brandName, "Edited business")
 	assert.deepEqual(fixture.skipped, [])
+	fixture.access.data.canWrite = true
+	fixture.access.isFetching = true
+	assert.equal(fixture.editor().props.readOnly, true)
+	fixture.access.isFetching = false
+	fixture.access.isError = true
+	assert.equal(fixture.editor().props.readOnly, true)
 })
 
 for (const readOnlyWorkspace of [false, true]) {
@@ -579,9 +588,8 @@ for (const readOnlyWorkspace of [false, true]) {
 				role: "accountant",
 			}
 		)
-		fixture.overview().props.onWriteAccessChange(readOnlyWorkspace)
+		fixture.access.data.canWrite = readOnlyWorkspace
 		fixture.render()
-		assert.equal(fixture.overview().props.readOnly, readOnlyWorkspace)
 		assert.equal(fixture.editor().props.readOnly, true)
 		await fixture.editor().props.onSave()
 		assert.deepEqual(fixture.mutations, [])
@@ -623,7 +631,7 @@ test("Invoice Setup resolves the company's Non-VAT format before showing any leg
 	assert.equal(preview.props.receipt.exemptSales, 0)
 	assert.equal(preview.props.receipt.branchName, "")
 	assert.equal(preview.props.receipt.sellerBranchCode, "")
-	fixture.overview().props.onWriteAccessChange(true)
+	fixture.access.data.canWrite = true
 	fixture.render()
 	fixture.editor().props.onTemplateTypeChange("non_vat_mixed_invoice")
 	await fixture.reloadType("non_vat_mixed_invoice", {})
@@ -649,7 +657,6 @@ test("Invoice Setup waits for its correct typed template rather than hydrating s
 		}
 	)
 	assert.equal(fixture.editor(), undefined)
-	assert.equal(fixture.overview(), undefined)
 	await fixture.reloadType("non_vat_invoice", {
 		isFetching: false,
 		data: { brandName: "Keystar", sellerVatRegistrationType: "non_vat" },

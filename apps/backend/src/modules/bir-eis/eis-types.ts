@@ -30,6 +30,7 @@ export type EisTransportResult = {
 	code: string
 	httpStatus?: number
 	remoteReference?: string
+	providerRespondedAt?: string
 	retryAfterMs?: number
 	/** False only when the transport can prove that the invoice POST was not accepted. */
 	ambiguous?: boolean
@@ -45,6 +46,7 @@ export type EisJob = {
 	environment: "certification"
 	snapshot: Record<string, unknown>
 	payloadHash: string
+	documentUids?: string[]
 	submitId: string | null
 	submittedAt: string | null
 	reconciliationStartedAt: string | null
@@ -58,9 +60,14 @@ export type EisJob = {
 	createdAt: string
 }
 
+export type EisDocumentUidPreparation =
+	| { kind: "ready"; documentUids: string[] }
+	| { kind: "configuration_required" | "needs_review"; code: string }
+
 export interface EisTransport {
 	/** Pure configuration/ID preparation; no network calls. */
 	createSubmitId(job: EisJob): string | null
+	prepareDocumentUids(job: EisJob, submitId: string): EisDocumentUidPreparation
 	submit(job: EisJob, signal: AbortSignal): Promise<EisTransportResult>
 	inquire(job: EisJob, signal: AbortSignal): Promise<EisTransportResult>
 }
@@ -70,6 +77,7 @@ export type EisCompletion = {
 	code: string
 	httpStatus?: number
 	remoteReference?: string
+	providerRespondedAt?: string
 	delayMs: number | null
 	reconcileRequired: boolean
 	incrementRetry: boolean
@@ -79,7 +87,11 @@ export type EisCompletion = {
 export interface EisRepository {
 	claim(companyId?: string): Promise<EisJob | null>
 	/** Fences the lease and records the stable ID/uncertainty before any invoice POST. */
-	prepareSubmission(job: EisJob, submitId: string): Promise<boolean>
+	prepareSubmission(
+		job: EisJob,
+		submitId: string,
+		documentUids: string[]
+	): Promise<boolean | "uid_conflict" | "uid_mismatch">
 	finish(job: EisJob, result: EisCompletion): Promise<boolean>
 }
 
@@ -106,8 +118,15 @@ export type EisAttempt = {
 	status: string
 	httpStatus: number | null
 	startedAt: string
+	preparedAt?: string | null
+	isRetransmission?: boolean | null
 	completedAt: string | null
 	error: string | null
+	resultCode?: string | null
+	acknowledgmentId?: string | null
+	acknowledgedAt?: string | null
+	providerRespondedAt?: string | null
+	rejectionMessage?: string | null
 	documentResults: EisDocumentResult[]
 }
 

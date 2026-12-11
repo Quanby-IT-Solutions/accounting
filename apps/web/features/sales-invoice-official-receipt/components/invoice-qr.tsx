@@ -17,14 +17,21 @@ import {
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { env } from "@/env"
 
-import { parseBuyerInvoiceQr, parseInvoiceQr, publicBuyerInvoiceUrl } from "../lib/invoice-qr-link"
+import {
+	invoiceQrUrl,
+	parseBuyerInvoiceQr,
+	parseInvoiceQr,
+	publicBuyerInvoiceUrl,
+} from "../lib/invoice-qr-link"
 
-type BuyerInvoiceLink = {
-	invoiceId: number
+type BuyerShareLink = {
 	buyerUrl: string
+	buyerQrUrl?: string
 	expiresAt: string
 	invoiceNo: string
 }
+
+type BuyerInvoiceLink = BuyerShareLink & { invoiceId: number; buyerQrUrl: string }
 
 async function copyBuyerLink(value: string) {
 	try {
@@ -91,6 +98,27 @@ export function InvoiceQrCode({
 	)
 }
 
+export function InvoiceStaffQr({ invoiceId, label }: { invoiceId: number; label: string }) {
+	const [origin, setOrigin] = useState("")
+	useEffect(() => setOrigin(window.location.origin), [])
+
+	if (!origin || !Number.isSafeInteger(invoiceId) || invoiceId <= 0) return null
+
+	return (
+		<QRCodeSVG
+			value={invoiceQrUrl(origin, invoiceId)}
+			size={96}
+			level="M"
+			marginSize={4}
+			bgColor="#fff"
+			fgColor="#000"
+			role="img"
+			aria-label={`Staff QR for invoice ${label}`}
+			className="aspect-square h-auto w-full max-w-24 rounded-sm border bg-white"
+		/>
+	)
+}
+
 export function InvoiceQrEnlargeDialog({
 	invoiceId,
 	label,
@@ -106,7 +134,7 @@ export function InvoiceQrEnlargeDialog({
 	canShare: boolean
 	copyOnReady?: boolean
 	onOpenChange: (open: boolean) => void
-	onCreateBuyerLink: (invoiceId: number) => Promise<Omit<BuyerInvoiceLink, "invoiceId">>
+	onCreateBuyerLink: (invoiceId: number) => Promise<BuyerShareLink>
 }) {
 	const cache = useRef(new Map<number, BuyerInvoiceLink>())
 	const requests = useRef(new Map<number, Promise<BuyerInvoiceLink>>())
@@ -145,18 +173,20 @@ export function InvoiceQrEnlargeDialog({
 			request = Promise.resolve()
 				.then(() => createLink.current(requestedId))
 				.then(result => {
-					const buyerUrl = publicBuyerInvoiceUrl(
-						result.buyerUrl,
-						window.location.origin,
-						env.NEXT_PUBLIC_APP_URL
-					)
+					const origin = window.location.origin
+					const buyerUrl = publicBuyerInvoiceUrl(result.buyerUrl, origin, env.NEXT_PUBLIC_APP_URL)
+					const buyerQrUrl =
+						result.buyerQrUrl === undefined
+							? buyerUrl
+							: publicBuyerInvoiceUrl(result.buyerQrUrl, origin, env.NEXT_PUBLIC_APP_URL)
 					if (
 						!buyerUrl ||
+						!buyerQrUrl ||
 						!result.invoiceNo?.trim() ||
 						!(Date.parse(result.expiresAt) > Date.now())
 					)
 						throw new Error("The buyer link could not be verified. Try again.")
-					const confirmed = { ...result, invoiceId: requestedId, buyerUrl }
+					const confirmed = { ...result, invoiceId: requestedId, buyerUrl, buyerQrUrl }
 					cache.current.set(requestedId, confirmed)
 					return confirmed
 				})
@@ -218,7 +248,7 @@ export function InvoiceQrEnlargeDialog({
 					<>
 						<div className="flex justify-center rounded-md border bg-white p-4 text-black">
 							<QRCodeSVG
-								value={activeLink.buyerUrl}
+								value={activeLink.buyerQrUrl}
 								size={220}
 								level="M"
 								bgColor="#fff"

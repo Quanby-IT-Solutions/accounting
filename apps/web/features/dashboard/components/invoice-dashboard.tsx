@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 
+import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { Button } from "@/core/components/ui/button"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
@@ -83,7 +84,9 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 					View invoices <span aria-hidden="true">→</span>
 				</Button>
 			</header>
-			{!identityReady ? (
+			{!identityReady && (isPending || workspace.isSwitching) ? (
+				<WorkspacePageSkeleton pathname="/dashboard" contentOnly />
+			) : !identityReady ? (
 				<div className={styles.notice} role="status">
 					{isPending
 						? "Verifying your dashboard access…"

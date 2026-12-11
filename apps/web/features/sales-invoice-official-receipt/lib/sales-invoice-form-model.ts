@@ -1,4 +1,9 @@
-import { calculateInvoiceAmounts } from "@repo/contracts/invoice-calculation"
+import type { WithholdingTaxAllocation } from "@repo/contracts"
+import {
+	calculateInvoiceAmounts,
+	invoiceMoney,
+	parseInvoiceMoneyCents,
+} from "@repo/contracts/invoice-calculation"
 import {
 	commitStatutoryBenefitUsage,
 	createStatutoryBenefitState,
@@ -48,6 +53,58 @@ export type InvoiceTaxOption = {
 	id: string
 	taxType: "vatable" | "vat_exempt" | "zero_rated" | "non_vat" | "out_of_scope"
 	rate: string
+}
+
+const withholdingClasses = [
+	{ taxType: "vatable", label: "VATable sales" },
+	{ taxType: "vat_exempt", label: "VAT-exempt sales" },
+	{ taxType: "zero_rated", label: "Zero-rated sales" },
+] as const
+
+export function resolveInvoiceWithholdingAllocation(
+	withholdingTax: string,
+	lines: readonly { taxType?: string | null; revenueAmount: string }[],
+	entered: WithholdingTaxAllocation
+) {
+	const noAllocation = { classes: [], allocation: null, error: null }
+	const total = parseInvoiceMoneyCents(withholdingTax)
+	if (total === null || total === 0n) return noAllocation
+
+	const revenue = new Map<string, bigint>()
+	for (const { taxType, revenueAmount } of lines) {
+		const amount = parseInvoiceMoneyCents(revenueAmount)
+		if (!taxType || amount === null || !withholdingClasses.some(row => row.taxType === taxType))
+			return noAllocation
+		revenue.set(taxType, (revenue.get(taxType) ?? 0n) + amount)
+	}
+	const classes = withholdingClasses.filter(({ taxType }) => revenue.has(taxType))
+	if (classes.length < 2) return noAllocation
+
+	const allocation: WithholdingTaxAllocation = {}
+	let allocated = 0n
+	for (const taxType of Object.keys(entered) as (keyof WithholdingTaxAllocation)[]) {
+		const value = entered[taxType]?.trim()
+		if (!value) continue
+		const amount = parseInvoiceMoneyCents(value)
+		const cap = revenue.get(taxType)
+		if (amount === null || (amount > 0n && (cap === undefined || amount > cap))) {
+			return {
+				classes,
+				allocation: null,
+				error: "Use amounts within each invoice tax class’s sales, net of VAT and discounts.",
+			}
+		}
+		if (amount > 0n) allocation[taxType] = invoiceMoney(amount)
+		allocated += amount
+	}
+	if (allocated === 0n) return { classes, allocation: null, error: null }
+	return allocated === total
+		? { classes, allocation, error: null }
+		: {
+				classes,
+				allocation: null,
+				error: "Withholding by tax class must add up to the total withholding tax.",
+			}
 }
 
 export type InvoiceCustomerIdentity = {

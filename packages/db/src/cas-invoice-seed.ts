@@ -389,6 +389,28 @@ const MANIFEST_DDL = readFileSync(
 	"utf8"
 )
 
+/** Link each verified migrated invoice to the backup's durable batch manifest. */
+async function recordCasInvoiceMigration(
+	client: Client,
+	invoices: DumpTable,
+	sourceSha256: string
+) {
+	const idColumn = invoices.columns.indexOf("id")
+	const ids = invoices.rows.map(row => row[idColumn])
+	const result = await client.query(
+		`INSERT INTO public.audit_logs(company_id,branch_id,terminal_id,action,module,entity_name,entity_id,activity,new_values)
+		SELECT i.company_id,i.branch_id,i.terminal_id,'create','sales-invoice','sales_invoice',i.id::text,
+			'Migrated and verified original CAS invoice',jsonb_build_object(
+			'actorRole','database_operator','validationScope','cas-invoice-migration',
+			'validationResult','passed','migrationSourceSha256',$2::text,'sourceRecordId',i.id::text,
+			'recordOrigin',i.record_origin,'invoiceNo',i.invoice_no,'status',i.status)
+		FROM public.sales_invoice i WHERE i.id=ANY($1::integer[])`,
+		[ids, sourceSha256]
+	)
+	if (result.rowCount !== ids.length)
+		throw new Error("CAS invoice migration audit verification failed")
+}
+
 /** Import original records once; this never calls issuance, posting, mail or BIR services. */
 export async function seedCasInvoices(client: Client, args: CasSeedArguments) {
 	assertCasSeedTarget((await client.query(`SELECT current_database() AS name`)).rows[0]?.name)
@@ -545,6 +567,7 @@ export async function seedCasInvoices(client: Client, args: CasSeedArguments) {
 			`INSERT INTO public.invoicing_seed_imports(source_sha256,source_name,manifest) VALUES($1,$2,$3::jsonb)`,
 			[sha256, basename(args.backupPath), JSON.stringify(report)]
 		)
+		await recordCasInvoiceMigration(client, projected.tables.get("sales_invoice")!, sha256)
 		writeReport(args.reportPath, report)
 		await client.query("COMMIT")
 		return report

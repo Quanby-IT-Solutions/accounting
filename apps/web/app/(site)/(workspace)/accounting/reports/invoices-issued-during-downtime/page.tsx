@@ -8,6 +8,7 @@ import {
 	philippineDay,
 } from "@repo/contracts/downtime-invoice-report"
 
+import { DataTableSkeleton } from "@/core/components/data-table/data-table-skeleton"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import {
@@ -20,6 +21,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { Skeleton } from "@/core/components/ui/skeleton"
 import {
 	Table,
 	TableBody,
@@ -378,7 +380,9 @@ export default function DowntimeInvoicesReportPage() {
 					{ label: "VATable", value: money(totals?.vatable ?? 0) },
 					{ label: "VAT", value: money(totals?.vat ?? 0) },
 					{ label: "Total", value: money(totals?.total ?? 0) },
-				]}
+				].map(item =>
+					report.isLoading ? { ...item, value: <Skeleton className="h-6 w-24" /> } : item
+				)}
 			/>
 			<form
 				className="mb-4"
@@ -490,6 +494,8 @@ export default function DowntimeInvoicesReportPage() {
 				<p role="alert" className="text-destructive text-sm">
 					The downtime report could not be loaded.
 				</p>
+			) : report.isLoading ? (
+				<DataTableSkeleton columnCount={16} showPagination={false} />
 			) : (
 				<div className="overflow-x-auto">
 					<Table>

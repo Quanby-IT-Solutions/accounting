@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { philippineDay } from "@repo/contracts/downtime-invoice-report"
 
+import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
@@ -23,6 +24,7 @@ type FilterForm = {
 	status: string
 	delivery: string
 	search: string
+	ownBillingOnly: boolean
 }
 const statuses = [
 	"draft",
@@ -66,7 +68,15 @@ export function formatInvoiceReportMoney(value: string) {
 }
 function initialFilters(): FilterForm {
 	const to = philippineDay(new Date().toISOString())
-	return { from: `${to.slice(0, 8)}01`, to, branch: "", status: "", delivery: "", search: "" }
+	return {
+		from: `${to.slice(0, 8)}01`,
+		to,
+		branch: "",
+		status: "",
+		delivery: "",
+		search: "",
+		ownBillingOnly: false,
+	}
 }
 function filterInput(form: FilterForm): ReportInput {
 	return {
@@ -78,6 +88,7 @@ function filterInput(form: FilterForm): ReportInput {
 			? { deliveryStatus: form.delivery as NonNullable<ReportInput["deliveryStatus"]> }
 			: {}),
 		...(form.search.trim() ? { search: form.search.trim() } : {}),
+		...(form.ownBillingOnly ? { ownBillingOnly: true } : {}),
 	}
 }
 function validDay(day: string) {
@@ -119,9 +130,7 @@ export function InvoiceReportPanel({
 	const [exporting, setExporting] = useState(false)
 	const exportRequest = useRef<object | null>(null)
 	const appliedKey = JSON.stringify(applied)
-	const scopeKey = JSON.stringify({ companyId, userId, appliedKey })
-	const currentScope = useRef(scopeKey)
-	currentScope.current = scopeKey
+	const currentScope = useRef("")
 	useEffect(() => {
 		const update = () => setOnline(navigator.onLine)
 		update()
@@ -153,7 +162,7 @@ export function InvoiceReportPanel({
 		refetchOnWindowFocus: false,
 	})
 	const data = report.data
-	const ready = Boolean(
+	const reportFresh = Boolean(
 		companyId &&
 		userId &&
 		connected &&
@@ -164,6 +173,15 @@ export function InvoiceReportPanel({
 		!report.isPlaceholderData &&
 		report.fetchStatus !== "paused"
 	)
+	const ownBillingAvailable = reportFresh && data?.ownBillingAvailable === true
+	const ready = reportFresh && (!applied.ownBillingOnly || ownBillingAvailable)
+	const scopeKey = JSON.stringify({
+		companyId,
+		userId,
+		appliedKey,
+		...(applied.ownBillingOnly ? { ownBillingAvailable } : {}),
+	})
+	currentScope.current = scopeKey
 	const unapplied = JSON.stringify(filterInput(form)) !== appliedKey
 	const branchName = applied.branchId
 		? (branches.find(branch => String(branch.id) === String(applied.branchId))?.name ??
@@ -175,6 +193,12 @@ export function InvoiceReportPanel({
 		setFilterError(null)
 		if (!online || !navigator.onLine) {
 			setFilterError("Connect to the internet before applying report filters.")
+			return
+		}
+		if (form.ownBillingOnly && !ownBillingAvailable) {
+			setFilterError(
+				"ESP own billing is not currently available. Clear the own-billing filter before applying report filters."
+			)
 			return
 		}
 		if (!validDay(form.from) || !validDay(form.to) || form.from > form.to) {
@@ -203,6 +227,15 @@ export function InvoiceReportPanel({
 			setExporting(false)
 			setApplied(next)
 		}
+	}
+	function clearOwnBilling() {
+		exportRequest.current = null
+		setExporting(false)
+		setFilterError(null)
+		setForm(current => ({ ...current, ownBillingOnly: false }))
+		const next = { ...applied }
+		delete next.ownBillingOnly
+		setApplied(next)
 	}
 	async function exportCsv() {
 		if (exportRequest.current) return
@@ -259,6 +292,17 @@ export function InvoiceReportPanel({
 			}
 		}
 	}
+	if (
+		companyId &&
+		userId &&
+		connected &&
+		report.isPending &&
+		data === undefined &&
+		!report.isError &&
+		report.fetchStatus !== "paused"
+	)
+		return <WorkspacePageSkeleton pathname="/dashboard" contentOnly />
+
 	return (
 		<section
 			className={styles.dashboard}
@@ -455,10 +499,35 @@ export function InvoiceReportPanel({
 							onChange={event => setForm(current => ({ ...current, search: event.target.value }))}
 						/>
 					</div>
+					{ownBillingAvailable ? (
+						<div className="flex items-center gap-2 self-end pb-2">
+							<input
+								id="invoice-report-own-billing"
+								type="checkbox"
+								className="accent-primary size-4 rounded border"
+								checked={form.ownBillingOnly}
+								onChange={event =>
+									setForm(current => ({ ...current, ownBillingOnly: event.target.checked }))
+								}
+							/>
+							<Label htmlFor="invoice-report-own-billing">ESP own billing only</Label>
+						</div>
+					) : null}
 					<Button type="submit" variant="outline" disabled={!online || !companyId || !userId}>
 						Apply report filters
 					</Button>
 				</form>
+				{!ownBillingAvailable && (applied.ownBillingOnly || form.ownBillingOnly) ? (
+					<div className="space-y-2 text-sm">
+						<p role="status">
+							ESP own billing availability could not be verified. Clear this filter to return to the
+							standard report.
+						</p>
+						<Button type="button" variant="outline" size="sm" onClick={clearOwnBilling}>
+							Clear ESP own-billing filter
+						</Button>
+					</div>
+				) : null}
 				{filterError ? (
 					<p role="alert" className="text-destructive text-sm">
 						{filterError}
@@ -469,6 +538,7 @@ export function InvoiceReportPanel({
 					{applied.status?.replaceAll("_", " ") || "All invoice statuses"} ·{" "}
 					{applied.deliveryStatus ? deliveryLabels[applied.deliveryStatus] : "All email statuses"}
 					{applied.search ? ` · Search: ${applied.search}` : ""}.
+					{applied.ownBillingOnly ? " ESP own billing only." : ""}
 				</p>
 				{unapplied ? (
 					<p className="text-muted-foreground text-xs">
@@ -542,7 +612,7 @@ export function InvoiceReportPanel({
 												"Recorded tender refunds",
 												"Sales totals",
 											].map(label => (
-												<th key={label} scope="col" className="px-3 py-2 whitespace-nowrap">
+												<th key={label} scope="col" className="whitespace-nowrap px-3 py-2">
 													{label}
 												</th>
 											))}
@@ -555,10 +625,10 @@ export function InvoiceReportPanel({
 												className="border-t"
 												data-testid={`invoice-report-row-${row.id}`}
 											>
-												<td className="px-3 py-2 whitespace-nowrap">
+												<td className="whitespace-nowrap px-3 py-2">
 													{row.invoiceNo || "Not assigned"}
 												</td>
-												<td className="px-3 py-2 whitespace-nowrap">
+												<td className="whitespace-nowrap px-3 py-2">
 													{row.issueDate || "Not recorded"}
 												</td>
 												<td className="px-3 py-2">{row.branchName || "Not recorded"}</td>
@@ -576,7 +646,7 @@ export function InvoiceReportPanel({
 													row.outstanding,
 													row.tenderRefunds,
 												].map((amount, index) => (
-													<td key={index} className="px-3 py-2 whitespace-nowrap tabular-nums">
+													<td key={index} className="whitespace-nowrap px-3 py-2 tabular-nums">
 														{formatInvoiceReportMoney(amount)}
 													</td>
 												))}

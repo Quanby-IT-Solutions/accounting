@@ -50,6 +50,7 @@ function loadSource(path, modules, fetch) {
 						"./company-logo-upload",
 						"./company-registered-taxes",
 						"./setup-loading-skeleton",
+						"../components/setup-loading-skeleton",
 					].includes(name)
 				)
 					return new Proxy({}, { get: (_, key) => key })

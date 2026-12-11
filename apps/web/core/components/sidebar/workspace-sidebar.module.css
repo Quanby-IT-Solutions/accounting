@@ -1,36 +1,63 @@
 .sidebar {
-	--card: var(--workspace-surface);
 	--sidebar: var(--workspace-sidebar);
 	--muted: var(--workspace-muted);
-	--border: var(--workspace-border);
-	--input: var(--workspace-input);
+	--sidebar-accent: color-mix(in srgb, var(--sidebar-foreground) 7%, var(--sidebar));
+	--sidebar-accent-foreground: var(--sidebar-foreground);
 	--sidebar-border: var(--workspace-border);
-	border-right: 1px solid var(--sidebar-border);
+	border-color: var(--sidebar-border);
+}
+
+.sidebar[data-mobile="true"] {
+	background: var(--sidebar);
 }
 
 .sidebar [data-slot="sidebar-inner"] {
-	background: var(--sidebar);
+	border-radius: 0.875rem;
+	background: var(--workspace-surface);
+}
+
+@supports (backdrop-filter: blur(14px)) {
+	.sidebar [data-slot="sidebar-inner"] {
+		background: color-mix(in srgb, var(--workspace-surface) 92%, transparent);
+		backdrop-filter: blur(14px);
+	}
 }
 
 .header {
 	gap: 0;
-	padding: 20px 16px 18px;
+	padding: 0 12px 12px;
 }
 
 .brandLink {
-	min-height: 56px;
-	height: auto;
-	padding: 4px;
-	border-radius: 12px;
+	height: 48px;
+	margin-block: 4px;
+	padding: 0 8px;
+	border-radius: 6px;
 	background: transparent;
 }
 
-.brandLink > [data-slot="qaccounting-brand"] {
-	white-space: normal;
+.brandLink [data-slot="brand-copy"] {
+	padding: 0;
+}
+
+.brandLink [data-slot="brand-copy"] > span:first-child {
+	width: 124px;
+}
+
+.brandLink [data-slot="brand-tagline"] {
+	display: none;
 }
 
 .brandLink:hover {
 	background: var(--sidebar-accent);
+}
+
+.switchers {
+	display: grid;
+	min-width: 0;
+	gap: 2px;
+	padding-block: 6px 10px;
+	border-block-end: 1px solid var(--sidebar-border);
 }
 
 .quickActionMenu {
@@ -60,7 +87,7 @@
 }
 
 .sourcePurchaseIcon {
-	background: color-mix(in srgb, var(--brand-gold) 20%, var(--card));
+	background: color-mix(in srgb, var(--brand-verified) 20%, var(--card));
 	color: var(--setup-marker-foreground);
 }
 
@@ -77,32 +104,30 @@
 }
 
 .navigation {
-	padding: 2px 12px 20px;
+	padding: 1px 12px 16px;
 }
 
 .workspaceLabel {
 	height: auto;
-	margin-bottom: 10px;
-	padding: 0 11px;
+	margin-bottom: 5px;
+	padding: 0 8px;
 	color: var(--muted-foreground);
-	font-size: var(--type-2xs);
-	font-weight: 600;
-	line-height: 18px;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
+	font-size: var(--type-xs);
+	font-weight: 500;
+	line-height: 20px;
 }
 
 .menu {
-	gap: 5px;
+	gap: 2px;
 }
 
 .mainLink {
 	position: relative;
-	min-height: 38px;
+	min-height: 34px;
 	height: auto;
-	padding: 9px 11px;
-	gap: 9px;
-	border-radius: 9px;
+	padding: 7px 8px;
+	gap: 8px;
+	border-radius: 6px;
 	color: var(--sidebar-foreground);
 	transition:
 		background 160ms ease,
@@ -127,10 +152,10 @@
 
 .sidebar .currentPage[data-active]::before {
 	position: absolute;
-	top: 0.45rem;
-	bottom: 0.45rem;
+	top: 9px;
+	bottom: 9px;
 	left: 0;
-	width: 0.18rem;
+	width: 2px;
 	border-radius: var(--radius);
 	background: var(--primary);
 	content: "";
@@ -141,32 +166,29 @@
 	flex: 1;
 	overflow: visible;
 	font-size: var(--type-md);
-	font-weight: 600;
-	line-height: 19px;
+	font-weight: 500;
+	line-height: 18px;
 	white-space: normal;
 	text-overflow: clip;
 }
 
-.groupCount {
-	display: inline-flex;
-	min-width: 1.2rem;
-	align-items: center;
-	justify-content: center;
-	border-radius: var(--radius);
-	background: var(--muted);
-	color: var(--muted-foreground);
-	padding-inline: 0.3rem;
-	font-size: var(--type-2xs);
-	font-weight: 650;
-	font-variant-numeric: tabular-nums;
+.mainLink[data-active] .linkLabel {
+	font-weight: 600;
 }
 
-.groupLink .linkLabel {
+.mainLink > svg:first-child {
+	color: var(--muted-foreground);
+}
+
+.currentPage[data-active] > svg:first-child {
+	color: var(--primary);
+}
+
+.groupCount {
 	color: var(--muted-foreground);
 	font-size: var(--type-2xs);
-	font-weight: 650;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
 }
 
 .mainLink .chevron {
@@ -217,18 +239,18 @@
 }
 
 .submenu {
-	margin: 3px 0 9px 19px;
-	padding: 0 0 0 12px;
-	gap: 2px;
+	margin: 3px 0 7px 16px;
+	padding: 0 0 0 8px;
+	gap: 1px;
 	border-color: var(--sidebar-border);
 }
 
 .subLink {
-	min-height: 33px;
+	min-height: 32px;
 	height: auto;
-	padding: 7px 9px;
+	padding: 6px 8px;
 	gap: 6px;
-	border-radius: 7px;
+	border-radius: 6px;
 	font-size: var(--type-md);
 	line-height: 19px;
 	transition:
@@ -293,23 +315,21 @@
 }
 
 .footer {
-	padding: 10px 12px;
+	padding: 8px 12px;
 	border-top: 1px solid var(--sidebar-border);
 }
 
 .userButton {
-	min-height: 58px;
 	height: auto;
-	padding: 9px;
-	gap: 10px;
-	border: 1px solid var(--sidebar-border);
-	border-radius: 0.7rem;
-	background: color-mix(in srgb, var(--sidebar-accent) 65%, transparent);
+	min-height: 44px;
+	padding: 6px 7px;
+	gap: 8px;
+	border-radius: 6px;
+	background: transparent;
 }
 
 .userButton:hover,
 .userButton[data-popup-open] {
-	border-color: var(--sidebar-border);
 	background: var(--sidebar-accent);
 }
 
@@ -317,7 +337,7 @@
 	display: grid;
 	min-width: 0;
 	flex: 1;
-	gap: 3px;
+	gap: 1px;
 	text-align: left;
 }
 
@@ -328,6 +348,21 @@
 	line-height: 17px;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+.accountMenu {
+	--accent: var(--workspace-muted);
+	min-width: 13.75rem;
+	border: 1px solid var(--workspace-border);
+	border-radius: 9px;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 10%);
+}
+
+@supports (backdrop-filter: blur(16px)) {
+	.accountMenu {
+		background: color-mix(in srgb, var(--popover) 94%, transparent);
+		backdrop-filter: blur(16px);
+	}
 }
 
 .userEmail {
@@ -353,8 +388,12 @@
 	box-shadow: none;
 }
 
-.sidebar[data-mobile="true"] .header {
-	padding-right: 48px;
+.sidebar[data-mobile="true"] .brandLink {
+	width: calc(100% - 40px);
+}
+
+.sidebar[data-mobile="true"] :is(.mainLink, .subLink) {
+	min-height: 40px;
 }
 
 :global([data-collapsible="icon"]) .currentPage[data-active]::before,
@@ -363,11 +402,16 @@
 }
 
 :global([data-collapsible="icon"]) .header {
-	padding: 16px 11px 14px;
+	padding: 8px 11px 11px;
 }
 
 :global([data-collapsible="icon"]) .brandLink {
-	min-height: 0;
+	justify-content: center;
+	margin-block: 4px 8px;
+}
+
+:global([data-collapsible="icon"]) .switchers {
+	padding-block: 4px 8px;
 }
 
 :global([data-collapsible="icon"]) .navigation {
@@ -382,6 +426,11 @@
 :global([data-collapsible="icon"]) .userCopy,
 :global([data-collapsible="icon"]) .userButton > svg {
 	display: none;
+}
+
+:global([data-collapsible="icon"]) .userButton {
+	min-height: 0;
+	justify-content: center;
 }
 
 :global([data-collapsible="icon"]) .userButton > :global([data-slot="avatar"]) {

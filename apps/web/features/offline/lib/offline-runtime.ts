@@ -14,6 +14,7 @@ export function offlineRuntimeFactory(
 	formatReference: typeof formatOfflineInvoiceReference = formatOfflineInvoiceReference
 ): OfflineRuntime {
 	const fetchOnline = window.fetch.bind(window)
+	const requestTimeoutMs = 15_000
 	const listeners = new Set<(state: OfflineState) => void>()
 	const channel =
 		typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("qacctg-offline-v1")
@@ -94,9 +95,18 @@ export function offlineRuntimeFactory(
 		"Paper-to-electronic recovery and final offline issuance remain gated pending an approved policy. Review retained source facts online; these requests are not queued or replayed."
 	const archiveOnlineMessage =
 		"Connect to refresh or prepare saved archive PDFs. Archive requests are not queued or replayed."
+	const filingPath = "/api/v1/operations-report/filings"
+	const liveFilingPath = (path: string) =>
+		path === filingPath ||
+		path.startsWith(`${filingPath}/`) ||
+		/^\/api\/v1\/bir-monitoring\/(?:operational-filings|operational-filing|operational-filing-acknowledgment)\/?$/.test(
+			path
+		)
 	function onlineOnlyRequestMessage(value: string, body?: unknown): string | null {
 		try {
 			const path = new URL(value, location.origin).pathname
+			if (liveFilingPath(path))
+				return "Operational report filings require a live connection. Filing requests are not queued or replayed."
 			if (
 				path === "/api/v1/accounting/documents" ||
 				path.startsWith("/api/v1/accounting/documents/")
@@ -161,6 +171,41 @@ export function offlineRuntimeFactory(
 			body.invoiceNo === body.finalNumber &&
 			body.invoiceNo === body.referenceNo &&
 			body.renumbered === false &&
+			(!mutation.offlineReference ||
+				(body.offlineReference === mutation.offlineReference &&
+					body.offlineCreatedAt === mutation.createdAt))
+		)
+	}
+	function validDraftAcknowledgment(
+		body: Record<string, unknown>,
+		mutation: OfflineMutation
+	): body is Record<string, unknown> & {
+		mutationId: string
+		kind: "sales-draft"
+		recordId: string
+		referenceNo: string
+		syncedAt: string
+	} {
+		const timestamp = typeof body.syncedAt === "string" ? body.syncedAt : ""
+		const canonicalTimestamp = timestamp.replace(
+			/(?:\.(\d{1,3}))?Z$/,
+			(_match, fraction: string | undefined) => `.${(fraction ?? "").padEnd(3, "0")}Z`
+		)
+		const instant = new Date(timestamp)
+		return (
+			body.mutationId === mutation.id &&
+			body.kind === "sales-draft" &&
+			typeof body.recordId === "string" &&
+			/^[1-9]\d*$/.test(body.recordId) &&
+			Number.isSafeInteger(Number(body.recordId)) &&
+			Number(body.recordId) <= 2_147_483_647 &&
+			typeof body.referenceNo === "string" &&
+			body.referenceNo.trim().length > 0 &&
+			body.referenceNo !== mutation.offlineReference &&
+			!body.referenceNo.startsWith("tmp_") &&
+			/^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(timestamp) &&
+			Number.isFinite(instant.getTime()) &&
+			instant.toISOString() === canonicalTimestamp &&
 			(!mutation.offlineReference ||
 				(body.offlineReference === mutation.offlineReference &&
 					body.offlineCreatedAt === mutation.createdAt))
@@ -393,7 +438,7 @@ export function offlineRuntimeFactory(
 			headers,
 			credentials: "include",
 			cache: "no-store",
-			signal: AbortSignal.timeout(15_000),
+			signal: AbortSignal.timeout(requestTimeoutMs),
 		})
 	}
 	async function verify() {
@@ -440,11 +485,19 @@ export function offlineRuntimeFactory(
 	// never enter the snapshot cache, and a denied response never falls back to data.
 	function source(url: URL): { label: string; route: string } | null {
 		const path = url.pathname
+		if (liveFilingPath(path)) return null
+		if (
+			path === "/api/v1/bir-eis/reconciliation" ||
+			path.startsWith("/api/v1/bir-eis/reconciliation/")
+		)
+			return null
 		if (path === "/api/v1/branch-workspaces" || path.startsWith("/api/v1/branch-workspaces/"))
 			return null
 		// Saved archive metadata and verified bytes require live authorization.
 		if (path === "/api/v1/accounting/documents" || path.startsWith("/api/v1/accounting/documents/"))
 			return null
+		// Invoice JSON downloads require fresh authorization and an export audit record.
+		if (path === "/api/v1/invoice-json" || path.startsWith("/api/v1/invoice-json/")) return null
 		// Authenticated paper-source copies require a live read, never an offline [] fallback.
 		if (/^\/api\/v1\/einvoice\/downtime-paper-invoices\/[^/]+\/copy\/?$/.test(path)) return null
 		// Financial reports and CSV must always be live; old snapshots are never evidence of current totals.
@@ -452,6 +505,14 @@ export function offlineRuntimeFactory(
 			return null
 		// Credit and refund history must stay live, including reads with no saved records.
 		if (path === "/api/v1/invoice-credits" || path.startsWith("/api/v1/invoice-credits/"))
+			return null
+		// Reconciliation and notice reads need live authorization and current saved ACKs.
+		if (
+			path === "/api/v1/einvoice/offline-reconciliation" ||
+			path.startsWith("/api/v1/einvoice/offline-reconciliation/") ||
+			path === "/api/v1/einvoice/offline-sync-notices" ||
+			path.startsWith("/api/v1/einvoice/offline-sync-notices/")
+		)
 			return null
 		// Dashboard branch choices must reflect the live directory, not saved setup labels.
 		if (path === "/api/v1/einvoice/branches" || path.startsWith("/api/v1/einvoice/branches/"))
@@ -880,7 +941,9 @@ export function offlineRuntimeFactory(
 		},
 		async sync(retryFailed = false) {
 			await initialized
-			if (syncing || !navigator.onLine || !valid(context)) return
+			// A long outage can outlast local access. Renew it online before reading or
+			// dispatching any saved drafts. Expiry still blocks offline reads and writes.
+			if (syncing || !navigator.onLine || !context) return
 			const run = async () => {
 				if (syncing) return
 				syncing = true
@@ -969,6 +1032,7 @@ export function offlineRuntimeFactory(
 												},
 												credentials: "include",
 												cache: "no-store",
+												signal: AbortSignal.timeout(requestTimeoutMs),
 												body: JSON.stringify({
 													idempotencyKey: mutation.id,
 													provisionalNumber: mutation.provisionalNumber,
@@ -989,6 +1053,7 @@ export function offlineRuntimeFactory(
 												},
 												credentials: "include",
 												cache: "no-store",
+												signal: AbortSignal.timeout(requestTimeoutMs),
 												body:
 													(payload.method ?? "POST") === "DELETE"
 														? undefined
@@ -1079,7 +1144,8 @@ export function offlineRuntimeFactory(
 							typeof body.referenceNo === "string" &&
 							(!mutation.offlineReference ||
 								(body.offlineReference === mutation.offlineReference &&
-									body.offlineCreatedAt === mutation.createdAt))
+									body.offlineCreatedAt === mutation.createdAt)) &&
+							(mutation.kind !== "sales-draft" || validDraftAcknowledgment(body, mutation))
 						) {
 							mutation.status = "synced"
 							delete mutation.error
@@ -1098,6 +1164,12 @@ export function offlineRuntimeFactory(
 						} else {
 							error =
 								"The sync response could not be confirmed. The same draft key will be retried safely."
+							mutation.status = "pending"
+							mutation.error = error
+							await store("mutations", "readwrite", store =>
+								store.put({ ...mutation, key: mutation.id })
+							)
+							await notify()
 							break
 						}
 						await store("mutations", "readwrite", store =>

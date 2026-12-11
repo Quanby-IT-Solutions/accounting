@@ -5,6 +5,8 @@ import {
 	BirEisHealthSchema,
 	BirEisIdInputSchema,
 	BirEisListInputSchema,
+	BirEisReconciliationInputSchema,
+	BirEisReconciliationSchema,
 	BirEisSubmissionDetailSchema,
 	BirEisSubmissionSchema,
 } from "./bir-eis.schema.js"
@@ -12,6 +14,10 @@ import {
 const tags = ["BIR EIS Certification"]
 
 export const birEisContract = {
+	reconciliation: oc
+		.route({ method: "GET", path: "/bir-eis/reconciliation", tags })
+		.input(BirEisReconciliationInputSchema)
+		.output(BirEisReconciliationSchema),
 	health: oc.route({ method: "GET", path: "/bir-eis/health", tags }).output(BirEisHealthSchema),
 	list: oc
 		.route({ method: "GET", path: "/bir-eis/submissions", tags })

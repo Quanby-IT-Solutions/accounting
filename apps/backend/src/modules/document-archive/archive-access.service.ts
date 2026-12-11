@@ -3,12 +3,15 @@ import {
 	ForbiddenException,
 	Injectable,
 	NotFoundException,
+	ServiceUnavailableException,
 } from "@nestjs/common"
+import { createHash } from "node:crypto"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { users } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import {
 	canWriteCompanyAccounting,
 	requireCompanyActor,
@@ -21,6 +24,12 @@ import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/worksp
 const PAGES = ["/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt"] as const
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 type Scope = { actor: CurrentActor; companyId: string; branchId: number | null }
+type AuthorizedArchiveLookup = Scope & { invoiceId: number; paymentId: number | null }
+type AuthorizedArchiveDocument = Scope & {
+	invoiceId: number
+	documentId: string
+	archivedBranchId: number | null
+}
 type Source = { id: number; companyId: string; branchId: number | null }
 type ArchiveIdentity = {
 	id: string
@@ -146,11 +155,14 @@ export class ArchiveAccessService {
 		)
 			throw notFound()
 		const captured = this.capturedBranch(document)
-		if (scope.branchId === null) return
-		this.liveBranch(scope, source)
-		if (source && captured.known && captured.branchId !== source.branchId) throw provenanceReview()
-		if (!source && !captured.known) throw provenanceReview()
-		if (captured.known && captured.branchId !== scope.branchId) throw notFound()
+		if (scope.branchId !== null) {
+			this.liveBranch(scope, source)
+			if (source && captured.known && captured.branchId !== source.branchId)
+				throw provenanceReview()
+			if (!source && !captured.known) throw provenanceReview()
+			if (captured.known && captured.branchId !== scope.branchId) throw notFound()
+		}
+		return captured.known ? captured.branchId : (source?.branchId ?? null)
 	}
 
 	async authorizeList(
@@ -204,7 +216,9 @@ export class ArchiveAccessService {
 				throw notFound()
 			this.authorizeIdentity(scope, document, source)
 		}
-		return scope
+		const resolvedInvoiceId = invoiceId ?? documents[0]?.invoiceId
+		if (!positiveId(resolvedInvoiceId)) throw notFound()
+		return { ...scope, invoiceId: resolvedInvoiceId, paymentId: filter.paymentId ?? null }
 	}
 
 	async authorizeDocument(
@@ -233,7 +247,123 @@ export class ArchiveAccessService {
 			const invoiceId = await this.paymentInvoice(scope, document.paymentId)
 			if (invoiceId !== null && invoiceId !== document.invoiceId) throw notFound()
 		}
-		this.authorizeIdentity(scope, document, source)
-		return { ...scope, invoiceId: document.invoiceId }
+		const archivedBranchId = this.authorizeIdentity(scope, document, source)
+		return { ...scope, invoiceId: document.invoiceId, documentId: document.id, archivedBranchId }
+	}
+
+	/** Read the original issued invoice after applying the saved-document access policy. */
+	async readIssuedInvoice(actorId: string, invoiceId: number) {
+		const scope = await this.scope(actorId)
+		if (!positiveId(invoiceId)) throw new BadRequestException("Select a valid invoice.")
+		const source = await this.invoice(scope, invoiceId)
+		this.liveBranch(scope, source)
+		const issued = sql`d.company_id=${scope.companyId} AND d.invoice_id=${invoiceId}
+			AND d.kind='invoice' AND d.event='invoice_posted' AND d.payment_id IS NULL`
+		const [document] = rows<ArchiveIdentity>(
+			await this.db.execute(sql`
+			SELECT ${IDENTITY} FROM transaction_documents d WHERE ${issued}
+			ORDER BY d.created_at ASC,d.id ASC LIMIT 1
+		`)
+		)
+		if (!document || document.invoiceId !== invoiceId || document.paymentId !== null)
+			throw notFound()
+		const archivedBranchId = this.authorizeIdentity(scope, document, source)
+		const [record] = rows<{ documentNumber: string; snapshot: unknown }>(
+			await this.db.execute(sql`
+			SELECT d.document_number AS "documentNumber",d.snapshot FROM transaction_documents d
+			WHERE d.id=${document.id}::uuid AND ${issued} LIMIT 1
+		`)
+		)
+		if (!record) throw notFound()
+		return {
+			companyId: scope.companyId,
+			...record,
+			auditAccess: { ...scope, invoiceId, documentId: document.id, archivedBranchId },
+		}
+	}
+
+	/** Audit the exact delivered representation before returning the response. */
+	async recordDocumentDelivery(
+		scope: AuthorizedArchiveDocument,
+		format: "pdf" | "json" | "zip",
+		bytes: Buffer,
+		profile?: "quanby-invoice-sales-data-v1" | "bir-cas-v2.2-preview" | "bir-cas-v2.2-files-preview"
+	) {
+		await this.recordAccess({
+			companyId: scope.companyId,
+			// The verified workspace branch is a live FK. The saved branch can be retired.
+			branchId: scope.branchId,
+			userId: scope.actor.id,
+			actorRole: scope.actor.role,
+			action: format === "pdf" ? "read" : "export",
+			module: "sales-invoice",
+			entityName: "transaction_documents",
+			entityId: scope.documentId,
+			activity:
+				format === "pdf"
+					? "Served saved invoice or receipt PDF"
+					: "Prepared issued invoice JSON for download",
+			newValues: {
+				invoiceId: scope.invoiceId,
+				archiveBranchId: scope.archivedBranchId,
+				format,
+				...(profile ? { profile } : {}),
+				byteSize: bytes.length,
+				sha256: createHash("sha256").update(bytes).digest("hex"),
+			},
+		})
+	}
+
+	async recordArchiveLookup(scope: AuthorizedArchiveLookup, documentCount: number) {
+		await this.recordAccess({
+			companyId: scope.companyId,
+			branchId: scope.branchId,
+			userId: scope.actor.id,
+			actorRole: scope.actor.role,
+			action: "read",
+			module: "sales-invoice",
+			entityName: "sales_invoice",
+			entityId: String(scope.invoiceId),
+			activity: "Read saved invoice document metadata",
+			newValues: {
+				accessMethod: "archive-metadata",
+				invoiceId: scope.invoiceId,
+				paymentId: scope.paymentId,
+				documentCount,
+			},
+		})
+	}
+
+	async recordRenderedInvoicePdf(actorId: string, invoice: Source, bytes: Buffer) {
+		const scope = await this.scope(actorId)
+		this.liveBranch(scope, invoice)
+		await this.recordAccess({
+			companyId: scope.companyId,
+			branchId: invoice.branchId,
+			userId: scope.actor.id,
+			actorRole: scope.actor.role,
+			action: "read",
+			module: "sales-invoice",
+			entityName: "sales_invoice",
+			entityId: String(invoice.id),
+			activity: "Served a rendered PDF for a saved invoice",
+			newValues: {
+				accessMethod: "invoice-pdf-render",
+				invoiceId: invoice.id,
+				format: "pdf",
+				byteSize: bytes.length,
+				sha256: createHash("sha256").update(bytes).digest("hex"),
+			},
+		})
+	}
+
+	private async recordAccess(input: Parameters<typeof recordWorkspaceAudit>[1]) {
+		try {
+			const id = await recordWorkspaceAudit(this.db, input)
+			if (id) return
+		} catch {
+			// Report a safe availability error without leaking credentials or query details.
+		}
+		throw new ServiceUnavailableException("The requested document could not be audited. Try again.")
 	}
 }

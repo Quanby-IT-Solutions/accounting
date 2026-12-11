@@ -235,13 +235,32 @@ test("invoice rows and a closed share panel never generate tokens or embed staff
 	assert.equal(panel.calls.length, 0)
 })
 
-test("QR and independent copy action reuse one fresh buyer link through rerenders and reopening", async () => {
-	const panel = fixture({ open: true })
+test("the inline staff QR follows the selected saved invoice without creating a buyer link", async () => {
+	const staffQr = fixture({ component: "InvoiceStaffQr", invoiceId: 42 })
+	await staffQr.flush()
+	assert.equal(staffQr.qr().props.value, "https://public.example/accounting/sales-invoice/scan/42")
+	staffQr.render({ invoiceId: 79 })
+	assert.equal(staffQr.qr().props.value, "https://public.example/accounting/sales-invoice/scan/79")
+	staffQr.render({ invoiceId: -1 })
+	assert.equal(staffQr.qr(), undefined)
+	assert.deepEqual(staffQr.calls, [])
+})
+
+test("the buyer QR uses its own URL while copy and open use the text link", async () => {
+	const qrPath = "/buyer-invoice/InvoiceSpecificQrToken12345"
+	const panel = fixture({
+		open: true,
+		response: (id, result) => ({
+			...result(id),
+			buyerQrUrl: `http://localhost:3001${qrPath}`,
+		}),
+	})
 	await panel.flush()
 	assert.deepEqual(panel.calls, [42])
 	const url = panel.url()
 	assert.match(url, /^https:\/\/public\.example\/buyer-invoice\//)
-	assert.equal(panel.qr().props.value, url)
+	assert.equal(panel.qr().props.value, `https://public.example${qrPath}`)
+	assert.equal(panel.nodes().find(node => node.type === "a")?.props.href, url)
 	assert.equal(panel.qr().props.bgColor, "#fff")
 	assert.equal(panel.qr().props.fgColor, "#000")
 	assert.equal(panel.qr().props.marginSize, 4)
@@ -255,7 +274,13 @@ test("QR and independent copy action reuse one fresh buyer link through rerender
 	assert.deepEqual(panel.calls, [42])
 	assert.deepEqual(panel.clipboard, [url])
 	assert.equal(panel.url(), url)
-	assert.equal(panel.qr().props.value, url)
+	assert.equal(panel.qr().props.value, `https://public.example${qrPath}`)
+})
+
+test("older buyer share responses omit the separate QR URL", async () => {
+	const panel = fixture({ open: true })
+	await panel.flush()
+	assert.equal(panel.qr().props.value, panel.url())
 })
 
 test("a link error can be retried explicitly without minting on rerender", async () => {
@@ -361,6 +386,7 @@ test("unconfirmed invoices never request a buyer link even if the panel is opene
 
 for (const [name, change] of [
 	["staff URL", { buyerUrl: "https://public.example/accounting/sales-invoice/scan/42" }],
+	["staff QR URL", { buyerQrUrl: "https://public.example/accounting/sales-invoice/scan/42" }],
 	["expired acknowledgment", { expiresAt: "2026-01-01T00:00:00.000Z" }],
 	["unidentified invoice", { invoiceNo: "" }],
 ])

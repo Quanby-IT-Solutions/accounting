@@ -21,7 +21,7 @@ export const INVOICE_PAGE_DIRECTORY = [
 	{
 		title: "Invoice Setup",
 		href: "/accounting/invoice-setup",
-		description: "Review your company, issuing branch, numbering, and invoice template.",
+		description: "Customize and preview your invoice template.",
 		section: "setup",
 	},
 	{

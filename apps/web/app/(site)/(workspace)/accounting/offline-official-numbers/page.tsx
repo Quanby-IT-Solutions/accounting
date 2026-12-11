@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 
+import { DataTableSkeleton } from "@/core/components/data-table/data-table-skeleton"
 import { Button } from "@/core/components/ui/button"
 import { orpc } from "@/services/orpc/client"
 
@@ -40,9 +41,7 @@ export default function OfflineOfficialNumbersPage() {
 				Refresh history
 			</Button>
 			{history.isLoading ? (
-				<p role="status" className="text-muted-foreground text-sm">
-					Loading historical reserved blocks…
-				</p>
+				<DataTableSkeleton columnCount={7} rowCount={5} showPagination={false} />
 			) : null}
 			{history.isError ? (
 				<p role="alert" className="text-destructive text-sm">

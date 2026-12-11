@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 
-import { PRODUCT_IDENTITY } from "@repo/contracts/product-identity"
+import { BRAND_IDENTITY } from "@repo/contracts/product-identity"
 
 import { Button } from "@/core/components/ui/button"
 
@@ -194,7 +194,7 @@ export function SessionRecovery({ retryAfterMs = 0 }: { retryAfterMs?: number })
 						className={`border-primary/25 border-t-primary size-6 rounded-full border-2 ${phase === "connecting" ? "animate-spin motion-reduce:animate-none" : ""}`}
 					/>
 				</div>
-				<p className="text-primary mb-3 text-sm font-semibold">{PRODUCT_IDENTITY}</p>
+				<p className="text-primary mb-3 text-sm font-semibold">{BRAND_IDENTITY}</p>
 				<h1 className="text-xl font-semibold">Reconnecting to your workspace…</h1>
 				<p
 					className="text-muted-foreground mt-3 text-sm leading-relaxed"
