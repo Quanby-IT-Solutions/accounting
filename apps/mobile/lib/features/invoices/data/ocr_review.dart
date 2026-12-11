@@ -228,6 +228,10 @@ class OcrApplyChoice {
 
   bool get isEmpty => buyer == null && notes == null && lines.isEmpty;
 
+  /// How many entries this choice fills: the buyer, the notes and each line.
+  int get fieldCount =>
+      (buyer == null ? 0 : 1) + (notes == null ? 0 : 1) + lines.length;
+
   /// The entries a strong result fills on its own (AC1). The buyer is the
   /// typed name only, never a customer record (M08). Lines need an item
   /// the user picks, so they wait in the review.

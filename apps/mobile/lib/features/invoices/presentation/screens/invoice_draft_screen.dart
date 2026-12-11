@@ -5,6 +5,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
@@ -82,6 +83,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   /// Whether [_lastScan] was applied without review (INV-13 AC1).
   bool _autoApplied = false;
 
+  /// P7-1: entries applied from [_lastScan], for the summary under Scan.
+  int _appliedFields = 0;
+
   @override
   void initState() {
     super.initState();
@@ -133,7 +137,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
 
   @override
   void dispose() {
-    if (_draft.dirty) _unsaved.clear(this);
+    if (_draft.dirty) {
+      // Provider state can't change while the tree is torn down, which is
+      // when a discarded editor leaves (P7-2).
+      final unsaved = _unsaved;
+      final form = this;
+      WidgetsBinding.instance.addPostFrameCallback((_) => unsaved.clear(form));
+    }
     _draft
       ..removeListener(_sync)
       ..dispose();
@@ -235,10 +245,12 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     final proposal = proposeInvoice(result);
     // INV-13 AC1: a strong result fills an empty editor on its own.
     final auto = proposal.strong && !_draft.hasInput && !_draft.locked;
-    if (auto) _draft.applyOcr(OcrApplyChoice.auto(proposal));
+    final autoChoice = OcrApplyChoice.auto(proposal);
+    if (auto) _draft.applyOcr(autoChoice);
     setState(() {
       _lastScan = result;
       _autoApplied = auto;
+      _appliedFields = auto ? autoChoice.fieldCount : 0;
     });
     if (!auto) await _review();
   }
@@ -257,7 +269,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     );
     if (choice == null || !mounted || !identical(scan, _lastScan)) return;
     if (!sameWorkspace(workspace, ref.read(currentWorkspaceProvider))) return;
-    _draft.applyOcr(choice);
+    if (_draft.applyOcr(choice)) {
+      // P7-1: the summary now says what was applied.
+      setState(() {
+        _autoApplied = false;
+        _appliedFields += choice.fieldCount;
+      });
+    }
   }
 
   @override
@@ -270,6 +288,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
         setState(() {
           _lastScan = null;
           _autoApplied = false;
+          _appliedFields = 0;
         });
       }
     });
@@ -303,105 +322,114 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
           );
         }
         final locked = _draft.locked;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-          children: [
-            // While a request is out or its outcome is unknown, the entries
-            // stay as sent (AC1, AC4).
-            IgnorePointer(
-              ignoring: locked,
-              child: Opacity(
-                opacity: locked ? 0.6 : 1,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    InvoiceHeaderSection(
-                      workspace: workspace,
-                      template:
-                          template != null &&
-                              template.companyId == workspace.companyId
-                          ? template
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    InvoiceScanSection(
-                      onScan: _scan,
-                      lastScan: _lastScan,
-                      autoApplied: _autoApplied,
-                      onReview: _review,
-                    ),
-                    const Divider(height: 32),
-                    InvoiceBuyerSection(
-                      controller: _draft,
-                      nameController: _buyerName,
-                      onPickCustomer: _pickCustomer,
-                    ),
-                    const Divider(height: 32),
-                    InvoiceSaleSection(
-                      controller: _draft,
-                      termsController: _terms,
-                      onPickDueDate: _pickDueDate,
-                    ),
-                    const Divider(height: 32),
-                    InvoiceLinesSection(
-                      controller: _draft,
-                      onAddItem: _pickItem,
-                      onAddFreeText: _addFreeText,
-                      // AC3: hidden without `setup.catalog.manage`.
-                      onCreateItem: canCreateItemInline(access)
-                          ? _createItem
-                          : null,
-                    ),
-                    const Divider(height: 32),
-                    InvoiceTaxReviewSection(
-                      controller: _draft,
-                      withholdingController: _withholding,
-                      taxOptions: taxes.value,
-                      sellerVatRegistrationType: _sellerType,
-                      loading: taxes.isLoading && !taxes.hasValue,
-                      failed: taxes.hasError && !taxes.hasValue,
-                      onRetry: () => ref.invalidate(invoiceTaxOptionsProvider),
-                    ),
-                    const Divider(height: 32),
-                    InvoiceBenefitSection(controller: _draft),
-                    const Divider(height: 32),
-                    InvoiceNotesSection(
-                      controller: _draft,
-                      notesController: _notes,
-                    ),
-                    const Divider(height: 32),
-                    InvoicePreviewSection(controller: _draft),
-                  ],
+        // P7-2: Back and ← ask before entries (typed, picked or applied from
+        // a scan) are thrown away. An untouched editor leaves silently, and
+        // a saved or posted one is no longer dirty.
+        return UnsavedChangesGuard(
+          dirty: _draft.dirty,
+          formName: 'invoice',
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
+              // While a request is out or its outcome is unknown, the entries
+              // stay as sent (AC1, AC4).
+              IgnorePointer(
+                ignoring: locked,
+                child: Opacity(
+                  opacity: locked ? 0.6 : 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      InvoiceHeaderSection(
+                        workspace: workspace,
+                        template:
+                            template != null &&
+                                template.companyId == workspace.companyId
+                            ? template
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      InvoiceScanSection(
+                        onScan: _scan,
+                        lastScan: _lastScan,
+                        autoApplied: _autoApplied,
+                        appliedFields: _appliedFields,
+                        onReview: _review,
+                      ),
+                      const Divider(height: 32),
+                      InvoiceBuyerSection(
+                        controller: _draft,
+                        nameController: _buyerName,
+                        onPickCustomer: _pickCustomer,
+                      ),
+                      const Divider(height: 32),
+                      InvoiceSaleSection(
+                        controller: _draft,
+                        termsController: _terms,
+                        onPickDueDate: _pickDueDate,
+                      ),
+                      const Divider(height: 32),
+                      InvoiceLinesSection(
+                        controller: _draft,
+                        onAddItem: _pickItem,
+                        onAddFreeText: _addFreeText,
+                        // AC3: hidden without `setup.catalog.manage`.
+                        onCreateItem: canCreateItemInline(access)
+                            ? _createItem
+                            : null,
+                      ),
+                      const Divider(height: 32),
+                      InvoiceTaxReviewSection(
+                        controller: _draft,
+                        withholdingController: _withholding,
+                        taxOptions: taxes.value,
+                        sellerVatRegistrationType: _sellerType,
+                        loading: taxes.isLoading && !taxes.hasValue,
+                        failed: taxes.hasError && !taxes.hasValue,
+                        onRetry: () =>
+                            ref.invalidate(invoiceTaxOptionsProvider),
+                      ),
+                      const Divider(height: 32),
+                      InvoiceBenefitSection(controller: _draft),
+                      const Divider(height: 32),
+                      InvoiceNotesSection(
+                        controller: _draft,
+                        notesController: _notes,
+                      ),
+                      const Divider(height: 32),
+                      InvoicePreviewSection(controller: _draft),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const Divider(height: 32),
-            // INV-8: a saved record (opened for edit, or a create the
-            // server saved without posting) gets Save & Post, never Create.
-            if (_draft.recordId != null)
-              InvoiceDraftEditSection(
-                controller: _draft,
-                canPost: canPost,
-                onOpenRegister: () => context.go('/invoices'),
-              )
-            else
-              InvoiceSubmitSection(
-                controller: _draft,
-                canPost: canPost,
-                onOpenRegister: () => context.go('/invoices'),
-              ),
-            // INV-14: the editor's historical mode, for evidence of a past
-            // sale. Pushed, so this form stays as it is underneath.
-            if (!locked && _draft.recordId == null) ...[
-              const SizedBox(height: 16),
-              TextButton.icon(
-                key: const ValueKey('invoice-record-historical'),
-                onPressed: () => context.push(historicalRecordRoute),
-                icon: const Icon(Icons.history),
-                label: const Text(recordHistoricalLinkLabel),
-              ),
+              const Divider(height: 32),
+              // INV-8: a saved record (opened for edit, or a create the
+              // server saved without posting) gets Save & Post, never Create.
+              if (_draft.recordId != null)
+                InvoiceDraftEditSection(
+                  controller: _draft,
+                  canPost: canPost,
+                  onOpenRegister: () => context.go('/invoices'),
+                )
+              else
+                InvoiceSubmitSection(
+                  controller: _draft,
+                  canPost: canPost,
+                  onOpenRegister: () => context.go('/invoices'),
+                ),
+              // INV-14: the editor's historical mode, for evidence of a past
+              // sale. Pushed, so this form stays as it is underneath.
+              if (!locked && _draft.recordId == null) ...[
+                const SizedBox(height: 16),
+                TextButton.icon(
+                  key: const ValueKey('invoice-record-historical'),
+                  onPressed: () => context.push(historicalRecordRoute),
+                  icon: const Icon(Icons.history),
+                  label: const Text(recordHistoricalLinkLabel),
+                ),
+              ],
             ],
-          ],
+          ),
         );
       },
     );

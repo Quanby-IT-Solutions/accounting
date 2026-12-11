@@ -215,6 +215,20 @@ class CreditDraft {
     return q == null ? null : remaining.cap(kind, q);
   }
 
+  /// Whether the returned quantity is one the line can take: above zero and
+  /// within what remains (a price reduction returns nothing).
+  bool get quantityValid {
+    final q = returned;
+    if (q == null) return false;
+    return kind == CreditKind.priceReduction ||
+        (q > BigInt.zero && q <= remaining.quantity);
+  }
+
+  /// The cap to show as a hint (P6-N1): [cap] only for a quantity the line
+  /// can take. An invalid quantity would scale the remaining value into a
+  /// figure the line can never credit, so no hint is shown for it.
+  BigInt? get hintCap => quantityValid ? cap : null;
+
   /// The credit amount, in cents: the entered one, or the cap when blank.
   BigInt? get creditAmount =>
       amount.trim().isEmpty ? cap : scaledDecimal(amount, moneyPlaces);
