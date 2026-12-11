@@ -27,6 +27,11 @@ enum WriteOperation {
   /// with the same key.
   catalogSave('catalog.save', replaySafe: false),
 
+  /// SET-3: saves the invoice template (`PUT /sales-invoice-official-receipt/
+  /// receipt-template/{companyId}`). Not resent automatically: a lost answer
+  /// is shown, and the user saves again with the same key.
+  setupSaveTemplate('setup.saveTemplate', replaySafe: false),
+
   /// INV-6: creates and posts one cash invoice
   /// (`POST /sales-invoice-official-receipt/invoices`). Never resent
   /// automatically: a lost answer shows "Outcome unknown", and only the
