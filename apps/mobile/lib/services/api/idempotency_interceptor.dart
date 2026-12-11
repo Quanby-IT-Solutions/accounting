@@ -27,6 +27,19 @@ enum WriteOperation {
   /// with the same key.
   catalogSave('catalog.save', replaySafe: false),
 
+  /// SET-4: creates one tax configuration (`POST /setup/save-step`, step
+  /// `tax`). Not resent automatically: a lost answer is shown, and the user
+  /// saves again with the same key.
+  taxCreate('tax.create', replaySafe: false),
+
+  /// SET-4: edits one tax configuration (`PATCH /setup/records/tax/{id}`).
+  /// Not resent automatically.
+  taxUpdate('tax.update', replaySafe: false),
+
+  /// SET-4: archives or restores one tax configuration
+  /// (`PATCH /setup/records/tax/{id}/status`). Not resent automatically.
+  taxStatus('tax.status', replaySafe: false),
+
   /// SET-3: saves the invoice template (`PUT /sales-invoice-official-receipt/
   /// receipt-template/{companyId}`). Not resent automatically: a lost answer
   /// is shown, and the user saves again with the same key.
