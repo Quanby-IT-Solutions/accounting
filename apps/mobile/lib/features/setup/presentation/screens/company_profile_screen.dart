@@ -1,13 +1,18 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/setup/data/company_logo.dart';
 import 'package:mobile/features/setup/data/company_profile.dart';
+import 'package:mobile/features/setup/data/registered_tax.dart';
 import 'package:mobile/features/setup/presentation/providers/company_profile_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/setup/presentation/widgets/company_logo_section.dart';
+import 'package:mobile/features/setup/presentation/widgets/registered_taxes_section.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -32,8 +37,9 @@ class CompanyField {
   final TextInputType keyboard;
 }
 
-/// Identity and registration (M16 part 1). Permits, tax relief, registered
-/// taxes and logo are SET-2; they are kept as saved.
+/// The single-value fields: identity and registration (SET-1, M16 part 1),
+/// permits and tax relief (SET-2, M16 part 2). Registered taxes and the logo
+/// have their own sections.
 const companySections = <(String, List<CompanyField>)>[
   (
     'Identity',
@@ -131,7 +137,48 @@ const companySections = <(String, List<CompanyField>)>[
       ),
     ],
   ),
+  (
+    'Permits',
+    [
+      CompanyField('eInvoicePermitNo', 'E-invoice permit number'),
+      CompanyField(
+        'eInvoicePermitIssuedAt',
+        'Permit date issued',
+        hint: 'YYYY-MM-DD, needs the permit number',
+        keyboard: TextInputType.datetime,
+      ),
+      CompanyField(
+        'eInvoicePermitValidUntil',
+        'Permit valid until',
+        hint: 'YYYY-MM-DD, not before the date issued',
+        keyboard: TextInputType.datetime,
+      ),
+      CompanyField('ptuAccreditationNo', 'Permit to use (PTU) number'),
+    ],
+  ),
+  (
+    'Tax relief',
+    [
+      CompanyField(
+        'taxRelief',
+        'Availing of tax relief',
+        choices: [('yes', 'Yes'), ('no', 'No')],
+      ),
+      CompanyField(
+        'taxReliefDetails',
+        'Tax relief details or legal basis',
+        hint: 'Required when availing of tax relief',
+      ),
+    ],
+  ),
 ];
+
+/// The fields the server cannot store until its database is updated.
+const _permitColumns = {
+  'eInvoicePermitNo',
+  'eInvoicePermitIssuedAt',
+  'eInvoicePermitValidUntil',
+};
 
 final _allFields = [for (final (_, fields) in companySections) ...fields];
 
@@ -158,7 +205,8 @@ String choiceValue(CompanyField field, String saved) {
   return '';
 }
 
-/// Company Profile: identity and registration (SET-1, M16 part 1).
+/// Company Profile (M16): identity and registration (SET-1), permits, tax
+/// relief, registered taxes and logo (SET-2).
 class CompanyProfileScreen extends ConsumerWidget {
   const CompanyProfileScreen({super.key});
 
@@ -211,10 +259,21 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   /// The intent's key, kept until the server answers (P08, P09).
   String? _key;
 
+  late List<RegisteredTax> _taxes;
+  late String _savedTaxes;
+  late String _logo;
+  late String _savedLogo;
+  Uint8List? _pickedLogo;
+  String? _logoMessage;
+  bool _uploading = false;
+
   @override
   void initState() {
     super.initState();
     _saved = _valuesOf(widget.profile);
+    _taxes = parseRegisteredTaxes(widget.profile.text('registeredTaxTypes'));
+    _savedTaxes = encodeRegisteredTaxes(_taxes);
+    _logo = _savedLogo = widget.profile.text('logoUrl');
     _text = {
       for (final field in _allFields)
         if (field.choices == null)
@@ -257,13 +316,88 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
 
   bool get _dirty {
     final current = _current;
-    return _allFields.any((f) => current[f.key] != (_saved[f.key] ?? ''));
+    return _allFields.any((f) => current[f.key] != (_saved[f.key] ?? '')) ||
+        encodeRegisteredTaxes(_taxes) != _savedTaxes ||
+        _logo != _savedLogo;
+  }
+
+  void _setTaxes(List<RegisteredTax> rows) {
+    // A refusal names a row by position, which no longer holds after a
+    // removal.
+    if (rows.length != _taxes.length) {
+      _errors.removeWhere((key, _) => key.startsWith('registeredTaxTypes'));
+    }
+    _taxes = rows;
+    _changed();
+  }
+
+  Future<void> _uploadLogo(
+    Future<Uint8List?> Function(LogoPicker picker) pick,
+  ) async {
+    if (_uploading) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    final picker = ref.read(logoPickerProvider);
+    final repository = ref.read(companyLogoRepositoryProvider);
+    setState(() {
+      _uploading = true;
+      _logoMessage = null;
+    });
+    try {
+      final bytes = await pick(picker);
+      if (bytes == null || !_stillHere(workspace)) return;
+      // Checked here, so a refused file sends nothing.
+      final file = checkLogo(bytes);
+      final url = await repository.upload(
+        file,
+        stillHere: () => _stillHere(workspace),
+      );
+      if (url == null || !_stillHere(workspace)) return;
+      _logo = url;
+      _pickedLogo = file.bytes;
+      _changed();
+    } on LogoProblem catch (problem) {
+      if (mounted) setState(() => _logoMessage = problem.message);
+    } on DioException catch (error) {
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      setState(() => _logoMessage = _logoFailure(error));
+    } on MalformedLogoAnswer {
+      if (mounted) {
+        setState(() => _logoMessage = 'The logo was not uploaded. Try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  String _logoFailure(DioException error) {
+    if (error.error is WritesPaused) {
+      return 'Not uploaded: $checkingAccessReason';
+    }
+    return switch (error.response?.statusCode) {
+      403 =>
+        'Not uploaded. The server did not accept this upload for your account '
+            'in this workspace.',
+      413 =>
+        'Not uploaded. The server\u2019s upload limit was reached. Use a '
+            'smaller image or try again in a minute.',
+      429 => 'Too many uploads are running. Wait a moment, then try again.',
+      _ => 'The logo was not uploaded. Check your connection and try again.',
+    };
   }
 
   Future<void> _save() async {
     if (_busy) return;
     final workspace = ref.read(currentWorkspaceProvider);
-    final edits = _current;
+    final fields = _current;
+    // Taxes and logo are always sent: the loaded record still holds what was
+    // there before an earlier save on this screen.
+    final taxes = _taxes;
+    final logo = _logo;
+    final edits = {
+      ...fields,
+      'registeredTaxTypes': encodeRegisteredTaxes(taxes),
+      'logoUrl': logo,
+    };
     setState(() {
       _busy = true;
       _banner = null;
@@ -277,7 +411,14 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       if (!_stillHere(workspace)) return;
       _key = null;
       setState(() {
-        _saved = edits;
+        _saved = fields;
+        // The server drops rows nothing was typed in.
+        _taxes = [
+          for (final row in taxes)
+            if (!row.blank) row,
+        ];
+        _savedTaxes = encodeRegisteredTaxes(_taxes);
+        _savedLogo = logo;
         _justSaved = true;
       });
       // What the server now says about readiness (WSP-3).
@@ -289,7 +430,9 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       final refusal = companyProfileRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;
-        if (refusal != null && _allFields.any((f) => f.key == refusal.field)) {
+        if (refusal != null &&
+            (_allFields.any((f) => f.key == refusal.field) ||
+                (refusal.field?.startsWith('registeredTaxTypes') ?? false))) {
           _errors[refusal.field!] = refusal.message;
           _banner = 'Not saved. Check the highlighted field.';
         } else if (refusal != null) {
@@ -326,6 +469,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final managed = widget.profile.managed;
+    final canChange =
+        availability != ActionAvailability.hidden &&
+        availability != ActionAvailability.readOnly;
+    final databaseNotice = widget.profile.text('databaseUpdateNotice');
     final dirty = _dirty;
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -369,12 +516,19 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
             header: true,
             child: Text(title, style: theme.textTheme.titleMedium),
           ),
+          if (title == 'Permits' && databaseNotice.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(databaseNotice, style: theme.textTheme.bodySmall),
+          ],
           for (final field in fields) ...[
             const SizedBox(height: 12),
             field.choices == null
                 ? TextFormField(
                     controller: _text[field.key],
-                    enabled: canEdit,
+                    enabled:
+                        canEdit &&
+                        (databaseNotice.isEmpty ||
+                            !_permitColumns.contains(field.key)),
                     keyboardType: field.keyboard,
                     decoration: InputDecoration(
                       labelText: field.label,
@@ -410,6 +564,33 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
                   ),
           ],
         ],
+        const SizedBox(height: 24),
+        RegisteredTaxesSection(
+          rows: _taxes,
+          errors: _errors,
+          enabled: canEdit,
+          canChange: canChange,
+          onChanged: _setTaxes,
+          onAdd: () =>
+              _setTaxes([..._taxes, RegisteredTax(id: newIdempotencyKey())]),
+        ),
+        const SizedBox(height: 24),
+        CompanyLogoSection(
+          url: _logo,
+          picked: _pickedLogo,
+          enabled: canEdit,
+          canChange: canChange,
+          uploading: _uploading,
+          message: _logoMessage,
+          onChooseFile: () => _uploadLogo((picker) => picker.chooseFile()),
+          onChoosePhoto: () => _uploadLogo((picker) => picker.choosePhoto()),
+          onRemove: () {
+            _logo = '';
+            _pickedLogo = null;
+            _logoMessage = null;
+            _changed();
+          },
+        ),
         const SizedBox(height: 24),
         Semantics(
           header: true,
@@ -448,10 +629,9 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
           ),
         ],
         const SizedBox(height: 16),
-        if (availability != ActionAvailability.hidden &&
-            availability != ActionAvailability.readOnly)
+        if (canChange)
           FilledButton(
-            onPressed: canEdit && dirty ? _save : null,
+            onPressed: canEdit && dirty && !_uploading ? _save : null,
             child: Text(_busy ? 'Saving…' : 'Save company profile'),
           ),
         const SizedBox(height: 24),
