@@ -299,6 +299,8 @@ export const SalesInvoiceSchema = z.object({
 	// Register mode only (INV-1): the row's source and buyer display name.
 	source: InvoiceSourceSchema.optional(),
 	buyerName: z.string().nullable().optional(),
+	// Detail mode only (Release 2 QA): cash collected, without withholding settled.
+	cashPaid: MoneyStringSchema.optional(),
 	offlineReference: z.string().nullable().optional(),
 	offlineCreatedAt: DateTimeStringSchema.nullable().optional(),
 	offlineProvisionalNumber: z.string().nullable().optional(),

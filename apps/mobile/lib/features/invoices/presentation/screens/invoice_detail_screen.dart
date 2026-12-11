@@ -139,7 +139,7 @@ class _Facts extends StatelessWidget {
         if (invoice.withholding != '0.00')
           _Row('Withholding tax', formatMoney(invoice.withholding)),
         _Row('Total due', formatMoney(invoice.totalDue), strong: true),
-        _Row('Paid', formatMoney(invoice.paid)),
+        _Row('Paid', formatMoney(invoice.paidShown)),
         _Row('Balance', formatMoney(invoice.balance), strong: true),
       ],
     );

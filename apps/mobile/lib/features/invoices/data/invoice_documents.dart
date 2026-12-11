@@ -57,6 +57,7 @@ class InvoiceDetail {
     required this.totalDue,
     required this.paid,
     required this.balance,
+    this.cashPaid,
     this.salesType = '',
     this.terms = '',
   });
@@ -82,6 +83,14 @@ class InvoiceDetail {
   final String totalDue;
   final String paid;
   final String balance;
+
+  /// Cash collected, as the server says it. [paid] also counts withholding
+  /// settled against the invoice, so on a cash sale with withholding it is
+  /// higher than the cash taken. `null` from a server that does not send it.
+  final String? cashPaid;
+
+  /// What the Paid row shows: the cash collected when the server says it.
+  String get paidShown => cashPaid ?? paid;
 
   /// INV-7: `cash` or `credit` (a charge sale), and the saved terms.
   final String salesType;
@@ -167,6 +176,11 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
     totalDue: money('totalAmountDue'),
     paid: money('amountPaid'),
     balance: money('balanceDue'),
+    cashPaid:
+        json['cashPaid'] is String &&
+            isDecimalString(json['cashPaid'] as String)
+        ? json['cashPaid'] as String
+        : null,
     salesType: text('salesType') ?? '',
     terms: text('terms') ?? '',
   );
