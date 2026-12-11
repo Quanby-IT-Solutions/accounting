@@ -34,7 +34,7 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- App links (ACC-3). The hosts are the APP_LINK_HOSTS
+            <!-- App links (ACC-3, DLV-4: buyer and scan routes). The hosts are the APP_LINK_HOSTS
                  dart-define (build.gradle.kts); lib/core/navigation/app_links.dart
                  checks host and path again. autoVerify needs each host to serve
                  /.well-known/assetlinks.json. -->
@@ -43,8 +43,14 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https" android:host="${appLinkHost0}" android:path="/reset-password"/>
+                <data android:scheme="https" android:host="${appLinkHost0}" android:pathPrefix="/buyer-invoice/"/>
+                <data android:scheme="https" android:host="${appLinkHost0}" android:pathPrefix="/accounting/sales-invoice/scan/"/>
                 <data android:scheme="https" android:host="${appLinkHost1}" android:path="/reset-password"/>
+                <data android:scheme="https" android:host="${appLinkHost1}" android:pathPrefix="/buyer-invoice/"/>
+                <data android:scheme="https" android:host="${appLinkHost1}" android:pathPrefix="/accounting/sales-invoice/scan/"/>
                 <data android:scheme="https" android:host="${appLinkHost2}" android:path="/reset-password"/>
+                <data android:scheme="https" android:host="${appLinkHost2}" android:pathPrefix="/buyer-invoice/"/>
+                <data android:scheme="https" android:host="${appLinkHost2}" android:pathPrefix="/accounting/sales-invoice/scan/"/>
             </intent-filter>
         </activity>
         <!-- PostHog (MOB-4): the native SDK must not start itself from this

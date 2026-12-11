@@ -1,0 +1,128 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/features/delivery/data/public_buyer_invoice.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'public_buyer_invoice_screen.g.dart';
+
+Duration? _noRetry(int retryCount, Object error) => null;
+
+/// The bound invoice for [token] (`publicInvoice`). Disposed with the screen
+/// and never cached, so the token lives only while the buyer view is open.
+@Riverpod(retry: _noRetry)
+Future<PublicBuyerInvoice> publicBuyerInvoice(Ref ref, String token) {
+  if (!buyerTokenPattern.hasMatch(token)) {
+    return Future.error(const BuyerLinkExpired());
+  }
+  return ref.read(publicBuyerRepositoryProvider).invoice(token);
+}
+
+/// Its PDF (`publicInvoicePdf`), read only after the invoice answered.
+@Riverpod(retry: _noRetry)
+Future<PublicBuyerPdf> publicBuyerPdf(Ref ref, String token) async {
+  await ref.watch(publicBuyerInvoiceProvider(token).future);
+  return ref.read(publicBuyerRepositoryProvider).pdf(token);
+}
+
+const expiredBuyerLinkMessage =
+    'This invoice link has expired or is not valid. Ask the seller for a new '
+    'link.';
+
+/// The public buyer view (DLV-4, M28): the invoice a buyer link is bound to,
+/// with its expiry, PDF, share and print. Open in any session state, outside
+/// the staff shell: no workspace, no staff actions, no account needed. The
+/// token is the only authority; an expired or foreign one shows only the
+/// expired state (AC2).
+class PublicBuyerInvoiceScreen extends ConsumerWidget {
+  const PublicBuyerInvoiceScreen({super.key, required this.token});
+
+  final String token;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final invoice = ref.watch(publicBuyerInvoiceProvider(token));
+    final pdf = invoice.hasValue
+        ? ref.watch(publicBuyerPdfProvider(token))
+        : null;
+    final ready = pdf?.value;
+    final theme = Theme.of(context);
+    final expired =
+        invoice.error is BuyerLinkExpired || pdf?.error is BuyerLinkExpired;
+
+    void close() => context.canPop() ? context.pop() : context.go('/');
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: CloseButton(onPressed: close),
+        title: Text(
+          expired || invoice.value == null
+              ? 'Invoice'
+              : 'Invoice ${invoice.value!.invoiceNo}',
+        ),
+        actions: [
+          if (ready != null && !expired) ...[
+            IconButton(
+              tooltip: 'Share or save',
+              icon: const Icon(Icons.ios_share),
+              onPressed: () => ref
+                  .read(pdfPlatformProvider)
+                  .share(ready.bytes, ready.fileName),
+            ),
+            IconButton(
+              tooltip: 'Print',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () => ref
+                  .read(pdfPlatformProvider)
+                  .print(ready.bytes, ready.fileName),
+            ),
+          ],
+        ],
+      ),
+      body: SafeArea(
+        child: expired
+            ? const StateView(ViewState.empty, message: expiredBuyerLinkMessage)
+            : invoice.when(
+                loading: () => const StateView(ViewState.loading),
+                error: (error, _) => StateView(
+                  viewStateForError(error),
+                  onRetry: () =>
+                      ref.invalidate(publicBuyerInvoiceProvider(token)),
+                ),
+                data: (bound) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          'This link expires '
+                          '${formatManilaInstant(bound.expiresAt)}, '
+                          'Philippine time. It shows only this invoice.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: pdf!.when(
+                        loading: () => const StateView(ViewState.loading),
+                        error: (error, _) => StateView(
+                          viewStateForError(error),
+                          onRetry: () =>
+                              ref.invalidate(publicBuyerPdfProvider(token)),
+                        ),
+                        data: (file) => PdfPages(bytes: file.bytes),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+}

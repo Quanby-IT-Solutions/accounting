@@ -146,6 +146,10 @@ class ApiConstants {
   /// DLV-2).
   static String get buyerEmail => '$versionedUrl/einvoice/send';
 
+  /// The public buyer view of one invoice (`einvoiceFunctional.publicInvoice`,
+  /// `{token}`, and `/pdf`, DLV-4). Sent without a session or workspace.
+  static String get buyerPublicInvoice => '$versionedUrl/einvoice/buyer';
+
   /// An invoice's buyer delivery attempts
   /// (`einvoiceFunctional.buyerDeliveryHistory`, DLV-2).
   static String get buyerDeliveryHistory =>
