@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/invoice_setup_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/tax_settings_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/user_management_screen.dart';
@@ -322,6 +323,8 @@ GoRouter appRouter(Ref ref) {
                 'company-profile' => const CompanyProfileScreen(),
                 // Branches and numbering series (SET-5).
                 'branch-numbering' => const BranchNumberingScreen(),
+                // Invoice setup and template (SET-3).
+                'invoice-setup' => const InvoiceSetupScreen(),
                 // Customers (SET-7).
                 'customers' => const CustomersScreen(),
                 // Products and services (SET-8).
