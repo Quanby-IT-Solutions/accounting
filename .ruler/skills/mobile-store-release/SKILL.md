@@ -35,6 +35,7 @@ Derived from the code, not chosen. Read these before changing a declaration:
 - `lib/main.dart`: Sentry only when `SENTRY_DSN` is defined; `sendDefaultPii = false`, `attachScreenshot = false`, `attachViewHierarchy = false`, `tracesSampleRate = 0.0`; events pass `scrubSentryEvent`; **no user** is set.
 - `lib/services/analytics/analytics_service.dart`: PostHog only with `POSTHOG_TOKEN` and an `https://` `POSTHOG_HOST`; no session replay, surveys or flags; identity is `hashAnalyticsId('user', id)`; properties pass `scrubAnalyticsProperties`.
 - `lib/features/auth/`: email and password go to the accounting backend only.
+- `lib/features/delivery/presentation/invoice_scan_screen.dart` (DLV-3): `mobile_scanner` decodes invoice QR codes on the device (Apple Vision on iOS, the bundled Google ML Kit barcode model on Android). Camera frames never leave the phone; ML Kit may send anonymous API usage and diagnostic metrics to Google. Camera access is already declared for INV-12 (`CAMERA`, `NSCameraUsageDescription`).
 
 | Data type (manifest) | Linked | Why |
 |---|---|---|
@@ -63,6 +64,8 @@ Both SDKs are opt-in at build time, but one manifest ships for every build, so d
 ## Play Data Safety answers
 
 - Collected: email address, user IDs, app interactions, crash logs, diagnostics.
+- Camera: used on the device only (OCR photos go to the company's own server, INV-12; QR frames stay on the device, DLV-3). Not collected as photos or videos by the developer.
+- Google ML Kit (Android, DLV-3 QR scanning): may send anonymous usage and diagnostics to Google; include it under "Diagnostics" and "App interactions", shared with a service provider, not linked to the user.
 - Collected, not shared (Sentry and PostHog are processors).
 - Encrypted in transit: yes (cleartext denied outside debug).
 - Account deletion: accounts are created and removed by the client's administrators, not self-service (PRD D8). Before a public listing, product must confirm this satisfies Apple Guideline 5.1.1(v) and Play's deletion policy; the app has no sign-up, which is the basis for that answer.

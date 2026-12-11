@@ -105,6 +105,7 @@ exercised here).
 | 2 | both | AC1-AC4 passed; AC5 failed | **Test:** the helper tapped the dashboard's Retry (no grants) instead of opening the scanner | Test only: Retry only when a scan result shows |
 | 3 | AC5 | failed at start | **Environment:** `Software caused connection abort` on the test's first admin request, just after install (the sandbox answered `/health` 200 and the emulator reached the host) | none; re-run |
 | 4 | AC5 | passed | | |
+| Final | both, whole file | passed | Fresh sandbox and seed, run once after the fixes above, so the acceptance evidence is one full run | |
 
 ## Defect found in this ticket's code
 
@@ -153,12 +154,13 @@ No web check was needed.
 | After merging `origin/mobile-app` (PR #38) before the push | `flutter analyze` no issues; `flutter test` 1095 passed, 0 failed |
 | `flutter test test/invoice_scan_test.dart` | 10 passed |
 | Red check (skip the server lookup) | 5 failed while broken; all passed restored |
-| Device `integration_test/invoice_scan_test.dart` | AC1-AC4 passed (run 2); AC5 passed (run 4); notes above |
+| Device `integration_test/invoice_scan_test.dart`, **final full run** (fresh sandbox, fresh seed, the whole file once, after the test fixes) | **2 of 2 passed** (AC1-AC5): `…/1/scan` 200 then the detail; `…/2/scan` and `…/100001/scan` 404; the buyer QR opened the public view; number search found the invoice; AC5 `…/1/scan` 403. Logcat 0 Flutter errors, 0 secrets; only deliberate non-2xx |
+| Device, earlier runs 1-4 | AC1-AC4 passed (run 2), AC5 passed (run 4); notes above |
 | Backend e2e `invoice-scan.e2e-spec.ts` (harness) | 3 passed (one run) |
 | Backend and contracts ESLint, Prettier, typecheck | clean (pre-existing typecheck issues only) |
 | Contracts `node --test` | 182 passed |
 | `scripts/ci-unit-tests.sh` | Jest all passed (216 suites, 3220 tests); pre-existing node failures below |
-| Sandbox SELECT | 2 audit rows, one per forced scan |
+| Sandbox SELECT | final run's fresh sandbox: exactly 1 audit row (`Sales invoice scan`, own company, branch staff, denied, 403, GET `…/1/scan`); earlier sandbox: 2 rows, one per forced scan |
 
 ## Pre-existing failures (untouched code, noted once)
 
@@ -166,3 +168,14 @@ No web check was needed.
   `global-api-errors`, `invoice-pdf-export` (2), `password-reset-http`.
 - **Backend typecheck:** TS2571 in `customers-dto.spec.ts` and
   `products-services-dto.spec.ts`.
+
+## Store declarations
+
+- The Play Data Safety answers (`.ruler/skills/mobile-store-release/SKILL.md`)
+  now list camera use on the device and Google ML Kit's anonymous diagnostics
+  (Android, DLV-3).
+- The iOS privacy manifest is unchanged: Apple Vision decodes on the device,
+  and camera access was already declared for INV-12.
+- Live decoding of a printed QR by a real camera is `mobile_scanner`'s, and
+  is not exercised by an automated test (the emulator camera can't be
+  pointed at a QR); a manual check on a phone is the remaining step.
