@@ -5,6 +5,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
@@ -303,105 +304,113 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
           );
         }
         final locked = _draft.locked;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-          children: [
-            // While a request is out or its outcome is unknown, the entries
-            // stay as sent (AC1, AC4).
-            IgnorePointer(
-              ignoring: locked,
-              child: Opacity(
-                opacity: locked ? 0.6 : 1,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    InvoiceHeaderSection(
-                      workspace: workspace,
-                      template:
-                          template != null &&
-                              template.companyId == workspace.companyId
-                          ? template
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    InvoiceScanSection(
-                      onScan: _scan,
-                      lastScan: _lastScan,
-                      autoApplied: _autoApplied,
-                      onReview: _review,
-                    ),
-                    const Divider(height: 32),
-                    InvoiceBuyerSection(
-                      controller: _draft,
-                      nameController: _buyerName,
-                      onPickCustomer: _pickCustomer,
-                    ),
-                    const Divider(height: 32),
-                    InvoiceSaleSection(
-                      controller: _draft,
-                      termsController: _terms,
-                      onPickDueDate: _pickDueDate,
-                    ),
-                    const Divider(height: 32),
-                    InvoiceLinesSection(
-                      controller: _draft,
-                      onAddItem: _pickItem,
-                      onAddFreeText: _addFreeText,
-                      // AC3: hidden without `setup.catalog.manage`.
-                      onCreateItem: canCreateItemInline(access)
-                          ? _createItem
-                          : null,
-                    ),
-                    const Divider(height: 32),
-                    InvoiceTaxReviewSection(
-                      controller: _draft,
-                      withholdingController: _withholding,
-                      taxOptions: taxes.value,
-                      sellerVatRegistrationType: _sellerType,
-                      loading: taxes.isLoading && !taxes.hasValue,
-                      failed: taxes.hasError && !taxes.hasValue,
-                      onRetry: () => ref.invalidate(invoiceTaxOptionsProvider),
-                    ),
-                    const Divider(height: 32),
-                    InvoiceBenefitSection(controller: _draft),
-                    const Divider(height: 32),
-                    InvoiceNotesSection(
-                      controller: _draft,
-                      notesController: _notes,
-                    ),
-                    const Divider(height: 32),
-                    InvoicePreviewSection(controller: _draft),
-                  ],
+        // P7-2: Back and ← ask before entries (typed, picked or applied from
+        // a scan) are thrown away. An untouched editor leaves silently, and
+        // a saved or posted one is no longer dirty.
+        return UnsavedChangesGuard(
+          dirty: _draft.dirty,
+          formName: 'invoice',
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
+              // While a request is out or its outcome is unknown, the entries
+              // stay as sent (AC1, AC4).
+              IgnorePointer(
+                ignoring: locked,
+                child: Opacity(
+                  opacity: locked ? 0.6 : 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      InvoiceHeaderSection(
+                        workspace: workspace,
+                        template:
+                            template != null &&
+                                template.companyId == workspace.companyId
+                            ? template
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      InvoiceScanSection(
+                        onScan: _scan,
+                        lastScan: _lastScan,
+                        autoApplied: _autoApplied,
+                        onReview: _review,
+                      ),
+                      const Divider(height: 32),
+                      InvoiceBuyerSection(
+                        controller: _draft,
+                        nameController: _buyerName,
+                        onPickCustomer: _pickCustomer,
+                      ),
+                      const Divider(height: 32),
+                      InvoiceSaleSection(
+                        controller: _draft,
+                        termsController: _terms,
+                        onPickDueDate: _pickDueDate,
+                      ),
+                      const Divider(height: 32),
+                      InvoiceLinesSection(
+                        controller: _draft,
+                        onAddItem: _pickItem,
+                        onAddFreeText: _addFreeText,
+                        // AC3: hidden without `setup.catalog.manage`.
+                        onCreateItem: canCreateItemInline(access)
+                            ? _createItem
+                            : null,
+                      ),
+                      const Divider(height: 32),
+                      InvoiceTaxReviewSection(
+                        controller: _draft,
+                        withholdingController: _withholding,
+                        taxOptions: taxes.value,
+                        sellerVatRegistrationType: _sellerType,
+                        loading: taxes.isLoading && !taxes.hasValue,
+                        failed: taxes.hasError && !taxes.hasValue,
+                        onRetry: () =>
+                            ref.invalidate(invoiceTaxOptionsProvider),
+                      ),
+                      const Divider(height: 32),
+                      InvoiceBenefitSection(controller: _draft),
+                      const Divider(height: 32),
+                      InvoiceNotesSection(
+                        controller: _draft,
+                        notesController: _notes,
+                      ),
+                      const Divider(height: 32),
+                      InvoicePreviewSection(controller: _draft),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const Divider(height: 32),
-            // INV-8: a saved record (opened for edit, or a create the
-            // server saved without posting) gets Save & Post, never Create.
-            if (_draft.recordId != null)
-              InvoiceDraftEditSection(
-                controller: _draft,
-                canPost: canPost,
-                onOpenRegister: () => context.go('/invoices'),
-              )
-            else
-              InvoiceSubmitSection(
-                controller: _draft,
-                canPost: canPost,
-                onOpenRegister: () => context.go('/invoices'),
-              ),
-            // INV-14: the editor's historical mode, for evidence of a past
-            // sale. Pushed, so this form stays as it is underneath.
-            if (!locked && _draft.recordId == null) ...[
-              const SizedBox(height: 16),
-              TextButton.icon(
-                key: const ValueKey('invoice-record-historical'),
-                onPressed: () => context.push(historicalRecordRoute),
-                icon: const Icon(Icons.history),
-                label: const Text(recordHistoricalLinkLabel),
-              ),
+              const Divider(height: 32),
+              // INV-8: a saved record (opened for edit, or a create the
+              // server saved without posting) gets Save & Post, never Create.
+              if (_draft.recordId != null)
+                InvoiceDraftEditSection(
+                  controller: _draft,
+                  canPost: canPost,
+                  onOpenRegister: () => context.go('/invoices'),
+                )
+              else
+                InvoiceSubmitSection(
+                  controller: _draft,
+                  canPost: canPost,
+                  onOpenRegister: () => context.go('/invoices'),
+                ),
+              // INV-14: the editor's historical mode, for evidence of a past
+              // sale. Pushed, so this form stays as it is underneath.
+              if (!locked && _draft.recordId == null) ...[
+                const SizedBox(height: 16),
+                TextButton.icon(
+                  key: const ValueKey('invoice-record-historical'),
+                  onPressed: () => context.push(historicalRecordRoute),
+                  icon: const Icon(Icons.history),
+                  label: const Text(recordHistoricalLinkLabel),
+                ),
+              ],
             ],
-          ],
+          ),
         );
       },
     );
