@@ -30,6 +30,7 @@ import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/securit
 import {
 	assertRecordBranch,
 	requireCompanyBranchScope,
+	resolveCompanyBranchScope,
 } from "@/common/security/company-branch-scope"
 import type { V1Inputs } from "@/config/contract-types"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
@@ -294,9 +295,25 @@ export class OfflineSerialService {
 		})
 	}
 
+	/**
+	 * OFF-6 (G04): assigned-branch staff read only their branch's offline rows.
+	 * Administrators keep today's company-wide result (null = no predicate).
+	 */
+	private async reconciliationBranch(actor: Awaited<ReturnType<typeof requireCompanyActor>>) {
+		if (actor.isAdmin === true) return null
+		return (await resolveCompanyBranchScope(actor, {}, this.db)).branchId
+	}
+
 	async reconciliation(actorId: string) {
 		if (!(await this.ready())) return { invoices: [], notices: [] }
 		const actor = await requireCompanyActor(actorId)
+		const branchId = await this.reconciliationBranch(actor)
+		const invoiceBranch = branchId === null ? sql`` : sql`AND branch_id = ${branchId}`
+		const noticeBranch =
+			branchId === null
+				? sql``
+				: sql`AND sales_invoice_id IN (SELECT id FROM sales_invoice
+					WHERE company_id = ${actor.companyId} AND branch_id = ${branchId})`
 		const invoices = rowsOf<{
 			id: number
 			invoiceNo: string | null
@@ -316,6 +333,7 @@ export class OfflineSerialService {
 					renumbered_at AS "renumberedAt", renumber_reason AS reason
 				FROM sales_invoice
 				WHERE company_id = ${actor.companyId} AND offline_idempotency_key IS NOT NULL
+					${invoiceBranch}
 				ORDER BY offline_device_created_at NULLS LAST, id
 			`)
 		)
@@ -339,7 +357,7 @@ export class OfflineSerialService {
 					final_number AS "finalNumber", offline_created_at AS "offlineCreatedAt",
 					synced_at AS "syncedAt", reason, device_id AS "deviceId", user_name AS "userName", outcome
 				FROM offline_sync_adjustment_notices
-				WHERE company_id = ${actor.companyId}
+				WHERE company_id = ${actor.companyId} ${noticeBranch}
 				ORDER BY id DESC
 			`)
 		)

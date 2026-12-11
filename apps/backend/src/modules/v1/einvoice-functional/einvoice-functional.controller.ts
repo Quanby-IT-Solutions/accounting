@@ -45,6 +45,21 @@ const downtimeReportAudit: PageDenialAudit = {
 	entityName: "Downtime invoice report",
 }
 
+// OFF-6: the offline number history, the reconciliation and its notices audit
+// their page-grant refusals.
+const offlineNumbersAudit: PageDenialAudit = {
+	module: "offline-reconciliation",
+	entityName: "Offline number blocks",
+}
+const offlineReconciliationAudit: PageDenialAudit = {
+	module: "offline-reconciliation",
+	entityName: "Offline reconciliation",
+}
+const offlineNoticeAudit: PageDenialAudit = {
+	module: "offline-reconciliation",
+	entityName: "Offline sync adjustment notice",
+}
+
 @Controller()
 export class EinvoiceFunctionalController {
 	constructor(
@@ -83,6 +98,7 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.offlineBlocks)
 	@RequireAnyPage("/accounting/sales-invoice")
+	@SetMetadata(AUDIT_PAGE_DENIAL, offlineNumbersAudit)
 	async offlineBlocks(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.offlineBlocks).handler(async () =>
 			this.service.offlineBlocks(session.user.id)
@@ -192,6 +208,7 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.offlineReconciliation)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/offline-reconciliation")
+	@SetMetadata(AUDIT_PAGE_DENIAL, offlineReconciliationAudit)
 	async offlineReconciliation(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.offlineReconciliation).handler(async () =>
 			this.offlineSerial.reconciliation(session.user.id)
@@ -204,6 +221,7 @@ export class EinvoiceFunctionalController {
 		"/accounting/offline-reconciliation",
 		...REPORT_PAGES
 	)
+	@SetMetadata(AUDIT_PAGE_DENIAL, offlineNoticeAudit)
 	async offlineSyncNoticePdf(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.offlineSyncNoticePdf).handler(async ({ input }) =>
 			this.offlineSerial.noticePdf(input.id, session.user.id)

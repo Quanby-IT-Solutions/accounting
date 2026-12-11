@@ -348,7 +348,10 @@ bool _userManagement(Access a) => a.grant(GrantRoutes.userManagement);
 bool _offlineQueue(Access a) =>
     a.can(Capability.invoiceDraftWrite) || a.facts.hasWorkspace;
 bool _downtimeRecords(Access a) => a.can(Capability.downtimeManualView);
-bool _reconciliation(Access a) => a.can(Capability.downtimeReconciliationView);
+// OFF-6: the screen shows the number history, the mappings, or both.
+bool _reconciliation(Access a) =>
+    a.can(Capability.downtimeReconciliationView) ||
+    a.can(Capability.downtimeNumbersView);
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);
 bool _account(Access a) => a.can(Capability.accountProfileManage);
 

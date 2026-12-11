@@ -172,6 +172,19 @@ class ApiConstants {
   static String get downtimePaperInvoices =>
       '$versionedUrl/einvoice/downtime-paper-invoices';
 
+  /// Historical reserved offline number blocks (`einvoiceFunctional
+  /// .offlineBlocks`, GET only; OFF-6 never reserves).
+  static String get offlineBlocks => '$versionedUrl/einvoice/offline-blocks';
+
+  /// Offline references mapped to server serials, and the adjustment notices
+  /// (`einvoiceFunctional.offlineReconciliation`, OFF-6).
+  static String get offlineReconciliation =>
+      '$versionedUrl/einvoice/offline-reconciliation';
+
+  /// An Offline Sync Adjustment Notice PDF: `.../{id}/pdf` (OFF-6).
+  static String get offlineSyncNotices =>
+      '$versionedUrl/einvoice/offline-sync-notices';
+
   /// An invoice's buyer delivery attempts
   /// (`einvoiceFunctional.buyerDeliveryHistory`, DLV-2).
   static String get buyerDeliveryHistory =>

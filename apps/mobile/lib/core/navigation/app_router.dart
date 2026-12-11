@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
+import 'package:mobile/features/offline/presentation/offline_reconciliation_screen.dart';
 import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
 import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
@@ -500,6 +501,22 @@ GoRouter appRouter(Ref ref) {
                             ),
                           ],
                         ),
+                      // An adjustment notice and its PDF (OFF-6).
+                      if (destination.path == reconciliationPath)
+                        GoRoute(
+                          path: 'notices/:notice',
+                          builder: (context, state) {
+                            final id = int.tryParse(
+                              state.pathParameters['notice']!,
+                            );
+                            return id == null
+                                ? const StateView(
+                                    ViewState.empty,
+                                    title: 'Notice not found',
+                                  )
+                                : OfflineNoticeScreen(noticeId: id);
+                          },
+                        ),
                       if (destination.path == '/more/account')
                         GoRoute(
                           path: AppRoutes.security.substring(
@@ -548,6 +565,8 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'offline-queue' => OfflineQueueScreen(destination),
   // Manual invoices recorded during downtime (OFF-5).
   'downtime-records' => const ManualInvoiceHistoryScreen(),
+  // Offline numbers and reconciliation (OFF-6).
+  'reconciliation' => const OfflineReconciliationScreen(),
   // Own profile, avatar and signature (ACC-6). Gated by the
   // screen: without the grant it opens read-only.
   'account' => const AccountScreen(),

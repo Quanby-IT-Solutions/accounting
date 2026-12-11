@@ -215,10 +215,12 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.downtimeManualView:
         f.grant(GrantRoutes.manualInvoices) ||
         f.grant(GrantRoutes.salesInvoice),
-    Capability.downtimeNumbersView: f.grant(GrantRoutes.offlineOfficialNumbers),
-    Capability.downtimeReconciliationView: f.grant(
-      GrantRoutes.offlineReconciliation,
-    ),
+    // OFF-6: the server's rules for GET /einvoice/offline-blocks (the invoice
+    // grant) and GET /einvoice/offline-reconciliation (either grant).
+    Capability.downtimeNumbersView: f.grant(GrantRoutes.salesInvoice),
+    Capability.downtimeReconciliationView:
+        f.grant(GrantRoutes.salesInvoice) ||
+        f.grant(GrantRoutes.offlineReconciliation),
     Capability.downtimeReportView: f.grant(GrantRoutes.downtimeReport),
     Capability.downtimePaperRecord: f.write(GrantRoutes.downtimeReport),
     Capability.collectionPaymentRecord: false,
