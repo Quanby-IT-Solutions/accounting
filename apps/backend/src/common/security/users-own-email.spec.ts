@@ -16,7 +16,9 @@ jest.mock("@/common/security/actor-policy", () => ({
 	requireCurrentActor: jest.fn(),
 	requireHomeActor: jest.fn(),
 }))
-jest.mock("../../modules/v1/security-events/security-events.service", () => ({ SecurityEventsService: class {} }))
+jest.mock("../../modules/v1/security-events/security-events.service", () => ({
+	SecurityEventsService: class {},
+}))
 jest.mock("../../modules/v1/users/email.service", () => ({ EmailService: class {} }))
 
 const admin = {
