@@ -89,9 +89,18 @@ class PreviewLine {
     required this.vatAmount,
     required this.netAmount,
     required this.grossAmount,
+    this.taxType = '',
+    this.discountAmount = '',
+    this.vatInclusive,
   });
 
   final int lineNo;
+
+  /// INV-9: the treatment the server applied, the line's discount and its
+  /// price basis, as the server sent them (empty or `null` if not sent).
+  final String taxType;
+  final String discountAmount;
+  final bool? vatInclusive;
   final String description;
   final String quantity;
   final String unitPrice;
@@ -169,6 +178,13 @@ InvoicePreview parseInvoicePreview(Object? json) {
             vatAmount: money(row, 'vatAmount'),
             netAmount: money(row, 'netAmount'),
             grossAmount: money(row, 'grossAmount'),
+            taxType: row['taxType'] is String ? row['taxType'] as String : '',
+            discountAmount: row['discountAmount'] is String
+                ? row['discountAmount'] as String
+                : '',
+            vatInclusive: row['vatInclusive'] is bool
+                ? row['vatInclusive'] as bool
+                : null,
           )
         else
           throw const MalformedInvoiceEditorAnswer(),
@@ -263,10 +279,35 @@ String previewRequestDate(DateTime now) =>
     '${now.month.toString().padLeft(2, '0')}-'
     '${now.day.toString().padLeft(2, '0')}';
 
+/// INV-7: the two sale types the server takes (`SalesTypeSchema`). A
+/// charge sale is `credit` on the wire.
+enum SaleType {
+  cash('cash', 'Cash sale'),
+  charge('credit', 'Charge sale');
+
+  const SaleType(this.wire, this.label);
+
+  /// The `salesType` value sent.
+  final String wire;
+  final String label;
+}
+
+/// The longest terms the server accepts (`terms`, max 120).
+const invoiceTermsMaxLength = 120;
+
 /// The preview request: the draft-save body (`CreateSalesInvoiceSchema`)
 /// built from what the editor holds. The buyer's record is sent when one
 /// was picked; quantities and prices are sent as typed, so the server is
 /// the one that accepts or refuses them (AC3).
+///
+/// INV-9: each line also sends its picked tax treatment (`taxConfigId`),
+/// its discount when entered and its price basis; the invoice sends the
+/// recorded CWT (`withholdingTax`) when entered. A line with none of these
+/// sends the INV-6 body unchanged.
+///
+/// INV-7: a charge sale sends `salesType: credit` with its due date
+/// (`YYYY-MM-DD`) and terms when entered. A cash sale's body is unchanged:
+/// no due date or terms are sent with it.
 Map<String, Object?> previewBody({
   required String companyId,
   required int branchId,
@@ -274,16 +315,25 @@ Map<String, Object?> previewBody({
   required List<LinePick> lines,
   required String notes,
   required DateTime now,
+  String withholdingTax = '',
+  SaleType saleType = SaleType.cash,
+  String dueDate = '',
+  String terms = '',
 }) {
   final customerId = int.tryParse(buyer.customerId ?? '');
+  final charge = saleType == SaleType.charge;
   return {
     'companyId': companyId,
     'branchId': branchId,
     if (customerId != null) 'customerId': customerId,
     'transactionDate': previewRequestDate(now),
     'documentType': 'sales_invoice',
-    'salesType': 'cash',
+    'salesType': saleType.wire,
+    if (charge && dueDate.trim().isNotEmpty) 'dueDate': dueDate.trim(),
+    if (charge && terms.trim().isNotEmpty) 'terms': terms.trim(),
     if (notes.trim().isNotEmpty) 'notes': notes.trim(),
+    if (withholdingTax.trim().isNotEmpty)
+      'withholdingTax': withholdingTax.trim(),
     'lineItems': [
       for (final line in lines)
         {
@@ -292,14 +342,19 @@ Map<String, Object?> previewBody({
           if (line.item.unit.isNotEmpty) 'unit': line.item.unit,
           'quantity': line.quantity.trim(),
           'unitPrice': line.unitPrice.trim(),
-          'vatInclusive': true,
+          if (line.discountAmount.trim().isNotEmpty)
+            'discountAmount': line.discountAmount.trim(),
+          if (int.tryParse(line.taxConfigId ?? '') case final tax?)
+            'taxConfigId': tax,
+          'vatInclusive': line.vatInclusive,
         },
     ],
   };
 }
 
-/// INV-6: what `salesInvoices.create` answers for a cash invoice: the posted
-/// invoice with its official number and date (decimal strings, P05).
+/// INV-6: what `salesInvoices.create` answers for a posted invoice: its
+/// official number and date (decimal strings, P05). INV-7 adds what a
+/// charge invoice shows: its sale type, due date, terms and balance.
 class PostedInvoice {
   const PostedInvoice({
     required this.id,
@@ -307,6 +362,12 @@ class PostedInvoice {
     required this.status,
     required this.transactionDate,
     required this.totalAmountDue,
+    this.salesType = '',
+    this.dueDate = '',
+    this.terms = '',
+    this.balanceDue = '',
+    this.amountPaid = '',
+    this.paymentStatus = '',
   });
 
   final int id;
@@ -316,6 +377,17 @@ class PostedInvoice {
   final String status;
   final String transactionDate;
   final String totalAmountDue;
+
+  /// `cash` or `credit`, as the server saved it.
+  final String salesType;
+  final String dueDate;
+  final String terms;
+  final String balanceDue;
+  final String amountPaid;
+  final String paymentStatus;
+
+  /// A charge sale: the server saved it as `credit`.
+  bool get isCharge => salesType == SaleType.charge.wire;
 }
 
 PostedInvoice parsePostedInvoice(Object? json) {
@@ -339,6 +411,12 @@ PostedInvoice parsePostedInvoice(Object? json) {
     status: text('status'),
     transactionDate: text('transactionDate'),
     totalAmountDue: text('totalAmountDue'),
+    salesType: text('salesType'),
+    dueDate: text('dueDate'),
+    terms: text('terms'),
+    balanceDue: text('balanceDue'),
+    amountPaid: text('amountPaid'),
+    paymentStatus: text('paymentStatus'),
   );
 }
 
@@ -406,7 +484,8 @@ class InvoiceEditorRepository {
   }
 
   /// INV-6: `POST /sales-invoice-official-receipt/invoices`, which saves and
-  /// posts a cash invoice in one transaction. Sent with
+  /// posts a cash invoice in one transaction; INV-7 sends a charge invoice
+  /// the same way (same route, same register row). Sent with
   /// `Idempotency-Key: [key]` (the `operation_record` UUID) as
   /// [WriteOperation.invoiceCreate], which is never resent automatically. A
   /// refusal with reasons is an [InvoicePreviewRefused]. A saved but

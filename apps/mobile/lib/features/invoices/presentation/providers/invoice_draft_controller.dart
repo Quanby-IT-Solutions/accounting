@@ -71,6 +71,11 @@ const recordSaveFailedText =
 /// The line fields that show their own error under the field.
 const linePreviewFields = {'quantity', 'unitPrice'};
 
+/// INV-9: the invoice field the CWT entry shows its own error under.
+const withholdingPreviewField = 'withholdingTax';
+/// INV-7: the charge-sale fields that show their own error under the field.
+const chargePreviewFields = {'salesType', 'dueDate', 'terms'};
+
 /// The new-invoice editor's state (INV-5): the buyer, the lines, the notes
 /// and the server preview. The section widgets read it and call it; it owns
 /// the debounce and drops any answer that no longer matches (an older
@@ -112,6 +117,10 @@ class InvoiceDraftController extends ChangeNotifier {
   final _lineKeys = <int>[];
   int _nextLineKey = 0;
   String _notes = '';
+  String _withholding = '';
+  SaleType _saleType = SaleType.cash;
+  String _dueDate = '';
+  String _terms = '';
 
   PreviewPhase _phase = PreviewPhase.idle;
   InvoicePreview? _preview;
@@ -131,7 +140,36 @@ class InvoiceDraftController extends ChangeNotifier {
   /// earlier line is removed.
   int lineKey(int index) => _lineKeys[index];
   String get notes => _notes;
+
+  /// INV-9: the recorded CWT as typed; empty for none.
+  String get withholdingTax => _withholding;
+
+  /// INV-7: the sale type chosen. See [effectiveSaleType] for the one sent.
+  SaleType get saleType => _saleType;
+
+  /// The due date as `YYYY-MM-DD`, or empty.
+  String get dueDate => _dueDate;
+  String get terms => _terms;
+
+  /// A charge sale needs a picked customer record that can carry a
+  /// receivable: not a typed name, and not the protected walk-in (AC1).
+  bool get canCharge => _buyer.customer != null && !_buyer.locked;
+
+  /// The sale type sent: a charge only while [canCharge]; otherwise cash.
+  SaleType get effectiveSaleType => _saleType == SaleType.charge && canCharge
+      ? SaleType.charge
+      : SaleType.cash;
+
+  /// Whether the due date and terms fields are shown (AC1).
+  bool get showsChargeFields => effectiveSaleType == SaleType.charge;
   PreviewPhase get phase => _phase;
+
+  /// INV-9 AC4: the totals on screen are the server's answer to earlier
+  /// entries; an updated answer is on its way. The phone never works out an
+  /// amount of its own (P05), so nothing shown is a device figure.
+  bool get previewStale =>
+      _preview != null &&
+      (_phase == PreviewPhase.waiting || _phase == PreviewPhase.loading);
 
   /// The last totals the server sent for the current input, or `null`.
   InvoicePreview? get preview => _preview;
@@ -185,7 +223,11 @@ class InvoiceDraftController extends ChangeNotifier {
       _buyer.name.isNotEmpty ||
       _buyer.customer != null ||
       _lines.isNotEmpty ||
-      _notes.trim().isNotEmpty;
+      _notes.trim().isNotEmpty ||
+      _withholding.trim().isNotEmpty ||
+      _saleType != SaleType.cash ||
+      _dueDate.isNotEmpty ||
+      _terms.trim().isNotEmpty;
 
   /// The reasons the server gave for line [index]'s [field].
   List<String> lineFieldErrors(int index, String field) => [
@@ -206,11 +248,29 @@ class InvoiceDraftController extends ChangeNotifier {
       if (error.line == null && error.field == 'customerId') error.message,
   ];
 
+  /// INV-9: the reasons about the recorded CWT, shown under its field.
+  List<String> get withholdingErrors => [
+    for (final error in _errors)
+      if (error.line == null && error.field == withholdingPreviewField)
+        error.message,
+  ];
+
+  /// The reasons about a charge-sale [field] (`dueDate`, `terms` or
+  /// `salesType`), shown under that field (INV-7).
+  List<String> chargeFieldErrors(String field) => [
+    for (final error in _errors)
+      if (error.line == null && error.field == field) error.message,
+  ];
+
   /// The reasons about the whole invoice, or about a line the editor does
-  /// not hold.
+  /// not hold. A charge field's reason is here while its field is hidden.
   List<String> get invoiceErrors => [
     for (final error in _errors)
-      if ((error.line == null && error.field != 'customerId') ||
+      if ((error.line == null &&
+              error.field != 'customerId' &&
+              error.field != withholdingPreviewField &&
+              !(showsChargeFields &&
+                  chargePreviewFields.contains(error.field))) ||
           (error.line != null && error.line! > _lines.length))
         error.message,
   ];
@@ -223,9 +283,16 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
-  void addItem(CatalogItem item) {
+  /// Adds [item] as a line. INV-9: [taxConfigId] is the treatment its saved
+  /// tax code names, when that one is allowed for the seller.
+  void addItem(CatalogItem item, {String? taxConfigId}) =>
+      addLine(LinePick(item, taxConfigId: taxConfigId));
+
+  /// INV-11: adds [line] as it is: a catalog item, a free-text line, or an
+  /// item just created inline (with the ID the server answered).
+  void addLine(LinePick line) {
     if (locked) return;
-    _lines.add(LinePick(item));
+    _lines.add(line);
     _lineKeys.add(_nextLineKey++);
     _changed();
   }
@@ -262,6 +329,62 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
+  /// INV-9: line [index]'s tax treatment, or `null` for the item's setting.
+  void setLineTax(int index, String? taxConfigId) {
+    if (locked) return;
+    if (_lines[index].taxConfigId == taxConfigId) return;
+    _lines[index] = _lines[index].withTaxConfig(taxConfigId);
+    _changed();
+  }
+
+  /// INV-9: line [index]'s ordinary discount, as typed.
+  void setLineDiscount(int index, String discount) {
+    if (locked) return;
+    if (_lines[index].discountAmount == discount) return;
+    _lines[index] = _lines[index].withDiscount(discount);
+    _changed();
+  }
+
+  /// INV-9: whether line [index]'s unit price includes VAT.
+  void setLineVatInclusive(int index, bool inclusive) {
+    if (locked) return;
+    if (_lines[index].vatInclusive == inclusive) return;
+    _lines[index] = _lines[index].withVatInclusive(inclusive);
+    _changed();
+  }
+
+  /// INV-9: the CWT the buyer withholds, as typed.
+  void setWithholdingTax(String amount) {
+    if (locked) return;
+    if (_withholding == amount) return;
+    _withholding = amount;
+    _changed();
+  }
+
+  /// INV-7: cash or charge. The due date and terms are kept when switching
+  /// back to cash; they are only sent with a charge sale.
+  void setSaleType(SaleType saleType) {
+    if (locked) return;
+    if (_saleType == saleType) return;
+    _saleType = saleType;
+    _changed();
+  }
+
+  /// [dueDate] as `YYYY-MM-DD`, or empty to clear it.
+  void setDueDate(String dueDate) {
+    if (locked) return;
+    if (_dueDate == dueDate) return;
+    _dueDate = dueDate;
+    _changed();
+  }
+
+  void setTerms(String terms) {
+    if (locked) return;
+    if (_terms == terms) return;
+    _terms = terms;
+    _changed();
+  }
+
   /// Asks again now, after a failed preview.
   void retry() {
     if (!canPreview) return;
@@ -280,6 +403,8 @@ class InvoiceDraftController extends ChangeNotifier {
     _lines.clear();
     _lineKeys.clear();
     _notes = '';
+    _withholding = '';
+    _clearCharge();
     _fromOcr.clear();
     _preview = null;
     _errors = const [];
@@ -288,6 +413,12 @@ class InvoiceDraftController extends ChangeNotifier {
     _resetSubmit();
     _setDirty(false);
     notifyListeners();
+  }
+
+  void _clearCharge() {
+    _saleType = SaleType.cash;
+    _dueDate = '';
+    _terms = '';
   }
 
   void _changed() {
@@ -324,14 +455,7 @@ class InvoiceDraftController extends ChangeNotifier {
     final request = ++_request;
     _phase = PreviewPhase.loading;
     notifyListeners();
-    final body = previewBody(
-      companyId: workspace.companyId,
-      branchId: branchId,
-      buyer: _buyer,
-      lines: _lines,
-      notes: _notes,
-      now: _clock(),
-    );
+    final body = _body(workspace.companyId, branchId);
     bool current() =>
         !_disposed &&
         request == _request &&
@@ -359,6 +483,20 @@ class InvoiceDraftController extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// The preview and create body for what the editor holds now.
+  Map<String, Object?> _body(String companyId, int branchId) => previewBody(
+    companyId: companyId,
+    branchId: branchId,
+    buyer: _buyer,
+    lines: _lines,
+    notes: _notes,
+    now: _clock(),
+    saleType: effectiveSaleType,
+    dueDate: _dueDate,
+    terms: _terms,
+    withholdingTax: _withholding,
+  );
 
   // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
 
@@ -414,14 +552,7 @@ class InvoiceDraftController extends ChangeNotifier {
         preview == null) {
       return;
     }
-    final body = previewBody(
-      companyId: workspace.companyId,
-      branchId: branchId,
-      buyer: _buyer,
-      lines: _lines,
-      notes: _notes,
-      now: _clock(),
-    );
+    final body = _body(workspace.companyId, branchId);
     // The server's business date from the preview (P06).
     if (preview.transactionDate.isNotEmpty) {
       body['transactionDate'] = preview.transactionDate;
@@ -480,6 +611,8 @@ class InvoiceDraftController extends ChangeNotifier {
     _lines.clear();
     _lineKeys.clear();
     _notes = '';
+    _withholding = '';
+    _clearCharge();
     _fromOcr.clear();
     _preview = null;
     _errors = const [];
@@ -628,18 +761,13 @@ class InvoiceDraftController extends ChangeNotifier {
   });
 
   /// The request body for the current entries, or `null` without a branch.
-  Map<String, Object?>? _body() {
+  Map<String, Object?>? _draftBody() {
     final workspace = _workspace;
     final branchId = workspace?.branchId;
     if (workspace == null || branchId == null) return null;
-    final body = previewBody(
-      companyId: workspace.companyId,
-      branchId: branchId,
-      buyer: _buyer,
-      lines: _lines,
-      notes: _notes,
-      now: _clock(),
-    );
+    // The same fields as the preview and Create & Post (INV-7 charge
+    // fields, INV-9 CWT), so a saved draft carries what was previewed.
+    final body = _body(workspace.companyId, branchId);
     final date = _preview?.transactionDate ?? '';
     if (date.isNotEmpty) body['transactionDate'] = date;
     return body;
@@ -648,7 +776,7 @@ class InvoiceDraftController extends ChangeNotifier {
   /// The entries differ from what the server last saved for [recordId].
   bool get hasUnsavedEdits {
     if (_recordId == null) return false;
-    final body = _body();
+    final body = _draftBody();
     return body != null && _fingerprint(body) != _savedFingerprint;
   }
 
@@ -687,7 +815,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _errors = const [];
     _failure = null;
     _submit = SubmitPhase.saved;
-    final body = _body();
+    final body = _draftBody();
     _savedFingerprint = body == null ? null : _fingerprint(body);
     _setDirty(false);
     _phase = PreviewPhase.idle;
@@ -712,7 +840,7 @@ class InvoiceDraftController extends ChangeNotifier {
   Future<void> _saveThen({required bool post}) async {
     final workspace = _workspace;
     final id = _recordId;
-    final body = _body();
+    final body = _draftBody();
     if (workspace == null || id == null || body == null) return;
     final context = CacheContext.of(workspace);
     _submit = SubmitPhase.sending;

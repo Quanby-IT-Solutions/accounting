@@ -378,6 +378,10 @@ function formatNewInvoiceNumber(serial: number, digits: number) {
 	}
 }
 
+/** INV-7: the refusal for a charge sale to a Cash Only customer. */
+export const CASH_ONLY_CHARGE_REFUSAL =
+	"This customer is Cash Only. Record a cash sale, or change the customer's credit status before charging."
+
 function computeBalanceDue(total: string | number, amountPaid: string | number) {
 	return Math.max(toNumber(total) - toNumber(amountPaid), 0).toFixed(2)
 }
@@ -2893,6 +2897,15 @@ export class SalesInvoiceOfficialReceiptService {
 
 		if (customer?.arStatus === "blocked") {
 			throw new BadRequestException("Cannot create invoice for blocked customer.")
+		}
+		// INV-7: a charge sale leaves a receivable, so a Cash Only customer can't
+		// carry one. Historical records copy a sale that already happened.
+		if (
+			input.recordOrigin !== "historical" &&
+			input.salesType === "credit" &&
+			customer?.arStatus === "cash_only"
+		) {
+			throw new BadRequestException(CASH_ONLY_CHARGE_REFUSAL)
 		}
 	}
 

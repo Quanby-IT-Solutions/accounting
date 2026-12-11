@@ -196,16 +196,22 @@ class InvoiceBuyerSection extends StatelessWidget {
 }
 
 /// The lines: each picked item with its quantity and unit price. The
-/// description is the item's name, as plain text.
+/// description is the item's name, as plain text. INV-11: a free-text line
+/// is marked as such; [onAddFreeText] and [onCreateItem] show their buttons
+/// only when set (the inline item needs `setup.catalog.manage`).
 class InvoiceLinesSection extends StatelessWidget {
   const InvoiceLinesSection({
     super.key,
     required this.controller,
     required this.onAddItem,
+    this.onAddFreeText,
+    this.onCreateItem,
   });
 
   final InvoiceDraftController controller;
   final VoidCallback onAddItem;
+  final VoidCallback? onAddFreeText;
+  final VoidCallback? onCreateItem;
 
   @override
   Widget build(BuildContext context) {
@@ -225,13 +231,28 @@ class InvoiceLinesSection extends StatelessWidget {
               line: line,
             ),
         const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.tonalIcon(
-            onPressed: onAddItem,
-            icon: const Icon(Icons.add),
-            label: const Text('Add item'),
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: onAddItem,
+              icon: const Icon(Icons.add),
+              label: const Text('Add item'),
+            ),
+            if (onAddFreeText != null)
+              OutlinedButton.icon(
+                onPressed: onAddFreeText,
+                icon: const Icon(Icons.edit_note),
+                label: const Text('Free-text line'),
+              ),
+            if (onCreateItem != null)
+              OutlinedButton.icon(
+                onPressed: onCreateItem,
+                icon: const Icon(Icons.add_box_outlined),
+                label: const Text('New catalog item'),
+              ),
+          ],
         ),
       ],
     );
@@ -286,6 +307,9 @@ class _LineCardState extends State<_LineCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ListTile(
+              leading: line.isFreeText
+                  ? const Icon(Icons.edit_note, semanticLabel: 'Free text')
+                  : null,
               title: Text(line.label),
               subtitle: Text(line.detail),
               trailing: IconButton(
@@ -385,6 +409,12 @@ const previewRefusedText =
     'The server could not price this invoice. Check the marked entries.';
 const previewFailedText = 'The preview could not be loaded.';
 
+/// INV-9 AC4: shown over totals that answer earlier entries while the
+/// server prices the current ones. Only the server's figures are posted.
+const previewStaleText =
+    'Estimate: these totals are for your earlier entries. The server is '
+    'updating them, and only its figures are posted.';
+
 /// The server's totals, labelled as a preview (AC2). Amounts are shown
 /// exactly as the server sent them.
 class InvoicePreviewSection extends StatelessWidget {
@@ -410,6 +440,14 @@ class InvoicePreviewSection extends StatelessWidget {
           const SizedBox(height: 8),
           if (busy) ...[
             const LinearProgressIndicator(semanticsLabel: 'Updating preview'),
+            const SizedBox(height: 8),
+          ],
+          if (controller.previewStale) ...[
+            Text(
+              previewStaleText,
+              key: const ValueKey('invoice-preview-estimate'),
+              style: theme.textTheme.bodySmall,
+            ),
             const SizedBox(height: 8),
           ],
           switch (controller.phase) {

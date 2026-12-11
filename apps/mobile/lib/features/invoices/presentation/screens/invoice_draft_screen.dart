@@ -8,6 +8,7 @@ import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/invoices/data/ocr_upload.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
@@ -15,11 +16,14 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_document
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_edit_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -65,6 +69,9 @@ class InvoiceDraftScreen extends ConsumerStatefulWidget {
 class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   final _buyerName = TextEditingController();
   final _notes = TextEditingController();
+  final _withholding = TextEditingController();
+  bool _taxesWanted = false;
+  final _terms = TextEditingController();
   late final UnsavedChanges _unsaved;
   late final InvoiceDraftController _draft;
 
@@ -117,6 +124,10 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     if (_buyerName.text != name) _buyerName.text = name;
     // A switch or Clear empties it; an applied scan fills it (INV-13).
     if (_notes.text != _draft.notes) _notes.text = _draft.notes;
+    if (_draft.withholdingTax.isEmpty && _withholding.text.isNotEmpty) {
+      _withholding.clear();
+    }
+    if (_draft.terms.isEmpty && _terms.text.isNotEmpty) _terms.clear();
   }
 
   @override
@@ -127,7 +138,37 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       ..dispose();
     _buyerName.dispose();
     _notes.dispose();
+    _withholding.dispose();
+    _terms.dispose();
     super.dispose();
+  }
+
+  /// INV-7: the charge sale's due date, from today on.
+  Future<void> _pickDueDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final current = DateTime.tryParse(_draft.dueDate);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current != null && !current.isBefore(today)
+          ? current
+          : today,
+      firstDate: today,
+      lastDate: DateTime(today.year + 5, 12, 31),
+      helpText: 'Due date',
+    );
+    if (picked != null && mounted) {
+      _draft.setDueDate(previewRequestDate(picked));
+    }
+  }
+
+  /// INV-9: the seller's registration, from the template, else the preview.
+  String get _sellerType {
+    final template = widget.template;
+    if (template != null && template.sellerVatRegistrationType.isNotEmpty) {
+      return template.sellerVatRegistrationType;
+    }
+    return _draft.preview?.sellerVatRegistrationType ?? '';
   }
 
   Future<void> _pickCustomer() async {
@@ -137,7 +178,50 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
 
   Future<void> _pickItem() async {
     final picked = await pickItem(context, ref);
-    if (picked != null && mounted) _draft.addItem(picked);
+    if (picked == null || !mounted) return;
+    // INV-9: start from the treatment the item's tax code names, when the
+    // seller may use it.
+    // The treatments load on the first item, not on open: opening the editor
+    // sends nothing, and the picker's own read stays the only one until then.
+    if (!_taxesWanted) setState(() => _taxesWanted = true);
+    final loaded = ref.read(invoiceTaxOptionsProvider).value;
+    _draft.addItem(
+      picked,
+      taxConfigId: loaded == null
+          ? null
+          : defaultTaxFor(picked, allowedTaxOptions(loaded, _sellerType)),
+    );
+    if (loaded != null) return;
+    // Not loaded yet: give the new line its item's treatment once they are,
+    // unless the user has picked one by then.
+    final index = _draft.lines.length - 1;
+    final List<TaxOption> taxes;
+    try {
+      taxes = await ref.read(invoiceTaxOptionsProvider.future);
+    } on Object {
+      return;
+    }
+    if (!mounted) return;
+    final lines = _draft.lines;
+    if (index >= lines.length ||
+        !identical(lines[index].item, picked) ||
+        lines[index].taxConfigId != null) {
+      return;
+    }
+    final tax = defaultTaxFor(picked, allowedTaxOptions(taxes, _sellerType));
+    if (tax != null) _draft.setLineTax(index, tax);
+  }
+
+  /// INV-11 AC1: a typed line; no catalog record is made.
+  Future<void> _addFreeText() async {
+    final line = await addFreeTextLine(context, ref);
+    if (line != null && mounted) _draft.addLine(line);
+  }
+
+  /// INV-11 AC2: the saved item, by the ID the server answered, used once.
+  Future<void> _createItem() async {
+    final item = await createItemInline(context, ref);
+    if (item != null && mounted) _draft.addItem(item);
   }
 
   /// Opens the scan sheet. A result that comes back after a workspace
@@ -201,6 +285,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     }
     final template = widget.template;
     final canPost = access.can(Capability.invoicePostWrite);
+    final AsyncValue<List<TaxOption>> taxes = _taxesWanted
+        ? ref.watch(invoiceTaxOptionsProvider)
+        : const AsyncData(<TaxOption>[]);
     return ListenableBuilder(
       listenable: _draft,
       builder: (context, _) {
@@ -249,9 +336,30 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                       onPickCustomer: _pickCustomer,
                     ),
                     const Divider(height: 32),
+                    InvoiceSaleSection(
+                      controller: _draft,
+                      termsController: _terms,
+                      onPickDueDate: _pickDueDate,
+                    ),
+                    const Divider(height: 32),
                     InvoiceLinesSection(
                       controller: _draft,
                       onAddItem: _pickItem,
+                      onAddFreeText: _addFreeText,
+                      // AC3: hidden without `setup.catalog.manage`.
+                      onCreateItem: canCreateItemInline(access)
+                          ? _createItem
+                          : null,
+                    ),
+                    const Divider(height: 32),
+                    InvoiceTaxReviewSection(
+                      controller: _draft,
+                      withholdingController: _withholding,
+                      taxOptions: taxes.value,
+                      sellerVatRegistrationType: _sellerType,
+                      loading: taxes.isLoading && !taxes.hasValue,
+                      failed: taxes.hasError && !taxes.hasValue,
+                      onRetry: () => ref.invalidate(invoiceTaxOptionsProvider),
                     ),
                     const Divider(height: 32),
                     InvoiceNotesSection(
