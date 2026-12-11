@@ -13,9 +13,9 @@ import { InvoiceCreditsService } from "./invoice-credits.service"
 
 /**
  * The credit and refund histories and a posted memo's PDF (CRD-1), a credit
- * memo request (CRD-2), and its approval or rejection (CRD-3) audit a
- * page-grant or read-only refusal (P15):
- * the caller gets the same 403, and one masked `audit_logs` row is written.
+ * memo request (CRD-2), its approval or rejection (CRD-3), and its posting
+ * (CRD-4) audit a page-grant or read-only refusal (P15): the caller gets
+ * the same 403, and one masked `audit_logs` row is written.
  * The other writes are left unmarked here. This is exactly
  * `@AuditPageDenial(...)` (`SetMetadata(AUDIT_PAGE_DENIAL, audit)`).
  */
@@ -23,6 +23,7 @@ const creditAudit: PageDenialAudit = { module: "invoice-credits", entityName: "C
 const auditCreditRead = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditDecision = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
+const auditCreditPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 
 @Controller()
 @RequireAnyPage("/accounting/sales-invoice")
@@ -93,6 +94,7 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditCreditPost
 	@Implement(v1.invoiceCredits.postCreditMemo)
 	async postCreditMemo(@Session() session: UserSession) {
 		return implement(v1.invoiceCredits.postCreditMemo).handler(async ({ input }) =>
