@@ -42,6 +42,21 @@ and a changed body with the same key is refused with 409.
 
 | buyer link (`einvoiceFunctional.createBuyerLink`) | `POST /einvoice/buyer-link` | `{id}` | **none**: no `Idempotency-Key`, one request per tap, never resent | **No, by design.** A keyed receipt would store the answer, and with it the bearer token, in plain text (`gam_page_collections`), while `buyer_invoice_links` keeps only `token_hash` (P14). Each creation is a new 7-day link; an earlier one stays valid until it expires. After a lost answer the app says no link was confirmed; the next tap makes a new link. | `buyer-link.e2e-spec.ts` (two creations, two links; no receipt holds the token) | DLV-1 |
 
+### Account security writes (ACC-7)
+
+None is a `WriteOperation`: one request per tap, no `Idempotency-Key`, never
+resent. A lost answer is shown as unconfirmed and the session and two-factor
+state are read again.
+
+| Operation | Endpoint | Body | Replay-safe | Proof (e2e) |
+| --- | --- | --- | --- | --- |
+| `users.resetPassword` (voluntary change) | `POST /users/{id}/reset-password` | `{id, currentPassword, newPassword, clearMustChangePassword: true, reason, initiatedBy?}` | **No.** A replay with the old password is refused after the first took effect. No key on purpose: the backend's receipt would store an unsalted SHA-256 of the body, which holds both passwords (`gam_page_collections`). | pending: backend spec not written (handed off) |
+| send code | `POST /auth/two-factor/send-otp` | `{purpose: "enable", trustDevice: true}` or `{purpose: "disable"}` | **No**: each call emails a new code. | pending: backend spec not written (handed off) |
+| verify code (turns two-factor on) | `POST /auth/two-factor/verify-otp` | `{code}` | **No**: a code is used once. | pending: backend spec not written (handed off) |
+| turn two-factor off | `POST /auth/two-factor/disable` | `{password}` | **No**: it replaces the session. | pending: backend spec not written (handed off) |
+
+The `/auth` routes are served by Better Auth, which ignores `Idempotency-Key`.
+
 ## oRPC routes (INV-6)
 
 Does the global `IdempotencyInterceptor` apply to the oRPC invoice routes

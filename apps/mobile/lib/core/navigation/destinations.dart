@@ -283,6 +283,15 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.account,
     visible: _account,
     ticket: 'ACC-6',
+    actions: [
+      GatedActionSpec(
+        'Security',
+        Capability.accountProfileManage,
+        Icons.security,
+        ticket: 'ACC-7',
+        route: '/more/account/security',
+      ),
+    ],
   ),
 ];
 

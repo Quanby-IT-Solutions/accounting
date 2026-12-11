@@ -80,6 +80,7 @@ class ApiConstants {
   static String get sendSignInCode => '$versionedUrl/auth/two-factor/send-otp';
   static String get verifySignInCode =>
       '$versionedUrl/auth/two-factor/verify-otp';
+  static String get disableTwoFactor => '$versionedUrl/auth/two-factor/disable';
   static String get signOut => '$versionedUrl/auth/sign-out';
   static String get getSession => '$versionedUrl/auth/get-session';
 
