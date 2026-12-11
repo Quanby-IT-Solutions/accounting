@@ -177,10 +177,11 @@ void main() {
   }
 
   test('only this company\'s users are read, and bad answers are refused', () {
-    expect(
-      parseStaffUsers(server.users, companyId: 'c1').map((u) => u.id),
-      ['u1', 'u2', 'u3'],
-    );
+    expect(parseStaffUsers(server.users, companyId: 'c1').map((u) => u.id), [
+      'u1',
+      'u2',
+      'u3',
+    ]);
     expect(
       () => parseStaffUsers({'users': []}, companyId: 'c1'),
       throwsA(isA<MalformedStaffUsers>()),

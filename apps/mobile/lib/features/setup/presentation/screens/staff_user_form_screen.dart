@@ -393,9 +393,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
             for (final branch in value)
               DropdownMenuItem(value: branch.id, child: Text(branch.label)),
           ],
-          onChanged: canEdit
-              ? (id) => setState(() => _branchId = id)
-              : null,
+          onChanged: canEdit ? (id) => setState(() => _branchId = id) : null,
         ),
         const SizedBox(height: 12),
       ],

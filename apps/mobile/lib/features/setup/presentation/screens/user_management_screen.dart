@@ -52,9 +52,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
       MaterialPageRoute(builder: (_) => StaffUserFormScreen(user: user)),
     );
     if (done != null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(done)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
     }
   }
 
