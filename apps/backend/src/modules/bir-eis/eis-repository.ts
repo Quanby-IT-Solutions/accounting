@@ -203,7 +203,9 @@ export class PgEisRepository implements EisRepository {
 		if (!row.snapshot || typeof row.snapshot !== "object" || Array.isArray(row.snapshot))
 			throw new Error("EIS_SNAPSHOT_INVALID")
 		const documentUids =
-			row.document_uids == null ? undefined : canonicalEisDocumentUids(row.document_uids)
+			row.document_uids === null || row.document_uids === undefined
+				? undefined
+				: canonicalEisDocumentUids(row.document_uids)
 		if (documentUids === null) throw new Error("EIS_DOCUMENT_IDENTITIES_INVALID")
 		return {
 			id: String(row.id),
@@ -403,7 +405,8 @@ export class PgEisRepository implements EisRepository {
 			isRetransmission:
 				typeof attempt.is_retransmission === "boolean" ? attempt.is_retransmission : null,
 			completedAt: time(attempt.completed_at),
-			resultCode: attempt.code == null ? null : sanitizedEisCode(attempt.code),
+			resultCode:
+				attempt.code === null || attempt.code === undefined ? null : sanitizedEisCode(attempt.code),
 			acknowledgmentId:
 				typeof attempt.acknowledgment_id === "string" ? attempt.acknowledgment_id : null,
 			acknowledgedAt: time(attempt.acknowledged_at),

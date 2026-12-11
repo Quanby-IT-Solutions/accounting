@@ -293,7 +293,7 @@ function EvidenceFields({
 	return (
 		<dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1">
 			{fields.map(([label, value]) =>
-				value == null ? null : (
+				value === null || value === undefined ? null : (
 					<div key={label} className="contents">
 						<dt className="text-muted-foreground">{label}</dt>
 						<dd className="break-all tabular-nums">{value}</dd>
@@ -400,7 +400,7 @@ function InvoiceDownloads({
 
 function TransmissionDetails({ evidence }: { evidence: TransmissionEvidence }) {
 	const dispatchType =
-		evidence.isRetransmission == null
+		evidence.isRetransmission === null || evidence.isRetransmission === undefined
 			? null
 			: evidence.isRetransmission
 				? "Retransmission"
@@ -432,7 +432,7 @@ function TransmissionDetails({ evidence }: { evidence: TransmissionEvidence }) {
 			<summary className="text-primary cursor-pointer">View transmission evidence</summary>
 			<dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1">
 				{fields.map(([label, value]) =>
-					value == null ? null : (
+					value === null || value === undefined ? null : (
 						<div key={label} className="contents">
 							<dt className="text-muted-foreground">{label}</dt>
 							<dd className="break-all tabular-nums">{value}</dd>

@@ -278,7 +278,7 @@ function allocateWithholding(
 ) {
 	const result = new Map<TransactionClass, bigint>()
 	const allocation = source.invoice.withholdingTaxAllocation
-	if (allocation == null) {
+	if (allocation === null || allocation === undefined) {
 		if (withholding === 0n) return result
 		const [transactionClass] = groups.keys()
 		if (groups.size !== 1 || !transactionClass) {

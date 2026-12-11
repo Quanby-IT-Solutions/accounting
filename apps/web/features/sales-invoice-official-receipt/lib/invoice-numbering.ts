@@ -39,7 +39,8 @@ export function normalizeInvoiceNumbering(
 	if (
 		(raw.companyId !== undefined && raw.companyId !== companyId) ||
 		(branchId !== undefined && raw.branchId !== branchId) ||
-		(raw.branchId != null &&
+		(raw.branchId !== null &&
+			raw.branchId !== undefined &&
 			(typeof raw.branchId !== "number" ||
 				!Number.isSafeInteger(raw.branchId) ||
 				raw.branchId < 1)) ||

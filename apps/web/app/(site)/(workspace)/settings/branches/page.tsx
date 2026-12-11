@@ -85,7 +85,8 @@ export default function BranchSettingsPage() {
 	const readOnlySeries = isSeries && (code === "000" || !canWrite)
 	const hasUsedNumbers =
 		currentSeries &&
-		(currentSeries.lastIssued != null || currentSeries.nextNo > currentSeries.startNo)
+		((currentSeries.lastIssued !== null && currentSeries.lastIssued !== undefined) ||
+			currentSeries.nextNo > currentSeries.startNo)
 
 	function openEditor(next: Editor, type: DocumentType | null = null) {
 		setRegistration({})
@@ -166,7 +167,7 @@ export default function BranchSettingsPage() {
 		const message = isSeries
 			? "Invoice series saved."
 			: isAdd
-				? data.actorBranchId == null
+				? data.actorBranchId === null || data.actorBranchId === undefined
 					? "Branch added. Use Manage series to set up its invoice numbering."
 					: "Branch added. Select it in Branch workspace to set up its invoice numbering."
 				: "Branch registration saved."
