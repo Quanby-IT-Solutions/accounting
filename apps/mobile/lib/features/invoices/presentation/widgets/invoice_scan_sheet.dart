@@ -280,6 +280,7 @@ class InvoiceScanSection extends StatelessWidget {
     required this.onScan,
     this.lastScan,
     this.autoApplied = false,
+    this.appliedFields = 0,
     this.onReview,
   });
 
@@ -287,6 +288,11 @@ class InvoiceScanSection extends StatelessWidget {
 
   /// INV-13: the last scan was applied without review.
   final bool autoApplied;
+
+  /// P7-1: how many entries the user applied from the last scan after its
+  /// review. While it is above zero the summary says so instead of the
+  /// "not changed" line.
+  final int appliedFields;
 
   /// INV-13: opens the review of the last scan.
   final VoidCallback? onReview;
@@ -313,7 +319,11 @@ class InvoiceScanSection extends StatelessWidget {
             child: Semantics(
               liveRegion: true,
               child: Text(
-                autoApplied ? autoAppliedText : scanSummary(scan),
+                autoApplied
+                    ? autoAppliedText
+                    : appliedFields > 0
+                    ? scanAppliedSummary(appliedFields)
+                    : scanSummary(scan),
                 key: const ValueKey('invoice-scan-summary'),
                 style: theme.textTheme.bodySmall,
               ),
@@ -339,6 +349,11 @@ const autoAppliedText =
     '\u201cFrom OCR\u201d. Check them against the paper invoice. Add the '
     'lines from Review scan.';
 const reviewScanLabel = 'Review scan';
+
+/// P7-1: what the editor says once entries from a scan were applied, so the
+/// "not changed" line doesn't outlive the apply.
+String scanAppliedSummary(int fields) =>
+    '$fields ${fields == 1 ? 'field' : 'fields'} applied from the scan.';
 
 /// What the editor says about a scan that came back.
 String scanSummary(OcrResult scan) {
