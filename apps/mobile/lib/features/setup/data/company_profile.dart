@@ -88,6 +88,25 @@ CompanyProfileRefused? companyProfileRefusalOf(DioException error) {
   );
 }
 
+/// The shown message for a refusal of the TIN's five-digit suffix.
+const tinSuffixRefusal = 'The TIN suffix must be exactly five digits.';
+
+final _tinWithBadSuffix = RegExp(r'^\d{3}-\d{3}-\d{3}-(?:\d{1,4}|\d{6,})$');
+
+/// The field and message to show for [refusal] (SET-1). The server refuses a
+/// TIN whose five-digit suffix is wrong on the `tin` key with the whole-format
+/// message; when the suffix part of [tin] is what is wrong, the error belongs
+/// on the suffix (branch code) field, not the TIN field.
+(String?, String) companyRefusalTarget(
+  CompanyProfileRefused refusal, {
+  required String tin,
+}) {
+  if (refusal.field == 'tin' && _tinWithBadSuffix.hasMatch(tin.trim())) {
+    return ('branchCode', tinSuffixRefusal);
+  }
+  return (refusal.field, refusal.message);
+}
+
 class CompanyProfileRepository {
   CompanyProfileRepository(this._dio);
 

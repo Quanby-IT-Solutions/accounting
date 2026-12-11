@@ -80,7 +80,7 @@ export class SalesInvoiceOfficialReceiptController {
 	@QlegalAccess()
 	async get(@QlegalActor() actorId: string) {
 		return implement(v1.salesInvoices.get).handler(async ({ input }) =>
-			this.service.get(input.id, actorId)
+			this.service.getDetail(input.id, actorId)
 		)
 	}
 

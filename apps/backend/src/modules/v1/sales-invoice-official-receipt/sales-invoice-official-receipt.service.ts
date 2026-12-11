@@ -127,6 +127,7 @@ import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline
 
 import { computeHistoricalInvoiceTotals, historicalInvoiceFacts } from "./historical-invoice.rules"
 import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-create-options"
+import { invoiceBuyerName, invoiceCashPaid } from "./invoice-detail-fields"
 import { assertBenefitIssuanceDate, invoiceDateAtBoundary } from "./invoice-issuance-date"
 import { ensureInvoicePostingAccount } from "./invoice-posting-accounts"
 import { resolveInvoicePostingTaxLines } from "./invoice-posting-tax"
@@ -742,13 +743,33 @@ export class SalesInvoiceOfficialReceiptService {
 		return invoices.map(invoice => ({
 			...invoice,
 			source: invoiceSourceOf(invoice),
-			buyerName:
-				invoice.recordOrigin === "historical"
-					? (invoice.sourceCustomerName ?? null)
-					: invoice.customerId === null
-						? "Walk-in Customer"
-						: (names.get(invoice.customerId) ?? null),
+			buyerName: invoiceBuyerName(invoice, names),
 		}))
+	}
+
+	/**
+	 * `get` for the invoice detail screens (Release 2 QA): adds the buyer name the
+	 * register shows (a picked customer's saved name, "Walk-in Customer", or a
+	 * historical source name) and the cash actually collected, which excludes
+	 * withholding settled against the invoice.
+	 */
+	async getDetail(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
+		const invoice = await this.get(id, actorId)
+		const [customer] =
+			invoice.recordOrigin !== "historical" && invoice.customerId !== null
+				? await this.db
+						.select({ id: customers.id, name: customers.name })
+						.from(customers)
+						.where(
+							and(eq(customers.id, invoice.customerId), eq(customers.companyId, invoice.companyId))
+						)
+				: []
+		const names = new Map(customer ? [[customer.id, customer.name] as const] : [])
+		return {
+			...invoice,
+			buyerName: invoiceBuyerName(invoice, names),
+			cashPaid: invoiceCashPaid(invoice.payments),
+		}
 	}
 
 	async get(id: number, actorId?: string): Promise<SalesInvoiceOutput> {

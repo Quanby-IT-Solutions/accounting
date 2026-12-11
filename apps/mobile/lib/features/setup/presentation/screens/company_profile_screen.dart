@@ -427,7 +427,13 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       // An answer for another workspace is discarded; that form is gone
       // (RF-2).
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
-      final refusal = companyProfileRefusalOf(error);
+      final refused = companyProfileRefusalOf(error);
+      final (field, message) = refused == null
+          ? (null, '')
+          : companyRefusalTarget(refused, tin: fields['tin'] ?? '');
+      final refusal = refused == null
+          ? null
+          : CompanyProfileRefused(message, field: field);
       setState(() {
         if (!responseLost(error)) _key = null;
         if (refusal != null &&
