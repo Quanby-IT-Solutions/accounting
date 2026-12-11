@@ -9,7 +9,13 @@
 import { randomUUID } from "node:crypto"
 import { Client } from "pg"
 
-import { buildBackend, demoAccount, HarnessBackend, type Account } from "./support/harness-backend"
+import {
+	buildBackend,
+	demoAccount,
+	HarnessBackend,
+	PLATFORM_DEMO_USER_ID,
+	type Account,
+} from "./support/harness-backend"
 
 const ADMIN = "admin@north.demo.quanby.example"
 const OTHER_ADMIN = "admin@south.demo.quanby.example"
@@ -135,5 +141,57 @@ describe("Staff page grants and branch (SET-10, e2e)", () => {
 		)
 		expect(audits.rows).toHaveLength(1)
 		expect(audits.rows[0].new_values).toMatchObject({ outcome: "denied", status: 403 })
+	})
+
+	// Last: it restarts the backend to allowlist the viewer.
+	it("refuses and audits a forced change from a read-only client workspace (G08)", async () => {
+		const platform = await backend.signIn(demoAccount("platform@demo.quanby.example"))
+		const client = await platform.call("POST", "/client-workspaces", {
+			legalName: "SET-10 Client Demo",
+		})
+		const clientId = client.json?.id ?? client.json?.companyId
+		const branches = await platform.call("GET", "/branch-workspaces")
+		const viewer = {
+			email: `set10-viewer-${randomUUID().slice(0, 8)}@sandbox.demo.quanby.example`,
+			password: "Set10-Viewer-Account!7",
+		}
+		const created = await platform.call("POST", "/users", {
+			email: viewer.email,
+			name: "SET-10 Viewer",
+			password: viewer.password,
+			role: "accountant",
+			branchId: branches.json?.branches?.find((item: any) => item.isHeadOffice)?.id,
+		})
+		const viewerId: string = created.json?.id
+		const member = await platform.call("POST", `/client-workspaces/${clientId}/members`, {
+			userId: viewerId,
+			role: "viewer",
+		})
+		expect(member.status).toBeLessThan(300)
+		// Harness only: skip the first-sign-in password change.
+		await db.query("UPDATE users SET must_change_password = false WHERE id = $1", [viewerId])
+		await backend.start([PLATFORM_DEMO_USER_ID, viewerId])
+
+		const api = await backend.signIn(viewer)
+		expect(
+			(await api.call("POST", "/client-workspaces/switch", { companyId: clientId })).status
+		).toBeLessThan(300)
+		const before = await grants()
+		const forced = await api.call("PATCH", `/users/${staffId}`, {
+			allowedRoutes: ["/dashboard", INVOICE],
+		})
+		expect(forced.status).toBe(403)
+		expect(await grants()).toEqual(before)
+		const audits = await db.query(
+			`SELECT new_values FROM audit_logs
+			 WHERE module = 'setup' AND entity_name = 'Staff account' AND user_id = $1`,
+			[viewerId]
+		)
+		expect(audits.rows).toHaveLength(1)
+		expect(audits.rows[0].new_values).toMatchObject({
+			outcome: "denied",
+			status: 403,
+			reason: "read_only_workspace",
+		})
 	})
 })
