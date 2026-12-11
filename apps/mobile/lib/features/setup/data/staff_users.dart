@@ -54,8 +54,7 @@ class StaffUser {
         json['isSuspended'] is! bool) {
       throw const MalformedStaffUsers();
     }
-    String text(String key) =>
-        json[key] is String ? json[key] as String : '';
+    String text(String key) => json[key] is String ? json[key] as String : '';
     final routes = json['allowedRoutes'];
     return StaffUser(
       id: json['id'] as String,
@@ -72,9 +71,7 @@ class StaffUser {
       locked: json['lockedAt'] != null,
       mustChangePassword: json['mustChangePassword'] == true,
       branchId: json['branchId'] is int ? json['branchId'] as int : null,
-      allowedRoutes: [
-        if (routes is List) ...routes.whereType<String>(),
-      ],
+      allowedRoutes: [if (routes is List) ...routes.whereType<String>()],
     );
   }
 
@@ -138,9 +135,7 @@ StaffUserRefused? staffUserRefusalOf(DioException error) {
   if (message is! String || message.trim().isEmpty) return null;
   final text = message.trim();
   if (text.contains('://')) return null;
-  return StaffUserRefused(
-    text.length > 300 ? text.substring(0, 300) : text,
-  );
+  return StaffUserRefused(text.length > 300 ? text.substring(0, 300) : text);
 }
 
 /// `users.list`, `users.create` and `users.update`. There is no delete: a
