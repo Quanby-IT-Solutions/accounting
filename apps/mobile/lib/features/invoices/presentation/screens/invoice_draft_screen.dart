@@ -15,6 +15,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
@@ -138,6 +139,18 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     if (picked != null && mounted) _draft.addItem(picked);
   }
 
+  /// INV-11 AC1: a typed line; no catalog record is made.
+  Future<void> _addFreeText() async {
+    final line = await addFreeTextLine(context, ref);
+    if (line != null && mounted) _draft.addLine(line);
+  }
+
+  /// INV-11 AC2: the saved item, by the ID the server answered, used once.
+  Future<void> _createItem() async {
+    final item = await createItemInline(context, ref);
+    if (item != null && mounted) _draft.addItem(item);
+  }
+
   /// Opens the scan sheet. A result that comes back after a workspace
   /// switch, or after the editor closed, is dropped (RF-2).
   Future<void> _scan() async {
@@ -254,6 +267,11 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                     InvoiceLinesSection(
                       controller: _draft,
                       onAddItem: _pickItem,
+                      onAddFreeText: _addFreeText,
+                      // AC3: hidden without `setup.catalog.manage`.
+                      onCreateItem: canCreateItemInline(access)
+                          ? _createItem
+                          : null,
                     ),
                     const Divider(height: 32),
                     InvoiceNotesSection(

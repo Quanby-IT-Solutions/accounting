@@ -250,9 +250,13 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
-  void addItem(CatalogItem item) {
+  void addItem(CatalogItem item) => addLine(LinePick(item));
+
+  /// INV-11: adds [line] as it is: a catalog item, a free-text line, or an
+  /// item just created inline (with the ID the server answered).
+  void addLine(LinePick line) {
     if (locked) return;
-    _lines.add(LinePick(item));
+    _lines.add(line);
     _lineKeys.add(_nextLineKey++);
     _changed();
   }
