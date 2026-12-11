@@ -240,6 +240,14 @@ const shellDestinations = <Destination>[
     visible: _offlineQueue,
     ticket: 'OFF-3',
     actions: [
+      // OFF-1: prepare this phone for offline capture.
+      GatedActionSpec(
+        'Prepare for offline',
+        Capability.invoiceDraftWrite,
+        Icons.offline_pin_outlined,
+        ticket: 'OFF-1',
+        route: '/more/offline-queue/prepare',
+      ),
       GatedActionSpec('Sync now', Capability.invoiceDraftWrite, Icons.sync),
     ],
   ),

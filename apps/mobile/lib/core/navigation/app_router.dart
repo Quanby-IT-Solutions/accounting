@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
 import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
@@ -451,6 +452,13 @@ GoRouter appRouter(Ref ref) {
                     routes: [
                       // Account security (ACC-7), under Account. The screen
                       // gates itself.
+                      // Offline preparation (OFF-1), under Offline Queue.
+                      if (destination.path == '/more/offline-queue')
+                        GoRoute(
+                          path: 'prepare',
+                          builder: (context, state) =>
+                              const OfflinePreparationScreen(),
+                        ),
                       if (destination.path == '/more/account')
                         GoRoute(
                           path: AppRoutes.security.substring(

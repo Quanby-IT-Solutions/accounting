@@ -64,27 +64,58 @@ class OperationRecords extends Table {
   Set<Column> get primaryKey => {operationUuid};
 }
 
+/// The offline lease (OFF-1, owner of `prepared_snapshot`): the answer of
+/// `GET /offline/prepare` for one context, with its revision and lease end.
+/// Columns exactly as DOMAIN-MODEL.md lists them. One row per context; it is
+/// deleted when it expires or the user signs out (the database goes).
+@DataClassName('PreparedSnapshot')
+class PreparedSnapshots extends Table {
+  @override
+  String get tableName => 'prepared_snapshot';
+
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get env => text()();
+  TextColumn get userId => text().named('user_id')();
+  TextColumn get companyId => text().named('company_id')();
+
+  /// A concrete branch ID: "All branches" is never prepared (P04).
+  TextColumn get branchId => text().named('branch_id')();
+
+  /// 1 for the first preparation of this context, then one more each time.
+  IntColumn get revision => integer()();
+  DateTimeColumn get leaseExpiresAt => dateTime().named('lease_expires_at')();
+  TextColumn get snapshotJson => text().named('snapshot_json')();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {env, userId, companyId, branchId},
+  ];
+}
+
 /// The encrypted local database of one user in one environment
 /// (`LocalDatabase(env,user)` in DOMAIN-MODEL.md).
 ///
 /// Tables are added only through numbered migrations by their owning ticket
 /// (DOMAIN-MODEL "Cross-epic ownership risks"): migration 1 is WSP-2's
-/// `cache_entry`; migration 2 is INV-6's `operation_record`.
-@DriftDatabase(tables: [CacheEntries, OperationRecords])
+/// `cache_entry`; migration 2 is INV-6's `operation_record`; migration 3 is
+/// OFF-1's `prepared_snapshot`.
+@DriftDatabase(tables: [CacheEntries, OperationRecords, PreparedSnapshots])
 class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    // A new database gets every table: cache_entry (1) and
-    // operation_record (2).
+    // A new database gets every table: cache_entry (1), operation_record
+    // (2) and prepared_snapshot (3).
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
       // Migration 2 (INV-6): operation_record. cache_entry is untouched.
       if (from < 2) await m.createTable(operationRecords);
+      // Migration 3 (OFF-1): prepared_snapshot. The others are untouched.
+      if (from < 3) await m.createTable(preparedSnapshots);
     },
   );
 }

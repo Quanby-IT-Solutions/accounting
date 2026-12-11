@@ -150,6 +150,11 @@ class ApiConstants {
   /// `{token}`, and `/pdf`, DLV-4). Sent without a session or workspace.
   static String get buyerPublicInvoice => '$versionedUrl/einvoice/buyer';
 
+  /// Prepares the device for offline capture (`GET /offline/prepare`, OFF-1):
+  /// the `/offline/context` answer, with the invoice write grant and a
+  /// concrete branch required.
+  static String get offlinePrepare => '$versionedUrl/offline/prepare';
+
   /// An invoice's buyer delivery attempts
   /// (`einvoiceFunctional.buyerDeliveryHistory`, DLV-2).
   static String get buyerDeliveryHistory =>
