@@ -104,10 +104,23 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
 
   bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
 
-  void _clearFilters() => setState(() {
-    _search.clear();
-    _showArchived = false;
-  });
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  /// A new search shows its results from the top.
+  void _onSearchChanged() {
+    setState(() {});
+    _toTop();
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _search.clear();
+      _showArchived = false;
+    });
+    _toTop();
+  }
 
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis == Axis.vertical &&
@@ -178,7 +191,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
         ListFilterBar(
           search: TextField(
             controller: _search,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _onSearchChanged(),
             decoration: const InputDecoration(
               labelText: 'Search customers',
               prefixIcon: Icon(Icons.search),
@@ -190,7 +203,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Show archived and inactive'),
               value: _showArchived,
-              onChanged: (value) => setState(() => _showArchived = value),
+              onChanged: (value) {
+                setState(() => _showArchived = value);
+                _toTop();
+              },
             ),
           ],
           onClearFilters: _filtered ? _clearFilters : null,

@@ -123,10 +123,23 @@ class _ProductsServicesScreenState
 
   bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
 
-  void _clearFilters() => setState(() {
-    _search.clear();
-    _showArchived = false;
-  });
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  /// A new search shows its results from the top.
+  void _onSearchChanged() {
+    setState(() {});
+    _toTop();
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _search.clear();
+      _showArchived = false;
+    });
+    _toTop();
+  }
 
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis == Axis.vertical &&
@@ -223,7 +236,7 @@ class _ProductsServicesScreenState
           ],
           search: TextField(
             controller: _search,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _onSearchChanged(),
             decoration: const InputDecoration(
               labelText: 'Search items',
               prefixIcon: Icon(Icons.search),
@@ -235,7 +248,10 @@ class _ProductsServicesScreenState
               contentPadding: EdgeInsets.zero,
               title: const Text('Show archived and inactive'),
               value: _showArchived,
-              onChanged: (v) => setState(() => _showArchived = v),
+              onChanged: (v) {
+                setState(() => _showArchived = v);
+                _toTop();
+              },
             ),
           ],
           onClearFilters: _filtered ? _clearFilters : null,
