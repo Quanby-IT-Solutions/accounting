@@ -52,9 +52,17 @@ No backend code changes for mobile.
 ## Sign-in and session
 
 - The session cookie (`quanby-accounting.session_token`, or its `__Secure-` variant over HTTPS; `packages/auth/src/deployment.ts`) lives in the cookie jar, which is stored in the Keychain (iOS) or Keystore-backed secure storage (Android), never in plain files (`lib/services/storage/secure_cookie_storage.dart`).
-- Accounts with two-factor authentication, and accounts that must change their password, get a "finish this on the web" notice (hand-off F1). A forced-password-change session is ended at once. The full flows are in the mobile backlog.
+- Accounts with two-factor enter an emailed code on the phone (ACC-1), and accounts that must change their password do it before anything else (ACC-2). From Account → Security, a user with `account.profile.manage` changes their password, turns email two-factor on or off and sees the session's start and expiry ([`docs/account-security.md`](docs/account-security.md), ACC-7).
+- A new user can create an account from the sign-in screen (ACC-4, [`docs/registration.md`](docs/registration.md)); it grants no company or client access.
 - If the launch's session check times out or the server errors, the app shows Retry and keeps the stored session. Only an answer from the server signs the user out (P01).
 - Sign-out ends the backend session, then purges the cookie jar and all secure storage on the device, even when the network call fails.
+
+## Forgotten password and app links
+
+"Forgot password?" on sign-in sends the reset email, and the emailed
+`https://<web host>/reset-password?email=…&token=…` link opens the reset screen
+(ACC-3, [`docs/password-recovery.md`](docs/password-recovery.md)). Set
+`--dart-define=APP_LINK_HOSTS=<web host>`; without it no link is accepted.
 
 ## Workspace
 
@@ -97,5 +105,5 @@ bash ../../scripts/check-apk-assets.sh build/app/outputs/flutter-apk/app-release
 - Release signing needs `android/key.properties` or the `ANDROID_KEYSTORE_*` variables; without them the build fails rather than producing a debug-signed release.
 - `scripts/check-apk-assets.sh` fails if the APK contains an `.env`, key material, `key.properties`, Dart symbols or an obfuscation map.
 - Android denies cleartext traffic in release and profile builds (only the debug manifest allows it). iOS has no App Transport Security exception, so it allows HTTPS only. A local iOS simulator build against `http://localhost` may need a debug-only ATS exception; none is committed.
-- `ios/Runner/PrivacyInfo.xcprivacy` declares what the app collects: the sign-in email, the hashed PostHog user ID and usage events (linked), and Sentry crash and diagnostic data (not linked, since events carry no user). `test/privacy_manifest_test.dart` keeps it in step with the SDK options. Keep it matching the App Store privacy answers.
+- `ios/Runner/PrivacyInfo.xcprivacy` declares what the app collects: the sign-in email, the user's own details, profile photo and signature from the Account screen (linked), the hashed PostHog user ID and usage events (linked), and Sentry crash and diagnostic data (not linked, since events carry no user). `test/privacy_manifest_test.dart` keeps it in step with the SDK options. Keep it matching the App Store privacy answers.
 - CI (`android-release` job in `.github/workflows/mobile.yml`) builds an obfuscated release APK with a throwaway key, runs the asset check, and checks the manifest denies cleartext and is not debuggable. iOS is covered by tests only.

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/account/presentation/screens/account_screen.dart';
+import 'package:mobile/features/security/presentation/screens/security_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
@@ -10,11 +12,16 @@ import 'package:mobile/features/setup/presentation/screens/products_services_scr
 import 'package:mobile/features/setup/presentation/screens/tax_settings_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/user_management_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
+import 'package:mobile/features/account_deletion/presentation/screens/delete_account_screen.dart';
+import 'package:mobile/core/navigation/app_links.dart';
+import 'package:mobile/features/auth/presentation/screens/forgot_password_screen.dart';
+import 'package:mobile/features/auth/presentation/screens/reset_password_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/screens/change_password_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
+import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
@@ -38,6 +45,9 @@ class AppRoutes {
   static const login = '/login';
   static const home = '/';
 
+  /// Account creation, open only while signed out (ACC-4).
+  static const register = '/register';
+
   /// Shown until the launch's session check answers, and with a retry while
   /// it can't get an answer (P01).
   static const startup = '/startup';
@@ -58,12 +68,21 @@ class AppRoutes {
   /// The required password change, before any protected work (ACC-2).
   static const changePassword = '/change-password';
 
+  /// Session status, two-factor and password (ACC-7).
+  static const security = '/more/account/security';
+  /// Password recovery (ACC-3). Open in any session state.
+  static const forgotPassword = '/forgot-password';
+
+  /// Also the path of the emailed link (`app_links.dart`).
+  static const resetPassword = resetPasswordLinkPath;
+
   /// Pages a user may be returned to after sign-in. A remembered `from`
   /// that is not one of these is dropped, so a deep link to a page the app
   /// does not have never ends on "Page not found". Feature tickets add their
   /// routes here as they register them.
   static final destinations = <String>{
     '/more',
+    security,
     for (final destination in shellDestinations) destination.path,
   };
 
@@ -92,10 +111,13 @@ String? safeReturnTo(String? location) {
   const steps = {
     AppRoutes.startup,
     AppRoutes.login,
+    AppRoutes.register,
     AppRoutes.twoFactor,
     AppRoutes.changePassword,
     AppRoutes.workspace,
     AppRoutes.home,
+    AppRoutes.forgotPassword,
+    AppRoutes.resetPassword,
   };
   return path == null || steps.contains(path) ? null : location;
 }
@@ -128,6 +150,10 @@ String _withReturnTo(String route, String? returnTo) => returnTo == null
 /// password first (ACC-2): every route, deep links included, goes to
 /// [AppRoutes.changePassword] until it is done, remembering the destination.
 ///
+/// Password recovery ([AppRoutes.forgotPassword], [AppRoutes.resetPassword])
+/// stays whatever the session says (ACC-3): it asks the server for nothing but
+/// the reset, and a link opened at launch must survive the session check.
+///
 /// [returnTo] is where the user was heading before sign-in (the `from`
 /// query parameter, see [safeReturnTo]). After sign-in and workspace
 /// selection the user lands there instead of [AppRoutes.home].
@@ -140,9 +166,14 @@ String? appRedirect({
   bool passwordChangeRequired = false,
   String? returnTo,
 }) {
+  if (location == AppRoutes.forgotPassword ||
+      location == AppRoutes.resetPassword) {
+    return null;
+  }
   final isOnStartup = location == AppRoutes.startup;
   final isOnLogin = location == AppRoutes.login;
   final isOnTwoFactor = location == AppRoutes.twoFactor;
+  final isOnRegister = location == AppRoutes.register;
   final isOnWorkspace = location == AppRoutes.workspace;
   final target = safeReturnTo(returnTo);
   final signedInHome = workspaceReady
@@ -165,7 +196,7 @@ String? appRedirect({
     if (secondFactorPending) {
       return isOnTwoFactor ? null : _withReturnTo(AppRoutes.twoFactor, target);
     }
-    if (isOnLogin) return null;
+    if (isOnLogin || isOnRegister) return null;
     if (isOnTwoFactor) return _withReturnTo(AppRoutes.login, target);
     return _withReturnTo(AppRoutes.login, safeReturnTo(location));
   }
@@ -181,7 +212,9 @@ String? appRedirect({
 
   // 5. Authenticated but on a sign-in step → home or the destination, or
   //    workspace selection first.
-  if (isOnLogin || isOnTwoFactor || isOnChangePassword) return signedInHome;
+  if (isOnLogin || isOnRegister || isOnTwoFactor || isOnChangePassword) {
+    return signedInHome;
+  }
 
   // 6. No workspace yet → selection; a resolved one leaves selection.
   if (!workspaceReady) {
@@ -222,7 +255,20 @@ GoRouter appRouter(Ref ref) {
   final router = GoRouter(
     initialLocation: AppRoutes.home,
     refreshListenable: refreshNotifier,
+    // An ignored link leaves the user where they are (ACC-3).
+    onEnter: (context, current, next, router) =>
+        isExternalLink(next.uri) &&
+            appLinkLocation(next.uri, ref.read(appLinkHostsProvider)) == null &&
+            router.routerDelegate.currentConfiguration.isNotEmpty
+        ? const Block.stop()
+        : const Allow(),
     redirect: (context, state) {
+      // A link from outside becomes its in-app location, or home when it
+      // launched the app and is not allowed. The rules below then apply.
+      if (isExternalLink(state.uri)) {
+        return appLinkLocation(state.uri, ref.read(appLinkHostsProvider)) ??
+            AppRoutes.home;
+      }
       final authState = ref.read(authStateProvider);
       return appRedirect(
         location: state.matchedLocation,
@@ -248,12 +294,35 @@ GoRouter appRouter(Ref ref) {
         builder: (context, state) => const LoginScreen(),
       ),
       GoRoute(
+        path: AppRoutes.register,
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
         path: AppRoutes.twoFactor,
         builder: (context, state) => const TwoFactorScreen(),
       ),
       GoRoute(
         path: AppRoutes.changePassword,
         builder: (context, state) => const ChangePasswordScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.forgotPassword,
+        builder: (context, state) => ForgotPasswordScreen(
+          initialEmail: state.extra is String ? state.extra as String : null,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.resetPassword,
+        builder: (context, state) {
+          final email = state.uri.queryParameters['email'] ?? '';
+          final token = state.uri.queryParameters['token'] ?? '';
+          // A second link starts a new form, never reuses the first one's.
+          return ResetPasswordScreen(
+            key: ValueKey((email, token)),
+            email: email,
+            token: token,
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.workspace,
@@ -265,6 +334,11 @@ GoRouter appRouter(Ref ref) {
           key: state.pageKey,
           child: const WorkspaceScreen(),
         ),
+      ),
+      // Delete my account, full-screen (ACC-5). The screen gates itself.
+      GoRoute(
+        path: deleteAccountRoute,
+        builder: (context, state) => const DeleteAccountScreen(),
       ),
       // Saved PDF versions and a draft's preview, full-screen (INV-2).
       GoRoute(
@@ -314,6 +388,9 @@ GoRouter appRouter(Ref ref) {
             GoRoute(
               path: destination.path,
               builder: (context, state) => switch (destination.id) {
+                // Own profile, avatar and signature (ACC-6). Gated by the
+                // screen: without the grant it opens read-only.
+                'account' => const AccountScreen(),
                 // The dashboard's own screen (DSH-1).
                 'dashboard' => const DashboardScreen(),
                 // The invoice register (INV-1).
@@ -339,6 +416,11 @@ GoRouter appRouter(Ref ref) {
                 _ => DestinationPage(destination),
               },
             ),
+          // Account security (ACC-7). The screen gates itself.
+          GoRoute(
+            path: AppRoutes.security,
+            builder: (context, state) => const SecurityScreen(),
+          ),
           // The new-invoice editor (INV-4 buyer and lines, INV-5 header,
           // quantities and server preview). The screen gates itself, so a
           // deep link meets the same rules as the New invoice button.

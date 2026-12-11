@@ -72,14 +72,33 @@ class ApiConstants {
   // /api/v1/auth; no envelope).
   static String get signIn => '$versionedUrl/auth/sign-in/email';
 
+  /// Public account creation (`RegistrationController`, ACC-4). No session.
+  static String get registration => '$versionedUrl/registration';
+
   /// `users.resetPassword` for [userId]: the required change (ACC-2).
   static String resetPassword(String userId) =>
       '$versionedUrl/users/${Uri.encodeComponent(userId)}/reset-password';
+
+  // The signed-in user's own account (ACC-6): `users.get` and `users.update`,
+  // `users.getEsign` and `users.setEsign`, and the validated upload with its
+  // authorised download.
+  static String user(String userId) =>
+      '$versionedUrl/users/${Uri.encodeComponent(userId)}';
+  static String userEsign(String userId) => '${user(userId)}/esign';
+  static String get uploadSingle => '$versionedUrl/upload/single';
+  static String get uploadContent => '$versionedUrl/upload/content';
+  /// Password recovery before sign-in (`users.requestForgotPassword` and
+  /// `users.completeForgotPassword`, ACC-3).
+  static String get requestForgotPassword =>
+      '$versionedUrl/users/forgot-password/request';
+  static String get completeForgotPassword =>
+      '$versionedUrl/users/forgot-password/reset';
 
   // Email second factor (Better Auth twoFactor plugin, ACC-1).
   static String get sendSignInCode => '$versionedUrl/auth/two-factor/send-otp';
   static String get verifySignInCode =>
       '$versionedUrl/auth/two-factor/verify-otp';
+  static String get disableTwoFactor => '$versionedUrl/auth/two-factor/disable';
   static String get signOut => '$versionedUrl/auth/sign-out';
   static String get getSession => '$versionedUrl/auth/get-session';
 
@@ -121,4 +140,8 @@ class ApiConstants {
   /// A buyer link for an issued invoice (`einvoiceFunctional.createBuyerLink`,
   /// DLV-1).
   static String get buyerLink => '$versionedUrl/einvoice/buyer-link';
+
+  /// Asks for the signed-in user's account to be deleted (ACC-5).
+  static String get accountDeletionRequests =>
+      '$versionedUrl/account-deletion-requests';
 }
