@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/features/setup/data/registered_tax.dart';
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 
 /// SET-2: the registered-tax entries of Company Profile, at most
 /// [maxRegisteredTaxes]. [errors] holds the server's refusals by its field
@@ -84,29 +85,45 @@ class RegisteredTaxesSection extends StatelessWidget {
                   for (final (key, label, maxLength) in registeredTaxColumns)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: TextFormField(
-                        key: ValueKey('${row.id}.$key'),
-                        initialValue: row[key],
-                        enabled: enabled,
-                        maxLength: maxLength,
-                        keyboardType: key == 'filingStartDate'
-                            ? TextInputType.datetime
-                            : TextInputType.text,
-                        decoration: InputDecoration(
-                          labelText: label,
-                          helperText: key == 'filingStartDate'
-                              ? 'YYYY-MM-DD'
-                              : null,
-                          counterText: '',
-                          errorText: errors['registeredTaxTypes.$index.$key'],
-                          errorMaxLines: 3,
-                          border: const OutlineInputBorder(),
-                        ),
-                        onChanged: (value) => onChanged([
-                          for (final other in rows)
-                            other.id == row.id ? other.set(key, value) : other,
-                        ]),
-                      ),
+                      child: key == 'filingStartDate'
+                          ? CalendarDateField(
+                              key: ValueKey('${row.id}.$key'),
+                              label: label,
+                              initialValue: row[key],
+                              enabled: enabled,
+                              maxLength: maxLength,
+                              helperText: 'YYYY-MM-DD',
+                              errorText:
+                                  errors['registeredTaxTypes.$index.$key'],
+                              errorMaxLines: 3,
+                              clearable: true,
+                              onChanged: (value) => onChanged([
+                                for (final other in rows)
+                                  other.id == row.id
+                                      ? other.set(key, value)
+                                      : other,
+                              ]),
+                            )
+                          : TextFormField(
+                              key: ValueKey('${row.id}.$key'),
+                              initialValue: row[key],
+                              enabled: enabled,
+                              maxLength: maxLength,
+                              decoration: InputDecoration(
+                                labelText: label,
+                                counterText: '',
+                                errorText:
+                                    errors['registeredTaxTypes.$index.$key'],
+                                errorMaxLines: 3,
+                                border: const OutlineInputBorder(),
+                              ),
+                              onChanged: (value) => onChanged([
+                                for (final other in rows)
+                                  other.id == row.id
+                                      ? other.set(key, value)
+                                      : other,
+                              ]),
+                            ),
                     ),
                 ],
               ),

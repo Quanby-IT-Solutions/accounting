@@ -12,6 +12,7 @@ import 'package:mobile/features/setup/presentation/providers/tax_settings_provid
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
@@ -444,19 +445,30 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            TextFormField(
-              controller: _text[key],
-              enabled: canEdit,
-              keyboardType: keyboard,
-              onChanged: (_) => _clearError(key),
-              maxLines: key == 'taxNotes' ? null : 1,
-              decoration: InputDecoration(
-                labelText: label,
+            if (keyboard == TextInputType.datetime)
+              CalendarDateField(
+                label: label,
+                controller: _text[key]!,
+                enabled: canEdit,
+                clearable: key == 'effectiveTo',
                 errorText: _errors[key],
                 errorMaxLines: 3,
-                border: const OutlineInputBorder(),
+                onChanged: (_) => _clearError(key),
+              )
+            else
+              TextFormField(
+                controller: _text[key],
+                enabled: canEdit,
+                keyboardType: keyboard,
+                onChanged: (_) => _clearError(key),
+                maxLines: key == 'taxNotes' ? null : 1,
+                decoration: InputDecoration(
+                  labelText: label,
+                  errorText: _errors[key],
+                  errorMaxLines: 3,
+                  border: const OutlineInputBorder(),
+                ),
               ),
-            ),
             const SizedBox(height: 12),
             if (key == 'effectiveTo') ...[
               _choice(

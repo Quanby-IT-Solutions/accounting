@@ -17,6 +17,7 @@ import 'package:mobile/features/setup/presentation/widgets/registered_taxes_sect
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// A field the screen edits: its server key and label, and its kind.
@@ -32,6 +33,9 @@ class CompanyField {
   final String key;
   final String label;
   final String? hint;
+
+  /// A `YYYY-MM-DD` date, picked from a calendar or typed.
+  bool get isDate => keyboard == TextInputType.datetime;
 
   /// (value sent, label shown); `null` for free text.
   final List<(String, String)>? choices;
@@ -635,7 +639,23 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
             ],
             for (final field in fields) ...[
               const SizedBox(height: 12),
-              field.choices == null
+              field.isDate
+                  ? CalendarDateField(
+                      label: field.label,
+                      fieldKey: _fieldKeys[field.key],
+                      focusNode: _focus[field.key],
+                      controller: _text[field.key],
+                      enabled:
+                          canEdit &&
+                          (databaseNotice.isEmpty ||
+                              !_permitColumns.contains(field.key)),
+                      helperText: field.hint,
+                      helperMaxLines: 2,
+                      errorText: _errors[field.key],
+                      errorMaxLines: 3,
+                      clearable: true,
+                    )
+                  : field.choices == null
                   ? TextFormField(
                       key: _fieldKeys[field.key],
                       focusNode: _focus[field.key],
