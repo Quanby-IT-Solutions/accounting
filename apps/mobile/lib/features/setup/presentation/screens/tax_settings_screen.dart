@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -66,9 +67,8 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
       context,
     ).push<String>(MaterialPageRoute(builder: (_) => TaxFormScreen(tax: tax)));
     if (saved != null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -383,6 +383,13 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     );
   }
 
+  /// What the form held when it opened, to tell real edits apart (U2).
+  String? _guardBaseline;
+  String get _guardSnapshot =>
+      [for (final entry in _text.entries) '${entry.key}=${entry.value.text}']
+          .join('\u0001');
+  bool get _guardDirty => (_guardBaseline ??= _guardSnapshot) != _guardSnapshot;
+
   @override
   Widget build(BuildContext context) {
     // A switch closes the form: nothing typed for another company is kept
@@ -402,7 +409,14 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;
     return Scaffold(
-      appBar: AppBar(title: Text(saved == null ? 'Add tax code' : 'Tax code')),
+      appBar: AppBar(
+        leading: UnsavedChangesGuard(
+          dirty: _guardDirty,
+          formName: 'tax code',
+          child: const BackButton(),
+        ),
+        title: Text(saved == null ? 'Add tax code' : 'Tax code'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

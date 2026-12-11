@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -80,9 +81,8 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
       ),
     );
     if (saved != null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -181,9 +181,15 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     }).toList();
     if (shown.isEmpty) {
       return [
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('No terminals match.', textAlign: TextAlign.center),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          // An empty list with no search is not a failed search (P9).
+          child: Text(
+            query.isEmpty && registry.terminals.isEmpty
+                ? 'No terminals yet. Use Add terminal to register one.'
+                : 'No terminals match.',
+            textAlign: TextAlign.center,
+          ),
         ),
       ];
     }
@@ -424,6 +430,13 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     );
   }
 
+  /// What the form held when it opened, to tell real edits apart (U2).
+  String? _guardBaseline;
+  String get _guardSnapshot =>
+      [for (final entry in _text.entries) '${entry.key}=${entry.value.text}']
+          .join('\u0001');
+  bool get _guardDirty => (_guardBaseline ??= _guardSnapshot) != _guardSnapshot;
+
   @override
   Widget build(BuildContext context) {
     // A switch closes the form: nothing typed for another company is kept
@@ -444,7 +457,14 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     final saved = _saved;
     final archived = saved?.archived == true;
     return Scaffold(
-      appBar: AppBar(title: Text(saved == null ? 'Add terminal' : 'Terminal')),
+      appBar: AppBar(
+        leading: UnsavedChangesGuard(
+          dirty: _guardDirty,
+          formName: 'terminal',
+          child: const BackButton(),
+        ),
+        title: Text(saved == null ? 'Add terminal' : 'Terminal'),
+      ),
       // Every field stays built, so a long form keeps its errors on screen.
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

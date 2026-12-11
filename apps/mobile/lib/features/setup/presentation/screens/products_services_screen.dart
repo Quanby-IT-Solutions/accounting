@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -80,9 +81,8 @@ class _ProductsServicesScreenState
       ),
     );
     if (saved != null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -412,6 +412,13 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
     }, done: status == 'Archived' ? 'Item archived' : 'Item restored');
   }
 
+  /// What the form held when it opened, to tell real edits apart (U2).
+  String? _guardBaseline;
+  String get _guardSnapshot =>
+      [for (final entry in _text.entries) '${entry.key}=${entry.value.text}']
+          .join('\u0001');
+  bool get _guardDirty => (_guardBaseline ??= _guardSnapshot) != _guardSnapshot;
+
   @override
   Widget build(BuildContext context) {
     // A switch closes the form: nothing typed for another company is kept
@@ -435,7 +442,14 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         ? widget.newTypes
         : {saved.type, ...widget.newTypes}.toList();
     return Scaffold(
-      appBar: AppBar(title: Text(saved == null ? 'Add item' : 'Item')),
+      appBar: AppBar(
+        leading: UnsavedChangesGuard(
+          dirty: _guardDirty,
+          formName: 'item',
+          child: const BackButton(),
+        ),
+        title: Text(saved == null ? 'Add item' : 'Item'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

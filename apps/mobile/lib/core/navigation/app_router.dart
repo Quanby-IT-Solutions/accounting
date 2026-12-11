@@ -382,47 +382,38 @@ GoRouter appRouter(Ref ref) {
             path: AppRoutes.home,
             builder: (context, state) => const ShellHome(),
           ),
+          // More and its sub-screens (U1): each sub-screen is a child of
+          // /more, so going to one builds the stack More > sub-screen and
+          // Android Back pops to More instead of leaving the app.
           GoRoute(
             path: '/more',
             builder: (context, state) => const MoreScreen(),
+            routes: [
+              for (final destination in shellDestinations)
+                if (destination.path.startsWith('/more/'))
+                  GoRoute(
+                    path: destination.path.substring('/more/'.length),
+                    builder: (context, state) => destinationScreen(destination),
+                    routes: [
+                      // Account security (ACC-7), under Account. The screen
+                      // gates itself.
+                      if (destination.path == '/more/account')
+                        GoRoute(
+                          path: AppRoutes.security.substring(
+                            '/more/account/'.length,
+                          ),
+                          builder: (context, state) => const SecurityScreen(),
+                        ),
+                    ],
+                  ),
+            ],
           ),
           for (final destination in shellDestinations)
-            GoRoute(
-              path: destination.path,
-              builder: (context, state) => switch (destination.id) {
-                // Own profile, avatar and signature (ACC-6). Gated by the
-                // screen: without the grant it opens read-only.
-                'account' => const AccountScreen(),
-                // The dashboard's own screen (DSH-1).
-                'dashboard' => const DashboardScreen(),
-                // The invoice register (INV-1).
-                'invoices' => const InvoiceRegisterScreen(),
-                // Credit memos and refunds, by source invoice (CRD-1).
-                'credit-memos' => const CreditMemosScreen(),
-                // Company identity and registration (SET-1).
-                'company-profile' => const CompanyProfileScreen(),
-                // Branches and numbering series (SET-5).
-                'branch-numbering' => const BranchNumberingScreen(),
-                // Invoice setup and template (SET-3).
-                'invoice-setup' => const InvoiceSetupScreen(),
-                // Customers (SET-7).
-                'customers' => const CustomersScreen(),
-                // POS terminals (SET-6).
-                'terminals' => const PosTerminalsScreen(),
-                // Products and services (SET-8).
-                'products-services' => const ProductsServicesScreen(),
-                // Tax settings (SET-4).
-                'tax-settings' => const TaxSettingsScreen(),
-                // Staff accounts (SET-9).
-                'user-management' => const UserManagementScreen(),
-                _ => DestinationPage(destination),
-              },
-            ),
-          // Account security (ACC-7). The screen gates itself.
-          GoRoute(
-            path: AppRoutes.security,
-            builder: (context, state) => const SecurityScreen(),
-          ),
+            if (!destination.path.startsWith('/more/'))
+              GoRoute(
+                path: destination.path,
+                builder: (context, state) => destinationScreen(destination),
+              ),
           // The new-invoice editor (INV-4 buyer and lines, INV-5 header,
           // quantities and server preview). The screen gates itself, so a
           // deep link meets the same rules as the New invoice button.
@@ -515,3 +506,33 @@ GoRouter appRouter(Ref ref) {
 
   return router;
 }
+
+/// The screen for [destination] in the shell.
+Widget destinationScreen(Destination destination) => switch (destination.id) {
+  // Own profile, avatar and signature (ACC-6). Gated by the
+  // screen: without the grant it opens read-only.
+  'account' => const AccountScreen(),
+  // The dashboard's own screen (DSH-1).
+  'dashboard' => const DashboardScreen(),
+  // The invoice register (INV-1).
+  'invoices' => const InvoiceRegisterScreen(),
+  // Credit memos and refunds, by source invoice (CRD-1).
+  'credit-memos' => const CreditMemosScreen(),
+  // Company identity and registration (SET-1).
+  'company-profile' => const CompanyProfileScreen(),
+  // Branches and numbering series (SET-5).
+  'branch-numbering' => const BranchNumberingScreen(),
+  // Invoice setup and template (SET-3).
+  'invoice-setup' => const InvoiceSetupScreen(),
+  // Customers (SET-7).
+  'customers' => const CustomersScreen(),
+  // POS terminals (SET-6).
+  'terminals' => const PosTerminalsScreen(),
+  // Products and services (SET-8).
+  'products-services' => const ProductsServicesScreen(),
+  // Tax settings (SET-4).
+  'tax-settings' => const TaxSettingsScreen(),
+  // Staff accounts (SET-9).
+  'user-management' => const UserManagementScreen(),
+  _ => DestinationPage(destination),
+};

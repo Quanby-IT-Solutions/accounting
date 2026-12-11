@@ -6,6 +6,8 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/unsaved_changes.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
@@ -98,24 +100,44 @@ class _AppShellState extends ConsumerState<AppShell> {
       body = widget.child;
     }
 
-    return Focus(
-      focusNode: _focusRoot,
-      child: Actions(
-        actions: {
-          NextFocusIntent: _ShellTraversal(_focusRoot, forward: true),
-          PreviousFocusIntent: _ShellTraversal(_focusRoot, forward: false),
-        },
-        child: _scaffold(
-          context,
-          access,
-          location,
-          current,
-          items,
-          selected,
-          body,
+    // Back on a tab root other than the first tab goes to the first tab;
+    // Back there leaves the app (U1). Sub-screens pop inside the shell
+    // before this is asked.
+    final home = current == null ? null : firstVisibleTab(current);
+    final atHome = home == null || location == home;
+    return PopScope<Object?>(
+      canPop: atHome,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && home != null) _leaveTo(home);
+      },
+      child: Focus(
+        focusNode: _focusRoot,
+        child: Actions(
+          actions: {
+            NextFocusIntent: _ShellTraversal(_focusRoot, forward: true),
+            PreviousFocusIntent: _ShellTraversal(_focusRoot, forward: false),
+          },
+          child: _scaffold(
+            context,
+            access,
+            location,
+            current,
+            items,
+            selected,
+            body,
+          ),
         ),
       ),
     );
+  }
+
+  /// Goes to [path], asking first when a form holds unsaved input (U2).
+  Future<void> _leaveTo(String path) async {
+    if (ref.read(unsavedChangesProvider).isNotEmpty) {
+      if (!await confirmDiscardChanges(context) || !mounted) return;
+      ref.read(unsavedChangesProvider.notifier).discardAll();
+    }
+    if (mounted) context.go(path);
   }
 
   Widget _scaffold(
@@ -129,6 +151,12 @@ class _AppShellState extends ConsumerState<AppShell> {
   ) {
     return Scaffold(
       appBar: AppBar(
+        // A sub-screen of More shows ←, which works like system Back (U1).
+        leading: location.startsWith('/more/')
+            ? BackButton(
+                onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
+              )
+            : null,
         title: Text(destinationFor(location)?.label ?? 'More'),
         actions: const [ThemeModeIconButton()],
         bottom: PreferredSize(
@@ -173,7 +201,7 @@ class _AppShellState extends ConsumerState<AppShell> {
               selectedIndex: selected < 0 ? items.length - 1 : selected,
               onDestinationSelected: (index) {
                 ref.invalidate(accessProvider);
-                context.go(items[index].path);
+                _leaveTo(items[index].path);
               },
               destinations: [
                 for (final item in items)
