@@ -118,7 +118,14 @@ enum WriteOperation {
 
   /// ACC-6: uploads one avatar or signature image
   /// (`POST /upload/single`). Never resent: every upload gets a new key.
-  accountUploadImage('account.uploadImage', replaySafe: false);
+  accountUploadImage('account.uploadImage', replaySafe: false),
+
+  /// CRD-4: posts one approved credit memo (`POST /invoice-credits/{id}/post`).
+  /// The `operation_record` UUID is the key. Never resent automatically:
+  /// after a lost answer the app re-reads the histories first, and only the
+  /// user's Try again resends the same UUID and payload. The server posts a
+  /// memo once (`credit-post.e2e-spec.ts`).
+  creditMemoPost('credit.post', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

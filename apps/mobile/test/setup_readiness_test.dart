@@ -308,6 +308,8 @@ void main() {
           WriteOperation.accountUpdateProfile,
           WriteOperation.accountSetSignature,
           WriteOperation.accountUploadImage,
+          // CRD-4 (approved by the user, Dec 11).
+          WriteOperation.creditMemoPost,
         ]);
       },
     );

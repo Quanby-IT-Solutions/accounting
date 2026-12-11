@@ -10,6 +10,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_decision_provider.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
+import 'package:mobile/features/credits/presentation/providers/credit_post_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
@@ -423,6 +424,12 @@ class _MemoDetail extends StatelessWidget {
               ),
             ),
           ),
+        if (memo.status == CreditStatus.approved && !memo.posted)
+          CreditMemoPostAction(
+            invoiceId: invoiceId,
+            memo: memo,
+            history: history,
+          ),
         if (memo.status == CreditStatus.pending && !memo.posted)
           CreditMemoDecisions(
             invoiceId: invoiceId,
@@ -727,6 +734,136 @@ class _DecisionDialogState extends State<_DecisionDialog> {
           onPressed: confirm,
           child: Text(approve ? 'Approve' : 'Reject'),
         ),
+      ],
+    );
+  }
+}
+
+/// Post an approved memo (CRD-4): confirmed first, sent once with its
+/// `operation_record` UUID, then the memo's PDF opens. Disabled, with the
+/// reason, while either history refreshes or failed (P11, RF-7).
+class CreditMemoPostAction extends ConsumerWidget {
+  const CreditMemoPostAction({
+    super.key,
+    required this.invoiceId,
+    required this.memo,
+    required this.history,
+  });
+
+  final int invoiceId;
+  final CreditMemo memo;
+  final HistoryReadiness history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final availability = actionAvailability(
+      access,
+      Capability.creditMemoPost,
+      revalidation: ref.watch(resumeRevalidationProvider),
+      history: history,
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final provider = creditPostProvider(invoiceId, memo.id);
+    final state = ref.watch(provider);
+    ref.listen(provider, (previous, next) {
+      final posted = next.memo;
+      if (next.phase == CreditPostPhase.posted &&
+          previous?.phase != CreditPostPhase.posted &&
+          posted != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              posted.documentNo == null
+                  ? 'Credit memo posted.'
+                  : 'Credit memo posted as ${posted.documentNo}.',
+            ),
+          ),
+        );
+        // AC1: the memo PDF opens.
+        context.push('/credit-memos/memos/${posted.id}/pdf');
+      }
+    });
+    final theme = Theme.of(context);
+    final unknown = state.phase == CreditPostPhase.unknown;
+    final enabled =
+        availability == ActionAvailability.enabled && !state.sending;
+
+    Future<void> confirmAndPost() async {
+      final notifier = ref.read(provider.notifier);
+      if (unknown) return notifier.retry();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: Text('Post ${memo.returnNo}?'),
+          content: Text(
+            'Posting issues a numbered credit memo for '
+            '${formatMoney(memo.amount)} against invoice '
+            '${memo.sourceInvoiceNo}, once. It cannot be undone. The original '
+            'invoice stays unchanged.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Post'),
+            ),
+          ],
+        ),
+      );
+      if (ok == true) await notifier.post();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: enabled ? confirmAndPost : null,
+          icon: state.sending
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.task_alt),
+          label: Text(
+            state.sending
+                ? 'Posting…'
+                : unknown
+                ? 'Check and try again'
+                : 'Post credit memo',
+          ),
+        ),
+        if (disabledReason(availability) case final reason?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(reason, style: theme.textTheme.bodySmall),
+            ),
+          ),
+        if (state.failure case final failure?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                failure.message,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
