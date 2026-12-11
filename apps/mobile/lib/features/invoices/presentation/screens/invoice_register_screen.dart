@@ -85,6 +85,14 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
   final _search = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    // Starts from the filters' search, so a search set elsewhere (DLV-3's
+    // invoice number fallback) shows in the box.
+    _search.text = ref.read(invoiceRegisterFiltersProvider).search;
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     super.dispose();
@@ -155,6 +163,16 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       ),
       DestinationActions(
         shellDestinations.firstWhere((d) => d.id == 'invoices'),
+      ),
+      // DLV-3: scan a printed invoice's QR.
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: () => context.push('/invoices/scan'),
+          icon: const Icon(Icons.qr_code_scanner),
+          label: const Text('Scan invoice QR'),
+        ),
       ),
       // What setup is missing before issuing (WSP-3), for everyone who sees
       // the register: read-only users get the read-only view (G08).

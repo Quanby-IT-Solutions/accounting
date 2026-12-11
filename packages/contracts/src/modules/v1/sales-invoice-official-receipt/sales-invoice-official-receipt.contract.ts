@@ -45,6 +45,19 @@ export const salesInvoicesContract = {
 		.input(SalesInvoiceIdSchema)
 		.output(SalesInvoiceSchema),
 
+	// DLV-3: a scanned invoice QR. Answers only whether this account can open
+	// the invoice in its current workspace (the invoice grant is checked and a
+	// refusal audited); the detail is then read with `get`.
+	scanLookup: oc
+		.route({
+			method: "GET",
+			path: "/sales-invoice-official-receipt/invoices/{id}/scan",
+			summary: "Check a scanned invoice QR",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(SalesInvoiceIdSchema)
+		.output(z.object({ id: z.number().int().positive() })),
+
 	create: oc
 		.route({
 			method: "POST",

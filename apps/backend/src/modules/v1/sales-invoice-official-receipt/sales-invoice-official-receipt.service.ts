@@ -5163,6 +5163,13 @@ export class SalesInvoiceOfficialReceiptService {
 		return { status, expiresAt }
 	}
 
+	/** DLV-3: whether this account can open invoice [id] in its workspace. */
+	async scanLookup(id: number, actorId: string): Promise<{ id: number }> {
+		if (!actorId?.trim()) throw new ForbiddenException("An authenticated account is required.")
+		const invoice = await this.get(id, actorId)
+		return { id: invoice.id }
+	}
+
 	async buyerDeliveryHistory(invoiceId: number, actorId: string) {
 		if (!actorId?.trim()) throw new ForbiddenException("An authenticated account is required.")
 		if (!(await schemaCapability(this.db)).birFunctional)

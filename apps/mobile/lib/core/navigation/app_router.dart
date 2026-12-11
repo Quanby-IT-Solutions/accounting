@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
 import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
 import 'package:mobile/features/security/presentation/screens/security_screen.dart';
@@ -538,6 +539,9 @@ final invoiceChildRoutes = <RouteBase>[
     path: 'historical/new',
     builder: (context, state) => const HistoricalRecordScreen(),
   ),
+  // Scan a printed invoice QR (DLV-3); registered before :id. The screen
+  // asks the server before opening any invoice.
+  GoRoute(path: 'scan', builder: (context, state) => const InvoiceScanScreen()),
   // A saved draft in the editor, Save & Post mode (INV-8). Gated by
   // the screen; registered before :id.
   GoRoute(

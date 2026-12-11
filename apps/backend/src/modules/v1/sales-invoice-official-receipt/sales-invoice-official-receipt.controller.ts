@@ -84,6 +84,18 @@ export class SalesInvoiceOfficialReceiptController {
 		)
 	}
 
+	// DLV-3 (RF-6, P15): a scanned QR's invoice ID grants nothing. The invoice
+	// grant is required and a refusal audited; the invoice must be in this
+	// account's company and branch scope (404 otherwise, disclosing nothing).
+	@Implement(v1.salesInvoices.scanLookup)
+	@RequireAnyPage("/accounting/sales-invoice")
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice scan" })
+	async scanLookup(@Session() session: UserSession) {
+		return implement(v1.salesInvoices.scanLookup).handler(async ({ input }) =>
+			this.service.scanLookup(input.id, session.user.id)
+		)
+	}
+
 	@Implement(v1.salesInvoices.create)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	// INV-4 (AC5): a refused draft save answers the same 403 and is audited once.
