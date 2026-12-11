@@ -90,11 +90,14 @@ const shellDestinations = <Destination>[
         ticket: 'INV-5',
         route: '/invoices/new',
       ),
+      // INV-6 built posting into the editor (Create & Post), so this opens
+      // it rather than saying the screen is still to come (INV-14).
       GatedActionSpec(
         'Post invoice',
         Capability.invoicePostWrite,
         Icons.send,
         ticket: 'INV-6',
+        route: '/invoices/new',
       ),
     ],
   ),
