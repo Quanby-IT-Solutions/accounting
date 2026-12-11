@@ -1,0 +1,213 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/setup/data/staff_users.dart';
+import 'package:mobile/features/setup/presentation/providers/staff_users_provider.dart';
+import 'package:mobile/features/setup/presentation/screens/staff_user_form_screen.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+
+enum _Status {
+  all('All'),
+  active('Active'),
+  inactive('Inactive');
+
+  const _Status(this.label);
+
+  final String label;
+
+  bool matches(StaffUser user) => switch (this) {
+    _Status.all => true,
+    _Status.active => !user.isSuspended,
+    _Status.inactive => user.isSuspended,
+  };
+}
+
+/// User Management (SET-9, M23): the company's staff, searched and filtered
+/// by role and status, with their counts.
+class UserManagementScreen extends ConsumerStatefulWidget {
+  const UserManagementScreen({super.key});
+
+  @override
+  ConsumerState<UserManagementScreen> createState() =>
+      _UserManagementScreenState();
+}
+
+class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
+  final _search = TextEditingController();
+  StaffRole? _role;
+  _Status _status = _Status.all;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(StaffUser? user) async {
+    final done = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => StaffUserFormScreen(user: user)),
+    );
+    if (done != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    if (access == null || workspace == null) {
+      return const StateView(ViewState.loading);
+    }
+    if (!access.grant(GrantRoutes.userManagement)) {
+      return const StateView(ViewState.denied);
+    }
+    final availability = actionAvailability(
+      access,
+      Capability.setupUserManage,
+      revalidation: ref.watch(resumeRevalidationProvider),
+    );
+    final users = ref.watch(staffUsersProvider);
+    return switch (users) {
+      AsyncData(:final value) => RefreshIndicator(
+        onRefresh: () => ref.refresh(staffUsersProvider.future),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'User Management',
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (availability != ActionAvailability.hidden &&
+                availability != ActionAvailability.readOnly)
+              FilledButton.icon(
+                onPressed: availability == ActionAvailability.enabled
+                    ? () => _open(null)
+                    : null,
+                icon: const Icon(Icons.person_add),
+                label: const Text('Add user'),
+              ),
+            if (availability != ActionAvailability.enabled) ...[
+              const SizedBox(height: 8),
+              Text(
+                disabledReason(availability) ??
+                    'Only a company Admin can manage users.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Search users',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final role in const [
+                  null,
+                  StaffRole.admin,
+                  StaffRole.accountant,
+                ])
+                  ChoiceChip(
+                    key: ValueKey('role-${role?.name ?? 'all'}'),
+                    label: Text(
+                      '${role?.label ?? 'All roles'} '
+                      '(${value.where((u) => _matches(u, role, _status)).length})',
+                    ),
+                    selected: _role == role,
+                    onSelected: (_) => setState(() => _role = role),
+                  ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final status in _Status.values)
+                  ChoiceChip(
+                    key: ValueKey('status-${status.name}'),
+                    label: Text(
+                      '${status.label} '
+                      '(${value.where((u) => _matches(u, _role, status)).length})',
+                    ),
+                    selected: _status == status,
+                    onSelected: (_) => setState(() => _status = status),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ..._rows(value, workspace.userId),
+          ],
+        ),
+      ),
+      AsyncError(:final error) => StateView(
+        viewStateForError(error),
+        onRetry: () => ref.invalidate(staffUsersProvider),
+      ),
+      _ => const StateView(ViewState.loading),
+    };
+  }
+
+  /// Whether [user] is listed under [role] and [status] with the current
+  /// search, so each chip counts the rows it would show.
+  bool _matches(StaffUser user, StaffRole? role, _Status status) {
+    if (role != null && user.role != role) return false;
+    if (!status.matches(user)) return false;
+    final query = _search.text.trim().toLowerCase();
+    return query.isEmpty ||
+        [
+          user.name,
+          user.fullname,
+          user.email,
+          user.username,
+          user.position,
+        ].any((v) => v.toLowerCase().contains(query));
+  }
+
+  List<Widget> _rows(List<StaffUser> users, String selfId) {
+    final shown = users.where((u) => _matches(u, _role, _status)).toList();
+    if (shown.isEmpty) {
+      return [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Text('No users match.', textAlign: TextAlign.center),
+        ),
+      ];
+    }
+    return [
+      for (final user in shown)
+        Card(
+          child: ListTile(
+            onTap: () => _open(user),
+            title: Text(user.id == selfId ? '${user.name} (you)' : user.name),
+            subtitle: Text(
+              [
+                user.email,
+                [
+                  user.role.label,
+                  if (user.position.isNotEmpty) user.position,
+                  if (user.isSuspended) 'Inactive',
+                  if (user.locked) 'Locked',
+                ].join(' · '),
+              ].join('\n'),
+            ),
+            isThreeLine: true,
+          ),
+        ),
+    ];
+  }
+}
