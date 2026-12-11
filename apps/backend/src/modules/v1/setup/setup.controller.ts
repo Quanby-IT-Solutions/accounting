@@ -55,8 +55,14 @@ export class SetupController {
 
 	@Post("prepare-company-logo-upload")
 	@RequireAnyPage("/accounting/company-profile")
-	async prepareCompanyLogoUpload(@Session() session: UserSession) {
+	@AuditPageDenial(COMPANY_PROFILE_AUDIT)
+	async prepareCompanyLogoUpload(
+		@Session() session: UserSession,
+		@Req() request?: SetupRequest
+	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		// The service requires an administrator; audit that refusal too (SET-2).
+		await requireSetupAdministrator(request, COMPANY_PROFILE_AUDIT)
 		return this.service.prepareCompanyLogoUpload(session.user.id)
 	}
 

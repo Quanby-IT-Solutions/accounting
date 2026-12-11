@@ -146,28 +146,29 @@ function assertPermitDates(
 	const number = textValue(draft, numberKey)
 	const issued = textValue(draft, issuedKey)
 	const valid = textValue(draft, validKey)
+	// Each refusal names its draft key (SET-2) so a client can show it there.
 	if (number.length > 80) {
-		throw new BadRequestException("Permit to Issue E-Invoice / E-Receipt No. is too long.")
+		invalidCompanyField(numberKey, "Permit to Issue E-Invoice / E-Receipt No. is too long.")
 	}
 	if ((issued || valid) && !number) {
-		throw new BadRequestException(
+		invalidCompanyField(
+			numberKey,
 			"Enter the Permit to Issue E-Invoice / E-Receipt No. for its dates, or leave the dates blank."
 		)
 	}
 	if (issued && !isoDate(issued)) {
-		throw new BadRequestException("Enter a valid e-invoice permit date issued.")
+		invalidCompanyField(issuedKey, "Enter a valid e-invoice permit date issued.")
 	}
 	if (valid && !isoDate(valid)) {
-		throw new BadRequestException("Enter a valid e-invoice permit Valid Until date.")
+		invalidCompanyField(validKey, "Enter a valid e-invoice permit Valid Until date.")
 	}
 	if (valid && !issued) {
-		throw new BadRequestException(
+		invalidCompanyField(
+			issuedKey,
 			"Enter the e-invoice permit date issued with its Valid Until date."
 		)
 	}
-	if (issued && valid && valid < issued) {
-		throw new BadRequestException(
-			"E-invoice permit Valid Until cannot be earlier than the date issued."
-		)
+	if (issued && valid && valid <= issued) {
+		invalidCompanyField(validKey, "E-invoice permit Valid Until must be after the date issued.")
 	}
 }
