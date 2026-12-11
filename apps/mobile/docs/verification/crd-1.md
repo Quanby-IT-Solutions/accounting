@@ -154,6 +154,9 @@ shows (200 with the same payloads). Only a refusal adds an audit row.
 - `pnpm --filter @repo/backend typecheck`: TS2571 in
   `workspace-data/customers-dto.spec.ts:197` and
   `products-services-dto.spec.ts:194` (SET-7 and SET-8 specs).
+- `dart format` after the rebase: `invoice_draft_controller.dart` and
+  `test/setup_readiness_test.dart` arrive unformatted from upstream (INV-8
+  and INV-9); left as they are.
 - ESLint on `apps/backend/test/*.e2e-spec.ts`: "not found by the project
   service", the same for the existing `document-archive-denial.e2e-spec.ts`.
 
@@ -173,3 +176,4 @@ shows (200 with the same payloads). Only a refusal adds an audit row.
 | Web Playwright `credit-memo-list.spec.ts` | 2 passed |
 | `scripts/ci-unit-tests.sh` | Jest all passed; 2 pre-existing node failures (above) |
 | Sandbox audit SELECT | 3 rows, as expected |
+| After rebasing onto `origin/mobile-app` (INV-7, INV-8, INV-9, INV-11): `flutter analyze`, `flutter test` | No issues; 702 passed |
