@@ -1,9 +1,8 @@
-# Company Profile: identity and registration (SET-1)
+# Company Profile (SET-1, SET-2)
 
 More › Company Profile (`/more/company-profile`) edits the company's identity
-and registration, the facts invoices carry (M16 part 1). Permits, tax relief,
-registered taxes and the logo are SET-2; this screen keeps them exactly as
-saved.
+and registration (M16 part 1, SET-1), and permits, tax relief, registered taxes
+and the logo (M16 part 2, SET-2).
 
 ## Fields
 
@@ -15,6 +14,32 @@ saved.
 | Tax status and issuing scope | VAT status `businessTaxRegime` (VAT registered / Non-VAT), Issuing scope `issuingScope` (Goods / Service / Goods and Services)                                                                                                                                                                                                                                                                                    |
 | Software and provider        | Software name, software version, supplier accreditation number: managed by the platform, read-only                                                                                                                                                                                                                                                                                                                |
 
+## Permits, tax relief, registered taxes and logo (SET-2)
+
+| Section          | Fields (server key)                                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Permits          | E-invoice permit number `eInvoicePermitNo`, date issued `eInvoicePermitIssuedAt`, valid until `eInvoicePermitValidUntil`, PTU number `ptuAccreditationNo`. All optional        |
+| Tax relief       | `taxRelief` (Yes / No), `taxReliefDetails` (required with Yes)                                                                                                                  |
+| Registered taxes | `registeredTaxTypes`: up to 50 rows of tax type, form type, filing start date, filing frequency, filing due date. A row with nothing typed is dropped by the server            |
+| Company logo     | `logoUrl`: PNG, JPG or WebP up to 5 MB                                                                                                                                          |
+
+- A permit date needs the permit number, Valid Until needs the date issued,
+  and the date issued must be before Valid Until.
+- Nothing is inferred from a logo or a company name.
+- While the server database lacks the permit columns (`databaseUpdateNotice`),
+  the three e-invoice permit fields are read-only and the notice is shown.
+
+### Logo upload
+
+1. The picked file is checked on the phone by its content and size; a refused
+   file sends nothing.
+2. `POST /setup/prepare-company-logo-upload`, then multipart
+   `POST /upload/single?folder=profile` (field `file`), as on the web.
+3. The returned URL is an unsaved change; **Save company profile** stores it.
+
+Neither request is a registered write: no `Idempotency-Key`, never resent. The
+saved logo is previewed with `GET /upload/content?key=…`.
+
 ## Load and save
 
 - **Load:** `GET /setup/module-records?module=company-profile`. It reads the
@@ -24,7 +49,7 @@ saved.
 - **Save:** `POST /setup/save-step` `{step: "company", draft}`.
   - The draft is the whole loaded record with the edits on top
     (`CompanyProfile.draft`). The server saves a key left out as blank, so
-    sending only the edited fields would wipe SET-2's facts.
+    sending only the edited fields would wipe the rest of the profile.
   - The write is registered and replay-safe (`setup.saveCompany`, see
     [`write-operations.md`](write-operations.md)). One key per edit is kept
     until the server answers.
@@ -36,7 +61,7 @@ saved.
 | Answer                                                      | Shown                                                                                                      | Entries    |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------- |
 | 400 with `error.details.field` (SET-1)                      | The server's message on that field; the banner says "Not saved. Check the highlighted field."              | Kept       |
-| 400 for a field this screen does not edit (a SET-2 fact)    | "Not saved: <server message>"                                                                              | Kept       |
+| 400 for a field this screen does not edit                   | "Not saved: <server message>"                                                                              | Kept       |
 | 403                                                         | "Not saved. The server did not accept this change for your account in this workspace."                     | Kept       |
 | Lost answer                                                 | Resent once with the same key; if still lost, "The answer was lost…" (the next save sends the same change) | Kept       |
 | An answer for an earlier workspace (`StaleContextResponse`) | Discarded; that form is gone after the switch (RF-2)                                                       | (new form) |
@@ -68,6 +93,10 @@ Every refused field carries `field`, and the message text is unchanged.
 
 ## Tests
 
+- `test/company_permits_logo_test.dart`: permits, registered taxes, logo
+  checks and upload, read-only (SET-2).
+- Backend (SET-2): `setup-permits-logo.spec.ts`,
+  `setup-permits-logo.e2e-spec.ts`.
 - `test/company_profile_test.dart`: parsing, the full-record draft, field
   refusals, each criterion, re-enabling Save after a refusal, and
   accessibility.
