@@ -35,7 +35,7 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | Reconciliation   | `/accounting/offline-reconciliation`                          |
 | Downtime Report  | `/accounting/reports/invoices-issued-during-downtime`         |
 
-**Account**: profile, password and security, sign out with pending-work handling (PRD D3).
+**Account**: profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
 
 ## Workspace shell
 

@@ -133,4 +133,8 @@ class ApiConstants {
   /// A buyer link for an issued invoice (`einvoiceFunctional.createBuyerLink`,
   /// DLV-1).
   static String get buyerLink => '$versionedUrl/einvoice/buyer-link';
+
+  /// Asks for the signed-in user's account to be deleted (ACC-5).
+  static String get accountDeletionRequests =>
+      '$versionedUrl/account-deletion-requests';
 }

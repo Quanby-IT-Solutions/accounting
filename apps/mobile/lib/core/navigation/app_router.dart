@@ -6,6 +6,7 @@ import 'package:mobile/features/setup/presentation/screens/company_profile_scree
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
+import 'package:mobile/features/account_deletion/presentation/screens/delete_account_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/screens/change_password_screen.dart';
@@ -273,6 +274,11 @@ GoRouter appRouter(Ref ref) {
           key: state.pageKey,
           child: const WorkspaceScreen(),
         ),
+      ),
+      // Delete my account, full-screen (ACC-5). The screen gates itself.
+      GoRoute(
+        path: deleteAccountRoute,
+        builder: (context, state) => const DeleteAccountScreen(),
       ),
       // Saved PDF versions and a draft's preview, full-screen (INV-2).
       GoRoute(
