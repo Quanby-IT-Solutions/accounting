@@ -125,7 +125,15 @@ That is one row for the single AC4 device attempt.
 
 The device validation was not a single run. Run 0 never started a test. Run 1 passed AC1 (administrator) and AC4; its staff test failed on a test-side check after the staff branch-scope checks had passed. Only that test was re-run, to put the other-branch notice (404) on the device; the harness spec already proves it.
 
-The failure was test-side. The app answered as expected on every read in
+| **3 (final, validating)** | **3 of 3 passed in one run** on a fresh sandbox: staff branch-only rows and own notice 200, other-branch notice 404; administrator company-wide; AC4 403 | | |
+
+Run 3 is the single validating run of the final test file. Logcat: 0
+Flutter errors, 0 secrets. Network: non-2xx only the deliberate other-branch
+notice 404, and AC4's `offline-reconciliation` 403 and dashboard
+`invoice-reports` 403. Its sandbox SELECT found one denied row ("Offline
+reconciliation", `/api/v1/einvoice/offline-reconciliation`).
+
+The failure in run 1 was test-side. The app answered as expected on every read in
 both runs.
 
 ## Accessibility (widget tests)
@@ -167,7 +175,7 @@ both runs.
 | `flutter test` (whole suite) | 1253 passed, 0 failed |
 | `flutter test test/offline_reconciliation_test.dart` | 17 passed |
 | Red check (`downtime.numbers.view` back to the offline-official-numbers grant) | 3 failed (AC1 staff, AC2 serials, AC4 keys); restored, all passed |
-| Device `integration_test/offline_reconciliation_test.dart` (fresh sandbox) | AC1 admin and AC4 passed in run 1; the staff test passed in run 2 |
+| Device `integration_test/offline_reconciliation_test.dart` (fresh sandbox), final single run | 3 of 3 passed |
 | Backend e2e `offline-reconciliation-scope.e2e-spec.ts` (harness) | 3 passed |
 | Backend Jest `einvoice-functional` | 14 suites, 165 passed |
 | Backend Prettier / ESLint (changed source files) | clean (ESLint's project service does not include `test/*.e2e-spec.ts`) |
