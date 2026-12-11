@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/core/navigation/app_router.dart';
+import 'package:mobile/features/registration/presentation/providers/registration_provider.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
@@ -22,6 +25,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// "Keep me signed in": off asks the server for a session that ends when
   /// the app closes (Better Auth `rememberMe`, ACC-1).
   bool _rememberMe = true;
+
+  /// An account was just created here but not signed in (ACC-4).
+  bool _justRegistered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final prefill = ref.read(signInPrefillProvider);
+    if (prefill == null) return;
+    _emailController.text = prefill.email;
+    _justRegistered = prefill.created;
+    // Used once. A provider can't be changed while the tree is building.
+    final notifier = ref.read(signInPrefillProvider.notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) => notifier.clear());
+  }
 
   @override
   void dispose() {
@@ -123,6 +141,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 48),
+                  if (_justRegistered) ...[
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        'Your account was created, but you are not signed in '
+                        'yet. Sign in to continue.',
+                        style: theme.textTheme.bodyMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   AppTextField(
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
@@ -186,6 +216,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     onPressed: isLoading ? null : _handleSignIn,
                     isLoading: isLoading,
                     child: const Text('Sign in'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: isLoading
+                        ? null
+                        : () => context.go(AppRoutes.register),
+                    child: const Text('Create account'),
                   ),
                 ],
               ),

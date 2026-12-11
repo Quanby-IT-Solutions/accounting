@@ -9,6 +9,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
@@ -525,20 +526,29 @@ class _RowTile extends ConsumerWidget {
                             title: Text(action.label),
                             subtitle: Text(
                               disabledReason(availability) ??
-                                  'Arrives with ${action.ticket}.',
+                                  (action.ticket == 'DLV-1'
+                                      ? 'Creates a link that expires in 7 days.'
+                                      : 'Arrives with ${action.ticket}.'),
                             ),
                           ),
                         ),
                     ],
-                    onSelected: (action) =>
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            behavior: SnackBarBehavior.floating,
-                            content: Text(
-                              '${action.label} arrives with ${action.ticket}.',
+                    onSelected: (action) => action.ticket == 'DLV-1'
+                        // DLV-1: the same flow as the invoice's button.
+                        ? createAndShowBuyerLink(
+                            context,
+                            ref,
+                            row.id,
+                            messageOnFailure: true,
+                          )
+                        : ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              behavior: SnackBarBehavior.floating,
+                              content: Text(
+                                '${action.label} arrives with ${action.ticket}.',
+                              ),
                             ),
                           ),
-                        ),
                   ),
               ],
             ),

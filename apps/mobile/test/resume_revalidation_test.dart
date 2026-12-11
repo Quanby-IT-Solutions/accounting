@@ -190,7 +190,8 @@ void main() {
       );
       await pumpEventQueue();
 
-      server.routes = {'/dashboard', '/accounting/sales-invoice'};
+      // CRD-1: Credit Memos follows the invoice grants.
+      server.routes = {'/dashboard'};
       await awayFor(c, const Duration(minutes: 5));
       server.holdRead!.complete();
       await discarded;
@@ -200,7 +201,8 @@ void main() {
       );
       final access = c.read(accessProvider).value!;
       expect(access.can(Capability.creditMemoView), isFalse);
-      expect(access.can(Capability.invoiceRegisterView), isTrue);
+      expect(access.can(Capability.invoiceRegisterView), isFalse);
+      expect(access.can(Capability.dashboardReportView), isTrue);
     });
 
     test(

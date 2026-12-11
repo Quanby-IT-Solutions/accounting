@@ -13,6 +13,8 @@ abstract final class GrantRoutes {
   static const account = '/account';
   static const clientWorkspaces = '/accounting/client-workspaces';
   static const salesInvoice = '/accounting/sales-invoice';
+  static const salesInvoiceOfficialReceipt =
+      '/accounting/sales-invoice-official-receipt';
   static const creditMemo = '/accounting/credit-memo';
   static const companyProfile = '/accounting/company-profile';
   static const invoiceSetup = '/accounting/invoice-setup';
@@ -170,7 +172,13 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.invoicePostWrite: draft,
     Capability.invoiceDocumentRetry: f.write(GrantRoutes.salesInvoice),
     Capability.invoiceDeliverySend: f.write(GrantRoutes.salesInvoice),
-    Capability.creditMemoView: f.grant(GrantRoutes.creditMemo),
+    // The server's rule (CRD-1): the credit histories and memo PDF are
+    // checked against `/accounting/sales-invoice`, which `isRouteAllowedByUser`
+    // opens for either invoice grant; the web opens its Credit Memo page the
+    // same way. The `/accounting/credit-memo` grant alone opens nothing.
+    Capability.creditMemoView:
+        f.grant(GrantRoutes.salesInvoice) ||
+        f.grant(GrantRoutes.salesInvoiceOfficialReceipt),
     Capability.creditMemoRequest: f.write(GrantRoutes.creditMemo),
     Capability.creditMemoApprove: f.write(GrantRoutes.creditMemo),
     Capability.creditMemoPost: f.write(GrantRoutes.creditMemo),

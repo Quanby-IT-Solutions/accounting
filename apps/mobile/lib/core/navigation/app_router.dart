@@ -10,8 +10,11 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/screens/change_password_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
+import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
@@ -30,6 +33,9 @@ class AppRoutes {
 
   static const login = '/login';
   static const home = '/';
+
+  /// Account creation, open only while signed out (ACC-4).
+  static const register = '/register';
 
   /// Shown until the launch's session check answers, and with a retry while
   /// it can't get an answer (P01).
@@ -85,6 +91,7 @@ String? safeReturnTo(String? location) {
   const steps = {
     AppRoutes.startup,
     AppRoutes.login,
+    AppRoutes.register,
     AppRoutes.twoFactor,
     AppRoutes.changePassword,
     AppRoutes.workspace,
@@ -136,6 +143,7 @@ String? appRedirect({
   final isOnStartup = location == AppRoutes.startup;
   final isOnLogin = location == AppRoutes.login;
   final isOnTwoFactor = location == AppRoutes.twoFactor;
+  final isOnRegister = location == AppRoutes.register;
   final isOnWorkspace = location == AppRoutes.workspace;
   final target = safeReturnTo(returnTo);
   final signedInHome = workspaceReady
@@ -158,7 +166,7 @@ String? appRedirect({
     if (secondFactorPending) {
       return isOnTwoFactor ? null : _withReturnTo(AppRoutes.twoFactor, target);
     }
-    if (isOnLogin) return null;
+    if (isOnLogin || isOnRegister) return null;
     if (isOnTwoFactor) return _withReturnTo(AppRoutes.login, target);
     return _withReturnTo(AppRoutes.login, safeReturnTo(location));
   }
@@ -174,7 +182,9 @@ String? appRedirect({
 
   // 5. Authenticated but on a sign-in step → home or the destination, or
   //    workspace selection first.
-  if (isOnLogin || isOnTwoFactor || isOnChangePassword) return signedInHome;
+  if (isOnLogin || isOnRegister || isOnTwoFactor || isOnChangePassword) {
+    return signedInHome;
+  }
 
   // 6. No workspace yet → selection; a resolved one leaves selection.
   if (!workspaceReady) {
@@ -241,6 +251,10 @@ GoRouter appRouter(Ref ref) {
         builder: (context, state) => const LoginScreen(),
       ),
       GoRoute(
+        path: AppRoutes.register,
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
         path: AppRoutes.twoFactor,
         builder: (context, state) => const TwoFactorScreen(),
       ),
@@ -279,6 +293,16 @@ GoRouter appRouter(Ref ref) {
               : PdfViewerScreen.draft(invoiceId: id);
         },
       ),
+      // A posted credit memo's PDF, full-screen (CRD-1).
+      GoRoute(
+        path: '/credit-memos/memos/:memoId/pdf',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['memoId'] ?? '');
+          return id == null || id <= 0
+              ? const Scaffold(body: StateView(ViewState.failed))
+              : CreditMemoPdfScreen(memoId: id);
+        },
+      ),
       ShellRoute(
         pageBuilder: (context, state, child) => NoTransitionPage(
           key: state.pageKey,
@@ -301,6 +325,8 @@ GoRouter appRouter(Ref ref) {
                 'dashboard' => const DashboardScreen(),
                 // The invoice register (INV-1).
                 'invoices' => const InvoiceRegisterScreen(),
+                // Credit memos and refunds, by source invoice (CRD-1).
+                'credit-memos' => const CreditMemosScreen(),
                 // Company identity and registration (SET-1).
                 'company-profile' => const CompanyProfileScreen(),
                 // Customers (SET-7).
@@ -334,6 +360,32 @@ GoRouter appRouter(Ref ref) {
               return id == null || id <= 0
                   ? const StateView(ViewState.failed)
                   : InvoiceDraftEditScreen(id: id);
+            },
+          ),
+          // An invoice's credit memo and refund histories, and one memo
+          // (CRD-1).
+          GoRoute(
+            path: '/credit-memos/invoices/:id',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              return id == null || id <= 0
+                  ? const StateView(ViewState.failed)
+                  : InvoiceCreditsScreen(
+                      invoiceId: id,
+                      invoiceNo: state.extra is String
+                          ? state.extra as String
+                          : null,
+                    );
+            },
+          ),
+          GoRoute(
+            path: '/credit-memos/invoices/:id/memos/:memoId',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              final memo = int.tryParse(state.pathParameters['memoId'] ?? '');
+              return id == null || id <= 0 || memo == null || memo <= 0
+                  ? const StateView(ViewState.failed)
+                  : CreditMemoDetailScreen(invoiceId: id, memoId: memo);
             },
           ),
           // An invoice opened from the register or an old link: its saved
