@@ -191,6 +191,30 @@ class InvoicePostedView extends StatelessWidget {
             title: const Text('Total due'),
             subtitle: Text(invoice.totalAmountDue),
           ),
+        // INV-7 AC3: a charge invoice is a receivable; nothing is paid.
+        if (invoice.isCharge) ...[
+          const ListTile(
+            key: ValueKey('invoice-posted-charge'),
+            title: Text('Sale'),
+            subtitle: Text('Charge sale'),
+          ),
+          if (invoice.dueDate.isNotEmpty)
+            ListTile(
+              title: const Text('Due date'),
+              subtitle: Text(invoice.dueDate),
+            ),
+          if (invoice.terms.isNotEmpty)
+            ListTile(title: const Text('Terms'), subtitle: Text(invoice.terms)),
+          if (invoice.balanceDue.isNotEmpty)
+            ListTile(
+              key: const ValueKey('invoice-posted-balance'),
+              title: const Text('Balance due'),
+              subtitle: Text(
+                '${invoice.balanceDue} \u00b7 Paid '
+                '${invoice.amountPaid.isEmpty ? '0.00' : invoice.amountPaid}',
+              ),
+            ),
+        ],
         const SizedBox(height: 16),
         FilledButton(onPressed: onOpen, child: const Text('Open invoice')),
         const SizedBox(height: 8),

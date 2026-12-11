@@ -115,6 +115,10 @@ class _Facts extends StatelessWidget {
         const SizedBox(height: 12),
         _Row('Date', invoice.date?.label ?? 'No date'),
         if (invoice.dueDate != null) _Row('Due date', invoice.dueDate!.label),
+        // INV-7: a charge sale says so, with its terms.
+        if (invoice.isCharge) const _Row('Sale', 'Charge sale'),
+        if (invoice.isCharge && invoice.terms.isNotEmpty)
+          _Row('Terms', invoice.terms),
         _Row('Buyer', invoice.buyer ?? buyerHint ?? 'Not recorded'),
         _Row('Payment', _paymentLabel(invoice.paymentStatus)),
         const Divider(height: 24),

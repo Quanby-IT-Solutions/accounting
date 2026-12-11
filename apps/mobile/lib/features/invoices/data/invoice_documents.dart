@@ -57,6 +57,8 @@ class InvoiceDetail {
     required this.totalDue,
     required this.paid,
     required this.balance,
+    this.salesType = '',
+    this.terms = '',
   });
 
   final int id;
@@ -80,6 +82,12 @@ class InvoiceDetail {
   final String totalDue;
   final String paid;
   final String balance;
+
+  /// INV-7: `cash` or `credit` (a charge sale), and the saved terms.
+  final String salesType;
+  final String terms;
+
+  bool get isCharge => salesType == 'credit';
 
   bool get isDraft => status == 'draft';
 }
@@ -158,6 +166,8 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
     totalDue: money('totalAmountDue'),
     paid: money('amountPaid'),
     balance: money('balanceDue'),
+    salesType: text('salesType') ?? '',
+    terms: text('terms') ?? '',
   );
 }
 
