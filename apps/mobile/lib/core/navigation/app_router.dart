@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/pos_terminals_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
@@ -317,6 +318,8 @@ GoRouter appRouter(Ref ref) {
                 'credit-memos' => const CreditMemosScreen(),
                 // Company identity and registration (SET-1).
                 'company-profile' => const CompanyProfileScreen(),
+                // POS terminals (SET-6).
+                'terminals' => const PosTerminalsScreen(),
                 // Customers (SET-7).
                 'customers' => const CustomersScreen(),
                 // Products and services (SET-8).

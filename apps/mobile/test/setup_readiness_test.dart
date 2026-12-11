@@ -292,6 +292,7 @@ void main() {
           WriteOperation.catalogSave,
           WriteOperation.branchSave,
           WriteOperation.branchSeriesSave,
+          WriteOperation.terminalSave,
           WriteOperation.invoiceCreate,
           WriteOperation.invoiceUpdate, WriteOperation.invoicePost,
         ]);
