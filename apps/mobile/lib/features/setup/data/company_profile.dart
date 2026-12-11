@@ -190,3 +190,20 @@ String companySaveBanner(int mapped, {String? unmapped}) {
   if (mapped == 1) return 'Not saved. Check the highlighted field.$extra';
   return 'Not saved. Fix $mapped fields marked in red.$extra';
 }
+
+/// The TIN a save sends (R2-F3). The server expects the full
+/// `000-000-000-00000` TIN, but a company can be saved with only the
+/// nine-digit part (`123-456-701`), the branch code holding the suffix.
+/// When [tin] is nine digits and [branchCode] is five, the two are joined
+/// into the full TIN; anything else is sent as typed, so the server still
+/// checks it.
+String composedTin(String tin, String branchCode) {
+  final t = tin.trim();
+  final branch = branchCode.trim();
+  if (!_fiveDigits.hasMatch(branch)) return t;
+  if (_nineDigitTin.hasMatch(t)) {
+    final d = t.replaceAll('-', '');
+    return '${d.substring(0, 3)}-${d.substring(3, 6)}-${d.substring(6)}-$branch';
+  }
+  return t;
+}

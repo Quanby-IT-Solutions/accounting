@@ -171,8 +171,9 @@ void main() {
         container: c,
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(textScale)),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
           home: const Scaffold(body: CompanyProfileScreen()),
@@ -347,6 +348,53 @@ void main() {
         }),
         isEmpty,
       );
+    });
+  });
+
+  group('R2-F3 a seeded nine-digit TIN saves with its branch code', () {
+    Map draftOf(_Server server) =>
+        (server.saves.single.data as Map)['draft'] as Map;
+
+    test('composedTin joins only a nine-digit TIN and a five-digit branch', () {
+      expect(composedTin('123-456-701', '00000'), '123-456-701-00000');
+      expect(composedTin('123456701', '00001'), '123-456-701-00001');
+      expect(composedTin('123-456-789-00000', '00000'), '123-456-789-00000');
+      expect(composedTin('123-456-701', '123'), '123-456-701');
+    });
+
+    testWidgets('TIN 123-456-701 with Branch code 00000 is sent as the full '
+        'TIN', (tester) async {
+      server.record = {...server.record, 'tin': '123-456-701'};
+      await pump(tester);
+      expect(tester.widget<TextFormField>(field('TIN')).controller!.text, '123-456-701');
+      await edit(tester, 'Trade name', 'Example Trading Plus');
+      await tapSave(tester);
+      expect(draftOf(server)['tin'], '123-456-701-00000');
+      expect(draftOf(server)['branchCode'], '00000');
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets('a stored 14-digit TIN is sent unchanged', (tester) async {
+      await pump(tester);
+      await edit(tester, 'Trade name', 'Example Trading Plus');
+      await tapSave(tester);
+      expect(draftOf(server)['tin'], '123-456-789-00000');
+    });
+
+    testWidgets('Branch code 123 is still refused on Branch code', (
+      tester,
+    ) async {
+      server.record = {...server.record, 'tin': '123-456-701'};
+      await pump(tester);
+      await edit(tester, 'Branch code', '123');
+      server.saveAnswer = (
+        400,
+        refusalBody('tin', 'TIN must be in the format 000-000-000-00000.'),
+      );
+      await tapSave(tester);
+      expect(draftOf(server)['tin'], '123-456-701');
+      expect(errorOf(tester, 'Branch code'), branchCodeRefusal);
+      expect(errorOf(tester, 'TIN'), isNull);
     });
   });
 }

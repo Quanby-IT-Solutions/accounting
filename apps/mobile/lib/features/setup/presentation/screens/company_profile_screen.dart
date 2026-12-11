@@ -469,6 +469,9 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     final logo = _logo;
     final edits = {
       ...fields,
+      // A nine-digit TIN is sent with its branch code as the full TIN
+      // (R2-F3). The screen keeps showing what was loaded.
+      'tin': composedTin(fields['tin'] ?? '', fields['branchCode'] ?? ''),
       'registeredTaxTypes': encodeRegisteredTaxes(taxes),
       'logoUrl': logo,
     };
