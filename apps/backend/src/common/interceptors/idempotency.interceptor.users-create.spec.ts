@@ -1,5 +1,5 @@
 // SET-9: a users.create receipt holds nothing derived from the temporary password.
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { lastValueFrom, of } from "rxjs"
 
 import { IdempotencyInterceptor } from "./idempotency.interceptor"
@@ -44,8 +44,8 @@ jest.mock("@repo/db/schema", () => ({
 	},
 }))
 
-const FIRST_PASSWORD = "First-Temporary-482!"
-const SECOND_PASSWORD = "Second-Temporary-917!"
+const FIRST_PASSWORD = `Aa1!-${randomUUID()}`
+const SECOND_PASSWORD = `Aa1!-${randomUUID()}`
 const account = (password: string, changes: object = {}) => ({
 	email: "staff@example.test",
 	name: "Staff",

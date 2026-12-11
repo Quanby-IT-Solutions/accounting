@@ -34,7 +34,7 @@ describe("Staff account writes with an Idempotency-Key (SET-9, e2e)", () => {
 		const body = {
 			email,
 			name: "SET-9 Replay Staff",
-			password: "Set9-Replay-Account!7",
+			password: `Aa1!-${randomUUID()}`,
 			role: "accountant",
 			branchId: branches.json?.branches?.[0]?.id,
 		}
