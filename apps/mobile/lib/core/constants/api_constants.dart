@@ -87,6 +87,7 @@ class ApiConstants {
   static String userEsign(String userId) => '${user(userId)}/esign';
   static String get uploadSingle => '$versionedUrl/upload/single';
   static String get uploadContent => '$versionedUrl/upload/content';
+
   /// Password recovery before sign-in (`users.requestForgotPassword` and
   /// `users.completeForgotPassword`, ACC-3).
   static String get requestForgotPassword =>
@@ -140,6 +141,15 @@ class ApiConstants {
   /// A buyer link for an issued invoice (`einvoiceFunctional.createBuyerLink`,
   /// DLV-1).
   static String get buyerLink => '$versionedUrl/einvoice/buyer-link';
+
+  /// Emails an issued invoice to the buyer (`einvoiceFunctional.sendToBuyer`,
+  /// DLV-2).
+  static String get buyerEmail => '$versionedUrl/einvoice/send';
+
+  /// An invoice's buyer delivery attempts
+  /// (`einvoiceFunctional.buyerDeliveryHistory`, DLV-2).
+  static String get buyerDeliveryHistory =>
+      '$versionedUrl/einvoice/buyer-delivery-history';
 
   /// Asks for the signed-in user's account to be deleted (ACC-5).
   static String get accountDeletionRequests =>

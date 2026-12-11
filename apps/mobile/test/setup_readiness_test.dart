@@ -312,6 +312,8 @@ void main() {
           WriteOperation.creditMemoPost,
           // CRD-6 (standing decision, Dec 11).
           WriteOperation.creditRefundPost,
+          // DLV-2 (standing decision, Dec 11).
+          WriteOperation.invoiceEmail,
         ]);
       },
     );

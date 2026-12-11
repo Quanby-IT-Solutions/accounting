@@ -150,7 +150,15 @@ enum WriteOperation {
   /// app re-reads the refund history first, and only the user's Try again
   /// resends the same UUID and payload. The server posts a refund once
   /// (`refund-decision.e2e-spec.ts`).
-  creditRefundPost('credit.refundPost', replaySafe: false);
+  creditRefundPost('credit.refundPost', replaySafe: false),
+
+  /// DLV-2: emails one issued invoice to the buyer (`POST /einvoice/send`,
+  /// `{id}`). The `operation_record` UUID is the key. Never resent
+  /// automatically (a mail timeout is never resent): after a lost answer
+  /// the app offers "Check again", which re-reads the delivery history.
+  /// Only the user's Send again resends the same UUID and payload; the
+  /// server keeps a sent answer under that key (`buyer-email.e2e-spec.ts`).
+  invoiceEmail('invoice.email', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

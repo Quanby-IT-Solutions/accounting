@@ -11,6 +11,7 @@ import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/delivery/data/buyer_link.dart';
+import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/presentation/providers/document_retry_provider.dart';
@@ -82,6 +83,12 @@ class InvoiceDetailScreen extends ConsumerWidget {
               _DraftPreview(invoice: invoice)
             else
               _Versions(invoiceId: invoice.id),
+            // DLV-2: email to the buyer, and what happened. After the saved
+            // PDFs, so they stay in reach.
+            if (canShareWithBuyer(invoice)) ...[
+              const SizedBox(height: 16),
+              BuyerEmailSection(invoiceId: invoice.id),
+            ],
             const SizedBox(height: 24),
             // Last: a long invoice's lines never push its PDFs out of reach.
             _Lines(invoice: invoice),

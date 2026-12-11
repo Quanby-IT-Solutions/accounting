@@ -26,6 +26,14 @@ const buyerLinkAudit: PageDenialAudit = {
 	module: "sales-invoice",
 	entityName: "Buyer invoice link",
 }
+const buyerEmailAudit: PageDenialAudit = {
+	module: "sales-invoice",
+	entityName: "Buyer invoice email",
+}
+const deliveryHistoryAudit: PageDenialAudit = {
+	module: "sales-invoice",
+	entityName: "Buyer delivery history",
+}
 
 @Controller()
 export class EinvoiceFunctionalController {
@@ -117,6 +125,8 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.sendToBuyer)
 	@RequireAnyPage("/accounting/sales-invoice")
+	// DLV-2 (P15): a refusal is audited; same 403 (SetMetadata form, as DLV-1).
+	@SetMetadata(AUDIT_PAGE_DENIAL, buyerEmailAudit)
 	async sendToBuyer(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.sendToBuyer).handler(async ({ input }) =>
 			this.service.sendToBuyer(input.id, session.user.id)
@@ -125,6 +135,8 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.buyerDeliveryHistory)
 	@RequireAnyPage("/accounting/sales-invoice")
+	// DLV-2 (P15): a refusal is audited; same 403 (SetMetadata form, as DLV-1).
+	@SetMetadata(AUDIT_PAGE_DENIAL, deliveryHistoryAudit)
 	async buyerDeliveryHistory(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.buyerDeliveryHistory).handler(async ({ input }) =>
 			this.service.buyerDeliveryHistory(input.id, session.user.id)
