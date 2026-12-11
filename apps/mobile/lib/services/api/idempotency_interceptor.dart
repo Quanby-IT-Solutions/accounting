@@ -27,6 +27,14 @@ enum WriteOperation {
   /// with the same key.
   catalogSave('catalog.save', replaySafe: false),
 
+  /// SET-5: creates or edits one branch (`POST /einvoice/branches`). Not
+  /// resent automatically: its replay e2e test has not run.
+  branchSave('branch.save', replaySafe: false),
+
+  /// SET-5: saves one branch's series for one document type
+  /// (`POST /einvoice/branch-series`). Not resent automatically.
+  branchSeriesSave('branchSeries.save', replaySafe: false),
+
   /// INV-6: creates and posts one cash invoice
   /// (`POST /sales-invoice-official-receipt/invoices`). Never resent
   /// automatically: a lost answer shows "Outcome unknown", and only the
