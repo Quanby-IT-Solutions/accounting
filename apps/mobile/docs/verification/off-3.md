@@ -143,6 +143,7 @@ OFF-2. No web check was needed.
 | `flutter analyze` | No issues |
 | `dart format` (changed files) | clean |
 | `flutter test` (whole suite, final code) | 1164 passed, 0 failed |
+| After merging `origin/mobile-app` (PRs #40, #41) before the push | `flutter analyze` no issues; `flutter test` 1198 passed, 0 failed |
 | `flutter test test/offline_sync_test.dart` | 10 passed |
 | Red check (AC1: newest first) | 1 failed while broken; all passed restored |
 | Device `integration_test/offline_sync_test.dart`, final full run (fresh sandbox, whole file once) | 2 of 2 passed |
