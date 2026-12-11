@@ -167,3 +167,31 @@ existing Playwright spec `tests/issue-invoice.spec.ts` ran:
 | Web Playwright `issue-invoice.spec.ts` | 1 passed, 1 failed (pre-existing, before the buyer-link step) |
 | `scripts/ci-unit-tests.sh` | Jest all passed; 3 pre-existing node failures (above) |
 | Sandbox audit SELECT | 1 row, as expected; 0 receipts with a link |
+
+## Re-verification on 83658744 (2026-12-11, after CRD-2 to CRD-6)
+
+The ticket was re-run under a new goal. No code changed: DLV-1 (`ad99f514`)
+was already implemented. This run proves it still holds on HEAD, after the
+credit tickets landed.
+
+- **Scope re-extracted:** capability `invoice.delivery.send`, 4 ACs, P14,
+  dependency INV-2 (done).
+- **Current vs required:** already matches; no endpoint, screen or column
+  change.
+- **Decisions:** none new. No standing decision applied; the server rule, the
+  audit marker and the no-key write were decided in the original run.
+
+| Check | Result |
+| --- | --- |
+| `flutter analyze` | No issues |
+| `dart format` (delivery files and tests) | 0 changed |
+| `flutter test test/buyer_link_test.dart` | 15 passed |
+| Red check (AC3: drop the electronic-source condition) | 3 failed while broken; all 15 passed restored |
+| Backend e2e `buyer-link.e2e-spec.ts` (harness) | 5 passed (one run) |
+| Device `integration_test/buyer_link_test.dart` (fresh sandbox) | 2 passed (one run): `POST /einvoice/buyer-link` 200 once; forced creation without the invoice grants 403 |
+| Logcat | 0 Flutter errors; 0 matches for `buyer-invoice/`, `Idempotency-Key` or `session_token` |
+| Network log | all 2xx except the deliberate AC4 `POST /einvoice/buyer-link` 403 and `GET /invoice-reports` 403 (dashboard without the grants) |
+| Audit SELECT (sandbox, read-only) | 1 row: `sales-invoice`, "Buyer invoice link", own company, branch staff, denied, 403, POST, `["/accounting/sales-invoice"]` |
+| `buyer_invoice_links` (sandbox, read-only) | 1 row for invoice 1: a 64-character token hash only, lifetime 7 days |
+| Backend, contracts, web | unchanged, so not re-run |
+| Cleanup | sandbox stopped, emulator off, 0 `qe-*` containers |
