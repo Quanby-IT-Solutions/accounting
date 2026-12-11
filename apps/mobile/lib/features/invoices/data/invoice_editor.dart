@@ -305,6 +305,9 @@ const invoiceTermsMaxLength = 120;
 /// recorded CWT (`withholdingTax`) when entered. A line with none of these
 /// sends the INV-6 body unchanged.
 ///
+/// INV-10: [benefit] is the beneficiary and verification part
+/// (`benefitPayload`); empty when no benefit is entered.
+///
 /// INV-7: a charge sale sends `salesType: credit` with its due date
 /// (`YYYY-MM-DD`) and terms when entered. A cash sale's body is unchanged:
 /// no due date or terms are sent with it.
@@ -316,6 +319,7 @@ Map<String, Object?> previewBody({
   required String notes,
   required DateTime now,
   String withholdingTax = '',
+  Map<String, Object?> benefit = const {},
   SaleType saleType = SaleType.cash,
   String dueDate = '',
   String terms = '',
@@ -334,6 +338,7 @@ Map<String, Object?> previewBody({
     if (notes.trim().isNotEmpty) 'notes': notes.trim(),
     if (withholdingTax.trim().isNotEmpty)
       'withholdingTax': withholdingTax.trim(),
+    ...benefit,
     'lineItems': [
       for (final line in lines)
         {

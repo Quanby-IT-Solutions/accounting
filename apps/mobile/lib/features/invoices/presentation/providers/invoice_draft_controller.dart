@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:mobile/features/invoices/data/invoice_benefit.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
@@ -118,6 +119,13 @@ class InvoiceDraftController extends ChangeNotifier {
   int _nextLineKey = 0;
   String _notes = '';
   String _withholding = '';
+  BenefitDraft _benefit = const BenefitDraft();
+
+  /// INV-10 AC3: the beneficiary and lines when a verification was ticked,
+  /// and the server's business date it was ticked for.
+  String? _verifiedKey;
+  String? _verifiedDate;
+  bool _reverify = false;
   SaleType _saleType = SaleType.cash;
   String _dueDate = '';
   String _terms = '';
@@ -143,6 +151,13 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-9: the recorded CWT as typed; empty for none.
   String get withholdingTax => _withholding;
+
+  /// INV-10: the statutory benefit as entered.
+  BenefitDraft get benefit => _benefit;
+
+  /// INV-10 AC3: the beneficiary, date or lines changed after verification,
+  /// so the ticks were cleared and must be given again.
+  bool get reverificationRequired => _reverify;
 
   /// INV-7: the sale type chosen. See [effectiveSaleType] for the one sent.
   SaleType get saleType => _saleType;
@@ -225,6 +240,7 @@ class InvoiceDraftController extends ChangeNotifier {
       _lines.isNotEmpty ||
       _notes.trim().isNotEmpty ||
       _withholding.trim().isNotEmpty ||
+      _benefit.selected ||
       _saleType != SaleType.cash ||
       _dueDate.isNotEmpty ||
       _terms.trim().isNotEmpty;
@@ -255,6 +271,14 @@ class InvoiceDraftController extends ChangeNotifier {
         error.message,
   ];
 
+  /// INV-10: the server's reasons about the beneficiary or verification,
+  /// shown in the benefit section (AC2).
+  List<String> get benefitErrors => [
+    for (final error in _errors)
+      if (error.line == null && benefitPreviewFields.contains(error.field))
+        error.message,
+  ];
+
   /// The reasons about a charge-sale [field] (`dueDate`, `terms` or
   /// `salesType`), shown under that field (INV-7).
   List<String> chargeFieldErrors(String field) => [
@@ -269,6 +293,7 @@ class InvoiceDraftController extends ChangeNotifier {
       if ((error.line == null &&
               error.field != 'customerId' &&
               error.field != withholdingPreviewField &&
+              !benefitPreviewFields.contains(error.field) &&
               !(showsChargeFields &&
                   chargePreviewFields.contains(error.field))) ||
           (error.line != null && error.line! > _lines.length))
@@ -361,6 +386,97 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
+  /// INV-10: the beneficiary category; empty removes the benefit.
+  void setBeneficiaryType(String type) {
+    if (locked || _benefit.type == type) return;
+    if (type.isEmpty) {
+      _clearBenefit();
+    } else {
+      _benefit = _benefit.withType(type);
+    }
+    _changed();
+  }
+
+  /// INV-10: the beneficiary's ID number, as typed.
+  void setBeneficiaryIdNo(String idNo) {
+    if (locked || _benefit.idNo == idNo) return;
+    _benefit = _benefit.withIdNo(idNo);
+    _changed();
+  }
+
+  /// INV-10: the beneficiary's name, as typed.
+  void setBeneficiaryName(String name) {
+    if (locked || _benefit.name == name) return;
+    _benefit = _benefit.withName(name);
+    _changed();
+  }
+
+  /// INV-10: the beneficiary's address, as typed.
+  void setBeneficiaryAddress(String address) {
+    if (locked || _benefit.address == address) return;
+    _benefit = _benefit.withAddress(address);
+    _changed();
+  }
+
+  /// INV-10: a verification tick ([BenefitKey]). A tick records what it
+  /// was given for, so a later change asks for it again (AC3).
+  void setBenefitFlag(String key, bool value) {
+    if (locked || _benefit.flag(key) == value) return;
+    _benefit = _benefit.withFlag(key, value);
+    if (value) {
+      _verifiedKey = _benefitContext();
+      _verifiedDate = _preview?.transactionDate;
+      _reverify = false;
+    }
+    _changed();
+  }
+
+  /// INV-10: a verification entry ([BenefitKey]), as typed.
+  void setBenefitText(String key, String value) {
+    if (locked || _benefit.text(key) == value) return;
+    _benefit = _benefit.withText(key, value);
+    _changed();
+  }
+
+  /// What a verification is given for: the beneficiary and every line.
+  String _benefitContext() => [
+    _benefit.type,
+    _benefit.idNo.trim(),
+    _benefit.name.trim(),
+    _benefit.address.trim(),
+    for (final line in _lines)
+      [
+        line.itemId,
+        line.quantity.trim(),
+        line.unitPrice.trim(),
+        line.discountAmount.trim(),
+        line.taxConfigId ?? '',
+        line.vatInclusive,
+      ].join('|'),
+  ].join('\n');
+
+  /// AC3: clears the ticks once the beneficiary or lines differ from what
+  /// they were given for.
+  void _checkReverify() {
+    if (!_benefit.anyVerified || _verifiedKey == null) return;
+    if (_benefitContext() == _verifiedKey) return;
+    _requireReverify();
+  }
+
+  void _requireReverify() {
+    _benefit = _benefit.unverified();
+    _verifiedKey = null;
+    _verifiedDate = null;
+    _reverify = true;
+  }
+
+  void _clearBenefit() {
+    _benefit = const BenefitDraft();
+    _verifiedKey = null;
+    _verifiedDate = null;
+    _reverify = false;
+  }
+
   /// INV-7: cash or charge. The due date and terms are kept when switching
   /// back to cash; they are only sent with a charge sale.
   void setSaleType(SaleType saleType) {
@@ -404,6 +520,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _lineKeys.clear();
     _notes = '';
     _withholding = '';
+    _clearBenefit();
     _clearCharge();
     _fromOcr.clear();
     _preview = null;
@@ -422,6 +539,7 @@ class InvoiceDraftController extends ChangeNotifier {
   }
 
   void _changed() {
+    _checkReverify();
     if (_submit == SubmitPhase.refused ||
         _submit == SubmitPhase.denied ||
         _submit == SubmitPhase.saved) {
@@ -467,6 +585,17 @@ class InvoiceDraftController extends ChangeNotifier {
       _errors = const [];
       _failure = null;
       _phase = PreviewPhase.ready;
+      final date = preview.transactionDate;
+      if (_benefit.anyVerified && _verifiedKey != null && date.isNotEmpty) {
+        if ((_verifiedDate ?? '').isEmpty) {
+          _verifiedDate = date;
+        } else if (_verifiedDate != date) {
+          // AC3: the server's business date moved after verification.
+          _requireReverify();
+          _changed();
+          return;
+        }
+      }
     } on InvoicePreviewRefused catch (refused) {
       if (!current()) return;
       // The entries stay as typed; only the reasons are shown (AC3).
@@ -496,6 +625,7 @@ class InvoiceDraftController extends ChangeNotifier {
     dueDate: _dueDate,
     terms: _terms,
     withholdingTax: _withholding,
+    benefit: benefitPayload(_benefit, lineStatutoryCodes(_lines)),
   );
 
   // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
@@ -612,6 +742,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _lineKeys.clear();
     _notes = '';
     _withholding = '';
+    _clearBenefit();
     _clearCharge();
     _fromOcr.clear();
     _preview = null;

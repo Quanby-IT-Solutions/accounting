@@ -30,6 +30,9 @@ and a changed body with the same key is refused with 409.
 | `setup.skipStep`         | `POST /setup/skip-step`         | `{step}`                                                      | per step tapped                         | **Yes**: same key returns the stored state and the row is not written again; a different step with that key is a 409. The write itself is a set union.     | `mobile-idempotency.e2e-spec.ts` › setup.skipStep         | WSP-3  |
 | `setup.finishOnboarding` | `POST /setup/finish-onboarding` | `{}`                                                          | per tap                                 | **Yes**: same key returns the stored answer; `finished_at` is set once (`COALESCE`), even under a new key.                                                 | `mobile-idempotency.e2e-spec.ts` › setup.finishOnboarding | WSP-3  |
 | `setup.saveCompany`      | `POST /setup/save-step`         | `{step: "company", draft}` (the loaded record with the edits) | per edit, kept until the server answers | **Yes**: same key and body return the stored answer and the company is not updated again (`updated_at` unchanged); a changed draft with that key is a 409. | `mobile-idempotency.e2e-spec.ts` › setup.saveCompany      | SET-1  |
+| `tax.create` | `POST /setup/save-step` | `{step: "tax", draft}` (code, name, treatment, rate, dates, default, notes, `status: "Active"`) | per save, kept until the server answers | **No**: not resent automatically. The replay test is not written for this row; a lost answer is shown, and the next Save tap sends the same key (an existing code is a 409). | none yet (`setup-tax-settings.e2e-spec.ts` covers the save, not a replay) | SET-4 |
+| `tax.update` | `PATCH /setup/records/tax/{id}` | the loaded record with the edits (hidden mappings and status kept) | per edit, kept until the server answers | **No**: not resent automatically. | none yet | SET-4 |
+| `tax.status` | `PATCH /setup/records/tax/{id}/status` | `{status: "Active" \| "Archived"}` | per tap | **No**: not resent automatically. Only the status changes. | none yet | SET-4 |
 | `document.retry`         | `POST /accounting/documents/{id}/retry` | `{}` | per tap on a failed version | **Yes**: same key returns the stored answer (`ready` or `pending`) and the document is not processed again (attempt count unchanged). Retrying a PDF that is already ready only re-checks it. | `document-archive-retry.e2e-spec.ts` › replay | INV-3 |
 | `customer.save`          | `POST /workspace-data/customers` | `{mode, id?, ...draft}` (the loaded record with the edits) | per save, kept until the server answers | **No**: not resent automatically. The replay test is written but has not run yet; a lost answer is shown, and the next Save tap sends the same key. | `mobile-idempotency.e2e-spec.ts` › customer.save | SET-7 |
 | `catalog.save`           | `POST /workspace-data/products-services` | `{mode, id?, ...draft}` (the loaded record with the edits; account mappings and the statutory classification left out, so they stay as saved) | per save, kept until the server answers | **No**: not resent automatically. The replay test is written but has not run yet; a lost answer is shown, and the next Save tap sends the same key. | `mobile-idempotency.e2e-spec.ts` › catalog.save | SET-8 |
@@ -101,6 +104,13 @@ INV-9 (tax, discount and CWT review in the invoice editor) adds no row and no
 is not a write: it saves nothing and takes no `Idempotency-Key`. The tax, discount
 and CWT entries only change what the existing INV-6 `invoice.create` body carries,
 which stays not replay-safe. See [`invoice-tax-review.md`](invoice-tax-review.md).
+
+## INV-10 adds no write
+
+INV-10 (statutory benefit in the invoice editor) adds no row and no
+`WriteOperation`. The beneficiary and verification ride on the preview, which
+is not a write, and on the existing INV-6 `invoice.create` body, which stays not
+replay-safe. See [`invoice-statutory-benefit.md`](invoice-statutory-benefit.md).
 
 ## Adding a row
 

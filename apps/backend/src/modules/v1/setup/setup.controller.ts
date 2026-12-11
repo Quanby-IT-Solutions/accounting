@@ -31,6 +31,9 @@ import { SetupService, type SaveSetupStepInput } from "./setup.service"
 const SETUP_PROGRESS_AUDIT = { module: "setup", entityName: "Setup progress" }
 // Company Profile saves (SET-1): same module, their own entity name.
 const COMPANY_PROFILE_AUDIT = { module: "setup", entityName: "Company profile" }
+// Tax configuration edits, archive and restore (SET-4): same module, their own
+// entity name. Creates go through save-step (step "tax"), already marked.
+const TAX_CONFIGURATION_AUDIT = { module: "setup", entityName: "Tax configuration" }
 const SETUP_PROGRESS_PAGES = { routes: ["/accounting/company-profile"] as const }
 type SetupRequest = { currentActor?: CurrentActor; method?: string; path?: string; url?: string }
 
@@ -55,8 +58,14 @@ export class SetupController {
 
 	@Post("prepare-company-logo-upload")
 	@RequireAnyPage("/accounting/company-profile")
-	async prepareCompanyLogoUpload(@Session() session: UserSession) {
+	@AuditPageDenial(COMPANY_PROFILE_AUDIT)
+	async prepareCompanyLogoUpload(
+		@Session() session: UserSession,
+		@Req() request?: SetupRequest
+	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		// The service requires an administrator; audit that refusal too (SET-2).
+		await requireSetupAdministrator(request, COMPANY_PROFILE_AUDIT)
 		return this.service.prepareCompanyLogoUpload(session.user.id)
 	}
 
@@ -91,6 +100,7 @@ export class SetupController {
 
 	@Patch("records/:module/:id")
 	@RequireSetupPage("module", "params")
+	@AuditPageDenial(TAX_CONFIGURATION_AUDIT)
 	async updateRecord(
 		@Param("module") moduleKey: string,
 		@Param("id") id: string,
@@ -104,6 +114,7 @@ export class SetupController {
 
 	@Delete("records/:module/:id")
 	@RequireSetupPage("module", "params")
+	@AuditPageDenial(TAX_CONFIGURATION_AUDIT)
 	async deleteRecord(
 		@Param("module") moduleKey: string,
 		@Param("id") id: string,
@@ -116,6 +127,7 @@ export class SetupController {
 
 	@Patch("records/:module/:id/status")
 	@RequireSetupPage("module", "params")
+	@AuditPageDenial(TAX_CONFIGURATION_AUDIT)
 	async updateRecordStatus(
 		@Param("module") moduleKey: string,
 		@Param("id") id: string,
