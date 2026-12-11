@@ -11,6 +11,10 @@ import 'package:mobile/features/setup/presentation/providers/products_services_p
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/lists/chunked_list.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/list_footer.dart';
+import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 final _amount = RegExp(r'^\d{1,14}(\.\d{1,2})?$');
@@ -61,9 +65,12 @@ class _ProductsServicesScreenState
   final _search = TextEditingController();
   String _tab = 'Product';
   bool _showArchived = false;
+  final _scroll = ScrollController();
+  final _chunks = ChunkedList<CatalogItem>();
 
   @override
   void dispose() {
+    _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -105,69 +112,7 @@ class _ProductsServicesScreenState
     );
     final catalog = ref.watch(catalogProvider);
     return switch (catalog) {
-      AsyncData(:final value) => RefreshIndicator(
-        onRefresh: () => ref.refresh(catalogProvider.future),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Products and Services',
-                style: theme.textTheme.headlineSmall,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (availability != ActionAvailability.hidden &&
-                availability != ActionAvailability.readOnly)
-              FilledButton.icon(
-                onPressed:
-                    availability == ActionAvailability.enabled &&
-                        value.newTypes.isNotEmpty
-                    ? () => _open(value, null)
-                    : null,
-                icon: const Icon(Icons.add),
-                label: const Text('Add item'),
-              ),
-            if (availability != ActionAvailability.enabled) ...[
-              const SizedBox(height: 8),
-              Text(
-                disabledReason(availability) ??
-                    'Your account can view the catalog but not change it.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: [
-                const ButtonSegment(value: 'Product', label: Text('Products')),
-                const ButtonSegment(value: 'Service', label: Text('Services')),
-                if (value.items.any((i) => i.type == 'Fee'))
-                  const ButtonSegment(value: 'Fee', label: Text('Fees')),
-              ],
-              selected: {_tab},
-              onSelectionChanged: (s) => setState(() => _tab = s.first),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Search items',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show archived and inactive'),
-              value: _showArchived,
-              onChanged: (v) => setState(() => _showArchived = v),
-            ),
-            ..._rows(value),
-          ],
-        ),
-      ),
+      AsyncData(:final value) => _list(value, availability, theme),
       AsyncError(:final error) => StateView(
         viewStateForError(error),
         onRetry: () => ref.invalidate(catalogProvider),
@@ -176,41 +121,181 @@ class _ProductsServicesScreenState
     };
   }
 
-  List<Widget> _rows(Catalog catalog) {
+  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+
+  void _clearFilters() => setState(() {
+    _search.clear();
+    _showArchived = false;
+  });
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical &&
+        notification.metrics.extentAfter < 400 &&
+        _chunks.hasMore) {
+      setState(_chunks.showMore);
+    }
+    return false;
+  }
+
+  static const _nouns = {
+    'Product': 'product',
+    'Service': 'service',
+    'Fee': 'fee',
+  };
+
+  /// The list (client mode, list UX spec): chunks of 25 per tab, reset on
+  /// a tab, search or switch change; tabs, search and the archived switch
+  /// stay pinned above it.
+  Widget _list(
+    Catalog catalog,
+    ActionAvailability availability,
+    ThemeData theme,
+  ) {
     final query = _search.text.trim().toLowerCase();
-    final shown = catalog.items.where((i) {
-      if (i.type != _tab) return false;
-      if (!_showArchived && !i.active) return false;
+    final inTab = catalog.items
+        .where((i) => i.type == _tab && (_showArchived || i.active))
+        .toList();
+    final matching = inTab.where((i) {
       if (query.isEmpty) return true;
       return i.name.toLowerCase().contains(query) ||
           i.sku.toLowerCase().contains(query);
     }).toList();
-    if (shown.isEmpty) {
-      return [
+    _chunks.update(matching, resetKey: (_tab, query, _showArchived));
+    final shown = _chunks.visible;
+    final noun = _nouns[_tab] ?? 'item';
+    final header = <Widget>[
+      Semantics(
+        header: true,
+        child: Text(
+          'Products and Services',
+          style: theme.textTheme.headlineSmall,
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (availability != ActionAvailability.hidden &&
+          availability != ActionAvailability.readOnly)
+        FilledButton.icon(
+          onPressed:
+              availability == ActionAvailability.enabled &&
+                  catalog.newTypes.isNotEmpty
+              ? () => _open(catalog, null)
+              : null,
+          icon: const Icon(Icons.add),
+          label: const Text('Add item'),
+        ),
+      if (availability != ActionAvailability.enabled) ...[
+        const SizedBox(height: 8),
+        Text(
+          disabledReason(availability) ??
+              'Your account can view the catalog but not change it.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+      const SizedBox(height: 12),
+      if (shown.isEmpty)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 24),
           child: Text('No items match.', textAlign: TextAlign.center),
         ),
-      ];
-    }
-    return [
-      for (final item in shown)
-        Card(
-          child: ListTile(
-            onTap: () => _open(catalog, item),
-            title: Text(item.name),
-            subtitle: Text(
-              [
-                if (item.sku.isNotEmpty) item.sku,
-                if (item.unit.isNotEmpty) item.unit,
-                'Price ${item.unitPrice}',
-              ].join(' · '),
+    ];
+    final count = query.isEmpty
+        ? 'Showing ${_chunks.visibleCount} of ${countNoun(inTab.length, noun)}'
+        : 'Showing ${_chunks.visibleCount} of '
+              '${countNoun(matching.length, 'matching $noun')}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListFilterBar(
+          top: [
+            SegmentedButton<String>(
+              segments: [
+                const ButtonSegment(value: 'Product', label: Text('Products')),
+                const ButtonSegment(value: 'Service', label: Text('Services')),
+                if (catalog.items.any((i) => i.type == 'Fee'))
+                  const ButtonSegment(value: 'Fee', label: Text('Fees')),
+              ],
+              selected: {_tab},
+              onSelectionChanged: (s) {
+                setState(() => _tab = s.first);
+                if (_scroll.hasClients) _scroll.jumpTo(0);
+              },
             ),
-            trailing: item.active ? null : _Tag(item.status),
+          ],
+          search: TextField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'Search items',
+              prefixIcon: Icon(Icons.search),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          below: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show archived and inactive'),
+              value: _showArchived,
+              onChanged: (v) => setState(() => _showArchived = v),
+            ),
+          ],
+          onClearFilters: _filtered ? _clearFilters : null,
+          countText: count,
+        ),
+        Expanded(
+          child: ScrollToTopButton.overlay(
+            controller: _scroll,
+            list: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: RefreshIndicator(
+                onRefresh: () {
+                  setState(_chunks.reset);
+                  return ref.refresh(catalogProvider.future);
+                },
+                child: ListView.builder(
+                  controller: _scroll,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: header.length + shown.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index < header.length) return header[index];
+                    index -= header.length;
+                    if (index < shown.length) {
+                      return _tile(catalog, shown[index]);
+                    }
+                    return ListFooter(
+                      state: _chunks.hasMore
+                          ? ListFooterState.hasMore
+                          : shown.isEmpty
+                          ? ListFooterState.none
+                          : ListFooterState.end,
+                      endText: 'All ${shown.length} shown',
+                      onLoadMore: () => setState(_chunks.showMore),
+                    );
+                  },
+                ),
+              ),
+            ),
           ),
         ),
-    ];
+      ],
+    );
   }
+
+  Widget _tile(Catalog catalog, CatalogItem item) => Card(
+    child: ListTile(
+      onTap: () => _open(catalog, item),
+      title: Text(item.name),
+      subtitle: Text(
+        [
+          if (item.sku.isNotEmpty) item.sku,
+          if (item.unit.isNotEmpty) item.unit,
+          'Price ${item.unitPrice}',
+        ].join(' · '),
+      ),
+      trailing: item.active ? null : _Tag(item.status),
+    ),
+  );
 }
 
 class _Tag extends StatelessWidget {
