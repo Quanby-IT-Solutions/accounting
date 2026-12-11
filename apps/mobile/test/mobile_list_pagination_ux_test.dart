@@ -12,8 +12,10 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -36,6 +38,23 @@ Map<String, Object?> _customer(int i) => {
   'arStatus': 'Good Standing',
   'isProtected': 'No',
   'notes': '',
+};
+
+Map<String, Object?> _item(int i) => {
+  'id': '$i',
+  'referenceNo': 'PS-2026-$i',
+  'status': 'Active',
+  'taxCode': '',
+  'sku': 'SKU-$i',
+  'barcode': '',
+  'name': 'Item ${i.toString().padLeft(3, '0')}',
+  'description': '',
+  'type': 'Product',
+  'unit': 'piece',
+  'unitPrice': '120.00',
+  'cost': '80.00',
+  'discountable': 'No',
+  'isFood': 'No',
 };
 
 Map<String, Object?> _invoice(int id, {String status = 'posted'}) => {
@@ -81,6 +100,11 @@ class _Idle extends ResumeRevalidation {
 
 class _Server implements HttpClientAdapter {
   List<Map<String, Object?>> customers = const [];
+  List<Map<String, Object?>> items = const [];
+
+  /// Register rows for the Invoices register.
+  List<Map<String, Object?>> register = const [];
+  final registerRequests = <Uri>[];
 
   /// Credit source pages by offset: each a list of invoice rows.
   Map<int, List<Map<String, Object?>>> invoicePages = const {};
@@ -103,6 +127,29 @@ class _Server implements HttpClientAdapter {
     final path = options.uri.path;
     if (path.endsWith('/workspace-data/customers')) {
       return _json({'records': customers});
+    }
+    if (path.endsWith('/workspace-data/products-services')) {
+      return _json({
+        'records': items,
+        'allowedItemTypes': ['Product', 'Service', 'Fee'],
+      });
+    }
+    if (path.endsWith('/setup/state')) {
+      return _json({
+        'companyId': 'c',
+        'isComplete': true,
+        'onboardingFinished': true,
+        'requirements': const <String, Object?>{},
+        'setupSteps': const {'company': true, 'tax': true, 'template': true},
+        'skippedSteps': const <Object?>[],
+      });
+    }
+    if (path.endsWith('/sales-invoice-official-receipt/invoices') &&
+        !options.uri.queryParameters.containsKey('source')) {
+      registerRequests.add(options.uri);
+      final limit = int.parse(options.uri.queryParameters['limit'] ?? '25');
+      final offset = int.parse(options.uri.queryParameters['offset'] ?? '0');
+      return _json(register.skip(offset).take(limit).toList());
     }
     if (path.endsWith('/sales-invoice-official-receipt/invoices')) {
       final offset = int.parse(options.uri.queryParameters['offset'] ?? '0');
@@ -195,7 +242,7 @@ void main() {
       expect(loads, 1);
       await show(ListFooterState.error);
       expect(
-        find.text('Couldn’t load more. Check your connection.'),
+        find.text("Couldn't load more. Check your connection."),
         findsOneWidget,
       );
       await tester.tap(find.text('Retry'));
@@ -386,6 +433,154 @@ void main() {
         find.widgetWithText(TextField, 'Search invoices'),
         findsOneWidget,
       );
+    });
+  });
+
+  group('scroll resets (review round 2)', () {
+    late _Server server;
+    setUp(() => server = _Server());
+
+    Future<void> pump(
+      WidgetTester tester,
+      Widget screen,
+      Set<String> routes,
+    ) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final c = ProviderContainer(
+        overrides: [
+          dioProvider.overrideWithValue(
+            Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
+              ..httpClientAdapter = server,
+          ),
+          accessProvider.overrideWith((ref) async => _access(routes)),
+          resumeRevalidationProvider.overrideWith(_Idle.new),
+          currentWorkspaceProvider.overrideWithValue(_workspace),
+        ],
+      );
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(home: Scaffold(body: screen)),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Finder list() => find
+        .byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        )
+        .first;
+
+    double offset(WidgetTester tester) =>
+        tester.state<ScrollableState>(list()).position.pixels;
+
+    Future<void> scrollDown(WidgetTester tester) async {
+      await tester.drag(list(), const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(offset(tester), greaterThan(0));
+    }
+
+    testWidgets('Customers: search, archived switch and Clear filters '
+        'scroll back to top', (tester) async {
+      server.customers = [for (var i = 1; i <= 60; i++) _customer(i)];
+      await pump(tester, const CustomersScreen(), {'/accounting/customers'});
+      await scrollDown(tester);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search customers'),
+        'Buyer',
+      );
+      await tester.pumpAndSettle();
+      expect(offset(tester), 0);
+
+      await scrollDown(tester);
+      await tester.tap(find.text('Show archived and inactive'));
+      await tester.pumpAndSettle();
+      expect(offset(tester), 0);
+
+      await scrollDown(tester);
+      await tester.tap(find.text('Clear filters'));
+      await tester.pumpAndSettle();
+      expect(offset(tester), 0);
+    });
+
+    testWidgets('Products: search, archived switch and tab change '
+        'scroll back to top', (tester) async {
+      server.items = [for (var i = 1; i <= 60; i++) _item(i)];
+      await pump(tester, const ProductsServicesScreen(), {
+        '/accounting/products-services',
+      });
+      await scrollDown(tester);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search items'),
+        'Item',
+      );
+      await tester.pumpAndSettle();
+      expect(offset(tester), 0);
+
+      await scrollDown(tester);
+      await tester.tap(find.text('Show archived and inactive'));
+      await tester.pumpAndSettle();
+      expect(offset(tester), 0);
+
+      await scrollDown(tester);
+      await tester.tap(find.text('Services'));
+      await tester.pumpAndSettle();
+      expect(offset(tester), 0);
+    });
+
+    testWidgets('Invoices: picking Status within 400 ms of typing applies '
+        'the typed search and scrolls to top', (tester) async {
+      server.register = [
+        for (var i = 1; i <= 60; i++) {..._invoice(i), 'invoiceNo': 'INV-$i'},
+      ];
+      await pump(tester, const InvoiceRegisterScreen(), {
+        '/accounting/sales-invoice',
+      });
+      await scrollDown(tester);
+      await tester.enterText(find.widgetWithText(TextField, 'Search'), 'ACME');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Status'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RadioListTile<int>, 'Posted'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+      final last = server.registerRequests.last.queryParameters;
+      expect(last['search'], 'ACME');
+      expect(last['status'], 'posted');
+      expect(find.text('Status: Posted'), findsOneWidget);
+      expect(offset(tester), 0);
+    });
+
+    testWidgets('Invoices: a submitted or paused search scrolls to top', (
+      tester,
+    ) async {
+      server.register = [
+        for (var i = 1; i <= 60; i++) {..._invoice(i), 'invoiceNo': 'INV-$i'},
+      ];
+      await pump(tester, const InvoiceRegisterScreen(), {
+        '/accounting/sales-invoice',
+      });
+      await scrollDown(tester);
+      await tester.enterText(find.widgetWithText(TextField, 'Search'), 'ACME');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(server.registerRequests.last.queryParameters['search'], 'ACME');
+      expect(offset(tester), 0);
+
+      await scrollDown(tester);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search'),
+        'Trading',
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(server.registerRequests.last.queryParameters['search'], 'Trading');
+      expect(offset(tester), 0);
     });
   });
 }
