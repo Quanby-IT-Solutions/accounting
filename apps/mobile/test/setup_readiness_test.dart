@@ -310,6 +310,8 @@ void main() {
           WriteOperation.accountUploadImage,
           // CRD-4 (approved by the user, Dec 11).
           WriteOperation.creditMemoPost,
+          // CRD-6 (standing decision, Dec 11).
+          WriteOperation.creditRefundPost,
         ]);
       },
     );

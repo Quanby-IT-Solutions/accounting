@@ -26,6 +26,8 @@ const auditCreditRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditDecision = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
+const auditRefundDecision = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
+const auditRefundPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 
 @Controller()
 @RequireAnyPage("/accounting/sales-invoice")
@@ -138,6 +140,7 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditRefundDecision
 	@Implement(v1.invoiceCredits.approveRefund)
 	async approveRefund(@Session() session: UserSession) {
 		return implement(v1.invoiceCredits.approveRefund).handler(async ({ input }) =>
@@ -147,6 +150,7 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditRefundDecision
 	@Implement(v1.invoiceCredits.rejectRefund)
 	async rejectRefund(@Session() session: UserSession) {
 		return implement(v1.invoiceCredits.rejectRefund).handler(async ({ input }) =>
@@ -156,6 +160,7 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditRefundPost
 	@Implement(v1.invoiceCredits.postRefund)
 	async postRefund(@Session() session: UserSession) {
 		return implement(v1.invoiceCredits.postRefund).handler(async ({ input }) =>

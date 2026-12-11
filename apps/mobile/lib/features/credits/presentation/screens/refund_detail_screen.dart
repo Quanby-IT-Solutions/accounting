@@ -1,0 +1,482 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/credits/data/credit_history.dart';
+import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
+import 'package:mobile/features/credits/presentation/providers/refund_decision_provider.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+
+const _refusedMessage =
+    'This refund is not in your current workspace, or your account does not '
+    'have access to it.';
+
+/// One linked refund (CRD-6): its facts from the refund history just
+/// loaded, with Approve, Reject and Post where the server allows them. Every
+/// action takes `credit.refund.manage` and both histories, so it is disabled,
+/// with the reason, while either refreshes or failed (P11, RF-7). A refund
+/// is a record: nothing here moves money.
+class RefundDetailScreen extends ConsumerWidget {
+  const RefundDetailScreen({
+    super.key,
+    required this.invoiceId,
+    required this.refundId,
+  });
+
+  final int invoiceId;
+  final int refundId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const StateView(ViewState.loading);
+    if (!access.can(Capability.creditMemoView)) {
+      return const StateView(ViewState.denied, message: _refusedMessage);
+    }
+    final memos = ref.watch(invoiceCreditMemosProvider(invoiceId));
+    final refunds = ref.watch(invoiceRefundsProvider(invoiceId));
+    final history = creditHistoryReadiness(memos, refunds);
+    // A reload keeps the refund on screen; its actions wait meanwhile.
+    if (refunds.hasValue && refunds.isLoading) {
+      final refund = refunds.value!.where((r) => r.id == refundId).firstOrNull;
+      if (refund != null) {
+        return _RefundDetail(
+          refund: refund,
+          invoiceId: invoiceId,
+          history: history,
+        );
+      }
+    }
+    return refunds.when(
+      loading: () => const StateView(ViewState.loading),
+      error: (error, _) => isCreditRefusal(error)
+          ? const StateView(ViewState.denied, message: _refusedMessage)
+          : StateView(
+              viewStateForError(error),
+              onRetry: () => ref.invalidate(invoiceRefundsProvider(invoiceId)),
+            ),
+      data: (list) {
+        final refund = list.where((r) => r.id == refundId).firstOrNull;
+        if (refund == null) {
+          return const StateView(ViewState.denied, message: _refusedMessage);
+        }
+        return _RefundDetail(
+          refund: refund,
+          invoiceId: invoiceId,
+          history: history,
+        );
+      },
+    );
+  }
+}
+
+class _RefundDetail extends StatelessWidget {
+  const _RefundDetail({
+    required this.refund,
+    required this.invoiceId,
+    required this.history,
+  });
+
+  final CreditRefund refund;
+  final int invoiceId;
+  final HistoryReadiness history;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final requested = refund.requestedAt;
+    final rows = <(String, String)>[
+      ('Status', refund.status.label),
+      ('Posting', refund.posted ? 'Posted' : 'Not posted'),
+      ('Method', refund.methodLabel),
+      ('Amount', formatMoney(refund.amount)),
+      ('Source invoice', refund.sourceInvoiceNo),
+      if (refund.linkedReturnRef != null)
+        ('Credit memo', refund.linkedReturnRef!),
+      ('Reason', refund.reason),
+      ('Requested', requested == null ? '—' : formatManilaInstant(requested)),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            'Refund ${refund.refundNo}',
+            style: theme.textTheme.headlineSmall,
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final (label, value) in rows)
+          Semantics(
+            container: true,
+            label: '$label, $value',
+            excludeSemantics: true,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Text(label)),
+                  const SizedBox(width: 12),
+                  Flexible(child: Text(value, textAlign: TextAlign.end)),
+                ],
+              ),
+            ),
+          ),
+        if (canPostRefund(refund))
+          RefundPostAction(
+            invoiceId: invoiceId,
+            refund: refund,
+            history: history,
+          ),
+        if (canRejectRefund(refund))
+          RefundDecisions(
+            invoiceId: invoiceId,
+            refund: refund,
+            history: history,
+          ),
+        const SizedBox(height: 24),
+        Text(
+          'A refund is a record. This app never moves money through a bank or '
+          'card provider.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
+Widget _messages(
+  ThemeData theme,
+  ActionAvailability availability,
+  String? failure,
+) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    if (disabledReason(availability) case final reason?)
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Semantics(
+          liveRegion: true,
+          child: Text(reason, style: theme.textTheme.bodySmall),
+        ),
+      ),
+    if (failure != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            failure,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ),
+      ),
+  ],
+);
+
+/// Approve (pending only) and Reject (pending or approved), each with a
+/// required reason in a dialog (AC1, AC2).
+class RefundDecisions extends ConsumerWidget {
+  const RefundDecisions({
+    super.key,
+    required this.invoiceId,
+    required this.refund,
+    required this.history,
+  });
+
+  final int invoiceId;
+  final CreditRefund refund;
+  final HistoryReadiness history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final availability = actionAvailability(
+      access,
+      Capability.creditRefundManage,
+      revalidation: ref.watch(resumeRevalidationProvider),
+      history: history,
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final provider = refundDecisionProvider(invoiceId, refund.id);
+    final state = ref.watch(provider);
+    ref.listen(provider, (previous, next) {
+      if (next.phase == RefundDecisionPhase.done &&
+          previous?.phase != RefundDecisionPhase.done) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text(next.action!.doneMessage),
+            ),
+          );
+      }
+    });
+    final theme = Theme.of(context);
+    final enabled =
+        availability == ActionAvailability.enabled && !state.sending;
+    final unknown = state.phase == RefundDecisionPhase.unknown;
+
+    Future<void> run(RefundDecisionAction action) async {
+      final notifier = ref.read(provider.notifier);
+      if (unknown && state.action == action && state.reason != null) {
+        return notifier.decide(action, state.reason!);
+      }
+      final reason = await showDialog<String>(
+        context: context,
+        builder: (_) => _ReasonDialog(action: action, refund: refund),
+      );
+      if (reason != null) await notifier.decide(action, reason);
+    }
+
+    bool allowed(RefundDecisionAction action) =>
+        enabled && (!unknown || state.action == action);
+    String label(RefundDecisionAction action, String text) =>
+        unknown && state.action == action ? 'Try again: $text' : text;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        Semantics(
+          header: true,
+          child: Text('Decision', style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            if (canApproveRefund(refund))
+              FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: allowed(RefundDecisionAction.approve)
+                    ? () => run(RefundDecisionAction.approve)
+                    : null,
+                icon: const Icon(Icons.check),
+                label: Text(label(RefundDecisionAction.approve, 'Approve')),
+              ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                foregroundColor: theme.colorScheme.error,
+              ),
+              onPressed: allowed(RefundDecisionAction.reject)
+                  ? () => run(RefundDecisionAction.reject)
+                  : null,
+              icon: const Icon(Icons.block),
+              label: Text(label(RefundDecisionAction.reject, 'Reject')),
+            ),
+          ],
+        ),
+        if (state.sending)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(),
+          ),
+        _messages(theme, availability, state.failure?.message),
+      ],
+    );
+  }
+}
+
+class _ReasonDialog extends StatefulWidget {
+  const _ReasonDialog({required this.action, required this.refund});
+
+  final RefundDecisionAction action;
+  final CreditRefund refund;
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final _reason = TextEditingController();
+  bool _tried = false;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final approve = widget.action == RefundDecisionAction.approve;
+    final missing = _tried && _reason.text.trim().isEmpty;
+    void confirm() {
+      if (_reason.text.trim().isEmpty) {
+        setState(() => _tried = true);
+        return;
+      }
+      Navigator.of(context).pop(_reason.text.trim());
+    }
+
+    return AlertDialog(
+      scrollable: true,
+      title: Text(
+        approve
+            ? 'Approve ${widget.refund.refundNo}?'
+            : 'Reject ${widget.refund.refundNo}?',
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            approve
+                ? 'Approval lets this refund be posted; posting is a separate '
+                      'step.'
+                : 'Rejection ends this refund request. Its credit memo can '
+                      'take a new refund request afterwards.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _reason,
+            autofocus: true,
+            maxLines: 2,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: approve ? 'Approval reason' : 'Rejection reason',
+              border: const OutlineInputBorder(),
+              errorText: missing ? 'Enter a reason.' : null,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: approve
+              ? null
+              : FilledButton.styleFrom(
+                  backgroundColor: theme.colorScheme.error,
+                  foregroundColor: theme.colorScheme.onError,
+                ),
+          onPressed: confirm,
+          child: Text(approve ? 'Approve' : 'Reject'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Post an approved refund (AC1, AC3): confirmed first, then sent once with
+/// its `operation_record` UUID.
+class RefundPostAction extends ConsumerWidget {
+  const RefundPostAction({
+    super.key,
+    required this.invoiceId,
+    required this.refund,
+    required this.history,
+  });
+
+  final int invoiceId;
+  final CreditRefund refund;
+  final HistoryReadiness history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final availability = actionAvailability(
+      access,
+      Capability.creditRefundManage,
+      revalidation: ref.watch(resumeRevalidationProvider),
+      history: history,
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final provider = refundPostProvider(invoiceId, refund.id);
+    final state = ref.watch(provider);
+    ref.listen(provider, (previous, next) {
+      if (next.phase == RefundPostPhase.posted &&
+          previous?.phase != RefundPostPhase.posted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text('Refund posted. No money is moved by this app.'),
+            ),
+          );
+      }
+    });
+    final theme = Theme.of(context);
+    final unknown = state.phase == RefundPostPhase.unknown;
+    final enabled =
+        availability == ActionAvailability.enabled && !state.sending;
+
+    Future<void> confirmAndPost() async {
+      final notifier = ref.read(provider.notifier);
+      if (unknown) return notifier.retry();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: Text('Post ${refund.refundNo}?'),
+          content: Text(
+            'Posting records a ${refund.methodLabel.toLowerCase()} refund of '
+            '${formatMoney(refund.amount)} against invoice '
+            '${refund.sourceInvoiceNo}, once. It cannot be undone. Sales and '
+            'VAT are not reduced again; the credit memo already did that.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Post'),
+            ),
+          ],
+        ),
+      );
+      if (ok == true) await notifier.post();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: enabled ? confirmAndPost : null,
+          icon: state.sending
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.task_alt),
+          label: Text(
+            state.sending
+                ? 'Posting…'
+                : unknown
+                ? 'Check and try again'
+                : 'Post refund',
+          ),
+        ),
+        _messages(theme, availability, state.failure?.message),
+      ],
+    );
+  }
+}

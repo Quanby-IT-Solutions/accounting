@@ -289,16 +289,23 @@ class _RefundTile extends StatelessWidget {
     final linked = refund.linkedReturnRef == null
         ? ''
         : ' · for ${refund.linkedReturnRef}';
+    // CRD-6: the refund's detail, with approve, reject and post.
+    void open() => context.push(
+      '/credit-memos/invoices/${refund.salesInvoiceId}/refunds/${refund.id}',
+    );
     return Card(
       child: Semantics(
         container: true,
+        button: true,
+        onTap: open,
         label:
             'Refund ${refund.refundNo}, ${refund.status.label}, '
             '${refund.methodLabel}, $amount, source invoice '
             '${refund.sourceInvoiceNo}'
-            '${refund.linkedReturnRef == null ? '' : ', for credit memo ${refund.linkedReturnRef}'}.',
+            '${refund.linkedReturnRef == null ? '' : ', for credit memo ${refund.linkedReturnRef}'}. Open for details.',
         excludeSemantics: true,
         child: ListTile(
+          onTap: open,
           leading: const Icon(Icons.payments_outlined),
           title: Text('${refund.refundNo} · ${refund.status.label}'),
           subtitle: Text(
@@ -306,6 +313,7 @@ class _RefundTile extends StatelessWidget {
             'Source invoice ${refund.sourceInvoiceNo}',
           ),
           isThreeLine: true,
+          trailing: const Icon(Icons.chevron_right),
         ),
       ),
     );
