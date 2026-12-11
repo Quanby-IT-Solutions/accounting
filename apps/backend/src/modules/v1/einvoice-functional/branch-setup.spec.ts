@@ -34,6 +34,10 @@ jest.mock(
 	() => ({ SalesInvoiceOfficialReceiptService: class {} })
 )
 jest.mock("./offline-serial.service", () => ({ OfflineSerialService: class {} }))
+jest.mock("@orpc/nest", () => ({ Implement: () => () => undefined }))
+jest.mock("@orpc/server", () => ({ implement: jest.fn() }))
+// The real contract package pulls in ESM-only oRPC; only the decorators read it.
+jest.mock("@/config/api-versions.config", () => ({ v1: { einvoiceFunctional: {} } }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({
 	AllowAnonymous: () => () => undefined,
 	Session: () => () => undefined,

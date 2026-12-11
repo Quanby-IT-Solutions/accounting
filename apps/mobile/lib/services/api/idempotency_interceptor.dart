@@ -27,12 +27,21 @@ enum WriteOperation {
   /// with the same key.
   catalogSave('catalog.save', replaySafe: false),
 
-  /// SET-5: creates or edits one branch (`POST /einvoice/branches`). Not
+  /// SET-4: creates one tax configuration (`POST /setup/save-step`, step
+  /// `tax`). Not resent automatically: a lost answer is shown, and the user
+  /// saves again with the same key.
+  taxCreate('tax.create', replaySafe: false),
+
+  /// SET-4: edits one tax configuration (`PATCH /setup/records/tax/{id}`).
+  /// Not resent automatically.
+  taxUpdate('tax.update', replaySafe: false),
+
+  /// SET-4: archives or restores one tax configuration
+  /// (`PATCH /setup/records/tax/{id}/status`). Not resent automatically.
+  taxStatus('tax.status', replaySafe: false),
   /// resent automatically: its replay e2e test has not run.
   branchSave('branch.save', replaySafe: false),
-
   /// SET-5: saves one branch's series for one document type
-  /// (`POST /einvoice/branch-series`). Not resent automatically.
   branchSeriesSave('branchSeries.save', replaySafe: false),
 
   /// SET-6: creates or edits one POS terminal ({mode, id, ...draft}). Not
