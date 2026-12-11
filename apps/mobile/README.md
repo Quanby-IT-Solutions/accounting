@@ -53,6 +53,7 @@ No backend code changes for mobile.
 
 - The session cookie (`quanby-accounting.session_token`, or its `__Secure-` variant over HTTPS; `packages/auth/src/deployment.ts`) lives in the cookie jar, which is stored in the Keychain (iOS) or Keystore-backed secure storage (Android), never in plain files (`lib/services/storage/secure_cookie_storage.dart`).
 - Accounts with two-factor authentication, and accounts that must change their password, get a "finish this on the web" notice (hand-off F1). A forced-password-change session is ended at once. The full flows are in the mobile backlog.
+- A new user can create an account from the sign-in screen (ACC-4, [`docs/registration.md`](docs/registration.md)); it grants no company or client access.
 - If the launch's session check times out or the server errors, the app shows Retry and keeps the stored session. Only an answer from the server signs the user out (P01).
 - Sign-out ends the backend session, then purges the cookie jar and all secure storage on the device, even when the network call fails.
 

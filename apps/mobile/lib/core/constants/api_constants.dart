@@ -72,6 +72,9 @@ class ApiConstants {
   // /api/v1/auth; no envelope).
   static String get signIn => '$versionedUrl/auth/sign-in/email';
 
+  /// Public account creation (`RegistrationController`, ACC-4). No session.
+  static String get registration => '$versionedUrl/registration';
+
   /// `users.resetPassword` for [userId]: the required change (ACC-2).
   static String resetPassword(String userId) =>
       '$versionedUrl/users/${Uri.encodeComponent(userId)}/reset-password';
