@@ -149,6 +149,7 @@ across the restart.
 | `flutter analyze` | No issues |
 | `dart format` (changed files) | clean |
 | `flutter test` (whole suite, final code) | 1123 passed, 0 failed |
+| After merging `origin/mobile-app` (PR #39) before the push | `flutter analyze` no issues; `flutter test` 1154 passed, 0 failed |
 | `flutter test test/offline_draft_test.dart` | 14 passed |
 | Red check (AC3: `> 200` instead of `>= 200`) | 1 failed while broken; all passed restored |
 | Device `integration_test/offline_draft_test.dart`, final full run (fresh sandbox, whole file once) | 2 of 2 passed |
