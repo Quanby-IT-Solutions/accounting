@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -42,7 +43,12 @@ class _StaffAccessFormScreenState extends ConsumerState<StaffAccessFormScreen> {
     // A switch closes the screen: another company's selection is never kept
     // or sent (P03).
     ref.listen(currentWorkspaceProvider, (_, next) {
-      if (next != _workspace && mounted) Navigator.of(context).maybePop();
+      if (next == _workspace || !mounted) return;
+      // Anything open above the screen (the branch menu) closes with it.
+      final route = ModalRoute.of(context);
+      Navigator.of(context)
+        ..popUntil((r) => r == route)
+        ..pop();
     });
     final access = ref.watch(accessProvider).value;
     final provider = staffAccessUserProvider(widget.userId);
@@ -130,11 +136,24 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
         mounted && ref.read(currentWorkspaceProvider) == workspace;
     setState(() => _busy = true);
     final intent = jsonEncode(changes);
-    if (_keyBody != intent) {
-      _keyBody = intent;
-      _key = newIdempotencyKey();
-    }
     try {
+      if (_keyBody != intent) {
+        // The whole page list is sent, so a change made since the form
+        // opened must not be overwritten. Not asked again for a resend: the
+        // lost save may be what changed it.
+        if (await _changedElsewhere()) {
+          if (!mounted || !stillHere()) return;
+          setState(
+            () => _banner =
+                'Not saved. This user’s access changed since you opened it. '
+                'Go back and open it again.',
+          );
+          return;
+        }
+        if (!mounted || !stillHere()) return;
+        _keyBody = intent;
+        _key = newIdempotencyKey();
+      }
       await ref
           .read(staffUserRepositoryProvider)
           .update(_saved.id, changes, key: _key!);
@@ -161,9 +180,23 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
               : 'Not saved. Your choices are kept. Try again.';
         }
       });
+    } on MalformedStaffUsers {
+      if (!mounted || !stillHere()) return;
+      setState(() => _banner = 'Not saved. Your choices are kept. Try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Whether the server's pages or branch differ from what the form opened.
+  Future<bool> _changedElsewhere() async {
+    final users = await ref
+        .read(staffUserRepositoryProvider)
+        .load(companyId: _saved.companyId!);
+    final now = users.where((user) => user.id == _saved.id).firstOrNull;
+    return now == null ||
+        now.branchId != _saved.branchId ||
+        !setEquals(now.allowedRoutes.toSet(), _saved.allowedRoutes.toSet());
   }
 
   @override

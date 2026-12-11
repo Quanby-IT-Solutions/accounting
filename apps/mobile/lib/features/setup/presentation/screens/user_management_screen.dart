@@ -6,6 +6,7 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/setup/data/staff_users.dart';
 import 'package:mobile/features/setup/presentation/providers/staff_users_provider.dart';
+import 'package:mobile/features/setup/presentation/screens/staff_access_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/staff_user_form_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -104,6 +105,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                 style: theme.textTheme.bodySmall,
               ),
             ],
+            // Staff page grants and branch (SET-10).
+            const StaffAccessEntry(),
             const SizedBox(height: 12),
             TextField(
               controller: _search,

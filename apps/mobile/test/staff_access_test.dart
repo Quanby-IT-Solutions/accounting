@@ -9,10 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
-import 'package:mobile/core/navigation/destinations.dart';
-import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/setup/data/staff_access.dart';
+import 'package:mobile/features/setup/presentation/screens/staff_access_form_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/staff_access_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/user_management_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -49,6 +49,7 @@ class _Server implements HttpClientAdapter {
   ];
   final requests = <RequestOptions>[];
   (int, Object?)? saveAnswer;
+  bool loseNextSave = false;
 
   ResponseBody _json(Object? body, {int status = 200}) =>
       ResponseBody.fromString(
@@ -80,6 +81,13 @@ class _Server implements HttpClientAdapter {
     }
     if (options.method == 'GET' && path.endsWith('/users')) return _json(users);
     if (options.method == 'PATCH') {
+      if (loseNextSave) {
+        loseNextSave = false;
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'lost',
+        );
+      }
       final answer = saveAnswer;
       saveAnswer = null;
       if (answer != null) return _json(answer.$2, status: answer.$1);
@@ -115,8 +123,18 @@ class _Idle extends ResumeRevalidation {
   RevalidationState build() => RevalidationState.idle;
 }
 
+class _CompanyId extends Notifier<String> {
+  @override
+  String build() => 'c1';
+
+  void set(String id) => state = id;
+}
+
+final _companyId = NotifierProvider<_CompanyId, String>(_CompanyId.new);
+
 void main() {
   late _Server server;
+  late ProviderContainer container;
   setUp(() => server = _Server());
 
   Future<void> pump(
@@ -139,10 +157,10 @@ void main() {
           (ref) async => Access(f, computeCapabilities(f)),
         ),
         resumeRevalidationProvider.overrideWith(_Idle.new),
-        currentWorkspaceProvider.overrideWithValue(
-          const Workspace(
+        currentWorkspaceProvider.overrideWith(
+          (ref) => Workspace(
             userId: 'a1',
-            companyId: 'c1',
+            companyId: ref.watch(_companyId),
             companyName: 'Example',
             branchId: 1,
             branchName: 'Head Office',
@@ -153,6 +171,7 @@ void main() {
       ],
     );
     addTearDown(c.dispose);
+    container = c;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: c,
@@ -356,12 +375,59 @@ void main() {
   testWidgets('User Management opens the screen, for its page grant only', (
     tester,
   ) async {
-    final destination = shellDestinations.firstWhere(
-      (d) => d.id == 'user-management',
-    );
-    await pump(tester, home: Scaffold(body: DestinationPage(destination)));
+    await pump(tester, home: const Scaffold(body: UserManagementScreen()));
     await tester.tap(find.text('Pages and branch access'));
     await tester.pumpAndSettle();
+    expect(find.byType(StaffAccessScreen), findsOneWidget);
     expect(find.text('Staff Sam'), findsOneWidget);
+  });
+
+  testWidgets('access changed by someone else is not overwritten', (
+    tester,
+  ) async {
+    await pump(tester);
+    await open(tester, 'Staff Sam');
+    server.users = [
+      _user('s1', 'Staff Sam', routes: [dashboardPage]),
+    ];
+    await tester.tap(find.byKey(const ValueKey('page-$_customers')));
+    await tester.pumpAndSettle();
+    await save(tester);
+    expect(find.textContaining('changed since you opened it'), findsOneWidget);
+    expect(server.saves, isEmpty);
+  });
+
+  testWidgets('a lost answer is resent with the same key', (tester) async {
+    await pump(tester);
+    await open(tester, 'Staff Sam');
+    server.loseNextSave = true;
+    await tester.tap(find.byKey(const ValueKey('page-$_customers')));
+    await tester.pumpAndSettle();
+    await save(tester);
+    expect(find.textContaining('The answer was lost'), findsOneWidget);
+    // The server may have applied it: the resend must not be held back.
+    server.users = [
+      _user('s1', 'Staff Sam', routes: [dashboardPage, _invoice, _customers]),
+    ];
+    await save(tester);
+    expect(server.saves, hasLength(2));
+    expect(
+      server.saves[1].headers['Idempotency-Key'],
+      server.saves[0].headers['Idempotency-Key'],
+    );
+    expect(find.text('Access saved'), findsOneWidget);
+  });
+
+  testWidgets('a workspace switch closes the form and its open menu', (
+    tester,
+  ) async {
+    await pump(tester);
+    await open(tester, 'Staff Sam');
+    await tester.tap(find.byKey(const ValueKey('branch')));
+    await tester.pumpAndSettle();
+    container.read(_companyId.notifier).set('c2');
+    await tester.pumpAndSettle();
+    expect(find.byType(StaffAccessFormScreen), findsNothing);
+    expect(find.text('AX · Annex'), findsNothing);
   });
 }
