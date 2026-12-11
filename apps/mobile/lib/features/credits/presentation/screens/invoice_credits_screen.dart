@@ -8,6 +8,7 @@ import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
+import 'package:mobile/features/credits/presentation/providers/credit_decision_provider.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
@@ -326,6 +327,18 @@ class CreditMemoDetailScreen extends ConsumerWidget {
       return const StateView(ViewState.denied, message: _refusedMessage);
     }
     final memos = ref.watch(invoiceCreditMemosProvider(invoiceId));
+    final refunds = ref.watch(invoiceRefundsProvider(invoiceId));
+    // A reload keeps the memo on screen; its decisions wait meanwhile.
+    if (memos.hasValue && memos.isLoading) {
+      final memo = memos.value!.where((m) => m.id == memoId).firstOrNull;
+      if (memo != null) {
+        return _MemoDetail(
+          memo: memo,
+          invoiceId: invoiceId,
+          history: creditHistoryReadiness(memos, refunds),
+        );
+      }
+    }
     return memos.when(
       loading: () => const StateView(ViewState.loading),
       error: (error, _) => isCreditRefusal(error)
@@ -340,16 +353,26 @@ class CreditMemoDetailScreen extends ConsumerWidget {
         if (memo == null) {
           return const StateView(ViewState.denied, message: _refusedMessage);
         }
-        return _MemoDetail(memo: memo);
+        return _MemoDetail(
+          memo: memo,
+          invoiceId: invoiceId,
+          history: creditHistoryReadiness(memos, refunds),
+        );
       },
     );
   }
 }
 
 class _MemoDetail extends StatelessWidget {
-  const _MemoDetail({required this.memo});
+  const _MemoDetail({
+    required this.memo,
+    required this.invoiceId,
+    required this.history,
+  });
 
   final CreditMemo memo;
+  final int invoiceId;
+  final HistoryReadiness history;
 
   @override
   Widget build(BuildContext context) {
@@ -399,6 +422,12 @@ class _MemoDetail extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        if (memo.status == CreditStatus.pending && !memo.posted)
+          CreditMemoDecisions(
+            invoiceId: invoiceId,
+            memo: memo,
+            history: history,
           ),
         const SizedBox(height: 24),
         if (memo.hasPdf)
@@ -474,6 +503,231 @@ class CreditMemoPdfScreen extends ConsumerWidget {
           data: (file) => PdfPages(bytes: file.bytes),
         ),
       ),
+    );
+  }
+}
+
+/// Approve or reject a pending memo (CRD-3), each with a reason. Both take
+/// their availability from `credit.memo.approve` and both histories, so
+/// they are disabled, with the reason, while either refreshes or failed
+/// (AC3, P11, RF-7).
+class CreditMemoDecisions extends ConsumerWidget {
+  const CreditMemoDecisions({
+    super.key,
+    required this.invoiceId,
+    required this.memo,
+    required this.history,
+  });
+
+  final int invoiceId;
+  final CreditMemo memo;
+  final HistoryReadiness history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final availability = actionAvailability(
+      access,
+      Capability.creditMemoApprove,
+      revalidation: ref.watch(resumeRevalidationProvider),
+      history: history,
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final provider = creditDecisionProvider(invoiceId, memo.id);
+    final state = ref.watch(provider);
+    ref.listen(provider, (previous, next) {
+      if (next.phase == CreditDecisionPhase.done &&
+          previous?.phase != CreditDecisionPhase.done) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(next.action!.doneMessage),
+          ),
+        );
+      }
+    });
+    final theme = Theme.of(context);
+    final enabled =
+        availability == ActionAvailability.enabled && !state.sending;
+
+    Future<void> run(CreditDecisionAction action) async {
+      final notifier = ref.read(provider.notifier);
+      // Try again after an unknown outcome sends the same decision.
+      if (state.phase == CreditDecisionPhase.unknown &&
+          state.action == action &&
+          state.reason != null) {
+        return notifier.decide(action, state.reason!);
+      }
+      final reason = await showDialog<String>(
+        context: context,
+        builder: (_) => _DecisionDialog(action: action, memo: memo),
+      );
+      if (reason != null) await notifier.decide(action, reason);
+    }
+
+    final unknown = state.phase == CreditDecisionPhase.unknown;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        Semantics(
+          header: true,
+          child: Text('Decision', style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed:
+                  enabled &&
+                      (!unknown || state.action == CreditDecisionAction.approve)
+                  ? () => run(CreditDecisionAction.approve)
+                  : null,
+              icon: const Icon(Icons.check),
+              label: Text(
+                unknown && state.action == CreditDecisionAction.approve
+                    ? 'Try again: approve'
+                    : 'Approve',
+              ),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                foregroundColor: theme.colorScheme.error,
+              ),
+              onPressed:
+                  enabled &&
+                      (!unknown || state.action == CreditDecisionAction.reject)
+                  ? () => run(CreditDecisionAction.reject)
+                  : null,
+              icon: const Icon(Icons.block),
+              label: Text(
+                unknown && state.action == CreditDecisionAction.reject
+                    ? 'Try again: reject'
+                    : 'Reject',
+              ),
+            ),
+          ],
+        ),
+        if (state.sending)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(),
+          ),
+        if (disabledReason(availability) case final reason?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(reason, style: theme.textTheme.bodySmall),
+            ),
+          ),
+        if (state.failure case final failure?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                failure.message,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Asks for the reason; rejection is confirmed here and says what it does.
+class _DecisionDialog extends StatefulWidget {
+  const _DecisionDialog({required this.action, required this.memo});
+
+  final CreditDecisionAction action;
+  final CreditMemo memo;
+
+  @override
+  State<_DecisionDialog> createState() => _DecisionDialogState();
+}
+
+class _DecisionDialogState extends State<_DecisionDialog> {
+  final _reason = TextEditingController();
+  bool _tried = false;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final approve = widget.action == CreditDecisionAction.approve;
+    final missing = _tried && _reason.text.trim().isEmpty;
+    void confirm() {
+      if (_reason.text.trim().isEmpty) {
+        setState(() => _tried = true);
+        return;
+      }
+      Navigator.of(context).pop(_reason.text.trim());
+    }
+
+    return AlertDialog(
+      scrollable: true,
+      title: Text(
+        approve
+            ? 'Approve ${widget.memo.returnNo}?'
+            : 'Reject ${widget.memo.returnNo}?',
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            approve
+                ? 'Approval lets this credit memo be posted later; posting '
+                      'is a separate step.'
+                : 'Rejection ends this request and releases the value it '
+                      'reserved. It cannot be approved afterwards.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _reason,
+            autofocus: true,
+            maxLines: 2,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: approve ? 'Approval reason' : 'Rejection reason',
+              border: const OutlineInputBorder(),
+              errorText: missing ? 'Enter a reason.' : null,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: approve
+              ? null
+              : FilledButton.styleFrom(
+                  backgroundColor: theme.colorScheme.error,
+                  foregroundColor: theme.colorScheme.onError,
+                ),
+          onPressed: confirm,
+          child: Text(approve ? 'Approve' : 'Reject'),
+        ),
+      ],
     );
   }
 }

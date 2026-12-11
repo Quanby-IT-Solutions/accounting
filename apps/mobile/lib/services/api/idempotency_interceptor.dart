@@ -96,6 +96,17 @@ enum WriteOperation {
   /// (`credit-request.e2e-spec.ts`), so a lost answer is resent once.
   creditMemoRequest('credit.request', replaySafe: true),
 
+  /// CRD-3: approves one pending credit memo with a reason
+  /// (`POST /invoice-credits/{id}/approve`, `{id, notes}`). Replay-safe: the
+  /// same key and body return the stored answer and approve once, and a
+  /// changed body is a 409 (`credit-approval.e2e-spec.ts`).
+  creditMemoApprove('credit.approve', replaySafe: true),
+
+  /// CRD-3: rejects one pending credit memo with a reason, releasing its
+  /// reservation (`POST /invoice-credits/{id}/reject`, `{id, reason}`).
+  /// Replay-safe, proven as approval is.
+  creditMemoReject('credit.reject', replaySafe: true),
+
   /// ACC-6: edits the signed-in user's own profile fields or avatar
   /// (`PATCH /users/{id}`). Not resent automatically: a lost answer is shown,
   /// and the user saves again with the same key.
