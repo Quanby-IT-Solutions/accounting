@@ -254,6 +254,7 @@ GoRouter appRouter(Ref ref) {
   ref.listen(secondFactorChallengeProvider, (_, _) => refreshNotifier.value++);
   ref.listen(passwordChangeRequiredProvider, (_, _) => refreshNotifier.value++);
 
+  final shellForms = ShellFormObserver();
   final router = GoRouter(
     initialLocation: AppRoutes.home,
     refreshListenable: refreshNotifier,
@@ -373,9 +374,10 @@ GoRouter appRouter(Ref ref) {
         },
       ),
       ShellRoute(
+        observers: [shellForms],
         pageBuilder: (context, state, child) => NoTransitionPage(
           key: state.pageKey,
-          child: AppShell(child: child),
+          child: AppShell(formOpen: shellForms, child: child),
         ),
         routes: [
           GoRoute(

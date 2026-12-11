@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -23,9 +24,13 @@ import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 /// check runs the page stays, marked refreshing; if it cannot finish, an
 /// offline (or failed) notice with Retry says the app is read-only.
 class AppShell extends ConsumerStatefulWidget {
-  const AppShell({super.key, required this.child});
+  const AppShell({super.key, required this.child, this.formOpen});
 
   final Widget child;
+
+  /// True while a form is pushed on the shell's navigator. The form brings
+  /// its own app bar and ←, so the shell's ← steps aside (U1).
+  final ValueListenable<bool>? formOpen;
 
   @override
   ConsumerState<AppShell> createState() => _AppShellState();
@@ -149,10 +154,38 @@ class _AppShellState extends ConsumerState<AppShell> {
     int selected,
     Widget body,
   ) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.formOpen ?? _never,
+      builder: (context, formOpen, _) => _scaffoldFor(
+        context,
+        access,
+        location,
+        current,
+        items,
+        selected,
+        body,
+        formOpen: formOpen,
+      ),
+    );
+  }
+
+  static final ValueListenable<bool> _never = ValueNotifier(false);
+
+  Widget _scaffoldFor(
+    BuildContext context,
+    AsyncValue<Access?> access,
+    String location,
+    Access? current,
+    List<({String path, String label, IconData icon})> items,
+    int selected,
+    Widget body, {
+    required bool formOpen,
+  }) {
     return Scaffold(
       appBar: AppBar(
         // A sub-screen of More shows ←, which works like system Back (U1).
-        leading: location.startsWith('/more/')
+        // While a form is open on top, the form's own ← is the only one.
+        leading: location.startsWith('/more/') && !formOpen
             ? BackButton(
                 onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
               )
@@ -213,6 +246,51 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
     );
   }
+}
+
+/// Tells the shell when a form (an imperatively pushed route) is open on
+/// its navigator, so the shell's ← steps aside for the form's own (U1).
+class ShellFormObserver extends NavigatorObserver
+    implements ValueListenable<bool> {
+  final _open = ValueNotifier<int>(0);
+  final _forms = <Route<dynamic>>{};
+
+  // Pages built by go_router carry a Page in their settings; a form pushed
+  // with Navigator.push does not.
+  bool _isForm(Route<dynamic> route) =>
+      route is PageRoute && route.settings is! Page;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_isForm(route) && _forms.add(route)) _open.value = _forms.length;
+  }
+
+  void _gone(Route<dynamic> route) {
+    if (_forms.remove(route)) _open.value = _forms.length;
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _gone(route);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _gone(route);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) _gone(oldRoute);
+    if (newRoute != null) didPush(newRoute, null);
+  }
+
+  @override
+  bool get value => _open.value > 0;
+
+  @override
+  void addListener(VoidCallback listener) => _open.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _open.removeListener(listener);
 }
 
 /// Shown when the resume check could not confirm access (WSP-4): the page
