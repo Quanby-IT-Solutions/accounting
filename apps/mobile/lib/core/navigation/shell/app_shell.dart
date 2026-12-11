@@ -185,7 +185,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       appBar: AppBar(
         // A sub-screen of More shows ←, which works like system Back (U1).
         // While a form is open on top, the form's own ← is the only one.
-        leading: location.startsWith('/more/') && !formOpen
+        leading: showsShellBack(location) && !formOpen
             ? BackButton(
                 onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
               )
@@ -543,3 +543,10 @@ class MoreScreen extends ConsumerWidget {
     );
   }
 }
+
+/// Whether the shell app bar shows ← on [location] (U1, U1b): a More
+/// sub-screen, or a screen under Invoices or Credit Memos. Tab roots don't.
+bool showsShellBack(String location) =>
+    location.startsWith('/more/') ||
+    location.startsWith('/invoices/') ||
+    location.startsWith('/credit-memos/');

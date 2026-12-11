@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
@@ -384,6 +385,119 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text(discardChangesTitle), findsOneWidget);
+    });
+  });
+
+  group('U1b Back from invoice and credit memo screens', () {
+    Future<GoRouter> pumpInvoices(WidgetTester tester, String start) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(overrides: _overrides(prefs));
+      addTearDown(container.dispose);
+      final forms = ShellFormObserver();
+      // The same nesting as app_router.dart: detail screens are children of
+      // their tab, and the register opens one with go.
+      final router = GoRouter(
+        initialLocation: start,
+        routes: [
+          ShellRoute(
+            observers: [forms],
+            builder: (context, state, child) =>
+                AppShell(formOpen: forms, child: child),
+            routes: [
+              GoRoute(
+                path: '/dashboard',
+                builder: (context, state) => const Text('Dashboard page'),
+              ),
+              GoRoute(
+                path: '/invoices',
+                builder: (context, state) => const Text('Invoices list'),
+                routes: [
+                  GoRoute(
+                    path: ':id',
+                    builder: (context, state) => const Text('Invoice detail'),
+                  ),
+                ],
+              ),
+              GoRoute(
+                path: '/credit-memos',
+                builder: (context, state) => const Text('Credit memos list'),
+                routes: [
+                  GoRoute(
+                    path: 'invoices/:id',
+                    builder: (context, state) => const Text('Credit history'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    test('the app registers invoice and credit screens under their tabs', () {
+      List<String> paths(List<RouteBase> routes) => [
+        for (final r in routes.whereType<GoRoute>()) r.path,
+      ];
+      expect(
+        paths(invoiceChildRoutes),
+        containsAll(['new', ':id/edit', ':id']),
+      );
+      expect(paths(creditMemoChildRoutes), ['invoices/:id']);
+      final credit = creditMemoChildRoutes.whereType<GoRoute>().single;
+      expect(
+        paths(credit.routes),
+        containsAll(['request', 'refund', 'memos/:memoId']),
+      );
+      expect(showsShellBack('/invoices/2'), isTrue);
+      expect(showsShellBack('/credit-memos/invoices/2'), isTrue);
+      expect(showsShellBack('/invoices'), isFalse);
+      expect(showsShellBack('/credit-memos'), isFalse);
+    });
+
+    testWidgets('Android Back from an invoice opened with go returns to '
+        'the Invoices list, with one back arrow', (tester) async {
+      final router = await pumpInvoices(tester, '/invoices');
+      expect(find.byType(BackButton), findsNothing);
+      router.go('/invoices/2', extra: 'buyer');
+      await tester.pumpAndSettle();
+      expect(find.text('Invoice detail'), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('Invoices list'), findsOneWidget);
+    });
+
+    testWidgets('the invoice detail back arrow returns to the list', (
+      tester,
+    ) async {
+      await pumpInvoices(tester, '/invoices');
+      await tester.tap(find.text('Invoices list'));
+      final router = GoRouter.of(tester.element(find.text('Invoices list')));
+      router.go('/invoices/2');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Invoices list'), findsOneWidget);
+    });
+
+    testWidgets('a deep link to a credit memo history goes back to '
+        'Credit Memos', (tester) async {
+      await pumpInvoices(tester, '/credit-memos/invoices/2');
+      expect(find.text('Credit history'), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('Credit memos list'), findsOneWidget);
     });
   });
 }

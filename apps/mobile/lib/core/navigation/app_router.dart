@@ -416,101 +416,17 @@ GoRouter appRouter(Ref ref) {
               GoRoute(
                 path: destination.path,
                 builder: (context, state) => destinationScreen(destination),
+                routes: [
+                  // Invoice screens opened from the register or the
+                  // dashboard (U1b): children of /invoices, so going to one
+                  // builds Invoices > screen and Android Back returns to the
+                  // Invoices list instead of leaving the app.
+                  if (destination.path == '/invoices') ...invoiceChildRoutes,
+                  // Credit memo screens (U1b): children of /credit-memos.
+                  if (destination.path == '/credit-memos')
+                    ...creditMemoChildRoutes,
+                ],
               ),
-          // The new-invoice editor (INV-4 buyer and lines, INV-5 header,
-          // quantities and server preview). The screen gates itself, so a
-          // deep link meets the same rules as the New invoice button.
-          // Registered before /invoices/:id so "new" is never read as an
-          // invoice ID.
-          GoRoute(
-            path: AppRoutes.newInvoice,
-            builder: (context, state) => const InvoiceEditorScreen(),
-          ),
-          // The editor's historical mode (INV-14). Gated by the screen; also
-          // registered before /invoices/:id.
-          GoRoute(
-            path: AppRoutes.newHistoricalInvoice,
-            builder: (context, state) => const HistoricalRecordScreen(),
-          ),
-          // A saved draft in the editor, Save & Post mode (INV-8). Gated by
-          // the screen; registered before /invoices/:id.
-          GoRoute(
-            path: '/invoices/:id/edit',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '');
-              return id == null || id <= 0
-                  ? const StateView(ViewState.failed)
-                  : InvoiceDraftEditScreen(id: id);
-            },
-          ),
-          // An invoice's credit memo and refund histories, and one memo
-          // (CRD-1).
-          GoRoute(
-            path: '/credit-memos/invoices/:id',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '');
-              return id == null || id <= 0
-                  ? const StateView(ViewState.failed)
-                  : InvoiceCreditsScreen(
-                      invoiceId: id,
-                      invoiceNo: state.extra is String
-                          ? state.extra as String
-                          : null,
-                    );
-            },
-          ),
-          // Request a credit memo for one of the invoice's lines (CRD-2).
-          GoRoute(
-            path: '/credit-memos/invoices/:id/request',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '');
-              return id == null || id <= 0
-                  ? const StateView(ViewState.failed)
-                  : CreditRequestScreen(invoiceId: id);
-            },
-          ),
-          // Request a refund linked to a posted credit memo (CRD-5);
-          // `?memo=<id>` picks the memo.
-          GoRoute(
-            path: '/credit-memos/invoices/:id/refund',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '');
-              return id == null || id <= 0
-                  ? const StateView(ViewState.failed)
-                  : RefundRequestScreen(
-                      invoiceId: id,
-                      memoId: int.tryParse(
-                        state.uri.queryParameters['memo'] ?? '',
-                      ),
-                    );
-            },
-          ),
-          GoRoute(
-            path: '/credit-memos/invoices/:id/memos/:memoId',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '');
-              final memo = int.tryParse(state.pathParameters['memoId'] ?? '');
-              return id == null || id <= 0 || memo == null || memo <= 0
-                  ? const StateView(ViewState.failed)
-                  : CreditMemoDetailScreen(invoiceId: id, memoId: memo);
-            },
-          ),
-          // An invoice opened from the register or an old link: its saved
-          // facts and PDF versions (INV-1 AC4, INV-2).
-          GoRoute(
-            path: '/invoices/:id',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '');
-              return id == null || id <= 0
-                  ? const StateView(ViewState.failed)
-                  : InvoiceDetailScreen(
-                      id: id,
-                      buyerHint: state.extra is String
-                          ? state.extra as String
-                          : null,
-                    );
-            },
-          ),
         ],
       ),
     ],
@@ -555,3 +471,99 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'user-management' => const UserManagementScreen(),
   _ => DestinationPage(destination),
 };
+
+/// Screens under Invoices (U1b). Paths are relative to /invoices.
+final invoiceChildRoutes = <RouteBase>[
+  // The new-invoice editor (INV-4 buyer and lines, INV-5 header,
+  // quantities and server preview). The screen gates itself, so a
+  // deep link meets the same rules as the New invoice button.
+  // Registered before :id so "new" is never read as an invoice ID.
+  GoRoute(
+    path: 'new',
+    builder: (context, state) => const InvoiceEditorScreen(),
+  ),
+  // The editor's historical mode (INV-14). Gated by the screen; also
+  // registered before :id.
+  GoRoute(
+    path: 'historical/new',
+    builder: (context, state) => const HistoricalRecordScreen(),
+  ),
+  // A saved draft in the editor, Save & Post mode (INV-8). Gated by
+  // the screen; registered before :id.
+  GoRoute(
+    path: ':id/edit',
+    builder: (context, state) {
+      final id = int.tryParse(state.pathParameters['id'] ?? '');
+      return id == null || id <= 0
+          ? const StateView(ViewState.failed)
+          : InvoiceDraftEditScreen(id: id);
+    },
+  ),
+  // An invoice opened from the register or an old link: its saved
+  // facts and PDF versions (INV-1 AC4, INV-2).
+  GoRoute(
+    path: ':id',
+    builder: (context, state) {
+      final id = int.tryParse(state.pathParameters['id'] ?? '');
+      return id == null || id <= 0
+          ? const StateView(ViewState.failed)
+          : InvoiceDetailScreen(
+              id: id,
+              buyerHint: state.extra is String ? state.extra as String : null,
+            );
+    },
+  ),
+];
+
+/// Screens under Credit Memos (U1b). Paths are relative to /credit-memos.
+final creditMemoChildRoutes = <RouteBase>[
+  // An invoice's credit memo and refund histories, and one memo (CRD-1).
+  GoRoute(
+    path: 'invoices/:id',
+    builder: (context, state) {
+      final id = int.tryParse(state.pathParameters['id'] ?? '');
+      return id == null || id <= 0
+          ? const StateView(ViewState.failed)
+          : InvoiceCreditsScreen(
+              invoiceId: id,
+              invoiceNo: state.extra is String ? state.extra as String : null,
+            );
+    },
+    routes: [
+      // Request a credit memo for one of the invoice's lines (CRD-2).
+      GoRoute(
+        path: 'request',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          return id == null || id <= 0
+              ? const StateView(ViewState.failed)
+              : CreditRequestScreen(invoiceId: id);
+        },
+      ),
+      // Request a refund linked to a posted credit memo (CRD-5);
+      // `?memo=<id>` picks the memo.
+      GoRoute(
+        path: 'refund',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          return id == null || id <= 0
+              ? const StateView(ViewState.failed)
+              : RefundRequestScreen(
+                  invoiceId: id,
+                  memoId: int.tryParse(state.uri.queryParameters['memo'] ?? ''),
+                );
+        },
+      ),
+      GoRoute(
+        path: 'memos/:memoId',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          final memo = int.tryParse(state.pathParameters['memoId'] ?? '');
+          return id == null || id <= 0 || memo == null || memo <= 0
+              ? const StateView(ViewState.failed)
+              : CreditMemoDetailScreen(invoiceId: id, memoId: memo);
+        },
+      ),
+    ],
+  ),
+];
