@@ -2,8 +2,8 @@
  * SET-2 (M16 part 2, G08, P15). Permits, registered taxes and the logo
  * preparation on the real built backend and the harness database.
  *
- *   - A permit date without its reference, or an issue date that does not
- *     precede Valid Until, is refused with 400 naming the field.
+ *   - A permit date without its reference, or a Valid Until earlier than the
+ *     date issued, is refused with 400 naming the field.
  *   - More than 50 registered taxes, or an invalid one, is refused with 400
  *     naming the field.
  *   - A forced logo preparation without the Company Profile grant, without
@@ -137,10 +137,10 @@ describe("Permits, registered taxes and logo (SET-2, e2e)", () => {
 			"eInvoicePermitNo",
 		],
 		[
-			"an issue date on Valid Until",
+			"a Valid Until before the issue date",
 			{
 				eInvoicePermitNo: "SET2-EP-2",
-				eInvoicePermitIssuedAt: "2026-01-01",
+				eInvoicePermitIssuedAt: "2026-01-02",
 				eInvoicePermitValidUntil: "2026-01-01",
 			},
 			"eInvoicePermitValidUntil",

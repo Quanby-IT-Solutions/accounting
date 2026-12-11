@@ -24,7 +24,7 @@ and the logo (M16 part 2, SET-2).
 | Company logo     | `logoUrl`: PNG, JPG or WebP up to 5 MB                                                                                                                                          |
 
 - A permit date needs the permit number, Valid Until needs the date issued,
-  and the date issued must be before Valid Until.
+  and Valid Until cannot be earlier than the date issued.
 - Nothing is inferred from a logo or a company name.
 - While the server database lacks the permit columns (`databaseUpdateNotice`),
   the three e-invoice permit fields are read-only and the notice is shown.

@@ -168,7 +168,10 @@ function assertPermitDates(
 			"Enter the e-invoice permit date issued with its Valid Until date."
 		)
 	}
-	if (issued && valid && valid <= issued) {
-		invalidCompanyField(validKey, "E-invoice permit Valid Until must be after the date issued.")
+	if (issued && valid && valid < issued) {
+		invalidCompanyField(
+			validKey,
+			"E-invoice permit Valid Until cannot be earlier than the date issued."
+		)
 	}
 }

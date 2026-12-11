@@ -150,7 +150,7 @@ const companySections = <(String, List<CompanyField>)>[
       CompanyField(
         'eInvoicePermitValidUntil',
         'Permit valid until',
-        hint: 'YYYY-MM-DD, after the date issued',
+        hint: 'YYYY-MM-DD, not before the date issued',
         keyboard: TextInputType.datetime,
       ),
       CompanyField('ptuAccreditationNo', 'Permit to use (PTU) number'),

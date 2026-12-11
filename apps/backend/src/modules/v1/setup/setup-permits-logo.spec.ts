@@ -56,7 +56,6 @@ describe("SET-2 permit rules", () => {
 		["a bad end date", permit("EP-1", "2026-01-01", "soon"), "eInvoicePermitValidUntil"],
 		["no issue date", permit("EP-1", "", "2027-01-01"), "eInvoicePermitIssuedAt"],
 		["issue after end", permit("EP-1", "2027-01-02", "2027-01-01"), "eInvoicePermitValidUntil"],
-		["issue on the end", permit("EP-1", "2027-01-01", "2027-01-01"), "eInvoicePermitValidUntil"],
 	])("refuses %s, naming the field", (_, value, field) => {
 		expect(refusalOf(() => validateCompanyProfileDraft(value)).field).toBe(field)
 	})
@@ -66,6 +65,7 @@ describe("SET-2 permit rules", () => {
 		permit("EP-1", "", ""),
 		permit("EP-1", "2026-01-01", ""),
 		permit("EP-1", "2026-01-01", "2026-01-02"),
+		permit("EP-1", "2026-01-01", "2026-01-01"),
 	])("accepts a permit that is optional or ordered", value => {
 		expect(() => validateCompanyProfileDraft(value)).not.toThrow()
 	})
