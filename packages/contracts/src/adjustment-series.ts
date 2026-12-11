@@ -90,10 +90,7 @@ export const ADJUSTMENT_SERIES = [
 
 export type AdjustmentDocumentKind = (typeof ADJUSTMENT_SERIES)[number]["documentType"]
 export type AdjustmentSeriesType = (typeof ADJUSTMENT_SERIES)[number]["seriesType"]
-export type AdjustmentReportType = Exclude<
-	(typeof ADJUSTMENT_SERIES)[number]["reportType"],
-	null
->
+export type AdjustmentReportType = Exclude<(typeof ADJUSTMENT_SERIES)[number]["reportType"], null>
 
 export const ADJUSTMENT_SERIES_TYPES = ADJUSTMENT_SERIES.map(series => series.seriesType)
 
@@ -141,7 +138,8 @@ export function formatAdjustmentSerial(prefix: string, serial: number, digits: n
 /** Continue after numbers already issued. A configured cursor may only move forward. */
 export function nextAdjustmentSerial(configuredNext: number, issuedMax: number) {
 	const issuedFloor = Math.max(0, issuedMax) + 1
-	const configured = Number.isSafeInteger(configuredNext) && configuredNext >= 1 ? configuredNext : 1
+	const configured =
+		Number.isSafeInteger(configuredNext) && configuredNext >= 1 ? configuredNext : 1
 	return Math.max(configured, issuedFloor)
 }
 

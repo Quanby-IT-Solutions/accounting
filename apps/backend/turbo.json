@@ -5,6 +5,12 @@
 		"dev": {
 			"persistent": true,
 			"cache": false
+		},
+		"test": {
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.github/ci-quarantine.txt"]
+		},
+		"test:cov": {
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.github/ci-quarantine.txt"]
 		}
 	}
 }

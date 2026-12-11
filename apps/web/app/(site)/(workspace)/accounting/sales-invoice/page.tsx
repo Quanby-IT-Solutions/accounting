@@ -125,6 +125,7 @@ import {
 } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
 import {
 	findActiveBuyerQrShare,
+	findActiveBuyerShare,
 	parseBuyerInvoiceQr,
 	parseInvoiceQr,
 } from "@/features/sales-invoice-official-receipt/lib/invoice-qr-link"
@@ -2235,7 +2236,20 @@ export default function SalesInvoicePage() {
 		return event.channel === (deliveryHistoryMode === "legacy" ? "link-or-qr" : deliveryHistoryMode)
 	})
 	const shareCreationEvents = visibleDeliveryEvents?.filter(event => event.status === "created")
-	const latestRevealableShare = shareCreationEvents?.find(event => event.canReveal)
+	const historyShareIds = shareCreationEvents
+		?.filter(event => event.canReveal)
+		.map(event => event.id)
+		.join(",")
+	const revealHistoryShare =
+		deliveryHistoryInvoice &&
+		historyShareIds &&
+		deliveryHistory.isSuccess &&
+		(deliveryHistoryMode === "link" || deliveryHistoryMode === "qr")
+			? () =>
+					findActiveBuyerShare(deliveryHistory.data, deliveryHistoryMode, shareId =>
+						orpc.einvoiceFunctional.getBuyerShare.call({ id: deliveryHistoryInvoice.id, shareId })
+					)
+			: undefined
 	const historyShareInvoice = rawInvoices.find(invoice => invoice.id === deliveryHistoryInvoice?.id)
 	const canManageHistoryShare = Boolean(
 		workspaceUserId && historyShareInvoice && canShareBuyerInvoice(historyShareInvoice)
@@ -4193,7 +4207,7 @@ export default function SalesInvoicePage() {
 															key={invoice.id}
 															data-state={isReviewed ? "selected" : undefined}
 															data-reviewable={canReviewInvoices || undefined}
-															className="data-[state=selected]:bg-[color-mix(in_srgb,var(--brand-verified)_9%,var(--card))]! data-[reviewable=true]:cursor-pointer"
+															className="data-[reviewable=true]:cursor-pointer data-[state=selected]:bg-[color-mix(in_srgb,var(--brand-verified)_9%,var(--card))]!"
 															onClick={
 																canReviewInvoices
 																	? event => {
@@ -4277,7 +4291,7 @@ export default function SalesInvoicePage() {
 																<div>
 																	<Badge
 																		variant="outline"
-																		className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
+																		className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
 																	>
 																		{invoice.recordOrigin === "historical" &&
 																		invoice.evidenceType === "client_ledger_extract"
@@ -6739,17 +6753,9 @@ export default function SalesInvoicePage() {
 							canManageHistoryShare &&
 							deliveryHistory.isSuccess ? (
 								<InvoiceBuyerShareHistory
-									key={`${offlineSaveScope}:${deliveryHistoryInvoice.id}:${deliveryHistoryMode}`}
+									key={`${offlineSaveScope}:${deliveryHistoryInvoice.id}:${deliveryHistoryMode}:${historyShareIds ?? ""}`}
 									mode={deliveryHistoryMode}
-									onReveal={
-										latestRevealableShare
-											? () =>
-													orpc.einvoiceFunctional.getBuyerShare.call({
-														id: deliveryHistoryInvoice.id,
-														shareId: latestRevealableShare.id,
-													})
-											: undefined
-									}
+									onReveal={revealHistoryShare}
 									onCreate={() => createBuyerShare(deliveryHistoryInvoice.id)}
 								/>
 							) : null}
@@ -6843,6 +6849,35 @@ export default function SalesInvoicePage() {
 												)}
 											</Badge>
 										</div>
+										{event.channel === "smtp" && event.status === "sent" ? (
+											<div className="bg-muted/35 mt-3 space-y-3 rounded-md border p-3 text-sm">
+												<h4 className="font-medium">Email content</h4>
+												{event.emailMessage ? (
+													<dl className="space-y-3">
+														<div>
+															<dt className="text-muted-foreground text-xs">Subject</dt>
+															<dd className="font-medium wrap-anywhere">
+																{event.emailMessage.subject}
+															</dd>
+														</div>
+														<div>
+															<dt className="text-muted-foreground text-xs">Message</dt>
+															<dd className="wrap-anywhere whitespace-pre-wrap">
+																{event.emailMessage.body}
+															</dd>
+														</div>
+														<div>
+															<dt className="text-muted-foreground text-xs">Attachment</dt>
+															<dd className="wrap-anywhere">{event.emailMessage.attachmentName}</dd>
+														</div>
+													</dl>
+												) : (
+													<p className="text-muted-foreground">
+														Message content wasn’t recorded for this email.
+													</p>
+												)}
+											</div>
+										) : null}
 										<dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
 											{[
 												[
@@ -6873,24 +6908,6 @@ export default function SalesInvoicePage() {
 												</div>
 											))}
 										</dl>
-										{event.emailMessage ? (
-											<dl className="bg-muted/35 mt-3 space-y-3 rounded-md border p-3 text-sm">
-												<div>
-													<dt className="text-muted-foreground text-xs">Subject</dt>
-													<dd className="break-words font-medium">{event.emailMessage.subject}</dd>
-												</div>
-												<div>
-													<dt className="text-muted-foreground text-xs">Message</dt>
-													<dd className="whitespace-pre-line break-words">
-														{event.emailMessage.body}
-													</dd>
-												</div>
-												<div>
-													<dt className="text-muted-foreground text-xs">Attachment</dt>
-													<dd className="break-words">{event.emailMessage.attachmentName}</dd>
-												</div>
-											</dl>
-										) : null}
 									</section>
 								)
 							)}

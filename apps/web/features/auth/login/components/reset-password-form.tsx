@@ -6,10 +6,16 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 
 import { Button } from "@/core/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/core/components/ui/card"
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
-import { PasswordStrength, isPasswordValid } from "@/core/components/ui/password-strength"
+import { isPasswordValid, PasswordStrength } from "@/core/components/ui/password-strength"
 import { PasswordInput } from "@/features/auth/components/password-input"
 
 import { useCompleteForgotPasswordMutation } from "../api/login.hooks"
@@ -80,17 +86,15 @@ export function ResetPasswordForm() {
 	}
 
 	return (
-		<Card className="w-full max-w-md border-border/70 bg-card/80 shadow-2xl backdrop-blur-2xl">
+		<Card className="border-border/70 bg-card/80 w-full max-w-md shadow-2xl backdrop-blur-2xl">
 			<CardHeader>
 				<CardTitle>Reset Password</CardTitle>
-				<CardDescription>
-					Create a new password for your account.
-				</CardDescription>
+				<CardDescription>Create a new password for your account.</CardDescription>
 			</CardHeader>
 			<CardContent>
 				{!hasRequiredParams ? (
 					<div className="space-y-4">
-						<p className="text-sm text-destructive">This reset link is invalid or incomplete.</p>
+						<p className="text-destructive text-sm">This reset link is invalid or incomplete.</p>
 						<Link href="/login">
 							<Button variant="outline">Back to Login</Button>
 						</Link>
@@ -123,12 +127,12 @@ export function ResetPasswordForm() {
 								disabled={completeForgotPassword.isPending}
 							/>
 							{confirmPassword.length > 0 && !passwordsMatch && (
-								<p className="text-xs text-destructive">Passwords do not match</p>
+								<p className="text-destructive text-xs">Passwords do not match</p>
 							)}
 						</div>
 
 						{newPassword.length > 0 && (
-							<div className="rounded-md border border-border bg-muted/30 p-3">
+							<div className="border-border bg-muted/30 rounded-md border p-3">
 								<PasswordStrength password={newPassword} />
 							</div>
 						)}

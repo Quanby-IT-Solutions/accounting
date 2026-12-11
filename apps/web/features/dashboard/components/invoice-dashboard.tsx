@@ -76,10 +76,9 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 		<main className={styles.dashboard} data-testid="invoice-dashboard">
 			<header className={styles.header}>
 				<div>
-					<p className={styles.eyebrow}>Workspace overview</p>
 					<h1 className={styles.title}>Invoice dashboard</h1>
 					<p className={styles.description}>
-						Track invoiced amounts, credits and outstanding balances in one place.
+						Track sales, payments and outstanding balances for your workspace.
 					</p>
 				</div>
 				<Button render={<Link href="/accounting/sales-invoice" />} size="lg">

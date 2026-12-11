@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 
-import { BRAND_NAME, PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
+import {
+	BRAND_NAME,
+	PRODUCT_IDENTITY,
+	PRODUCT_VERSION_LABEL,
+} from "@repo/contracts/product-identity"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"

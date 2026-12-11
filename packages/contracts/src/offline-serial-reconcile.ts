@@ -60,7 +60,8 @@ export function parseSerialInstant(value: string) {
 export function compareSerialParties(left: SerialParty, right: SerialParty) {
 	const created = parseSerialInstant(left.createdAt) - parseSerialInstant(right.createdAt)
 	if (created !== 0) return created
-	const received = parseSerialInstant(left.serverReceivedAt) - parseSerialInstant(right.serverReceivedAt)
+	const received =
+		parseSerialInstant(left.serverReceivedAt) - parseSerialInstant(right.serverReceivedAt)
 	if (received !== 0) return received
 	const device = left.deviceId.localeCompare(right.deviceId)
 	if (device !== 0) return device
@@ -78,7 +79,8 @@ export function nextProvisionalNumber(lastKnown: number, alreadyIssued: number) 
 	wholeNumber(lastKnown, "The last invoice number")
 	wholeNumber(alreadyIssued, "The offline invoice count")
 	const next = lastKnown + alreadyIssued + 1
-	if (!Number.isSafeInteger(next) || next < 1) throw new Error("The next provisional number is not valid.")
+	if (!Number.isSafeInteger(next) || next < 1)
+		throw new Error("The next provisional number is not valid.")
 	return next
 }
 
@@ -121,7 +123,8 @@ export function assignFinalSerials(lastCommonNumber: number, parties: readonly S
 		if (seen.has(party.key)) throw new Error("The sync window contains the same invoice twice.")
 		seen.add(party.key)
 		const finalNumber = lastCommon + index + 1
-		if (!Number.isSafeInteger(finalNumber)) throw new Error("The final invoice number is not valid.")
+		if (!Number.isSafeInteger(finalNumber))
+			throw new Error("The final invoice number is not valid.")
 		const previous = party.currentNumber
 		const renumbered = previous !== null && previous !== finalNumber
 		const printedDiffers =
@@ -181,7 +184,8 @@ export function planOfflineSync(input: {
 
 export function syncNotices(assignments: readonly FinalAssignment[]): OfflineSyncNotice[] {
 	return assignments.flatMap(assignment => {
-		if (!assignment.outcome || !assignment.reason || assignment.provisionalNumber === null) return []
+		if (!assignment.outcome || !assignment.reason || assignment.provisionalNumber === null)
+			return []
 		if (!assignment.idempotencyKey) return []
 		return [
 			{

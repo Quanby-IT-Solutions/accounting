@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm"
 
 import { REPORT_STATUSES, type InvoiceReportInput } from "./invoice-report-policy"
 
-/** One statement shares one filtered snapshot between full totals and the bounded preview/export. */
+/** One statement shares the filtered snapshot between its financial summaries and bounded rows. */
 export function invoiceReportQuery(
 	companyId: string,
 	branchId: number | null,
@@ -125,6 +125,18 @@ export function invoiceReportQuery(
 			'outstanding',coalesce(sum(outstanding) FILTER (WHERE included),0)::text,
 			'tenderRefunds',coalesce(sum(tender_refunds),0)::text
 		) AS totals, coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p."issueDate" DESC,p.id DESC) FROM preview p),'[]'::jsonb) AS rows,
+		jsonb_build_object(
+			'appliedPayments', round(coalesce(sum(net-outstanding) FILTER (WHERE included), 0), 2)::text,
+			'fullySettledCount', count(*) FILTER (WHERE included AND outstanding=0),
+			'openBalanceCount', count(*) FILTER (WHERE included AND outstanding>0),
+			'daily', coalesce((
+				SELECT jsonb_agg(to_jsonb(d) ORDER BY d."issueDate") FROM (
+					SELECT "issueDate", round(sum(net), 2)::text AS "netInvoiced",
+						round(sum(net-outstanding), 2)::text AS "appliedPayments", count(*) AS "issuedCount"
+					FROM figures WHERE included GROUP BY "issueDate"
+				) d
+			), '[]'::jsonb)
+		) AS analytics,
 		coalesce(bool_or(invalid),false) AS invalid FROM figures
 	`
 }

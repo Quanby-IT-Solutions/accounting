@@ -17,12 +17,7 @@ import { SERIES_DOC_TYPES, seriesLookupOrder, type SeriesDocType } from "./serie
 import type { DataSession } from "./types"
 
 type RawRow = Record<string, unknown>
-const INVOICE_TYPES = new Set([
-	"invoice",
-	"sales_invoice",
-	"service_invoice",
-	"commercial_invoice",
-])
+const INVOICE_TYPES = new Set(["invoice", "sales_invoice", "service_invoice", "commercial_invoice"])
 
 function rowsOf(result: unknown): RawRow[] {
 	return Array.isArray(result) ? result : ((result as { rows?: RawRow[] } | null)?.rows ?? [])

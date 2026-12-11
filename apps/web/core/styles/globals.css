@@ -70,6 +70,66 @@
 	}
 }
 
+.buyer-qr-scan {
+	position: relative;
+	display: grid;
+	inline-size: min(100%, 8rem);
+	aspect-ratio: 1;
+	place-items: center;
+	overflow: hidden;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+	background: color-mix(in srgb, var(--muted) 66%, var(--popover));
+	color: color-mix(in srgb, var(--muted-foreground) 56%, transparent);
+}
+
+.buyer-qr-scan::before {
+	--corner-color: color-mix(in srgb, var(--brand-verified) 64%, var(--muted-foreground));
+	--corner-stroke: linear-gradient(var(--corner-color), var(--corner-color));
+	position: absolute;
+	inset: 0.75rem;
+	border-radius: 0.4rem;
+	background:
+		var(--corner-stroke) top left / 1rem 2px,
+		var(--corner-stroke) top left / 2px 1rem,
+		var(--corner-stroke) top right / 1rem 2px,
+		var(--corner-stroke) top right / 2px 1rem,
+		var(--corner-stroke) bottom left / 1rem 2px,
+		var(--corner-stroke) bottom left / 2px 1rem,
+		var(--corner-stroke) bottom right / 1rem 2px,
+		var(--corner-stroke) bottom right / 2px 1rem;
+	background-repeat: no-repeat;
+	content: "";
+}
+
+.buyer-qr-scan > svg {
+	inline-size: 2.75rem;
+	block-size: 2.75rem;
+}
+
+.buyer-qr-scan-line {
+	position: absolute;
+	inset: 0.75rem;
+	background: linear-gradient(90deg, transparent, var(--brand-verified) 22% 78%, transparent)
+		center / 100% 2px no-repeat;
+	filter: drop-shadow(0 0 0.25rem color-mix(in srgb, var(--brand-verified) 60%, transparent));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.buyer-qr-scan-line {
+		animation: buyer-qr-scan-sweep 1.35s ease-in-out infinite alternate;
+	}
+}
+
+@keyframes buyer-qr-scan-sweep {
+	from {
+		translate: 0 -44%;
+	}
+	to {
+		translate: 0 44%;
+	}
+}
+
 @keyframes popup-enter {
 	from {
 		opacity: 0.55;

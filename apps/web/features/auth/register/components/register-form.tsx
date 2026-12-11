@@ -111,7 +111,7 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 												autoComplete={profile.name}
 												required
 												disabled={!isReady || isPending}
-												className={cn(styles.input, "pl-11 pr-4")}
+												className={cn(styles.input, "pr-4 pl-11")}
 											/>
 										</div>
 										{isInvalid ? (
@@ -151,7 +151,7 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 											autoComplete="new-password"
 											required
 											disabled={!isReady || isPending}
-											className={cn(styles.input, "pl-11 pr-12")}
+											className={cn(styles.input, "pr-12 pl-11")}
 										/>
 									</div>
 									<p id="register-password-hint" className={cn(styles.passwordHint, "mt-2")}>

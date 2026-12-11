@@ -223,7 +223,7 @@ function SupportWorkspace({ scopeKey }: { scopeKey: string }) {
 								.map(([label, value]) => (
 									<div key={label}>
 										<dt className="text-muted-foreground">{label}</dt>
-										<dd className="whitespace-pre-wrap break-words">{value}</dd>
+										<dd className="break-words whitespace-pre-wrap">{value}</dd>
 									</div>
 								))}
 						</dl>
@@ -258,7 +258,7 @@ function SupportWorkspace({ scopeKey }: { scopeKey: string }) {
 									Acknowledged {dateTime.format(new Date(ticket.firstResponseAt))}
 								</p>
 							) : null}
-							<p className="whitespace-pre-wrap break-words text-sm">{ticket.body}</p>
+							<p className="text-sm break-words whitespace-pre-wrap">{ticket.body}</p>
 							{canResolve && ticket.status === "open" ? (
 								<div className="flex flex-wrap gap-2">
 									{!ticket.firstResponseAt && !ticket.openedByCurrentUser ? (

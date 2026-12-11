@@ -7,13 +7,21 @@ export const BUYER_INVOICE_PREFIX = "/buyer-invoice/"
 type BuyerDeliveryHistory = V1Outputs["einvoiceFunctional"]["buyerDeliveryHistory"]
 type BuyerShare = V1Outputs["einvoiceFunctional"]["getBuyerShare"]
 
-export async function findActiveBuyerQrShare(
+export function findActiveBuyerQrShare(
 	history: BuyerDeliveryHistory,
+	reveal: (shareId: number) => Promise<BuyerShare>
+) {
+	return findActiveBuyerShare(history, "qr", reveal)
+}
+
+export async function findActiveBuyerShare(
+	history: BuyerDeliveryHistory,
+	channel: "link" | "qr",
 	reveal: (shareId: number) => Promise<BuyerShare>
 ) {
 	for (const event of history) {
 		if (
-			event.channel !== "qr" ||
+			event.channel !== channel ||
 			event.status !== "created" ||
 			!event.canReveal ||
 			!event.expiresAt ||
@@ -21,7 +29,8 @@ export async function findActiveBuyerQrShare(
 		)
 			continue
 		const share = await reveal(event.id)
-		if (share?.buyerQrUrl && Date.parse(share.expiresAt) > Date.now()) return share
+		const url = channel === "qr" ? share?.buyerQrUrl : share?.buyerUrl
+		if (share && url && Date.parse(share.expiresAt) > Date.now()) return share
 	}
 	return null
 }

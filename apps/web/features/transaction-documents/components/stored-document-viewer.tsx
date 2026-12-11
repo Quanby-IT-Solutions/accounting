@@ -505,7 +505,7 @@ export function StoredDocumentViewer({
 	}
 
 	return (
-		<div className="min-w-0 max-w-full space-y-3">
+		<div className="max-w-full min-w-0 space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="text-sm font-medium">Saved {label} PDF</div>
 				<div className="flex items-center gap-2">

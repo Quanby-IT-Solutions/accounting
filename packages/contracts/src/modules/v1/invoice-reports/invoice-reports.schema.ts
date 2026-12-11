@@ -77,10 +77,29 @@ export const InvoiceReportTotalsSchema = z.object({
 	outstanding: money,
 	tenderRefunds: money,
 })
+const invoiceReportAnalytics = z.object({
+	appliedPayments: money.describe(
+		"Settled amount on the selected invoices, including withholding."
+	),
+	fullySettledCount: z.number().int().nonnegative(),
+	openBalanceCount: z.number().int().nonnegative(),
+	daily: z
+		.array(
+			z.object({
+				issueDate: day,
+				netInvoiced: money,
+				appliedPayments: money,
+				issuedCount: z.number().int().positive(),
+			})
+		)
+		.max(366)
+		.describe("Current net sales and settlement grouped by invoice issue date."),
+})
 export const InvoiceReportOverviewSchema = z.object({
 	ownBillingAvailable: z.boolean().optional(),
 	generatedAt: z.string().datetime(),
 	totals: InvoiceReportTotalsSchema,
+	analytics: invoiceReportAnalytics.optional(),
 	rows: z.array(InvoiceReportRowSchema).max(100),
 	rowLimit: z.number().int().positive().max(100),
 	truncated: z.boolean(),

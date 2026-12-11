@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { philippineDay } from "@repo/contracts/downtime-invoice-report"
@@ -11,11 +11,12 @@ import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
-import type { V1Inputs } from "@/services/orpc/contract-types"
+import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 
 import styles from "./invoice-report-panel.module.css"
 
 type ReportInput = V1Inputs["invoiceReports"]["overview"]
+type ReportOverview = V1Outputs["invoiceReports"]["overview"]
 type BranchOption = { id: string | number; name: string; code?: string; seriesCode?: string }
 type FilterForm = {
 	from: string
@@ -43,6 +44,188 @@ const deliveryLabels = {
 	unknown: "Unknown (legacy)",
 } as const
 const selectClass = "border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+const calendarDayMs = 86_400_000
+const dayLabel = new Intl.DateTimeFormat("en-PH", {
+	month: "short",
+	day: "numeric",
+	timeZone: "UTC",
+})
+const longDayLabel = new Intl.DateTimeFormat("en-PH", {
+	dateStyle: "medium",
+	timeZone: "UTC",
+})
+const shortMoney = new Intl.NumberFormat("en-PH", {
+	style: "currency",
+	currency: "PHP",
+	notation: "compact",
+	maximumFractionDigits: 1,
+})
+
+function dayStamp(day: string) {
+	return Date.parse(`${day}T00:00:00Z`)
+}
+
+function civilDay(stamp: number) {
+	return new Date(stamp).toISOString().slice(0, 10)
+}
+
+function reportPresets(today: string) {
+	const monthStart = `${today.slice(0, 8)}01`
+	const lastMonthEnd = civilDay(dayStamp(monthStart) - calendarDayMs)
+	return [
+		{ label: "Month to date", from: monthStart, to: today },
+		{ label: "Last month", from: `${lastMonthEnd.slice(0, 8)}01`, to: lastMonthEnd },
+		{ label: "Last 90 days", from: civilDay(dayStamp(today) - 89 * calendarDayMs), to: today },
+	]
+}
+
+function reportMoneyCents(value: string) {
+	return BigInt(value.replace(".", ""))
+}
+
+function centsToReportMoney(value: bigint) {
+	const digits = value.toString().padStart(3, "0")
+	return `${digits.slice(0, -2)}.${digits.slice(-2)}`
+}
+
+export function invoiceSalesBuckets(
+	from: string,
+	to: string,
+	daily: readonly Pick<
+		NonNullable<ReportOverview["analytics"]>["daily"][number],
+		"issueDate" | "netInvoiced" | "appliedPayments"
+	>[]
+) {
+	const end = dayStamp(to)
+	const days = (end - dayStamp(from)) / calendarDayMs + 1
+	const byDate = new Map(daily.map(point => [point.issueDate, point]))
+	const buckets: { from: string; to: string; net: bigint; paid: bigint }[] = []
+	for (let start = dayStamp(from); start <= end;) {
+		const first = new Date(start)
+		const next =
+			days <= 16
+				? start + calendarDayMs
+				: days <= 112
+					? start + 7 * calendarDayMs
+					: first.setUTCMonth(first.getUTCMonth() + 1, 1)
+		const stop = Math.min(end, next - calendarDayMs)
+		let net = 0n
+		let paid = 0n
+		for (let day = start; day <= stop; day += calendarDayMs) {
+			const point = byDate.get(civilDay(day))
+			if (!point) continue
+			net += reportMoneyCents(point.netInvoiced)
+			paid += reportMoneyCents(point.appliedPayments)
+		}
+		buckets.push({ from: civilDay(start), to: civilDay(stop), net, paid })
+		start = next
+	}
+	return buckets
+}
+
+function portion(part: bigint, total: bigint) {
+	return total > 0n ? Number((part * 10_000n) / total) / 100 : 0
+}
+
+function dateRangeLabel(from: string, to: string) {
+	const toLabel = longDayLabel.format(dayStamp(to))
+	return from === to
+		? toLabel
+		: `${from.slice(0, 4) === to.slice(0, 4) ? dayLabel.format(dayStamp(from)) : longDayLabel.format(dayStamp(from))} – ${toLabel}`
+}
+
+function InvoiceSalesChart({
+	from,
+	to,
+	daily,
+}: Pick<ReportInput, "from" | "to"> & {
+	daily: NonNullable<ReportOverview["analytics"]>["daily"]
+}) {
+	const buckets = invoiceSalesBuckets(from, to, daily)
+	const [selected, setSelected] = useState<string | null>(null)
+	const maximum = buckets.reduce((max, point) => (point.net > max ? point.net : max), 0n)
+	const active =
+		buckets.find(point => point.from === selected) ?? buckets.findLast(point => point.net > 0n)
+	const scale = [maximum, (maximum * 2n) / 3n, maximum / 3n, 0n]
+
+	return (
+		<section className={styles.chart} aria-labelledby="invoice-dashboard-chart-title">
+			<div className={styles.sectionHeading}>
+				<div>
+					<h3 id="invoice-dashboard-chart-title">Sales by invoice date</h3>
+					<p>Payments are grouped by the date of the invoice they settle.</p>
+				</div>
+				<div className={styles.legend} aria-label="Chart series">
+					<span>
+						<i className={styles.netSwatch} /> Net invoiced
+					</span>
+					<span>
+						<i className={styles.paidSwatch} /> Payments applied
+					</span>
+				</div>
+			</div>
+			{active ? (
+				<>
+					<p className={styles.chartReading} aria-live="polite">
+						<strong>{dateRangeLabel(active.from, active.to)}</strong>
+						<span>Net {formatInvoiceReportMoney(centsToReportMoney(active.net))}</span>
+						<span>Applied {formatInvoiceReportMoney(centsToReportMoney(active.paid))}</span>
+					</p>
+					<div className={styles.plot}>
+						<div aria-hidden="true" className={styles.axis}>
+							{scale.map((cents, index) => (
+								<span key={index}>
+									{cents >= 100000n
+										? shortMoney.format(cents / 100n)
+										: formatInvoiceReportMoney(centsToReportMoney(cents))}
+								</span>
+							))}
+						</div>
+						<div className={styles.plotArea}>
+							<div className={styles.chartGrid} aria-hidden="true">
+								{scale.map((_tick, index) => (
+									<i key={index} />
+								))}
+							</div>
+							<div
+								className={styles.chartBars}
+								style={{ "--chart-columns": buckets.length } as CSSProperties}
+							>
+								{buckets.map(point => (
+									<button
+										key={point.from}
+										type="button"
+										className={styles.bucket}
+										aria-pressed={point.from === active.from}
+										aria-label={`${dateRangeLabel(point.from, point.to)}, net invoiced ${formatInvoiceReportMoney(centsToReportMoney(point.net))}, payments applied ${formatInvoiceReportMoney(centsToReportMoney(point.paid))}`}
+										onClick={() => setSelected(point.from)}
+									>
+										<span
+											aria-hidden="true"
+											className={styles.netBar}
+											style={{ height: `${portion(point.net, maximum)}%` }}
+										/>
+										<span
+											aria-hidden="true"
+											className={styles.paidBar}
+											style={{ height: `${portion(point.paid, maximum)}%` }}
+										/>
+									</button>
+								))}
+							</div>
+						</div>
+						<div className={styles.chartDates} aria-hidden="true">
+							<span>{dayLabel.format(dayStamp(from))}</span>
+							{from !== to ? <span>{dayLabel.format(dayStamp(to))}</span> : null}
+						</div>
+					</div>
+				</>
+			) : (
+				<p className={styles.emptyChart}>No net invoiced sales match the selected filters.</p>
+			)}
+		</section>
+	)
+}
 
 /** Format database amounts without converting their integer or fraction through Number. */
 export function formatInvoiceReportMoney(value: string) {
@@ -103,6 +286,47 @@ function generatedTime(value: string) {
 		: "Time not recorded"
 }
 
+function reportHighlights(data: ReportOverview) {
+	const invoiced = reportMoneyCents(data.totals.netInvoiced)
+	const due = reportMoneyCents(data.totals.outstanding)
+	const paid = data.analytics
+		? reportMoneyCents(data.analytics.appliedPayments)
+		: invoiced > due
+			? invoiced - due
+			: 0n
+
+	return {
+		paid,
+		appliedShare: portion(paid, invoiced),
+		metrics: [
+			{
+				key: "net",
+				label: "Net invoiced",
+				value: data.totals.netInvoiced,
+				note: "Sales after posted credits",
+			},
+			{
+				key: "payments",
+				label: "Payments applied",
+				value: centsToReportMoney(paid),
+				note: "Toward these invoices",
+			},
+			{
+				key: "outstanding",
+				label: "Outstanding",
+				value: data.totals.outstanding,
+				note: "Remaining balance due",
+			},
+			{
+				key: "original",
+				label: "Original invoiced",
+				value: data.totals.originalInvoiced,
+				note: "Sales before posted credits",
+			},
+		],
+	}
+}
+
 export function InvoiceReportPanel({
 	companyId,
 	userId,
@@ -126,6 +350,7 @@ export function InvoiceReportPanel({
 	const [form, setForm] = useState<FilterForm>(defaultFilters)
 	const [applied, setApplied] = useState<ReportInput>(() => filterInput(defaultFilters()))
 	const [hasAppliedFilters, setHasAppliedFilters] = useState(false)
+	const [advancedFilters, setAdvancedFilters] = useState(false)
 	const [online, setOnline] = useState(true)
 	const [filterError, setFilterError] = useState<string | null>(null)
 	const [exportError, setExportError] = useState<string | null>(null)
@@ -190,39 +415,37 @@ export function InvoiceReportPanel({
 		? (branches.find(branch => String(branch.id) === String(applied.branchId))?.name ??
 			`Branch ${applied.branchId}`)
 		: "All available branches"
+	const presets = reportPresets(philippineDay(new Date().toISOString()))
+	const highlights = ready && data ? reportHighlights(data) : null
 
-	function apply(event: React.FormEvent) {
-		event.preventDefault()
+	function applyFilters(nextForm: FilterForm) {
 		setFilterError(null)
 		if (!online || !navigator.onLine) {
 			setFilterError("Connect to the internet before applying report filters.")
 			return
 		}
-		if (form.ownBillingOnly && !ownBillingAvailable) {
+		if (nextForm.ownBillingOnly && !ownBillingAvailable) {
 			setFilterError(
 				"ESP own billing is not currently available. Clear the own-billing filter before applying report filters."
 			)
 			return
 		}
-		if (!validDay(form.from) || !validDay(form.to) || form.from > form.to) {
+		if (!validDay(nextForm.from) || !validDay(nextForm.to) || nextForm.from > nextForm.to) {
 			setFilterError("Enter a valid report date range.")
 			return
 		}
-		if (
-			(Date.parse(`${form.to}T00:00:00Z`) - Date.parse(`${form.from}T00:00:00Z`)) / 86400000 + 1 >
-			366
-		) {
+		if ((dayStamp(nextForm.to) - dayStamp(nextForm.from)) / calendarDayMs + 1 > 366) {
 			setFilterError("Choose a report period of no more than 366 days.")
 			return
 		}
 		if (
-			form.branch &&
-			(!branchesReady || !branches.some(branch => String(branch.id) === form.branch))
+			nextForm.branch &&
+			(!branchesReady || !branches.some(branch => String(branch.id) === nextForm.branch))
 		) {
 			setFilterError("Choose an available branch from the current company setup.")
 			return
 		}
-		const next = filterInput(form)
+		const next = filterInput(nextForm)
 		setHasAppliedFilters(true)
 		if (JSON.stringify(next) === appliedKey) void report.refetch()
 		else {
@@ -231,6 +454,23 @@ export function InvoiceReportPanel({
 			setExporting(false)
 			setApplied(next)
 		}
+	}
+	function apply(event: React.FormEvent) {
+		event.preventDefault()
+		applyFilters(form)
+	}
+
+	function selectPeriod({ from, to }: Pick<FilterForm, "from" | "to">) {
+		setForm(current => ({ ...current, from, to }))
+		applyFilters({
+			from,
+			to,
+			branch: applied.branchId ? String(applied.branchId) : "",
+			status: applied.status ?? "",
+			delivery: applied.deliveryStatus ?? "",
+			search: applied.search ?? "",
+			ownBillingOnly: applied.ownBillingOnly === true,
+		})
 	}
 	function clearOwnBilling() {
 		exportRequest.current = null
@@ -330,208 +570,183 @@ export function InvoiceReportPanel({
 					<h2 id="invoice-report-title" className={styles.title}>
 						Invoice performance
 					</h2>
+					<p className={styles.reportPeriod}>
+						{dateRangeLabel(applied.from, applied.to)} · {branchName}
+					</p>
 				</div>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					disabled={!ready || exporting}
-					onClick={() => void exportCsv()}
-				>
-					{exporting ? "Exporting CSV…" : "Export applied report CSV"}
-				</Button>
-			</div>
-			{ready && data ? (
-				<>
-					<div className={styles.sectionHeading}>
-						<h3>Financial overview</h3>
-						<div>
-							<p>
-								{applied.from} to {applied.to} · {branchName}
-							</p>
-							<p>Generated {generatedTime(data.generatedAt)}</p>
-						</div>
-					</div>
-					<dl className={styles.metrics} data-testid="invoice-report-financial-totals">
-						{[
-							{
-								key: "net",
-								label: "Net invoiced",
-								value: data.totals.netInvoiced,
-								note: "Original invoiced less posted credits.",
-								featured: true,
-							},
-							{
-								key: "original",
-								label: "Original invoiced",
-								value: data.totals.originalInvoiced,
-								note: "Confirmed issued invoice amounts.",
-							},
-							{
-								key: "credits",
-								label: "Posted credits",
-								value: data.totals.credits,
-								note: "Credits linked to the original invoices.",
-							},
-							{
-								key: "outstanding",
-								label: "Outstanding",
-								value: data.totals.outstanding,
-								note: "Remaining charges after applied settlement.",
-							},
-							{
-								key: "refunds",
-								label: "Recorded tender refunds",
-								value: data.totals.tenderRefunds,
-								note: "Recorded movement across all matching records.",
-							},
-						].map(metric => (
-							<div
-								key={metric.key}
-								className={`${styles.metric} ${metric.featured ? styles.featuredMetric : ""}`}
-								data-testid={`invoice-dashboard-${metric.key}`}
-							>
-								<dt>{metric.label}</dt>
-								<dd>
-									<strong>{formatInvoiceReportMoney(metric.value)}</strong>
-									<span>{metric.note}</span>
-								</dd>
-							</div>
-						))}
-					</dl>
-					<section
-						className={styles.activity}
-						data-testid="invoice-report-counts"
-						aria-labelledby="invoice-dashboard-activity-title"
-					>
-						<div className={styles.sectionHeading}>
-							<h3 id="invoice-dashboard-activity-title">Record overview</h3>
-							<p>Counts cover the full applied selection</p>
-						</div>
-						<dl className={styles.counts}>
-							{[
-								{ key: "records", label: "Matching records", count: data.totals.recordCount },
-								{ key: "issued", label: "Issued", count: data.totals.issuedCount },
-								{ key: "drafts", label: "Drafts", count: data.totals.draftCount },
-								{ key: "voided", label: "Voided", count: data.totals.voidedCount },
-								{ key: "cancelled", label: "Cancelled", count: data.totals.cancelledCount },
-							].map(item => (
-								<div key={item.key} data-testid={`invoice-dashboard-count-${item.key}`}>
-									<dt>{item.label}</dt>
-									<dd>{item.count}</dd>
-								</div>
-							))}
-						</dl>
-						<p className={styles.scopeNote}>
-							Historical source records and manual paper invoices are excluded. Draft, voided and
-							cancelled records are excluded from original, credit, net and outstanding invoice
-							totals. Verified tender refunds are reported across all matching records and are not
-							subtracted again. SMTP acceptance does not confirm inbox delivery.
-						</p>
-					</section>
-				</>
-			) : null}
-			<section className={styles.filterPanel} aria-labelledby="invoice-dashboard-filter-title">
-				<div className={styles.filterHeading}>
-					<h3 id="invoice-dashboard-filter-title">Dashboard filters</h3>
-					<span>Philippine dates · up to 366 days</span>
-				</div>
-				<form className={styles.filters} onSubmit={apply} data-testid="invoice-report-filters">
-					<div className="space-y-1.5">
-						<Label htmlFor="invoice-report-from">Report from (Philippine date)</Label>
-						<Input
-							id="invoice-report-from"
-							type="date"
-							value={form.from}
-							onChange={event => setForm(current => ({ ...current, from: event.target.value }))}
-						/>
-					</div>
-					<div className="space-y-1.5">
-						<Label htmlFor="invoice-report-to">Report to (Philippine date)</Label>
-						<Input
-							id="invoice-report-to"
-							type="date"
-							value={form.to}
-							onChange={event => setForm(current => ({ ...current, to: event.target.value }))}
-						/>
-					</div>
-					<div className="space-y-1.5">
-						<Label htmlFor="invoice-report-branch">Report branch</Label>
-						<select
-							id="invoice-report-branch"
-							className={selectClass}
-							value={form.branch}
-							disabled={Boolean(workspaceBranchId) || !branchesReady}
-							onChange={event => setForm(current => ({ ...current, branch: event.target.value }))}
+				<div className={styles.headingActions}>
+					{companyId && userId && online ? (
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							disabled={report.isFetching}
+							onClick={() => void report.refetch()}
 						>
-							<option value="">All available branches</option>
-							{branches.map(branch => (
-								<option key={branch.id} value={String(branch.id)}>
-									{branch.seriesCode || branch.code ? `${branch.seriesCode || branch.code} · ` : ""}
-									{branch.name}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className="space-y-1.5">
-						<Label htmlFor="invoice-report-status">Report invoice status</Label>
-						<select
-							id="invoice-report-status"
-							className={selectClass}
-							value={form.status}
-							onChange={event => setForm(current => ({ ...current, status: event.target.value }))}
-						>
-							<option value="">All invoice statuses</option>
-							{statuses.map(status => (
-								<option key={status} value={status}>
-									{status.replaceAll("_", " ")}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className="space-y-1.5">
-						<Label htmlFor="invoice-report-delivery">Report email status</Label>
-						<select
-							id="invoice-report-delivery"
-							className={selectClass}
-							value={form.delivery}
-							onChange={event => setForm(current => ({ ...current, delivery: event.target.value }))}
-						>
-							<option value="">All email statuses</option>
-							{Object.entries(deliveryLabels).map(([value, label]) => (
-								<option key={value} value={value}>
-									{label}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={`${styles.searchField} space-y-1.5`}>
-						<Label htmlFor="invoice-report-search">Report search</Label>
-						<Input
-							id="invoice-report-search"
-							value={form.search}
-							maxLength={100}
-							placeholder="Invoice number or customer"
-							onChange={event => setForm(current => ({ ...current, search: event.target.value }))}
-						/>
-					</div>
-					{ownBillingAvailable ? (
-						<div className="flex items-center gap-2 self-end pb-2">
-							<input
-								id="invoice-report-own-billing"
-								type="checkbox"
-								className="accent-primary size-4 rounded border"
-								checked={form.ownBillingOnly}
-								onChange={event =>
-									setForm(current => ({ ...current, ownBillingOnly: event.target.checked }))
-								}
-							/>
-							<Label htmlFor="invoice-report-own-billing">ESP own billing only</Label>
-						</div>
+							Refresh applied report
+						</Button>
 					) : null}
-					<Button type="submit" variant="outline" disabled={!online || !companyId || !userId}>
-						Apply report filters
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={!ready || exporting}
+						onClick={() => void exportCsv()}
+					>
+						{exporting ? "Exporting CSV…" : "Export applied report CSV"}
 					</Button>
+				</div>
+			</div>
+			<section className={styles.filterPanel} aria-labelledby="invoice-dashboard-filter-title">
+				<h3 id="invoice-dashboard-filter-title" className="sr-only">
+					Dashboard filters
+				</h3>
+				<form onSubmit={apply} data-testid="invoice-report-filters">
+					<div className={styles.periodControls}>
+						<div className={styles.presets} role="group" aria-label="Quick date ranges">
+							{presets.map(preset => (
+								<Button
+									key={preset.label}
+									type="button"
+									size="sm"
+									variant="ghost"
+									aria-pressed={applied.from === preset.from && applied.to === preset.to}
+									disabled={
+										!online || !companyId || !userId || Boolean(applied.branchId && !branchesReady)
+									}
+									onClick={() => selectPeriod(preset)}
+								>
+									{preset.label}
+								</Button>
+							))}
+						</div>
+						<div className={styles.dateFields}>
+							<div className="space-y-1.5">
+								<Label htmlFor="invoice-report-from" className="text-xs">
+									From<span className="sr-only"> (Philippine date)</span>
+								</Label>
+								<Input
+									id="invoice-report-from"
+									type="date"
+									value={form.from}
+									onChange={event => setForm(current => ({ ...current, from: event.target.value }))}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor="invoice-report-to" className="text-xs">
+									To<span className="sr-only"> (Philippine date)</span>
+								</Label>
+								<Input
+									id="invoice-report-to"
+									type="date"
+									value={form.to}
+									onChange={event => setForm(current => ({ ...current, to: event.target.value }))}
+								/>
+							</div>
+						</div>
+						<div className={styles.filterActions}>
+							<Button
+								type="button"
+								variant="outline"
+								aria-controls="invoice-report-extra-filters"
+								aria-expanded={advancedFilters}
+								onClick={() => setAdvancedFilters(current => !current)}
+							>
+								{advancedFilters ? "Fewer filters" : "More filters"}
+							</Button>
+							<Button type="submit" disabled={!online || !companyId || !userId}>
+								Apply report filters
+							</Button>
+						</div>
+					</div>
+					<div id="invoice-report-extra-filters" hidden={!advancedFilters}>
+						<div className={styles.filters}>
+							<div className="space-y-1.5">
+								<Label htmlFor="invoice-report-branch">Report branch</Label>
+								<select
+									id="invoice-report-branch"
+									className={selectClass}
+									value={form.branch}
+									disabled={Boolean(workspaceBranchId) || !branchesReady}
+									onChange={event =>
+										setForm(current => ({ ...current, branch: event.target.value }))
+									}
+								>
+									<option value="">All available branches</option>
+									{branches.map(branch => (
+										<option key={branch.id} value={String(branch.id)}>
+											{branch.seriesCode || branch.code
+												? `${branch.seriesCode || branch.code} · `
+												: ""}
+											{branch.name}
+										</option>
+									))}
+								</select>
+							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor="invoice-report-status">Report invoice status</Label>
+								<select
+									id="invoice-report-status"
+									className={selectClass}
+									value={form.status}
+									onChange={event =>
+										setForm(current => ({ ...current, status: event.target.value }))
+									}
+								>
+									<option value="">All invoice statuses</option>
+									{statuses.map(status => (
+										<option key={status} value={status}>
+											{status.replaceAll("_", " ")}
+										</option>
+									))}
+								</select>
+							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor="invoice-report-delivery">Report email status</Label>
+								<select
+									id="invoice-report-delivery"
+									className={selectClass}
+									value={form.delivery}
+									onChange={event =>
+										setForm(current => ({ ...current, delivery: event.target.value }))
+									}
+								>
+									<option value="">All email statuses</option>
+									{Object.entries(deliveryLabels).map(([value, label]) => (
+										<option key={value} value={value}>
+											{label}
+										</option>
+									))}
+								</select>
+							</div>
+							<div className={`${styles.searchField} space-y-1.5`}>
+								<Label htmlFor="invoice-report-search">Report search</Label>
+								<Input
+									id="invoice-report-search"
+									value={form.search}
+									maxLength={100}
+									placeholder="Invoice number or customer"
+									onChange={event =>
+										setForm(current => ({ ...current, search: event.target.value }))
+									}
+								/>
+							</div>
+							{ownBillingAvailable ? (
+								<div className="flex items-center gap-2 self-end pb-2">
+									<input
+										id="invoice-report-own-billing"
+										type="checkbox"
+										className="accent-primary size-4 rounded border"
+										checked={form.ownBillingOnly}
+										onChange={event =>
+											setForm(current => ({ ...current, ownBillingOnly: event.target.checked }))
+										}
+									/>
+									<Label htmlFor="invoice-report-own-billing">ESP own billing only</Label>
+								</div>
+							) : null}
+						</div>
+					</div>
 				</form>
 				{!ownBillingAvailable && (applied.ownBillingOnly || form.ownBillingOnly) ? (
 					<div className="space-y-2 text-sm">
@@ -549,7 +764,17 @@ export function InvoiceReportPanel({
 						{filterError}
 					</p>
 				) : null}
-				<p className={styles.applied} data-testid="invoice-report-applied">
+				<p
+					className={styles.applied}
+					data-testid="invoice-report-applied"
+					hidden={
+						!advancedFilters &&
+						!applied.status &&
+						!applied.deliveryStatus &&
+						!applied.search &&
+						!applied.ownBillingOnly
+					}
+				>
 					Applied report: {applied.from} to {applied.to} · {branchName} ·{" "}
 					{applied.status?.replaceAll("_", " ") || "All invoice statuses"} ·{" "}
 					{applied.deliveryStatus ? deliveryLabels[applied.deliveryStatus] : "All email statuses"}
@@ -581,19 +806,110 @@ export function InvoiceReportPanel({
 					Refreshing the applied report…
 				</p>
 			) : null}
-			{companyId && userId && online ? (
-				<Button
-					type="button"
-					size="sm"
-					variant="ghost"
-					disabled={report.isFetching}
-					onClick={() => void report.refetch()}
-				>
-					Refresh applied report
-				</Button>
-			) : null}
-			{ready && data ? (
+			{data && highlights ? (
 				<>
+					<dl className={styles.metrics} data-testid="invoice-report-financial-totals">
+						{highlights.metrics.map(metric => (
+							<div
+								key={metric.key}
+								className={styles.metric}
+								data-metric={metric.key}
+								data-testid={`invoice-dashboard-${metric.key}`}
+							>
+								<dt>{metric.label}</dt>
+								<dd>
+									<strong>{formatInvoiceReportMoney(metric.value)}</strong>
+									<span>{metric.note}</span>
+								</dd>
+							</div>
+						))}
+						<div className={styles.adjustment} data-testid="invoice-dashboard-credits">
+							<dt>Posted credits</dt>
+							<dd>{formatInvoiceReportMoney(data.totals.credits)}</dd>
+						</div>
+						<div className={styles.adjustment} data-testid="invoice-dashboard-refunds">
+							<dt>Recorded tender refunds</dt>
+							<dd>{formatInvoiceReportMoney(data.totals.tenderRefunds)}</dd>
+						</div>
+					</dl>
+					<div className={styles.analytics} data-has-series={Boolean(data.analytics)}>
+						{data.analytics ? (
+							<InvoiceSalesChart
+								key={appliedKey}
+								from={applied.from}
+								to={applied.to}
+								daily={data.analytics.daily}
+							/>
+						) : null}
+						<section
+							className={styles.activity}
+							aria-labelledby="invoice-dashboard-settlement-title"
+						>
+							<div className={styles.sectionHeading}>
+								<div>
+									<h3 id="invoice-dashboard-settlement-title">Payment summary</h3>
+									<p>For invoices dated in this period</p>
+								</div>
+							</div>
+							{data.totals.netInvoiced !== "0.00" ? (
+								<div className={styles.progress}>
+									<div>
+										<strong>{highlights.appliedShare}%</strong>
+										<span>of net invoiced applied</span>
+									</div>
+									<meter
+										min={0}
+										max={100}
+										value={highlights.appliedShare}
+										aria-label="Share of net invoiced covered by applied payments"
+									/>
+								</div>
+							) : (
+								<p className={styles.zeroBalance}>No net invoiced amount in this selection.</p>
+							)}
+							{data.analytics ? (
+								<dl className={styles.paymentCounts}>
+									<div>
+										<dt>No balance due</dt>
+										<dd>{data.analytics.fullySettledCount.toLocaleString("en-PH")}</dd>
+									</div>
+									<div>
+										<dt>With an open balance</dt>
+										<dd>{data.analytics.openBalanceCount.toLocaleString("en-PH")}</dd>
+									</div>
+								</dl>
+							) : null}
+							<p className={styles.paymentNote}>Payments applied include recorded withholding.</p>
+						</section>
+					</div>
+					<section
+						className={styles.activity}
+						data-testid="invoice-report-counts"
+						aria-labelledby="invoice-dashboard-activity-title"
+					>
+						<div className={styles.sectionHeading}>
+							<h3 id="invoice-dashboard-activity-title">Invoice activity</h3>
+							<p>All matching records</p>
+						</div>
+						<dl className={styles.counts}>
+							{[
+								{ key: "records", label: "Matching records", count: data.totals.recordCount },
+								{ key: "issued", label: "Issued", count: data.totals.issuedCount },
+								{ key: "drafts", label: "Drafts", count: data.totals.draftCount },
+								{ key: "voided", label: "Voided", count: data.totals.voidedCount },
+								{ key: "cancelled", label: "Cancelled", count: data.totals.cancelledCount },
+							].map(item => (
+								<div key={item.key} data-testid={`invoice-dashboard-count-${item.key}`}>
+									<dt>{item.label}</dt>
+									<dd>{item.count.toLocaleString("en-PH")}</dd>
+								</div>
+							))}
+						</dl>
+						<p className={styles.paymentNote}>
+							Verified tender refunds are reported across all matching records and are not
+							subtracted again from net invoiced.
+						</p>
+					</section>
 					<section className={styles.records} aria-labelledby="invoice-dashboard-records-title">
 						<div className={styles.recordsHeading}>
 							<div>
@@ -683,6 +999,11 @@ export function InvoiceReportPanel({
 							</div>
 						</div>
 					</section>
+					<p className={styles.scopeNote}>
+						Sales totals use confirmed electronic invoices and posted credits. Historical source
+						records and manual paper invoices are excluded. SMTP acceptance does not confirm inbox
+						delivery. Generated {generatedTime(data.generatedAt)}.
+					</p>
 				</>
 			) : null}
 			{exportError ? (

@@ -617,7 +617,7 @@ export function InvoiceCreditPanel({
 			) : null}
 			<div className="grid gap-4 lg:grid-cols-2">
 				<div className="space-y-3" data-testid="credit-memo-history">
-					<h4 className="text-xs font-semibold uppercase tracking-wide">Credit memos</h4>
+					<h4 className="text-xs font-semibold tracking-wide uppercase">Credit memos</h4>
 					{memos.map(memo => (
 						<article
 							key={memo.id}
@@ -644,7 +644,7 @@ export function InvoiceCreditPanel({
 									including VAT {currency(memo.outputVatAmount)}
 								</span>
 							</p>
-							<p className="text-muted-foreground break-words text-xs">{memo.returnReason}</p>
+							<p className="text-muted-foreground text-xs break-words">{memo.returnReason}</p>
 							{memo.restock ? (
 								<p className="text-muted-foreground text-xs">
 									Stock restoration requested; posting checks original inventory evidence.
@@ -673,7 +673,7 @@ export function InvoiceCreditPanel({
 					) : null}
 				</div>
 				<div className="space-y-3" data-testid="refund-history">
-					<h4 className="text-xs font-semibold uppercase tracking-wide">Refund records</h4>
+					<h4 className="text-xs font-semibold tracking-wide uppercase">Refund records</h4>
 					{refundRows.map(row => (
 						<article
 							key={row.id}
@@ -698,7 +698,7 @@ export function InvoiceCreditPanel({
 									row.linkedReturnRef ||
 									"Not recorded"}
 							</p>
-							<p className="text-muted-foreground break-words text-xs">{row.refundReason}</p>
+							<p className="text-muted-foreground text-xs break-words">{row.refundReason}</p>
 							{requestActions("refund", row)}
 						</article>
 					))}

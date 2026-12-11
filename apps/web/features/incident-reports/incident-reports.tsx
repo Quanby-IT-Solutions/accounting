@@ -359,8 +359,8 @@ export function IncidentReports({ companyId, userId }: { companyId: string; user
 							<h3 className="font-semibold">
 								Incident #{entry.id} · {category}
 							</h3>
-							<p className="whitespace-pre-wrap break-words">{entry.nature}</p>
-							<p className="whitespace-pre-wrap break-words">
+							<p className="break-words whitespace-pre-wrap">{entry.nature}</p>
+							<p className="break-words whitespace-pre-wrap">
 								Affected systems · {entry.affectedSystems}
 							</p>
 							<dl className="grid gap-2 sm:grid-cols-2">
@@ -376,7 +376,7 @@ export function IncidentReports({ companyId, userId }: { companyId: string; user
 									value ? (
 										<div key={label}>
 											<dt className="text-muted-foreground">{label}</dt>
-											<dd className="whitespace-pre-wrap break-words">{value}</dd>
+											<dd className="break-words whitespace-pre-wrap">{value}</dd>
 										</div>
 									) : null
 								)}
@@ -384,11 +384,11 @@ export function IncidentReports({ companyId, userId }: { companyId: string; user
 							{entry.resolvedAt ? (
 								<dl className="space-y-2">
 									<dt className="font-medium">Corrective action</dt>
-									<dd className="whitespace-pre-wrap break-words">
+									<dd className="break-words whitespace-pre-wrap">
 										{entry.correctiveAction || "Unrecorded"}
 									</dd>
 									<dt className="font-medium">Recurrence prevention</dt>
-									<dd className="whitespace-pre-wrap break-words">
+									<dd className="break-words whitespace-pre-wrap">
 										{entry.prevention || "Unrecorded"}
 									</dd>
 								</dl>

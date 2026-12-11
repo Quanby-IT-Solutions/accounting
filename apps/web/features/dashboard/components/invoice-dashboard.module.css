@@ -3,7 +3,7 @@
 	width: 100%;
 	min-width: 0;
 	max-width: 96rem;
-	gap: 1.75rem;
+	gap: 1.5rem;
 	margin-inline: auto;
 	padding: 1.75rem 1.5rem 2.5rem;
 }
@@ -13,20 +13,13 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 1.25rem;
-}
-
-.eyebrow {
-	margin-bottom: 0.5rem;
-	color: var(--muted-foreground);
-	font-size: 0.6875rem;
-	font-weight: 600;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
+	border-bottom: 1px solid var(--workspace-border);
+	padding-bottom: 1.25rem;
 }
 
 .title {
 	color: var(--foreground);
-	font-size: clamp(1.5rem, 2.5vw, 2rem);
+	font-size: clamp(1.625rem, 2.5vw, 2.125rem);
 	font-weight: 650;
 	line-height: 1.2;
 	letter-spacing: -0.035em;
@@ -34,7 +27,7 @@
 
 .description {
 	max-width: 42rem;
-	margin-top: 0.625rem;
+	margin-top: 0.375rem;
 	color: var(--muted-foreground);
 	font-size: 0.875rem;
 	line-height: 1.6;

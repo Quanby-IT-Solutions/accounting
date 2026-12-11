@@ -29,15 +29,21 @@ import {
 } from "./invoice-report-policy"
 import { invoiceReportQuery } from "./invoice-report-query"
 
-type ReportRow = V1Outputs["invoiceReports"]["overview"]["rows"][number]
-type Totals = V1Outputs["invoiceReports"]["overview"]["totals"]
+type Overview = V1Outputs["invoiceReports"]["overview"]
+type ReportRow = Overview["rows"][number]
+type Totals = Overview["totals"]
 type RawRow = Omit<
 	ReportRow,
 	"creditAmount" | "netAmount" | "outstanding" | "tenderRefunds" | "includedInTotals"
 > &
 	InvoiceReportAmountFacts
 type RawTotals = { [K in keyof Totals]: string }
-type QueryResult = { totals: RawTotals; rows: RawRow[]; invalid: boolean }
+type QueryResult = {
+	totals: RawTotals
+	rows: RawRow[]
+	analytics: Overview["analytics"]
+	invalid: boolean
+}
 type WorkspaceUser = Pick<CurrentActor, "isAdmin" | "role"> & { branchId: number | null }
 const resultRows = <T>(value: unknown): T[] =>
 	Array.isArray(value) ? value : ((value as { rows?: T[] } | null)?.rows ?? [])
@@ -156,6 +162,7 @@ export class InvoiceReportsService {
 			return {
 				filters,
 				totals,
+				analytics: report.analytics,
 				rows: report.rows.map(row => this.row(row)),
 				ownBillingAvailable: workspace.ownBillingAvailable,
 			}
@@ -164,15 +171,13 @@ export class InvoiceReportsService {
 		}
 	}
 
-	async overview(
-		input: InvoiceReportInput,
-		actorId: string
-	): Promise<V1Outputs["invoiceReports"]["overview"]> {
+	async overview(input: InvoiceReportInput, actorId: string): Promise<Overview> {
 		const report = await this.query(input, actorId, INVOICE_REPORT_PREVIEW_LIMIT)
 		return {
 			ownBillingAvailable: report.ownBillingAvailable,
 			generatedAt: new Date().toISOString(),
 			totals: report.totals,
+			analytics: report.analytics,
 			rows: report.rows,
 			rowLimit: INVOICE_REPORT_PREVIEW_LIMIT,
 			truncated: report.totals.recordCount > report.rows.length,

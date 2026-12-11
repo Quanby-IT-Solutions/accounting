@@ -13,9 +13,9 @@
 		"start": "node dist/main.js",
 		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\"",
 		"lint:fix": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
-		"test": "jest",
+		"test": "node test/run-unit-tests.mjs",
 		"test:watch": "jest --watch",
-		"test:cov": "jest --coverage",
+		"test:cov": "node test/run-unit-tests.mjs --coverage",
 		"test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
 		"test:e2e": "jest --config ./test/jest-e2e.json",
 		"typecheck": "tsc --noEmit"

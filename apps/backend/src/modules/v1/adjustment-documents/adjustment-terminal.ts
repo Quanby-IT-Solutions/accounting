@@ -79,7 +79,11 @@ export async function resolveAdjustmentTerminal(
 					.orderBy(desc(posTerminals.isActive), asc(posTerminals.id))
 					.limit(20)
 	if (branchTerminals.length > 0) {
-		return chooseAdjustmentTerminal({ invoiceTerminal: null, branchTerminals, companyTerminals: [] })
+		return chooseAdjustmentTerminal({
+			invoiceTerminal: null,
+			branchTerminals,
+			companyTerminals: [],
+		})
 	}
 
 	const companyTerminals = await db
