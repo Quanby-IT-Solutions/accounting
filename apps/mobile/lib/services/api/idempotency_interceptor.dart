@@ -48,6 +48,10 @@ enum WriteOperation {
   /// SET-4: archives or restores one tax configuration
   /// (`PATCH /setup/records/tax/{id}/status`). Not resent automatically.
   taxStatus('tax.status', replaySafe: false),
+  /// resent automatically: its replay e2e test has not run.
+  branchSave('branch.save', replaySafe: false),
+  /// SET-5: saves one branch's series for one document type
+  branchSeriesSave('branchSeries.save', replaySafe: false),
 
   /// INV-6: creates and posts one cash invoice
   /// (`POST /sales-invoice-official-receipt/invoices`). Never resent

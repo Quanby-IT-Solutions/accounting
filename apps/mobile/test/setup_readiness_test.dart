@@ -296,6 +296,8 @@ void main() {
           WriteOperation.taxCreate,
           WriteOperation.taxUpdate,
           WriteOperation.taxStatus,
+          WriteOperation.branchSave,
+          WriteOperation.branchSeriesSave,
           WriteOperation.invoiceCreate,
           WriteOperation.invoiceUpdate,
           WriteOperation.invoicePost,
