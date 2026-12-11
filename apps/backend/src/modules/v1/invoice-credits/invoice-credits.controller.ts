@@ -13,9 +13,10 @@ import { InvoiceCreditsService } from "./invoice-credits.service"
 
 /**
  * The credit and refund histories and a posted memo's PDF (CRD-1), a credit
- * memo request (CRD-2), its approval or rejection (CRD-3), and its posting
- * (CRD-4) audit a page-grant or read-only refusal (P15): the caller gets
- * the same 403, and one masked `audit_logs` row is written.
+ * memo request (CRD-2), its approval or rejection (CRD-3), its posting
+ * (CRD-4), and a refund's cap and request (CRD-5) audit a page-grant or
+ * read-only refusal (P15): the caller gets the same 403, and one masked
+ * `audit_logs` row is written.
  * The other writes are left unmarked here. This is exactly
  * `@AuditPageDenial(...)` (`SetMetadata(AUDIT_PAGE_DENIAL, audit)`).
  */
@@ -24,6 +25,7 @@ const auditCreditRead = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditDecision = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
+const auditRefundRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 
 @Controller()
 @RequireAnyPage("/accounting/sales-invoice")
@@ -118,6 +120,15 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditCreditRead
+	@Implement(v1.invoiceCredits.refundableBalance)
+	async refundableBalance(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.refundableBalance).handler(async ({ input }) =>
+			this.run(() => this.refunds.refundableFor(input, session.user.id))
+		)
+	}
+
+	@auditRefundRequest
 	@Implement(v1.invoiceCredits.requestRefund)
 	async requestRefund(@Session() session: UserSession) {
 		return implement(v1.invoiceCredits.requestRefund).handler(async ({ input }) =>

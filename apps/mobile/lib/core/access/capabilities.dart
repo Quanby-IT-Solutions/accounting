@@ -194,7 +194,11 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.creditMemoPost:
         f.write(GrantRoutes.salesInvoice) ||
         f.write(GrantRoutes.salesInvoiceOfficialReceipt),
-    Capability.creditRefundManage: f.write(GrantRoutes.creditMemo),
+    // The server's rule (CRD-5): refunds need write authority and
+    // `/accounting/sales-invoice`, opened by either invoice grant.
+    Capability.creditRefundManage:
+        f.write(GrantRoutes.salesInvoice) ||
+        f.write(GrantRoutes.salesInvoiceOfficialReceipt),
     Capability.setupCompanyManage: f.write(GrantRoutes.companyProfile),
     Capability.setupInvoiceManage: f.write(GrantRoutes.invoiceSetup),
     Capability.setupTaxManage: f.write(GrantRoutes.taxConfiguration),

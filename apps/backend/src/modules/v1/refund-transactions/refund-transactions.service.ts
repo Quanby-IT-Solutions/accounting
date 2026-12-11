@@ -950,6 +950,119 @@ export class RefundTransactionsService {
 		}
 	}
 
+	/**
+	 * The two caps on a refund linked to a posted credit memo (CRD-5): the
+	 * recorded tender left to refund (posted payments, less withholding and the
+	 * effective charge, settled and pending refunds) and the memo's remaining
+	 * credit. Extracted unchanged from `getRefundableBalance`.
+	 */
+	private async linkedRefundCaps(
+		invoice: Awaited<ReturnType<RefundTransactionsService["getInvoice"]>>,
+		workspace: RefundWorkspace,
+		client: any,
+		state: Awaited<ReturnType<RefundTransactionsService["refundFinancialState"]>>,
+		linked: typeof salesReturns.$inferSelect,
+		excludeRefundId?: number
+	) {
+		const payments: (typeof salesPayments.$inferSelect)[] = await client
+			.select()
+			.from(salesPayments)
+			.where(
+				and(
+					eq(salesPayments.salesInvoiceId, invoice.id),
+					eq(salesPayments.status, "posted"),
+					isNull(salesPayments.reversalJournalEntryId),
+					isNotNull(salesPayments.canonicalJournalEntryId)
+				)
+			)
+		let tender = 0n,
+			withholding = 0n
+		for (const payment of payments) {
+			if (!payment.canonicalJournalEntryId)
+				throw new BadRequestException("The original payment has no verified posting evidence.")
+			await this.getOwnedJournal(
+				payment.canonicalJournalEntryId,
+				invoice,
+				workspace,
+				client,
+				"payments",
+				payment.id
+			)
+			if (payment.paymentMethod !== "credit") tender += this.moneyCents(payment.amount)
+			if (payment.ewalletProvider?.trim().startsWith("{")) {
+				let meta: { withholdingApplied?: unknown }
+				try {
+					meta = JSON.parse(payment.ewalletProvider)
+				} catch {
+					throw new BadRequestException(
+						"The original payment evidence needs review before refunding tender."
+					)
+				}
+				if (meta.withholdingApplied !== undefined)
+					withholding += this.moneyCents(String(meta.withholdingApplied))
+			}
+		}
+		const postedRefunds = state.activeRefunds.filter(
+			row => row.refundedAt.getTime() > 0 && row.reversalJournalEntryId !== null
+		)
+		const settled = postedRefunds.reduce((sum, row) => sum + this.moneyCents(row.refundAmount), 0n)
+		const pending = state.activeRefunds
+			.filter(row => row.id !== excludeRefundId && row.refundedAt.getTime() <= 0)
+			.reduce((sum, row) => sum + this.moneyCents(row.refundAmount), 0n)
+		const postedReturns = state.activeReturns.filter(
+			row => row.returnedAt.getTime() > 0 && row.reversalJournalEntryId !== null
+		)
+		const postedLinkedIds = new Set(
+			postedReturns.map(row => row.linkedRefundId).filter((id): id is number => id !== null)
+		)
+		const effective =
+			this.moneyCents(invoice.netAmount) -
+			postedReturns.reduce((sum, row) => sum + this.moneyCents(row.returnAmount), 0n) -
+			postedRefunds
+				.filter(row => !postedLinkedIds.has(row.id))
+				.reduce((sum, row) => sum + this.moneyCents(row.refundAmount), 0n)
+		const charge = effective > withholding ? effective - withholding : 0n
+		const overpayment = tender - settled - charge - pending
+		const alreadySettled = postedRefunds.find(row => row.id === linked.linkedRefundId)
+		const memoRemaining =
+			this.moneyCents(linked.returnAmount) -
+			(alreadySettled ? this.moneyCents(alreadySettled.refundAmount) : 0n)
+		return { overpayment, memoRemaining }
+	}
+
+	/**
+	 * CRD-5: the server's caps for a refund linked to [linkedReturnRef] before
+	 * it is requested (`invoiceCredits.refundableBalance`). Read-only: the
+	 * transaction only takes the same row locks as a request's checks.
+	 */
+	async refundableFor(input: { salesInvoiceId: number; linkedReturnRef: string }, actorId: string) {
+		await this.requireWorkspace(actorId)
+		return this.db.transaction(async tx => {
+			const workspace = await this.requireWorkspace(actorId, false, tx)
+			const invoice = await this.getInvoice(input.salesInvoiceId, workspace, tx)
+			const linked = await this.selectLinkedReturn(input.linkedReturnRef, invoice.id, workspace, tx)
+			if (linked.returnedAt.getTime() <= 0 || !linked.reversalJournalEntryId)
+				throw new BadRequestException("Post the linked credit memo before recording its refund.")
+			const state = await this.refundFinancialState(invoice, workspace, tx)
+			const { overpayment, memoRemaining } = await this.linkedRefundCaps(
+				invoice,
+				workspace,
+				tx,
+				state,
+				linked
+			)
+			const tender = overpayment > 0n ? overpayment : 0n
+			const credit = memoRemaining > 0n ? memoRemaining : 0n
+			return {
+				salesInvoiceId: invoice.id,
+				linkedReturnRef: linked.returnNo,
+				maximum: toMoney(Number(tender < credit ? tender : credit) / 100),
+				creditRemaining: toMoney(Number(credit) / 100),
+				refundableTender: toMoney(Number(tender) / 100),
+			}
+		})
+	}
+
 	private async getRefundableBalance(
 		salesInvoiceId: number,
 		workspace: RefundWorkspace,
@@ -969,72 +1082,14 @@ export class RefundTransactionsService {
 			if (isRejectedReason(linked.reason))
 				throw new BadRequestException("The linked credit memo was rejected.")
 			if (linked.returnedAt.getTime() <= 0 || !linked.reversalJournalEntryId) return 0
-			const payments: (typeof salesPayments.$inferSelect)[] = await client
-				.select()
-				.from(salesPayments)
-				.where(
-					and(
-						eq(salesPayments.salesInvoiceId, invoice.id),
-						eq(salesPayments.status, "posted"),
-						isNull(salesPayments.reversalJournalEntryId),
-						isNotNull(salesPayments.canonicalJournalEntryId)
-					)
-				)
-			let tender = 0n,
-				withholding = 0n
-			for (const payment of payments) {
-				if (!payment.canonicalJournalEntryId)
-					throw new BadRequestException("The original payment has no verified posting evidence.")
-				await this.getOwnedJournal(
-					payment.canonicalJournalEntryId,
-					invoice,
-					workspace,
-					client,
-					"payments",
-					payment.id
-				)
-				if (payment.paymentMethod !== "credit") tender += this.moneyCents(payment.amount)
-				if (payment.ewalletProvider?.trim().startsWith("{")) {
-					let meta: { withholdingApplied?: unknown }
-					try {
-						meta = JSON.parse(payment.ewalletProvider)
-					} catch {
-						throw new BadRequestException(
-							"The original payment evidence needs review before refunding tender."
-						)
-					}
-					if (meta.withholdingApplied !== undefined)
-						withholding += this.moneyCents(String(meta.withholdingApplied))
-				}
-			}
-			const postedRefunds = state.activeRefunds.filter(
-				row => row.refundedAt.getTime() > 0 && row.reversalJournalEntryId !== null
+			const { overpayment, memoRemaining } = await this.linkedRefundCaps(
+				invoice,
+				workspace,
+				client,
+				state,
+				linked,
+				excludeRefundId
 			)
-			const settled = postedRefunds.reduce(
-				(sum, row) => sum + this.moneyCents(row.refundAmount),
-				0n
-			)
-			const pending = state.activeRefunds
-				.filter(row => row.id !== excludeRefundId && row.refundedAt.getTime() <= 0)
-				.reduce((sum, row) => sum + this.moneyCents(row.refundAmount), 0n)
-			const postedReturns = state.activeReturns.filter(
-				row => row.returnedAt.getTime() > 0 && row.reversalJournalEntryId !== null
-			)
-			const postedLinkedIds = new Set(
-				postedReturns.map(row => row.linkedRefundId).filter((id): id is number => id !== null)
-			)
-			const effective =
-				this.moneyCents(invoice.netAmount) -
-				postedReturns.reduce((sum, row) => sum + this.moneyCents(row.returnAmount), 0n) -
-				postedRefunds
-					.filter(row => !postedLinkedIds.has(row.id))
-					.reduce((sum, row) => sum + this.moneyCents(row.refundAmount), 0n)
-			const charge = effective > withholding ? effective - withholding : 0n
-			const overpayment = tender - settled - charge - pending
-			const alreadySettled = postedRefunds.find(row => row.id === linked.linkedRefundId)
-			const memoRemaining =
-				this.moneyCents(linked.returnAmount) -
-				(alreadySettled ? this.moneyCents(alreadySettled.refundAmount) : 0n)
 			const available = overpayment < memoRemaining ? overpayment : memoRemaining
 			return Number(available > 0n ? available : 0n) / 100
 		}

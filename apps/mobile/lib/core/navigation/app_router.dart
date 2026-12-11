@@ -26,6 +26,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/refund_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
@@ -473,6 +474,22 @@ GoRouter appRouter(Ref ref) {
               return id == null || id <= 0
                   ? const StateView(ViewState.failed)
                   : CreditRequestScreen(invoiceId: id);
+            },
+          ),
+          // Request a refund linked to a posted credit memo (CRD-5);
+          // `?memo=<id>` picks the memo.
+          GoRoute(
+            path: '/credit-memos/invoices/:id/refund',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              return id == null || id <= 0
+                  ? const StateView(ViewState.failed)
+                  : RefundRequestScreen(
+                      invoiceId: id,
+                      memoId: int.tryParse(
+                        state.uri.queryParameters['memo'] ?? '',
+                      ),
+                    );
             },
           ),
           GoRoute(
