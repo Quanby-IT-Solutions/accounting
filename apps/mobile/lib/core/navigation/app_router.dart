@@ -318,10 +318,10 @@ GoRouter appRouter(Ref ref) {
                 'credit-memos' => const CreditMemosScreen(),
                 // Company identity and registration (SET-1).
                 'company-profile' => const CompanyProfileScreen(),
-                // POS terminals (SET-6).
-                'terminals' => const PosTerminalsScreen(),
                 // Customers (SET-7).
                 'customers' => const CustomersScreen(),
+                // POS terminals (SET-6).
+                'terminals' => const PosTerminalsScreen(),
                 // Products and services (SET-8).
                 'products-services' => const ProductsServicesScreen(),
                 _ => DestinationPage(destination),
