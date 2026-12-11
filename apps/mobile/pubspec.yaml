@@ -50,6 +50,8 @@ dependencies:
   sqlite3: ^2.7.0
   sqlcipher_flutter_libs: ^0.6.7
   printing: ^5.15.1
+  # OFF-5: prints the manual invoice history (already locked via printing).
+  pdf: ^3.13.1
   share_plus: ^13.3.1
   # INV-12: photograph or pick a source document for OCR. HEIC photos are
   # converted to JPEG on the phone before upload.

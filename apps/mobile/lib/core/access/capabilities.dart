@@ -211,7 +211,10 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.setupCatalogManage: f.write(GrantRoutes.productsServices),
     Capability.setupUserManage:
         f.write(GrantRoutes.userManagement) && f.administrator,
-    Capability.downtimeManualView: f.grant(GrantRoutes.manualInvoices),
+    // OFF-5: the server's rule for GET /einvoice/manual-invoices.
+    Capability.downtimeManualView:
+        f.grant(GrantRoutes.manualInvoices) ||
+        f.grant(GrantRoutes.salesInvoice),
     Capability.downtimeNumbersView: f.grant(GrantRoutes.offlineOfficialNumbers),
     Capability.downtimeReconciliationView: f.grant(
       GrantRoutes.offlineReconciliation,

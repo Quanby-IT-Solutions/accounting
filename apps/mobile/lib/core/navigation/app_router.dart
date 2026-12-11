@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
@@ -470,6 +471,35 @@ GoRouter appRouter(Ref ref) {
                                 : null,
                           ),
                         ),
+                      // Manual invoice record and its copy (OFF-5).
+                      if (destination.path == manualHistoryPath)
+                        GoRoute(
+                          path: ':record',
+                          builder: (context, state) =>
+                              ManualInvoiceDetailScreen(
+                                recordKey: state.pathParameters['record']!,
+                              ),
+                          routes: [
+                            GoRoute(
+                              path: 'copy',
+                              builder: (context, state) {
+                                final key = state.pathParameters['record']!;
+                                final id = key.startsWith('paper-')
+                                    ? int.tryParse(key.substring(6))
+                                    : null;
+                                return id == null
+                                    ? const StateView(
+                                        ViewState.empty,
+                                        title: 'No copy',
+                                        message:
+                                            'Only a paper register record has '
+                                            'a source-record copy.',
+                                      )
+                                    : PaperSourceCopyScreen(recordId: id);
+                              },
+                            ),
+                          ],
+                        ),
                       if (destination.path == '/more/account')
                         GoRoute(
                           path: AppRoutes.security.substring(
@@ -516,6 +546,8 @@ GoRouter appRouter(Ref ref) {
 Widget destinationScreen(Destination destination) => switch (destination.id) {
   // Offline drafts and their actions (OFF-2; sync is OFF-3).
   'offline-queue' => OfflineQueueScreen(destination),
+  // Manual invoices recorded during downtime (OFF-5).
+  'downtime-records' => const ManualInvoiceHistoryScreen(),
   // Own profile, avatar and signature (ACC-6). Gated by the
   // screen: without the grant it opens read-only.
   'account' => const AccountScreen(),

@@ -158,6 +158,20 @@ class ApiConstants {
   /// Syncs one offline draft (`POST /offline/sync`, OFF-3).
   static String get offlineSync => '$versionedUrl/offline/sync';
 
+  /// Legacy manual invoices of a period (`einvoiceFunctional.manualInvoices`,
+  /// OFF-5), scoped to the workspace branch.
+  static String get manualInvoices => '$versionedUrl/einvoice/manual-invoices';
+
+  /// The downtime report (`einvoiceFunctional.downtimeInvoices`); OFF-5 reads
+  /// only its paper register rows, in All branches.
+  static String get downtimeInvoices =>
+      '$versionedUrl/einvoice/downtime-invoices';
+
+  /// A paper register record's source-record PDF copy (`/{id}/copy`, OFF-5).
+  /// The server answers only in All branches.
+  static String get downtimePaperInvoices =>
+      '$versionedUrl/einvoice/downtime-paper-invoices';
+
   /// An invoice's buyer delivery attempts
   /// (`einvoiceFunctional.buyerDeliveryHistory`, DLV-2).
   static String get buyerDeliveryHistory =>

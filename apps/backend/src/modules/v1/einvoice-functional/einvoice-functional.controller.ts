@@ -34,6 +34,16 @@ const deliveryHistoryAudit: PageDenialAudit = {
 	module: "sales-invoice",
 	entityName: "Buyer delivery history",
 }
+// OFF-5: the manual invoice history (legacy rows) and the paper register rows
+// it reads from the downtime report audit their page-grant refusals.
+const manualInvoiceHistoryAudit: PageDenialAudit = {
+	module: "manual-invoices",
+	entityName: "Manual invoice history",
+}
+const downtimeReportAudit: PageDenialAudit = {
+	module: "manual-invoices",
+	entityName: "Downtime invoice report",
+}
 
 @Controller()
 export class EinvoiceFunctionalController {
@@ -56,6 +66,7 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.manualInvoices)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/manual-invoices")
+	@SetMetadata(AUDIT_PAGE_DENIAL, manualInvoiceHistoryAudit)
 	async manualInvoices(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.manualInvoices).handler(async ({ input }) =>
 			this.service.manualInvoices(input, session.user.id)
@@ -201,6 +212,7 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.downtimeInvoices)
 	@RequireAnyPage(...REPORT_PAGES)
+	@SetMetadata(AUDIT_PAGE_DENIAL, downtimeReportAudit)
 	async downtimeInvoices(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.downtimeInvoices).handler(async ({ input }) =>
 			this.offlineSerial.downtimeReport(input, session.user.id)
