@@ -45,9 +45,9 @@ import {
 	requireCurrentActor,
 	requireHomeActor,
 } from "@/common/security/actor-policy"
-import { isSelfProfileChange } from "@/common/security/self-profile"
 import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
 import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
+import { isSelfProfileChange } from "@/common/security/self-profile"
 
 import { assertCompanyStorageKey, detectUploadType } from "../../upload/upload-policy"
 import { SecurityEventsService } from "../security-events/security-events.service"

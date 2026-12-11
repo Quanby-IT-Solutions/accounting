@@ -66,13 +66,11 @@ describe("SET-9 routes without receipts", () => {
 		expect(mockTouched).toEqual([])
 	})
 
-	it.each([
-		"/api/v1/users",
-		"/api/v1/users/staff-1",
-		"/api/v1/einvoice/send",
-		"/api/v1/authors",
-	])("still keeps a receipt for %s", async url => {
-		await send(url)
-		expect(mockTouched).toContain("insert")
-	})
+	it.each(["/api/v1/users", "/api/v1/users/staff-1", "/api/v1/einvoice/send", "/api/v1/authors"])(
+		"still keeps a receipt for %s",
+		async url => {
+			await send(url)
+			expect(mockTouched).toContain("insert")
+		}
+	)
 })

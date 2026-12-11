@@ -94,22 +94,21 @@ describe("SET-9 staff account rules", () => {
 	it.each([
 		["role", { role: "accountant", branchId: 11 }, "You cannot change your own role."],
 		["admin flag", { isAdmin: false }, "You cannot change your own role."],
-		[
-			"deactivation",
-			{ isSuspended: true },
-			"You cannot delete or deactivate your own account.",
-		],
-	])("rejects an Admin's own %s change, even with another Admin", async (_name, change, message) => {
-		// A platform Admin may send the admin flag; the self rule still holds.
-		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
-		try {
-			const { service, updates } = fixture(admin)
-			await expect(service.update(admin.id, change, admin.id)).rejects.toThrow(message)
-			expect(updates).toHaveLength(0)
-		} finally {
-			delete process.env.PLATFORM_ADMIN_USER_IDS
+		["deactivation", { isSuspended: true }, "You cannot delete or deactivate your own account."],
+	])(
+		"rejects an Admin's own %s change, even with another Admin",
+		async (_name, change, message) => {
+			// A platform Admin may send the admin flag; the self rule still holds.
+			process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+			try {
+				const { service, updates } = fixture(admin)
+				await expect(service.update(admin.id, change, admin.id)).rejects.toThrow(message)
+				expect(updates).toHaveLength(0)
+			} finally {
+				delete process.env.PLATFORM_ADMIN_USER_IDS
+			}
 		}
-	})
+	)
 
 	it("lets an Admin save their own name with the role they already have", async () => {
 		const { service, updates, deleted } = fixture(admin)

@@ -127,17 +127,19 @@ describe("SET-9 own account in a read-only workspace", () => {
 		workspaceRole: "viewer",
 	} as const
 
-	it.each([{ position: "x" }, { username: "x" }, { email: "x@example.test" }, { role: "accountant" }])(
-		"refuses and audits as read-only: %j",
-		async body => {
-			await expect(fixture({ ...own, body }).run()).rejects.toMatchObject({
-				status: 403,
-				message: "This client workspace is read-only",
-			})
-			expect(audited()).toHaveLength(1)
-			expect(audited()[0]).toMatchObject({ newValues: { reason: "read_only_workspace" } })
-		}
-	)
+	it.each([
+		{ position: "x" },
+		{ username: "x" },
+		{ email: "x@example.test" },
+		{ role: "accountant" },
+	])("refuses and audits as read-only: %j", async body => {
+		await expect(fixture({ ...own, body }).run()).rejects.toMatchObject({
+			status: 403,
+			message: "This client workspace is read-only",
+		})
+		expect(audited()).toHaveLength(1)
+		expect(audited()[0]).toMatchObject({ newValues: { reason: "read_only_workspace" } })
+	})
 
 	it("still allows a profile-only edit", async () => {
 		await expect(fixture({ ...own, body: { name: "Me" } }).run()).resolves.toBe(true)

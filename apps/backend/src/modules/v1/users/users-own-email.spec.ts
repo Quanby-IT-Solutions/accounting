@@ -109,11 +109,7 @@ describe("SET-9 own email", () => {
 
 	it("lets the only Admin save the same email in another case, with a new name", async () => {
 		const { service, updates } = fixture({ ...admin, email: "Admin@Example.test" }, [])
-		await service.update(
-			admin.id,
-			{ email: "admin@example.test", name: "Renamed" },
-			admin.id
-		)
+		await service.update(admin.id, { email: "admin@example.test", name: "Renamed" }, admin.id)
 		expect(updates).toHaveLength(1)
 	})
 

@@ -172,9 +172,7 @@ describe("SET-9 own profile", () => {
 	const own = { handler: "updateUser", method: "PATCH", path: "/api/v1/users/a" } as const
 
 	it("stays open to an accountant editing their own name", async () => {
-		await expect(fixture({ ...own, actor: staff, body: { name: "Me" } }).run()).resolves.toBe(
-			true
-		)
+		await expect(fixture({ ...own, actor: staff, body: { name: "Me" } }).run()).resolves.toBe(true)
 		expect(audited()).toHaveLength(0)
 	})
 
