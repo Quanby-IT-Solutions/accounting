@@ -13,6 +13,7 @@ import 'package:mobile/features/invoices/data/ocr_upload.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
@@ -54,6 +55,7 @@ class InvoiceDraftScreen extends ConsumerStatefulWidget {
 class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   final _buyerName = TextEditingController();
   final _notes = TextEditingController();
+  final _terms = TextEditingController();
   late final UnsavedChanges _unsaved;
   late final InvoiceDraftController _draft;
 
@@ -92,6 +94,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     if (_buyerName.text != name) _buyerName.text = name;
     // A switch or Clear empties it; an applied scan fills it (INV-13).
     if (_notes.text != _draft.notes) _notes.text = _draft.notes;
+    if (_draft.terms.isEmpty && _terms.text.isNotEmpty) _terms.clear();
   }
 
   @override
@@ -102,7 +105,27 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       ..dispose();
     _buyerName.dispose();
     _notes.dispose();
+    _terms.dispose();
     super.dispose();
+  }
+
+  /// INV-7: the charge sale's due date, from today on.
+  Future<void> _pickDueDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final current = DateTime.tryParse(_draft.dueDate);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current != null && !current.isBefore(today)
+          ? current
+          : today,
+      firstDate: today,
+      lastDate: DateTime(today.year + 5, 12, 31),
+      helpText: 'Due date',
+    );
+    if (picked != null && mounted) {
+      _draft.setDueDate(previewRequestDate(picked));
+    }
   }
 
   Future<void> _pickCustomer() async {
@@ -220,6 +243,12 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                       controller: _draft,
                       nameController: _buyerName,
                       onPickCustomer: _pickCustomer,
+                    ),
+                    const Divider(height: 32),
+                    InvoiceSaleSection(
+                      controller: _draft,
+                      termsController: _terms,
+                      onPickDueDate: _pickDueDate,
                     ),
                     const Divider(height: 32),
                     InvoiceLinesSection(
