@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mobile/features/invoices/data/invoice_benefit.dart';
+import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -56,6 +59,10 @@ enum SubmitPhase {
 
   /// The answer was lost: it may or may not have been posted (P08).
   unknown,
+
+  /// INV-8: the record is saved on the server as a draft and not posted yet
+  /// (Save & Post mode, [InvoiceDraftController.recordId]).
+  saved,
 }
 
 /// Shown when the operation could not be saved on the phone (nothing sent).
@@ -67,6 +74,8 @@ const linePreviewFields = {'quantity', 'unitPrice'};
 
 /// INV-9: the invoice field the CWT entry shows its own error under.
 const withholdingPreviewField = 'withholdingTax';
+/// INV-7: the charge-sale fields that show their own error under the field.
+const chargePreviewFields = {'salesType', 'dueDate', 'terms'};
 
 /// The new-invoice editor's state (INV-5): the buyer, the lines, the notes
 /// and the server preview. The section widgets read it and call it; it owns
@@ -85,11 +94,16 @@ class InvoiceDraftController extends ChangeNotifier {
     create,
     OperationRecordStore Function()? records,
     this.onRegisterStale,
+    Future<SavedDraft> Function(int id, Map<String, Object?> body, String key)?
+    update,
+    Future<PostedInvoice> Function(int id, String key)? post,
   }) : _send = send,
        _workspace = workspace,
        _clock = clock ?? DateTime.now,
        _create = create,
-       _records = records;
+       _records = records,
+       _update = update,
+       _post = post;
 
   final Future<InvoicePreview> Function(Map<String, Object?> body) _send;
   final Duration debounce;
@@ -112,6 +126,9 @@ class InvoiceDraftController extends ChangeNotifier {
   String? _verifiedKey;
   String? _verifiedDate;
   bool _reverify = false;
+  SaleType _saleType = SaleType.cash;
+  String _dueDate = '';
+  String _terms = '';
 
   PreviewPhase _phase = PreviewPhase.idle;
   InvoicePreview? _preview;
@@ -141,6 +158,25 @@ class InvoiceDraftController extends ChangeNotifier {
   /// INV-10 AC3: the beneficiary, date or lines changed after verification,
   /// so the ticks were cleared and must be given again.
   bool get reverificationRequired => _reverify;
+
+  /// INV-7: the sale type chosen. See [effectiveSaleType] for the one sent.
+  SaleType get saleType => _saleType;
+
+  /// The due date as `YYYY-MM-DD`, or empty.
+  String get dueDate => _dueDate;
+  String get terms => _terms;
+
+  /// A charge sale needs a picked customer record that can carry a
+  /// receivable: not a typed name, and not the protected walk-in (AC1).
+  bool get canCharge => _buyer.customer != null && !_buyer.locked;
+
+  /// The sale type sent: a charge only while [canCharge]; otherwise cash.
+  SaleType get effectiveSaleType => _saleType == SaleType.charge && canCharge
+      ? SaleType.charge
+      : SaleType.cash;
+
+  /// Whether the due date and terms fields are shown (AC1).
+  bool get showsChargeFields => effectiveSaleType == SaleType.charge;
   PreviewPhase get phase => _phase;
 
   /// INV-9 AC4: the totals on screen are the server's answer to earlier
@@ -154,6 +190,41 @@ class InvoiceDraftController extends ChangeNotifier {
   InvoicePreview? get preview => _preview;
   Object? get failure => _failure;
   bool get dirty => _dirty;
+
+  // INV-13: entries applied from an OCR scan, marked "from OCR" until the
+  // user changes them.
+  final _fromOcr = <String>{};
+
+  bool get buyerFromOcr => _fromOcr.contains('buyer');
+  bool get notesFromOcr => _fromOcr.contains('notes');
+  bool lineFromOcr(int index) => _fromOcr.contains('line:${_lineKeys[index]}');
+  bool get hasOcrEntries => _fromOcr.isNotEmpty;
+
+  /// Applies what the user confirmed from a scan (or a strong result into
+  /// an empty editor, AC1). Only the entries in [choice] change: the buyer
+  /// and notes are replaced, lines are added. Returns `false`, changing
+  /// nothing, while the entries are locked.
+  bool applyOcr(OcrApplyChoice choice) {
+    if (locked || choice.isEmpty) return false;
+    final buyer = choice.buyer;
+    if (buyer != null) {
+      _buyer = buyer;
+      _fromOcr.add('buyer');
+    }
+    final notes = choice.notes;
+    if (notes != null) {
+      _notes = notes;
+      _fromOcr.add('notes');
+    }
+    for (final line in choice.lines) {
+      _lines.add(line);
+      final key = _nextLineKey++;
+      _lineKeys.add(key);
+      _fromOcr.add('line:$key');
+    }
+    _changed();
+    return true;
+  }
 
   /// Whether the server is asked: a buyer name, at least one line and a
   /// concrete branch.
@@ -169,7 +240,10 @@ class InvoiceDraftController extends ChangeNotifier {
       _lines.isNotEmpty ||
       _notes.trim().isNotEmpty ||
       _withholding.trim().isNotEmpty ||
-      _benefit.selected;
+      _benefit.selected ||
+      _saleType != SaleType.cash ||
+      _dueDate.isNotEmpty ||
+      _terms.trim().isNotEmpty;
 
   /// The reasons the server gave for line [index]'s [field].
   List<String> lineFieldErrors(int index, String field) => [
@@ -205,14 +279,23 @@ class InvoiceDraftController extends ChangeNotifier {
         error.message,
   ];
 
+  /// The reasons about a charge-sale [field] (`dueDate`, `terms` or
+  /// `salesType`), shown under that field (INV-7).
+  List<String> chargeFieldErrors(String field) => [
+    for (final error in _errors)
+      if (error.line == null && error.field == field) error.message,
+  ];
+
   /// The reasons about the whole invoice, or about a line the editor does
-  /// not hold.
+  /// not hold. A charge field's reason is here while its field is hidden.
   List<String> get invoiceErrors => [
     for (final error in _errors)
       if ((error.line == null &&
               error.field != 'customerId' &&
               error.field != withholdingPreviewField &&
-              !benefitPreviewFields.contains(error.field)) ||
+              !benefitPreviewFields.contains(error.field) &&
+              !(showsChargeFields &&
+                  chargePreviewFields.contains(error.field))) ||
           (error.line != null && error.line! > _lines.length))
         error.message,
   ];
@@ -221,20 +304,27 @@ class InvoiceDraftController extends ChangeNotifier {
     if (locked) return;
     if (identical(buyer, _buyer)) return;
     _buyer = buyer;
+    _fromOcr.remove('buyer');
     _changed();
   }
 
   /// Adds [item] as a line. INV-9: [taxConfigId] is the treatment its saved
   /// tax code names, when that one is allowed for the seller.
-  void addItem(CatalogItem item, {String? taxConfigId}) {
+  void addItem(CatalogItem item, {String? taxConfigId}) =>
+      addLine(LinePick(item, taxConfigId: taxConfigId));
+
+  /// INV-11: adds [line] as it is: a catalog item, a free-text line, or an
+  /// item just created inline (with the ID the server answered).
+  void addLine(LinePick line) {
     if (locked) return;
-    _lines.add(LinePick(item, taxConfigId: taxConfigId));
+    _lines.add(line);
     _lineKeys.add(_nextLineKey++);
     _changed();
   }
 
   void removeLine(int index) {
     if (locked) return;
+    _fromOcr.remove('line:${_lineKeys[index]}');
     _lines.removeAt(index);
     _lineKeys.removeAt(index);
     // The reasons were numbered for the old lines.
@@ -260,6 +350,7 @@ class InvoiceDraftController extends ChangeNotifier {
     if (locked) return;
     if (_notes == notes) return;
     _notes = notes;
+    _fromOcr.remove('notes');
     _changed();
   }
 
@@ -386,6 +477,30 @@ class InvoiceDraftController extends ChangeNotifier {
     _reverify = false;
   }
 
+  /// INV-7: cash or charge. The due date and terms are kept when switching
+  /// back to cash; they are only sent with a charge sale.
+  void setSaleType(SaleType saleType) {
+    if (locked) return;
+    if (_saleType == saleType) return;
+    _saleType = saleType;
+    _changed();
+  }
+
+  /// [dueDate] as `YYYY-MM-DD`, or empty to clear it.
+  void setDueDate(String dueDate) {
+    if (locked) return;
+    if (_dueDate == dueDate) return;
+    _dueDate = dueDate;
+    _changed();
+  }
+
+  void setTerms(String terms) {
+    if (locked) return;
+    if (_terms == terms) return;
+    _terms = terms;
+    _changed();
+  }
+
   /// Asks again now, after a failed preview.
   void retry() {
     if (!canPreview) return;
@@ -406,6 +521,8 @@ class InvoiceDraftController extends ChangeNotifier {
     _notes = '';
     _withholding = '';
     _clearBenefit();
+    _clearCharge();
+    _fromOcr.clear();
     _preview = null;
     _errors = const [];
     _failure = null;
@@ -415,14 +532,23 @@ class InvoiceDraftController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _clearCharge() {
+    _saleType = SaleType.cash;
+    _dueDate = '';
+    _terms = '';
+  }
+
   void _changed() {
     _checkReverify();
-    if (_submit == SubmitPhase.refused || _submit == SubmitPhase.denied) {
+    if (_submit == SubmitPhase.refused ||
+        _submit == SubmitPhase.denied ||
+        _submit == SubmitPhase.saved) {
       // A changed invoice is a new intent; the old reasons no longer apply.
       _submit = SubmitPhase.editing;
       _submitErrors = const [];
     }
-    _setDirty(hasInput);
+    // INV-8: a saved draft is dirty only while it differs from what was saved.
+    _setDirty(_recordId == null ? hasInput : hasUnsavedEdits);
     _timer?.cancel();
     // Any answer to an earlier request is now out of date.
     _request++;
@@ -447,16 +573,7 @@ class InvoiceDraftController extends ChangeNotifier {
     final request = ++_request;
     _phase = PreviewPhase.loading;
     notifyListeners();
-    final body = previewBody(
-      companyId: workspace.companyId,
-      branchId: branchId,
-      buyer: _buyer,
-      lines: _lines,
-      notes: _notes,
-      now: _clock(),
-      withholdingTax: _withholding,
-      benefit: benefitPayload(_benefit, lineStatutoryCodes(_lines)),
-    );
+    final body = _body(workspace.companyId, branchId);
     bool current() =>
         !_disposed &&
         request == _request &&
@@ -496,6 +613,21 @@ class InvoiceDraftController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The preview and create body for what the editor holds now.
+  Map<String, Object?> _body(String companyId, int branchId) => previewBody(
+    companyId: companyId,
+    branchId: branchId,
+    buyer: _buyer,
+    lines: _lines,
+    notes: _notes,
+    now: _clock(),
+    saleType: effectiveSaleType,
+    dueDate: _dueDate,
+    terms: _terms,
+    withholdingTax: _withholding,
+    benefit: benefitPayload(_benefit, lineStatutoryCodes(_lines)),
+  );
+
   // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
 
   final Future<PostedInvoice> Function(Map<String, Object?> body, String key)?
@@ -530,6 +662,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// Create & Post needs the server's preview of exactly these entries.
   bool get canCreateAndPost =>
+      _recordId == null &&
       _create != null &&
       _records != null &&
       !locked &&
@@ -549,16 +682,7 @@ class InvoiceDraftController extends ChangeNotifier {
         preview == null) {
       return;
     }
-    final body = previewBody(
-      companyId: workspace.companyId,
-      branchId: branchId,
-      buyer: _buyer,
-      lines: _lines,
-      notes: _notes,
-      now: _clock(),
-      withholdingTax: _withholding,
-      benefit: benefitPayload(_benefit, lineStatutoryCodes(_lines)),
-    );
+    final body = _body(workspace.companyId, branchId);
     // The server's business date from the preview (P06).
     if (preview.transactionDate.isNotEmpty) {
       body['transactionDate'] = preview.transactionDate;
@@ -583,6 +707,7 @@ class InvoiceDraftController extends ChangeNotifier {
     }
     _operation = operation;
     _operationContext = context;
+    _lastWrite = WriteOperation.invoiceCreate;
     await _dispatch(workspace, context, operation, body);
   }
 
@@ -618,6 +743,8 @@ class InvoiceDraftController extends ChangeNotifier {
     _notes = '';
     _withholding = '';
     _clearBenefit();
+    _clearCharge();
+    _fromOcr.clear();
     _preview = null;
     _errors = const [];
     _failure = null;
@@ -667,6 +794,26 @@ class InvoiceDraftController extends ChangeNotifier {
         _submitErrors = const [];
         _setDirty(false);
       }
+    } on SavedUnpostedDraft catch (draft) {
+      // INV-8 (AC1): saved but not posted. Keep this record ID and offer
+      // Save & Post for it; never a second create.
+      await records.settle(
+        context,
+        uuid,
+        OperationState.confirmed,
+        serverRecordId: '${draft.id}',
+      );
+      onRegisterStale?.call();
+      if (current()) {
+        _recordId = draft.id;
+        _recovered = true;
+        _savedFingerprint = _fingerprint(body);
+        _submit = SubmitPhase.saved;
+        _submitErrors = const [];
+        _operation = null;
+        _operationContext = null;
+        _setDirty(false);
+      }
     } on InvoicePreviewRefused catch (error) {
       await refused(SubmitPhase.refused, [
         for (final reason in error.errors) reason.message,
@@ -703,6 +850,306 @@ class InvoiceDraftController extends ChangeNotifier {
     _posted = null;
     _operation = null;
     _operationContext = null;
+    _recordId = null;
+    _recovered = false;
+    _savedFingerprint = null;
+    _lastWrite = null;
+    _postAfterSave = false;
+  }
+
+  // INV-8: edit an eligible draft, Save & Post, and recover a saved but
+  // unposted invoice (F3, RF-3). Every write is an operation_record first.
+
+  final Future<SavedDraft> Function(
+    int id,
+    Map<String, Object?> body,
+    String key,
+  )?
+  _update;
+  final Future<PostedInvoice> Function(int id, String key)? _post;
+
+  int? _recordId;
+  bool _recovered = false;
+  String? _savedFingerprint;
+  WriteOperation? _lastWrite;
+  bool _postAfterSave = false;
+
+  /// The saved record this editor writes to, or `null` for a new invoice.
+  int? get recordId => _recordId;
+
+  /// The record came from a create the server saved without posting (AC1).
+  bool get recovered => _recovered;
+
+  /// The write the current outcome is about (create, update or post).
+  WriteOperation? get lastWrite => _lastWrite;
+
+  /// The editor body without the date (the server sets it) or the record ID:
+  /// two equal fingerprints save the same invoice.
+  static String _fingerprint(Map<String, Object?> body) => jsonEncode({
+    for (final entry in body.entries)
+      if (entry.key != 'id' && entry.key != 'transactionDate')
+        entry.key: entry.value,
+  });
+
+  /// The request body for the current entries, or `null` without a branch.
+  Map<String, Object?>? _draftBody() {
+    final workspace = _workspace;
+    final branchId = workspace?.branchId;
+    if (workspace == null || branchId == null) return null;
+    // The same fields as the preview and Create & Post (INV-7 charge
+    // fields, INV-9 CWT), so a saved draft carries what was previewed.
+    final body = _body(workspace.companyId, branchId);
+    final date = _preview?.transactionDate ?? '';
+    if (date.isNotEmpty) body['transactionDate'] = date;
+    return body;
+  }
+
+  /// The entries differ from what the server last saved for [recordId].
+  bool get hasUnsavedEdits {
+    if (_recordId == null) return false;
+    final body = _draftBody();
+    return body != null && _fingerprint(body) != _savedFingerprint;
+  }
+
+  bool get _canWriteDraft =>
+      _recordId != null &&
+      _update != null &&
+      _post != null &&
+      _records != null &&
+      !locked &&
+      canPreview &&
+      _phase == PreviewPhase.ready &&
+      _preview != null;
+
+  /// Save keeps the record ID (AC2); only offered when something changed.
+  bool get canSaveDraft => _canWriteDraft && hasUnsavedEdits;
+
+  /// Save & Post saves any change, then posts the same record (AC3).
+  bool get canSaveAndPost => _canWriteDraft;
+
+  /// Opens the saved [draft] (its record ID, [buyer], lines and notes) in
+  /// Save & Post mode. Nothing is sent but the preview.
+  void loadDraft(EditableDraft draft, BuyerPick buyer) {
+    _timer?.cancel();
+    _request++;
+    _resetSubmit();
+    _recordId = draft.id;
+    _buyer = buyer;
+    _lines
+      ..clear()
+      ..addAll([for (final line in draft.lines) line.toPick()]);
+    _lineKeys
+      ..clear()
+      ..addAll([for (var i = 0; i < _lines.length; i++) _nextLineKey++]);
+    _notes = draft.notes;
+    _preview = null;
+    _errors = const [];
+    _failure = null;
+    _submit = SubmitPhase.saved;
+    final body = _draftBody();
+    _savedFingerprint = body == null ? null : _fingerprint(body);
+    _setDirty(false);
+    _phase = PreviewPhase.idle;
+    if (canPreview) unawaited(_ask());
+    notifyListeners();
+  }
+
+  /// Saves the changes to the same record (`salesInvoices.update`, AC2).
+  Future<void> saveDraft() async {
+    if (!canSaveDraft) return;
+    await _saveThen(post: false);
+  }
+
+  /// Saves any change, then posts the same record (`salesInvoices.post`). On
+  /// a failure the record ID and the entries stay, and the next tap posts
+  /// the same record (AC3).
+  Future<void> saveAndPost() async {
+    if (!canSaveAndPost) return;
+    await _saveThen(post: true);
+  }
+
+  Future<void> _saveThen({required bool post}) async {
+    final workspace = _workspace;
+    final id = _recordId;
+    final body = _draftBody();
+    if (workspace == null || id == null || body == null) return;
+    final context = CacheContext.of(workspace);
+    _submit = SubmitPhase.sending;
+    _submitErrors = const [];
+    notifyListeners();
+    if (_fingerprint(body) != _savedFingerprint) {
+      final saved = await _beginWrite(
+        context,
+        WriteOperation.invoiceUpdate,
+        updateBody(id, body),
+        postAfter: post,
+      );
+      if (!saved || !post) return;
+    }
+    if (post) {
+      await _beginWrite(context, WriteOperation.invoicePost, {
+        'id': id,
+      }, postAfter: false);
+    }
+  }
+
+  /// After an unknown outcome: sends the same create, update or post again,
+  /// with the same key and the stored payload. Only the user's tap does this.
+  Future<void> retryWrite() async {
+    final op = _lastWrite;
+    final operation = _operation;
+    final context = _operationContext;
+    if (op == null || op == WriteOperation.invoiceCreate) {
+      return retryCreate();
+    }
+    if (_submit != SubmitPhase.unknown ||
+        operation == null ||
+        context == null) {
+      return;
+    }
+    _submit = SubmitPhase.sending;
+    notifyListeners();
+    final ok = await _sendWrite(
+      context,
+      operation,
+      op,
+      OperationRecordStore.payloadOf(operation),
+    );
+    if (ok && op == WriteOperation.invoiceUpdate && _postAfterSave) {
+      final id = _recordId;
+      if (id == null) return;
+      _submit = SubmitPhase.sending;
+      notifyListeners();
+      await _beginWrite(context, WriteOperation.invoicePost, {
+        'id': id,
+      }, postAfter: false);
+    }
+  }
+
+  Future<bool> _beginWrite(
+    CacheContext context,
+    WriteOperation op,
+    Map<String, Object?> payload, {
+    required bool postAfter,
+  }) async {
+    final OperationRecord operation;
+    _lastWrite = op;
+    _postAfterSave = postAfter;
+    try {
+      operation = await _records!().begin(
+        context,
+        operation: op,
+        payload: payload,
+      );
+    } catch (_) {
+      if (_disposed) return false;
+      _submit = SubmitPhase.refused;
+      _submitErrors = const [recordSaveFailedText];
+      notifyListeners();
+      return false;
+    }
+    _operation = operation;
+    _operationContext = context;
+    return _sendWrite(context, operation, op, payload);
+  }
+
+  Future<bool> _sendWrite(
+    CacheContext context,
+    OperationRecord operation,
+    WriteOperation op,
+    Map<String, Object?> payload,
+  ) async {
+    final workspace = _workspace;
+    final id = _recordId;
+    if (workspace == null || id == null) return false;
+    final records = _records!();
+    final uuid = operation.operationUuid;
+    bool current() =>
+        !_disposed && sameWorkspace(workspace, _workspace) && _recordId == id;
+    Future<void> unknown() async {
+      await records.settle(context, uuid, OperationState.unknown);
+      onRegisterStale?.call();
+      if (current()) _submit = SubmitPhase.unknown;
+    }
+
+    Future<void> refused(SubmitPhase phase, List<String> reasons) async {
+      await records.settle(context, uuid, OperationState.refused);
+      if (!current()) return;
+      // The record ID and the entries stay (AC3).
+      _submit = phase;
+      _submitErrors = reasons;
+      _operation = null;
+      _operationContext = null;
+    }
+
+    var ok = false;
+    try {
+      await records.markAttempt(context, uuid);
+      if (op == WriteOperation.invoiceUpdate) {
+        final saved = await _update!(id, payload, uuid);
+        // The update must answer for the same record (AC2).
+        if (saved.id != id) throw const MalformedInvoiceEditorAnswer();
+        await records.settle(
+          context,
+          uuid,
+          OperationState.confirmed,
+          serverRecordId: '${saved.id}',
+        );
+        onRegisterStale?.call();
+        if (current()) {
+          _savedFingerprint = _fingerprint(payload);
+          _submit = SubmitPhase.saved;
+          _submitErrors = const [];
+          _operation = null;
+          _operationContext = null;
+          _setDirty(hasUnsavedEdits);
+        }
+      } else {
+        final posted = await _post!(id, uuid);
+        await records.settle(
+          context,
+          uuid,
+          OperationState.confirmed,
+          serverRecordId: '${posted.id}',
+        );
+        onRegisterStale?.call();
+        if (current()) {
+          _posted = posted;
+          _submit = SubmitPhase.posted;
+          _submitErrors = const [];
+          _operation = null;
+          _operationContext = null;
+          _setDirty(false);
+        }
+      }
+      ok = true;
+    } on InvoicePreviewRefused catch (error) {
+      await refused(SubmitPhase.refused, [
+        for (final reason in error.errors) reason.message,
+      ]);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 403) {
+        await refused(SubmitPhase.denied, const []);
+      } else if (status != null &&
+          status >= 400 &&
+          status < 500 &&
+          !const {408, 409, 429}.contains(status)) {
+        final data = error.response?.data;
+        final message = data is Map ? data['message'] : null;
+        await refused(SubmitPhase.refused, [
+          message is String && message.trim().isNotEmpty
+              ? message.trim()
+              : 'The server refused this change (HTTP $status).',
+        ]);
+      } else {
+        await unknown();
+      }
+    } catch (_) {
+      await unknown();
+    }
+    if (current()) notifyListeners();
+    return ok;
   }
 
   void _setDirty(bool dirty) {

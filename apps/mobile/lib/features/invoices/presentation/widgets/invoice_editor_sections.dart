@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -146,7 +147,7 @@ class InvoiceBuyerSection extends StatelessWidget {
             helperText: buyer.locked
                 ? 'The walk-in customer is protected. Clear it to type '
                       'another buyer.'
-                : null,
+                : (controller.buyerFromOcr ? fromOcrText : null),
           ),
         ),
         const SizedBox(height: 8),
@@ -195,16 +196,22 @@ class InvoiceBuyerSection extends StatelessWidget {
 }
 
 /// The lines: each picked item with its quantity and unit price. The
-/// description is the item's name, as plain text.
+/// description is the item's name, as plain text. INV-11: a free-text line
+/// is marked as such; [onAddFreeText] and [onCreateItem] show their buttons
+/// only when set (the inline item needs `setup.catalog.manage`).
 class InvoiceLinesSection extends StatelessWidget {
   const InvoiceLinesSection({
     super.key,
     required this.controller,
     required this.onAddItem,
+    this.onAddFreeText,
+    this.onCreateItem,
   });
 
   final InvoiceDraftController controller;
   final VoidCallback onAddItem;
+  final VoidCallback? onAddFreeText;
+  final VoidCallback? onCreateItem;
 
   @override
   Widget build(BuildContext context) {
@@ -224,13 +231,28 @@ class InvoiceLinesSection extends StatelessWidget {
               line: line,
             ),
         const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.tonalIcon(
-            onPressed: onAddItem,
-            icon: const Icon(Icons.add),
-            label: const Text('Add item'),
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: onAddItem,
+              icon: const Icon(Icons.add),
+              label: const Text('Add item'),
+            ),
+            if (onAddFreeText != null)
+              OutlinedButton.icon(
+                onPressed: onAddFreeText,
+                icon: const Icon(Icons.edit_note),
+                label: const Text('Free-text line'),
+              ),
+            if (onCreateItem != null)
+              OutlinedButton.icon(
+                onPressed: onCreateItem,
+                icon: const Icon(Icons.add_box_outlined),
+                label: const Text('New catalog item'),
+              ),
+          ],
         ),
       ],
     );
@@ -285,6 +307,9 @@ class _LineCardState extends State<_LineCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ListTile(
+              leading: line.isFreeText
+                  ? const Icon(Icons.edit_note, semanticLabel: 'Free text')
+                  : null,
               title: Text(line.label),
               subtitle: Text(line.detail),
               trailing: IconButton(
@@ -365,9 +390,10 @@ class InvoiceNotesSection extends StatelessWidget {
         minLines: 1,
         maxLines: 4,
         onChanged: controller.setNotes,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Notes (optional)',
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
+          helperText: controller.notesFromOcr ? fromOcrText : null,
         ),
       ),
     ],

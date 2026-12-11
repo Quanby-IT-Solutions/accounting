@@ -347,8 +347,24 @@ enum ActionAvailability {
   setupChecking,
   setupUnavailable,
   setupIncomplete,
+  historyLoading,
+  historyFailed,
   hidden,
 }
+
+/// Whether the histories a screen's writes depend on are settled (CRD-1,
+/// P11): the credit memo and refund histories of the invoice on screen.
+/// [notApplicable] where a screen has none.
+enum HistoryReadiness { notApplicable, loading, failed, ready }
+
+/// The writes that wait for the credit memo and refund histories (CRD-1,
+/// RF-7): while either history loads or has failed, they stay disabled.
+const creditWriteCapabilities = {
+  Capability.creditMemoRequest,
+  Capability.creditMemoApprove,
+  Capability.creditMemoPost,
+  Capability.creditRefundManage,
+};
 
 /// Whether the server says the seller may issue (WSP-3, `GET /setup/state`).
 /// Only the issuing actions (create and post) depend on it.
@@ -366,14 +382,29 @@ const issuingCapabilities = {
 /// [readiness] is setup readiness (WSP-3): an issuing action stays disabled
 /// while it loads, if it could not be loaded, and until the server says the
 /// seller is ready. None of these is a denial (P11).
+///
+/// [history] is the credit histories on screen (CRD-1): a credit write stays
+/// disabled while either history loads or after it failed, with the reason.
 ActionAvailability actionAvailability(
   Access access,
   String capability, {
   RevalidationState revalidation = RevalidationState.idle,
   IssueReadiness readiness = IssueReadiness.notApplicable,
+  HistoryReadiness history = HistoryReadiness.notApplicable,
 }) {
   final granted = _grantAvailability(access, capability);
   if (granted != ActionAvailability.enabled) return granted;
+  if (creditWriteCapabilities.contains(capability)) {
+    switch (history) {
+      case HistoryReadiness.loading:
+        return ActionAvailability.historyLoading;
+      case HistoryReadiness.failed:
+        return ActionAvailability.historyFailed;
+      case HistoryReadiness.notApplicable:
+      case HistoryReadiness.ready:
+        break;
+    }
+  }
   final resumed = switch (revalidation.phase) {
     RevalidationPhase.idle => ActionAvailability.enabled,
     RevalidationPhase.checking => ActionAvailability.checking,
@@ -417,8 +448,20 @@ String? disabledReason(ActionAvailability availability) =>
       ActionAvailability.setupChecking => setupCheckingReason,
       ActionAvailability.setupUnavailable => setupUnavailableReason,
       ActionAvailability.setupIncomplete => setupIncompleteReason,
+      ActionAvailability.historyLoading => historyLoadingReason,
+      ActionAvailability.historyFailed => historyFailedReason,
       _ => null,
     };
+
+/// The credit histories are loading (CRD-1). Not a denial (P11).
+const historyLoadingReason =
+    'Loading the credit memo and refund histories. Changes start once both '
+    'are up to date.';
+
+/// A credit history could not be loaded (CRD-1). Not a denial (P11).
+const historyFailedReason =
+    'The credit memo or refund history could not be loaded. Changes stay off '
+    'until both load.';
 
 /// Setup readiness is loading (WSP-3). Not a denial (P11).
 const setupCheckingReason =

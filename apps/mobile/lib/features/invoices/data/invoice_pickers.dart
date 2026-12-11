@@ -97,9 +97,15 @@ class BuyerPick {
   static const empty = BuyerPick();
 }
 
+/// How a free-text line reads under its description (INV-11 AC1).
+const freeTextLineLabel = 'Free text \u00b7 not a catalog item';
+
 /// One invoice line picked from the catalog (INV-4), with the quantity and
 /// unit price typed on the editor (INV-5). Both stay the strings the user
 /// typed: the server accepts or refuses them, and prices the line (P05).
+///
+/// INV-11: a free-text line has no catalog record (an empty item ID), so it
+/// is sent with no `productServiceId`.
 class LinePick {
   const LinePick(
     this.item, {
@@ -109,6 +115,21 @@ class LinePick {
     this.discountAmount = '',
     this.vatInclusive = true,
   }) : _unitPrice = unitPrice;
+
+  /// A typed line that is not a catalog item. Nothing is saved to the
+  /// catalog for it.
+  factory LinePick.freeText({
+    required String description,
+    String unit = '',
+    String unitPrice = '',
+  }) => LinePick(
+    CatalogItem({
+      'id': '',
+      'name': description.trim(),
+      'unit': unit.trim(),
+      'unitPrice': unitPrice.trim(),
+    }),
+  );
 
   final CatalogItem item;
 
@@ -131,7 +152,10 @@ class LinePick {
 
   String get itemId => item.id;
   String get label => item.name;
-  String get detail => itemPriceLabel(item);
+
+  /// Whether this line is free text (no catalog record).
+  bool get isFreeText => item.id.isEmpty;
+  String get detail => isFreeText ? freeTextLineLabel : itemPriceLabel(item);
 
   LinePick _copy({
     String? quantity,

@@ -8,7 +8,7 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | ------------ | -------------------------------------------------------------------- | --------------------------- |
 | Dashboard    | Financial overview, filters, matching invoices, CSV export           | `/dashboard`                |
 | Invoices     | Register, create/edit draft, detail, saved PDFs                      | `/accounting/sales-invoice` |
-| Credit Memos | Source invoice, request, approval, posting, memo PDF, linked refunds | `/accounting/credit-memo`   |
+| Credit Memos | Source invoice, request, approval, posting, memo PDF, linked refunds | `/accounting/credit-memo` (opened by either invoice grant, as on the server; CRD-1) |
 | More         | Everything below                                                     | —                           |
 
 ## More

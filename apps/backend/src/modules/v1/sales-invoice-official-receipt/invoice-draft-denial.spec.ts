@@ -101,7 +101,7 @@ describe("invoice draft denials (INV-4 AC5)", () => {
 	})
 
 	it("leaves the other invoice endpoints as they were", () => {
-		for (const method of ["list", "get", "post", "preview"])
+		for (const method of ["list", "get", "preview"])
 			expect(marker(invoices, method)).toBeUndefined()
 	})
 

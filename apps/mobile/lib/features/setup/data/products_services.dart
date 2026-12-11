@@ -142,6 +142,14 @@ CatalogRefused? catalogRefusalOf(DioException error) {
   );
 }
 
+/// The item ID in a save's answer (`{ok: true, id}`), or `null`.
+String? savedItemIdOf(Object? json) {
+  final id = json is Map ? json['id'] : null;
+  if (id is int && id > 0) return '$id';
+  if (id is String && int.tryParse(id) != null) return id;
+  return null;
+}
+
 class CatalogRepository {
   CatalogRepository(this._dio);
 
@@ -157,17 +165,20 @@ class CatalogRepository {
 
   /// `POST /workspace-data/products-services` (`{mode, id, ...draft}`): a
   /// registered write that is never resent automatically. [key] is the
-  /// intent's key, kept by the screen until the server answers.
-  Future<void> save(
+  /// intent's key, kept by the screen until the server answers. Answers the
+  /// saved item's ID (`{ok, id}`), or `null` when the answer has none
+  /// (INV-11 adds the new item to an invoice line by this ID).
+  Future<String?> save(
     Map<String, Object?> draft, {
     required bool create,
     required String key,
   }) => sendWrite(WriteOperation.catalogSave, (options) async {
-    await _dio.post<Object?>(
+    final response = await _dio.post<Object?>(
       '${ApiConstants.versionedUrl}/workspace-data/products-services',
       data: {...draft, 'mode': create ? 'create' : 'edit'},
       options: options,
     );
+    return savedItemIdOf(response.data);
   }, key: key);
 }
 
