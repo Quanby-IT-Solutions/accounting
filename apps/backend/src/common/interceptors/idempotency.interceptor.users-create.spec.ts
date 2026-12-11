@@ -123,7 +123,7 @@ describe("SET-9 users.create receipt", () => {
 	})
 
 	it.each([
-		["POST", "/api/v1/users/staff-1/reset-password"],
+		["PUT", "/api/v1/users/staff-1/esign"],
 		["PATCH", "/api/v1/users/staff-1"],
 		["POST", "/api/v1/client-workspaces/c1/users"],
 	])("hashes a body without passwords whole: %s %s", async (method, url) => {

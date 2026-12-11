@@ -19,6 +19,21 @@ const MODULE_KEY = "idempotency-receipts"
 
 type Actor = { id?: string; companyId?: string | null }
 
+// SET-9: routes that take credentials or answer with a token or sign-in link.
+// They never get a receipt, whatever header is sent: a receipt keeps the
+// request hash and the whole response. Matched as Express routes them.
+const NEVER_RECEIPTED = [
+	/^\/api\/v\d+\/auth(?:\/|$)/i,
+	/^\/api\/v\d+\/users\/forgot-password(?:\/|$)/i,
+	/^\/api\/v\d+\/users\/[^/]+\/reset-password(?:\/|$)/i,
+	/^\/api\/v\d+\/einvoice\/buyer(?:-link)?(?:\/|$)/i,
+]
+
+function neverReceipted(url: string) {
+	const path = url.split("?")[0]!
+	return NEVER_RECEIPTED.some(route => route.test(path))
+}
+
 // A key that names a password value, such as password, newPassword,
 // currentPassword, temporaryPassword or passwordConfirmation. Flags like
 // mustChangePassword are booleans and stay in the hash.
@@ -72,6 +87,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
 		const key = Array.isArray(header) ? header[0] : header
 		if (!key || !/^[0-9a-f-]{36}$/i.test(key)) return next.handle()
 		if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return next.handle()
+		if (neverReceipted(request.originalUrl)) return next.handle()
 		const actor = request.user?.id ? request.user : request.currentActor
 		const userId = actor?.id
 		const companyId = actor?.companyId
