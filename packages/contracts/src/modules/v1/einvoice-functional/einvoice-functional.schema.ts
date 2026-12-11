@@ -146,9 +146,26 @@ export const BuyerShareLinkSchema = z.object({
 	invoiceNo: z.string(),
 })
 
+export const GetBuyerShareSchema = SendBuyerInvoiceSchema.extend({
+	shareId: z.number().int().positive(),
+})
+
 export const BuyerDeliveryResultSchema = z.object({
 	status: z.enum(["pending", "sent", "failed"]),
 	expiresAt: z.string().nullable(),
+})
+
+const textWithoutBuyerAccess = (maximumLength: number) =>
+	z
+		.string()
+		.min(1)
+		.max(maximumLength)
+		.refine(value => !/\/buyer-invoice\/[\w-]{20,}/i.test(value))
+
+export const BuyerEmailMessageSchema = z.object({
+	subject: textWithoutBuyerAccess(240),
+	body: textWithoutBuyerAccess(1500),
+	attachmentName: textWithoutBuyerAccess(255),
 })
 
 export const BuyerDeliveryEventSchema = z.object({
@@ -159,8 +176,11 @@ export const BuyerDeliveryEventSchema = z.object({
 	channel: z.enum(["smtp", "unknown", "email-link", "link", "qr", "link-or-qr"]),
 	format: z.enum(["html", "pdf"]).optional(),
 	firstOpenedAt: z.string().nullable().optional(),
+	expiresAt: z.iso.datetime().optional(),
+	canReveal: z.boolean().optional(),
 	recipient: z.string().nullable(),
 	messageId: z.string().nullable(),
+	emailMessage: BuyerEmailMessageSchema.optional(),
 	errorCategory: z
 		.enum(["validation", "configuration", "preparation", "render", "transport", "unknown"])
 		.nullable(),

@@ -50,7 +50,7 @@ import { CompanyAssignmentRequired } from "./accounting/components/company-assig
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
 import styles from "./workspace-shell.module.css"
 
-const workspaceSidebarStyle = { "--sidebar-width": "15.5rem" } as CSSProperties
+const workspaceSidebarStyle = { "--sidebar-width": "clamp(17rem, 20vw, 18rem)" } as CSSProperties
 
 export default async function RootLayout({
 	children,

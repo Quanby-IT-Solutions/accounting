@@ -29,7 +29,7 @@
 }
 .headerActions > button {
 	min-height: 2.25rem;
-	border-radius: 8px;
+	border-radius: var(--radius-control);
 	padding-inline: 0.875rem;
 }
 .eyebrow {
@@ -99,7 +99,7 @@
 .registerSearch > input,
 .registerAction {
 	min-height: 2.25rem;
-	border-radius: 8px;
+	border-radius: var(--radius-control);
 }
 .registerSearch > input {
 	padding-inline-start: 2rem;
@@ -108,7 +108,7 @@
 	--record-table-row-height: 2.75rem;
 	--record-table-header-height: 2.5rem;
 	--table-row-border: var(--workspace-border);
-	border-radius: 10px;
+	border-radius: var(--radius);
 	background: var(--workspace-surface);
 }
 .registerViewport > .registerTable {
@@ -151,7 +151,7 @@
 .notice {
 	min-width: 0;
 	border: 1px solid var(--workspace-border);
-	border-radius: 14px;
+	border-radius: var(--radius-panel);
 	background: var(--workspace-surface);
 	padding: 1.25rem;
 }
@@ -175,7 +175,7 @@
 	overflow-wrap: anywhere;
 }
 .selectedHeading > span {
-	border-radius: 5px;
+	border-radius: var(--radius-control);
 	background: var(--workspace-muted);
 	padding: 0.25rem 0.5rem;
 	font-size: var(--type-sm);
@@ -201,7 +201,7 @@
 	min-width: 0;
 	height: 2.5rem;
 	border: 1px solid var(--input);
-	border-radius: 6px;
+	border-radius: var(--radius-control);
 	background: var(--workspace-surface);
 	padding-inline: 0.75rem;
 	font-size: var(--type-base);

@@ -8,11 +8,12 @@ import {
 	Delete02Icon,
 	Edit,
 	Eye,
+	Link01Icon,
+	Mail01Icon,
 	PlusSignIcon,
 	QrCodeIcon,
 	SlidersHorizontalIcon,
 	TaskDone01Icon,
-	Time02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -39,6 +40,7 @@ import type {
 	StatutoryDiscountClassification,
 } from "@repo/contracts/statutory-benefits"
 
+import { InvoiceLogoLoader } from "@/core/components/loading/invoice-logo-loader"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -107,6 +109,7 @@ import {
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import { InvoicePreviewSkeleton } from "@/features/sales-invoice-official-receipt/components/invoice-preview-skeleton"
 import {
+	InvoiceBuyerShareHistory,
 	InvoiceQrCode,
 	InvoiceQrEnlargeDialog,
 	InvoiceQrScanDialog,
@@ -144,11 +147,8 @@ import {
 	createSalesInvoiceEditorLine,
 	editInvoiceCustomerName,
 	findInvoiceCustomerForSubmit,
-	inferInvoiceOcrTax,
 	isEnteredSalesInvoiceLine,
 	isVisibleSalesInvoiceLine,
-	normalizeSalesInvoiceOcr,
-	reconcileSalesInvoiceOcrCustomer,
 	resolveInvoiceWithholdingAllocation,
 	selectInvoiceCustomer,
 	type SalesInvoiceEditorLine,
@@ -158,16 +158,6 @@ import {
 	emptyStatutoryBenefitVerification,
 	statutoryBenefitVerificationPayload,
 } from "@/features/sales-invoice-official-receipt/lib/statutory-benefit-form"
-import {
-	SourceDocumentOcrDialog,
-	type SourceDocumentOcrResult,
-} from "@/features/source-document-ocr/components/source-document-ocr-dialog"
-import {
-	invoiceOcrHasUnreadableAmounts,
-	invoiceOcrSummaryAmounts,
-	invoiceOcrSummaryDifferences,
-	matchInvoiceOcrParty,
-} from "@/features/source-document-ocr/lib/invoice-ocr-mapping"
 
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 
@@ -656,24 +646,15 @@ const EMPTY_FORM: InvoiceFormState = {
 	ownBilling: false,
 }
 
-async function fetchRecords<T>(
-	url: string,
-	cache: RequestCache = "no-store",
-	signal?: AbortSignal
-): Promise<T[]> {
-	const response = await fetch(url, { cache, signal })
-	if (!response.ok) {
-		const sources: Record<string, string> = {
-			"/api/v1/customers": "customers",
-			"/api/v1/branches": "branches",
-			"/api/v1/pos-terminals": "terminal settings",
-		}
-		const error = (await response.json().catch(() => null)) as { message?: unknown } | null
-		const detail = typeof error?.message === "string" ? error.message.trim() : ""
-		throw new Error(
-			`Unable to load ${sources[url] ?? "invoice setup options"}. ${detail || "Please retry."}`
-		)
-	}
+async function invoiceSetupReadError(response: Response, source: string) {
+	const body: unknown = response.status === 502 ? null : await response.json().catch(() => null)
+	const detail = getApiErrorMessage(body, "").trim()
+	return new Error(`Unable to load ${source}. ${detail || "Please retry."}`)
+}
+
+async function fetchRecords<T>(url: string, source: string, signal?: AbortSignal): Promise<T[]> {
+	const response = await fetch(url, { cache: "no-store", signal })
+	if (!response.ok) throw await invoiceSetupReadError(response, source)
 	const data = (await response.json()) as { records?: T[] }
 	return data.records ?? []
 }
@@ -705,7 +686,7 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 		throw new Error(data?.message ?? "Failed to create manual customer.")
 	}
 
-	const customerRows = await fetchRecords<Record<string, unknown>>("/api/v1/customers", "no-store")
+	const customerRows = await fetchRecords<Record<string, unknown>>("/api/v1/customers", "customers")
 	const customers = customerRows
 		.map(row => ({
 			id: String(row.id ?? ""),
@@ -725,9 +706,9 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 
 async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSetupOptions> {
 	return Promise.all([
-		fetchRecords<Record<string, unknown>>("/api/v1/customers", "no-store", signal),
+		fetchRecords<Record<string, unknown>>("/api/v1/customers", "customers", signal),
 		fetch("/api/v1/branches", { cache: "no-store", signal }).then(async response => {
-			if (!response.ok) throw new Error("Unable to load branches. Please retry.")
+			if (!response.ok) throw await invoiceSetupReadError(response, "branches")
 			const data = (await response.json()) as {
 				records?: Record<string, unknown>[]
 				actorBranchId?: number | null
@@ -739,7 +720,7 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 				branchSeriesReady: data.branchSeriesReady,
 			}
 		}),
-		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals", "no-store", signal),
+		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals", "terminal settings", signal),
 		fetch("/api/v1/products-services", { cache: "no-store", signal }).then(async response => {
 			if (!response.ok) throw new Error("Unable to load products and tax settings. Please retry.")
 			const data = (await response.json().catch(() => null)) as {
@@ -1064,6 +1045,13 @@ const deliveryHistoryLabels = {
 } as const
 
 type DeliveryHistoryMode = keyof typeof deliveryHistoryLabels
+
+const deliveryHistoryIcons = {
+	email: Mail01Icon,
+	link: Link01Icon,
+	qr: QrCodeIcon,
+	legacy: Link01Icon,
+} satisfies Record<DeliveryHistoryMode, typeof QrCodeIcon>
 
 const buyerAccessEventLabels: Partial<Record<string, string>> = {
 	"email-link": "Email link accessed",
@@ -1456,6 +1444,7 @@ export default function SalesInvoicePage() {
 		id: number
 		label: string
 		copyOnReady: boolean
+		scope: string
 	} | null>(null)
 	const [scanOpen, setScanOpen] = useState(false)
 	const [deliveryHistoryInvoice, setDeliveryHistoryInvoice] = useState<{
@@ -1472,6 +1461,8 @@ export default function SalesInvoicePage() {
 	const jsonExportRequest = useRef<AbortController | null>(null)
 	useEffect(() => {
 		setExportingJson(null)
+		setEnlargedQr(null)
+		setDeliveryHistoryInvoice(null)
 		return () => {
 			jsonExportRequest.current?.abort()
 			jsonExportRequest.current = null
@@ -1481,29 +1472,17 @@ export default function SalesInvoicePage() {
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
 	const [openCustomerPicker, setOpenCustomerPicker] = useState(false)
 	const [createItemLineId, setCreateItemLineId] = useState<string | null>(null)
-	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [realtimeRevision, setRealtimeRevision] = useState(0)
 	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), {
-		enabled: !isPending && !isFormOpen && !isOcrOpen,
+		enabled: !isPending && !isFormOpen,
 	})
-	const ocrSession = useRef({ returnToForm: false, applied: false, autoApply: true })
-	const ocrImported = useRef(false)
 	const setupOptionsInitialized = useRef(false)
 	const editorActive = useRef(false)
 	const editorMode = useRef(formMode)
 	useEffect(() => {
-		editorActive.current = isFormOpen || isOcrOpen
+		editorActive.current = isFormOpen
 		editorMode.current = formMode
-	}, [isFormOpen, isOcrOpen, formMode])
-	const [pendingOcr, setPendingOcr] = useState<SourceDocumentOcrResult | null>(null)
-	const [ocrReview, setOcrReview] = useState<string[]>([])
-	const [ocrSourceReference, setOcrSourceReference] = useState("")
-	const [ocrSourceAmounts, setOcrSourceAmounts] = useState<ReturnType<
-		typeof invoiceOcrSummaryAmounts
-	> | null>(null)
-	const [ocrNeedsTaxReview, setOcrNeedsTaxReview] = useState(false)
-	const [ocrNeedsSalesTypeReview, setOcrNeedsSalesTypeReview] = useState(false)
-	const [ocrNeedsDocumentTypeReview, setOcrNeedsDocumentTypeReview] = useState(false)
+	}, [isFormOpen, formMode])
 	const [formState, setFormState] = useState<InvoiceFormState>(EMPTY_FORM)
 	const [groupDiscountReviewedForDate, setGroupDiscountReviewedForDate] = useState("")
 	const [formError, setFormError] = useState<string | null>(null)
@@ -1634,11 +1613,6 @@ export default function SalesInvoicePage() {
 	const [invoiceSeriesSetupMessage, setInvoiceSeriesSetupMessage] = useState<string | null>(null)
 
 	useEffect(() => {
-		if (searchParams.get("ocr") === "1") {
-			setIsOcrOpen(true)
-			router.replace("/accounting/sales-invoice", { scroll: false })
-			return
-		}
 		if (searchParams.get("create") === "1") {
 			setFormMode("create")
 			setEditingId(null)
@@ -1706,221 +1680,6 @@ export default function SalesInvoicePage() {
 		setDetailId(null)
 		if (searchParams.get("invoice")) router.replace("/accounting/sales-invoice", { scroll: false })
 	}
-
-	function openInvoiceOcr() {
-		if (formState.benefitMode === "recorded") {
-			setFormError("Reverify the recorded benefits before replacing monetary invoice values.")
-			return
-		}
-		const hasEnteredValues = Boolean(
-			formState.customerName.trim() ||
-			formState.customerTin.trim() ||
-			formState.customerAddress.trim() ||
-			formState.notes.trim() ||
-			formState.lineItems.some(line => line.description.trim() || Number(line.unitPrice) > 0)
-		)
-		ocrSession.current = {
-			returnToForm: isFormOpen,
-			applied: false,
-			autoApply: !isFormOpen || (formMode === "create" && !hasEnteredValues),
-		}
-		setIsFormOpen(false)
-		setIsOcrOpen(true)
-	}
-
-	function changeOcrOpen(open: boolean) {
-		setIsOcrOpen(open)
-		if (!open && ocrSession.current.returnToForm && !ocrSession.current.applied) setIsFormOpen(true)
-	}
-
-	function cancelOcrReplacement() {
-		setPendingOcr(null)
-		if (ocrSession.current.returnToForm) setIsFormOpen(true)
-	}
-
-	function commitOcrResult(result: SourceDocumentOcrResult) {
-		if (formState.benefitMode === "recorded") return
-		ocrImported.current = true
-		const extracted = normalizeSalesInvoiceOcr(result)
-		const keepCurrent = ocrSession.current.returnToForm
-		const sourceAmounts = invoiceOcrSummaryAmounts(result)
-		setOcrSourceAmounts(sourceAmounts)
-		setOcrSourceReference(extracted.invoiceNumber)
-		const inferredTax = inferInvoiceOcrTax(extracted.lines, sourceAmounts, result)
-		const recognizedTax = inferredTax
-			? setupOptions.taxes.find(
-					tax => tax.taxType === "vatable" && Math.abs(Number(tax.rate) - inferredTax.rate) < 0.0001
-				)
-			: undefined
-		const appliedTaxId =
-			(sellerIsNonVat ? "" : recognizedTax?.id) || (keepCurrent ? formState.taxConfigId : "") || ""
-		const priceBasis = sellerIsNonVat
-			? "exclusive"
-			: (inferredTax?.priceBasis ?? (keepCurrent ? formState.priceBasis : EMPTY_FORM.priceBasis))
-		const defaultDocumentType = keepCurrent
-			? formState.documentType
-			: issuingScope === "services_only"
-				? "service_invoice"
-				: "sales_invoice"
-		const sourceDocumentTypeAllowed = allowedDocumentTypes.some(
-			option => option.value === extracted.documentType
-		)
-		const documentType = sourceDocumentTypeAllowed ? extracted.documentType! : defaultDocumentType
-		setOcrNeedsDocumentTypeReview(!extracted.documentType)
-		setOcrNeedsSalesTypeReview(!extracted.salesType)
-		const customer = matchInvoiceOcrParty(
-			setupOptions.customers.filter(item => item.status === "Active"),
-			extracted.customerName,
-			extracted.customerTin
-		)
-		const extractedLines = extracted.lines.map(line => {
-			const item = matchInvoiceOcrParty(
-				setupOptions.items.filter(item => itemMatchesDocumentType(item, documentType)),
-				line.description,
-				""
-			)
-			return {
-				...line,
-				productServiceId: item?.id ?? "",
-				productServiceName: line.description,
-				taxConfigId: appliedTaxId,
-				vatInclusive: priceBasis === "inclusive",
-			}
-		})
-		const missingTax =
-			!appliedTaxId && (!extractedLines.length || extractedLines.some(line => !line.taxConfigId))
-		setOcrNeedsTaxReview(missingTax)
-		setOcrReview(
-			[
-				...extracted.lineReviewMessages,
-				!extracted.documentType && allowedDocumentTypes.length > 1
-					? "Select the invoice type; the source heading was missing or ambiguous."
-					: "",
-				extracted.documentType && !sourceDocumentTypeAllowed
-					? "The source invoice type is outside the company's issuing scope. Review the selected type."
-					: "",
-				!extracted.salesType
-					? "Select Cash Sales or Charge Sales; the payment terms were not clearly recognized."
-					: "",
-				keepCurrent && isSourceDatedRecord && !extracted.transactionDate
-					? "Check the invoice date against the source; it was missing or ambiguous."
-					: "",
-				extracted.dueDateNeedsReview
-					? "Check the payment due date against the source; it was unreadable or ambiguous."
-					: "",
-				!extractedLines.length
-					? "No invoice line items were recognized. Enter or review the items before saving."
-					: "",
-				extractedLines.some(line => !line.quantity || !line.unitPrice)
-					? "Check the unreadable quantities or unit prices before saving."
-					: "",
-				invoiceOcrHasUnreadableAmounts(result)
-					? "Review the unreadable invoice total or VAT against the source document."
-					: "",
-				missingTax
-					? "Select or confirm the tax treatment before saving. Unreadable tax has not been assumed."
-					: "",
-			].filter(Boolean)
-		)
-		if (!keepCurrent) {
-			setFormMode("create")
-			setEditingId(null)
-		}
-		setFormError(null)
-		setFormState(prev => {
-			const base = keepCurrent
-				? prev
-				: {
-						...EMPTY_FORM,
-						companyId: prev.companyId,
-						branchId: prev.branchId,
-						terminalId: prev.terminalId,
-						transactionDate: "",
-					}
-			const lineItems = extractedLines.length
-				? extractedLines
-				: keepCurrent
-					? base.lineItems
-					: [
-							createSalesInvoiceEditorLine({
-								id: "ocr-line-unreadable",
-								quantity: "",
-								unitPrice: "",
-							}),
-						]
-			return {
-				...base,
-				documentType,
-				invoiceNo:
-					base.recordOrigin === "historical"
-						? extracted.invoiceNumber || base.invoiceNo
-						: base.invoiceNo,
-				sourceReference:
-					base.recordOrigin === "historical"
-						? base.sourceReference || result.sourceFile.name
-						: base.sourceReference,
-				taxConfigId: base.recordOrigin === "historical" ? base.taxConfigId : appliedTaxId,
-				priceBasis,
-				salesType: extracted.salesType ?? base.salesType,
-				customerId:
-					extracted.customerName || extracted.customerTin ? (customer?.id ?? "") : base.customerId,
-				customerName:
-					extracted.customerName || extracted.customerTin
-						? extracted.customerName || customer?.name || ""
-						: base.customerName,
-				customerTin:
-					extracted.customerName || extracted.customerTin
-						? extracted.customerTin || customer?.tin || ""
-						: base.customerTin,
-				customerAddress:
-					extracted.customerAddress ||
-					(extracted.customerName || extracted.customerTin
-						? customer?.address || ""
-						: base.customerAddress),
-				businessStyle: extracted.businessStyle || base.businessStyle,
-				transactionDate:
-					base.recordOrigin === "historical" || (keepCurrent && isManualPaperRecord)
-						? extracted.dateNeedsReview
-							? ""
-							: extracted.transactionDate || base.transactionDate
-						: philippineDatePreview(),
-				dueDate: extracted.dueDateNeedsReview ? "" : extracted.dueDate || base.dueDate,
-				terms: extracted.terms || base.terms,
-				oscaPwdIdNo: extracted.oscaPwdIdNo || base.oscaPwdIdNo,
-				cardholderSignature: extracted.cardholderSignature || base.cardholderSignature,
-				scPwdDiscount: extracted.scPwdDiscount || base.scPwdDiscount,
-				withholdingTax: extracted.withholdingTax || base.withholdingTax,
-				withholdingTaxAllocation: {},
-				additionalVat: sellerIsNonVat ? "0.00" : extracted.additionalVat || base.additionalVat,
-				lineItems,
-				productServiceId: lineItems[0]?.productServiceId ?? "",
-				productServiceName: lineItems[0]?.productServiceName ?? "",
-				description: lineItems[0]?.description ?? "",
-				quantity: lineItems[0]?.quantity ?? "",
-				unitPrice: lineItems[0]?.unitPrice ?? "",
-				notes: [base.notes, `Source document: ${result.sourceFile.name}`]
-					.filter(Boolean)
-					.join("\n"),
-			}
-		})
-		setPendingOcr(null)
-		setIsFormOpen(true)
-	}
-
-	function applyOcrResult(result: SourceDocumentOcrResult) {
-		ocrSession.current.applied = true
-		const hasCurrentValues =
-			formState.customerName.trim() ||
-			formState.notes.trim() ||
-			formState.lineItems.some(line => line.description.trim() || Number(line.unitPrice) > 0)
-		if (ocrSession.current.returnToForm && hasCurrentValues) setPendingOcr(result)
-		else commitOcrResult(result)
-	}
-
-	useEffect(() => {
-		if (!ocrImported.current) return
-		setFormState(current => reconcileSalesInvoiceOcrCustomer(current, setupOptions.customers))
-	}, [setupOptions.customers])
 
 	const listInput = useMemo<InvoiceListInput>(
 		() => ({
@@ -2010,8 +1769,7 @@ export default function SalesInvoicePage() {
 			const hasLineTreatment = current.lineItems.some(line =>
 				allowedTaxes.some(tax => tax.id === line.taxConfigId)
 			)
-			const taxConfigId =
-				selected?.id || (ocrImported.current || hasLineTreatment ? "" : defaultTax?.id) || ""
+			const taxConfigId = selected?.id || (hasLineTreatment ? "" : defaultTax?.id) || ""
 			const aggregateSource =
 				current.recordOrigin === "historical" && current.evidenceType === "client_ledger_extract"
 			return {
@@ -2126,10 +1884,7 @@ export default function SalesInvoicePage() {
 						options.terminals.find(terminal => terminal.id === prev.terminalId) ??
 						options.terminals.find(terminal => terminal.branchId === preferredBranchId) ??
 						options.terminals.find(terminal => terminal.branchId === firstBranch?.id)
-					const imported = ocrImported.current
-					const firstCustomer = imported
-						? matchInvoiceOcrParty(options.customers, prev.customerName, prev.customerTin)
-						: options.customers.find(customer => customer.id === prev.customerId)
+					const firstCustomer = options.customers.find(customer => customer.id === prev.customerId)
 
 					return {
 						...prev,
@@ -2140,7 +1895,7 @@ export default function SalesInvoicePage() {
 						customerTin: prev.customerTin || firstCustomer?.tin || "",
 						customerAddress: prev.customerAddress || firstCustomer?.address || "",
 						lineItems: prev.lineItems.map(line => {
-							if (imported || line.id.startsWith("ocr-line-") || !line.productServiceId) return line
+							if (line.id.startsWith("ocr-line-") || !line.productServiceId) return line
 							const lineItem = options.items.find(item => item.id === line.productServiceId)
 							if (!lineItem || !itemMatchesDocumentType(lineItem, prev.documentType)) return line
 							return {
@@ -2379,7 +2134,7 @@ export default function SalesInvoicePage() {
 
 	useEffect(() => {
 		const first = invoicesQuery.data?.[0]
-		if (!first || isFormOpen || ocrImported.current) return
+		if (!first || isFormOpen) return
 		const next = buildFormFromInvoice(first)
 		setFormState(prev => ({
 			...prev,
@@ -2446,7 +2201,11 @@ export default function SalesInvoicePage() {
 		// A connection change must fail this explicit send, never pause it for replay.
 		networkMode: "always",
 	})
-	const createBuyerLink = useMutation(orpc.einvoiceFunctional.createBuyerLink.mutationOptions())
+	const createBuyerLink = useMutation({
+		...orpc.einvoiceFunctional.createBuyerLink.mutationOptions(),
+		retry: false,
+		networkMode: "always",
+	})
 	const deliveryHistory = useQuery({
 		...orpc.einvoiceFunctional.buyerDeliveryHistory.queryOptions({
 			input: { id: deliveryHistoryInvoice?.id ?? 0 },
@@ -2466,6 +2225,11 @@ export default function SalesInvoicePage() {
 		return event.channel === (deliveryHistoryMode === "legacy" ? "link-or-qr" : deliveryHistoryMode)
 	})
 	const shareCreationEvents = visibleDeliveryEvents?.filter(event => event.status === "created")
+	const latestRevealableShare = shareCreationEvents?.find(event => event.canReveal)
+	const historyShareInvoice = rawInvoices.find(invoice => invoice.id === deliveryHistoryInvoice?.id)
+	const canManageHistoryShare = Boolean(
+		workspaceUserId && historyShareInvoice && canShareBuyerInvoice(historyShareInvoice)
+	)
 	const deliveryActivityEvents = visibleDeliveryEvents?.filter(event => event.status !== "created")
 	const firstRecordedShareOpen =
 		(deliveryHistoryMode === "link" || deliveryHistoryMode === "qr") &&
@@ -2482,7 +2246,10 @@ export default function SalesInvoicePage() {
 				description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
 				breadcrumbs={breadcrumbs}
 			>
-				<ModuleLoadingSkeleton />
+				<InvoiceLogoLoader />
+				<div aria-hidden="true">
+					<ModuleLoadingSkeleton />
+				</div>
 			</PsmsModulePage>
 		)
 	}
@@ -2502,6 +2269,8 @@ export default function SalesInvoicePage() {
 	}
 
 	const isInvoiceDataLoading = invoicesQuery.isLoading
+	const showInvoiceLoader =
+		isInvoiceDataLoading && !search.trim() && statusFilter === "all" && !isFormOpen
 	const invoiceListUnavailable = invoicesQuery.isError && invoicesQuery.data === undefined
 	const invoiceListApiMessage = invoiceReadApiMessage(invoicesQuery.error)
 	const invoiceServerUpgradeRequired =
@@ -2524,6 +2293,10 @@ export default function SalesInvoicePage() {
 				: undefined
 	const extraColumnClass = showAdditionalColumns ? "" : "hidden"
 	const invoiceColumnCount = showAdditionalColumns ? 10 : 7
+	function selectInvoiceReview(invoiceId: number, trigger: HTMLButtonElement | null) {
+		reviewTriggerRef.current = trigger
+		setReviewSelection({ scope: reviewScope, id: invoiceId })
+	}
 	function registerCustomerName(invoice: SalesInvoiceRow) {
 		return (
 			(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
@@ -2679,7 +2452,7 @@ export default function SalesInvoicePage() {
 			additionalVat: formState.additionalVat,
 		},
 		invoiceTaxOptions,
-		ocrNeedsTaxReview || sellerIsNonVat || isHistoricalRecord ? 0 : 0.12,
+		sellerIsNonVat || isHistoricalRecord ? 0 : 0.12,
 		{
 			taxConfigId: formState.taxConfigId,
 			priceBasis: formState.priceBasis,
@@ -2744,10 +2517,6 @@ export default function SalesInvoicePage() {
 			)
 		),
 	]
-	const ocrSummaryDifferences = ocrSourceAmounts
-		? invoiceOcrSummaryDifferences(editorTotals, ocrSourceAmounts)
-		: []
-	const ocrTotalsMismatch = ocrSummaryDifferences.length > 0
 	const quantityValue = Math.max(parseMoney(firstEditorLine.quantity), 0)
 	const unitPriceValue = Math.max(parseMoney(firstEditorLine.unitPrice), 0)
 	const grossPreviewAmount = parseMoney(editorTotals.totalSalesVatInclusive)
@@ -3088,13 +2857,6 @@ export default function SalesInvoicePage() {
 
 	function openCreateDialog() {
 		setOpenCustomerPicker(false)
-		ocrImported.current = false
-		setOcrSourceAmounts(null)
-		setOcrReview([])
-		setOcrSourceReference("")
-		setOcrNeedsTaxReview(false)
-		setOcrNeedsSalesTypeReview(false)
-		setOcrNeedsDocumentTypeReview(false)
 		setFormMode("create")
 		setEditingId(null)
 		setFormError(null)
@@ -3173,13 +2935,6 @@ export default function SalesInvoicePage() {
 
 	function openEditDialog(invoice: SalesInvoiceRow) {
 		setOpenCustomerPicker(false)
-		ocrImported.current = false
-		setOcrSourceAmounts(null)
-		setOcrReview([])
-		setOcrSourceReference("")
-		setOcrNeedsTaxReview(false)
-		setOcrNeedsSalesTypeReview(false)
-		setOcrNeedsDocumentTypeReview(false)
 		const customer = lookupById(setupOptions.customers, invoice.customerId)
 		const firstLine = invoice.lineItems[0]
 		const item = lookupById(setupOptions.items, firstLine?.productServiceId)
@@ -3294,9 +3049,6 @@ export default function SalesInvoicePage() {
 			].includes(key)
 		)
 			return
-		if (key === "taxConfigId" && value && value !== "__per_line__") setOcrNeedsTaxReview(false)
-		if (key === "salesType" && value) setOcrNeedsSalesTypeReview(false)
-		if (key === "documentType" && value) setOcrNeedsDocumentTypeReview(false)
 		setFormState(prev => {
 			if (key === "evidenceType" && value === "client_ledger_extract") {
 				return {
@@ -3440,16 +3192,6 @@ export default function SalesInvoicePage() {
 			}))
 			return
 		}
-		if (
-			key === "taxConfigId" &&
-			value &&
-			formState.lineItems.every(line =>
-				invoiceTaxOptions.some(
-					tax => tax.id === (line.id === lineId ? String(value) : line.taxConfigId)
-				)
-			)
-		)
-			setOcrNeedsTaxReview(false)
 		setFormState(current => {
 			const lineItems = current.lineItems.map(line => {
 				if (line.id !== lineId)
@@ -3583,24 +3325,12 @@ export default function SalesInvoicePage() {
 			!formState.invoiceNo.trim()
 		)
 			throw new Error("Enter the official number printed on the original invoice.")
-		if (ocrNeedsDocumentTypeReview && allowedDocumentTypes.length > 1)
-			throw new Error("Review and select the invoice type before saving.")
-		if (ocrNeedsSalesTypeReview)
-			throw new Error("Review and select Cash Sales or Charge Sales before saving.")
-		if (ocrTotalsMismatch)
-			throw new Error("Match the invoice total and VAT to the source document before saving.")
 		if (!formState.lineItems.some(isEnteredSalesInvoiceLine))
 			throw new Error("At least one line item is required.")
 		if (!isRecordedBenefitMode && !editorTotals.isComplete)
 			throw new Error(
 				editorTotals.errors[0] || "Complete the line items before saving the invoice."
 			)
-		if (
-			ocrNeedsTaxReview &&
-			!formState.taxConfigId &&
-			formState.lineItems.some(line => !line.taxConfigId)
-		)
-			throw new Error("Review and select the invoice tax treatment before saving.")
 		if (!formState.customerName.trim())
 			throw new Error(
 				isHistoricalRecord ? "Source customer name is required." : "Registered name is required."
@@ -3712,7 +3442,6 @@ export default function SalesInvoicePage() {
 			isHistoricalRecord
 				? `Historical evidence: ${formState.evidenceType}; source: ${formState.sourceReference.trim()}`
 				: "",
-			ocrSourceReference.trim() ? `Source invoice no.: ${ocrSourceReference.trim()}` : "",
 			`Sold to: ${formState.customerName.trim()}`,
 			formState.customerTin.trim() ? `TIN: ${formState.customerTin.trim()}` : "",
 			formState.customerAddress.trim()
@@ -3814,7 +3543,7 @@ export default function SalesInvoicePage() {
 				? { withholdingTaxAllocation: withholdingAllocation.allocation }
 				: {}),
 			additionalVat: "0.00",
-			ownBilling: formState.ownBilling,
+			ownBilling: isHistoricalRecord ? undefined : formState.ownBilling,
 			referenceInvoiceNo: formState.referenceInvoiceNo.trim() || undefined,
 			notes: manualNotes || undefined,
 			lineItems,
@@ -3981,7 +3710,12 @@ export default function SalesInvoicePage() {
 			setActionError("Buyer sharing is available only for confirmed issued invoices.")
 			return
 		}
-		setEnlargedQr({ id: invoice.id, label: `invoice ${invoiceNumber(invoice)}`, copyOnReady })
+		setEnlargedQr({
+			id: invoice.id,
+			label: `invoice ${invoiceNumber(invoice)}`,
+			copyOnReady,
+			scope: offlineSaveScope,
+		})
 	}
 
 	async function postInvoice(invoice: SalesInvoiceRow) {
@@ -4112,20 +3846,16 @@ export default function SalesInvoicePage() {
 							Create offline invoice draft
 						</Button>
 					) : (
-						<>
-							<Button type="button" size="sm" variant="outline" onClick={openInvoiceOcr}>
-								Upload or scan invoice
-							</Button>
-							<Button type="button" size="sm" className="gap-1.5" onClick={openCreateDialog}>
-								<HugeiconsIcon icon={Add01Icon} className="size-4" />
-								Create {documentTitle}
-							</Button>
-						</>
+						<Button type="button" size="sm" className="gap-1.5" onClick={openCreateDialog}>
+							<HugeiconsIcon icon={Add01Icon} className="size-4" />
+							Create {documentTitle}
+						</Button>
 					)}
 				</div>
 			}
 		>
 			<div className="space-y-4">
+				{showInvoiceLoader ? <InvoiceLogoLoader /> : null}
 				{localSave?.scope === offlineSaveScope ? (
 					<div role="status" className="bg-muted space-y-2 rounded-lg border p-4 text-sm">
 						<p>
@@ -4178,7 +3908,7 @@ export default function SalesInvoicePage() {
 						</Button>
 					</div>
 				) : null}
-				<div className="@container/review [--radius:0.5rem]">
+				<div className="@container/review">
 					<div
 						className="grid min-w-0 items-start gap-4 data-[review-open=true]:@min-[62rem]/review:grid-cols-[minmax(0,1fr)_clamp(17rem,27%,22rem)]"
 						data-review-open={Boolean(reviewInvoice)}
@@ -4337,7 +4067,7 @@ export default function SalesInvoicePage() {
 								</div>
 							) : null}
 
-							<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
+							<div className="bg-card min-w-0 overflow-hidden rounded-2xl border">
 								<Table
 									aria-labelledby="invoice-register-title"
 									sizing="natural"
@@ -4425,7 +4155,28 @@ export default function SalesInvoicePage() {
 														<TableRow
 															key={invoice.id}
 															data-state={isReviewed ? "selected" : undefined}
-															className="data-[state=selected]:bg-[color-mix(in_srgb,var(--brand-verified)_9%,var(--card))]!"
+															data-reviewable={canReviewInvoices || undefined}
+															className="data-[reviewable=true]:cursor-pointer data-[state=selected]:bg-[color-mix(in_srgb,var(--brand-verified)_9%,var(--card))]!"
+															onClick={
+																canReviewInvoices
+																	? event => {
+																			const target = event.target as Element
+																			if (
+																				!event.currentTarget.contains(target) ||
+																				target.closest?.(
+																					"a, button, input, select, textarea, [role=button], [role=menuitem]"
+																				)
+																			)
+																				return
+																			selectInvoiceReview(
+																				invoice.id,
+																				event.currentTarget.querySelector<HTMLButtonElement>(
+																					`#review-invoice-${invoice.id}`
+																				)
+																			)
+																		}
+																	: undefined
+															}
 														>
 															<TableCell data-label="QR" className={extraColumnClass}>
 																<InvoiceQrCode
@@ -4447,10 +4198,9 @@ export default function SalesInvoicePage() {
 																		aria-label={`Review invoice ${invoiceNumber(invoice)}`}
 																		disabled={!canReviewInvoices}
 																		className="hover:text-primary focus-visible:outline-ring cursor-pointer rounded-sm text-left font-semibold tabular-nums outline-offset-2 hover:underline focus-visible:outline-2 disabled:opacity-70"
-																		onClick={event => {
-																			reviewTriggerRef.current = event.currentTarget
-																			setReviewSelection({ scope: reviewScope, id: invoice.id })
-																		}}
+																		onClick={event =>
+																			selectInvoiceReview(invoice.id, event.currentTarget)
+																		}
 																	>
 																		{invoiceNumber(invoice)}
 																	</button>
@@ -4567,7 +4317,7 @@ export default function SalesInvoicePage() {
 																			>
 																				<Badge variant="outline">
 																					<HugeiconsIcon
-																						icon={Time02Icon}
+																						icon={deliveryHistoryIcons[mode]}
 																						className="text-muted-foreground"
 																						aria-hidden="true"
 																					/>
@@ -4871,23 +4621,13 @@ export default function SalesInvoicePage() {
 						<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-6 xl:overflow-hidden">
 							<div className="grid min-w-0 gap-6 xl:h-full xl:min-h-0 xl:grid-cols-2">
 								<div className="min-w-0 space-y-5 xl:min-h-0 xl:overflow-y-auto">
-									<div className="space-y-3">
-										<DialogDescription>
-											{isHistoricalRecord
-												? "Preserve an existing source record. Saving keeps it unconfirmed and does not issue a new invoice or record a collection."
-												: formMode === "edit"
-													? "Save changes and post this invoice."
-													: "New invoices post automatically. Cash sales are recorded as paid; charge sales remain unpaid until collection. Invoice numbers are assigned automatically."}
-										</DialogDescription>
-										<Button
-											type="button"
-											variant="outline"
-											className="h-8 w-fit rounded-md text-xs sm:text-sm"
-											onClick={openInvoiceOcr}
-										>
-											Upload or scan invoice
-										</Button>
-									</div>
+									<DialogDescription>
+										{isHistoricalRecord
+											? "Preserve an existing source record. Saving keeps it unconfirmed and does not issue a new invoice or record a collection."
+											: formMode === "edit"
+												? "Save changes and post this invoice."
+												: "New invoices post automatically. Cash sales are recorded as paid; charge sales remain unpaid until collection. Invoice numbers are assigned automatically."}
+									</DialogDescription>
 
 									{invoiceSettingsError ? (
 										<div
@@ -4969,114 +4709,6 @@ export default function SalesInvoicePage() {
 										</p>
 									) : null}
 
-									{ocrReview.length ? (
-										<p
-											role="status"
-											className="text-muted-foreground bg-muted/20 rounded-lg border p-3 text-xs leading-relaxed"
-										>
-											{ocrReview.join(" ")}
-										</p>
-									) : null}
-									{ocrSourceAmounts && Object.values(ocrSourceAmounts).some(Boolean) ? (
-										<section
-											role={editorTotals.isComplete && ocrTotalsMismatch ? "alert" : "status"}
-											className="overflow-hidden rounded-xl border text-xs"
-											data-testid="invoice-source-comparison"
-										>
-											<div className="bg-muted/30 border-b px-3 py-2 font-semibold">
-												Compare with scanned invoice
-											</div>
-											<div className="divide-y">
-												<div className="text-muted-foreground grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 px-3 py-2 text-[11px] font-medium">
-													<span>Amount</span>
-													<span className="text-right">Recognized source</span>
-													<span className="text-right">Calculated invoice</span>
-												</div>
-												{(
-													[
-														[
-															"Total sales",
-															ocrSourceAmounts.totalSales,
-															editorTotals.totalSalesVatInclusive,
-														],
-														["Less: VAT", ocrSourceAmounts.lessVat, editorTotals.lessVat],
-														["Net of VAT", ocrSourceAmounts.netOfVat, editorTotals.amountNetOfVat],
-														["Discount", ocrSourceAmounts.discount, editorTotals.discountBase],
-														[
-															"Add: VAT",
-															ocrSourceAmounts.additionalVat,
-															editorTotals.additionalVat,
-														],
-														[
-															"VATable sales",
-															ocrSourceAmounts.vatableSales,
-															editorTotals.vatableSales,
-														],
-														[
-															"VAT-exempt sales",
-															ocrSourceAmounts.vatExemptSales,
-															editorTotals.vatExemptSales,
-														],
-														[
-															"Zero-rated sales",
-															ocrSourceAmounts.vatZeroRatedSales,
-															editorTotals.vatZeroRatedSales,
-														],
-														["VAT amount", ocrSourceAmounts.vat, editorTotals.vatAmount],
-														[
-															creditableWithholdingTaxLabel,
-															ocrSourceAmounts.withholding,
-															editorTotals.withholdingTax,
-														],
-														[
-															"Total amount due",
-															ocrSourceAmounts.total,
-															editorTotals.totalAmountDue,
-														],
-													] as const
-												)
-													.filter(([, source]) => source !== "")
-													.map(([label, source, calculated]) => {
-														const difference = ocrSummaryDifferences.find(
-															item => item.label === label
-														)
-														return (
-															<div
-																key={label}
-																className={`grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 px-3 py-2.5 ${difference ? "bg-amber-500/5" : ""}`}
-															>
-																<div>
-																	<span className="font-medium">{label}</span>
-																	{difference ? (
-																		<p className="mt-1 text-[10px] text-amber-900 dark:text-amber-200">
-																			Difference: {Number(difference.difference) > 0 ? "+" : ""}
-																			{formatCurrency(difference.difference)}
-																		</p>
-																	) : null}
-																</div>
-																<span className="text-right tabular-nums">
-																	{formatCurrency(source)}
-																</span>
-																<span
-																	className={`text-right tabular-nums ${label === "Total amount due" ? "font-semibold" : ""}`}
-																>
-																	{editorTotals.isComplete ? formatCurrency(calculated) : "—"}
-																</span>
-															</div>
-														)
-													})}
-											</div>
-											<p
-												className={`border-t px-3 py-2 leading-relaxed ${!editorTotals.isComplete ? "text-muted-foreground bg-muted/20" : ocrTotalsMismatch ? "bg-amber-500/5 text-amber-900 dark:text-amber-200" : "bg-emerald-500/5 text-emerald-800 dark:text-emerald-200"}`}
-											>
-												{!editorTotals.isComplete
-													? "Complete the quantities, prices and tax treatment to compare totals."
-													: ocrTotalsMismatch
-														? "Totals differ. Review line amounts, price basis and tax treatment against the original invoice."
-														: "Calculated totals match the recognized source values. Verify the scan against your original invoice."}
-											</p>
-										</section>
-									) : null}
 									<section className="space-y-4 rounded-md border p-4">
 										<div className="flex items-center justify-between gap-3">
 											<div className="text-sm font-semibold">
@@ -5247,20 +4879,6 @@ export default function SalesInvoicePage() {
 													</p>
 												</div>
 											) : null}
-											{ocrImported.current ? (
-												<div className="min-w-0 space-y-2 md:col-span-2">
-													<Label htmlFor="invoice-source-reference">Source Invoice Reference</Label>
-													<Input
-														id="invoice-source-reference"
-														value={ocrSourceReference}
-														onChange={event => setOcrSourceReference(event.target.value)}
-														placeholder="Invoice number printed on the scanned document"
-													/>
-													<p className="text-muted-foreground text-xs">
-														Saved with the invoice notes for reference to the scanned document.
-													</p>
-												</div>
-											) : null}
 											<div className="min-w-0 space-y-2 md:col-span-2">
 												<Label htmlFor="invoice-document-type">
 													{isLedgerExtract ? "Original Document Type" : "Invoice Type"}
@@ -5269,11 +4887,7 @@ export default function SalesInvoicePage() {
 													<Input id="invoice-document-type" value="Unconfirmed" readOnly disabled />
 												) : (
 													<Select
-														value={
-															ocrNeedsDocumentTypeReview && allowedDocumentTypes.length > 1
-																? ""
-																: formState.documentType
-														}
+														value={formState.documentType}
 														disabled={
 															hasNumberedDraft ||
 															isRecordedBenefitMode ||
@@ -5364,7 +4978,7 @@ export default function SalesInvoicePage() {
 													<Input id="invoice-sales-type" value="Unconfirmed" readOnly disabled />
 												) : (
 													<Select
-														value={ocrNeedsSalesTypeReview ? "" : formState.salesType}
+														value={formState.salesType}
 														disabled={isRecordedBenefitMode}
 														onValueChange={value =>
 															updateForm("salesType", value === "credit" ? "credit" : "cash")
@@ -5477,12 +5091,12 @@ export default function SalesInvoicePage() {
 													id="invoice-due-date"
 													type="date"
 													value={formState.dueDate}
-													disabled={formState.salesType === "cash" && !ocrNeedsSalesTypeReview}
+													disabled={formState.salesType === "cash"}
 													aria-describedby="invoice-due-date-help"
 													onChange={event => updateForm("dueDate", event.target.value)}
 												/>
 												<p id="invoice-due-date-help" className="text-muted-foreground text-xs">
-													{formState.salesType === "cash" && !ocrNeedsSalesTypeReview
+													{formState.salesType === "cash"
 														? "Not needed for cash sales."
 														: "Required when the customer will pay later."}
 												</p>
@@ -6861,19 +6475,21 @@ export default function SalesInvoicePage() {
 											Use this when a price or amount increase needs a new sales invoice instead of
 											a debit memo.
 										</p>
-										<label className="flex items-center gap-2 text-sm">
-											<input
-												type="checkbox"
-												checked={formState.ownBilling}
-												onChange={event =>
-													setFormState(current => ({
-														...current,
-														ownBilling: event.target.checked,
-													}))
-												}
-											/>
-											Quanby own billing (subscription or service invoice)
-										</label>
+										{isHistoricalRecord ? null : (
+											<label className="flex items-center gap-2 text-sm">
+												<input
+													type="checkbox"
+													checked={formState.ownBilling}
+													onChange={event =>
+														setFormState(current => ({
+															...current,
+															ownBilling: event.target.checked,
+														}))
+													}
+												/>
+												Quanby own billing (subscription or service invoice)
+											</label>
+										)}
 										<Label htmlFor="invoice-notes">Notes</Label>
 										<Textarea
 											id="invoice-notes"
@@ -7079,6 +6695,25 @@ export default function SalesInvoicePage() {
 							</p>
 						) : null}
 						<div className="flex flex-col gap-3" data-testid="buyer-delivery-history">
+							{deliveryHistoryInvoice &&
+							(deliveryHistoryMode === "link" || deliveryHistoryMode === "qr") &&
+							canManageHistoryShare &&
+							deliveryHistory.isSuccess ? (
+								<InvoiceBuyerShareHistory
+									key={`${offlineSaveScope}:${deliveryHistoryInvoice.id}:${deliveryHistoryMode}`}
+									mode={deliveryHistoryMode}
+									onReveal={
+										latestRevealableShare
+											? () =>
+													orpc.einvoiceFunctional.getBuyerShare.call({
+														id: deliveryHistoryInvoice.id,
+														shareId: latestRevealableShare.id,
+													})
+											: undefined
+									}
+									onCreate={() => createBuyerShare(deliveryHistoryInvoice.id)}
+								/>
+							) : null}
 							{shareCreationEvents?.map(event => (
 								<section
 									key={`${event.channel}-created-${event.id}`}
@@ -7155,7 +6790,11 @@ export default function SalesInvoicePage() {
 									>
 										<div className="flex flex-wrap items-center justify-between gap-2">
 											<h3 className="text-sm font-semibold">
-												{event.channel === "smtp" ? "SMTP send attempt" : "Recorded delivery event"}
+												{event.channel === "smtp" && event.status === "sent"
+													? "Email sent"
+													: event.channel === "smtp"
+														? "SMTP send attempt"
+														: "Recorded delivery event"}
 											</h3>
 											<Badge variant="outline">
 												{buyerDeliveryLabel(
@@ -7167,9 +6806,19 @@ export default function SalesInvoicePage() {
 										</div>
 										<dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
 											{[
-												["Recorded", deliveryTime(event.occurredAt)],
+												[
+													event.channel === "smtp" && event.status === "sent"
+														? "Sent at"
+														: "Recorded",
+													deliveryTime(event.occurredAt),
+												],
 												["Method", event.channel === "smtp" ? "SMTP" : "Unknown (legacy)"],
-												["Recipient", event.recipient || "Not recorded"],
+												[
+													event.channel === "smtp" && event.status === "sent"
+														? "Sent to"
+														: "Recipient",
+													event.recipient || "Not recorded",
+												],
 												[
 													"Attempt",
 													event.attemptId === null ? "Not recorded" : String(event.attemptId),
@@ -7185,6 +6834,24 @@ export default function SalesInvoicePage() {
 												</div>
 											))}
 										</dl>
+										{event.emailMessage ? (
+											<dl className="bg-muted/35 mt-3 space-y-3 rounded-md border p-3 text-sm">
+												<div>
+													<dt className="text-muted-foreground text-xs">Subject</dt>
+													<dd className="font-medium break-words">{event.emailMessage.subject}</dd>
+												</div>
+												<div>
+													<dt className="text-muted-foreground text-xs">Message</dt>
+													<dd className="break-words whitespace-pre-line">
+														{event.emailMessage.body}
+													</dd>
+												</div>
+												<div>
+													<dt className="text-muted-foreground text-xs">Attachment</dt>
+													<dd className="break-words">{event.emailMessage.attachmentName}</dd>
+												</div>
+											</dl>
+										) : null}
 									</section>
 								)
 							)}
@@ -7215,9 +6882,10 @@ export default function SalesInvoicePage() {
 				</Dialog>
 
 				<InvoiceQrEnlargeDialog
+					key={offlineSaveScope}
 					invoiceId={enlargedQr?.id ?? null}
 					label={enlargedQr?.label ?? "invoice"}
-					open={enlargedQr !== null}
+					open={enlargedQr?.scope === offlineSaveScope}
 					canShare={Boolean(
 						enlargedQr &&
 						rawInvoices.some(
@@ -7293,43 +6961,6 @@ export default function SalesInvoicePage() {
 						}}
 					/>
 				)}
-
-				<Dialog
-					open={pendingOcr !== null}
-					onOpenChange={open => {
-						if (!open) cancelOcrReplacement()
-					}}
-				>
-					<DialogContent>
-						<DialogHeader>
-							<DialogTitle>Replace invoice values?</DialogTitle>
-							<DialogDescription>
-								Use the recognized fields and line items from this document? Fields that were not
-								recognized will keep their current values.
-							</DialogDescription>
-						</DialogHeader>
-						<DialogFooter>
-							<Button type="button" variant="outline" onClick={cancelOcrReplacement}>
-								Keep current values
-							</Button>
-							<Button
-								type="button"
-								onClick={() => {
-									if (pendingOcr) commitOcrResult(pendingOcr)
-								}}
-							>
-								Use scanned values
-							</Button>
-						</DialogFooter>
-					</DialogContent>
-				</Dialog>
-				<SourceDocumentOcrDialog
-					type="invoices"
-					autoApply={ocrSession.current.autoApply}
-					open={isOcrOpen}
-					onOpenChange={changeOcrOpen}
-					onApply={applyOcrResult}
-				/>
 			</div>
 		</PsmsModulePage>
 	)

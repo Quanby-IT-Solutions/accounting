@@ -2,6 +2,48 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.invoice-loading-screen {
+	@apply pointer-events-none fixed inset-0 z-40 grid place-items-center px-6;
+}
+
+.invoice-logo-artwork {
+	@apply block w-full max-w-72;
+	aspect-ratio: 248 / 80;
+	background: url("/brand/invoices-ph-loader.svg") center / contain no-repeat;
+}
+
+.invoice-logo-artwork-static {
+	background-image: url("/brand/invoices-ph-horizontal-full.svg");
+	background-size: calc(100% - 2.5rem) auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.invoice-logo-artwork {
+		background-image: url("/brand/invoices-ph-horizontal-full.svg");
+		background-size: calc(100% - 2.5rem) auto;
+	}
+}
+
+@keyframes popup-enter {
+	from {
+		opacity: 0.55;
+		scale: 0.98;
+	}
+	to {
+		opacity: 1;
+		scale: 1;
+	}
+}
+
+@keyframes backdrop-enter {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
 @font-face {
 	font-family: "Inter";
 	src: url("/brand/fonts/inter-variable.ttf") format("truetype");
@@ -176,7 +218,10 @@
 	--sidebar-ring: var(--ring);
 	--font-serif: Georgia, serif;
 	--font-mono: Menlo, monospace;
-	--radius: 1.3rem;
+	--radius: 1.5rem;
+	--radius-control: calc(var(--radius) - 0.375rem);
+	--radius-panel: calc(var(--radius) + 0.5rem);
+	--radius-feature: calc(var(--radius) + 1.5rem);
 	--shadow-x: 0px;
 	--shadow-y: 2px;
 	--shadow-blur: 0px;
@@ -347,7 +392,6 @@
 	--sidebar-ring: var(--ring);
 	--font-serif: Georgia, serif;
 	--font-mono: Menlo, monospace;
-	--radius: 1.3rem;
 	--shadow-x: 0px;
 	--shadow-y: 2px;
 	--shadow-blur: 0px;
@@ -412,10 +456,13 @@
 	--font-mono: var(--font-mono);
 	--font-serif: var(--font-serif);
 
-	--radius-sm: calc(var(--radius) - 4px);
-	--radius-md: calc(var(--radius) - 2px);
+	--radius-sm: var(--radius-control);
+	--radius-md: calc(var(--radius) - 0.125rem);
 	--radius-lg: var(--radius);
-	--radius-xl: calc(var(--radius) + 4px);
+	--radius-xl: calc(var(--radius) + 0.25rem);
+	--radius-2xl: var(--radius-panel);
+	--radius-3xl: calc(var(--radius) + 1rem);
+	--radius-4xl: var(--radius-feature);
 
 	--shadow-2xs: var(--shadow-2xs);
 	--shadow-xs: var(--shadow-xs);
@@ -466,27 +513,51 @@
 	[data-slot="input-group"] {
 		@apply border-input bg-background;
 	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		:where(
+			button,
+			input:is([type="button"], [type="submit"], [type="reset"]),
+			[role="button"],
+			[data-slot="button"],
+			[data-slot="sidebar-menu-button"],
+			[data-slot="sidebar-menu-sub-button"]
+		) {
+			transition: scale 150ms ease-out;
+
+			&:active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+				scale: 0.97;
+			}
+		}
+
+		:where(
+			[data-slot="dialog-content"],
+			[data-slot="alert-dialog-content"],
+			[data-slot="popover-content"],
+			[data-slot="select-content"],
+			[data-slot="dropdown-menu-content"],
+			[data-slot="dropdown-menu-sub-content"]
+		)[data-open] {
+			animation: popup-enter 180ms ease-out;
+		}
+
+		:where([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"])[data-open] {
+			animation: backdrop-enter 180ms ease-out;
+		}
+	}
 }
 
 @layer utilities {
-	[data-page-enter-shell] {
-		animation: page-shell-enter 160ms ease-out both;
-	}
+	@media (prefers-reduced-motion: no-preference) {
+		/* Let each destination and its streamed fallback enter once. The nested
+		   template wrappers keep their normal layout and stacking behavior. */
+		[data-page-enter-shell] > :where(:not([data-page-enter])) {
+			animation: page-shell-enter 180ms ease-out;
+		}
 
-	[data-page-enter-mode="stagger"] [data-page-enter-item] {
-		animation: page-item-enter 160ms ease-out both;
-	}
-
-	[data-page-enter-mode="stagger"] [data-page-enter-item]:nth-of-type(2) {
-		animation-delay: 0ms;
-	}
-
-	[data-page-enter-mode="stagger"] [data-page-enter-item]:nth-of-type(3) {
-		animation-delay: 0ms;
-	}
-
-	.dashboard-login-enter {
-		animation: page-shell-enter 220ms ease-out both;
+		.dashboard-login-enter {
+			animation: page-shell-enter 220ms ease-out;
+		}
 	}
 
 	.dashboard-login-card {
@@ -496,16 +567,7 @@
 
 @keyframes page-shell-enter {
 	from {
-		opacity: 0;
-	}
-	to {
-		opacity: 1;
-	}
-}
-
-@keyframes page-item-enter {
-	from {
-		opacity: 0;
+		opacity: 0.82;
 	}
 	to {
 		opacity: 1;
@@ -523,15 +585,6 @@
 	) {
 	translate: none;
 	scale: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	[data-page-enter-shell],
-	[data-page-enter-mode="stagger"] [data-page-enter-item],
-	.dashboard-login-enter,
-	.dashboard-login-card {
-		animation: none;
-	}
 }
 
 /* Keep row separators visible in every application table, including the final

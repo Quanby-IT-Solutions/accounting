@@ -1,8 +1,8 @@
 .shell {
 	--landing-font: var(--brand-body-font);
 	--landing-heading-font: var(--brand-heading-font);
-	--landing-radius: var(--radius);
-	--landing-control-radius: var(--landing-radius);
+	--landing-radius: var(--radius-panel);
+	--landing-control-radius: var(--radius);
 	--landing-content-width: 1256px;
 	--landing-page-gutter: 64px;
 	--landing-section-gap: clamp(72px, 7.2vw, 104px);

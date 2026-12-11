@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation"
 
-import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
+import { InvoiceLogoLoader } from "@/core/components/loading/invoice-logo-loader"
 import { AuthRouteSkeleton } from "@/features/auth/components/auth-route-skeleton"
 import { LandingPageSkeleton } from "@/features/landing/components/landing-page-skeleton"
 
@@ -18,5 +18,5 @@ export default function Loading() {
 	const pathname = usePathname()
 	if (pathname === "/") return <LandingPageSkeleton />
 	if (authRoutes.has(pathname)) return <AuthRouteSkeleton />
-	return <WorkspacePageSkeleton pathname={pathname} />
+	return <InvoiceLogoLoader />
 }

@@ -13,6 +13,7 @@ import {
 	DowntimeExportSchema,
 	DowntimeReportQuerySchema,
 	DowntimeReportSchema,
+	GetBuyerShareSchema,
 	ManualInvoiceQuerySchema,
 	ManualInvoiceRowSchema,
 	NoticePdfSchema,
@@ -139,6 +140,16 @@ export const einvoiceFunctionalContract = {
 		})
 		.input(SendBuyerInvoiceSchema)
 		.output(z.array(BuyerDeliveryEventSchema)),
+
+	getBuyerShare: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/buyer-shares/{id}/{shareId}",
+			summary: "Reveal an active buyer invoice share",
+			tags: [TAG],
+		})
+		.input(GetBuyerShareSchema)
+		.output(BuyerShareLinkSchema.nullable()),
 
 	publicInvoice: oc
 		.route({

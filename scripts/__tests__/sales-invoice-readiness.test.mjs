@@ -134,6 +134,19 @@ function text(value) {
 		return text(value.type(value.props))
 	return typeof value === "object" ? text(value.props?.children) : String(value)
 }
+
+function assertDocumentScanRemoved(page) {
+	const rendered = page.nodes()
+	assert.equal(
+		rendered.some(node => node.type === "Button" && text(node) === "Upload or scan invoice"),
+		false
+	)
+	assert.equal(
+		rendered.some(node => node.type === "SourceDocumentOcrDialog"),
+		false
+	)
+	assert.doesNotMatch(page.text(), /Replace invoice values\?/)
+}
 const reply = (data, status = 200) => ({
 	ok: status >= 200 && status < 300,
 	status,
@@ -172,6 +185,7 @@ async function mount({
 	deliveryHistoryById = {},
 	deliveryHistoryQueryState = {},
 	online = true,
+	initialQuery = "",
 	initialSearch = "",
 	initialStatus,
 	now,
@@ -252,7 +266,7 @@ async function mount({
 		}
 		if (delay?.url === url) await delay.promise
 		if (fail?.url === url)
-			return reply({ message: "Invoice settings unavailable." }, fail.status ?? 503)
+			return reply(fail.body ?? { message: "Invoice settings unavailable." }, fail.status ?? 503)
 		if (url === "/api/setup/issuing-scope")
 			return reply({
 				companyId: "test-company",
@@ -334,7 +348,7 @@ async function mount({
 		usePostSalesInvoiceMutation: () => mutation("post"),
 		useRecordSalesInvoicePrintMutation: mutation,
 	}
-	const searchParams = new URLSearchParams()
+	const searchParams = new URLSearchParams(initialQuery)
 	if (initialSearch) searchParams.set("search", initialSearch)
 	if (initialStatus) searchParams.set("status", initialStatus)
 	const navigations = []
@@ -597,24 +611,6 @@ async function mount({
 			)?.props.open,
 		preview: () => nodes(tree).find(node => node.type === "InvoicePdfPreview"),
 		draft: () => states.find(value => value?.lineItems && Object.hasOwn(value, "customerId")),
-		async applyOcr(result) {
-			const dialog = nodes(tree).find(node => node.type === "SourceDocumentOcrDialog")
-			assert.ok(dialog, "the page exposes the OCR review apply handler")
-			dialog.props.onApply(result)
-			dialog.props.onOpenChange(false)
-			render()
-			await flush()
-		},
-		async scanInvoice() {
-			const button = nodes(tree).find(
-				node => node.type === "Button" && text(node) === "Upload or scan invoice"
-			)
-			assert.ok(button)
-			button.props.onClick()
-			render()
-			await flush()
-			return nodes(tree).find(node => node.type === "SourceDocumentOcrDialog")
-		},
 		async select(id, value) {
 			const select = nodes(tree).find(
 				node =>
@@ -1199,6 +1195,21 @@ test("failed registry setup identifies the source and preserves the backend's ac
 	await page.submitBlocked()
 })
 
+test("a registry proxy failure shows a retry message instead of transport details", async () => {
+	const page = await mount({
+		fail: {
+			url: "/api/v1/branches",
+			status: 502,
+			body: { message: "connect ECONNREFUSED 127.0.0.1:3000" },
+		},
+		series: salesSeries,
+	})
+	await page.create()
+	assert.match(page.text(), /Unable to load branches\. Please retry\./)
+	assert.doesNotMatch(page.text(), /ECONNREFUSED/)
+	await page.submitBlocked()
+})
+
 test("retrying a temporary settings failure keeps the entered invoice and restores its preview", async () => {
 	const fail = { url: "/api/v1/products-services" }
 	const page = await mount({ fail, series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 } })
@@ -1242,119 +1253,43 @@ test("late setup completion fills issuing location without overwriting entered i
 	assert.equal(receipt.lineItems[0].unitPrice, 250)
 })
 
-for (const [label, customers, expectedId] of [
-	["a unique active customer", [{ id: "customer-1", status: "Active" }], "customer-1"],
-	["an inactive customer", [{ id: "customer-1", status: "Inactive" }], ""],
-	[
-		"ambiguous active customers",
-		[
-			{ id: "customer-1", status: "Active" },
-			{ id: "customer-2", status: "Active" },
-		],
-		"",
-	],
-]) {
-	test(`late OCR setup reconciles ${label} without changing reviewed draft fields`, async () => {
-		const delay = { ...deferred(), url: "/api/v1/customers" }
-		const page = await mount({
-			delay,
-			customers: customers.map(customer => ({
-				...customer,
-				name: "Scanned customer",
-				tin: "123456789000",
-				address: "Catalog address",
-			})),
-			series: salesSeries,
-		})
-		const field = value => ({ value, confidence: 98, source: "text" })
-		await page.applyOcr({
-			documentType: "invoices",
-			sourceFile: {
-				name: "invoice.png",
-				contentType: "image/png",
-				size: 1024,
-				key: "ocr/test/invoice.png",
-			},
-			fields: {
-				customer_name: field("Scanned customer"),
-				customer_tin: field("123-456-789-000"),
-				customer_address: field("Source address"),
-				document_date: field("2026-10-22"),
-			},
-			tables: [
-				{
-					headers: ["Description", "Qty", "Unit Price"],
-					rows: [["Scanned inspection", "2", "250.00"]],
-				},
-			],
-			extractedText: "SALES INVOICE\nCASH SALES",
-			warnings: [],
-			overallConfidence: 98,
-		})
-		assert.equal(page.draft().customerId, "", "setup has not returned a matching customer yet")
-		page.input("invoice-customer-address", "Reviewed address")
-		const preparationDate = page.nodes().find(node => node.props.id === "invoice-date")
-		assert.equal(preparationDate.props.readOnly, true)
-		assert.equal(preparationDate.props.onChange, undefined)
-		page.input("invoice-notes", "Manual draft notes")
-		delay.resolve()
-		await page.flush()
-		const draft = page.draft()
-		assert.equal(draft.customerId, expectedId)
-		assert.equal(draft.customerName, "Scanned customer")
-		assert.equal(draft.customerTin, "123-456-789-000")
-		assert.equal(draft.customerAddress, "Reviewed address")
-		assert.equal(draft.transactionDate, preparationDate.props.value)
-		assert.equal(draft.notes, "Manual draft notes")
-		assert.equal(draft.lineItems[0].description, "Scanned inspection")
-		assert.equal(draft.lineItems[0].quantity, "2")
-		assert.equal(draft.lineItems[0].unitPrice, "250.00")
-		assert.equal(page.writes.length, 0)
-	})
-}
+test("the invoice register offers manual creation and QR lookup without document scanning", async () => {
+	const page = await mount({ series: salesSeries })
+	assert.match(page.text(), /Invoice register/)
+	assert.ok(page.nodes().some(node => node.type === "Button" && text(node) === "Scan QR"))
+	assert.ok(page.nodes().some(node => node.type === "Button" && text(node) === "Create Invoice"))
+	assertDocumentScanRemoved(page)
+})
 
-test("clear OCR can auto-fill a new invoice while existing draft values require review", async () => {
+test("a new invoice can be edited manually without document scanning", async () => {
 	const page = await mount({ series: salesSeries })
 	await page.create()
-	assert.equal((await page.scanInvoice()).props.autoApply, true)
-	const field = value => ({ value, confidence: 99, source: "text" })
-	await page.applyOcr({
-		documentType: "invoices",
-		sourceFile: { name: "invoice.pdf", contentType: "application/pdf", size: 1024, key: "" },
-		fields: {
-			invoice_document_type: field("service_invoice"),
-			payment_method: field("cash"),
-			invoice_number: field("000042"),
-			customer_name: field("Example buyer"),
-			customer_tin: field("123-456-789"),
-			document_date: field("11/06/2026"),
-			total_amount_due: field("700.00"),
-		},
-		tables: [{ headers: ["Description", "Qty", "Unit Price"], rows: [["Inspection", "2", "350"]] }],
-		extractedText: "SERVICE INVOICE\nCASH SALES\nCHARGE SALES",
-		overallConfidence: 99,
-		warnings: [],
-	})
-	assert.equal(page.draft().customerName, "Example buyer")
-	assert.equal(
-		page.draft().salesType,
-		"cash",
-		"selected payment field takes precedence over unselected labels"
-	)
-	assert.match(
-		page.draft().transactionDate,
-		/^\d{4}-\d{2}-\d{2}$/,
-		"an ambiguous source date cannot replace the system-managed electronic date preview"
-	)
-	assert.equal(page.draft().lineItems[0].description, "Inspection")
-	assert.equal(page.draft().lineItems[0].quantity, "2")
-	assert.equal(page.draft().lineItems[0].unitPrice, "350.00")
-	assert.equal(page.writes.length, 0, "auto-fill cannot save or post the invoice")
-	assert.equal(
-		(await page.scanInvoice()).props.autoApply,
-		false,
-		"filled draft requires explicit review"
-	)
+	assert.equal(page.editorOpen(), true)
+	assertDocumentScanRemoved(page)
+	page.input("invoice-line-0-articles", "Manually entered inspection")
+	assert.equal(page.draft().lineItems[0].description, "Manually entered inspection")
+	assert.equal(page.writes.length, 0)
+})
+
+test("an existing draft opens in the editor without document scanning", async () => {
+	const page = await mount({ series: salesSeries, invoices: [numberedInvoice] })
+	await page.edit()
+	assert.equal(page.editorOpen(), true)
+	assert.equal(page.draft().lineItems[0].description, numberedInvoice.lineItems[0].description)
+	assertDocumentScanRemoved(page)
+	assert.equal(page.writes.length, 0)
+})
+
+test("a retired OCR link opens the register and does not block a manual creation link", async () => {
+	const register = await mount({ initialQuery: "ocr=1" })
+	assert.match(register.text(), /Invoice register/)
+	assert.equal(register.editorOpen(), false)
+	assertDocumentScanRemoved(register)
+
+	const create = await mount({ initialQuery: "ocr=1&create=1", series: salesSeries })
+	assert.equal(create.editorOpen(), true)
+	assertDocumentScanRemoved(create)
+	assert.equal(create.writes.length, 0)
 })
 
 test("a saved Non-VAT zero rate remains zero in the real invoice totals model", () => {
@@ -2248,6 +2183,7 @@ test("reopening historical drafts preserves source facts and blank unknown ident
 
 test("historical ledger save carries exact source date, Non-VAT snapshot and provenance without invented invoice or collection", async () => {
 	const page = await historicalPage({ templateQueryState: { isError: true } })
+	assert.doesNotMatch(page.text(), /Quanby own billing/)
 	fillHistoricalSource(page)
 	await page.select("invoice-historical-vat-registration", "non_vat")
 	await page.submit()
@@ -3506,7 +3442,7 @@ function assertDocumentOnlyView(page, invoiceId) {
 	return dialog
 }
 
-test("selecting a different invoice updates its review without opening the saved document or writing", async () => {
+test("the invoice number updates its review without opening the saved document or writing", async () => {
 	const first = mixedVatInvoice({ status: "posted" })
 	const second = mixedVatInvoice({
 		id: 129,
@@ -3557,6 +3493,43 @@ test("selecting a different invoice updates its review without opening the saved
 	await page.flush()
 	assert.equal(review(), undefined)
 	assert.equal(restoredFocus, true)
+	assert.equal(page.writes.length, 0)
+})
+
+test("clicking row content moves the highlight and preview while delivery controls act independently", async () => {
+	const first = mixedVatInvoice({ status: "paid", buyerDeliveryStatus: "sent" })
+	const second = mixedVatInvoice({ id: 129, primaryDocumentNo: "000129", status: "posted" })
+	const page = await mount({ invoices: [first, second] })
+	const row = id =>
+		page
+			.nodes()
+			.find(
+				node =>
+					node.type === "TableRow" &&
+					nodes(node.props.children).some(child => child.props.id === `review-invoice-${id}`)
+			)
+	const review = () => page.nodes().find(node => node.type === "InvoiceReviewCard")
+	const rowElement = {
+		contains: () => true,
+		querySelector: () => null,
+	}
+	assert.equal(row(first.id).props["data-state"], "selected")
+	row(second.id).props.onClick({ currentTarget: rowElement, target: { closest: () => null } })
+	await page.flush()
+	assert.equal(row(first.id).props["data-state"], undefined)
+	assert.equal(row(second.id).props["data-state"], "selected")
+	assert.equal(review().props.invoiceNumber, second.primaryDocumentNo)
+
+	const badge = nodes(row(first.id).props.children).find(
+		node => node.type === "Button" && node.props.title === "View Email history"
+	)
+	assert.ok(badge)
+	badge.props.onClick()
+	row(first.id).props.onClick({ currentTarget: rowElement, target: { closest: () => badge } })
+	await page.flush()
+	assert.deepEqual(page.deliveryHistoryReads, [first.id])
+	assert.equal(row(second.id).props["data-state"], "selected")
+	assert.equal(review().props.invoiceNumber, second.primaryDocumentNo)
 	assert.equal(page.writes.length, 0)
 })
 

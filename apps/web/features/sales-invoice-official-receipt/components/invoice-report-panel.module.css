@@ -33,7 +33,7 @@
 .metric {
 	min-width: 0;
 	border: 1px solid var(--workspace-border);
-	border-radius: 14px;
+	border-radius: var(--radius-panel);
 	background: var(--workspace-surface);
 	box-shadow: var(--workspace-card-shadow);
 }
@@ -195,7 +195,7 @@
 }
 
 .previewCount {
-	border-radius: 6px;
+	border-radius: var(--radius-control);
 	background: var(--workspace-muted);
 	padding: 0.35rem 0.6rem;
 	color: var(--muted-foreground);
@@ -235,7 +235,7 @@
 .invoiceStatus {
 	display: inline-block;
 	border: 1px solid var(--workspace-border);
-	border-radius: 5px;
+	border-radius: var(--radius-control);
 	background: var(--workspace-muted);
 	padding: 0.1rem 0.4rem;
 	white-space: nowrap;

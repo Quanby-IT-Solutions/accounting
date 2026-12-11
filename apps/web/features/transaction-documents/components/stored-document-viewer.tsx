@@ -265,6 +265,10 @@ export function StoredDocumentViewer({
 					throw new Error(
 						"The original saved copy could not be loaded. Access to this company or branch archive is unavailable."
 					)
+				if (response.status === 503)
+					throw new Error(
+						"The saved document archive is temporarily unavailable. Try again shortly."
+					)
 				if (!response.ok) throw new Error("Unable to load saved documents. Try refreshing.")
 				const documents = readDocuments(await response.json(), payment)
 				if (controller.signal.aborted) return

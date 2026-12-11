@@ -5,7 +5,7 @@
 	align-items: center;
 	gap: 0.35rem;
 	border: 1px solid var(--border);
-	border-radius: 6px;
+	border-radius: var(--radius-control);
 	background: var(--workspace-control);
 	padding-inline: 0.7rem;
 	color: var(--muted-foreground);
@@ -50,7 +50,7 @@
 }
 
 .pending {
-	border-radius: 0.3rem;
+	border-radius: var(--radius-control);
 	background: var(--muted);
 	color: var(--muted-foreground);
 	padding-inline: 0.25rem;

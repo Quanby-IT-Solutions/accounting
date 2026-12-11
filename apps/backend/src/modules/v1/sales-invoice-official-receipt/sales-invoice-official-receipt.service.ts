@@ -2,16 +2,18 @@ import {
 	BadRequestException,
 	ConflictException,
 	ForbiddenException,
+	HttpException,
 	Inject,
 	Injectable,
 	NotFoundException,
 	Optional,
 	ServiceUnavailableException,
 } from "@nestjs/common"
-import { createHash, randomUUID } from "node:crypto"
+import { createHash, createHmac, hkdfSync, randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 
+import { classifyAuthSecret } from "@repo/auth/secret-schema"
 import {
 	acceptRecordedGroupInvoice,
 	allocateGroupStatutoryDiscount,
@@ -37,6 +39,7 @@ import {
 	parseInvoiceMoneyCents,
 } from "@repo/contracts/invoice-calculation"
 import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
+import { BRAND_IDENTITY } from "@repo/contracts/product-identity"
 import {
 	BENEFICIARY_ID_TYPES,
 	cleanReceiptHtml,
@@ -57,6 +60,7 @@ import {
 	type SellerVatRegistrationType,
 	type StatutoryDiscountBreakdownRow,
 } from "@repo/contracts/receipt-template"
+import { BuyerEmailMessageSchema } from "@repo/contracts/src/modules/v1/einvoice-functional/einvoice-functional.schema"
 import {
 	WithholdingTaxAllocationSchema,
 	type WithholdingTaxAllocation,
@@ -106,7 +110,12 @@ import {
 	philippineDateOnly,
 } from "@/common/dates/philippine-business-date"
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
-import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import {
+	canWriteCompanyAccounting,
+	isPlatformAdministrator,
+	requireCompanyActor,
+	type CurrentActor,
+} from "@/common/security/actor-policy"
 import {
 	assertRecordBranch,
 	requireCompanyBranchScope,
@@ -141,6 +150,7 @@ import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-ben
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type BuyerAccessMode = NonNullable<SalesInvoiceOutput["buyerAccessModes"]>[number]
+type BuyerEmailMessage = z.infer<typeof BuyerEmailMessageSchema>
 const buyerAccessModeOrder: readonly BuyerAccessMode[] = ["email", "link", "qr", "legacy"]
 const buyerShareAuditProtocol = "buyer-invoice-share-v1"
 const buyerDeliveryAuditTimestamp = z.iso.datetime({ offset: true })
@@ -252,6 +262,53 @@ const QLEGAL_SALES_INVOICE_PREFIX = "QLEGAL-SI"
 
 const BUYER_LINK_MODE_PREFIXES = { email: "b1e_", link: "b1l_", qr: "b1q_" } as const
 type BuyerLinkMode = keyof typeof BUYER_LINK_MODE_PREFIXES
+const buyerShareNonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
+const buyerShareKeyPurpose = "quanby/invoicing/buyer-share-recovery/v1"
+
+function buyerShareKey() {
+	const secret = process.env.BETTER_AUTH_SECRET
+	if (!secret || classifyAuthSecret(secret) !== "ok") return null
+	return Buffer.from(hkdfSync("sha256", secret, "", buyerShareKeyPurpose, 32))
+}
+
+function canRevealBuyerShare(actor: CurrentActor) {
+	return (
+		actor.workspaceRole !== "viewer" &&
+		(canWriteCompanyAccounting(actor) || isPlatformAdministrator(actor.id))
+	)
+}
+
+function buyerShareBase(source: string) {
+	try {
+		const base = new URL(source)
+		if (
+			!["http:", "https:"].includes(base.protocol) ||
+			base.username ||
+			base.password ||
+			base.search ||
+			source.includes("#")
+		)
+			return null
+		base.pathname = `${base.pathname.replace(/[/]+/g, "/").replace(/[/]+$/, "")}/`
+		return base
+	} catch {
+		return null
+	}
+}
+
+function recoverBuyerShareTokens(
+	key: Buffer,
+	invoice: Pick<SalesInvoiceOutput, "companyId" | "id">,
+	nonce: string,
+	base: URL
+) {
+	const token = (mode: "link" | "qr") =>
+		BUYER_LINK_MODE_PREFIXES[mode] +
+		createHmac("sha256", key)
+			.update(JSON.stringify([invoice.companyId, invoice.id, nonce, base.href, mode]))
+			.digest("base64url")
+	return { linkToken: token("link"), qrToken: token("qr") }
+}
 
 function buyerTokenDeliveryMode(token: string): BuyerLinkMode | undefined {
 	// Legacy tokens are the unprefixed 43-character base64url encoding of 32 random bytes.
@@ -5194,12 +5251,90 @@ export class SalesInvoiceOfficialReceiptService {
 		if (!(await schemaCapability(this.db)).birFunctional)
 			throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
 		const invoice = await this.get(invoiceId, actorId)
-		const link = await this.issueBuyerLink(invoice, "link", actorId)
+		const link = await this.issueBuyerLink(invoice, "link", actorId).catch((error: unknown) => {
+			if (error instanceof HttpException) throw error
+			if (isMissingSchemaError(error)) throw new BadRequestException(DATABASE_UPDATE_MESSAGE)
+			let cause: unknown = error
+			for (let depth = 0; depth < 4 && cause && typeof cause === "object"; depth++) {
+				if ("code" in cause && cause.code === "25006")
+					throw new ServiceUnavailableException(
+						"Buyer links and QR codes cannot be created while the invoice service is read-only."
+					)
+				cause = "cause" in cause ? cause.cause : undefined
+			}
+			throw error
+		})
 		return {
 			buyerUrl: link.buyerUrl,
 			buyerQrUrl: link.buyerQrUrl,
 			expiresAt: link.expiresAt.toISOString(),
 			invoiceNo: link.invoiceNo,
+		}
+	}
+
+	async getBuyerShare(
+		invoiceId: number,
+		shareId: number,
+		actorId: string
+	): Promise<V1Outputs["einvoiceFunctional"]["getBuyerShare"]> {
+		if (!actorId?.trim()) throw new ForbiddenException("An authenticated account is required.")
+		const invoice = await this.get(invoiceId, actorId)
+		if (!canRevealBuyerShare(await requireCompanyActor(actorId)))
+			throw new ForbiddenException(
+				"Accounting write access is required to show a buyer link or QR code."
+			)
+		const key = buyerShareKey()
+		if (!key || invoice.manualSerial || !this.buyerInvoiceIsShareable(invoice)) return null
+		if (!(await schemaCapability(this.db)).birFunctional) return null
+		try {
+			const [share] = rowsFromExecuteResult<{
+				nonce: string | null
+				baseUrl: string | null
+				invoiceNo: string | null
+				linkHash: string
+				qrHash: string
+				expiresAt: Date | string
+			}>(
+				await this.db.execute(sql`
+					SELECT a.new_values->>'shareNonce' AS nonce,
+						a.new_values->>'shareBaseUrl' AS "baseUrl",
+						a.new_values->>'shareInvoiceNo' AS "invoiceNo",
+						l.token_hash AS "linkHash", q.token_hash AS "qrHash",
+						l.expires_at AT TIME ZONE 'UTC' AS "expiresAt"
+					FROM audit_logs a
+					INNER JOIN buyer_invoice_links l ON l.id::text = a.new_values->>'linkId'
+						AND l.company_id = a.company_id AND l.sales_invoice_id = ${invoice.id}
+					INNER JOIN buyer_invoice_links q ON q.id::text = a.new_values->>'qrId'
+						AND q.company_id = l.company_id AND q.sales_invoice_id = l.sales_invoice_id
+						AND q.expires_at = l.expires_at
+					WHERE a.id = ${shareId} AND a.company_id = ${invoice.companyId}
+						AND a.entity_id = ${String(invoice.id)}
+						AND a.branch_id IS NOT DISTINCT FROM ${invoice.branchId}
+						AND a.module = 'sales-invoice' AND a.entity_name = 'sales_invoice' AND a.action = 'export'
+						AND a.new_values->>'protocol' = ${buyerShareAuditProtocol}
+						AND a.new_values->>'shareNonce' IS NOT NULL
+				`)
+			)
+			const nonce = buyerShareNonce.safeParse(share?.nonce)
+			if (!share?.invoiceNo || !share.baseUrl || !nonce.success) return null
+			const base = buyerShareBase(share.baseUrl)
+			const expiresAt = new Date(share.expiresAt)
+			if (!base || buyerAccessExpired(expiresAt)) return null
+			const { linkToken, qrToken } = recoverBuyerShareTokens(key, invoice, nonce.data, base)
+			if (
+				hashBuyerAccessToken(linkToken) !== share.linkHash ||
+				hashBuyerAccessToken(qrToken) !== share.qrHash
+			)
+				return null
+			return {
+				buyerUrl: new URL(`buyer-invoice/${linkToken}`, base).toString(),
+				buyerQrUrl: new URL(`buyer-invoice/${qrToken}`, base).toString(),
+				expiresAt: expiresAt.toISOString(),
+				invoiceNo: share.invoiceNo,
+			}
+		} catch (error) {
+			if (isMissingSchemaError(error)) return null
+			throw error
 		}
 	}
 
@@ -5227,30 +5362,24 @@ export class SalesInvoiceOfficialReceiptService {
 		if (!configured && process.env.NODE_ENV === "production")
 			throw new BadRequestException("Configure FRONTEND_URL before creating buyer invoice links.")
 		const source = configured || "http://localhost:3001"
-		let base: URL
-		try {
-			base = new URL(source)
-			if (
-				!["http:", "https:"].includes(base.protocol) ||
-				base.username ||
-				base.password ||
-				base.search ||
-				source.includes("#")
-			)
-				throw new Error("Invalid buyer link base URL")
-		} catch {
+		const base = buyerShareBase(source)
+		if (!base)
 			throw new BadRequestException(
 				"FRONTEND_URL must be an HTTP(S) URL without credentials, a query, or a fragment."
 			)
-		}
-		base.pathname = `${base.pathname.replace(/\/+/g, "/").replace(/\/+$/, "")}/`
 		const document = await this.buyerInvoiceDocument(invoice, actorId)
 		const invoiceNo = document.receipt.documentNo?.trim()
 		if (!invoiceNo)
 			throw new BadRequestException("An issued invoice number is required before sharing.")
-		const token = `${BUYER_LINK_MODE_PREFIXES[mode]}${newBuyerAccessToken()}`
+		const key = mode === "link" ? buyerShareKey() : null
+		const nonce = key ? newBuyerAccessToken() : null
+		const recoverable = key && nonce ? recoverBuyerShareTokens(key, invoice, nonce, base) : null
+		const token =
+			recoverable?.linkToken ?? `${BUYER_LINK_MODE_PREFIXES[mode]}${newBuyerAccessToken()}`
 		const qrToken =
-			mode === "link" ? `${BUYER_LINK_MODE_PREFIXES.qr}${newBuyerAccessToken()}` : null
+			mode === "link"
+				? (recoverable?.qrToken ?? `${BUYER_LINK_MODE_PREFIXES.qr}${newBuyerAccessToken()}`)
+				: null
 		const createdAt = new Date()
 		const expiresAt = new Date(createdAt.getTime() + BUYER_LINK_TTL_MS)
 		const buyerUrl = new URL(`buyer-invoice/${token}`, base).toString()
@@ -5287,6 +5416,9 @@ export class SalesInvoiceOfficialReceiptService {
 						linkId,
 						qrId,
 						expiresAt: expiresAt.toISOString(),
+						...(nonce
+							? { shareNonce: nonce, shareBaseUrl: base.href, shareInvoiceNo: invoiceNo }
+							: {}),
 					},
 				})
 				if (!auditId) throw new ServiceUnavailableException("Buyer sharing could not be recorded.")
@@ -5311,7 +5443,8 @@ export class SalesInvoiceOfficialReceiptService {
 			| "render"
 			| "transport"
 			| "unknown"
-			| null = null
+			| null = null,
+		messageSnapshot?: BuyerEmailMessage
 	) {
 		return this.db.transaction(async tx => {
 			const [locked] = rowsFromExecuteResult<{ id: number; status: string; recordOrigin: string }>(
@@ -5359,6 +5492,7 @@ export class SalesInvoiceOfficialReceiptService {
 					errorCategory,
 					status,
 					occurredAt: occurredAtIso,
+					...(status === "sent" && messageSnapshot ? { messageSnapshot } : {}),
 				},
 			})
 			// Pending starts are immutable, including after completion. Compare start IDs,
@@ -5404,6 +5538,7 @@ export class SalesInvoiceOfficialReceiptService {
 		let expiresAt: string | null = null
 		let status: "sent" | "failed" = "failed"
 		let messageId: string | null = null
+		let messageSnapshot: BuyerEmailMessage | undefined
 		let category:
 			"validation" | "configuration" | "preparation" | "render" | "transport" | "unknown" | null =
 			"preparation"
@@ -5434,6 +5569,11 @@ export class SalesInvoiceOfficialReceiptService {
 			const documentNo = share.document.receipt.documentNo
 			const pdf = await renderInvoicePdf(share.document.receipt, share.document.template)
 			category = "transport"
+			const subject = `Invoice ${documentNo}`
+			const intro = `Your invoice ${documentNo} is attached.`
+			const linkLabel = "View or download the invoice"
+			const expiryNotice = "This link expires in 7 days."
+			const attachmentName = `invoice-${documentNo}.pdf`
 			const escape = (value: string) =>
 				value.replace(
 					/[&<>"']/g,
@@ -5443,14 +5583,22 @@ export class SalesInvoiceOfficialReceiptService {
 			const sent = this.email
 				? await this.email.sendBuyerDocument({
 						to: recipient!,
-						subject: `Invoice ${documentNo}`,
-						html: `<p>Your invoice ${escape(documentNo)} is attached.</p><p><a href="${escape(share.buyerUrl)}">View or download the invoice</a>. This link expires in 7 days.</p>`,
-						attachments: [{ filename: `invoice-${documentNo}.pdf`, content: pdf }],
+						subject,
+						html: `<p>${escape(intro)}</p><p><a href="${escape(share.buyerUrl)}">${linkLabel}</a>. ${expiryNotice}</p>`,
+						attachments: [{ filename: attachmentName, content: pdf }],
 					})
 				: { success: false as const, messageId: null, errorCategory: "configuration" as const }
 			status = sent.success ? "sent" : "failed"
 			messageId = sent.success && typeof sent.messageId === "string" ? sent.messageId : null
 			category = sent.success ? null : sent.errorCategory
+			if (sent.success) {
+				const snapshot = BuyerEmailMessageSchema.safeParse({
+					subject,
+					body: [intro, `${linkLabel}. ${expiryNotice}`, BRAND_IDENTITY].join("\n\n"),
+					attachmentName,
+				})
+				if (snapshot.success) messageSnapshot = snapshot.data
+			}
 		} catch (error) {
 			if (
 				category === "preparation" &&
@@ -5467,7 +5615,8 @@ export class SalesInvoiceOfficialReceiptService {
 				recipient,
 				attemptId,
 				messageId,
-				category
+				category,
+				messageSnapshot
 			)
 		} catch {
 			// The external outcome must not be mislabeled or automatically retried when
@@ -5513,6 +5662,10 @@ export class SalesInvoiceOfficialReceiptService {
 				Number(proof.attemptId) > 0
 			// Older event rows may store a local wall time. Attributed SMTP evidence records the instant.
 			const auditTime = attributed ? buyerDeliveryAuditTimestamp.safeParse(proof.occurredAt) : null
+			const snapshot =
+				attributed && event.status === "sent"
+					? BuyerEmailMessageSchema.safeParse(proof.messageSnapshot)
+					: null
 			return {
 				id: event.id,
 				status: ["pending", "sent", "failed"].includes(event.status)
@@ -5523,6 +5676,7 @@ export class SalesInvoiceOfficialReceiptService {
 				channel: attributed ? ("smtp" as const) : ("unknown" as const),
 				recipient: attributed && typeof proof.recipient === "string" ? proof.recipient : null,
 				messageId: attributed && typeof proof.messageId === "string" ? proof.messageId : null,
+				...(snapshot?.success ? { emailMessage: snapshot.data } : {}),
 				errorCategory:
 					attributed &&
 					["validation", "configuration", "preparation", "render", "transport", "unknown"].includes(
@@ -5541,6 +5695,8 @@ export class SalesInvoiceOfficialReceiptService {
 			format: string | null
 			firstOpenedAt: Date | string | null
 			tracksShare: boolean
+			expiresAt: string | null
+			hasRecovery: boolean | null
 		}
 		let activity: BuyerActivityRow[]
 		try {
@@ -5576,11 +5732,13 @@ export class SalesInvoiceOfficialReceiptService {
 					SELECT share_id, channel, min("occurredAt") AS "firstOpenedAt"
 					FROM buyer_access WHERE share_id IS NOT NULL GROUP BY share_id, channel
 				)
-				SELECT id, "occurredAt", channel, format, "firstOpenedAt", 'accessed' AS status, false AS "tracksShare"
+				SELECT id, "occurredAt", channel, format, "firstOpenedAt", 'accessed' AS status,
+					false AS "tracksShare", NULL AS "expiresAt", NULL AS "hasRecovery"
 				FROM ranked_access WHERE channel_position <= 100
 				UNION ALL
 				SELECT c.id, c."occurredAt", share.channel, NULL, o."firstOpenedAt", 'created',
-					share.share_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM buyer_access a WHERE a.channel = share.channel)
+					share.share_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM buyer_access a WHERE a.channel = share.channel),
+					c.new_values->>'expiresAt', c.new_values->>'shareNonce' IS NOT NULL
 				FROM recent_creations c
 				CROSS JOIN LATERAL (VALUES ('link', c.new_values->>'linkId'), ('qr', c.new_values->>'qrId')) share(channel, share_id)
 				LEFT JOIN share_opens o ON o.channel = share.channel AND o.share_id = share.share_id
@@ -5591,11 +5749,30 @@ export class SalesInvoiceOfficialReceiptService {
 			if (!isMissingSchemaError(error)) throw error
 			activity = []
 		}
+		const recoveryEnabled = Boolean(
+			activity.some(event => event.hasRecovery) &&
+			buyerShareKey() &&
+			!invoice.manualSerial &&
+			this.buyerInvoiceIsShareable(invoice) &&
+			canRevealBuyerShare(await requireCompanyActor(actorId))
+		)
 		return [
 			...emailEvents,
 			...activity.map(
-				({ id, occurredAt, channel, status, format, firstOpenedAt, tracksShare }) =>
-					({
+				({
+					id,
+					occurredAt,
+					channel,
+					status,
+					format,
+					firstOpenedAt,
+					tracksShare,
+					expiresAt,
+					hasRecovery,
+				}) => {
+					const expiry = buyerDeliveryAuditTimestamp.safeParse(expiresAt)
+					const expires = expiry.success ? new Date(expiry.data) : null
+					return {
 						id,
 						status,
 						occurredAt: new Date(occurredAt).toISOString(),
@@ -5610,7 +5787,12 @@ export class SalesInvoiceOfficialReceiptService {
 							: tracksShare
 								? { firstOpenedAt: null }
 								: {}),
-					}) satisfies V1Outputs["einvoiceFunctional"]["buyerDeliveryHistory"][number]
+						...(expires && {
+							expiresAt: expires.toISOString(),
+							canReveal: recoveryEnabled && hasRecovery === true && !buyerAccessExpired(expires),
+						}),
+					} satisfies V1Outputs["einvoiceFunctional"]["buyerDeliveryHistory"][number]
+				}
 			),
 		].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
 	}

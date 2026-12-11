@@ -14,6 +14,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { Input } from "@/core/components/ui/input"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { env } from "@/env"
 
@@ -47,6 +48,140 @@ function copyMessage(copied: boolean) {
 	return copied
 		? "Buyer link copied."
 		: "Copying was unavailable. Select and copy the buyer link below."
+}
+
+export function InvoiceBuyerShareHistory({
+	mode,
+	onReveal,
+	onCreate,
+}: {
+	mode: "link" | "qr"
+	onReveal?: () => Promise<BuyerShareLink | null>
+	onCreate: () => Promise<BuyerShareLink>
+}) {
+	const title = mode === "qr" ? "Buyer QR code" : "Buyer link"
+	const [share, setShare] = useState<
+		(Pick<BuyerShareLink, "invoiceNo" | "expiresAt"> & { url: string }) | null
+	>(null)
+	const [busy, setBusy] = useState(false)
+	const [unavailable, setUnavailable] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+	const [copied, setCopied] = useState<string | null>(null)
+	const pending = useRef(false)
+	const loadShare = !unavailable && onReveal ? onReveal : onCreate
+	const revealsExistingShare = loadShare === onReveal
+
+	useEffect(() => {
+		if (!share) return
+		const timeout = window.setTimeout(
+			() => {
+				setShare(null)
+				setUnavailable(true)
+				setCopied(null)
+			},
+			Math.max(0, Date.parse(share.expiresAt) - Date.now())
+		)
+		return () => window.clearTimeout(timeout)
+	}, [share])
+
+	async function showShare() {
+		if (pending.current) return
+		pending.current = true
+		setBusy(true)
+		setError(null)
+		try {
+			const result = await loadShare()
+			if (!result || !(Date.parse(result.expiresAt) > Date.now())) {
+				setUnavailable(true)
+				return
+			}
+			const routedUrl = mode === "qr" ? result.buyerQrUrl : result.buyerUrl
+			const url =
+				routedUrl &&
+				publicBuyerInvoiceUrl(routedUrl, window.location.origin, env.NEXT_PUBLIC_APP_URL)
+			if (!url) throw new Error(`The ${title.toLowerCase()} could not be verified.`)
+			setShare({ url, invoiceNo: result.invoiceNo, expiresAt: result.expiresAt })
+		} catch (failure) {
+			setError(
+				getApiErrorMessage(failure, `The ${title.toLowerCase()} could not be loaded. Try again.`)
+			)
+		} finally {
+			pending.current = false
+			setBusy(false)
+		}
+	}
+
+	return (
+		<section className="space-y-3 rounded-md border p-3 text-sm" aria-label={title}>
+			<h3 className="font-semibold">{title}</h3>
+			{share ? (
+				<>
+					{mode === "qr" ? (
+						<div className="flex justify-center rounded-md border bg-white p-2 text-black">
+							<QRCodeSVG
+								value={share.url}
+								size={176}
+								level="M"
+								bgColor="#fff"
+								fgColor="#000"
+								marginSize={4}
+								role="img"
+								aria-label={`Buyer QR code for invoice ${share.invoiceNo}`}
+							/>
+						</div>
+					) : (
+						<div className="flex flex-wrap gap-2">
+							<Input
+								aria-label="Buyer link URL"
+								className="min-w-0 flex-1"
+								readOnly
+								value={share.url}
+								onFocus={event => event.currentTarget.select()}
+							/>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() =>
+									void copyBuyerLink(share.url).then(success => setCopied(copyMessage(success)))
+								}
+							>
+								Copy link
+							</Button>
+						</div>
+					)}
+					<p className="text-muted-foreground text-xs">
+						Expires{" "}
+						<time dateTime={share.expiresAt}>
+							{new Intl.DateTimeFormat("en-PH", {
+								timeZone: "Asia/Manila",
+								dateStyle: "medium",
+								timeStyle: "short",
+							}).format(new Date(share.expiresAt))}
+						</time>
+					</p>
+					{copied ? <p role="status">{copied}</p> : null}
+				</>
+			) : (
+				<>
+					{revealsExistingShare ? null : (
+						<p className="text-muted-foreground">
+							A new buyer share creates both a link and a QR code.
+						</p>
+					)}
+					<Button type="button" variant="outline" disabled={busy} onClick={() => void showShare()}>
+						{busy
+							? "Preparing…"
+							: `${revealsExistingShare ? "Show" : "Create new"} ${title.toLowerCase()}`}
+					</Button>
+				</>
+			)}
+			{error ? (
+				<p role="alert" className="text-destructive">
+					{error}
+				</p>
+			) : null}
+		</section>
+	)
 }
 
 type DetectedBarcode = { rawValue?: string }

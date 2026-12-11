@@ -960,6 +960,10 @@ export class EinvoiceFunctionalService {
 		return this.invoices.createBuyerLink(id, actorId)
 	}
 
+	getBuyerShare(id: number, shareId: number, actorId: string) {
+		return this.invoices.getBuyerShare(id, shareId, actorId)
+	}
+
 	publicInvoice(token: string) {
 		return this.invoices.publicBuyerInvoice(token)
 	}

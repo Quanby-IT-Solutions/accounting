@@ -145,13 +145,13 @@ export function InvoiceReviewCard({
 					) : null}
 				</div>
 			</CardContent>
-			<CardFooter className="grid gap-1 bg-transparent px-4 py-3">
+			<CardFooter className="grid gap-3 bg-transparent p-5 [&>button]:h-11">
 				<Button type="button" variant="outline" onClick={onOpenInvoice}>
 					<HugeiconsIcon icon={ArrowUpRight01Icon} data-icon="inline-start" aria-hidden="true" />
 					Open invoice
 				</Button>
 				{onViewQr ? (
-					<Button type="button" variant="ghost" size="sm" onClick={onViewQr}>
+					<Button type="button" variant="outline" onClick={onViewQr}>
 						<HugeiconsIcon icon={QrCodeIcon} data-icon="inline-start" aria-hidden="true" />
 						View buyer QR code
 					</Button>

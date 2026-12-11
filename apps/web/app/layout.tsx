@@ -36,6 +36,15 @@ export const revalidate = 60
 export default function RootLayout({ children }: { children: React.ReactNode }) {
 	return (
 		<html lang="en" suppressHydrationWarning>
+			<head>
+				<link
+					rel="preload"
+					as="image"
+					href="/brand/invoices-ph-loader.svg"
+					media="(prefers-reduced-motion: no-preference)"
+					fetchPriority="high"
+				/>
+			</head>
 			<body suppressHydrationWarning className="antialiased">
 				<AuthProvider>
 					<QueryProvider>

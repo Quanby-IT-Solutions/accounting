@@ -299,7 +299,7 @@ export function BranchWorkspacesProvider({
 					</div>
 				</QueryClientProvider>
 			) : !error && !isStale ? (
-				<WorkspaceRouteSkeleton />
+				<WorkspaceRouteSkeleton fullScreen />
 			) : (
 				<div
 					role={error ? "alert" : "status"}

@@ -178,13 +178,10 @@ export function ClientWorkspacesProvider({
 	}
 	if (!ready)
 		return (
-			<p role="status" className="text-muted-foreground flex items-center gap-3 p-6 text-sm">
-				<span
-					aria-hidden="true"
-					className="border-primary/20 border-t-primary size-5 animate-spin rounded-full border-2 motion-reduce:animate-none"
-				/>
-				Preparing your workspace…
-			</p>
+			<div role="status" className="invoice-loading-screen">
+				<span aria-hidden="true" className="invoice-logo-artwork" />
+				<span className="sr-only">Preparing your workspace…</span>
+			</div>
 		)
 	return (
 		<Context.Provider
@@ -327,7 +324,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 				data-checked={current}
 				aria-current={current ? "true" : undefined}
 				disabled={blocked}
-				className="data-[checked=true]:bg-primary/5! my-1 gap-3 px-3 py-3 data-[selected=false]:data-[checked=false]:bg-transparent! [[data-slot=dialog-content]_&]:rounded-[10px]!"
+				className="data-[checked=true]:bg-primary/5! my-1 gap-3 px-3 py-3 data-[selected=false]:data-[checked=false]:bg-transparent! [[data-slot=dialog-content]_&]:rounded-lg!"
 				onSelect={() => {
 					if (blocked) return
 					if (current) changeOpen(false)

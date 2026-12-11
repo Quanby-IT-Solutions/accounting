@@ -26,7 +26,7 @@
 	margin: 0;
 	padding: 0.8rem 0.9rem;
 	border: 1px solid var(--auth-border);
-	border-radius: 0.65rem;
+	border-radius: var(--radius-control);
 	background: var(--auth-surface-muted);
 	color: var(--auth-foreground);
 	font-size: 0.8125rem;
@@ -45,7 +45,7 @@
 	height: 3rem;
 	padding-inline: 0.9rem;
 	border: 1px solid var(--auth-border);
-	border-radius: 0.65rem;
+	border-radius: var(--radius-control);
 	background: var(--auth-surface);
 	color: var(--auth-foreground);
 	font-size: 0.9rem;
@@ -99,7 +99,7 @@
 	width: 100%;
 	height: 3rem;
 	border: 1px solid transparent;
-	border-radius: 0.65rem;
+	border-radius: var(--radius-control);
 	background: var(--auth-primary);
 	color: var(--auth-primary-foreground);
 	font-size: 0.9rem;
