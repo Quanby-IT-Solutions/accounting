@@ -248,6 +248,14 @@ const shellDestinations = <Destination>[
         ticket: 'OFF-1',
         route: '/more/offline-queue/prepare',
       ),
+      // OFF-2: capture a draft offline (gated by the screen on the lease).
+      GatedActionSpec(
+        'New offline draft',
+        Capability.invoiceDraftWrite,
+        Icons.edit_note,
+        ticket: 'OFF-2',
+        route: '/more/offline-queue/new',
+      ),
       GatedActionSpec('Sync now', Capability.invoiceDraftWrite, Icons.sync),
     ],
   ),

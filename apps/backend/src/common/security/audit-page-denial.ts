@@ -28,13 +28,19 @@ export const AuditPageDenial = (audit: PageDenialAudit) => SetMetadata(AUDIT_PAG
  * row exactly; the others add `reason` to it.
  */
 export type PageDenialReason =
-	"page_grant" | "read_only_workspace" | "read_only_company_access" | "administrator_required"
+	| "page_grant"
+	| "read_only_workspace"
+	| "read_only_company_access"
+	| "administrator_required"
+	// OFF-2: an offline draft synced into another company workspace.
+	| "other_workspace"
 
 const REASON_LABEL: Record<PageDenialReason, string> = {
 	page_grant: "page grant",
 	read_only_workspace: "read-only workspace",
 	read_only_company_access: "read-only company access",
 	administrator_required: "administrator required",
+	other_workspace: "another company workspace",
 }
 
 const logger = new Logger("PageDenialAudit")

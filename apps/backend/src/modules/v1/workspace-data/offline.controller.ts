@@ -23,9 +23,10 @@ import {
 } from "@/common/security/audit-page-denial"
 import { RequireAnyPage, type PageAccessRequirement } from "@/common/security/require-any-page"
 
-import { OfflineService } from "./offline"
+import { OfflineService, OfflineWorkspaceMismatch } from "./offline"
 
 const prepareAudit: PageDenialAudit = { module: "sales-invoice", entityName: "Offline preparation" }
+const syncAudit: PageDenialAudit = { module: "sales-invoice", entityName: "Offline draft sync" }
 const prepareRequirement = {
 	routes: ["/accounting/sales-invoice"],
 } as const satisfies PageAccessRequirement
@@ -90,10 +91,30 @@ export class OfflineController {
 		return context
 	}
 
+	/**
+	 * OFF-2 (P15): a refused offline draft (no invoice page, or another
+	 * company workspace) is audited; the answer is unchanged.
+	 */
 	@Post("sync")
 	@HttpCode(200)
 	@Header("Cache-Control", "private, no-store")
-	sync(@Session() session: UserSession, @Body() body: unknown) {
-		return this.offline.sync(session, body)
+	async sync(
+		@Session() session: UserSession,
+		@Body() body: unknown,
+		@Req() request: { currentActor?: CurrentActor; method?: string; originalUrl?: string }
+	) {
+		try {
+			return await this.offline.sync(session, body)
+		} catch (error) {
+			if (error instanceof ForbiddenException && request.currentActor)
+				await recordPageDenial(
+					request.currentActor,
+					prepareRequirement,
+					request,
+					syncAudit,
+					error instanceof OfflineWorkspaceMismatch ? "other_workspace" : "page_grant"
+				)
+			throw error
+		}
 	}
 }

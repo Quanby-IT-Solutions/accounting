@@ -97,10 +97,8 @@ void main() {
               .map((m) => m.group(1)!)
               .toList();
       expect(columns, documented);
-      expect(
-        db.schemaVersion,
-        3,
-      ); // OFF-1: migration 3 (approved by the user, Dec 11).
+      // OFF-1 and OFF-2: migrations 3 and 4 (approved by the user, Dec 11).
+      expect(db.schemaVersion, 4);
     });
 
     test('the key is a random 256-bit value kept in secure storage', () async {
