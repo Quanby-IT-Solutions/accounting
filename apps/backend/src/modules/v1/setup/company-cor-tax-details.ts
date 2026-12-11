@@ -48,36 +48,51 @@ export function parseCompanyRegisteredTaxTypes(value: unknown): CompanyRegistere
 	let rows: unknown = value
 	if (typeof value === "string") {
 		if (value.length > 100_000) {
-			throw new BadRequestException("Registered Tax Types exceeds the supported size.")
+			refuse("Registered Tax Types exceeds the supported size.", "registeredTaxTypes")
 		}
 		try {
 			rows = JSON.parse(value)
 		} catch {
-			throw new BadRequestException("Registered Tax Types must contain a valid JSON array.")
+			refuse("Registered Tax Types must contain a valid JSON array.", "registeredTaxTypes")
 		}
 	}
 	if (!Array.isArray(rows) || rows.length > 50) {
-		throw new BadRequestException("Registered Tax Types must be an array of at most 50 rows.")
+		refuse("Registered Tax Types must be an array of at most 50 rows.", "registeredTaxTypes")
 	}
 	const ids = new Set<string>()
 	return rows.flatMap((row: unknown, index) => {
 		const label = `Registered Tax Type row ${index + 1}`
 		if (!row || typeof row !== "object" || Array.isArray(row)) {
-			throw new BadRequestException(`${label} must contain the fields printed on the COR.`)
+			refuse(`${label} must contain the fields printed on the COR.`, `registeredTaxTypes.${index}`)
 		}
 		const fields = row as Record<string, unknown>
-		const id = optionalText(fields.id, `${label} ID`, 80)
+		// SET-2: the row and column a refusal belongs to.
+		const at = (key: string) => `registeredTaxTypes.${index}.${key}`
+		const id = optionalText(fields.id, `${label} ID`, 80, at("id"))
 		if (!id || !/^[A-Za-z0-9_-]+$/.test(id) || ids.has(id)) {
-			throw new BadRequestException(`${label} must have a unique valid ID.`)
+			refuse(`${label} must have a unique valid ID.`, at("id"))
 		}
 		ids.add(id)
 		const normalized = {
 			id,
-			taxType: optionalText(fields.taxType, `${label} Tax Type`, 160) ?? "",
-			formType: optionalText(fields.formType, `${label} Form Type`, 80) ?? "",
-			filingStartDate: certificateDate(fields.filingStartDate, `${label} Filing Start Date`) ?? "",
-			filingFrequency: optionalText(fields.filingFrequency, `${label} Filing Frequency`, 120) ?? "",
-			filingDueDate: optionalText(fields.filingDueDate, `${label} Filing Due Date`, 500) ?? "",
+			taxType: optionalText(fields.taxType, `${label} Tax Type`, 160, at("taxType")) ?? "",
+			formType: optionalText(fields.formType, `${label} Form Type`, 80, at("formType")) ?? "",
+			filingStartDate:
+				certificateDate(
+					fields.filingStartDate,
+					`${label} Filing Start Date`,
+					at("filingStartDate")
+				) ?? "",
+			filingFrequency:
+				optionalText(
+					fields.filingFrequency,
+					`${label} Filing Frequency`,
+					120,
+					at("filingFrequency")
+				) ?? "",
+			filingDueDate:
+				optionalText(fields.filingDueDate, `${label} Filing Due Date`, 500, at("filingDueDate")) ??
+				"",
 		}
 		// An untouched added row is not a certificate fact. Keep partial rows once any fact is entered.
 		return Object.entries(normalized).some(([key, value]) => key !== "id" && value !== "")
