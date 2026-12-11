@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
 import 'package:mobile/features/security/presentation/screens/security_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
@@ -100,7 +101,11 @@ String? registeredReturnTo(String? from) {
   final safe = safeReturnTo(from);
   if (safe == null) return null;
   final path = Uri.tryParse(safe)?.path;
-  return AppRoutes.destinations.contains(path) ? safe : null;
+  return AppRoutes.destinations.contains(path) ||
+          // DLV-4: a scan link, opened after sign-in and checked again.
+          (path != null && isScanLinkPath(path))
+      ? safe
+      : null;
 }
 
 /// [location] when it is a safe in-app destination to return to after
@@ -112,6 +117,8 @@ String? safeReturnTo(String? location) {
     return null;
   }
   final path = Uri.tryParse(location)?.path;
+  // A buyer link's token is never remembered as a destination (P14).
+  if (path == null || path.startsWith(buyerInvoiceLinkPrefix)) return null;
   const steps = {
     AppRoutes.startup,
     AppRoutes.login,
@@ -123,7 +130,7 @@ String? safeReturnTo(String? location) {
     AppRoutes.forgotPassword,
     AppRoutes.resetPassword,
   };
-  return path == null || steps.contains(path) ? null : location;
+  return steps.contains(path) ? null : location;
 }
 
 String _withReturnTo(String route, String? returnTo) => returnTo == null
@@ -171,7 +178,9 @@ String? appRedirect({
   String? returnTo,
 }) {
   if (location == AppRoutes.forgotPassword ||
-      location == AppRoutes.resetPassword) {
+      location == AppRoutes.resetPassword ||
+      // DLV-4: the public buyer view needs no session, workspace or account.
+      location.startsWith(buyerInvoiceLinkPrefix)) {
     return null;
   }
   final isOnStartup = location == AppRoutes.startup;
@@ -180,8 +189,11 @@ String? appRedirect({
   final isOnRegister = location == AppRoutes.register;
   final isOnWorkspace = location == AppRoutes.workspace;
   final target = safeReturnTo(returnTo);
+  // go_router does not redirect a redirect's result again, so a scan
+  // destination (DLV-4) lands straight on its invoice's detail.
+  final landing = target == null ? AppRoutes.home : _scanDetail(target);
   final signedInHome = workspaceReady
-      ? (target ?? AppRoutes.home)
+      ? landing
       : _withReturnTo(AppRoutes.workspace, target);
 
   // 1. Session check not answered → wait on the startup screen.
@@ -224,10 +236,20 @@ String? appRedirect({
   if (!workspaceReady) {
     return isOnWorkspace ? null : _withReturnTo(AppRoutes.workspace, target);
   }
-  if (isOnWorkspace) return target ?? AppRoutes.home;
+  if (isOnWorkspace) return landing;
+
+  // 7. DLV-4: a scan destination becomes its invoice's detail only here,
+  //    after every sign-in and workspace rule above; the detail then asks
+  //    the server (AC4).
+  if (isScanLinkPath(location)) return _scanDetail(location);
 
   return null;
 }
+
+/// The invoice detail for a scan destination; any other location unchanged.
+String _scanDetail(String location) => isScanLinkPath(location)
+    ? '/invoices/${location.substring(scanLinkPrefix.length)}'
+    : location;
 
 /// Whether [state] is an answer from the server, as opposed to loading or a
 /// [SessionCheckFailed].
@@ -268,26 +290,36 @@ GoRouter appRouter(Ref ref) {
         ? const Block.stop()
         : const Allow(),
     redirect: (context, state) {
-      // A link from outside becomes its in-app location, or home when it
-      // launched the app and is not allowed. The rules below then apply.
-      if (isExternalLink(state.uri)) {
-        return appLinkLocation(state.uri, ref.read(appLinkHostsProvider)) ??
-            AppRoutes.home;
+      String? rules(Uri uri, String location) {
+        final authState = ref.read(authStateProvider);
+        return appRedirect(
+          location: location,
+          sessionChecked: sessionChecked,
+          authenticated: !authState.isLoading && authState.value != null,
+          workspaceReady: workspaceRoutable(
+            ref.read(workspaceControllerProvider),
+          ),
+          secondFactorPending: ref.read(secondFactorChallengeProvider) != null,
+          passwordChangeRequired: ref.read(passwordChangeRequiredProvider),
+          returnTo: registeredReturnTo(
+            uri.queryParameters[AppRoutes.returnToParameter],
+          ),
+        );
       }
-      final authState = ref.read(authStateProvider);
-      return appRedirect(
-        location: state.matchedLocation,
-        sessionChecked: sessionChecked,
-        authenticated: !authState.isLoading && authState.value != null,
-        workspaceReady: workspaceRoutable(
-          ref.read(workspaceControllerProvider),
-        ),
-        secondFactorPending: ref.read(secondFactorChallengeProvider) != null,
-        passwordChangeRequired: ref.read(passwordChangeRequiredProvider),
-        returnTo: registeredReturnTo(
-          state.uri.queryParameters[AppRoutes.returnToParameter],
-        ),
-      );
+
+      // A link from outside becomes its in-app location, or home when it
+      // launched the app and is not allowed. go_router does not run this
+      // redirect again on the location returned here, so the rules below
+      // are applied to it now (DLV-4: a signed-out scan link asks for
+      // sign-in first).
+      if (isExternalLink(state.uri)) {
+        final location =
+            appLinkLocation(state.uri, ref.read(appLinkHostsProvider)) ??
+            AppRoutes.home;
+        final uri = Uri.parse(location);
+        return rules(uri, uri.path) ?? location;
+      }
+      return rules(state.uri, state.matchedLocation);
     },
     routes: [
       GoRoute(
@@ -328,6 +360,23 @@ GoRouter appRouter(Ref ref) {
             token: token,
           );
         },
+      ),
+      // DLV-4: a scan destination. `appRedirect` sends it to sign-in first
+      // and turns it into the invoice's detail only once signed in with a
+      // workspace (step 7); this page only shows while that happens. DLV-3
+      // builds on this route.
+      GoRoute(
+        path: '$scanLinkPrefix:id',
+        builder: (context, state) =>
+            const Scaffold(body: StateView(ViewState.loading)),
+      ),
+      // DLV-4: the public buyer view, outside the staff shell.
+      GoRoute(
+        path: '$buyerInvoiceLinkPrefix:token',
+        builder: (context, state) => PublicBuyerInvoiceScreen(
+          key: ValueKey(state.pathParameters['token']),
+          token: state.pathParameters['token'] ?? '',
+        ),
       ),
       GoRoute(
         path: AppRoutes.workspace,
