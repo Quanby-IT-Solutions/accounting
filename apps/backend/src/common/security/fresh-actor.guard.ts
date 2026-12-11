@@ -173,8 +173,8 @@ export class FreshActorGuard implements CanActivate {
 			[context.getHandler(), context.getClass()]
 		)
 		// SET-9: a profile-only edit of the user's own account is not user administration.
-		const isOwnProfileEdit =
-			request.method === "PATCH" && pathname === ownPath && isSelfProfileChange(request.body)
+		const isOwnUserPatch = request.method === "PATCH" && pathname === ownPath
+		const isOwnProfileEdit = isOwnUserPatch && isSelfProfileChange(request.body)
 		const isUserAdministration = Boolean(
 			declaredPages && "userAdministration" in declaredPages && !isOwnProfileEdit
 		)
@@ -198,7 +198,8 @@ export class FreshActorGuard implements CanActivate {
 		if (
 			actor.workspaceRole === "viewer" &&
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
-			!isOwnAccountChange &&
+			// SET-9: a viewer's own-account exemption covers profile fields only.
+			(!isOwnAccountChange || (isOwnUserPatch && !isOwnProfileEdit)) &&
 			!isWorkspaceManagement
 		) {
 			await auditRefusal("read_only_workspace")
