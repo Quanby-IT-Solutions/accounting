@@ -19,9 +19,24 @@ const MODULE_KEY = "idempotency-receipts"
 
 type Actor = { id?: string; companyId?: string | null }
 
+// users.create, matched as Express routes it: any case, optional trailing slash.
+const USERS_CREATE_URL = /^\/api\/v\d+\/users\/?(?:\?|$)/i
+
+/**
+ * SET-9: the temporary password of users.create never enters the hash input, so
+ * a receipt holds nothing derived from it. Two creates that differ only in the
+ * password are the same intent. Every other request is hashed whole.
+ */
+function hashedBody(method: string, url: string, body: unknown) {
+	if (method !== "POST" || !USERS_CREATE_URL.test(url) || !body || typeof body !== "object")
+		return body ?? null
+	const { password: _password, ...rest } = body as Record<string, unknown>
+	return rest
+}
+
 function requestHash(method: string, url: string, body: unknown) {
 	return createHash("sha256")
-		.update(JSON.stringify({ method, url, body: body ?? null }))
+		.update(JSON.stringify({ method, url, body: hashedBody(method, url, body) }))
 		.digest("hex")
 }
 
