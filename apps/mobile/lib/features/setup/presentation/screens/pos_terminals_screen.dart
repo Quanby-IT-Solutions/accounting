@@ -20,6 +20,8 @@ const _productionMessage =
     'An active production terminal needs this. Keep training mode enabled '
     'until registration is complete.';
 
+const _invalidBanner = 'Not saved. Check the highlighted fields.';
+
 /// The web form's rules (POS Terminals `validateDraft` and its required
 /// fields), checked before sending. The server checks them again (SET-6); its
 /// answer wins. [others] are the company's other terminals.
@@ -381,6 +383,16 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
   bool _stillHere(Object? workspace) =>
       mounted && ref.read(currentWorkspaceProvider) == workspace;
 
+  /// SET-6: the production-terminal errors only apply to an Active terminal
+  /// with training mode off. Once either is changed back they no longer do,
+  /// so they go, and the form's own check banner with them. Errors the
+  /// server sent stay.
+  void _dropStaleProductionErrors() {
+    if (_status == 'Active' && _trainingMode == 'Disabled') return;
+    _errors.removeWhere((_, message) => message == _productionMessage);
+    if (_errors.isEmpty && _banner == _invalidBanner) _banner = null;
+  }
+
   Future<void> _save() async {
     final values = _values;
     final errors = validateTerminalDraft(
@@ -393,7 +405,7 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
         _errors
           ..clear()
           ..addAll(errors);
-        _banner = 'Not saved. Check the highlighted fields.';
+        _banner = _invalidBanner;
       });
       return;
     }
@@ -518,7 +530,10 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
               _trainingMode,
               trainingModes,
               canEdit,
-              (v) => _trainingMode = v,
+              (v) {
+                _trainingMode = v;
+                _dropStaleProductionErrors();
+              },
             ),
             const SizedBox(height: 12),
             _choice(
@@ -535,7 +550,10 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
                 _status,
                 terminalStatuses,
                 canEdit,
-                (v) => _status = v,
+                (v) {
+                  _status = v;
+                  _dropStaleProductionErrors();
+                },
               ),
               const SizedBox(height: 12),
             ],
