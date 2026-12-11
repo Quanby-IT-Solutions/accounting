@@ -266,18 +266,41 @@ function taxDate(value: unknown, label: string, required = false) {
 	return date
 }
 
+/**
+ * A refused tax configuration field (SET-4): the message is unchanged, and
+ * `field` names the draft key so a client can show it on that field. The
+ * exception filter returns it as `error.details.field`.
+ */
+export function invalidTaxField(field: string, message: string): never {
+	throw new BadRequestException({ message, field })
+}
+
+/** Runs one field's check and names [field] on its refusal (SET-4). */
+function onTaxField<T>(field: string, read: () => T): T {
+	try {
+		return read()
+	} catch (error) {
+		if (error instanceof BadRequestException) invalidTaxField(field, error.message)
+		throw error
+	}
+}
+
 function taxDraftValues(draft: SetupDraft) {
 	const isDefault = typeof draft.isDefault === "string" ? draft.isDefault.trim().toLowerCase() : ""
 	if (isDefault !== "yes" && isDefault !== "no")
-		throw new BadRequestException("Choose Yes or No for Default Tax Code.")
-	const effectiveFrom = taxDate(draft.effectiveFrom, "Effective-from date", true)
-	const effectiveTo = taxDate(draft.effectiveTo, "Effective-to date")
+		invalidTaxField("isDefault", "Choose Yes or No for Default Tax Code.")
+	const effectiveFrom = onTaxField("effectiveFrom", () =>
+		taxDate(draft.effectiveFrom, "Effective-from date", true)
+	)
+	const effectiveTo = onTaxField("effectiveTo", () =>
+		taxDate(draft.effectiveTo, "Effective-to date")
+	)
 	if (effectiveTo && effectiveTo <= effectiveFrom)
-		throw new BadRequestException("Effective-to date must be after effective-from date.")
+		invalidTaxField("effectiveTo", "Effective-to date must be after effective-from date.")
 	return {
-		status: accountStatus(draft.status),
-		type: taxType(draft.taxType),
-		rate: taxRate(draft.rate),
+		status: onTaxField("status", () => accountStatus(draft.status)),
+		type: onTaxField("taxType", () => taxType(draft.taxType)),
+		rate: onTaxField("rate", () => taxRate(draft.rate)),
 		isDefault: isDefault === "yes",
 		effectiveFrom,
 		effectiveTo,
@@ -353,7 +376,10 @@ export class SetupService {
 				return { ok: true, companyId: state.companyId, step }
 			}
 			if (!stringValue(draft, "code", "") || !stringValue(draft, "name", ""))
-				throw new BadRequestException("Tax code and name are required.")
+				invalidTaxField(
+					stringValue(draft, "code", "") ? "name" : "code",
+					"Tax code and name are required."
+				)
 		}
 
 		const companyId = await this.ensureCompanyForUser(userId, step === "company" ? draft : {}, {
@@ -385,10 +411,11 @@ export class SetupService {
 		if (!companyId) throw new BadRequestException("Save Company Profile first.")
 		const code = stringValue(draft, "code", "")
 		const name = stringValue(draft, "name", "")
-		if (!code || !name) throw new BadRequestException("Code and name are required.")
+		if (!code || !name) invalidTaxField(code ? "name" : "code", "Code and name are required.")
 		try {
 			const values = taxDraftValues(draft)
 			await this.validateTaxRegistration(companyId, values.type, values.rate)
+			await this.assertSingleDefaultTax(companyId, values, { id })
 			const accountCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
 			const [account] = accountCode
 				? rowsFromExecuteResult<{ id: number }>(
@@ -412,7 +439,10 @@ export class SetupService {
 		} catch (error) {
 			const pg = error as { code?: string; cause?: { code?: string } }
 			if (pg.code === "23505" || pg.cause?.code === "23505")
-				throw new ConflictException("This code already exists in your company.")
+				throw new ConflictException({
+					message: "This code already exists in your company.",
+					field: "code",
+				})
 			throw error
 		}
 		return { ok: true }
@@ -1479,7 +1509,10 @@ export class SetupService {
 			${insertOnly ? sql`RETURNING id` : sql``}
 		`)
 		if (insertOnly && !rowsFromExecuteResult(result).length)
-			throw new ConflictException("This code already exists in your company.")
+			throw new ConflictException({
+				message: "This code already exists in your company.",
+				field: "code",
+			})
 	}
 
 	private async ensureTaxConfigurations(companyId: string, draft: SetupDraft = {}) {
@@ -1491,6 +1524,7 @@ export class SetupService {
 
 		if (draftCode && draftName && values) {
 			await this.validateTaxRegistration(companyId, values.type, values.rate)
+			await this.assertSingleDefaultTax(companyId, values, { code: draftCode })
 			const [outputAccount] = outputCode
 				? rowsFromExecuteResult<{ id: number }>(
 						await this.db.execute(
@@ -1539,14 +1573,55 @@ export class SetupService {
 		if (!company) throw new NotFoundException("Company not found.")
 		if (businessTaxRegime(company?.businessTaxRegime) === "non_vat") {
 			if (type === "vatable" || type === "zero_rated")
-				throw new BadRequestException(
+				invalidTaxField(
+					"taxType",
 					"NON-VAT companies cannot configure VATable or zero-rated sales. Choose Non-VAT, Exempt sales, or Out of Scope."
 				)
 			if (Number(rate) !== 0)
-				throw new BadRequestException(
+				invalidTaxField(
+					"rate",
 					"NON-VAT invoice tax rates must be zero. Percentage tax is the seller's liability and is not added to the invoice."
 				)
 		}
+	}
+
+	/**
+	 * One active default tax code per company (SET-4 AC1), as the preset
+	 * already assumes (`initializeTaxRecords`). [except] is the record being
+	 * saved: its ID on an edit, its code on a create.
+	 */
+	private async assertSingleDefaultTax(
+		companyId: string,
+		values: { isDefault: boolean; status: string },
+		except: { id?: number; code?: string }
+	) {
+		if (!values.isDefault || values.status !== "active") return
+		const others = rowsFromExecuteResult<{
+			id: number | string
+			code?: string
+			isDefault?: boolean
+			isActive?: boolean
+		}>(
+			await this.db.execute(sql`
+				SELECT id, code, is_default AS "isDefault", is_active AS "isActive"
+				FROM tax_configurations
+				WHERE company_id = ${companyId} AND is_default = true AND is_active = true
+				AND id <> ${except.id ?? 0} AND code <> ${except.code ?? ""}
+				LIMIT 2
+			`)
+		).filter(
+			row =>
+				row.isDefault === true &&
+				row.isActive === true &&
+				(except.id === undefined || Number(row.id) !== except.id) &&
+				(except.code === undefined || row.code !== except.code)
+		)
+		if (others.length)
+			throw new ConflictException({
+				message:
+					"Another active tax code is already the default. Turn off its Default Tax Code first.",
+				field: "isDefault",
+			})
 	}
 
 	private async markSavedSetupStep(companyId: string, userId: string, step: SetupStep) {

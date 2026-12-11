@@ -291,8 +291,14 @@ void main() {
           WriteOperation.userCreate,
           WriteOperation.userUpdate,
           WriteOperation.customerSave,
-          WriteOperation.catalogSave, WriteOperation.invoiceCreate,
-          WriteOperation.invoiceUpdate, WriteOperation.invoicePost,
+          WriteOperation.catalogSave,
+          // SET-4 (approved by the user, Dec 11).
+          WriteOperation.taxCreate,
+          WriteOperation.taxUpdate,
+          WriteOperation.taxStatus,
+          WriteOperation.invoiceCreate,
+          WriteOperation.invoiceUpdate,
+          WriteOperation.invoicePost,
         ]);
       },
     );
