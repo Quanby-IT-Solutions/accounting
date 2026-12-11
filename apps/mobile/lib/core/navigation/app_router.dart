@@ -464,8 +464,11 @@ GoRouter appRouter(Ref ref) {
                       if (destination.path == '/more/offline-queue')
                         GoRoute(
                           path: 'new',
-                          builder: (context, state) =>
-                              const OfflineDraftScreen(),
+                          builder: (context, state) => OfflineDraftScreen(
+                            prefill: state.extra is String
+                                ? state.extra as String
+                                : null,
+                          ),
                         ),
                       if (destination.path == '/more/account')
                         GoRoute(

@@ -256,7 +256,6 @@ const shellDestinations = <Destination>[
         ticket: 'OFF-2',
         route: '/more/offline-queue/new',
       ),
-      GatedActionSpec('Sync now', Capability.invoiceDraftWrite, Icons.sync),
     ],
   ),
   Destination(
@@ -344,7 +343,10 @@ bool _customers(Access a) => a.grant(GrantRoutes.customers);
 bool _productsServices(Access a) => a.grant(GrantRoutes.productsServices);
 bool _userManagement(Access a) => a.grant(GrantRoutes.userManagement);
 // Offline capture needs draft authority (OFF-1); a reporting context can't.
-bool _offlineQueue(Access a) => a.can(Capability.invoiceDraftWrite);
+// OFF-3: reachable in any workspace, so offline drafts stay visible for
+// review after the invoice grant is removed; its actions stay key-gated.
+bool _offlineQueue(Access a) =>
+    a.can(Capability.invoiceDraftWrite) || a.facts.hasWorkspace;
 bool _downtimeRecords(Access a) => a.can(Capability.downtimeManualView);
 bool _reconciliation(Access a) => a.can(Capability.downtimeReconciliationView);
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);

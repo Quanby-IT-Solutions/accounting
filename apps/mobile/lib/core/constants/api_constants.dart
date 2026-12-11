@@ -155,6 +155,9 @@ class ApiConstants {
   /// concrete branch required.
   static String get offlinePrepare => '$versionedUrl/offline/prepare';
 
+  /// Syncs one offline draft (`POST /offline/sync`, OFF-3).
+  static String get offlineSync => '$versionedUrl/offline/sync';
+
   /// An invoice's buyer delivery attempts
   /// (`einvoiceFunctional.buyerDeliveryHistory`, DLV-2).
   static String get buyerDeliveryHistory =>

@@ -266,6 +266,50 @@ class OfflineDraftStore {
     )..where((t) => t.id.equals(id))).getSingle();
   }
 
+  /// [context]'s drafts still to send (captured, pending or unconfirmed),
+  /// in capture order. Never another context's (AC3, P03).
+  Future<List<OfflineDraft>> toSync(CacheContext context) async {
+    final db = await _database(context);
+    return (db.select(db.offlineDrafts)
+          ..where(
+            (t) =>
+                t.env.equals(context.env) &
+                t.userId.equals(context.userId) &
+                t.companyId.equals(context.companyId) &
+                t.branchId.equals(context.branch) &
+                t.status.isIn(const ['captured', 'pending', 'unconfirmed']),
+          )
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.capturedAtDevice),
+            (t) => OrderingTerm.asc(t.id),
+          ]))
+        .get();
+  }
+
+  /// Sets [id]'s outcome. The UUID, reference and payload never change.
+  Future<void> settle(
+    CacheContext context,
+    int id,
+    String status, {
+    String? serverRecordId,
+    String? serverSerial,
+    String? lastError,
+  }) async {
+    final db = await _database(context);
+    await (db.update(db.offlineDrafts)..where((t) => t.id.equals(id))).write(
+      OfflineDraftsCompanion(
+        status: Value(status),
+        serverRecordId: serverRecordId == null
+            ? const Value.absent()
+            : Value(serverRecordId),
+        serverSerial: serverSerial == null
+            ? const Value.absent()
+            : Value(serverSerial),
+        lastError: Value(lastError),
+      ),
+    );
+  }
+
   /// [context]'s drafts, newest first. Never another context's (P03).
   Future<List<OfflineDraft>> list(CacheContext context) async {
     final db = await _database(context);

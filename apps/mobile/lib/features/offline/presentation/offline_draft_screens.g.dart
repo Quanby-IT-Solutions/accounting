@@ -51,4 +51,4 @@ final class OfflineCustomersRefreshProvider
 }
 
 String _$offlineCustomersRefreshHash() =>
-    r'37e03f9a7d64a550d0a77145e67bb3e3512a66cf';
+    r'b4c4f616fdb71e7b488f0cdccf4afabe01b0c299';

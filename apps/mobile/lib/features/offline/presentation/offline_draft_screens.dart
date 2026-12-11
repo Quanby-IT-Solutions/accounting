@@ -10,6 +10,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
+import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -97,7 +98,14 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await ref.read(offlineCustomersRefreshProvider.future);
+      // OFF-3: sync on open (foreground only).
+      if (mounted) await _sync();
     });
+  }
+
+  Future<void> _sync() async {
+    await ref.read(offlineSyncProvider.notifier).run();
+    if (mounted) ref.invalidate(offlineDraftsProvider);
   }
 
   @override
@@ -107,8 +115,30 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     if (!widget.destination.visible(access)) {
       return const StateView(ViewState.denied);
     }
+    // A new lease (OFF-1 prepared while this page sits below it) saves the
+    // customers again.
+    ref.listen(offlineLeaseProvider, (previous, next) {
+      final before = previous?.value?.snapshot?.revision;
+      final now = next.value?.snapshot?.revision;
+      if (now != null && now != before) {
+        ref.invalidate(offlineCustomersRefreshProvider);
+        ref.read(offlineCustomersRefreshProvider.future);
+      }
+    });
     final theme = Theme.of(context);
     final drafts = ref.watch(offlineDraftsProvider);
+    final sync = ref.watch(offlineSyncProvider);
+    final pending =
+        drafts.value
+            ?.where(
+              (d) => const {
+                'captured',
+                'pending',
+                'unconfirmed',
+              }.contains(d.status),
+            )
+            .length ??
+        0;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
@@ -122,10 +152,41 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
         const SizedBox(height: 8),
         Text(
           'Drafts captured offline wait here. They are drafts only: nothing '
-          'is issued on this phone, and syncing arrives with OFF-3.',
+          'is issued on this phone. Syncing sends each one once, in capture '
+          'order; each becomes a server draft to review and post online.',
           style: theme.textTheme.bodyMedium,
         ),
         DestinationActions(widget.destination),
+        const SizedBox(height: 12),
+        FilledButton.tonalIcon(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: sync.running || pending == 0 ? null : _sync,
+          icon: sync.running
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.sync),
+          label: Text(
+            sync.running
+                ? 'Syncing…'
+                : pending == 0
+                ? 'Nothing to sync'
+                : 'Sync now ($pending)',
+          ),
+        ),
+        if (sync.lastRun case final run? when run.sent > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                'Last sync: ${run.synced} synced, ${run.failed} failed, '
+                '${run.unconfirmed} unconfirmed.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          ),
         const SizedBox(height: 16),
         drafts.when(
           loading: () => const LinearProgressIndicator(),
@@ -150,9 +211,23 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
   }
 }
 
-/// One offline draft: its OFF reference, when it was captured (device time,
-/// Philippine), how many lines, and "Draft – not issued". Never an official
-/// number, even after sync (AC4).
+/// How each offline draft status reads (OFF-3 AC5): its own words, always a
+/// draft. Never "issued" (P12).
+String offlineStatusLabel(String status) => switch (status) {
+  'captured' || 'pending' => 'Waiting to sync',
+  'syncing' => 'Syncing',
+  'synced' => 'Synced: server draft',
+  'failed' => 'Failed',
+  'unconfirmed' => 'Unconfirmed',
+  'discarded' => 'Discarded',
+  _ => 'Unknown state',
+};
+
+/// One offline draft: "Draft – not issued", its OFF reference, capture time
+/// (device time, Philippine), line count and sync state (OFF-2 AC4, OFF-3).
+/// A synced draft shows its server record and reference and opens its
+/// server draft for review; a failed one can be edited as a new draft. Never an official
+/// number.
 class OfflineDraftTile extends StatelessWidget {
   const OfflineDraftTile({super.key, required this.draft});
 
@@ -160,27 +235,85 @@ class OfflineDraftTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final payload = jsonDecode(draft.payloadJson);
     final lines = payload is Map && payload['lineItems'] is List
         ? (payload['lineItems'] as List).length
         : 0;
     final captured = formatManilaInstant(draft.capturedAt);
+    final state = offlineStatusLabel(draft.status);
+    final mapping = draft.status == 'synced' && draft.serverRecordId != null
+        ? ' #${draft.serverRecordId}, reference ${draft.serverSerial ?? '—'}'
+        : '';
+    final error = draft.lastError;
     final summary =
-        '$draftNotIssued. ${draft.offReference}. Captured $captured '
-        '(device time). $lines ${lines == 1 ? 'line' : 'lines'}.';
+        '$draftNotIssued. ${draft.offReference}. $state$mapping. Captured '
+        '$captured (device time). $lines ${lines == 1 ? 'line' : 'lines'}.'
+        '${error == null ? '' : ' $error'}';
     return Card(
-      child: Semantics(
-        container: true,
-        label: summary,
-        excludeSemantics: true,
-        child: ListTile(
-          leading: const Icon(Icons.edit_note),
-          title: const Text(draftNotIssued),
-          subtitle: Text(
-            '${draft.offReference}\nCaptured $captured (device time) · '
-            '$lines ${lines == 1 ? 'line' : 'lines'}',
-          ),
-          isThreeLine: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              container: true,
+              label: summary,
+              excludeSemantics: true,
+              child: ListTile(
+                leading: Icon(switch (draft.status) {
+                  'synced' => Icons.cloud_done_outlined,
+                  'failed' => Icons.error_outline,
+                  'unconfirmed' => Icons.help_outline,
+                  _ => Icons.edit_note,
+                }),
+                title: const Text(draftNotIssued),
+                subtitle: Text(
+                  '${draft.offReference}\n$state$mapping\nCaptured '
+                  '$captured (device time) · $lines '
+                  '${lines == 1 ? 'line' : 'lines'}'
+                  '${error == null ? '' : '\n$error'}',
+                ),
+                isThreeLine: true,
+              ),
+            ),
+            if (draft.status == 'synced' && draft.serverRecordId != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  // The server draft's detail (INV-2, owner decision): its
+                  // INV-8 entry says whether it can be edited and posted
+                  // here; offline drafts are posted on the web for now.
+                  onPressed: () =>
+                      context.push('/invoices/${draft.serverRecordId}'),
+                  icon: const Icon(Icons.rate_review_outlined),
+                  label: const Text('Review draft'),
+                ),
+              ),
+            if (draft.status == 'failed')
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  // A new operation (new UUID and reference); this one stays
+                  // recorded as failed (AC5).
+                  onPressed: () => context.push(
+                    '/more/offline-queue/new',
+                    extra: draft.payloadJson,
+                  ),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: Text(
+                    'Edit as new draft',
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -192,7 +325,10 @@ class OfflineDraftTile extends StatelessWidget {
 /// operation UUID and OFF reference before anything is confirmed. No network
 /// is used.
 class OfflineDraftScreen extends ConsumerStatefulWidget {
-  const OfflineDraftScreen({super.key});
+  const OfflineDraftScreen({super.key, this.prefill});
+
+  /// A failed draft's stored payload, to edit as a new draft (OFF-3 AC5).
+  final String? prefill;
 
   @override
   ConsumerState<OfflineDraftScreen> createState() => _OfflineDraftScreenState();
@@ -217,8 +353,28 @@ class _LineFields {
 }
 
 class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
-  final _lines = [_LineFields()];
+  final _lines = <_LineFields>[];
   int? _customerId;
+
+  @override
+  void initState() {
+    super.initState();
+    final payload = widget.prefill == null ? null : jsonDecode(widget.prefill!);
+    if (payload is Map) {
+      final customer = payload['customerId'];
+      if (customer is int) _customerId = customer;
+      for (final line in payload['lineItems'] as List? ?? const []) {
+        if (line is! Map) continue;
+        final fields = _LineFields();
+        fields.description.text = '${line['description'] ?? ''}';
+        fields.quantity.text = '${line['quantity'] ?? ''}';
+        fields.unitPrice.text = '${line['unitPrice'] ?? ''}';
+        _lines.add(fields);
+      }
+    }
+    if (_lines.isEmpty) _lines.add(_LineFields());
+  }
+
   OfflineDraftProblem? _problem;
   bool _saving = false;
   OfflineDraft? _saved;

@@ -113,6 +113,14 @@ enum WriteOperation {
   /// refund, and a changed body is a 409 (`refund-request.e2e-spec.ts`).
   creditRefundRequest('credit.refundRequest', replaySafe: true),
 
+  /// OFF-3: syncs one offline draft (`POST /offline/sync`, the original
+  /// `mutationId`, `createdAt`, `offlineReference` and stored payload). The
+  /// draft's UUID is the key. Replay-safe: the same operation gives one
+  /// server draft and the same answer, also sent twice at once
+  /// (`offline-sync-replay.e2e-spec.ts`), so a lost answer is resent once
+  /// and an unconfirmed draft is sent again on the next sync.
+  offlineSync('offline.sync', replaySafe: true),
+
   /// CRD-6: approves one pending linked refund with a reason
   /// (`POST /invoice-credits/refunds/{id}/approve`, `{id, notes}`).
   /// Replay-safe: the same key and body return the stored answer, and a
