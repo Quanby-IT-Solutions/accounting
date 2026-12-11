@@ -45,7 +45,8 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
   Object? _workspace;
 
   /// The intent's key and the body it stands for, kept until the server
-  /// answers (P08, P09). The body (a password included) stays in memory only.
+  /// answers (P08, P09). The temporary password is never part of that copy;
+  /// typing in its field starts a new intent instead.
   String? _key;
   String? _keyBody;
 
@@ -182,7 +183,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
       _busy = true;
       _banner = null;
     });
-    final intent = jsonEncode(body);
+    final intent = jsonEncode({...body}..remove('password'));
     if (_keyBody != intent) {
       _keyBody = intent;
       _key = newIdempotencyKey();
@@ -195,6 +196,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
         await repository.update(user.id, body, key: _key!);
       }
       if (!mounted || !_stillHere(workspace)) return;
+      _password.clear();
       ref.invalidate(staffUsersProvider);
       Navigator.of(context).pop(done);
     } on DioException catch (error) {
@@ -279,6 +281,13 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
                 obscureText: !_showPassword,
                 autocorrect: false,
                 enableSuggestions: false,
+                // Not the signed-in Admin's password: no autofill or saving.
+                keyboardType: TextInputType.visiblePassword,
+                autofillHints: const [],
+                enableIMEPersonalizedLearning: false,
+                // The server's receipt ignores the password, so a changed one
+                // must not reuse the key.
+                onChanged: (_) => _keyBody = null,
                 decoration: InputDecoration(
                   labelText: 'Temporary password',
                   helperText:

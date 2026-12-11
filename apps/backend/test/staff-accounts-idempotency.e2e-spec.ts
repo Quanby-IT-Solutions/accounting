@@ -34,7 +34,7 @@ describe("Staff account writes with an Idempotency-Key (SET-9, e2e)", () => {
 		const body = {
 			email,
 			name: "SET-9 Replay Staff",
-			password: "Set9-Replay-Account!7",
+			password: `Aa1!-${randomUUID()}`,
 			role: "accountant",
 			branchId: branches.json?.branches?.[0]?.id,
 		}
@@ -45,7 +45,9 @@ describe("Staff account writes with an Idempotency-Key (SET-9, e2e)", () => {
 		expect(replay.status).toBe(first.status)
 		expect(replay.json).toEqual(first.json)
 		expect(
-			Number((await db.query("SELECT count(*) AS n FROM users WHERE email = $1", [email])).rows[0].n)
+			Number(
+				(await db.query("SELECT count(*) AS n FROM users WHERE email = $1", [email])).rows[0].n
+			)
 		).toBe(1)
 		const changed = await api.call("POST", "/users", { ...body, name: "Different" }, headers)
 		expect(changed.status).toBe(409)

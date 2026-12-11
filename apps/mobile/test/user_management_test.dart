@@ -1,5 +1,6 @@
 // SET-9: staff list, create, edit and deactivate (M23, G08).
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -240,7 +241,8 @@ void main() {
     );
     expect(server.writes, isEmpty);
 
-    await tester.enterText(field('password'), 'Temporary-Pass-482!');
+    final password = 'Aa1!-${Random.secure().nextInt(1 << 32)}-temporary';
+    await tester.enterText(field('password'), password);
     await tap(tester, field('branch'));
     await tap(tester, find.text('HO · Head Office').last);
     await tap(tester, find.text('Create user'));
@@ -252,7 +254,7 @@ void main() {
     expect(write.data, {
       'email': 'new@example.com',
       'name': 'New Person',
-      'password': 'Temporary-Pass-482!',
+      'password': password,
       'role': 'accountant',
       'branchId': 1,
     });

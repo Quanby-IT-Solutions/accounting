@@ -45,9 +45,9 @@ import {
 	requireCurrentActor,
 	requireHomeActor,
 } from "@/common/security/actor-policy"
-import { isSelfProfileChange } from "@/common/security/self-profile"
 import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
 import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
+import { isSelfProfileChange } from "@/common/security/self-profile"
 
 import { assertCompanyStorageKey, detectUploadType } from "../../upload/upload-policy"
 import { SecurityEventsService } from "../security-events/security-events.service"
@@ -498,7 +498,8 @@ export class UsersService {
 	private async assertAnotherCompanyAdministrator(
 		tx: DbTransaction,
 		targetUserId: string,
-		companyId: string
+		companyId: string,
+		refusal = "At least one active company Admin must remain."
 	) {
 		await tx.execute(
 			sql`SELECT pg_advisory_xact_lock(hashtext(${`company-user-admin:${companyId}`}))`
@@ -516,8 +517,7 @@ export class UsersService {
 				)
 			)
 			.limit(1)
-		if (!anotherAdmin)
-			throw new BadRequestException("At least one active company Admin must remain.")
+		if (!anotherAdmin) throw new BadRequestException(refusal)
 	}
 
 	/** Do not apply a decision about company authority to a concurrently changed account. */
@@ -1091,6 +1091,22 @@ export class UsersService {
 					} else {
 						await this.assertAnotherActiveUserManagementAdmin(id)
 					}
+				}
+				// SET-9: the last active Admin cannot move their own sign-in address; a
+				// typo would lock the whole company out.
+				if (
+					id === actor.id &&
+					currentUser.isAdmin &&
+					currentUser.companyId &&
+					changes.email !== undefined &&
+					changes.email !== currentUser.email.toLowerCase()
+				) {
+					await this.assertAnotherCompanyAdministrator(
+						tx,
+						id,
+						currentUser.companyId,
+						"Add another active company Admin before changing your own email."
+					)
 				}
 				// After the last-Admin rule, which keeps its own message.
 				if (id === actor.id) this.assertNotSelfDemotion(currentUser, updateUserDto)

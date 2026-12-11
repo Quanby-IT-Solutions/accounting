@@ -130,7 +130,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                     key: ValueKey('role-${role?.name ?? 'all'}'),
                     label: Text(
                       '${role?.label ?? 'All roles'} '
-                      '(${value.where((u) => role == null || u.role == role).length})',
+                      '(${value.where((u) => _matches(u, role, _status)).length})',
                     ),
                     selected: _role == role,
                     onSelected: (_) => setState(() => _role = role),
@@ -144,7 +144,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                   ChoiceChip(
                     key: ValueKey('status-${status.name}'),
                     label: Text(
-                      '${status.label} (${value.where(status.matches).length})',
+                      '${status.label} '
+                      '(${value.where((u) => _matches(u, _role, status)).length})',
                     ),
                     selected: _status == status,
                     onSelected: (_) => setState(() => _status = status),
@@ -164,20 +165,24 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
     };
   }
 
-  List<Widget> _rows(List<StaffUser> users, String selfId) {
+  /// Whether [user] is listed under [role] and [status] with the current
+  /// search, so each chip counts the rows it would show.
+  bool _matches(StaffUser user, StaffRole? role, _Status status) {
+    if (role != null && user.role != role) return false;
+    if (!status.matches(user)) return false;
     final query = _search.text.trim().toLowerCase();
-    final shown = users.where((u) {
-      if (_role != null && u.role != _role) return false;
-      if (!_status.matches(u)) return false;
-      return query.isEmpty ||
-          [
-            u.name,
-            u.fullname,
-            u.email,
-            u.username,
-            u.position,
-          ].any((v) => v.toLowerCase().contains(query));
-    }).toList();
+    return query.isEmpty ||
+        [
+          user.name,
+          user.fullname,
+          user.email,
+          user.username,
+          user.position,
+        ].any((v) => v.toLowerCase().contains(query));
+  }
+
+  List<Widget> _rows(List<StaffUser> users, String selfId) {
+    final shown = users.where((u) => _matches(u, _role, _status)).toList();
     if (shown.isEmpty) {
       return [
         const Padding(

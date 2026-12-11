@@ -4,6 +4,7 @@
  * once in `audit_logs` (module `setup`, entity `Staff account`). Runs only
  * through the harness (`pnpm --filter @repo/e2e-web backend-e2e`).
  */
+import { randomUUID } from "node:crypto"
 import { Client } from "pg"
 
 import { buildBackend, demoAccount, HarnessBackend, type Account } from "./support/harness-backend"
@@ -58,7 +59,7 @@ describe("Staff accounts from a session that may not manage them (SET-9, e2e)", 
 		const create = await call("POST", "/users", {
 			email: EMAIL,
 			name: "SET-9 Refused",
-			password: "Set9-Refused-Account!7",
+			password: `Aa1!-${randomUUID()}`,
 			role: "accountant",
 			branchId,
 		})
