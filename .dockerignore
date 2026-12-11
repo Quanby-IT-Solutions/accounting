@@ -1,3 +1,6 @@
+# MOB-1: the Flutter app is never part of a production image.
+apps/mobile
+
 # Dependencies
 node_modules
 npm-debug.log

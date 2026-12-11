@@ -1,8 +1,10 @@
 /* eslint-disable no-restricted-properties */
 import type { NextConfig } from "next"
 import { existsSync } from "node:fs"
+import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import type * as SentryNextjs from "@sentry/nextjs"
 import { config as loadEnv } from "dotenv"
 
 import "./env"
@@ -83,4 +85,94 @@ const config: NextConfig = {
 	},
 }
 
-export default config
+/** True only when a build-time flag is exactly "true". */
+const buildFlag = (value: string | undefined) => value?.trim().toLowerCase() === "true"
+
+/**
+ * OBS-3/OBS-5: append a browser-only module to Next.js's app entry, after its
+ * own instrumentation-client.ts. Used only for opt-in SDKs, so the default
+ * build and client bundle are unchanged.
+ */
+function withClientEntry(nextConfig: NextConfig, file: string): NextConfig {
+	const clientEntry = resolve(webAppDir, file)
+	const previousWebpack = nextConfig.webpack
+	return {
+		...nextConfig,
+		webpack(webpackConfig, context) {
+			const result = previousWebpack ? previousWebpack(webpackConfig, context) : webpackConfig
+			if (context.isServer) return result
+			const originalEntry = result.entry
+			result.entry = async () => {
+				const entries = await (typeof originalEntry === "function"
+					? originalEntry()
+					: originalEntry)
+				const mainApp = entries["main-app"]
+				if (Array.isArray(mainApp) && !mainApp.includes(clientEntry)) mainApp.push(clientEntry)
+				else if (mainApp && Array.isArray(mainApp.import) && !mainApp.import.includes(clientEntry))
+					mainApp.import.push(clientEntry)
+				return entries
+			}
+			return result
+		},
+	}
+}
+
+/**
+ * OBS-5: with NEXT_PUBLIC_POSTHOG_ENABLED=true and a token at build time, add
+ * posthog.client.ts to the browser entry and proxy /ingest to PostHog, so
+ * events stay same-origin. Otherwise nothing changes and /ingest is a 404.
+ */
+function withOptionalPosthog(nextConfig: NextConfig): NextConfig {
+	if (
+		!buildFlag(process.env.NEXT_PUBLIC_POSTHOG_ENABLED) ||
+		!process.env.NEXT_PUBLIC_POSTHOG_TOKEN?.trim()
+	)
+		return nextConfig
+	const host = new URL(process.env.NEXT_PUBLIC_POSTHOG_HOST?.trim() || "https://us.i.posthog.com")
+	// PostHog Cloud serves its static assets from a sibling host.
+	const assets = host.hostname.endsWith(".i.posthog.com")
+		? `https://${host.hostname.replace(/\.i\.posthog\.com$/, "-assets.i.posthog.com")}`
+		: host.origin
+	const previousRewrites = nextConfig.rewrites
+	return withClientEntry(
+		{
+			...nextConfig,
+			async rewrites() {
+				const previous = previousRewrites ? await previousRewrites() : []
+				const ingest = [
+					{ source: "/ingest/static/:path*", destination: `${assets}/static/:path*` },
+					{ source: "/ingest/:path*", destination: `${host.origin}/:path*` },
+				]
+				return Array.isArray(previous)
+					? [...ingest, ...previous]
+					: { ...previous, beforeFiles: [...ingest, ...(previous.beforeFiles ?? [])] }
+			},
+		},
+		"posthog.client.ts"
+	)
+}
+
+/**
+ * OBS-3: with NEXT_PUBLIC_SENTRY_ENABLED=true at build time, wrap the config
+ * with Sentry's build plugin and add sentry.client.config.ts to the browser
+ * entry. Otherwise the exported config is `config` itself, so the build and
+ * the client bundle are unchanged. Source maps are uploaded only when
+ * SENTRY_AUTH_TOKEN is set, and deleted after upload so they are never served.
+ */
+function withOptionalSentry(nextConfig: NextConfig): NextConfig {
+	if (!buildFlag(process.env.NEXT_PUBLIC_SENTRY_ENABLED)) return nextConfig
+	const { withSentryConfig } = createRequire(import.meta.url)(
+		"@sentry/nextjs"
+	) as typeof SentryNextjs
+	const authToken = process.env.SENTRY_AUTH_TOKEN?.trim() || undefined
+	return withSentryConfig(withClientEntry(nextConfig, "sentry.client.config.ts"), {
+		org: process.env.SENTRY_ORG,
+		project: process.env.SENTRY_PROJECT,
+		authToken,
+		silent: !process.env.CI,
+		sourcemaps: { disable: !authToken, deleteSourcemapsAfterUpload: true },
+		telemetry: false,
+	})
+}
+
+export default withOptionalSentry(withOptionalPosthog(config))

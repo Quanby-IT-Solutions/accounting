@@ -48,6 +48,59 @@ export const env = createEnv({
 		// OAuth (optional)
 		GOOGLE_CLIENT_ID: z.string().optional(),
 		GOOGLE_CLIENT_SECRET: z.string().optional(),
+
+		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret
+		AUTH_SECRET_ENFORCE: z.string().optional(),
+
+		// API-1: unset/"current" = today's four headers only; "strict" adds CSP, CORP (and HSTS with ENABLE_HSTS=true)
+		SECURITY_HEADERS_PROFILE: z.string().optional(),
+		ENABLE_HSTS: z.string().optional(),
+
+		// OBS-1: unset/"nest" = today's Nest logger; "json" = one redacted JSON line per request + X-Request-Id
+		LOG_FORMAT: z.string().optional(),
+		LOG_LEVEL: z.string().optional(),
+
+		// AUTH-2: unset/"legacy" = today's address extraction; "trusted" = stamp x-auth-client-address from req.ip
+		AUTH_CLIENT_ADDRESS_MODE: z.string().optional(),
+
+		// AUTH-3: unset = no extra cap (today); a byte count caps /api/v*/auth/* bodies with 413
+		AUTH_BODY_LIMIT_BYTES: z.string().optional(),
+
+		// API-2: unset = docs on and full health body (today); ENABLE_API_DOCS=false → 404; HEALTH_DETAILS=minimal
+		ENABLE_API_DOCS: z.string().optional(),
+		HEALTH_DETAILS: z.string().optional(),
+
+		// API-3: unset = today's body-parser error output; "true" = { statusCode, code, message } for 400/413
+		CLIENT_ERROR_JSON: z.string().optional(),
+
+		// API-4: unset = no global throttler (today); "true" needs AUTH_CLIENT_ADDRESS_MODE=trusted
+		THROTTLE_ENABLED: z.string().optional(),
+		THROTTLE_TTL: z.string().optional(),
+		THROTTLE_LIMIT: z.string().optional(),
+		THROTTLE_STRICT_TTL: z.string().optional(),
+		THROTTLE_STRICT_LIMIT: z.string().optional(),
+
+		// RED-1/RED-2: unset = no Redis client, in-memory counters (today); set to share counters across replicas
+		REDIS_URL: z.string().optional(),
+		REDIS_KEY_PREFIX: z.string().optional(),
+
+		// OBS-4: unset = no OpenTelemetry package loaded (today); "true" + endpoint exports traces and metrics over OTLP
+		OTEL_ENABLED: z.string().optional(),
+		OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional(),
+		OTEL_SERVICE_NAME: z.string().optional(),
+
+		// OBS-3: unset = no Sentry package loaded (today); "true" + DSN reports 5xx errors, redacted
+		SENTRY_ENABLED: z.string().optional(),
+		SENTRY_DSN: z.string().optional(),
+		SENTRY_ENVIRONMENT: z.string().optional(),
+		SENTRY_TRACES_SAMPLE_RATE: z.string().optional(),
+		SENTRY_RELEASE: z.string().optional(),
+
+		// OBS-5: unset = no PostHog package loaded; feature flags return their code default (today)
+		POSTHOG_ENABLED: z.string().optional(),
+		POSTHOG_TOKEN: z.string().optional(),
+		POSTHOG_HOST: z.string().optional(),
+		POSTHOG_FEATURE_FLAGS_SECRET_KEY: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

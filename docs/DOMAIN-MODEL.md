@@ -1,0 +1,184 @@
+# DOMAIN-MODEL — Q-Invoicing mobile app
+
+Names here are binding for every mobile ticket. Server table names are taken from `packages/db/src/schema.ts`. If a ticket needs a name not listed here, add it here in the same PR first.
+
+## Glossary
+| Term | Meaning |
+|---|---|
+| **Workspace context** | The tuple *(environment, user, company, branch)*. `branch` is a branch ID or `all`. It is sent as `x-workspace-user-id`, `x-workspace-company-id` and `x-workspace-branch-id` (P02). |
+| **Context generation** | A local counter that increases on every company or branch switch, sign-out or resume. A response tagged with an older generation is discarded (P03). |
+| **Seller** | The company invoices are issued for. A firm administrator picks it from client workspaces; everyone else uses their home company. |
+| **Issuing branch** | A concrete branch. Required to create, post, credit or record downtime evidence. |
+| **Reporting context** | `branch = all`. Read and report only; it can never issue (P04). |
+| **Page grant** | A route path the server allows, such as `/accounting/sales-invoice`, read from `GET /workspace-data/route-access` → `allowedRoutes`. |
+| **Read-only workspace** | Session flag `isReadOnlyWorkspace`. Reads are allowed; mutations, uploads and retries are hidden. |
+| **Workspace role** | Session `workspaceRole` (`administrator`, `accountant`, `null`) and home `isAdmin`. Used only to decide what to show. |
+| **Firm administrator** | Session `isFirmAdmin`. May switch seller within the authorized portfolio. |
+| **Capability key** | Mobile vocabulary `module.submodule.action`, computed from the server facts above (see the next section). It only drives the UI; the server always rechecks. |
+| **Setup readiness** | `GET /setup/state`: onboarding steps (Company → Tax → Invoice Template) and operational readiness, as separate states (F2). |
+| **Invoice** | Row in `sales_invoice` with lines in `sales_invoice_line`. Its *source* is one of: system-issued electronic, draft, historical import, or paper/manual. |
+| **Posted invoice** | An invoice with a server-allocated official number and issue date. Only this source can be credited, delivered or (later) collected. |
+| **Document version** | Archived PDF in `transaction_documents`, read through `/accounting/documents`. Its preparation status is `pending`, `ready` or `failed` (P13). |
+| **Buyer link** | Expiring bearer token in `buyer_invoice_links` (7 days). Separate from the staff QR. |
+| **Authenticated scan** | A staff QR that opens `/accounting/sales-invoice/scan/[id]` and still needs a session, company and branch (M28). |
+| **Delivery event** | Row in `invoice_delivery_events`: `pending`, `failed`, `unknown` or `smtp_accepted`. SMTP accepted is not proof of delivery. |
+| **Credit memo** | A sales return or price reduction (`sales_returns`, `adjustment_documents`): `requested` → `approved` or `rejected` → `posted`. |
+| **Linked refund** | `refund_transactions` for a posted memo. Capped by the credit and the actual refundable tender; it excludes CWT. |
+| **Collection** | Payment against a charge invoice (`sales_payments`). **Gated (COL epic).** |
+| **Offline lease** | The prepared setup snapshot from `GET /offline/context`. Valid for 24 h or until the session expires, whichever is earlier (M24). |
+| **Offline draft** | A locally captured sales draft with its operation UUID and OFF reference. It is never issued on the device. |
+| **Operation UUID** | Client-generated idempotency ID, persisted with its exact payload **before** dispatch (P09). |
+| **OFF reference** | `OFF-YYYYMMDD-HHmmssSSS-<operation UUID>`, fixed once generated. |
+| **Unknown outcome** | A write whose response was lost. The UI keeps the entered values and any returned record ID, refreshes and reconciles before any retry (P08). |
+| **Golden fixture** | A server-exported input/expected-output case for calculations (FND-5). |
+| **Paper record** | Report-only evidence of a paper original during downtime (`looseleaf_source_documents`). It creates no sale, VAT, payment or buyer token. |
+| **Offline number block** | Historical `offline_number_blocks` / `offline_number_usage` facts. New reservations stay gated. |
+
+## Permission-key convention (capability keys)
+A key is **granted in the UI** when every server fact in its row is true. Server endpoints always re-verify. "write" means a page grant **and** `isReadOnlyWorkspace = false`.
+
+| Capability key | Server facts | Used by |
+|---|---|---|
+| `dashboard.report.view` | grant `/dashboard` | DSH-1, DSH-2 |
+| `account.profile.manage` | grant `/account` | ACC-5, ACC-6, ACC-7 |
+| `workspace.company.switch` | `isFirmAdmin` and grant `/accounting/client-workspaces` | WSP-1 |
+| `workspace.branch.select` | an authenticated workspace; staff are fixed to their assigned branch | WSP-1 |
+| `invoice.register.view` | grant `/accounting/sales-invoice` | INV-1, INV-2, DLV-3 |
+| `invoice.draft.write` | write on `/accounting/sales-invoice` and a concrete branch | WSP-3, INV-4, INV-5, INV-9 to INV-14, OFF-1 to OFF-4 |
+| `invoice.post.write` | `invoice.draft.write` (the server rechecks scope, series and readiness) | INV-6, INV-7, INV-8 |
+| `invoice.document.retry` | write on `/accounting/sales-invoice` | INV-3 |
+| `invoice.delivery.send` | write on `/accounting/sales-invoice` | DLV-1, DLV-2 |
+| `credit.memo.view` | grant `/accounting/credit-memo` | CRD-1 |
+| `credit.memo.request` | write on `/accounting/credit-memo` | CRD-2 |
+| `credit.memo.approve` | write on `/accounting/credit-memo` (no separate person is enforced today) | CRD-3 |
+| `credit.memo.post` | write on `/accounting/credit-memo` | CRD-4 |
+| `credit.refund.manage` | write on `/accounting/credit-memo` | CRD-5, CRD-6 |
+| `setup.company.manage` | write on `/accounting/company-profile` | SET-1, SET-2 |
+| `setup.invoice.manage` | write on `/accounting/invoice-setup` (template via `/accounting/receipt-template`) | SET-3 |
+| `setup.tax.manage` | write on `/accounting/tax-configuration` | SET-4 |
+| `setup.branch.manage` | administrator authority (`workspaceRole = administrator`, or home `isAdmin` in the home company) and write | SET-5 |
+| `setup.terminal.manage` | write on `/accounting/pos-terminals` | SET-6 |
+| `setup.customer.manage` | write on `/accounting/customers` | SET-7 |
+| `setup.catalog.manage` | write on `/accounting/products-services` | SET-8, INV-11 (inline create) |
+| `setup.user.manage` | write on `/accounting/user-management` and administrator authority | SET-9, SET-10 |
+| `downtime.manual.view` | grant `/accounting/manual-invoices` | OFF-5 |
+| `downtime.numbers.view` | grant `/accounting/offline-official-numbers` | OFF-6 |
+| `downtime.reconciliation.view` | grant `/accounting/offline-reconciliation` | OFF-6 |
+| `downtime.report.view` | grant `/accounting/reports/invoices-issued-during-downtime` | OFF-7 |
+| `downtime.paper.record` | write on `/accounting/reports/invoices-issued-during-downtime` | OFF-8 |
+| `collection.payment.record` | **gated**; defined by COL-1 | COL-1, COL-2 |
+
+Viewing a setup screen read-only needs only its page grant. Every audited denial is logged by the server (P15). The app only shows the denied state.
+
+## Entities and relationships
+```
+User ──* company_workspace_memberships *── Company ──* Branch ──* branch_document_series
+ │                                            │          └─* pos_terminals
+ ├─* user_page_access (page grants)           ├─* customers, products_services, tax_configurations
+ ├─1 user_esigns                              ├─1 receipt_templates, company_onboarding_progress
+ └─* security_events                          └─* sales_invoice ──* sales_invoice_line
+                                                    ├─* transaction_documents (versions)
+                                                    ├─* buyer_invoice_links, invoice_delivery_events
+                                                    ├─* sales_returns ──* refund_transactions
+                                                    └─* sales_payments (collections: gated)
+
+Mobile device (local, SQLCipher):
+LocalDatabase(env,user) ──* cache_entry(context)  ──* offline_draft ──1 operation_record
+                        └─1 prepared_snapshot(context, lease)
+```
+
+## Mobile local tables (new, client-side only)
+| Table | Columns | Lifecycle |
+|---|---|---|
+| `cache_entry` | `id`, `env`, `user_id`, `company_id`, `branch_id` (`all` allowed), `context_generation`, `resource`, `payload_json`, `fetched_at`, `expires_at?` | Written by read screens. Purged on switch, sign-out or access loss for that context (WSP-2). |
+| `prepared_snapshot` | `id`, `env`, `user_id`, `company_id`, `branch_id`, `revision`, `lease_expires_at`, `snapshot_json` | From `GET /offline/context` (OFF-1). Deleted when it expires or the user signs out. |
+| `offline_draft` | `id`, `env`, `user_id`, `company_id`, `branch_id`, `off_reference`, `operation_uuid`, `captured_at_device`, `payload_json`, `payload_hash`, `status`, `server_record_id?`, `server_serial?`, `last_error?` | OFF-2 and OFF-3. Never relabelled to another context (P03). |
+| `operation_record` | `operation_uuid`, `kind`, `context_json`, `payload_json`, `payload_hash`, `state`, `replay_safe`, `server_record_id?`, `created_at`, `last_attempt_at?` | Persisted before dispatch (P09). `replay_safe` comes from the write register (WSP-3). The first consumer is INV-6. |
+
+## Server tables referenced
+These columns are taken from `packages/db/src/schema.ts` at `1047cb56`, and `?` marks a nullable column. The mobile app reaches them **only through the endpoints named in each ticket**; it never connects to the database. Backend tickets use these names exactly.
+
+| Table | Columns |
+|---|---|
+| `adjustment_documents` | `id`, `company_id`, `branch_id?`, `terminal_id?`, `document_no`, `series_code?`, `series_no?`, `series_scope?`, `document_type`, `source_module`, `source_record_id`, `original_sales_invoice_id`, `original_document_no`, `original_snapshot`, `adjustment_snapshot`, `canonical_journal_entry_id?`, `corrects_adjustment_document_id?`, `issued_by_id?`, `issued_at`, `last_printed_at?`, `last_exported_at?`, `print_count`, `created_at` |
+| `branch_document_series` | `id`, `company_id`, `branch_code`, `document_type`, `prefix`, `start_no`, `next_no`, `end_no`, `is_active`, `created_at`, `updated_at` |
+| `branches` | `id`, `company_id`, `code`, `name`, `branch_type?`, `address`, `rdo_code`, `permit_to_use_no`, `contact_email?`, `contact_phone?`, `notes?`, `is_head_office`, `is_active`, `status`, `created_at`, `updated_at` |
+| `buyer_invoice_links` | `id`, `company_id`, `sales_invoice_id`, `token_hash`, `expires_at`, `created_at` |
+| `companies` | `id`, `legal_name`, `trade_name`, `managing_firm_company_id?`, `workspace_type`, `workspace_status`, `logo_url?`, `logo_alt?`, `profile_accent_color`, `tin`, `branch_code`, `tin_issuance_date?`, `registering_office?`, `rdo_code`, `bir_certificate_of_registration_no`, `ptu_accreditation_no`, `business_style?`, `business_address`, `zip_code`, `registered_email`, `registered_phone`, `business_tax_regime`, `vat_taxpayer_classification`, `tax_relief`, `tax_relief_details?`, `taxpayer_type?`, `psic_code?`, `business_registration_category?`, `business_registration_date?`, `registered_tax_types`, `software_name`, `software_version`, `pos_supplier_name?`, `pos_supplier_tin?`, `pos_supplier_address?`, `pos_supplier_accreditation_no?`, `pos_supplier_accreditation_issued_at?`, `pos_supplier_accreditation_valid_until?`, `compliance_notes?`, `issuing_scope`, `invoice_strategy`, `invoice_number_digits`, `dti_psic_descriptor?`, `default_goods_invoice_title?`, `default_services_invoice_title?`, `status`, `created_by_id?`, `accounts_initialized_at?`, `tax_codes_initialized_at?`, `setup_completed_at?`, `setup_completed_by_id?`, `created_at`, `updated_at` |
+| `company_onboarding_progress` | `company_id`, `skipped_steps`, `finished_at?`, `updated_by_id?`, `created_at`, `updated_at` |
+| `customers` | `id`, `company_id`, `customer_no`, `type`, `name`, `tin`, `email`, `phone`, `address`, `credit_limit`, `ar_status`, `is_protected`, `is_active`, `status?`, `notes?`, `created_at`, `updated_at` |
+| `document_series` | `id`, `company_id`, `branch_id?`, `terminal_id?`, `document_type`, `document_title?`, `prefix`, `start_no`, `next_no`, `end_no`, `atp_no?`, `atp_issued_at?`, `loose_leaf_permit_no?`, `loose_leaf_permit_issued_at?`, `ptu_no?`, `date_issued?`, `is_vat`, `is_primary`, `status`, `is_active`, `notes?`, `created_at`, `updated_at` |
+| `invoice_delivery_events` | `id`, `company_id`, `sales_invoice_id`, `status`, `occurred_at` |
+| `looseleaf_source_documents` | `id`, `company_id`, `branch_id?`, `document_type`, `journal_kind`, `document_date`, `party_tin?`, `party_name`, `party_address?`, `invoice_no?`, `reference_no`, `source_module?`, `source_record_id?`, `posting_status`, `canonical_journal_entry_id?`, `reversal_of_id?`, `description`, `tax_treatment`, `gross_amount`, `vat_rate`, `created_by_id?`, `created_at`, `updated_at` |
+| `offline_number_blocks` | `id`, `company_id`, `branch_code`, `device_id`, `document_type`, `prefix`, `start_no`, `end_no`, `next_no`, `created_at` |
+| `offline_number_usage` | `id`, `block_id`, `number_value`, `status`, `sales_invoice_id?` |
+| `pos_terminals` | `id`, `branch_id`, `terminal_code`, `machine_identification_no`, `serial_no`, `model`, `permit_to_use_no`, `accreditation_no`, `software_version`, `sequence_prefix?`, `sequence_start?`, `sequence_end?`, `sequence_next?`, `is_online`, `is_training_mode_disabled`, `is_active`, `status`, `notes?`, `last_synced_at?`, `created_at`, `updated_at` |
+| `products_services` | `id`, `company_id`, `sku`, `barcode`, `name`, `description`, `type`, `unit`, `unit_price`, `cost`, `tax_config_id?`, `vat_inclusive`, `sales_account_id?`, `inventory_account_id?`, `cogs_account_id?`, `discountable`, `statutory_discount_classification?`, `notes?`, `status`, `created_at`, `updated_at` |
+| `receipt_templates` | `id`, `company_id`, `template_type`, `brand_name`, `brand_subtitle`, `logo_url?`, `logo_alt?`, `seller_registered_name?`, `seller_tin?`, `seller_address?`, `document_title`, `accent_color`, `footer_html`, `show_vat_breakdown`, `show_draft_badge`, `created_at`, `updated_at` |
+| `refund_transactions` | `id`, `sales_invoice_id`, `refund_no`, `refund_method`, `reason`, `refund_amount`, `output_vat_amount`, `processed_by_id?`, `approved_by_id?`, `reversal_journal_entry_id?`, `refunded_at`, `created_at` |
+| `sales_invoice` | `id`, `company_id`, `branch_id?`, `terminal_id?`, `customer_id?`, `cashier_id?`, `record_origin`, `source_reference?`, `source_customer_name?`, `source_customer_tin?`, `source_customer_address?`, `evidence_type?`, `historical_facts_confirmed`, `historical_receivable_confirmed`, `document_number_key?`, `receipt_no`, `invoice_no?`, `document_type`, `transaction_no`, `offline_reference?`, `offline_created_at?`, `seller_vat_registration_type?`, `transaction_date`, `due_date?`, `sales_type`, `business_style?`, `terms?`, `osca_pwd_id_no?`, `beneficiary_id_type?`, `beneficiary_id_no?`, `statutory_discount_breakdown?`, `statutory_benefit_verification?`, `discount_beneficiary_name?`, `discount_beneficiary_address?`, `cardholder_signature?`, `status`, `notes?`, `gross_amount`, `discount_amount`, `vatable_amount`, `vat_exempt_amount`, `zero_rated_amount`, `output_vat_amount`, `net_amount`, `sc_pwd_discount`, `withholding_tax`, `additional_vat`, `amount_paid`, `balance_due`, `canonical_journal_entry_id?`, `offline_id?`, `posted_at?`, `printed_at?`, `qlegal_request_hash?`, `pdf_storage_key?`, `pdf_sha256?`, `pdf_generated_at?`, `z_reading_id?`, `locked_at?`, `created_at`, `updated_at` |
+| `sales_invoice_line` | `id`, `sales_invoice_id`, `line_no`, `exclude_from_statutory_benefit`, `filing_tax_type_id?`, `filing_account_code?`, `product_service_id?`, `unit`, `description`, `quantity`, `unit_price`, `vat_inclusive`, `gross_amount`, `discount_amount`, `tax_config_id?`, `tax_type?`, `output_vat_amount`, `net_amount`, `created_at`, `updated_at` |
+| `sales_payments` | `id`, `sales_invoice_id?`, `payment_method`, `amount`, `reference_no?`, `card_type?`, `bank_name?`, `ewallet_provider?`, `status`, `canonical_journal_entry_id?`, `reversal_journal_entry_id?`, `received_by_id?`, `received_at`, `created_at` |
+| `sales_returns` | `id`, `sales_invoice_id`, `sales_invoice_line_id?`, `return_no`, `reason`, `quantity_sold`, `quantity_returned`, `item_condition`, `restock`, `return_amount`, `output_vat_amount`, `linked_refund_id?`, `credit_memo_ref?`, `original_journal_entry_id?`, `reversal_journal_entry_id?`, `notes?`, `processed_by_id?`, `approved_by_id?`, `returned_at`, `created_at` |
+| `security_events` | `id`, `user_id?`, `event_type`, `ip_address?`, `terminal_id?`, `occurred_at`, `details` |
+| `setup_checklist` | `id`, `company_id`, `company_profile_completed`, `chart_of_accounts_completed`, `tax_configuration_completed`, `document_series_completed`, `opening_trial_balance_completed`, `branch_setup_completed`, `pos_terminals_completed`, `products_services_completed`, `customers_completed`, `users_roles_completed`, `status`, `completed_at?`, `completed_by_id?`, `created_at`, `updated_at` |
+| `tax_configurations` | `id`, `company_id`, `code`, `name`, `tax_type`, `rate`, `output_vat_account_id?`, `is_default`, `is_active`, `status?`, `effective_from`, `effective_to?`, `discount_vat_rule?`, `tax_notes?`, `bir_payment_tax_type_code?`, `bir_payment_atc?`, `created_at`, `updated_at` |
+| `transaction_documents` | `id`, `company_id`, `invoice_id`, `payment_id?`, `kind`, `event`, `document_number`, `storage_key`, `snapshot`, `actor_id?`, `status`, `attempts`, `next_attempt_at`, `lease_token?`, `lease_until?`, `pdf_bytes?`, `pdf_sha256?`, `byte_size?`, `last_error_code?`, `created_at`, `ready_at?` |
+| `two_factors` | `id`, `secret`, `backup_codes`, `verified`, `failed_verification_count`, `locked_until?`, `user_id` |
+| `user_esigns` | `id`, `user_id`, `esign`, `created_at`, `updated_at` |
+| `user_page_access` | `user_id`, `route_path`, `granted_by_id?`, `created_at`, `updated_at` |
+| `users` | `id`, `fullname?`, `username?`, `password?`, `position?`, `role`, `profile?`, `restricted_redirect_path`, `company_id?`, `branch_id?`, `email`, `name`, `firstname?`, `lastname?`, `image?`, `phone_number?`, `address?`, `nationality?`, `birthdate?`, `gender?`, `email_verified`, `two_factor_enabled`, `last_seen?`, `is_suspended`, `failed_login_count`, `locked_at?`, `last_login_at?`, `dormant_flagged_at?`, `password_expires_at?`, `must_change_password`, `created_at`, `updated_at` |
+
+**Backend additions in this package (no new tables, no new columns):**
+- **ACC-5:** writes `users.is_suspended = true` and a `security_events` row with `event_type = account_deletion_requested`, using `details` for the reason.
+- **SET-6:** adds an optional `branchId` to the terminal **request DTO**, mapped to the existing `pos_terminals.branch_id`.
+- **OFF-6 and OFF-7:** add branch predicates to the downtime reads.
+
+## Setting keys
+| Key | Where | Default | Ticket |
+|---|---|---|---|
+| `API_BASE_URL` | mobile `--dart-define` (existing) | none; release builds require `https://` | FND-2 |
+| `SENTRY_DSN`, `POSTHOG_TOKEN`, `POSTHOG_HOST` | mobile `--dart-define` (existing) | unset = off | (MOB-4) |
+| `APP_LINK_HOSTS` | mobile `--dart-define` | the environment's web host from FND-1, comma list | ACC-3 |
+| `PLATFORM_ADMIN_USER_IDS` | backend (existing) | unchanged; mobile never shows platform tools | FND-4 |
+
+The app-link association files are static: `apps/web/public/.well-known/assetlinks.json` (Android package `com.quanby.einvoicing` and its signing certificate SHA-256) and `apps/web/public/.well-known/apple-app-site-association` (team ID + bundle ID). They hold public values only.
+
+## Risky flows (referenced by name in ticket technical notes)
+Standard list, view and form screens need no flow.
+
+| Flow | Happy path | Key failure branch | Why it's risky | Tickets |
+|---|---|---|---|---|
+| **RF-1 Session** | Sign in (OTP if requested) → cookie in Keychain/Keystore → POST renewal while active → resume revalidates | Timeout → `temporarily_unavailable` with Retry, drafts kept; 401 → revoked path: purge workspace view, keep drafts per PRD D3 | A false sign-out loses work; a missed revocation keeps access | FND-3, ACC-1, ACC-2, WSP-4 |
+| **RF-2 Workspace switch** | Confirm → context generation +1 → cancel in-flight → close forms → purge that context's cache → load new context | A late response with an old generation is discarded; access loss → purge and require a fresh context | Previous company's data could appear in the new one | WSP-1, WSP-2, WSP-4, INV-13 |
+| **RF-3 Write safety** | Persist `operation_record` (UUID + payload) → dispatch once → confirmed | Response lost → `unknown` → refresh and reconcile → retry only the same UUID when the write register marks the write replay-safe; otherwise manual reconcile | Duplicate invoices, memos or refunds | INV-6, INV-7, INV-8, CRD-2, CRD-4, CRD-5, CRD-6, COL-1 |
+| **RF-4 Document preparation** | Version `pending` → `ready` → stream bytes | `failed` → explicit retry with write authority; archive denied → denied state, never a local rebuild | A retry must not repeat the sale; a rebuild would show wrong facts | INV-2, INV-3, CRD-4 |
+| **RF-5 Offline draft** | Prepare online → capture with UUID and OFF reference → reconnect as the same user → sync the exact operation → server maps record and serial → review and post online | Lost ack → `unconfirmed` → replay the same operation; other user or context → not sent; lease expired → capture disabled | Duplicates, renumbering or cross-user sync corrupt records | OFF-1, OFF-2, OFF-3, OFF-4 |
+| **RF-6 Link and QR authorization** | Allowed host and route → buyer token opens the public view only; staff scan → sign in if needed → server checks company and branch → detail | Unknown host or route → ignored; foreign or expired token → expired state, no data | A link could expose another company's invoice | ACC-3, DLV-3, DLV-4 |
+| **RF-7 Credit and refund caps** | Fresh source and histories → request within remaining caps → approve → post once → refund within credit and refundable tender | Histories refreshing → all writes paused; stale history or modified replay → rejected, no second request | Over-credit or double reversal of sales and VAT | CRD-2, CRD-3, CRD-4, CRD-5, CRD-6 |
+
+## State machines
+**Write operation (P08, P09)**: `draft_entered → persisted (UUID + payload) → dispatching → confirmed | rejected | unknown`; `unknown → reconciling → confirmed | rejected`. A retry reuses the same UUID and payload; a changed payload means a new UUID.
+
+**Invoice as seen by mobile (F3)**: `editing → created(draft) → posting → posted`. If `posting` fails, the result is `saved_unposted`, and the same record ID is reopened in Save & Post. A posted invoice never goes back.
+
+**Document preparation (P13)**: `pending → ready | failed`; `failed → pending` only through an explicit retry (`invoice.document.retry`). This is independent of the invoice's financial state.
+
+**Credit memo (F5)**: `requested → approved → posted`, or `requested → rejected`. **Linked refund**: `requested → approved → posted`, or `requested → rejected`. It needs a posted memo.
+
+**Offline draft (F6, M24)**: `captured → pending → syncing → synced(draft created, mapped to record or serial)`. From `syncing` it can also go to `failed` or `unconfirmed`. `unconfirmed → syncing` replays only the same operation; `failed → review` (user edits make a new operation) or `discarded` (explicit confirmation). It is never `issued` on the device.
+
+**Session (P01, F1)**: `unknown → checking → active | signed_out | temporarily_unavailable`. `temporarily_unavailable` keeps drafts and offers retry. It is never treated as signed out.
+
+## Cross-epic ownership risks
+| Shared thing | Written by | Rule |
+|---|---|---|
+| `services/api/api_client.dart` and interceptors | FND-3 (owner), WSP-1, FND-4 | New behaviour goes in a new interceptor class registered in `api_client.dart`. Existing interceptors aren't edited by feature tickets. |
+| Capability map `core/access/capabilities.dart` | FND-4 (owner) | Feature tickets add keys **only** as listed in this file. A new key needs this doc changed first. |
+| Local database schema (drift) | WSP-2 (owner: `cache_entry`), INV-6 (`operation_record`), OFF-1 and OFF-2 (`prepared_snapshot`, `offline_draft`) | Each table is added through a numbered drift migration in its owning ticket; no ticket alters another's table. |
+| Golden fixtures `packages/contracts/fixtures/calculation/*.json` and `fixtures/documents/*.pdf` | FND-5 (owner) | Feature tickets add cases; only backend changes alter expected values. |
+| App-link allowlist `core/navigation/app_links.dart` and the two `.well-known` files | ACC-3 (owner) | DLV-4 adds the buyer and scan routes; no other ticket edits them. |
+| Write register `apps/mobile/docs/write-operations.md`, `mobile-idempotency.e2e-spec.ts`, `setup-read-only.e2e-spec.ts` | WSP-3 (owner) | Every write ticket marks its operation there before using automatic retry. |
+| Backend `users` module | ACC-1, ACC-2, ACC-5, ACC-7, SET-9, SET-10 | New endpoints go in a separate controller file per concern; existing handlers keep their behaviour (SYNC-2 diff). |
+| Backend `workspace-data` module | SET-6, SET-7, SET-8 | Additive DTO fields only; old field names keep working for the web. |
+| Downtime read services | OFF-6 (reconciliation and notices) and OFF-7 (report), each owning its own read | The branch predicate is behind the same code path for web and mobile, and the web change needs product sign-off in the PR. |

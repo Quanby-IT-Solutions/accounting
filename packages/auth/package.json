@@ -16,19 +16,43 @@
 		"./deployment": {
 			"types": "./dist/deployment.d.ts",
 			"default": "./dist/deployment.js"
+		},
+		"./secret-schema": {
+			"types": "./dist/secret-schema.d.ts",
+			"default": "./dist/secret-schema.js"
+		},
+		"./origin-list": {
+			"types": "./dist/origin-list.d.ts",
+			"default": "./dist/origin-list.js"
+		},
+		"./client-address": {
+			"types": "./dist/client-address.d.ts",
+			"default": "./dist/client-address.js"
+		},
+		"./auth-logger": {
+			"types": "./dist/auth-logger.d.ts",
+			"default": "./dist/auth-logger.js"
+		},
+		"./rate-limit-storage": {
+			"types": "./dist/rate-limit-storage.d.ts",
+			"default": "./dist/rate-limit-storage.js"
 		}
 	},
 	"scripts": {
 		"build": "tsc",
 		"dev": "tsc --watch",
-		"format": "prettier --write \"src/**/*.ts\"",
-		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
+		"format": "prettier --check \"src/**/*.ts\"",
+		"format:fix": "prettier --write \"src/**/*.ts\"",
+		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\"",
+		"lint:fix": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
 		"typecheck": "tsc --noEmit",
-		"generate": "better-auth generate"
+		"generate": "cross-env DOTENV_CONFIG_PATH=../../apps/backend/.env DATABASE_URL=postgres://auth-generate@127.0.0.1:1/no_connection auth generate --config src/auth-cli.config.ts --output auth-schema.generated.ts --yes",
+		"test": "pnpm build && node --test test/*.test.mjs"
 	},
 	"dependencies": {
 		"@repo/contracts": "workspace:*",
 		"@repo/db": "workspace:*",
+		"@repo/observability": "workspace:*",
 		"@t3-oss/env-core": "catalog:",
 		"better-auth": "catalog:",
 		"drizzle-orm": "catalog:",
@@ -41,6 +65,8 @@
 		"@repo/tsconfig": "workspace:*",
 		"@types/node": "catalog:",
 		"@types/nodemailer": "^7.0.12",
+		"auth": "catalog:",
+		"cross-env": "catalog:",
 		"eslint": "catalog:",
 		"prettier": "catalog:",
 		"typescript": "catalog:"

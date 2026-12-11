@@ -107,15 +107,7 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 
-# Local assistant configuration
-/.claude/
-/.codex/
-/.gemini/
-/.ruler/
-/.cursor/
-/.windsurf/
-/AGENTS.md
-/CLAUDE.md
+# Local assistant configuration: see the AGT-1 block at the end of this file.
 
 # Isolated Next.js verification builds
 .next-*/
@@ -131,3 +123,37 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 /output/
 /outputs/
 /tmp/
+
+# web e2e (E2E-2): stored sessions, demo credentials and reports
+packages/e2e-web/.auth/
+packages/e2e-web/playwright-report/
+packages/e2e-web/test-results/
+
+# SYNC-2 default-mode diff output
+.default-mode-diff*/
+
+# Better Auth CLI reference output (DEP-1); compare with packages/db/src/schema.ts
+packages/auth/auth-schema.generated.ts
+
+# AGT-1 AI agent rules. .ruler/, the generated root AGENTS.md and .claude/agents/
+# are committed. Everything else under .claude/ stays local.
+/.claude/*
+!/.claude/agents/
+# Generated per-agent files (pnpm dlx @intellectronica/ruler apply) and local settings
+/CLAUDE.md
+/.clinerules
+/.aider.conf.yml
+/GEMINI.md
+/.gemini/
+/.qwen/
+/.codex/
+/.cursor/
+/.windsurf/
+/.github/copilot-instructions.md
+/.claude/settings.local.json
+
+# AGT-2 skills: ruler apply copies .ruler/skills/ (committed) into each agent's skills
+# folder. .claude/skills/, .cursor/skills/, .gemini/skills/ and .windsurf/skills/ are
+# already covered above; these two folders are not. .github/workflows/ stays committed.
+/.agents/skills/
+/.github/skills/

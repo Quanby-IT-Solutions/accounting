@@ -1,0 +1,37 @@
+{
+	"name": "@repo/observability",
+	"version": "0.0.1",
+	"description": "Shared redaction policy for logs and telemetry (OBS-1). Framework-agnostic.",
+	"private": true,
+	"license": "UNLICENSED",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./redaction-manifest.json": "./src/redaction-manifest.json"
+	},
+	"scripts": {
+		"build": "tsc",
+		"dev": "tsc --watch",
+		"format": "prettier --check \"src/**/*.ts\"",
+		"format:fix": "prettier --write \"src/**/*.ts\"",
+		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\"",
+		"lint:fix": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
+		"typecheck": "tsc --noEmit",
+		"test": "pnpm build && node --test test/*.test.mjs"
+	},
+	"devDependencies": {
+		"@repo/eslint-config": "workspace:*",
+		"@repo/prettier-config": "workspace:*",
+		"@repo/tsconfig": "workspace:*",
+		"@types/node": "catalog:",
+		"eslint": "catalog:",
+		"prettier": "catalog:",
+		"typescript": "catalog:"
+	},
+	"prettier": "@repo/prettier-config"
+}

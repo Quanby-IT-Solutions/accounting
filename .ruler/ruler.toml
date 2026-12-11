@@ -1,0 +1,103 @@
+# Ruler Configuration File
+# Docs: https://github.com/intellectronica/ruler
+#
+# Sources:  .ruler/AGENTS.md (primary, concatenated first) + every other .ruler/*.md
+# Generate: pnpm dlx @intellectronica/ruler apply
+#
+# Root AGENTS.md is generated AND committed (AGT-1, PRD D5) so tools that don't run
+# Ruler still see the rules. Every other generated file (CLAUDE.md, .clinerules,
+# .aider.conf.yml, .gemini/, .qwen/, the */skills/ copies, ...) is git-ignored by the
+# hand-written block in .gitignore.
+#
+# Outputs must stay at the repo root. Ruler must never write apps/web/AGENTS.md
+# (owned by `next dev`) or .vscode/settings.json (never modified, DOMAIN-MODEL.md).
+
+# Agents applied when --agents is not passed.
+# Run `pnpm dlx @intellectronica/ruler apply --help` for the full list of identifiers.
+default_agents = [
+  "copilot",
+  "claude",
+  "codex",
+  "cursor",
+  "windsurf",
+  "cline",
+  "aider",
+  "gemini-cli",
+  "qwen",
+]
+
+# Only .ruler/ at the repo root is read. Nested .ruler directories (e.g. apps/web/.ruler)
+# would make Ruler write AGENTS.md inside apps/, so keep this off.
+nested = false
+
+# --- Agent output paths (all root-level) ---
+# Pinned explicitly so a Ruler default change cannot move an output into a subfolder.
+# Key names follow the Ruler README (`output_path`, `output_path_instructions`,
+# `output_path_config`). Ruler ignores unknown keys, so if a key is renamed upstream,
+# check the generated paths with `git status` after the first apply.
+
+[agents.copilot]
+enabled = true
+output_path = "AGENTS.md"
+
+# Claude Code reads CLAUDE.md, so its output stays at root CLAUDE.md.
+[agents.claude]
+enabled = true
+output_path = "CLAUDE.md"
+
+[agents.codex]
+enabled = true
+output_path = "AGENTS.md"
+
+[agents.cursor]
+enabled = true
+output_path = "AGENTS.md"
+
+[agents.windsurf]
+enabled = true
+output_path = "AGENTS.md"
+
+[agents.cline]
+enabled = true
+output_path = ".clinerules"
+
+[agents.aider]
+enabled = true
+output_path_instructions = "AGENTS.md"
+output_path_config = ".aider.conf.yml"
+
+# Gemini CLI and Qwen Code read AGENTS.md; Ruler also writes .gemini/settings.json and
+# .qwen/settings.json (contextFileName). Both folders are git-ignored here, unlike the
+# template, which commits those settings files.
+[agents.gemini-cli]
+enabled = true
+output_path = "AGENTS.md"
+
+[agents.qwen]
+enabled = true
+output_path = "AGENTS.md"
+
+# --- MCP Servers ---
+# Off: no MCP config is propagated to any agent (.mcp.json, .cursor/mcp.json,
+# .codex/config.toml, .gemini/settings.json mcpServers, ...). Define none here.
+[mcp]
+enabled = false
+
+# --- Skills ---
+# AGT-2: copies .ruler/skills/* into each agent's native skills directory
+# (.claude/skills, .agents/skills, .cursor/skills, .gemini/skills, .windsurf/skills,
+# .github/skills). Those copies are git-ignored by the hand-written block in .gitignore;
+# .ruler/skills/ is the committed source. Skills are not concatenated into AGENTS.md.
+[skills]
+enabled = true
+
+# --- Gitignore ---
+# Off: Ruler's own block would add /AGENTS.md to .gitignore, but root AGENTS.md is
+# committed. Generated files are ignored by the hand-written block in .gitignore instead.
+[gitignore]
+enabled = false
+
+# --- Backups ---
+# Generated files are reproducible, so skip *.bak copies.
+[backup]
+enabled = false

@@ -6,7 +6,7 @@
 			"dependsOn": ["^topo"]
 		},
 		"build": {
-			"dependsOn": ["^build", "^lint", "^typecheck"],
+			"dependsOn": ["^build", "^typecheck"],
 			"outputs": [".cache/tsbuildinfo.json", "dist/**"],
 			"cache": true
 		},
@@ -24,10 +24,17 @@
 			"outputs": [".cache/.prettiercache"],
 			"outputLogs": "new-only"
 		},
+		"format:fix": {
+			"cache": false
+		},
 		"lint": {
 			"dependsOn": ["^topo", "^build"],
 			"outputs": [".cache/.eslintcache"],
 			"cache": true
+		},
+		"lint:fix": {
+			"cache": false,
+			"dependsOn": ["^topo", "^build"]
 		},
 		"typecheck": {
 			"dependsOn": ["^topo", "^build"],
@@ -35,13 +42,19 @@
 			"cache": true
 		},
 		"test": {
-			"dependsOn": ["^test"],
+			"dependsOn": ["^build", "^test"],
+			"cache": true,
+			"outputs": ["coverage/**", "dist/**"]
+		},
+		"test:cov": {
+			"dependsOn": ["^build", "^test:cov"],
 			"cache": true,
 			"outputs": ["coverage/**"]
 		},
 		"test:e2e": {
 			"cache": false,
-			"persistent": false
+			"persistent": false,
+			"passThroughEnv": ["E2E_*", "PLAYWRIGHT_*", "CI"]
 		},
 		"clean": {
 			"cache": false

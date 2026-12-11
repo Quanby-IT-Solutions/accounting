@@ -1,0 +1,74 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/app.dart';
+import 'package:mobile/core/constants/posthog_constants.dart';
+import 'package:mobile/core/constants/sentry_constants.dart';
+import 'package:mobile/services/analytics/analytics_service.dart';
+import 'package:mobile/services/observability/sentry_scrub.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/storage/secure_storage_service.dart';
+import 'package:mobile/services/storage/theme_storage_service.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Configuration arrives only through `--dart-define` (see ApiConstants). No
+/// `.env` file is bundled: an asset ships inside the APK in cleartext.
+///
+/// Sentry and PostHog are off unless their defines are set (MOB-4). Without
+/// `SENTRY_DSN` the app starts exactly as before: [_bootstrap] runs directly,
+/// with no SDK, integration or request. With it, the same [_bootstrap] runs
+/// as Sentry's app runner.
+Future<void> main() async {
+  if (!SentryConstants.isEnabled) {
+    await _bootstrap();
+    return;
+  }
+  await SentryFlutter.init((options) {
+    options
+      ..dsn = SentryConstants.dsn
+      ..environment = SentryConstants.environment
+      ..release = SentryConstants.release
+      // Errors only; no performance tracing.
+      ..tracesSampleRate = 0.0
+      // Never PII: no IP address, no user data from the SDK.
+      ..sendDefaultPii = false
+      // A screenshot or view tree would carry invoices, TINs and amounts.
+      ..attachScreenshot = false
+      // ignore: experimental_member_use
+      ..attachViewHierarchy = false
+      // No HTTP breadcrumbs: sentry_dio is not installed, so no request URL,
+      // header or body becomes a breadcrumb. These scrub what remains.
+      ..beforeBreadcrumb = scrubBreadcrumb
+      ..beforeSend = scrubSentryEvent;
+  }, appRunner: _bootstrap);
+}
+
+Future<void> _bootstrap() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final sharedPreferences = await SharedPreferences.getInstance();
+  final storage = SecureStorageService();
+  final apiClient = await createApiClient(storage);
+
+  // Before runApp, so the restored session can identify (MOB-4).
+  if (PosthogConstants.isEnabled) {
+    await AnalyticsService.setup();
+    AnalyticsIdentity.marker = AnalyticsIdentityMarker(sharedPreferences);
+  }
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(sharedPreferences),
+        secureStorageProvider.overrideWithValue(storage),
+        dioProvider.overrideWithValue(apiClient.dio),
+        // Sign-out purges the very jar the client writes to.
+        cookieJarProvider.overrideWithValue(apiClient.cookieJar),
+        workspaceInterceptorProvider.overrideWithValue(
+          apiClient.workspaceInterceptor,
+        ),
+      ],
+      child: const App(),
+    ),
+  );
+}

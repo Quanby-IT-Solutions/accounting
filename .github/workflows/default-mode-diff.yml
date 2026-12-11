@@ -1,0 +1,80 @@
+name: Default-mode diff
+
+# SYNC-2. Runs only on migration PRs (any epic label from the template-sync
+# package) or by hand. Never on feature PRs, so it can't slow or block them.
+# It is a separate workflow so that adding a label doesn't re-run all of CI.
+on:
+  pull_request:
+    branches: [electronic-invoicing]
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Merge base to compare against (default: merge base with electronic-invoicing)"
+        required: false
+      head_env:
+        description: "Flag-on run for class B tickets: space-separated KEY=VALUE pairs applied to the head only"
+        required: false
+
+concurrency:
+  group: default-mode-diff-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  default-mode-diff:
+    name: Default-mode diff
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(fromJSON('["template-sync","ci-quality","deps","agent-rules","auth-hardening","api-hardening","observability","redis-optional","e2e","mobile"]'),
+        github.event.label.name) ||
+      (github.event.action != 'labeled' && (
+        contains(github.event.pull_request.labels.*.name, 'template-sync') ||
+        contains(github.event.pull_request.labels.*.name, 'ci-quality') ||
+        contains(github.event.pull_request.labels.*.name, 'deps') ||
+        contains(github.event.pull_request.labels.*.name, 'agent-rules') ||
+        contains(github.event.pull_request.labels.*.name, 'auth-hardening') ||
+        contains(github.event.pull_request.labels.*.name, 'api-hardening') ||
+        contains(github.event.pull_request.labels.*.name, 'observability') ||
+        contains(github.event.pull_request.labels.*.name, 'redis-optional') ||
+        contains(github.event.pull_request.labels.*.name, 'e2e') ||
+        contains(github.event.pull_request.labels.*.name, 'mobile')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Run the diff
+        env:
+          BASE_REF: ${{ inputs.base_ref }}
+          HEAD_ENV: ${{ inputs.head_env }}
+          DIFF_IMAGES: "1"
+        run: |
+          git fetch --no-tags origin electronic-invoicing
+          args=()
+          if [ -n "$BASE_REF" ]; then args+=("$BASE_REF"); fi
+          for pair in $HEAD_ENV; do args+=(--env "$pair"); done
+          set +e
+          bash packages/e2e-web/baseline/default-mode-diff.sh "${args[@]}"
+          status=$?
+          cat .default-mode-diff/diff.md >> "$GITHUB_STEP_SUMMARY"
+          # 1 = differences found: reported in the summary for the reviewer to
+          # explain, not a failure. 2 = harness error.
+          if [ "$status" = "2" ]; then exit 1; fi
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: default-mode-diff
+          path: |
+            .default-mode-diff/**/*.json
+            .default-mode-diff/**/*.txt
+            .default-mode-diff/**/*.md
+          retention-days: 14

@@ -89,6 +89,23 @@ The browser's AuthProvider supplies display state. Protected server layouts obta
 
 Ordinary profile edits and saves containing unchanged security values must preserve sessions. Real security changes and password resets retain their session-revocation behavior. A temporary network or database failure must produce a retryable error; it must not delete a session, clear authentication cookies, or create an anonymous fallback with accounting access.
 
+## Origin-list warnings
+
+At startup the backend checks every `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS` entry (AUTH-5, `packages/auth/src/origin-list.ts`). An entry with a trailing slash, a path, a query, a fragment or no scheme can never equal a browser `Origin`. For each one, the backend logs one warning naming the entry and the corrected origin (any `user:password@` is masked). This is diagnostic only: entries are still used exactly as written, and the check never stops startup. Well-formed lists log nothing.
+
+## Checking and rotating the auth secret
+
+At startup the backend checks `BETTER_AUTH_SECRET` (AUTH-1, `packages/auth/src/secret-schema.ts`). It classifies it as missing, a placeholder (starts with `default-secret`, `replace-me`, `change-me`, `changeme`, `your-secret` or `<`, case-insensitive), shorter than 32 characters, or ok. The log names the problem and the fix, never the value.
+
+| `AUTH_SECRET_ENFORCE` | Missing or placeholder | Shorter than 32 | OK |
+|---|---|---|---|
+| unset or `false` (default, same as before) | one warning, starts | one warning, starts | silent |
+| `true` (recommended once fixed) | logs the error and exits 1 before listening | one warning, starts | silent |
+
+The web app never holds the secret; it only uses types from `@repo/auth`.
+
+To fix a warning, generate a new secret with `openssl rand -base64 32`, set it as `BETTER_AUTH_SECRET` for the backend, and restart. **Rotating the secret signs everyone out and invalidates outstanding verification and reset links**, so plan a window and tell users. Once the warning is gone, set `AUTH_SECRET_ENFORCE=true`, so a lost or reverted secret stops startup instead of making sessions forgeable.
+
 ## Applying this update
 
 Rebuild and restart the Quanby E-Invoicing backend and frontend, then sign in **once** to obtain the new namespaced cookie. Legacy `better-auth.*` cookies are not imported or deleted: they may belong to another application. This deliberately avoids treating another local app's cookie as a Quanby E-Invoicing credential.

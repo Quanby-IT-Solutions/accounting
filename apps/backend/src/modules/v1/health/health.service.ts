@@ -1,7 +1,10 @@
-import { Injectable } from "@nestjs/common"
+import { Inject, Injectable, Optional } from "@nestjs/common"
 import { sql } from "drizzle-orm"
+import type Redis from "ioredis"
 
 import { db } from "@/common/database/database.client"
+import { checkRedis } from "@/common/redis/redis-health"
+import { REDIS_CLIENT } from "@/common/redis/redis.provider"
 import type { V1Outputs } from "@/config/contract-types"
 import { env } from "@/config/env.config"
 
@@ -9,6 +12,9 @@ type HealthCheck = V1Outputs["health"]["check"]
 
 @Injectable()
 export class HealthService {
+	// RED-2: provided only when REDIS_URL is set; health never waits on Redis for more than 500 ms.
+	constructor(@Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis) {}
+
 	async check(): Promise<HealthCheck> {
 		// System information
 		const now = new Date()
@@ -17,9 +23,21 @@ export class HealthService {
 		const environment = env.NODE_ENV
 
 		// Health checks
-		const database = await this.checkDatabase()
+		const [database, redis] = await Promise.all([
+			this.checkDatabase(),
+			this.redis ? checkRedis(this.redis) : undefined,
+		])
 
 		const status = database.status === "up" ? "ok" : "error"
+
+		// API-2: HEALTH_DETAILS=minimal keeps only what consumers read; same HTTP status.
+		if (env.HEALTH_DETAILS?.trim().toLowerCase() === "minimal") {
+			return {
+				status,
+				timestamp: now.toISOString(),
+				checks: { database: { status: database.status } },
+			}
+		}
 
 		return {
 			status,
@@ -30,6 +48,8 @@ export class HealthService {
 			moduleSchema: env.QCAS_MODULE_SCHEMA_STATUS,
 			checks: {
 				database,
+				// RED-2: only with REDIS_URL; a Redis outage never changes the overall status.
+				...(redis ? { redis } : {}),
 			},
 		}
 	}

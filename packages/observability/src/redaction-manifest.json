@@ -1,0 +1,12 @@
+{
+	"$comment": "Redaction classes (docs/DOMAIN-MODEL.md). Keys are matched case-insensitively, ignoring '-' and '_'. Mirrored by REDACTION_CLASSES in redaction.ts; a test keeps them equal.",
+	"replacement": "[redacted]",
+	"classes": {
+		"credential": ["password", "newPassword", "currentPassword", "secret", "token", "apiKey", "authorization", "cookie", "set-cookie"],
+		"session": ["session_token", "sessionToken", "buyerToken", "buyerLinkToken", "x-qlegal-api-key"],
+		"document_url": ["pdfUrl", "signedUrl", "downloadUrl", "previewUrl", "buyerLinkUrl"],
+		"tax_identity": ["tin", "tinBranchCode", "buyerTin", "sellerTin"],
+		"contact": ["email", "phone", "mobile", "address"]
+	},
+	"moneyDetailPaths": ["/sales-invoice-official-receipt/", "/invoice-credits", "/einvoice/manual-invoices", "/accounting/invoice-pdf"]
+}

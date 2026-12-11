@@ -35,6 +35,25 @@ export function getAuthDeploymentSettings(environment: DeploymentEnvironment) {
 }
 
 /** Keep every Better Auth cookie separate from other apps on the same host. */
+/**
+ * AUTH-2: which address Better Auth uses for sign-in rate limits and
+ * security events. `legacy` (default) keeps today's behaviour: the leftmost
+ * `X-Forwarded-For`, then `X-Real-IP`, then `CF-Connecting-IP`, and Better
+ * Auth's default address headers. `trusted` uses only
+ * `x-auth-client-address`, which the backend stamps from `req.ip` (resolved
+ * under `TRUSTED_PROXY_CIDRS`) after dropping any inbound value.
+ */
+export const AUTH_CLIENT_ADDRESS_HEADER = "x-auth-client-address"
+export type AuthClientAddressMode = "legacy" | "trusted"
+
+export function getAuthClientAddressMode(environment: {
+	AUTH_CLIENT_ADDRESS_MODE?: string
+}): AuthClientAddressMode {
+	return environment.AUTH_CLIENT_ADDRESS_MODE?.trim().toLowerCase() === "trusted"
+		? "trusted"
+		: "legacy"
+}
+
 export function getAuthCookieSettings(environment: DeploymentEnvironment) {
 	const deployment = getAuthDeploymentSettings(environment)
 	return {

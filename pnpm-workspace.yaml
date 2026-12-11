@@ -2,12 +2,21 @@ packages:
   - apps/*
   - packages/*
   - tooling/*
+  # MOB-1: the Flutter app is not a pnpm package (no package.json); keep it out.
+  - "!apps/mobile"
 
 catalog:
+  # The Better Auth CLI (`pnpm auth:generate`). Keep it on the same version as better-auth.
+  auth: 1.7.15
   "@eslint/js": ^9.39.5
   "@nestjs/common": ^11.2.7
   "@nestjs/core": ^11.2.7
   "@orpc/contract": ^1.16.0
+  # API-4: global API throttler, registered only with THROTTLE_ENABLED=true and trusted client addresses
+  "@nestjs/throttler": ^6.8.0
+  "@playwright/test": 1.60.0
+  # CI-2: web unit-test runner (dev only)
+  "@testing-library/jest-dom": ^6.9.1
   "@orpc/nest": ^1.16.0
   "@t3-oss/env-core": ^0.13.11
   "@t3-oss/env-nextjs": ^0.13.11
@@ -16,12 +25,45 @@ catalog:
   "@tanstack/react-form": ^1.33.5
   "@tanstack/react-query": ^5.104.5
   "@turbo/gen": ^2.11.10
+  cross-env: ^10.1.0
   "@types/node": ^22.20.5
   "@types/pg": ^8.23.1
   "@types/react": 19.2.7
   "@types/react-dom": 19.2.3
-  better-auth: 1.7.12
+  better-auth: 1.7.15
   dotenv: ^16.6.1
+  # API-1: strict security-header profile (off by default)
+  helmet: ^8.3.0
+  jsdom: ^29.1.1
+  # OBS-1: structured logs, registered only with LOG_FORMAT=json
+  nestjs-pino: ^4.6.1
+  pino: ^10.3.1
+  pino-http: ^11.0.0
+  # RED-1/RED-2: shared counters, used only when REDIS_URL is set
+  ioredis: 6.0.0
+  "@nest-lab/throttler-storage-redis": 1.2.0
+  # OBS-4: OpenTelemetry, loaded only with OTEL_ENABLED=true (template versions)
+  "@opentelemetry/api": 1.9.1
+  "@opentelemetry/core": 2.11.0
+  "@opentelemetry/exporter-metrics-otlp-http": 0.222.0
+  "@opentelemetry/exporter-trace-otlp-http": 0.222.0
+  "@opentelemetry/instrumentation": 0.222.0
+  "@opentelemetry/instrumentation-express": 0.70.0
+  "@opentelemetry/instrumentation-http": 0.222.0
+  "@opentelemetry/instrumentation-ioredis": 0.70.0
+  "@opentelemetry/instrumentation-nestjs-core": 0.68.0
+  "@opentelemetry/instrumentation-pg": 0.74.0
+  "@opentelemetry/instrumentation-pino": 0.68.0
+  "@opentelemetry/resources": 2.11.0
+  "@opentelemetry/sdk-metrics": 2.11.0
+  "@opentelemetry/sdk-trace-base": 2.11.0
+  "@opentelemetry/sdk-trace-node": 2.11.0
+  # OBS-3: Sentry error reporting, loaded only with SENTRY_ENABLED / NEXT_PUBLIC_SENTRY_ENABLED=true
+  "@sentry/nestjs": 10.70.0
+  "@sentry/nextjs": 10.75.2
+  # OBS-5: PostHog analytics and feature flags, loaded only with POSTHOG_ENABLED / NEXT_PUBLIC_POSTHOG_ENABLED=true
+  posthog-js: 1.445.1
+  posthog-node: 5.61.2
   drizzle-orm: 1.0.0-beta.9-e89174b
   eslint: ^9.39.5
   next: 16.4.6
@@ -34,6 +76,7 @@ catalog:
   turbo: ^2.11.10
   typescript: ^5.9.3
   typescript-eslint: ^8.72.0
+  vitest: ^4.1.12
   zod: ^4.6.7
 
 catalogs:
@@ -63,9 +106,18 @@ overrides:
   "@types/react-dom": 19.2.3
   js-yaml@>=4 <5.4.1: 5.4.1
   lodash@<4.18.0: ^4.18.0
-  multer: 2.4.0
+  # DEP-2: high/critical advisories accounting actually resolves (pnpm audit --prod),
+  # each bounded to its current major. From the template unless noted.
+  "body-parser@<2.4.0": ">=2.4.0 <3"
+  "cross-spawn@>=7 <7.1.1": ">=7.1.1 <8"
+  "dompurify@<3.5.0": ">=3.5.0 <4"
+  # Accounting only (socket.io); the template has no socket.io.
+  "engine.io@<6.6.13": ">=6.6.13 <7"
+  # Replaces the earlier exact pin multer: 2.4.0, which is itself vulnerable (<2.5.0).
+  "multer@<2.5.0": ">=2.5.0 <3"
   uuid@>=8 <11.1.1: 11.1.1
-  ws@>=8 <8.21.0: ^8.21.0
+  # Replaces ws@>=8 <8.21.0: ^8.21.0; 8.21.x is still vulnerable (<8.23.0).
+  "ws@>=8 <8.23.0": ">=8.23.0 <9"
 
 patchedDependencies:
   braces@3.0.3: patches/braces@3.0.3.patch

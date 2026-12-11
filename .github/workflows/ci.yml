@@ -1,0 +1,202 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [electronic-invoicing]
+  push:
+    branches: [electronic-invoicing]
+  workflow_dispatch:
+
+# Template `.github/workflows/ci.yml` concurrency block.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+# Non-blocking on purpose (PRD D15). These job names are not required status
+# checks, so a red run does not block merge. `continue-on-error` is left unset
+# so each job's conclusion stays the real pass or fail. CI-6 and CI-7 decide
+# when checks become required.
+#
+# Ownership (docs/DOMAIN-MODEL.md): SYNC-1 owns this file. Later tickets add a
+# new job and do not edit the jobs below. No secrets, and no job connects to a
+# database.
+
+jobs:
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck # turbo; builds ^deps first
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm format
+
+  # CI-1. Non-blocking until CI-6. Runs the same script developers run locally.
+  # DATABASE_URL is forced to an unreachable loopback port inside the script;
+  # no job connects to a database. Quarantined tests: .github/ci-quarantine.txt.
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bash scripts/ci-unit-tests.sh
+
+  # E2E-2. Non-blocking. The harness starts and owns its own Postgres container
+  # (database `invoicing`, random password, loopback port), pushes the schema,
+  # runs the existing demo seeder, builds and starts backend and web, and runs
+  # Playwright. It never reads a database URL from .env files or the shell.
+  web-e2e:
+    name: Web e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @repo/e2e-web exec playwright install --with-deps chromium
+      - run: pnpm --filter @repo/e2e-web e2e
+      # The report holds no passwords: fixtures type them without step titles
+      # and traces are off. .auth/ (credentials, sessions) is never uploaded.
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: packages/e2e-web/playwright-report/
+          retention-days: 7
+
+  # E2E-6. Non-blocking. The existing backend e2e specs against the E2E-2
+  # harness database (throwaway container, pushed and demo-seeded, no app
+  # servers). apps/backend/test/setup-env.ts refuses any other database.
+  backend-e2e:
+    name: Backend e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @repo/e2e-web backend-e2e
+
+  # E2E-4. Non-blocking. The browser header spec again, with the API-1 strict
+  # profile switched on for the harness backend.
+  web-e2e-strict-headers:
+    name: Web e2e (strict headers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @repo/e2e-web exec playwright install --with-deps chromium
+      - run: pnpm --filter @repo/e2e-web e2e tests/security-headers.authenticated.spec.ts
+        env:
+          SECURITY_HEADERS_PROFILE: strict
+
+  # CI-7. Lint and format only the files this branch added or modified since
+  # the merge base, with each package's own config and script scope. Meant to
+  # become required once stable for a week (branch protection, admin); the
+  # full-repo Lint and Format jobs above stay informational. A push to the
+  # base branch itself has no changed files and passes.
+  lint-changed:
+    name: Lint (changed)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the merge base needs history
+      - uses: ./.github/actions/setup
+      # Typed lint rules read workspace packages' built types (turbo lint
+      # depends on ^build).
+      - run: pnpm turbo run build --filter="./packages/*"
+      - run: node scripts/changed-files.mjs lint --base "origin/${GITHUB_BASE_REF:-electronic-invoicing}"
+
+  format-changed:
+    name: Format (changed)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: node scripts/changed-files.mjs format --base "origin/${GITHUB_BASE_REF:-electronic-invoicing}"
+
+  # FND-1. Non-blocking. The pinned API contract artifact for the mobile app.
+  # Builds the backend and starts it with ENABLE_API_DOCS=true and an
+  # unreachable DATABASE_URL in an empty directory (no database connection,
+  # no .env), then publishes openapi.json (from /api/v1/spec.json),
+  # orpc-contract.json and mobile-families.json tagged with the commit. On a
+  # PR it builds the merge base the same way and writes the diff of
+  # mobile-used operations to the job summary.
+  mobile-contract:
+    name: Mobile contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the merge base needs history
+      - uses: ./.github/actions/setup
+      - name: Build the artifact
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/mobile-contract.mjs build --commit "$COMMIT"
+      - name: Build the merge-base artifact
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          (cd "$RUNNER_TEMP/base" && pnpm install --frozen-lockfile)
+          node scripts/mobile-contract.mjs build --root "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/base-artifact" --commit "$base" --allow-missing
+      - name: Show the contract diff in the summary
+        if: github.event_name == 'pull_request'
+        run: node scripts/mobile-contract.mjs diff --base "$RUNNER_TEMP/base-artifact" --head packages/contracts/mobile --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mobile-contract-${{ github.event.pull_request.head.sha || github.sha }}
+          path: packages/contracts/mobile/*.json
+          if-no-files-found: error
+          retention-days: 90

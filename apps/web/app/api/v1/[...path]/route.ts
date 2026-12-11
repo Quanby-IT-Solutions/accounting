@@ -15,6 +15,8 @@ const FORWARDED_REQUEST_HEADERS = [
 	"x-workspace-company-id",
 	"x-workspace-user-id",
 	"x-workspace-branch-id",
+	// OBS-2: passed through only when present; the backend ignores it unless LOG_FORMAT=json.
+	"x-request-id",
 ] as const
 
 const SKIPPED_RESPONSE_HEADERS = new Set([
@@ -28,6 +30,19 @@ const SKIPPED_RESPONSE_HEADERS = new Set([
 ])
 
 const PROXY_HOP_HEADER = "x-quanby-api-proxy-hop"
+
+/**
+ * AUTH-2: with FORWARD_CLIENT_ADDRESS=true, forward exactly one address: the
+ * rightmost X-Forwarded-For entry, which the nearest proxy (the gateway nginx)
+ * appended or set. A client-supplied chain is never passed through. Off by
+ * default, so nothing is forwarded (the same as before).
+ */
+function trustedForwardedFor(request: NextRequest): string | null {
+	// eslint-disable-next-line no-restricted-properties -- AUTH-2 opt-in flag, read raw so env.ts validation is not added to the proxy (default unchanged)
+	if (process.env.FORWARD_CLIENT_ADDRESS !== "true") return null
+	const last = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()
+	return last && last.length <= 45 && /^[0-9A-Fa-f:.]+$/.test(last) ? last : null
+}
 const BACKEND_TIMEOUT_MS = 120_000
 
 function proxyLoopResponse() {
@@ -87,6 +102,8 @@ async function proxy(request: NextRequest, params: { path: string[] }) {
 			if (value) headers.set(key, value)
 		}
 		headers.set(PROXY_HOP_HEADER, "1")
+		const clientAddress = trustedForwardedFor(request)
+		if (clientAddress) headers.set("x-forwarded-for", clientAddress)
 
 		const method = request.method.toUpperCase()
 		const hasBody = !["GET", "HEAD"].includes(method)

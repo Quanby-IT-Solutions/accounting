@@ -25,6 +25,8 @@ import {
 import type { WorkspaceAccess } from "@repo/db/workspace-access"
 
 import {
+	AUTH_CLIENT_ADDRESS_HEADER,
+	getAuthClientAddressMode,
 	getAuthCookieSettings,
 	getAuthDeploymentSettings,
 	getMailDeliveryConfiguration,
@@ -58,6 +60,9 @@ function extractEmailFromBody(body: unknown) {
 
 function extractRequestIp(headers?: HeaderLike) {
 	if (!headers) return null
+	// AUTH-2 trusted mode: only the address the backend stamped from req.ip.
+	if (getAuthClientAddressMode(process.env) === "trusted")
+		return headers.get(AUTH_CLIENT_ADDRESS_HEADER)?.trim() || null
 
 	const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim()
 	const realIp = headers.get("x-real-ip")?.trim()
@@ -85,6 +90,13 @@ export const authEnv = createEnv({
 		// OAuth Providers (Google)
 		GOOGLE_CLIENT_ID: z.string().optional(),
 		GOOGLE_CLIENT_SECRET: z.string().optional(),
+
+		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret.
+		// Checked by the backend at startup with ./secret-schema.ts (not imported here).
+		AUTH_SECRET_ENFORCE: z.string().optional(),
+
+		// AUTH-2: unset/"legacy" = today's address extraction; "trusted" = x-auth-client-address from the backend
+		AUTH_CLIENT_ADDRESS_MODE: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",
@@ -211,21 +223,46 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 	const mail = getMailDeliveryConfiguration(process.env)
 	const transporter = mail ? nodemailer.createTransport(mail.transport) : null
 
+	// AUTH-4: set only with LOG_FORMAT=json by the backend (auth-logger.ts). Read from
+	// globalThis because tests load this file with a fixed import list. Unset = today.
+	const structuredLogging = (globalThis as Record<symbol, unknown>)[
+		Symbol.for("quanby.auth.structured-logging-hooks")
+	] as
+		| {
+				logger: NonNullable<BetterAuthOptions["logger"]>
+				wrapAdapter: <T extends object>(adapter: T) => T
+		  }
+		| undefined
+	// RED-1: set only when the backend has REDIS_URL (rate-limit-storage.ts). Unset = today's memory store.
+	const rateLimitStorage = (globalThis as Record<symbol, unknown>)[
+		Symbol.for("quanby.auth.rate-limit-storage")
+	] as NonNullable<NonNullable<BetterAuthOptions["rateLimit"]>["customStorage"]> | undefined
+	const adapter = drizzleAdapter(db, {
+		provider: "pg",
+		schema: {
+			users,
+			sessions,
+			accounts,
+			verifications,
+			twoFactors,
+		},
+		usePlural: true,
+	})
+
 	return betterAuth<BetterAuthOptions>({
 		appName: PRODUCT_NAME,
-		database: drizzleAdapter(db, {
-			provider: "pg",
-			schema: {
-				users,
-				sessions,
-				accounts,
-				verifications,
-				twoFactors,
-			},
-			usePlural: true,
-		}),
+		database: structuredLogging
+			? (options: Parameters<typeof adapter>[0]) => structuredLogging.wrapAdapter(adapter(options))
+			: adapter,
+		...(structuredLogging ? { logger: structuredLogging.logger } : {}),
 		basePath: AUTH_BASE_PATH,
-		advanced: getAuthCookieSettings(process.env),
+		advanced: {
+			...getAuthCookieSettings(process.env),
+			// AUTH-2: only in trusted mode; legacy keeps Better Auth's default address headers.
+			...(getAuthClientAddressMode(process.env) === "trusted"
+				? { ipAddress: { ipAddressHeaders: [AUTH_CLIENT_ADDRESS_HEADER] } }
+				: {}),
+		},
 		...(deployment.onPremise
 			? {
 					baseURL: deployment.frontendOrigin,
@@ -247,6 +284,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		account: { accountLinking: { enabled: false } },
 		rateLimit: {
 			enabled: true,
+			...(rateLimitStorage ? { customStorage: rateLimitStorage } : {}),
 			window: 60,
 			max: 60,
 			customRules: {
@@ -537,9 +575,14 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 					},
 				},
 			}),
-			openAPI({
-				path: "/reference",
-			}),
+			// API-2: read inline (tests load this file with a fixed import list). Unset = today.
+			...(process.env.ENABLE_API_DOCS?.trim().toLowerCase() === "false"
+				? []
+				: [
+						openAPI({
+							path: "/reference",
+						}),
+					]),
 		],
 	})
 }

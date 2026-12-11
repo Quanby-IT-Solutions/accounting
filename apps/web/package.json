@@ -10,7 +10,9 @@
 		"format": "prettier --check . --ignore-path ../../.gitignore",
 		"format:fix": "prettier --write . --ignore-path ../../.gitignore",
 		"lint": "eslint --flag unstable_native_nodejs_ts_config",
+		"lint:fix": "eslint --flag unstable_native_nodejs_ts_config --fix",
 		"start": "next start -p 3001",
+		"test": "vitest run",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
@@ -26,6 +28,8 @@
 		"@repo/auth": "workspace:*",
 		"@repo/contracts": "workspace:*",
 		"@repo/db": "workspace:*",
+		"@repo/observability": "workspace:*",
+		"@sentry/nextjs": "catalog:",
 		"@t3-oss/env-nextjs": "catalog:",
 		"@tanstack/react-form": "catalog:",
 		"@tanstack/react-query": "catalog:",
@@ -53,6 +57,7 @@
 		"next": "catalog:",
 		"next-themes": "^0.4.6",
 		"pdf-lib": "^1.17.1",
+		"posthog-js": "catalog:",
 		"qrcode.react": "^4.2.0",
 		"react": "catalog:",
 		"react-apexcharts": "^2.1.1",
@@ -79,6 +84,7 @@
 		"@repo/tsconfig": "workspace:*",
 		"@tailwindcss/postcss": "catalog:",
 		"@tanstack/eslint-plugin-query": "catalog:",
+		"@testing-library/jest-dom": "catalog:",
 		"@types/node": "catalog:",
 		"@types/react": "19.2.7",
 		"@types/react-dom": "19.2.3",
@@ -86,9 +92,11 @@
 		"baseline-browser-mapping": "^2.11.30",
 		"dotenv": "catalog:",
 		"eslint": "catalog:",
+		"jsdom": "catalog:",
 		"prettier": "catalog:",
 		"tailwindcss": "catalog:",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	},
 	"prettier": "@repo/prettier-config"
 }

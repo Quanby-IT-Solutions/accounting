@@ -85,6 +85,9 @@ function createAuthMiddleware(versionedAuthPaths: string[]) {
  * Registers OpenAPI documentation endpoint for auth routes
  */
 function registerAuthOpenApiEndpoint(httpServer: any, authPath: string): void {
+	// API-2: no auth OpenAPI route when ENABLE_API_DOCS=false. Read inline (and through
+	// globalThis): tests load this file in a sandbox with a fixed import list and no process.
+	if (globalThis.process?.env?.ENABLE_API_DOCS?.trim().toLowerCase() === "false") return
 	httpServer.get(`${authPath}/open-api`, async (_: unknown, res: JsonResponse) => {
 		res.json(await generateBetterAuthSchema())
 	})
