@@ -1,8 +1,9 @@
-import { Controller } from "@nestjs/common"
+import { Controller, SetMetadata } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { AllowAnonymous, Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { AUDIT_PAGE_DENIAL, type PageDenialAudit } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
@@ -14,6 +15,11 @@ const REPORT_PAGES = [
 	"/accounting/sales-invoice",
 	"/accounting/manual-invoices",
 ] as const
+
+const buyerLinkAudit: PageDenialAudit = {
+	module: "sales-invoice",
+	entityName: "Buyer invoice link",
+}
 
 @Controller()
 export class EinvoiceFunctionalController {
@@ -116,6 +122,10 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.createBuyerLink)
 	@RequireAnyPage("/accounting/sales-invoice")
+	// DLV-1 (P15): a refused buyer link (no page grant, or a read-only
+	// workspace) is audited; same 403. Exactly `@AuditPageDenial(...)`, applied
+	// with SetMetadata because specs load this controller with stubbed imports.
+	@SetMetadata(AUDIT_PAGE_DENIAL, buyerLinkAudit)
 	async createBuyerLink(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.createBuyerLink).handler(async ({ input }) =>
 			this.service.createBuyerLink(input.id, session.user.id)
