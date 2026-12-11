@@ -8,6 +8,7 @@ import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
+import 'package:mobile/features/credits/data/refund_request.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_decision_provider.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_post_provider.dart';
@@ -161,6 +162,10 @@ class _CreditWrites extends ConsumerWidget {
                   ? () => context.push(
                       '/credit-memos/invoices/$invoiceId/request',
                     )
+                  : action.ticket == 'CRD-5'
+                  // CRD-5: the refund form; it lists the posted memos.
+                  ? () =>
+                        context.push('/credit-memos/invoices/$invoiceId/refund')
                   : () => ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         behavior: SnackBarBehavior.floating,
@@ -423,6 +428,12 @@ class _MemoDetail extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        if (memo.posted)
+          CreditMemoRefundAction(
+            invoiceId: invoiceId,
+            memo: memo,
+            history: history,
           ),
         if (memo.status == CreditStatus.approved && !memo.posted)
           CreditMemoPostAction(
@@ -862,6 +873,67 @@ class CreditMemoPostAction extends ConsumerWidget {
                   color: theme.colorScheme.error,
                 ),
               ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// "Request refund" on a posted memo (CRD-5): shown only for a memo that
+/// can take one (`canRefund`: posted, no active refund yet), with
+/// `credit.refund.manage`; disabled with the reason while either history
+/// refreshes or failed. A pending, approved or rejected memo has none (AC2).
+class CreditMemoRefundAction extends ConsumerWidget {
+  const CreditMemoRefundAction({
+    super.key,
+    required this.invoiceId,
+    required this.memo,
+    required this.history,
+  });
+
+  final int invoiceId;
+  final CreditMemo memo;
+  final HistoryReadiness history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    final refunds = ref.watch(invoiceRefundsProvider(invoiceId)).value;
+    if (access == null) return const SizedBox.shrink();
+    if (refunds != null && !canRefund(memo, refunds)) {
+      return const SizedBox.shrink();
+    }
+    final availability = actionAvailability(
+      access,
+      Capability.creditRefundManage,
+      revalidation: ref.watch(resumeRevalidationProvider),
+      history: history,
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: availability == ActionAvailability.enabled
+              ? () => context.push(
+                  '/credit-memos/invoices/$invoiceId/refund?memo=${memo.id}',
+                )
+              : null,
+          icon: const Icon(Icons.payments_outlined),
+          label: const Text('Request refund'),
+        ),
+        if (disabledReason(availability) case final reason?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(reason, style: theme.textTheme.bodySmall),
             ),
           ),
       ],

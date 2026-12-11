@@ -107,6 +107,12 @@ enum WriteOperation {
   /// Replay-safe, proven as approval is.
   creditMemoReject('credit.reject', replaySafe: true),
 
+  /// CRD-5: requests one refund linked to a posted credit memo
+  /// (`POST /invoice-credits/refunds`). The `operation_record` UUID is both
+  /// `requestId` and the key. Replay-safe: the same key and body give one
+  /// refund, and a changed body is a 409 (`refund-request.e2e-spec.ts`).
+  creditRefundRequest('credit.refundRequest', replaySafe: true),
+
   /// ACC-6: edits the signed-in user's own profile fields or avatar
   /// (`PATCH /users/{id}`). Not resent automatically: a lost answer is shown,
   /// and the user saves again with the same key.

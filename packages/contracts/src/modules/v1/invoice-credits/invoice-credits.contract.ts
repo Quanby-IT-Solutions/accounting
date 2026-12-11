@@ -66,6 +66,29 @@ export const invoiceCreditsContract = {
 		.route({ method: "GET", path: "/invoice-credits/refunds", tags: tag })
 		.input(ListRefundTransactionsSchema.extend({ salesInvoiceId: z.number().int().positive() }))
 		.output(z.array(RefundTransactionSchema)),
+	/**
+	 * CRD-5: what a refund linked to a posted credit memo may be, before it is
+	 * requested: the lesser of the memo's remaining credit and the recorded
+	 * refundable tender (posted payments, less withholding, settled and pending
+	 * refunds). The server's own cap; read-only.
+	 */
+	refundableBalance: oc
+		.route({ method: "GET", path: "/invoice-credits/refunds/refundable", tags: tag })
+		.input(
+			z.object({
+				salesInvoiceId: z.number().int().positive(),
+				linkedReturnRef: z.string().trim().min(1),
+			})
+		)
+		.output(
+			z.object({
+				salesInvoiceId: z.number().int().positive(),
+				linkedReturnRef: z.string(),
+				maximum: z.string(),
+				creditRemaining: z.string(),
+				refundableTender: z.string(),
+			})
+		),
 	requestRefund: oc
 		.route({ method: "POST", path: "/invoice-credits/refunds", tags: tag })
 		.input(
