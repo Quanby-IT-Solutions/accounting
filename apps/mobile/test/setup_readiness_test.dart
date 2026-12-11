@@ -289,8 +289,14 @@ void main() {
         // and SET-8's catalog save, never resent until their replay tests run.
         expect(WriteOperation.values.where((op) => !op.replaySafe), [
           WriteOperation.customerSave,
-          WriteOperation.catalogSave, WriteOperation.invoiceCreate,
-          WriteOperation.invoiceUpdate, WriteOperation.invoicePost,
+          WriteOperation.catalogSave,
+          // SET-4 (approved by the user, Dec 11).
+          WriteOperation.taxCreate,
+          WriteOperation.taxUpdate,
+          WriteOperation.taxStatus,
+          WriteOperation.invoiceCreate,
+          WriteOperation.invoiceUpdate,
+          WriteOperation.invoicePost,
         ]);
       },
     );
