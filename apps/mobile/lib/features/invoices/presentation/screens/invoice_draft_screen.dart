@@ -137,7 +137,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
 
   @override
   void dispose() {
-    if (_draft.dirty) _unsaved.clear(this);
+    if (_draft.dirty) {
+      // Provider state can't change while the tree is torn down, which is
+      // when a discarded editor leaves (P7-2).
+      final unsaved = _unsaved;
+      final form = this;
+      WidgetsBinding.instance.addPostFrameCallback((_) => unsaved.clear(form));
+    }
     _draft
       ..removeListener(_sync)
       ..dispose();
