@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
+import 'package:mobile/features/security/presentation/screens/security_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
@@ -59,12 +60,16 @@ class AppRoutes {
   /// The required password change, before any protected work (ACC-2).
   static const changePassword = '/change-password';
 
+  /// Session status, two-factor and password (ACC-7).
+  static const security = '/more/account/security';
+
   /// Pages a user may be returned to after sign-in. A remembered `from`
   /// that is not one of these is dropped, so a deep link to a page the app
   /// does not have never ends on "Page not found". Feature tickets add their
   /// routes here as they register them.
   static final destinations = <String>{
     '/more',
+    security,
     for (final destination in shellDestinations) destination.path,
   };
 
@@ -346,6 +351,11 @@ GoRouter appRouter(Ref ref) {
                 _ => DestinationPage(destination),
               },
             ),
+          // Account security (ACC-7). The screen gates itself.
+          GoRoute(
+            path: AppRoutes.security,
+            builder: (context, state) => const SecurityScreen(),
+          ),
           // The new-invoice editor (INV-4 buyer and lines, INV-5 header,
           // quantities and server preview). The screen gates itself, so a
           // deep link meets the same rules as the New invoice button.

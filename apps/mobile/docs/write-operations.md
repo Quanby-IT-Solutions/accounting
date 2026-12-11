@@ -47,6 +47,21 @@ and a changed body with the same key is refused with 409.
 | `account.uploadImage` | `POST /upload/single?folder=profile` or `signatures` | multipart, the one `file` part | a new key for every upload | **No**, and a key is never reused: the receipt's request hash does not cover a multipart body, so a reused key could answer with another file's URL. A lost answer leaves at most an unused file; Save uploads again. | pending: backend spec not written (handed off) | ACC-6 |
 | account deletion request | `POST /account-deletion-requests` (endpoint **not built yet**) | `{email, password}` | **none**: no `Idempotency-Key`, one request per confirmed tap, never resent | **No, by design.** A keyed receipt stores a hash of the whole request, here with the current password in it. A replay after success has no session left to run in. After a lost answer the app says it was not confirmed and removes nothing. Not a `WriteOperation`; see [`account-deletion.md`](account-deletion.md). | none (no replay to prove) | ACC-5 |
 
+### Account security writes (ACC-7)
+
+None is a `WriteOperation`: one request per tap, no `Idempotency-Key`, never
+resent. A lost answer is shown as unconfirmed and the session and two-factor
+state are read again.
+
+| Operation | Endpoint | Body | Replay-safe | Proof (e2e) |
+| --- | --- | --- | --- | --- |
+| `users.resetPassword` (voluntary change) | `POST /users/{id}/reset-password` | `{id, currentPassword, newPassword, clearMustChangePassword: true, reason, initiatedBy?}` | **No.** A replay with the old password is refused after the first took effect. No key on purpose: the backend's receipt would store an unsalted SHA-256 of the body, which holds both passwords (`gam_page_collections`). | pending: backend spec not written (handed off) |
+| send code | `POST /auth/two-factor/send-otp` | `{purpose: "enable", trustDevice: true}` or `{purpose: "disable"}` | **No**: each call emails a new code. | pending: backend spec not written (handed off) |
+| verify code (turns two-factor on) | `POST /auth/two-factor/verify-otp` | `{code}` | **No**: a code is used once. | pending: backend spec not written (handed off) |
+| turn two-factor off | `POST /auth/two-factor/disable` | `{password}` | **No**: it replaces the session. | pending: backend spec not written (handed off) |
+
+The `/auth` routes are served by Better Auth, which ignores `Idempotency-Key`.
+
 ## oRPC routes (INV-6)
 
 Does the global `IdempotencyInterceptor` apply to the oRPC invoice routes

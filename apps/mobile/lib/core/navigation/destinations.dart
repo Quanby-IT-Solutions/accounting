@@ -291,6 +291,13 @@ const shellDestinations = <Destination>[
         ticket: 'ACC-5',
         route: '/more/account/delete',
       ),
+      GatedActionSpec(
+        'Security',
+        Capability.accountProfileManage,
+        Icons.security,
+        ticket: 'ACC-7',
+        route: '/more/account/security',
+      ),
     ],
   ),
 ];
