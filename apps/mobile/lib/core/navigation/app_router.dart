@@ -28,6 +28,7 @@ import 'package:mobile/features/credits/presentation/screens/credit_memos_screen
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/refund_detail_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
@@ -500,6 +501,19 @@ GoRouter appRouter(Ref ref) {
               return id == null || id <= 0 || memo == null || memo <= 0
                   ? const StateView(ViewState.failed)
                   : CreditMemoDetailScreen(invoiceId: id, memoId: memo);
+            },
+          ),
+          // CRD-6: one refund, with approve, reject and post.
+          GoRoute(
+            path: '/credit-memos/invoices/:id/refunds/:refundId',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              final refund = int.tryParse(
+                state.pathParameters['refundId'] ?? '',
+              );
+              return id == null || id <= 0 || refund == null || refund <= 0
+                  ? const StateView(ViewState.failed)
+                  : RefundDetailScreen(invoiceId: id, refundId: refund);
             },
           ),
           // An invoice opened from the register or an old link: its saved

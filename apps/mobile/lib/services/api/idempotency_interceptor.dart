@@ -113,6 +113,17 @@ enum WriteOperation {
   /// refund, and a changed body is a 409 (`refund-request.e2e-spec.ts`).
   creditRefundRequest('credit.refundRequest', replaySafe: true),
 
+  /// CRD-6: approves one pending linked refund with a reason
+  /// (`POST /invoice-credits/refunds/{id}/approve`, `{id, notes}`).
+  /// Replay-safe: the same key and body return the stored answer, and a
+  /// changed body is a 409 (`refund-decision.e2e-spec.ts`).
+  creditRefundApprove('credit.refundApprove', replaySafe: true),
+
+  /// CRD-6: rejects one unposted linked refund with a reason, freeing its
+  /// memo (`POST /invoice-credits/refunds/{id}/reject`, `{id, reason}`).
+  /// Replay-safe, proven as approval is.
+  creditRefundReject('credit.refundReject', replaySafe: true),
+
   /// ACC-6: edits the signed-in user's own profile fields or avatar
   /// (`PATCH /users/{id}`). Not resent automatically: a lost answer is shown,
   /// and the user saves again with the same key.
@@ -131,7 +142,15 @@ enum WriteOperation {
   /// after a lost answer the app re-reads the histories first, and only the
   /// user's Try again resends the same UUID and payload. The server posts a
   /// memo once (`credit-post.e2e-spec.ts`).
-  creditMemoPost('credit.post', replaySafe: false);
+  creditMemoPost('credit.post', replaySafe: false),
+
+  /// CRD-6: posts one approved linked refund
+  /// (`POST /invoice-credits/refunds/{id}/post`). The `operation_record`
+  /// UUID is the key. Never resent automatically: after a lost answer the
+  /// app re-reads the refund history first, and only the user's Try again
+  /// resends the same UUID and payload. The server posts a refund once
+  /// (`refund-decision.e2e-spec.ts`).
+  creditRefundPost('credit.refundPost', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 
