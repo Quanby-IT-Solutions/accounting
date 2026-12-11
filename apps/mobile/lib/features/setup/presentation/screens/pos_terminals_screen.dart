@@ -155,7 +155,12 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
               value: _showArchived,
               onChanged: (v) => setState(() => _showArchived = v),
             ),
-            ..._rows(value),
+            ..._rows(
+              value,
+              canAdd:
+                  availability == ActionAvailability.enabled &&
+                  value.activeBranches.isNotEmpty,
+            ),
           ],
         ),
       ),
@@ -167,7 +172,7 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     };
   }
 
-  List<Widget> _rows(TerminalRegistry registry) {
+  List<Widget> _rows(TerminalRegistry registry, {required bool canAdd}) {
     final query = _search.text.trim().toLowerCase();
     final shown = registry.terminals.where((t) {
       if (!_showArchived && t.archived) return false;
@@ -185,9 +190,14 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
           padding: const EdgeInsets.symmetric(vertical: 24),
           // An empty list with no search is not a failed search (P9).
           child: Text(
-            query.isEmpty && registry.terminals.isEmpty
+            query.isNotEmpty
+                ? 'No terminals match.'
+                : registry.terminals.isNotEmpty
+                ? 'No active terminals. Turn on Show archived to see the '
+                      'archived ones.'
+                : canAdd
                 ? 'No terminals yet. Use Add terminal to register one.'
-                : 'No terminals match.',
+                : 'No terminals yet.',
             textAlign: TextAlign.center,
           ),
         ),
