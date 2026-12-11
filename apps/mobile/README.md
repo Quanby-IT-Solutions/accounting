@@ -56,6 +56,13 @@ No backend code changes for mobile.
 - If the launch's session check times out or the server errors, the app shows Retry and keeps the stored session. Only an answer from the server signs the user out (P01).
 - Sign-out ends the backend session, then purges the cookie jar and all secure storage on the device, even when the network call fails.
 
+## Forgotten password and app links
+
+"Forgot password?" on sign-in sends the reset email, and the emailed
+`https://<web host>/reset-password?email=…&token=…` link opens the reset screen
+(ACC-3, [`docs/password-recovery.md`](docs/password-recovery.md)). Set
+`--dart-define=APP_LINK_HOSTS=<web host>`; without it no link is accepted.
+
 ## Workspace
 
 After sign-in the app resolves the company and branch before any protected screen opens (MOB-2, hand-off F1 steps 3 to 6). It uses the endpoints the web app already uses; no backend change.
