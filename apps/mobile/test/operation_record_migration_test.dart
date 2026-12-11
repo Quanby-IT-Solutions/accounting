@@ -44,7 +44,10 @@ void main() {
       r'`([a-z_]+)\??`',
     ).allMatches(row.split('|')[2]).map((m) => m.group(1)!).toList();
     expect(await _columns(db, 'operation_record'), documented);
-    expect(db.schemaVersion, 2);
+    expect(
+      db.schemaVersion,
+      3,
+    ); // OFF-1: migration 3 (approved by the user, Dec 11).
   });
 
   test('migration 2 adds operation_record to a version 1 database and keeps '
@@ -70,7 +73,10 @@ void main() {
     expect(await _columns(db, 'operation_record'), contains('operation_uuid'));
     expect(await db.select(db.cacheEntries).get(), hasLength(1));
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.read<int>('user_version'), 2);
+    expect(
+      version.read<int>('user_version'),
+      3,
+    ); // OFF-1: migration 3 (approved by the user, Dec 11).
   });
 
   test('a record is saved pending, with its payload and hash, before it is '

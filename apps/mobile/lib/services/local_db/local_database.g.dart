@@ -1267,6 +1267,524 @@ class OperationRecordsCompanion extends UpdateCompanion<OperationRecord> {
   }
 }
 
+class $PreparedSnapshotsTable extends PreparedSnapshots
+    with TableInfo<$PreparedSnapshotsTable, PreparedSnapshot> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PreparedSnapshotsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _envMeta = const VerificationMeta('env');
+  @override
+  late final GeneratedColumn<String> env = GeneratedColumn<String>(
+    'env',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _companyIdMeta = const VerificationMeta(
+    'companyId',
+  );
+  @override
+  late final GeneratedColumn<String> companyId = GeneratedColumn<String>(
+    'company_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  @override
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _leaseExpiresAtMeta = const VerificationMeta(
+    'leaseExpiresAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> leaseExpiresAt =
+      GeneratedColumn<DateTime>(
+        'lease_expires_at',
+        aliasedName,
+        false,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _snapshotJsonMeta = const VerificationMeta(
+    'snapshotJson',
+  );
+  @override
+  late final GeneratedColumn<String> snapshotJson = GeneratedColumn<String>(
+    'snapshot_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    env,
+    userId,
+    companyId,
+    branchId,
+    revision,
+    leaseExpiresAt,
+    snapshotJson,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'prepared_snapshot';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PreparedSnapshot> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('env')) {
+      context.handle(
+        _envMeta,
+        env.isAcceptableOrUnknown(data['env']!, _envMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_envMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('company_id')) {
+      context.handle(
+        _companyIdMeta,
+        companyId.isAcceptableOrUnknown(data['company_id']!, _companyIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_companyIdMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('lease_expires_at')) {
+      context.handle(
+        _leaseExpiresAtMeta,
+        leaseExpiresAt.isAcceptableOrUnknown(
+          data['lease_expires_at']!,
+          _leaseExpiresAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_leaseExpiresAtMeta);
+    }
+    if (data.containsKey('snapshot_json')) {
+      context.handle(
+        _snapshotJsonMeta,
+        snapshotJson.isAcceptableOrUnknown(
+          data['snapshot_json']!,
+          _snapshotJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_snapshotJsonMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {env, userId, companyId, branchId},
+  ];
+  @override
+  PreparedSnapshot map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PreparedSnapshot(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      env: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}env'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      companyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}company_id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      leaseExpiresAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}lease_expires_at'],
+      )!,
+      snapshotJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}snapshot_json'],
+      )!,
+    );
+  }
+
+  @override
+  $PreparedSnapshotsTable createAlias(String alias) {
+    return $PreparedSnapshotsTable(attachedDatabase, alias);
+  }
+}
+
+class PreparedSnapshot extends DataClass
+    implements Insertable<PreparedSnapshot> {
+  final int id;
+  final String env;
+  final String userId;
+  final String companyId;
+
+  /// A concrete branch ID: "All branches" is never prepared (P04).
+  final String branchId;
+
+  /// 1 for the first preparation of this context, then one more each time.
+  final int revision;
+  final DateTime leaseExpiresAt;
+  final String snapshotJson;
+  const PreparedSnapshot({
+    required this.id,
+    required this.env,
+    required this.userId,
+    required this.companyId,
+    required this.branchId,
+    required this.revision,
+    required this.leaseExpiresAt,
+    required this.snapshotJson,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['env'] = Variable<String>(env);
+    map['user_id'] = Variable<String>(userId);
+    map['company_id'] = Variable<String>(companyId);
+    map['branch_id'] = Variable<String>(branchId);
+    map['revision'] = Variable<int>(revision);
+    map['lease_expires_at'] = Variable<DateTime>(leaseExpiresAt);
+    map['snapshot_json'] = Variable<String>(snapshotJson);
+    return map;
+  }
+
+  PreparedSnapshotsCompanion toCompanion(bool nullToAbsent) {
+    return PreparedSnapshotsCompanion(
+      id: Value(id),
+      env: Value(env),
+      userId: Value(userId),
+      companyId: Value(companyId),
+      branchId: Value(branchId),
+      revision: Value(revision),
+      leaseExpiresAt: Value(leaseExpiresAt),
+      snapshotJson: Value(snapshotJson),
+    );
+  }
+
+  factory PreparedSnapshot.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PreparedSnapshot(
+      id: serializer.fromJson<int>(json['id']),
+      env: serializer.fromJson<String>(json['env']),
+      userId: serializer.fromJson<String>(json['userId']),
+      companyId: serializer.fromJson<String>(json['companyId']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      revision: serializer.fromJson<int>(json['revision']),
+      leaseExpiresAt: serializer.fromJson<DateTime>(json['leaseExpiresAt']),
+      snapshotJson: serializer.fromJson<String>(json['snapshotJson']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'env': serializer.toJson<String>(env),
+      'userId': serializer.toJson<String>(userId),
+      'companyId': serializer.toJson<String>(companyId),
+      'branchId': serializer.toJson<String>(branchId),
+      'revision': serializer.toJson<int>(revision),
+      'leaseExpiresAt': serializer.toJson<DateTime>(leaseExpiresAt),
+      'snapshotJson': serializer.toJson<String>(snapshotJson),
+    };
+  }
+
+  PreparedSnapshot copyWith({
+    int? id,
+    String? env,
+    String? userId,
+    String? companyId,
+    String? branchId,
+    int? revision,
+    DateTime? leaseExpiresAt,
+    String? snapshotJson,
+  }) => PreparedSnapshot(
+    id: id ?? this.id,
+    env: env ?? this.env,
+    userId: userId ?? this.userId,
+    companyId: companyId ?? this.companyId,
+    branchId: branchId ?? this.branchId,
+    revision: revision ?? this.revision,
+    leaseExpiresAt: leaseExpiresAt ?? this.leaseExpiresAt,
+    snapshotJson: snapshotJson ?? this.snapshotJson,
+  );
+  PreparedSnapshot copyWithCompanion(PreparedSnapshotsCompanion data) {
+    return PreparedSnapshot(
+      id: data.id.present ? data.id.value : this.id,
+      env: data.env.present ? data.env.value : this.env,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      companyId: data.companyId.present ? data.companyId.value : this.companyId,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      leaseExpiresAt: data.leaseExpiresAt.present
+          ? data.leaseExpiresAt.value
+          : this.leaseExpiresAt,
+      snapshotJson: data.snapshotJson.present
+          ? data.snapshotJson.value
+          : this.snapshotJson,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PreparedSnapshot(')
+          ..write('id: $id, ')
+          ..write('env: $env, ')
+          ..write('userId: $userId, ')
+          ..write('companyId: $companyId, ')
+          ..write('branchId: $branchId, ')
+          ..write('revision: $revision, ')
+          ..write('leaseExpiresAt: $leaseExpiresAt, ')
+          ..write('snapshotJson: $snapshotJson')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    env,
+    userId,
+    companyId,
+    branchId,
+    revision,
+    leaseExpiresAt,
+    snapshotJson,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PreparedSnapshot &&
+          other.id == this.id &&
+          other.env == this.env &&
+          other.userId == this.userId &&
+          other.companyId == this.companyId &&
+          other.branchId == this.branchId &&
+          other.revision == this.revision &&
+          other.leaseExpiresAt == this.leaseExpiresAt &&
+          other.snapshotJson == this.snapshotJson);
+}
+
+class PreparedSnapshotsCompanion extends UpdateCompanion<PreparedSnapshot> {
+  final Value<int> id;
+  final Value<String> env;
+  final Value<String> userId;
+  final Value<String> companyId;
+  final Value<String> branchId;
+  final Value<int> revision;
+  final Value<DateTime> leaseExpiresAt;
+  final Value<String> snapshotJson;
+  const PreparedSnapshotsCompanion({
+    this.id = const Value.absent(),
+    this.env = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.companyId = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.leaseExpiresAt = const Value.absent(),
+    this.snapshotJson = const Value.absent(),
+  });
+  PreparedSnapshotsCompanion.insert({
+    this.id = const Value.absent(),
+    required String env,
+    required String userId,
+    required String companyId,
+    required String branchId,
+    required int revision,
+    required DateTime leaseExpiresAt,
+    required String snapshotJson,
+  }) : env = Value(env),
+       userId = Value(userId),
+       companyId = Value(companyId),
+       branchId = Value(branchId),
+       revision = Value(revision),
+       leaseExpiresAt = Value(leaseExpiresAt),
+       snapshotJson = Value(snapshotJson);
+  static Insertable<PreparedSnapshot> custom({
+    Expression<int>? id,
+    Expression<String>? env,
+    Expression<String>? userId,
+    Expression<String>? companyId,
+    Expression<String>? branchId,
+    Expression<int>? revision,
+    Expression<DateTime>? leaseExpiresAt,
+    Expression<String>? snapshotJson,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (env != null) 'env': env,
+      if (userId != null) 'user_id': userId,
+      if (companyId != null) 'company_id': companyId,
+      if (branchId != null) 'branch_id': branchId,
+      if (revision != null) 'revision': revision,
+      if (leaseExpiresAt != null) 'lease_expires_at': leaseExpiresAt,
+      if (snapshotJson != null) 'snapshot_json': snapshotJson,
+    });
+  }
+
+  PreparedSnapshotsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? env,
+    Value<String>? userId,
+    Value<String>? companyId,
+    Value<String>? branchId,
+    Value<int>? revision,
+    Value<DateTime>? leaseExpiresAt,
+    Value<String>? snapshotJson,
+  }) {
+    return PreparedSnapshotsCompanion(
+      id: id ?? this.id,
+      env: env ?? this.env,
+      userId: userId ?? this.userId,
+      companyId: companyId ?? this.companyId,
+      branchId: branchId ?? this.branchId,
+      revision: revision ?? this.revision,
+      leaseExpiresAt: leaseExpiresAt ?? this.leaseExpiresAt,
+      snapshotJson: snapshotJson ?? this.snapshotJson,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (env.present) {
+      map['env'] = Variable<String>(env.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (companyId.present) {
+      map['company_id'] = Variable<String>(companyId.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (leaseExpiresAt.present) {
+      map['lease_expires_at'] = Variable<DateTime>(leaseExpiresAt.value);
+    }
+    if (snapshotJson.present) {
+      map['snapshot_json'] = Variable<String>(snapshotJson.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PreparedSnapshotsCompanion(')
+          ..write('id: $id, ')
+          ..write('env: $env, ')
+          ..write('userId: $userId, ')
+          ..write('companyId: $companyId, ')
+          ..write('branchId: $branchId, ')
+          ..write('revision: $revision, ')
+          ..write('leaseExpiresAt: $leaseExpiresAt, ')
+          ..write('snapshotJson: $snapshotJson')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$LocalDatabase extends GeneratedDatabase {
   _$LocalDatabase(QueryExecutor e) : super(e);
   $LocalDatabaseManager get managers => $LocalDatabaseManager(this);
@@ -1274,6 +1792,8 @@ abstract class _$LocalDatabase extends GeneratedDatabase {
   late final $OperationRecordsTable operationRecords = $OperationRecordsTable(
     this,
   );
+  late final $PreparedSnapshotsTable preparedSnapshots =
+      $PreparedSnapshotsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1281,6 +1801,7 @@ abstract class _$LocalDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     cacheEntries,
     operationRecords,
+    preparedSnapshots,
   ];
 }
 
@@ -1896,6 +2417,274 @@ typedef $$OperationRecordsTableProcessedTableManager =
       OperationRecord,
       PrefetchHooks Function()
     >;
+typedef $$PreparedSnapshotsTableCreateCompanionBuilder =
+    PreparedSnapshotsCompanion Function({
+      Value<int> id,
+      required String env,
+      required String userId,
+      required String companyId,
+      required String branchId,
+      required int revision,
+      required DateTime leaseExpiresAt,
+      required String snapshotJson,
+    });
+typedef $$PreparedSnapshotsTableUpdateCompanionBuilder =
+    PreparedSnapshotsCompanion Function({
+      Value<int> id,
+      Value<String> env,
+      Value<String> userId,
+      Value<String> companyId,
+      Value<String> branchId,
+      Value<int> revision,
+      Value<DateTime> leaseExpiresAt,
+      Value<String> snapshotJson,
+    });
+
+class $$PreparedSnapshotsTableFilterComposer
+    extends Composer<_$LocalDatabase, $PreparedSnapshotsTable> {
+  $$PreparedSnapshotsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get env => $composableBuilder(
+    column: $table.env,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get companyId => $composableBuilder(
+    column: $table.companyId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get leaseExpiresAt => $composableBuilder(
+    column: $table.leaseExpiresAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get snapshotJson => $composableBuilder(
+    column: $table.snapshotJson,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PreparedSnapshotsTableOrderingComposer
+    extends Composer<_$LocalDatabase, $PreparedSnapshotsTable> {
+  $$PreparedSnapshotsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get env => $composableBuilder(
+    column: $table.env,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get companyId => $composableBuilder(
+    column: $table.companyId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get leaseExpiresAt => $composableBuilder(
+    column: $table.leaseExpiresAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get snapshotJson => $composableBuilder(
+    column: $table.snapshotJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PreparedSnapshotsTableAnnotationComposer
+    extends Composer<_$LocalDatabase, $PreparedSnapshotsTable> {
+  $$PreparedSnapshotsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get env =>
+      $composableBuilder(column: $table.env, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get companyId =>
+      $composableBuilder(column: $table.companyId, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get leaseExpiresAt => $composableBuilder(
+    column: $table.leaseExpiresAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get snapshotJson => $composableBuilder(
+    column: $table.snapshotJson,
+    builder: (column) => column,
+  );
+}
+
+class $$PreparedSnapshotsTableTableManager
+    extends
+        RootTableManager<
+          _$LocalDatabase,
+          $PreparedSnapshotsTable,
+          PreparedSnapshot,
+          $$PreparedSnapshotsTableFilterComposer,
+          $$PreparedSnapshotsTableOrderingComposer,
+          $$PreparedSnapshotsTableAnnotationComposer,
+          $$PreparedSnapshotsTableCreateCompanionBuilder,
+          $$PreparedSnapshotsTableUpdateCompanionBuilder,
+          (
+            PreparedSnapshot,
+            BaseReferences<
+              _$LocalDatabase,
+              $PreparedSnapshotsTable,
+              PreparedSnapshot
+            >,
+          ),
+          PreparedSnapshot,
+          PrefetchHooks Function()
+        > {
+  $$PreparedSnapshotsTableTableManager(
+    _$LocalDatabase db,
+    $PreparedSnapshotsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PreparedSnapshotsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PreparedSnapshotsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PreparedSnapshotsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> env = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> companyId = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<DateTime> leaseExpiresAt = const Value.absent(),
+                Value<String> snapshotJson = const Value.absent(),
+              }) => PreparedSnapshotsCompanion(
+                id: id,
+                env: env,
+                userId: userId,
+                companyId: companyId,
+                branchId: branchId,
+                revision: revision,
+                leaseExpiresAt: leaseExpiresAt,
+                snapshotJson: snapshotJson,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String env,
+                required String userId,
+                required String companyId,
+                required String branchId,
+                required int revision,
+                required DateTime leaseExpiresAt,
+                required String snapshotJson,
+              }) => PreparedSnapshotsCompanion.insert(
+                id: id,
+                env: env,
+                userId: userId,
+                companyId: companyId,
+                branchId: branchId,
+                revision: revision,
+                leaseExpiresAt: leaseExpiresAt,
+                snapshotJson: snapshotJson,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PreparedSnapshotsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$LocalDatabase,
+      $PreparedSnapshotsTable,
+      PreparedSnapshot,
+      $$PreparedSnapshotsTableFilterComposer,
+      $$PreparedSnapshotsTableOrderingComposer,
+      $$PreparedSnapshotsTableAnnotationComposer,
+      $$PreparedSnapshotsTableCreateCompanionBuilder,
+      $$PreparedSnapshotsTableUpdateCompanionBuilder,
+      (
+        PreparedSnapshot,
+        BaseReferences<
+          _$LocalDatabase,
+          $PreparedSnapshotsTable,
+          PreparedSnapshot
+        >,
+      ),
+      PreparedSnapshot,
+      PrefetchHooks Function()
+    >;
 
 class $LocalDatabaseManager {
   final _$LocalDatabase _db;
@@ -1904,4 +2693,6 @@ class $LocalDatabaseManager {
       $$CacheEntriesTableTableManager(_db, _db.cacheEntries);
   $$OperationRecordsTableTableManager get operationRecords =>
       $$OperationRecordsTableTableManager(_db, _db.operationRecords);
+  $$PreparedSnapshotsTableTableManager get preparedSnapshots =>
+      $$PreparedSnapshotsTableTableManager(_db, _db.preparedSnapshots);
 }

@@ -1,7 +1,34 @@
-import { Body, Controller, Get, Header, HttpCode, Post } from "@nestjs/common"
+import {
+	Body,
+	ConflictException,
+	Controller,
+	ForbiddenException,
+	Get,
+	Header,
+	HttpCode,
+	Post,
+	Req,
+} from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import {
+	canWriteCompanyAccounting,
+	isPlatformAdministrator,
+	type CurrentActor,
+} from "@/common/security/actor-policy"
+import {
+	AuditPageDenial,
+	recordPageDenial,
+	type PageDenialAudit,
+} from "@/common/security/audit-page-denial"
+import { RequireAnyPage, type PageAccessRequirement } from "@/common/security/require-any-page"
+
 import { OfflineService } from "./offline"
+
+const prepareAudit: PageDenialAudit = { module: "sales-invoice", entityName: "Offline preparation" }
+const prepareRequirement = {
+	routes: ["/accounting/sales-invoice"],
+} as const satisfies PageAccessRequirement
 
 @Controller({ path: "offline", version: "1" })
 export class OfflineController {
@@ -11,6 +38,56 @@ export class OfflineController {
 	@Header("Cache-Control", "private, no-store")
 	context(@Session() session: UserSession) {
 		return this.offline.context(session)
+	}
+
+	/**
+	 * OFF-1 (mobile, additive): the same answer as `context`, for preparing a
+	 * device. It needs write on `/accounting/sales-invoice` and a concrete
+	 * branch. A missing grant or a read-only workspace answers 403 and is
+	 * audited; "All branches" answers 409 with the reason. `context` itself is
+	 * unchanged (the web keeps using it).
+	 */
+	@Get("prepare")
+	@Header("Cache-Control", "private, no-store")
+	@RequireAnyPage("/accounting/sales-invoice")
+	@AuditPageDenial(prepareAudit)
+	async prepare(
+		@Session() session: UserSession,
+		@Req() request: { currentActor?: CurrentActor; method?: string; originalUrl?: string }
+	) {
+		const actor = request.currentActor
+		if (actor && !isPlatformAdministrator(actor.id)) {
+			if (actor.workspaceRole === "viewer") {
+				await recordPageDenial(
+					actor,
+					prepareRequirement,
+					request,
+					prepareAudit,
+					"read_only_workspace"
+				)
+				throw new ForbiddenException(
+					"This client workspace is read-only, so offline capture can't be prepared."
+				)
+			}
+			if (!canWriteCompanyAccounting(actor)) {
+				await recordPageDenial(
+					actor,
+					prepareRequirement,
+					request,
+					prepareAudit,
+					"read_only_company_access"
+				)
+				throw new ForbiddenException(
+					"This account has read-only company access, so offline capture can't be prepared."
+				)
+			}
+		}
+		const context = await this.offline.context(session)
+		if (context.branchId === null)
+			throw new ConflictException(
+				"Choose a branch before preparing offline capture. All branches can't issue invoices."
+			)
+		return context
 	}
 
 	@Post("sync")
