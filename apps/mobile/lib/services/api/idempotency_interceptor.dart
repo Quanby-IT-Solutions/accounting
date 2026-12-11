@@ -49,7 +49,20 @@ enum WriteOperation {
   /// (`POST /sales-invoice-official-receipt/invoices/{id}/post`). Never
   /// resent automatically; the server posts a record once and returns an
   /// already posted invoice unchanged.
-  invoicePost('invoice.post', replaySafe: false);
+  invoicePost('invoice.post', replaySafe: false),
+
+  /// ACC-6: edits the signed-in user's own profile fields or avatar
+  /// (`PATCH /users/{id}`). Not resent automatically: a lost answer is shown,
+  /// and the user saves again with the same key.
+  accountUpdateProfile('account.updateProfile', replaySafe: false),
+
+  /// ACC-6: saves or removes the signed-in user's own signature
+  /// (`POST /users/{id}/esign`). Not resent automatically.
+  accountSetSignature('account.setSignature', replaySafe: false),
+
+  /// ACC-6: uploads one avatar or signature image
+  /// (`POST /upload/single`). Never resent: every upload gets a new key.
+  accountUploadImage('account.uploadImage', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

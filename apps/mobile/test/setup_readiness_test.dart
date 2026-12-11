@@ -291,6 +291,10 @@ void main() {
           WriteOperation.customerSave,
           WriteOperation.catalogSave, WriteOperation.invoiceCreate,
           WriteOperation.invoiceUpdate, WriteOperation.invoicePost,
+          // ACC-6, until their replay tests are written.
+          WriteOperation.accountUpdateProfile,
+          WriteOperation.accountSetSignature,
+          WriteOperation.accountUploadImage,
         ]);
       },
     );
