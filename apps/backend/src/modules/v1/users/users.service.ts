@@ -47,6 +47,7 @@ import {
 } from "@/common/security/actor-policy"
 import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
 import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
+import { isSelfProfileChange } from "@/common/security/self-profile"
 
 import { assertCompanyStorageKey, detectUploadType } from "../../upload/upload-policy"
 import { SecurityEventsService } from "../security-events/security-events.service"
@@ -491,7 +492,8 @@ export class UsersService {
 	private async assertAnotherCompanyAdministrator(
 		tx: DbTransaction,
 		targetUserId: string,
-		companyId: string
+		companyId: string,
+		refusal = "At least one active company Admin must remain."
 	) {
 		await tx.execute(
 			sql`SELECT pg_advisory_xact_lock(hashtext(${`company-user-admin:${companyId}`}))`
@@ -509,8 +511,7 @@ export class UsersService {
 				)
 			)
 			.limit(1)
-		if (!anotherAdmin)
-			throw new BadRequestException("At least one active company Admin must remain.")
+		if (!anotherAdmin) throw new BadRequestException(refusal)
 	}
 
 	/** Do not apply a decision about company authority to a concurrently changed account. */
@@ -907,6 +908,17 @@ export class UsersService {
 		return this.hydrateOne(user)
 	}
 
+	/** SET-9: nobody changes their own role or deactivates themself. */
+	private assertNotSelfDemotion(current: UserRow, change: UpdateUserDto) {
+		// Legacy role labels count as Admin, as the users contract returns them.
+		const currentRole = current.role === "accountant" ? "accountant" : "super_administrator"
+		const roleChanged = change.role !== undefined && change.role !== currentRole
+		if (roleChanged || (current.isAdmin && change.isAdmin === false))
+			throw new BadRequestException("You cannot change your own role.")
+		if (change.isSuspended === true && !current.isSuspended)
+			throw new BadRequestException("You cannot delete or deactivate your own account.")
+	}
+
 	/**
 	 * Update a user
 	 */
@@ -916,21 +928,7 @@ export class UsersService {
 		updateUserDto = Object.fromEntries(
 			Object.entries(updateUserDto).filter(([, value]) => value !== undefined)
 		)
-		const selfFields = new Set([
-			"id",
-			"name",
-			"firstname",
-			"lastname",
-			"fullname",
-			"phoneNumber",
-			"address",
-			"nationality",
-			"birthdate",
-			"gender",
-			"image",
-		])
-		const selfProfileOnly =
-			id === actorId && Object.keys(updateUserDto).every(key => selfFields.has(key))
+		const selfProfileOnly = id === actorId && isSelfProfileChange(updateUserDto)
 		const actor = await (
 			selfProfileOnly || updateUserDto.clientWorkspaceIds !== undefined
 				? requireHomeActor
@@ -1078,6 +1076,24 @@ export class UsersService {
 						await this.assertAnotherActiveUserManagementAdmin(id)
 					}
 				}
+				// SET-9: the last active Admin cannot move their own sign-in address; a
+				// typo would lock the whole company out.
+				if (
+					id === actor.id &&
+					currentUser.isAdmin &&
+					currentUser.companyId &&
+					changes.email !== undefined &&
+					changes.email !== currentUser.email.toLowerCase()
+				) {
+					await this.assertAnotherCompanyAdministrator(
+						tx,
+						id,
+						currentUser.companyId,
+						"Add another active company Admin before changing your own email."
+					)
+				}
+				// After the last-Admin rule, which keeps its own message.
+				if (id === actor.id) this.assertNotSelfDemotion(currentUser, updateUserDto)
 
 				const [row] = await tx
 					.update(users)
