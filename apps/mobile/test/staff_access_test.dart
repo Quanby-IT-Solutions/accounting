@@ -325,12 +325,31 @@ void main() {
     await tester.pumpAndSettle();
     await save(tester);
     expect(
-      find.text('Not saved: Select an active branch in this company.'),
+      find.text('Not saved: Choose an active branch of this company.'),
       findsOneWidget,
     );
+    expect(find.textContaining('Select an active branch'), findsNothing);
     expect(box(tester, _customers).value, isTrue);
     expect(server.saves, hasLength(1));
   });
+
+  for (final (status, fixed) in [
+    (400, 'Not saved: Check the entries and try again.'),
+    (409, 'Not saved: It conflicts with a saved record. Reload and try again.'),
+  ]) {
+    testWidgets('an unrecognised $status never shows the server text', (
+      tester,
+    ) async {
+      await pump(tester);
+      await open(tester, 'Staff Sam');
+      server.saveAnswer = (status, {'message': 'constraint users_x failed'});
+      await tester.tap(find.byKey(const ValueKey('page-$_customers')));
+      await tester.pumpAndSettle();
+      await save(tester);
+      expect(find.text(fixed), findsOneWidget);
+      expect(find.textContaining('users_x'), findsNothing);
+    });
+  }
 
   testWidgets('a 403 says the server did not accept it', (tester) async {
     await pump(tester);
