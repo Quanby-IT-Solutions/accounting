@@ -535,7 +535,7 @@ class PdfViewerScreen extends ConsumerWidget {
                 const _Banner(
                   'You’re offline. Showing the copy saved on this phone.',
                 ),
-              Expanded(child: _Pages(bytes: bytes.bytes)),
+              Expanded(child: PdfPages(bytes: bytes.bytes)),
             ],
           ),
         ),
@@ -615,16 +615,17 @@ class _Banner extends StatelessWidget {
 }
 
 /// Every page of the PDF, in order, fitted to the screen width (A4 pages).
-class _Pages extends ConsumerStatefulWidget {
-  const _Pages({required this.bytes});
+/// Shared by the credit memo viewer (CRD-1).
+class PdfPages extends ConsumerStatefulWidget {
+  const PdfPages({super.key, required this.bytes});
 
   final Uint8List bytes;
 
   @override
-  ConsumerState<_Pages> createState() => _PagesState();
+  ConsumerState<PdfPages> createState() => _PdfPagesState();
 }
 
-class _PagesState extends ConsumerState<_Pages> {
+class _PdfPagesState extends ConsumerState<PdfPages> {
   final _pages = <PdfPageImage>[];
   Object? _error;
   bool _done = false;

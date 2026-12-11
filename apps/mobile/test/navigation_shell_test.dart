@@ -234,7 +234,8 @@ void main() {
       expect(access.readOnly, isTrue);
       expect(access.facts.concreteBranch, isFalse);
       expect(access.can(Capability.invoiceRegisterView), isTrue);
-      expect(access.can(Capability.creditMemoView), isFalse);
+      // CRD-1: the invoice grant opens credit memos, as on the server.
+      expect(access.can(Capability.creditMemoView), isTrue);
       expect(access.can(Capability.invoiceDocumentRetry), isFalse);
     },
   );
@@ -429,7 +430,8 @@ void main() {
       );
       expect(tab('Dashboard'), findsOneWidget);
       expect(tab('Invoices'), findsOneWidget);
-      expect(tab('Credit Memos'), findsNothing);
+      // CRD-1: the invoice grant opens Credit Memos, as on the server.
+      expect(tab('Credit Memos'), findsOneWidget);
       expect(tab('More'), findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, '/dashboard');
     });
@@ -596,9 +598,8 @@ void main() {
       await pump(tester, _access(_facts()), '/credit-memos');
       expect(find.text('Request credit memo'), findsOneWidget);
 
-      current = _access(
-        _facts(routes: {'/dashboard', '/accounting/sales-invoice'}),
-      );
+      // CRD-1: Credit Memos follows the invoice grants.
+      current = _access(_facts(routes: {'/dashboard'}));
       container.invalidate(accessProvider);
       await tester.pumpAndSettle();
 

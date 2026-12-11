@@ -1,0 +1,77 @@
+# Credit memos and refunds (CRD-1)
+
+The Credit Memos tab (`/credit-memos`, guide M15) shows each invoice's credit
+memo history and its separate refund history. It writes nothing; the writes
+come with CRD-2 to CRD-6.
+
+## Who sees it
+
+`credit.memo.view` is either invoice grant, `/accounting/sales-invoice` or
+`/accounting/sales-invoice-official-receipt`. This is the server's rule:
+`InvoiceCreditsController` requires `/accounting/sales-invoice`, which
+`isRouteAllowedByUser` opens for either grant. The web opens its Credit Memo
+page the same way. The `/accounting/credit-memo` grant alone opens nothing
+(`docs/DOMAIN-MODEL.md`, capability table). The write keys
+(`credit.memo.request`, `approve`, `post`, `credit.refund.manage`) are
+unchanged and belong to their own tickets.
+
+## Screens
+
+| Route | Screen | Data |
+| --- | --- | --- |
+| `/credit-memos` | `CreditMemosScreen`: issued invoices, with a search | `salesInvoices.list` in register mode, `source=electronic`, keeping rows that are `isIssuedElectronic` (INV-1). Paged by "Show more invoices". |
+| `/credit-memos/invoices/:id` | `InvoiceCreditsScreen`: credit memos, refunds and the credit writes | `GET /invoice-credits?salesInvoiceId=` (`invoiceCredits.listCreditMemos`) and `GET /invoice-credits/refunds?salesInvoiceId=` (`listRefunds`) |
+| `/credit-memos/invoices/:id/memos/:memoId` | `CreditMemoDetailScreen`: one memo's facts | the memo history just loaded (there is no single-memo read) |
+| `/credit-memos/memos/:memoId/pdf` | `CreditMemoPdfScreen`: full-screen PDF, share and print | `GET /invoice-credits/{id}/pdf` (`creditMemoPdf`); base64 decoded, checked to be a `%PDF-` file, shown with INV-2's `PdfPages` |
+
+Both lists take an invoice ID, so the tab works by source invoice, as the
+web's Credit Memo page does. Each memo and refund row shows its status
+(`approvalStatus`: pending, approved, rejected, posted) and the source
+invoice number (`originalReceiptNo`, leading zeros kept). Amounts are decimal
+strings shown with `formatMoney`; a number where money is expected fails the
+whole answer (P05). Instants (requested, posted) are shown as Manila wall
+time.
+
+## Writes wait for the histories (AC2, P11, RF-7)
+
+`InvoiceCreditsScreen` shows "Request credit memo" (CRD-2) and "Record refund"
+(CRD-5). Each takes its availability from
+`actionAvailability(access, key, revalidation:, history:)`.
+`creditHistoryReadiness(memos, refunds)` is `loading` while either history
+loads or reloads, `failed` when either failed, and `ready` only when both are
+settled. For every key in `creditWriteCapabilities`, a loading or failed
+history gives `historyLoading` or `historyFailed`, so the action is disabled
+and its reason is shown (`historyLoadingReason`, `historyFailedReason`). A
+missing grant still hides the action, and a read-only workspace still says
+read-only. A reload shows the loading state, not the earlier rows. Until
+their tickets land, an enabled action only says when it arrives.
+
+## PDF (AC3)
+
+Only a posted memo with its issued document (`postingStatus = posted` and an
+`adjustmentDocumentId`) offers "Open credit memo PDF". An unposted memo says
+it has no PDF and asks for none. The PDF is never cached and never rendered
+on the device: the bytes are the server's. A 403 or 404 shows denied.
+
+## Refusals (AC4)
+
+Without `credit.memo.view` the tab is hidden, and an old link shows denied
+without asking the server. If the server refuses a history (403 or 404), the
+screen shows only denied. A forced read gets 403. Each such refusal of
+`listCreditMemos`, `listRefunds` or `creditMemoPdf` is audited once in
+`audit_logs` (`module invoice-credits`, `action read`; opt-in page-denial
+audit on the three read handlers). The writes are not marked.
+
+## Not cached
+
+Credit histories are financial state that must be fresh. They are not
+written to `WorkspaceCacheStore`, and offline shows the offline state
+(P12: credits never work offline).
+
+## Tests
+
+- `test/credit_history_test.dart`: capability rule, history readiness,
+  parsing, requests, every screen state, search, PDF, accessibility.
+- `integration_test/credit_history_test.dart` with
+  `integration_test/support/credits_seed.mjs` (sandbox only).
+- `apps/backend/test/invoice-credits-view.e2e-spec.ts` (harness only).

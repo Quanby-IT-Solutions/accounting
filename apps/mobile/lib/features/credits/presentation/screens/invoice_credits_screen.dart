@@ -1,0 +1,470 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/credits/data/credit_history.dart';
+import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+
+const _refusedMessage =
+    'This invoice’s credits are not in your current workspace, or your '
+    'account does not have access to them.';
+
+/// The writes on an invoice's credit screen, and the ticket that builds
+/// each. Until then an enabled one only says when it arrives.
+const _creditWrites = [
+  GatedActionSpec(
+    'Request credit memo',
+    Capability.creditMemoRequest,
+    Icons.add,
+    ticket: 'CRD-2',
+  ),
+  GatedActionSpec(
+    'Record refund',
+    Capability.creditRefundManage,
+    Icons.payments_outlined,
+    ticket: 'CRD-5',
+  ),
+];
+
+/// One invoice's credit memo history and its separate refund history
+/// (CRD-1 AC1), each row with its status and source invoice number. Every
+/// write on the screen is disabled, with the reason, while either history
+/// loads or after it failed (AC2, P11, RF-7).
+class InvoiceCreditsScreen extends ConsumerWidget {
+  const InvoiceCreditsScreen({
+    super.key,
+    required this.invoiceId,
+    this.invoiceNo,
+  });
+
+  final int invoiceId;
+
+  /// The number the list showed, when opened from it.
+  final String? invoiceNo;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const StateView(ViewState.loading);
+    if (!access.can(Capability.creditMemoView)) {
+      return const StateView(ViewState.denied, message: _refusedMessage);
+    }
+    final memos = ref.watch(invoiceCreditMemosProvider(invoiceId));
+    final refunds = ref.watch(invoiceRefundsProvider(invoiceId));
+    if (isCreditRefusal(memos.error) || isCreditRefusal(refunds.error)) {
+      // Refused: neither history is shown (AC4).
+      return const StateView(ViewState.denied, message: _refusedMessage);
+    }
+    final theme = Theme.of(context);
+    final number =
+        invoiceNo ??
+        memos.value?.firstOrNull?.sourceInvoiceNo ??
+        refunds.value?.firstOrNull?.sourceInvoiceNo;
+    Future<void> reload() async {
+      ref
+        ..invalidate(invoiceCreditMemosProvider(invoiceId))
+        ..invalidate(invoiceRefundsProvider(invoiceId));
+      await Future.wait([
+        ref.read(invoiceCreditMemosProvider(invoiceId).future),
+        ref.read(invoiceRefundsProvider(invoiceId).future),
+      ]).catchError((Object _) => const <List<Object>>[]);
+    }
+
+    return RefreshIndicator(
+      onRefresh: reload,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              number == null ? 'Invoice credits' : 'Invoice $number',
+              style: theme.textTheme.headlineSmall,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Credit memos and refunds for this invoice.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          _CreditWrites(history: creditHistoryReadiness(memos, refunds)),
+          const SizedBox(height: 24),
+          _Section<CreditMemo>(
+            title: 'Credit memos',
+            value: memos,
+            empty: 'No credit memos for this invoice.',
+            onRetry: () =>
+                ref.invalidate(invoiceCreditMemosProvider(invoiceId)),
+            tile: (memo) => _MemoTile(memo: memo),
+          ),
+          const SizedBox(height: 24),
+          _Section<CreditRefund>(
+            title: 'Refunds',
+            value: refunds,
+            empty: 'No refunds for this invoice.',
+            onRetry: () => ref.invalidate(invoiceRefundsProvider(invoiceId)),
+            tile: (refund) => _RefundTile(refund: refund),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The credit writes, each enabled only when granted, both histories are
+/// settled and access is confirmed; otherwise disabled with the reason.
+class _CreditWrites extends ConsumerWidget {
+  const _CreditWrites({required this.history});
+
+  final HistoryReadiness history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final revalidation = ref.watch(resumeRevalidationProvider);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final action in _creditWrites)
+          if (actionAvailability(
+                access,
+                action.capability,
+                revalidation: revalidation,
+                history: history,
+              )
+              case final availability
+              when availability != ActionAvailability.hidden) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: availability != ActionAvailability.enabled
+                  ? null
+                  : () => ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        behavior: SnackBarBehavior.floating,
+                        content: Text(
+                          '${action.label} arrives with ${action.ticket}.',
+                        ),
+                      ),
+                    ),
+              icon: Icon(action.icon),
+              label: Text(action.label),
+            ),
+            if (disabledReason(availability) case final reason?) ...[
+              const SizedBox(height: 8),
+              Semantics(
+                liveRegion: true,
+                child: Text(reason, style: theme.textTheme.bodySmall),
+              ),
+            ],
+          ],
+      ],
+    );
+  }
+}
+
+class _Section<T> extends StatelessWidget {
+  const _Section({
+    required this.title,
+    required this.value,
+    required this.empty,
+    required this.onRetry,
+    required this.tile,
+  });
+
+  final String title;
+  final AsyncValue<List<T>> value;
+  final String empty;
+  final VoidCallback onRetry;
+  final Widget Function(T) tile;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(title, style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: 8),
+        // A reload shows the loading state, not the earlier rows: the
+        // writes above are paused meanwhile, and nothing stale is listed.
+        value.when(
+          skipLoadingOnRefresh: false,
+          skipLoadingOnReload: false,
+          loading: () => const StateView(ViewState.loading),
+          error: (error, _) =>
+              StateView(viewStateForError(error), onRetry: onRetry),
+          data: (rows) => rows.isEmpty
+              ? StateView(ViewState.empty, message: empty)
+              : Column(children: [for (final row in rows) tile(row)]),
+        ),
+      ],
+    );
+  }
+}
+
+String _instant(DateTime? value) =>
+    value == null ? '—' : formatManilaInstant(value);
+
+class _MemoTile extends StatelessWidget {
+  const _MemoTile({required this.memo});
+
+  final CreditMemo memo;
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = formatMoney(memo.amount);
+    final pdf = memo.hasPdf ? 'PDF available' : 'No PDF until posted';
+    void open() => context.push(
+      '/credit-memos/invoices/${memo.salesInvoiceId}/memos/${memo.id}',
+    );
+    return Card(
+      child: Semantics(
+        container: true,
+        button: true,
+        label:
+            'Credit memo ${memo.returnNo}, ${memo.status.label}, '
+            '${memo.kindLabel}, $amount, source invoice '
+            '${memo.sourceInvoiceNo}. $pdf. Open for details.',
+        excludeSemantics: true,
+        onTap: open,
+        child: ListTile(
+          onTap: open,
+          leading: Icon(
+            memo.hasPdf
+                ? Icons.picture_as_pdf_outlined
+                : Icons.assignment_return_outlined,
+          ),
+          title: Text('${memo.returnNo} · ${memo.status.label}'),
+          subtitle: Text(
+            '${memo.kindLabel} · $amount\n'
+            'Source invoice ${memo.sourceInvoiceNo}',
+          ),
+          isThreeLine: true,
+          trailing: const Icon(Icons.chevron_right),
+        ),
+      ),
+    );
+  }
+}
+
+class _RefundTile extends StatelessWidget {
+  const _RefundTile({required this.refund});
+
+  final CreditRefund refund;
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = formatMoney(refund.amount);
+    final linked = refund.linkedReturnRef == null
+        ? ''
+        : ' · for ${refund.linkedReturnRef}';
+    return Card(
+      child: Semantics(
+        container: true,
+        label:
+            'Refund ${refund.refundNo}, ${refund.status.label}, '
+            '${refund.methodLabel}, $amount, source invoice '
+            '${refund.sourceInvoiceNo}'
+            '${refund.linkedReturnRef == null ? '' : ', for credit memo ${refund.linkedReturnRef}'}.',
+        excludeSemantics: true,
+        child: ListTile(
+          leading: const Icon(Icons.payments_outlined),
+          title: Text('${refund.refundNo} · ${refund.status.label}'),
+          subtitle: Text(
+            '${refund.methodLabel} · $amount$linked\n'
+            'Source invoice ${refund.sourceInvoiceNo}',
+          ),
+          isThreeLine: true,
+        ),
+      ),
+    );
+  }
+}
+
+/// One credit memo (CRD-1): its facts from the history just loaded. A
+/// posted memo opens its PDF from `invoiceCredits.creditMemoPdf`; an
+/// unposted memo has none (AC3).
+class CreditMemoDetailScreen extends ConsumerWidget {
+  const CreditMemoDetailScreen({
+    super.key,
+    required this.invoiceId,
+    required this.memoId,
+  });
+
+  final int invoiceId;
+  final int memoId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const StateView(ViewState.loading);
+    if (!access.can(Capability.creditMemoView)) {
+      return const StateView(ViewState.denied, message: _refusedMessage);
+    }
+    final memos = ref.watch(invoiceCreditMemosProvider(invoiceId));
+    return memos.when(
+      loading: () => const StateView(ViewState.loading),
+      error: (error, _) => isCreditRefusal(error)
+          ? const StateView(ViewState.denied, message: _refusedMessage)
+          : StateView(
+              viewStateForError(error),
+              onRetry: () =>
+                  ref.invalidate(invoiceCreditMemosProvider(invoiceId)),
+            ),
+      data: (list) {
+        final memo = list.where((m) => m.id == memoId).firstOrNull;
+        if (memo == null) {
+          return const StateView(ViewState.denied, message: _refusedMessage);
+        }
+        return _MemoDetail(memo: memo);
+      },
+    );
+  }
+}
+
+class _MemoDetail extends StatelessWidget {
+  const _MemoDetail({required this.memo});
+
+  final CreditMemo memo;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final rows = <(String, String)>[
+      ('Status', memo.status.label),
+      ('Posting', memo.posted ? 'Posted' : 'Not posted'),
+      ('Type', memo.kindLabel),
+      ('Source invoice', memo.sourceInvoiceNo),
+      if (memo.customerName != null) ('Customer', memo.customerName!),
+      ('Item', memo.itemName),
+      if (!memo.priceReduction) ('Quantity returned', memo.quantityReturned),
+      if (!memo.priceReduction) ('Condition', memo.itemCondition),
+      if (!memo.priceReduction) ('Restock', memo.restock ? 'Yes' : 'No'),
+      ('Amount', formatMoney(memo.amount)),
+      ('Output VAT', formatMoney(memo.vat)),
+      ('Reason', memo.reason),
+      ('Requested', _instant(memo.requestedAt)),
+      if (memo.posted) ('Posted', _instant(memo.postedAt)),
+      if (memo.documentNo != null) ('Credit memo document', memo.documentNo!),
+      if (memo.linkedRefundRef != null) ('Refund', memo.linkedRefundRef!),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            'Credit memo ${memo.returnNo}',
+            style: theme.textTheme.headlineSmall,
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final (label, value) in rows)
+          Semantics(
+            container: true,
+            label: '$label, $value',
+            excludeSemantics: true,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Text(label)),
+                  const SizedBox(width: 12),
+                  Flexible(child: Text(value, textAlign: TextAlign.end)),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 24),
+        if (memo.hasPdf)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => context.push('/credit-memos/memos/${memo.id}/pdf'),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('Open credit memo PDF'),
+          )
+        else
+          Text(
+            'This credit memo has no PDF. Its document is issued when it '
+            'is posted.',
+            style: theme.textTheme.bodyMedium,
+          ),
+      ],
+    );
+  }
+}
+
+/// A posted memo's PDF, full-screen, from `invoiceCredits.creditMemoPdf`:
+/// every page, with share (which also saves to Files) and print. The bytes
+/// shown are exactly the server's; a refusal shows denied, never a copy.
+class CreditMemoPdfScreen extends ConsumerWidget {
+  const CreditMemoPdfScreen({super.key, required this.memoId});
+
+  final int memoId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pdf = ref.watch(creditMemoPdfProvider(memoId));
+    final ready = pdf.value;
+    return Scaffold(
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/credit-memos'),
+        ),
+        title: const Text('Credit memo PDF'),
+        actions: [
+          if (ready != null) ...[
+            IconButton(
+              tooltip: 'Share or save',
+              icon: const Icon(Icons.ios_share),
+              onPressed: () => ref
+                  .read(pdfPlatformProvider)
+                  .share(ready.bytes, ready.fileName),
+            ),
+            IconButton(
+              tooltip: 'Print',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () => ref
+                  .read(pdfPlatformProvider)
+                  .print(ready.bytes, ready.fileName),
+            ),
+          ],
+        ],
+      ),
+      body: SafeArea(
+        child: pdf.when(
+          loading: () => const StateView(ViewState.loading),
+          error: (error, _) => isCreditRefusal(error)
+              ? const StateView(
+                  ViewState.denied,
+                  message:
+                      'This credit memo has no PDF available to your account '
+                      'in this workspace.',
+                )
+              : StateView(
+                  viewStateForError(error),
+                  onRetry: () => ref.invalidate(creditMemoPdfProvider(memoId)),
+                ),
+          data: (file) => PdfPages(bytes: file.bytes),
+        ),
+      ),
+    );
+  }
+}

@@ -48,7 +48,7 @@ A key is **granted in the UI** when every server fact in its row is true. Server
 | `invoice.post.write` | `invoice.draft.write` (the server rechecks scope, series and readiness) | INV-6, INV-7, INV-8 |
 | `invoice.document.retry` | write on `/accounting/sales-invoice` | INV-3 |
 | `invoice.delivery.send` | write on `/accounting/sales-invoice` | DLV-1, DLV-2 |
-| `credit.memo.view` | grant `/accounting/credit-memo` | CRD-1 |
+| `credit.memo.view` | either invoice grant, `/accounting/sales-invoice` or `/accounting/sales-invoice-official-receipt` (the server checks the credit histories and memo PDF, `invoiceCredits.listCreditMemos`, `listRefunds`, `creditMemoPdf`, against `/accounting/sales-invoice`, which `isRouteAllowedByUser` opens for either; the web opens its Credit Memo page the same way; the `/accounting/credit-memo` grant alone opens nothing). A refusal of those three reads is audited (`module invoice-credits`) | CRD-1 |
 | `credit.memo.request` | write on `/accounting/credit-memo` | CRD-2 |
 | `credit.memo.approve` | write on `/accounting/credit-memo` (no separate person is enforced today) | CRD-3 |
 | `credit.memo.post` | write on `/accounting/credit-memo` | CRD-4 |
