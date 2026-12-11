@@ -14,7 +14,9 @@ import 'package:mobile/features/invoices/data/ocr_upload.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
@@ -58,6 +60,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   final _notes = TextEditingController();
   final _withholding = TextEditingController();
   bool _taxesWanted = false;
+  final _terms = TextEditingController();
   late final UnsavedChanges _unsaved;
   late final InvoiceDraftController _draft;
 
@@ -99,6 +102,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     if (_draft.withholdingTax.isEmpty && _withholding.text.isNotEmpty) {
       _withholding.clear();
     }
+    if (_draft.terms.isEmpty && _terms.text.isNotEmpty) _terms.clear();
   }
 
   @override
@@ -110,7 +114,27 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     _buyerName.dispose();
     _notes.dispose();
     _withholding.dispose();
+    _terms.dispose();
     super.dispose();
+  }
+
+  /// INV-7: the charge sale's due date, from today on.
+  Future<void> _pickDueDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final current = DateTime.tryParse(_draft.dueDate);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current != null && !current.isBefore(today)
+          ? current
+          : today,
+      firstDate: today,
+      lastDate: DateTime(today.year + 5, 12, 31),
+      helpText: 'Due date',
+    );
+    if (picked != null && mounted) {
+      _draft.setDueDate(previewRequestDate(picked));
+    }
   }
 
   /// INV-9: the seller's registration, from the template, else the preview.
@@ -161,6 +185,18 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     }
     final tax = defaultTaxFor(picked, allowedTaxOptions(taxes, _sellerType));
     if (tax != null) _draft.setLineTax(index, tax);
+  }
+
+  /// INV-11 AC1: a typed line; no catalog record is made.
+  Future<void> _addFreeText() async {
+    final line = await addFreeTextLine(context, ref);
+    if (line != null && mounted) _draft.addLine(line);
+  }
+
+  /// INV-11 AC2: the saved item, by the ID the server answered, used once.
+  Future<void> _createItem() async {
+    final item = await createItemInline(context, ref);
+    if (item != null && mounted) _draft.addItem(item);
   }
 
   /// Opens the scan sheet. A result that comes back after a workspace
@@ -273,9 +309,20 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                       onPickCustomer: _pickCustomer,
                     ),
                     const Divider(height: 32),
+                    InvoiceSaleSection(
+                      controller: _draft,
+                      termsController: _terms,
+                      onPickDueDate: _pickDueDate,
+                    ),
+                    const Divider(height: 32),
                     InvoiceLinesSection(
                       controller: _draft,
                       onAddItem: _pickItem,
+                      onAddFreeText: _addFreeText,
+                      // AC3: hidden without `setup.catalog.manage`.
+                      onCreateItem: canCreateItemInline(access)
+                          ? _createItem
+                          : null,
                     ),
                     const Divider(height: 32),
                     InvoiceTaxReviewSection(

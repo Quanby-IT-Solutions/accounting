@@ -92,3 +92,9 @@ The editor ends with Create & Post (`InvoiceSubmitSection`, `lib/features/invoic
 ## Tax, discount and CWT (INV-9)
 
 Each line can carry a tax treatment, a price basis and a discount, and the invoice a recorded CWT. See [`invoice-tax-review.md`](invoice-tax-review.md).
+
+## Free-text lines and inline items (INV-11)
+
+The lines section has three ways to add a line: **Add item** (INV-4's picker),
+**Free-text line**, and **New catalog item** (only with `setup.catalog.manage`).
+Details: [`invoice-lines.md`](invoice-lines.md).
