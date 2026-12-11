@@ -44,6 +44,8 @@
 
 ## Product sign-off: web change for staff
 
+**Signed off by the owner on 2026-12-12**, after the push of `c74213d0`.
+
 - **Who:** assigned-branch staff who have the Offline Reconciliation page on
   the web.
 - **Before:** they saw every branch's offline invoices and notices.
@@ -120,6 +122,8 @@ That is one row for the single AC4 device attempt.
 | 0 | all skipped | **Harness:** zsh passed the seed's defines as one argument | Split them (`${=DEFINES}`) |
 | 1 | AC1 admin and AC4 passed; staff test failed after its scope checks | **Test:** the notice screen shows the server serial twice, and the test expected one | Expect at least one |
 | 2 (staff test only) | **passed** | | |
+
+The device validation was not a single run. Run 0 never started a test. Run 1 passed AC1 (administrator) and AC4; its staff test failed on a test-side check after the staff branch-scope checks had passed. Only that test was re-run, to put the other-branch notice (404) on the device; the harness spec already proves it.
 
 The failure was test-side. The app answered as expected on every read in
 both runs.
