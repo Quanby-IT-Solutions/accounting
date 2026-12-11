@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- INV-12: photograph a source document for OCR. Asked only when the
-         user taps Take photo; file upload works without it. -->
+    <!-- INV-12 and ACC-6: photograph a source document for OCR, or the
+         user's own profile photo or signature. Asked only when the user taps
+         the camera button; choosing a file works without it. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
