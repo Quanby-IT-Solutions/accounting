@@ -51,7 +51,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   void _leaveIfDenied(Access? previous, Access next) {
-    final location = GoRouterState.of(context).matchedLocation;
+    final location = shellLocation(context);
     final destination = destinationFor(location);
     if (destination == null) return;
     // Only a destination that WAS allowed is left. A first load (no previous
@@ -74,7 +74,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       if (now != null && !next.isLoading) _leaveIfDenied(previous?.value, now);
     });
     final access = ref.watch(accessProvider);
-    final location = GoRouterState.of(context).matchedLocation;
+    final location = shellLocation(context);
     final current = access.value;
 
     final tabs = current == null
@@ -542,6 +542,18 @@ class MoreScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The location on screen right now, read from the router's live
+/// configuration (and rebuilt when it changes).
+///
+/// Not GoRouterState.of(context).matchedLocation: that is the state the
+/// shell page was built with, and it can keep a sub-screen's location after
+/// that sub-screen is popped, which left its title and ← on the tab root
+/// (P37-N1).
+String shellLocation(BuildContext context) {
+  final router = GoRouter.of(context);
+  return router.routerDelegate.currentConfiguration.uri.path;
 }
 
 /// Whether the shell app bar shows ← on [location] (U1, U1b): a More
