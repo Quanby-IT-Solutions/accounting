@@ -12,6 +12,10 @@
 
 ## Owner decisions (2026-12-11)
 
+All four were asked and answered before any code was written, including the
+backend audit change. CRD-3 is not an FND ticket, so no separate plan review
+applies.
+
 - **Capability: "Align with server".** `credit.memo.approve` is now write on
   either invoice grant, the server's rule for approve and reject. It was
   write on `/accounting/credit-memo`. No existing test changed, and the
@@ -157,6 +161,7 @@ The same read showed:
 | Device `integration_test/credit_decision_test.dart` | 2 passed (one run) |
 | Backend jest (invoice-credits, page-access metadata) | 17 passed (existing specs unmodified) |
 | Backend prettier, eslint (controller), typecheck | clean (pre-existing typecheck issues only) |
-| Backend e2e `credit-approval.e2e-spec.ts` (harness) | 3 passed (the first run failed in the new spec's own setup: the rejection test used the whole line, leaving no value for the 403 test's memo; fixed in the spec) |
+| Backend e2e `credit-approval.e2e-spec.ts` (harness) | 3 passed (the first run failed in the new spec's own setup: the rejection test used the whole line, leaving no value for the 403 test's memo; fixed in the spec; the second run of the fixed spec passed all 3, including the reservation-release and audited-403 tests) |
+| Contracts `node --test` (`pnpm --filter @repo/contracts test`) | 182 passed (contracts unchanged; run once for completeness) |
 | `scripts/ci-unit-tests.sh` | Jest all passed; pre-existing node failures above |
 | Sandbox audit SELECT | 1 row per forced decision; memo states as expected |
