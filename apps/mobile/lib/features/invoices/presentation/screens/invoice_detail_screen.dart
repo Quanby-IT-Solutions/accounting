@@ -10,6 +10,8 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/delivery/data/buyer_link.dart';
+import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/presentation/providers/document_retry_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
@@ -70,6 +72,11 @@ class InvoiceDetailScreen extends ConsumerWidget {
             _Facts(invoice: invoice, buyerHint: buyerHint),
             // INV-8: Edit draft, or why a posted invoice can't be edited.
             InvoiceEditEntry(invoice: invoice),
+            // DLV-1: only an issued electronic invoice can be shared.
+            if (canShareWithBuyer(invoice)) ...[
+              const SizedBox(height: 16),
+              BuyerLinkButton(invoiceId: invoice.id),
+            ],
             const SizedBox(height: 24),
             if (invoice.isDraft)
               _DraftPreview(invoice: invoice)

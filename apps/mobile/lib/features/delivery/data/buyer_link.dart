@@ -1,0 +1,107 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/features/invoices/data/invoice_register.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:share_plus/share_plus.dart';
+
+part 'buyer_link.g.dart';
+
+/// The server answered something that is not a buyer link. Shown as failed;
+/// the answer itself is never logged or shown (it may hold a token, P14).
+class MalformedBuyerLink implements Exception {
+  const MalformedBuyerLink();
+
+  @override
+  String toString() => 'MalformedBuyerLink';
+}
+
+/// A buyer link from `einvoiceFunctional.createBuyerLink` (DLV-1, M13): an
+/// expiring bearer link, never permanent access. Held only in memory: never
+/// cached, logged, sent to analytics or put in an error.
+class BuyerLink {
+  const BuyerLink({
+    required this.url,
+    required this.expiresAt,
+    required this.invoiceNo,
+  });
+
+  final String url;
+  final DateTime expiresAt;
+  final String invoiceNo;
+
+  /// Never the link itself (P14).
+  @override
+  String toString() => 'BuyerLink(expiresAt: $expiresAt)';
+}
+
+BuyerLink parseBuyerLink(Object? body) {
+  if (body is! Map) throw const MalformedBuyerLink();
+  final url = body['buyerUrl'];
+  final expires = body['expiresAt'];
+  final invoiceNo = body['invoiceNo'];
+  if (url is! String || expires is! String || invoiceNo is! String) {
+    throw const MalformedBuyerLink();
+  }
+  final uri = Uri.tryParse(url);
+  final expiresAt = DateTime.tryParse(expires);
+  if (uri == null ||
+      !(uri.isScheme('https') || uri.isScheme('http')) ||
+      uri.userInfo.isNotEmpty ||
+      uri.pathSegments.length < 2 ||
+      uri.pathSegments[uri.pathSegments.length - 2] != 'buyer-invoice' ||
+      uri.pathSegments.last.isEmpty ||
+      expiresAt == null) {
+    throw const MalformedBuyerLink();
+  }
+  return BuyerLink(url: url, expiresAt: expiresAt, invoiceNo: invoiceNo);
+}
+
+/// The server's own rule for a shareable invoice (`buyerInvoiceIsShareable`):
+/// issued (posted, paid or partly paid), electronic (not a draft, historical
+/// import or paper record) and not awaiting payment confirmation. The server
+/// still decides on every request.
+bool canShareWithBuyer(InvoiceDetail invoice) =>
+    invoice.source == InvoiceSource.electronic &&
+    const {'posted', 'paid', 'partially_paid'}.contains(invoice.status) &&
+    invoice.paymentStatus != 'unconfirmed';
+
+/// `POST /einvoice/buyer-link`. Sent through the shared Dio (WSP-4 pauses it
+/// while access is rechecked) **without** an `Idempotency-Key`: the backend's
+/// idempotency receipt would store the answer, and with it the token, in
+/// plain text. Not replay-safe, so never resent (write register).
+class BuyerLinkRepository {
+  BuyerLinkRepository(this._dio);
+
+  final Dio _dio;
+
+  Future<BuyerLink> create(int invoiceId) async {
+    final response = await _dio.post<Object?>(
+      ApiConstants.buyerLink,
+      data: {'id': invoiceId},
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    return parseBuyerLink(response.data);
+  }
+}
+
+@riverpod
+BuyerLinkRepository buyerLinkRepository(Ref ref) =>
+    BuyerLinkRepository(ref.watch(dioProvider));
+
+/// Copy and the OS share sheet. Behind a provider so tests use a fake.
+class BuyerLinkSharer {
+  const BuyerLinkSharer();
+
+  Future<void> copy(String url) => Clipboard.setData(ClipboardData(text: url));
+
+  Future<void> share(String url, {required String subject, Rect? origin}) =>
+      SharePlus.instance.share(
+        ShareParams(text: url, subject: subject, sharePositionOrigin: origin),
+      );
+}
+
+@Riverpod(keepAlive: true)
+BuyerLinkSharer buyerLinkSharer(Ref ref) => const BuyerLinkSharer();

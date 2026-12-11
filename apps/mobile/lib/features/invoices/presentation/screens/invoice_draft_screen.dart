@@ -17,6 +17,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_edit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
@@ -361,6 +362,8 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                       failed: taxes.hasError && !taxes.hasValue,
                       onRetry: () => ref.invalidate(invoiceTaxOptionsProvider),
                     ),
+                    const Divider(height: 32),
+                    InvoiceBenefitSection(controller: _draft),
                     const Divider(height: 32),
                     InvoiceNotesSection(
                       controller: _draft,

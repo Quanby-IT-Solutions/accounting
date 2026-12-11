@@ -47,7 +47,7 @@ A key is **granted in the UI** when every server fact in its row is true. Server
 | `invoice.draft.write` | write on `/accounting/sales-invoice` and a concrete branch; create and post are also disabled until `GET /setup/state` says the seller is ready (WSP-3). Setup skip and finish need administrator authority and `/accounting/company-profile`; refusals are audited (`module setup`) | WSP-3, INV-4, INV-5, INV-9 to INV-14, OFF-1 to OFF-4 |
 | `invoice.post.write` | `invoice.draft.write` (the server rechecks scope, series and readiness) | INV-6, INV-7, INV-8 |
 | `invoice.document.retry` | write on `/accounting/sales-invoice` | INV-3 |
-| `invoice.delivery.send` | write on `/accounting/sales-invoice` | DLV-1, DLV-2 |
+| `invoice.delivery.send` | write on `/accounting/sales-invoice` (a refused buyer-link creation, `einvoiceFunctional.createBuyerLink`, is audited: `module sales-invoice`, entity "Buyer invoice link") | DLV-1, DLV-2 |
 | `credit.memo.view` | either invoice grant, `/accounting/sales-invoice` or `/accounting/sales-invoice-official-receipt` (the server checks the credit histories and memo PDF, `invoiceCredits.listCreditMemos`, `listRefunds`, `creditMemoPdf`, against `/accounting/sales-invoice`, which `isRouteAllowedByUser` opens for either; the web opens its Credit Memo page the same way; the `/accounting/credit-memo` grant alone opens nothing). A refusal of those three reads is audited (`module invoice-credits`) | CRD-1 |
 | `credit.memo.request` | write on `/accounting/credit-memo` | CRD-2 |
 | `credit.memo.approve` | write on `/accounting/credit-memo` (no separate person is enforced today) | CRD-3 |

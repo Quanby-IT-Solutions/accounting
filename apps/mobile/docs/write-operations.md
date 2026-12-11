@@ -43,6 +43,7 @@ and a changed body with the same key is refused with 409.
 | `invoice.create`, historical (Save Historical Draft) | `POST /sales-invoice-official-receipt/invoices` | the draft-save body with `recordOrigin: "historical"`, the source facts, both confirmation flags `false` | the `operation_record` UUID, saved with the payload before dispatch | **No** (the `invoice.create` row and value; never resent automatically). Server: the record stays a draft with no number, payment or journal; the same key and body return the stored record and no second record is made; a changed body with that key is a 409. After a lost answer the app shows "Outcome unknown"; only the user's Try again resends, with the same key and payload. | `historical-invoice-capture.e2e-spec.ts` (written, not run: no Docker here) | INV-14 |
 | post attempt on a historical draft (`salesInvoices.post`) | `POST /sales-invoice-official-receipt/invoices/{id}/post` | `{}` | **none**: one request per tap, never resent | Not a `WriteOperation` (see [`historical-records.md`](historical-records.md#posting)). The server's guard refuses an unconfirmed historical draft with a 400 and writes nothing; posting is keyed by the record ID and an already posted invoice is returned unchanged, so a repeated tap can't issue twice. | `historical-invoice-capture.e2e-spec.ts` › post refused (not run) | INV-14 |
 
+| buyer link (`einvoiceFunctional.createBuyerLink`) | `POST /einvoice/buyer-link` | `{id}` | **none**: no `Idempotency-Key`, one request per tap, never resent | **No, by design.** A keyed receipt would store the answer, and with it the bearer token, in plain text (`gam_page_collections`), while `buyer_invoice_links` keeps only `token_hash` (P14). Each creation is a new 7-day link; an earlier one stays valid until it expires. After a lost answer the app says no link was confirmed; the next tap makes a new link. | `buyer-link.e2e-spec.ts` (two creations, two links; no receipt holds the token) | DLV-1 |
 
 ## oRPC routes (INV-6)
 
@@ -81,6 +82,13 @@ INV-9 (tax, discount and CWT review in the invoice editor) adds no row and no
 is not a write: it saves nothing and takes no `Idempotency-Key`. The tax, discount
 and CWT entries only change what the existing INV-6 `invoice.create` body carries,
 which stays not replay-safe. See [`invoice-tax-review.md`](invoice-tax-review.md).
+
+## INV-10 adds no write
+
+INV-10 (statutory benefit in the invoice editor) adds no row and no
+`WriteOperation`. The beneficiary and verification ride on the preview, which
+is not a write, and on the existing INV-6 `invoice.create` body, which stays not
+replay-safe. See [`invoice-statutory-benefit.md`](invoice-statutory-benefit.md).
 
 ## Adding a row
 

@@ -117,4 +117,8 @@ class ApiConstants {
   /// An invoice's credit memos (`invoiceCredits.listCreditMemos`), its
   /// refunds (`/refunds`) and a posted memo's PDF (`/{id}/pdf`) (CRD-1).
   static String get invoiceCredits => '$versionedUrl/invoice-credits';
+
+  /// A buyer link for an issued invoice (`einvoiceFunctional.createBuyerLink`,
+  /// DLV-1).
+  static String get buyerLink => '$versionedUrl/einvoice/buyer-link';
 }
