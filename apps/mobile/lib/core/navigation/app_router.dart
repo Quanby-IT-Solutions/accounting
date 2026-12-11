@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/tax_settings_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
@@ -306,6 +307,8 @@ GoRouter appRouter(Ref ref) {
                 'customers' => const CustomersScreen(),
                 // Products and services (SET-8).
                 'products-services' => const ProductsServicesScreen(),
+                // Tax settings (SET-4).
+                'tax-settings' => const TaxSettingsScreen(),
                 _ => DestinationPage(destination),
               },
             ),
