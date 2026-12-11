@@ -29,7 +29,7 @@ class ListFooter extends StatelessWidget {
     this.onRetry,
     this.loadMoreLabel = 'Load more',
     this.endText,
-    this.errorText = 'Couldn’t load more. Check your connection.',
+    this.errorText = "Couldn't load more. Check your connection.",
   });
 
   final ListFooterState state;
