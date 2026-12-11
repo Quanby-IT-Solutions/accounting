@@ -83,6 +83,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   /// Whether [_lastScan] was applied without review (INV-13 AC1).
   bool _autoApplied = false;
 
+  /// P7-1: entries applied from [_lastScan], for the summary under Scan.
+  int _appliedFields = 0;
+
   @override
   void initState() {
     super.initState();
@@ -236,10 +239,12 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     final proposal = proposeInvoice(result);
     // INV-13 AC1: a strong result fills an empty editor on its own.
     final auto = proposal.strong && !_draft.hasInput && !_draft.locked;
-    if (auto) _draft.applyOcr(OcrApplyChoice.auto(proposal));
+    final autoChoice = OcrApplyChoice.auto(proposal);
+    if (auto) _draft.applyOcr(autoChoice);
     setState(() {
       _lastScan = result;
       _autoApplied = auto;
+      _appliedFields = auto ? autoChoice.fieldCount : 0;
     });
     if (!auto) await _review();
   }
@@ -258,7 +263,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     );
     if (choice == null || !mounted || !identical(scan, _lastScan)) return;
     if (!sameWorkspace(workspace, ref.read(currentWorkspaceProvider))) return;
-    _draft.applyOcr(choice);
+    if (_draft.applyOcr(choice)) {
+      // P7-1: the summary now says what was applied.
+      setState(() {
+        _autoApplied = false;
+        _appliedFields += choice.fieldCount;
+      });
+    }
   }
 
   @override
@@ -271,6 +282,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
         setState(() {
           _lastScan = null;
           _autoApplied = false;
+          _appliedFields = 0;
         });
       }
     });
@@ -335,6 +347,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                         onScan: _scan,
                         lastScan: _lastScan,
                         autoApplied: _autoApplied,
+                        appliedFields: _appliedFields,
                         onReview: _review,
                       ),
                       const Divider(height: 32),
