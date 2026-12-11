@@ -61,6 +61,8 @@ state are read again.
 | turn two-factor off | `POST /auth/two-factor/disable` | `{password}` | **No**: it replaces the session. | pending: backend spec not written (handed off) |
 
 The `/auth` routes are served by Better Auth, which ignores `Idempotency-Key`.
+| password reset request (`users.requestForgotPassword`) | `POST /users/forgot-password/request` | `{email}` | **none**: before sign-in, so the server has no user to keep a receipt for | **No**: never resent automatically. Each accepted request replaces the earlier link and counts against the server's rate limit. | `apps/backend/src/modules/v1/users/users-security.spec.ts` (limits); app: `password_recovery_test.dart` | ACC-3 |
+| password reset completion (`users.completeForgotPassword`) | `POST /users/forgot-password/reset` | `{email, token, newPassword}`; never stored | **none** (as above) | **No**: never resent automatically. The token works once. After a lost answer the app says the password may already have changed. | app: `password_recovery_test.dart` | ACC-3 |
 
 ## oRPC routes (INV-6)
 

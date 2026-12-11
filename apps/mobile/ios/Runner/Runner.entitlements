@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Universal links (ACC-3). Entitlements cannot read APP_LINK_HOSTS, so
+	     the web hosts are listed here; lib/core/navigation/app_links.dart still
+	     checks every link against that define. Each host must serve
+	     /.well-known/apple-app-site-association. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:qcas.quanbyit.com</string>
+		<string>applinks:qaccounting.quanbyit.com</string>
+	</array>
+</dict>
+</plist>

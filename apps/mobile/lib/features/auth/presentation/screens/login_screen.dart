@@ -223,6 +223,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   TextButton(
                     onPressed: isLoading
                         ? null
+                        : () => context.push(
+                            '/forgot-password',
+                            extra: _emailController.text.trim(),
+                          ),
+                    child: const Text('Forgot password?'),
+                  ),
+                  TextButton(
+                    onPressed: isLoading
+                        ? null
                         : () => context.go(AppRoutes.register),
                     child: const Text('Create account'),
                   ),

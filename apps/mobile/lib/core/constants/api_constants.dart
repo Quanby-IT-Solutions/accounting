@@ -87,6 +87,12 @@ class ApiConstants {
   static String userEsign(String userId) => '${user(userId)}/esign';
   static String get uploadSingle => '$versionedUrl/upload/single';
   static String get uploadContent => '$versionedUrl/upload/content';
+  /// Password recovery before sign-in (`users.requestForgotPassword` and
+  /// `users.completeForgotPassword`, ACC-3).
+  static String get requestForgotPassword =>
+      '$versionedUrl/users/forgot-password/request';
+  static String get completeForgotPassword =>
+      '$versionedUrl/users/forgot-password/reset';
 
   // Email second factor (Better Auth twoFactor plugin, ACC-1).
   static String get sendSignInCode => '$versionedUrl/auth/two-factor/send-otp';
