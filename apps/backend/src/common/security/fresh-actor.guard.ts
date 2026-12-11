@@ -28,6 +28,7 @@ import {
 import { parseWorkspaceBranchHeader, resolveCompanyBranchScope } from "./company-branch-scope"
 import { assertActionPageAccess, requirementApplies } from "./page-access"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
+import { isSelfProfileChange } from "./self-profile"
 import { bindWorkspaceActor } from "./workspace-context"
 
 const WORKSPACE_CHANGED_MESSAGE = "Workspace changed. Reload before continuing."
@@ -171,9 +172,20 @@ export class FreshActorGuard implements CanActivate {
 			REQUIRED_PAGE_ACCESS,
 			[context.getHandler(), context.getClass()]
 		)
+		// SET-9: a profile-only edit of the user's own account is not user administration.
+		const isOwnProfileEdit =
+			request.method === "PATCH" && pathname === ownPath && isSelfProfileChange(request.body)
+		const isUserAdministration = Boolean(
+			declaredPages && "userAdministration" in declaredPages && !isOwnProfileEdit
+		)
 		// An OCR scan needs an invoice entry page only for a sales invoice (INV-12).
 		const requiredPages =
-			declaredPages && requirementApplies(declaredPages, request) ? declaredPages : undefined
+			declaredPages &&
+			("userAdministration" in declaredPages
+				? isUserAdministration
+				: requirementApplies(declaredPages, request))
+				? declaredPages
+				: undefined
 		// Opt-in (DSH-1, WSP-3): a marked endpoint's refusals are audited.
 		const audit = this.reflector.getAllAndOverride<PageDenialAudit>(AUDIT_PAGE_DENIAL, [
 			context.getHandler(),
@@ -211,6 +223,7 @@ export class FreshActorGuard implements CanActivate {
 			pathname?.startsWith("/users") &&
 			!isOwnAccountChange
 		) {
+			await auditRefusal("administrator_required")
 			throw new ForbiddenException("Company administrator access is required for user management")
 		}
 		if (requiredPages) {
@@ -220,6 +233,11 @@ export class FreshActorGuard implements CanActivate {
 				if (error instanceof ForbiddenException) await auditRefusal("page_grant")
 				throw error
 			}
+		}
+		// SET-9: a page grant alone is not enough to administer staff accounts.
+		if (isUserAdministration && !actor.isAdmin && !isPlatformAdministrator(actor.id)) {
+			await auditRefusal("administrator_required")
+			throw new ForbiddenException("Company administrator access is required for user management")
 		}
 		request.session = { ...session, user: { ...session.user, ...actor } }
 		request.user = request.session.user

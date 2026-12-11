@@ -6,6 +6,7 @@ import {
 	COMPANY_ADMIN_APP_ROUTE_PATHS,
 	CORE_APP_ROUTE_PATHS,
 	isRouteAllowedByUser,
+	USER_MANAGEMENT_ROUTE,
 	type AppRoutePath,
 } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
@@ -36,6 +37,7 @@ export function requiredActionPages(
 	request: { body?: unknown; params?: unknown; query?: unknown }
 ): readonly AppRoutePath[] {
 	if ("routes" in requirement) return requirement.routes
+	if ("userAdministration" in requirement) return [USER_MANAGEMENT_ROUTE]
 	if ("ocrDocument" in requirement)
 		return requirementApplies(requirement, request) ? OCR_INVOICE_PAGES : []
 	if ("customerMutation" in requirement)

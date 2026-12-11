@@ -45,6 +45,7 @@ import {
 	requireCurrentActor,
 	requireHomeActor,
 } from "@/common/security/actor-policy"
+import { isSelfProfileChange } from "@/common/security/self-profile"
 import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
 import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
 
@@ -907,6 +908,17 @@ export class UsersService {
 		return this.hydrateOne(user)
 	}
 
+	/** SET-9: nobody changes their own role or deactivates themself. */
+	private assertNotSelfDemotion(current: UserRow, change: UpdateUserDto) {
+		// Legacy role labels count as Admin, as the users contract returns them.
+		const currentRole = current.role === "accountant" ? "accountant" : "super_administrator"
+		const roleChanged = change.role !== undefined && change.role !== currentRole
+		if (roleChanged || (current.isAdmin && change.isAdmin === false))
+			throw new BadRequestException("You cannot change your own role.")
+		if (change.isSuspended === true && !current.isSuspended)
+			throw new BadRequestException("You cannot delete or deactivate your own account.")
+	}
+
 	/**
 	 * Update a user
 	 */
@@ -916,21 +928,7 @@ export class UsersService {
 		updateUserDto = Object.fromEntries(
 			Object.entries(updateUserDto).filter(([, value]) => value !== undefined)
 		)
-		const selfFields = new Set([
-			"id",
-			"name",
-			"firstname",
-			"lastname",
-			"fullname",
-			"phoneNumber",
-			"address",
-			"nationality",
-			"birthdate",
-			"gender",
-			"image",
-		])
-		const selfProfileOnly =
-			id === actorId && Object.keys(updateUserDto).every(key => selfFields.has(key))
+		const selfProfileOnly = id === actorId && isSelfProfileChange(updateUserDto)
 		const actor = await (
 			selfProfileOnly || updateUserDto.clientWorkspaceIds !== undefined
 				? requireHomeActor
@@ -1078,6 +1076,8 @@ export class UsersService {
 						await this.assertAnotherActiveUserManagementAdmin(id)
 					}
 				}
+				// After the last-Admin rule, which keeps its own message.
+				if (id === actor.id) this.assertNotSelfDemotion(currentUser, updateUserDto)
 
 				const [row] = await tx
 					.update(users)
