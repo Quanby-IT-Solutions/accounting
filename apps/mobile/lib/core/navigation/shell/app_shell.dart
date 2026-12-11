@@ -7,6 +7,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/setup/presentation/screens/staff_access_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -314,6 +315,8 @@ class DestinationPage extends ConsumerWidget {
           'This screen arrives with ${destination.ticket}.',
           style: theme.textTheme.bodyMedium,
         ),
+        // Staff page grants and branch (SET-10).
+        if (destination.id == 'user-management') const StaffAccessEntry(),
         DestinationActions(destination),
       ],
     );

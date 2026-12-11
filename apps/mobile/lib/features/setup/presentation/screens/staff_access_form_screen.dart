@@ -1,0 +1,295 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/setup/data/staff_access.dart';
+import 'package:mobile/features/setup/data/staff_users.dart';
+import 'package:mobile/features/setup/presentation/providers/staff_access_provider.dart';
+import 'package:mobile/features/setup/presentation/providers/staff_users_provider.dart';
+import 'package:mobile/features/workspace/data/workspace_models.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+
+/// One staff member's assigned branch and page checklist (SET-10, M23).
+class StaffAccessFormScreen extends ConsumerStatefulWidget {
+  const StaffAccessFormScreen({super.key, required this.userId});
+
+  final String userId;
+
+  @override
+  ConsumerState<StaffAccessFormScreen> createState() =>
+      _StaffAccessFormScreenState();
+}
+
+class _StaffAccessFormScreenState extends ConsumerState<StaffAccessFormScreen> {
+  Object? _workspace;
+
+  @override
+  void initState() {
+    super.initState();
+    _workspace = ref.read(currentWorkspaceProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A switch closes the screen: another company's selection is never kept
+    // or sent (P03).
+    ref.listen(currentWorkspaceProvider, (_, next) {
+      if (next != _workspace && mounted) Navigator.of(context).maybePop();
+    });
+    final access = ref.watch(accessProvider).value;
+    final provider = staffAccessUserProvider(widget.userId);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Pages and branch')),
+      body: access == null
+          ? const StateView(ViewState.loading)
+          : !access.grant(GrantRoutes.userManagement)
+          ? const StateView(ViewState.denied)
+          : switch (ref.watch(provider)) {
+              AsyncData(:final value?) => _AccessForm(user: value),
+              AsyncData() => const Center(
+                child: Text('This user is no longer in this company.'),
+              ),
+              AsyncError(:final error) => StateView(
+                viewStateForError(error),
+                onRetry: () => ref.invalidate(provider),
+              ),
+              _ => const StateView(ViewState.loading),
+            },
+    );
+  }
+}
+
+class _AccessForm extends ConsumerStatefulWidget {
+  const _AccessForm({required this.user});
+
+  final StaffUser user;
+
+  @override
+  ConsumerState<_AccessForm> createState() => _AccessFormState();
+}
+
+class _AccessFormState extends ConsumerState<_AccessForm> {
+  /// The account as it was when the form opened; changes are measured
+  /// against it.
+  late final StaffUser _saved = widget.user;
+  late final Set<String> _pages = {dashboardPage, ..._saved.allowedRoutes};
+  late int? _branchId = _saved.branchId;
+  String? _branchError;
+  String? _banner;
+  bool _busy = false;
+
+  /// The intent's key and the body it stands for, kept until the server
+  /// answers (P08, P09).
+  String? _key;
+  String? _keyBody;
+
+  /// Why this account's access is only shown, never edited here.
+  String? get _fixed {
+    if (_saved.isPlatformAdmin) {
+      return 'Platform administrator accounts are managed elsewhere.';
+    }
+    return switch (_saved.role) {
+      StaffRole.admin =>
+        'An Admin works in all of the company’s branches with every company '
+            'page. There is nothing to assign.',
+      StaffRole.other =>
+        'This older account has no role. Choose a role for it in User '
+            'Management before changing its access.',
+      StaffRole.accountant => null,
+    };
+  }
+
+  Future<void> _save(List<BranchWorkspace> branches) async {
+    if (_busy) return;
+    final active = branches.any((b) => b.id == _branchId);
+    setState(() {
+      _branchError = active ? null : 'Choose an active branch.';
+      _banner = active ? null : 'Not saved. Choose a branch.';
+    });
+    if (!active) return;
+    final changes = staffAccessChanges(
+      savedPages: _saved.allowedRoutes,
+      pages: _pages,
+      savedBranchId: _saved.branchId,
+      branchId: _branchId,
+    );
+    if (changes.isEmpty) {
+      Navigator.of(context).pop('No changes to save');
+      return;
+    }
+    final workspace = ref.read(currentWorkspaceProvider);
+    bool stillHere() =>
+        mounted && ref.read(currentWorkspaceProvider) == workspace;
+    setState(() => _busy = true);
+    final intent = jsonEncode(changes);
+    if (_keyBody != intent) {
+      _keyBody = intent;
+      _key = newIdempotencyKey();
+    }
+    try {
+      await ref
+          .read(staffUserRepositoryProvider)
+          .update(_saved.id, changes, key: _key!);
+      if (!mounted || !stillHere()) return;
+      ref.invalidate(staffUsersProvider);
+      Navigator.of(context).pop('Access saved');
+    } on DioException catch (error) {
+      if (error.error is StaleContextResponse || !stillHere()) return;
+      final refusal = staffUserRefusalOf(error);
+      setState(() {
+        if (!responseLost(error)) _keyBody = null;
+        if (refusal != null) {
+          _banner = 'Not saved: ${refusal.message}';
+        } else if (error.response?.statusCode == 403) {
+          _banner =
+              'Not saved. The server did not accept this change for your '
+              'account in this workspace.';
+        } else if (error.error is WritesPaused) {
+          _banner = 'Not saved: $checkingAccessReason';
+        } else {
+          _banner = responseLost(error)
+              ? 'The answer was lost. Your choices are kept; save again to '
+                    'send the same change.'
+              : 'Not saved. Your choices are kept. Try again.';
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final availability = access == null
+        ? ActionAvailability.hidden
+        : actionAvailability(
+            access,
+            Capability.setupUserManage,
+            revalidation: ref.watch(resumeRevalidationProvider),
+          );
+    final fixed = _fixed;
+    final canEdit =
+        availability == ActionAvailability.enabled && fixed == null && !_busy;
+    final branches = fixed == null ? ref.watch(staffBranchesProvider) : null;
+    // Not a lazy list: the whole checklist is laid out and read in order.
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(_saved.name, style: theme.textTheme.headlineSmall),
+          ),
+          Text(_saved.email),
+          const SizedBox(height: 12),
+          if (availability != ActionAvailability.enabled)
+            _note(
+              disabledReason(availability) ??
+                  'Only a company Admin can manage users.',
+            ),
+          if (fixed != null) _note(fixed),
+          if (branches != null) ...[
+            ..._branch(branches, canEdit),
+            for (final (category, pages) in staffPageGroups) ...[
+              Semantics(
+                header: true,
+                child: Text(category, style: theme.textTheme.titleSmall),
+              ),
+              for (final page in pages)
+                CheckboxListTile(
+                  key: ValueKey('page-${page.route}'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(page.label),
+                  subtitle: page.route == dashboardPage
+                      ? const Text('Always included')
+                      : null,
+                  value: _pages.contains(page.route),
+                  onChanged: canEdit && page.route != dashboardPage
+                      ? (on) => setState(() {
+                          on == true
+                              ? _pages.add(page.route)
+                              : _pages.remove(page.route);
+                        })
+                      : null,
+                ),
+              const SizedBox(height: 8),
+            ],
+          ],
+          if (_banner case final banner?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                banner,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          if (branches != null &&
+              availability != ActionAvailability.hidden &&
+              availability != ActionAvailability.readOnly) ...[
+            const SizedBox(height: 8),
+            _note('Saving a change signs this person out of their sessions.'),
+            FilledButton(
+              onPressed: canEdit && branches.hasValue
+                  ? () => _save(branches.requireValue)
+                  : null,
+              child: Text(_busy ? 'Saving…' : 'Save access'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _branch(
+    AsyncValue<List<BranchWorkspace>> branches,
+    bool canEdit,
+  ) => switch (branches) {
+    AsyncData(:final value) => [
+      DropdownButtonFormField<int>(
+        key: const ValueKey('branch'),
+        // A branch that is no longer active is not offered.
+        initialValue: value.any((b) => b.id == _branchId) ? _branchId : null,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: 'Assigned branch',
+          helperText: 'Staff work only in their assigned branch.',
+          errorText: _branchError,
+          border: const OutlineInputBorder(),
+        ),
+        items: [
+          for (final branch in value)
+            DropdownMenuItem(value: branch.id, child: Text(branch.label)),
+        ],
+        onChanged: canEdit ? (id) => setState(() => _branchId = id) : null,
+      ),
+      const SizedBox(height: 16),
+    ],
+    AsyncError() => [
+      _note('Branches could not be loaded.'),
+      TextButton(
+        onPressed: () => ref.invalidate(staffBranchesProvider),
+        child: const Text('Retry'),
+      ),
+    ],
+    _ => const [LinearProgressIndicator(), SizedBox(height: 16)],
+  };
+
+  Widget _note(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+  );
+}
