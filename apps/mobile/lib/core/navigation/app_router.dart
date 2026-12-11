@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/account/presentation/screens/account_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
@@ -321,6 +322,9 @@ GoRouter appRouter(Ref ref) {
             GoRoute(
               path: destination.path,
               builder: (context, state) => switch (destination.id) {
+                // Own profile, avatar and signature (ACC-6). Gated by the
+                // screen: without the grant it opens read-only.
+                'account' => const AccountScreen(),
                 // The dashboard's own screen (DSH-1).
                 'dashboard' => const DashboardScreen(),
                 // The invoice register (INV-1).

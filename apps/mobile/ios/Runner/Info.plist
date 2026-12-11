@@ -27,9 +27,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>The camera is used only when you photograph a paper invoice, so it can be scanned into an invoice draft.</string>
+	<string>The camera is used only when you photograph a paper invoice to scan it, or take your own profile photo or signature.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Your photos are used only when you choose a picture of an invoice, so it can be scanned into an invoice draft.</string>
+	<string>Your photos are used only when you choose a picture of an invoice to scan, or your own profile photo or signature.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

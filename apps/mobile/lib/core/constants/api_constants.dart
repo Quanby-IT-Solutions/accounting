@@ -79,6 +79,15 @@ class ApiConstants {
   static String resetPassword(String userId) =>
       '$versionedUrl/users/${Uri.encodeComponent(userId)}/reset-password';
 
+  // The signed-in user's own account (ACC-6): `users.get` and `users.update`,
+  // `users.getEsign` and `users.setEsign`, and the validated upload with its
+  // authorised download.
+  static String user(String userId) =>
+      '$versionedUrl/users/${Uri.encodeComponent(userId)}';
+  static String userEsign(String userId) => '${user(userId)}/esign';
+  static String get uploadSingle => '$versionedUrl/upload/single';
+  static String get uploadContent => '$versionedUrl/upload/content';
+
   // Email second factor (Better Auth twoFactor plugin, ACC-1).
   static String get sendSignInCode => '$versionedUrl/auth/two-factor/send-otp';
   static String get verifySignInCode =>

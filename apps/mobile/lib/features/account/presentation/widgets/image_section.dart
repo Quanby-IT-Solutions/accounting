@@ -1,0 +1,331 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/features/account/data/account_image.dart';
+import 'package:mobile/features/account/data/account_profile.dart';
+import 'package:mobile/features/account/presentation/providers/account_provider.dart';
+import 'package:mobile/features/invoices/data/ocr_capture.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+
+/// The two images a user keeps on their own account.
+enum AccountImageSlot {
+  avatar(
+    title: 'Profile photo',
+    noun: 'photo',
+    takeLabel: 'Take photo now',
+    folder: 'profile',
+    maxSide: avatarMaxSide,
+    empty: 'No photo saved.',
+  ),
+  signature(
+    title: 'Signature',
+    noun: 'signature',
+    takeLabel: 'Photograph signature',
+    folder: 'signatures',
+    maxSide: signatureMaxSide,
+    empty: 'No signature saved.',
+  );
+
+  const AccountImageSlot({
+    required this.title,
+    required this.noun,
+    required this.takeLabel,
+    required this.folder,
+    required this.maxSide,
+    required this.empty,
+  });
+
+  final String title;
+  final String noun;
+  final String takeLabel;
+  final String folder;
+  final double maxSide;
+  final String empty;
+}
+
+/// One image: preview, pick (camera, photos or a file), save and remove.
+/// Saving uploads the file, then stores its URL for [userId], the signed-in
+/// user. A failure keeps the picked image.
+class ImageSection extends ConsumerStatefulWidget {
+  const ImageSection({
+    super.key,
+    required this.slot,
+    required this.userId,
+    required this.saved,
+    required this.canEdit,
+  });
+
+  final AccountImageSlot slot;
+  final String userId;
+  final String? saved;
+  final bool canEdit;
+
+  @override
+  ConsumerState<ImageSection> createState() => _ImageSectionState();
+}
+
+class _ImageSectionState extends ConsumerState<ImageSection> {
+  late String? _saved = widget.saved;
+  PreparedImage? _picked;
+
+  /// The picked image's URL once uploaded, so a retry does not upload again.
+  String? _uploaded;
+  String? _error;
+  String? _notice;
+  bool _busy = false;
+
+  /// The save's key and the value it saves, kept until the server answers.
+  (String?, String)? _intent;
+
+  AccountImageSlot get _slot => widget.slot;
+
+  Future<void> _pick(
+    Future<Uint8List?> Function(AccountImagePicker picker) source,
+  ) async {
+    if (_busy || !widget.canEdit) return;
+    final picker = ref.read(accountImagePickerProvider);
+    final clean = ref.read(signatureCleanerProvider);
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final bytes = await source(picker);
+      if (bytes == null || !mounted) return;
+      var image = await prepareAccountImage(
+        bytes,
+        convertHeic: picker.convertHeic,
+      );
+      if (_slot == AccountImageSlot.signature) image = await clean(image);
+      if (!mounted) return;
+      setState(() {
+        _picked = image;
+        _uploaded = null;
+        _intent = null;
+      });
+    } on OcrCaptureProblem catch (problem) {
+      if (mounted) setState(() => _error = problem.message);
+    } on AccountImageProblem catch (problem) {
+      if (mounted) setState(() => _error = problem.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Stores [value] (an uploaded file's URL, or `null` to remove).
+  Future<void> _store(String? value) async {
+    final previous = _intent;
+    final intent = previous != null && previous.$1 == value
+        ? previous
+        : (value, newIdempotencyKey());
+    _intent = intent;
+    final repository = ref.read(accountRepositoryProvider);
+    switch (_slot) {
+      case AccountImageSlot.avatar:
+        await repository.update(widget.userId, {
+          'image': value,
+        }, key: intent.$2);
+      case AccountImageSlot.signature:
+        await repository.setSignature(widget.userId, value, key: intent.$2);
+    }
+  }
+
+  Future<void> _run({required bool remove}) async {
+    if (_busy || !widget.canEdit) return;
+    final picked = _picked;
+    if (!remove && picked == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final value = remove
+          ? null
+          : _uploaded ??= await ref
+                .read(accountRepositoryProvider)
+                .upload(picked!, folder: _slot.folder);
+      if (!mounted) return;
+      await _store(value);
+      if (!mounted) return;
+      setState(() {
+        _saved = value;
+        _picked = null;
+        _uploaded = null;
+        _intent = null;
+        _notice = remove ? '${_slot.title} removed.' : '${_slot.title} saved.';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      final message = accountFailureMessage(error);
+      setState(() {
+        if (error is DioException && !responseLost(error)) {
+          _intent = null;
+          // A refused URL is uploaded afresh next time.
+          final status = error.response?.statusCode ?? 0;
+          if (status >= 400 && status < 500) _uploaded = null;
+        }
+        _error = message;
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _confirmRemove() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove your ${_slot.noun}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _run(remove: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final enabled = widget.canEdit && !_busy;
+    final noun = _slot.noun;
+    return Column(
+      key: ValueKey(_slot),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(_slot.title, style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: 8),
+        _preview(theme),
+        if (_error case final error?)
+          Semantics(
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                error,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          ),
+        if (_notice case final notice?)
+          Semantics(
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(notice),
+            ),
+          ),
+        if (_busy) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(semanticsLabel: 'Working on your $noun'),
+        ],
+        if (widget.canEdit) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: enabled
+                    ? () => _pick((p) => p.takePhoto(_slot.maxSide))
+                    : null,
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: Text(_slot.takeLabel),
+              ),
+              OutlinedButton.icon(
+                onPressed: enabled
+                    ? () => _pick((p) => p.choosePhoto(_slot.maxSide))
+                    : null,
+                icon: const Icon(Icons.photo_library_outlined),
+                label: Text('Choose $noun'),
+              ),
+              // Needs no permission: the way in when camera or photo access
+              // is refused.
+              OutlinedButton.icon(
+                onPressed: enabled ? () => _pick((p) => p.chooseFile()) : null,
+                icon: const Icon(Icons.upload_file_outlined),
+                label: Text('Choose $noun file'),
+              ),
+              if (_picked != null) ...[
+                FilledButton(
+                  onPressed: enabled ? () => _run(remove: false) : null,
+                  child: Text('Save $noun'),
+                ),
+                TextButton(
+                  onPressed: enabled
+                      ? () => setState(() {
+                          _picked = null;
+                          _uploaded = null;
+                          _intent = null;
+                          _error = null;
+                        })
+                      : null,
+                  child: Text('Discard $noun'),
+                ),
+              ] else if (_saved != null)
+                TextButton(
+                  onPressed: enabled ? _confirmRemove : null,
+                  child: Text('Remove $noun'),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _preview(ThemeData theme) {
+    final picked = _picked;
+    final saved = _saved;
+    if (picked == null && saved == null) return Text(_slot.empty);
+    const unavailable = Text('The saved image cannot be previewed here.');
+    Widget image(Uint8List bytes, String label) => Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        // Signatures are black on transparent: keep them on white.
+        color: _slot == AccountImageSlot.signature ? Colors.white : null,
+        constraints: const BoxConstraints(maxHeight: 120, maxWidth: 320),
+        child: Image.memory(
+          bytes,
+          semanticLabel: label,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => unavailable,
+        ),
+      ),
+    );
+    if (picked != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          image(picked.bytes, 'New ${_slot.noun}, not saved yet'),
+          Text('Not saved yet.', style: theme.textTheme.bodySmall),
+        ],
+      );
+    }
+    return switch (ref.watch(accountImageBytesProvider(saved!))) {
+      AsyncData(:final value) =>
+        value == null ? unavailable : image(value, 'Saved ${_slot.noun}'),
+      AsyncError() => unavailable,
+      _ => const Align(
+        alignment: Alignment.centerLeft,
+        child: CircularProgressIndicator(),
+      ),
+    };
+  }
+}
