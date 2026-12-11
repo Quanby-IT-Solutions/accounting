@@ -89,6 +89,10 @@ unchanged and still passes.
 
 The editor ends with Create & Post (`InvoiceSubmitSection`, `lib/features/invoices/presentation/widgets/invoice_submit_section.dart`). It is on only with a ready server preview and `invoice.post.write`. The controller saves an `operation_record` first, then sends `salesInvoices.create` once with the record UUID as its `Idempotency-Key`, locks the entries while it is out, and shows the posted invoice (official number, date, link to `/invoices/{id}`) or "Outcome unknown" with Try again. See [`invoice-create-post.md`](invoice-create-post.md).
 
+## Tax, discount and CWT (INV-9)
+
+Each line can carry a tax treatment, a price basis and a discount, and the invoice a recorded CWT. See [`invoice-tax-review.md`](invoice-tax-review.md).
+
 ## Free-text lines and inline items (INV-11)
 
 The lines section has three ways to add a line: **Add item** (INV-4's picker),

@@ -107,8 +107,14 @@ const freeTextLineLabel = 'Free text \u00b7 not a catalog item';
 /// INV-11: a free-text line has no catalog record (an empty item ID), so it
 /// is sent with no `productServiceId`.
 class LinePick {
-  const LinePick(this.item, {this.quantity = '1', String? unitPrice})
-    : _unitPrice = unitPrice;
+  const LinePick(
+    this.item, {
+    this.quantity = '1',
+    String? unitPrice,
+    this.taxConfigId,
+    this.discountAmount = '',
+    this.vatInclusive = true,
+  }) : _unitPrice = unitPrice;
 
   /// A typed line that is not a catalog item. Nothing is saved to the
   /// catalog for it.
@@ -131,6 +137,16 @@ class LinePick {
   final String quantity;
   final String? _unitPrice;
 
+  /// INV-9: the tax treatment picked (a `tax_configurations` ID), or `null`
+  /// to leave it to the server's item setting.
+  final String? taxConfigId;
+
+  /// INV-9: the ordinary discount as typed; empty for none.
+  final String discountAmount;
+
+  /// INV-9: whether the unit price includes VAT (a new line does).
+  final bool vatInclusive;
+
   /// The unit price as typed; a new line starts at the item's saved price.
   String get unitPrice => _unitPrice ?? item.unitPrice;
 
@@ -141,11 +157,30 @@ class LinePick {
   bool get isFreeText => item.id.isEmpty;
   String get detail => isFreeText ? freeTextLineLabel : itemPriceLabel(item);
 
-  LinePick withQuantity(String value) =>
-      LinePick(item, quantity: value, unitPrice: unitPrice);
+  LinePick _copy({
+    String? quantity,
+    String? unitPrice,
+    String? Function()? taxConfigId,
+    String? discountAmount,
+    bool? vatInclusive,
+  }) => LinePick(
+    item,
+    quantity: quantity ?? this.quantity,
+    unitPrice: unitPrice ?? this.unitPrice,
+    taxConfigId: taxConfigId != null ? taxConfigId() : this.taxConfigId,
+    discountAmount: discountAmount ?? this.discountAmount,
+    vatInclusive: vatInclusive ?? this.vatInclusive,
+  );
 
-  LinePick withUnitPrice(String value) =>
-      LinePick(item, quantity: quantity, unitPrice: value);
+  LinePick withQuantity(String value) => _copy(quantity: value);
+
+  LinePick withUnitPrice(String value) => _copy(unitPrice: value);
+
+  LinePick withTaxConfig(String? id) => _copy(taxConfigId: () => id);
+
+  LinePick withDiscount(String value) => _copy(discountAmount: value);
+
+  LinePick withVatInclusive(bool value) => _copy(vatInclusive: value);
 }
 
 /// Whether [a] and [b] are the same workspace context: same user, company,

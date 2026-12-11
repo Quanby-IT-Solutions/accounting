@@ -89,9 +89,18 @@ class PreviewLine {
     required this.vatAmount,
     required this.netAmount,
     required this.grossAmount,
+    this.taxType = '',
+    this.discountAmount = '',
+    this.vatInclusive,
   });
 
   final int lineNo;
+
+  /// INV-9: the treatment the server applied, the line's discount and its
+  /// price basis, as the server sent them (empty or `null` if not sent).
+  final String taxType;
+  final String discountAmount;
+  final bool? vatInclusive;
   final String description;
   final String quantity;
   final String unitPrice;
@@ -169,6 +178,13 @@ InvoicePreview parseInvoicePreview(Object? json) {
             vatAmount: money(row, 'vatAmount'),
             netAmount: money(row, 'netAmount'),
             grossAmount: money(row, 'grossAmount'),
+            taxType: row['taxType'] is String ? row['taxType'] as String : '',
+            discountAmount: row['discountAmount'] is String
+                ? row['discountAmount'] as String
+                : '',
+            vatInclusive: row['vatInclusive'] is bool
+                ? row['vatInclusive'] as bool
+                : null,
           )
         else
           throw const MalformedInvoiceEditorAnswer(),
@@ -284,6 +300,11 @@ const invoiceTermsMaxLength = 120;
 /// was picked; quantities and prices are sent as typed, so the server is
 /// the one that accepts or refuses them (AC3).
 ///
+/// INV-9: each line also sends its picked tax treatment (`taxConfigId`),
+/// its discount when entered and its price basis; the invoice sends the
+/// recorded CWT (`withholdingTax`) when entered. A line with none of these
+/// sends the INV-6 body unchanged.
+///
 /// INV-7: a charge sale sends `salesType: credit` with its due date
 /// (`YYYY-MM-DD`) and terms when entered. A cash sale's body is unchanged:
 /// no due date or terms are sent with it.
@@ -294,6 +315,7 @@ Map<String, Object?> previewBody({
   required List<LinePick> lines,
   required String notes,
   required DateTime now,
+  String withholdingTax = '',
   SaleType saleType = SaleType.cash,
   String dueDate = '',
   String terms = '',
@@ -310,6 +332,8 @@ Map<String, Object?> previewBody({
     if (charge && dueDate.trim().isNotEmpty) 'dueDate': dueDate.trim(),
     if (charge && terms.trim().isNotEmpty) 'terms': terms.trim(),
     if (notes.trim().isNotEmpty) 'notes': notes.trim(),
+    if (withholdingTax.trim().isNotEmpty)
+      'withholdingTax': withholdingTax.trim(),
     'lineItems': [
       for (final line in lines)
         {
@@ -318,7 +342,11 @@ Map<String, Object?> previewBody({
           if (line.item.unit.isNotEmpty) 'unit': line.item.unit,
           'quantity': line.quantity.trim(),
           'unitPrice': line.unitPrice.trim(),
-          'vatInclusive': true,
+          if (line.discountAmount.trim().isNotEmpty)
+            'discountAmount': line.discountAmount.trim(),
+          if (int.tryParse(line.taxConfigId ?? '') case final tax?)
+            'taxConfigId': tax,
+          'vatInclusive': line.vatInclusive,
         },
     ],
   };
