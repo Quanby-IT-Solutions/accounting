@@ -45,9 +45,9 @@ import {
 	requireCurrentActor,
 	requireHomeActor,
 } from "@/common/security/actor-policy"
-import { isSelfProfileChange } from "@/common/security/self-profile"
 import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
 import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
+import { isSelfProfileChange } from "@/common/security/self-profile"
 
 import { assertCompanyStorageKey, detectUploadType } from "../../upload/upload-policy"
 import { SecurityEventsService } from "../security-events/security-events.service"
@@ -234,19 +234,24 @@ export class UsersService {
 		tx: PageAccessWriter,
 		userId: string,
 		allowedRoutes: readonly AppRoutePath[],
-		grantedById?: string | null
+		grantedById?: string | null,
+		options: { keepUntouched?: boolean } = {}
 	) {
 		// This application shares its database with the full accounting system.
 		// Replace invoice-app grants without removing access owned by other modules.
-		await tx
-			.delete(userPageAccess)
-			.where(
-				and(eq(userPageAccess.userId, userId), inArray(userPageAccess.routePath, APP_ROUTE_PATHS))
-			)
+		// SET-10: on an edit only the removed grants are deleted, so an untouched
+		// grant keeps who granted it and when.
+		const removable = options.keepUntouched
+			? APP_ROUTE_PATHS.filter(route => !allowedRoutes.includes(route))
+			: APP_ROUTE_PATHS
+		if (removable.length > 0)
+			await tx
+				.delete(userPageAccess)
+				.where(and(eq(userPageAccess.userId, userId), inArray(userPageAccess.routePath, removable)))
 
 		if (allowedRoutes.length === 0) return
 
-		await tx.insert(userPageAccess).values(
+		const insert = tx.insert(userPageAccess).values(
 			allowedRoutes.map(routePath => ({
 				userId,
 				routePath,
@@ -255,6 +260,7 @@ export class UsersService {
 				updatedAt: new Date(),
 			}))
 		)
+		await (options.keepUntouched ? insert.onConflictDoNothing() : insert)
 	}
 
 	private async assertUserManager(
@@ -1033,6 +1039,16 @@ export class UsersService {
 			nextAllowedRoutes.some(route => !ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
 		)
 			throw new ForbiddenException("Accountants cannot be granted user administration pages")
+		// SET-10: nobody but a company Admin gains an administrator-only page,
+		// whatever role label a legacy account carries.
+		if (
+			!nextIsAdmin &&
+			!isPlatformAdministrator(id) &&
+			allowedRoutesInput?.some(
+				route => !previousRoutes.has(route) && !ACCOUNTANT_APP_ROUTE_PATHS.includes(route)
+			)
+		)
+			throw new ForbiddenException("Staff cannot be granted administrator-only pages")
 
 		const removesAdministrator =
 			currentUser.isAdmin &&
@@ -1105,7 +1121,9 @@ export class UsersService {
 					await this.replaceClientWorkspaces(tx, actor, row, clientWorkspaceIds, assignmentFirm!)
 
 				if (pageAccessChanged) {
-					await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id)
+					await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id, {
+						keepUntouched: true,
+					})
 				}
 
 				// Invalidate sessions in the same transaction as security or assignment changes.
