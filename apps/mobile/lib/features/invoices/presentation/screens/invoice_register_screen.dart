@@ -88,7 +88,9 @@ class InvoiceRegisterScreen extends ConsumerStatefulWidget {
 
 class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
   final _search = TextEditingController();
-  final _scroll = ScrollController();
+  // Not kept in PageStorage, so a list rebuilt after a new query starts
+  // at the top instead of restoring the old offset.
+  final _scroll = ScrollController(keepScrollOffset: false);
   Timer? _debounce;
 
   /// The filters whose first page already auto-loaded the next one.
@@ -136,7 +138,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       confirmText: 'Apply',
     );
     if (picked == null || !mounted) return;
-    _filters.set(
+    _setFilters(
       _current.copyWith(
         from: () => BusinessDate.fromPicked(picked.start),
         to: () => BusinessDate.fromPicked(picked.end),
@@ -161,19 +163,72 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       final search = value.trim();
       if (search != _current.search) {
         _filters.set(_current.copyWith(search: search));
+        _toTop();
       }
     });
   }
 
   void _submitSearch(String value) {
     _debounce?.cancel();
-    _filters.set(_current.copyWith(search: value.trim()));
+    final search = value.trim();
+    if (search != _current.search) {
+      _filters.set(_current.copyWith(search: search));
+    }
+    _toTop();
   }
 
+  /// Asks to scroll back to the top once the list for the new query is
+  /// built (a new query can swap the list for the loading view).
+  void _toTop() => _topPending = true;
+
+  bool _topPending = false;
+
+  void _applyPendingTop() {
+    if (!_topPending) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _stepTop());
+  }
+
+  /// Jumps to the top after the frame. When the rows above the viewport
+  /// were not built (the list was scrolled down), the sliver answers a
+  /// jump to 0 by moving the offset back by the height of the child it
+  /// inserts above, one child per layout. So the jump repeats on the next
+  /// frames until the offset stays 0.
+  void _stepTop() {
+    if (!mounted || !_topPending) return;
+    if (!_scroll.hasClients) {
+      if (_topTries++ > 200) {
+        _topPending = false;
+        _topTries = 0;
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) => _stepTop());
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
+    if (_scroll.offset == 0) {
+      _topPending = false;
+      _topTries = 0;
+      return;
+    }
+    if (_topTries++ > 200) {
+      _topPending = false;
+      _topTries = 0;
+      return;
+    }
+    _scroll.jumpTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _stepTop());
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  int _topTries = 0;
+
+  /// Applies a filter change (Status, Source, dates or clearing) together
+  /// with the search text currently in the box, so a search typed within
+  /// the 400 ms pause is not lost. Cancels that pause.
   void _setFilters(RegisterFilters filters) {
     _debounce?.cancel();
-    _filters.set(filters);
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _filters.set(filters.copyWith(search: _search.text.trim()));
+    _toTop();
   }
 
   /// Clears the search box and every filter.
@@ -238,6 +293,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       return const StateView(ViewState.denied);
     }
     final filters = ref.watch(invoiceRegisterFiltersProvider);
+    _applyPendingTop();
     final register = ref.watch(invoiceRegisterProvider);
     final cached = ref.watch(cachedRegisterPageProvider).value;
     final theme = Theme.of(context);
@@ -294,6 +350,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     );
     Widget plain(Widget state) => pinned(
       ListView(
+        controller: _scroll,
         padding: const EdgeInsets.all(16),
         children: [...header, state],
       ),
@@ -333,6 +390,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
         RefreshIndicator(
           onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
           child: ListView(
+            controller: _scroll,
             padding: const EdgeInsets.all(16),
             children: [
               ...header,
