@@ -6,6 +6,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/setup/data/company_logo.dart';
 import 'package:mobile/features/setup/data/company_profile.dart';
 import 'package:mobile/features/setup/data/registered_tax.dart';
@@ -49,13 +50,13 @@ const companySections = <(String, List<CompanyField>)>[
       CompanyField(
         'tin',
         'TIN',
-        hint: '000-000-000-00000 (with the five-digit suffix)',
+        hint: '9 digits, for example 123-456-701.',
         keyboard: TextInputType.number,
       ),
       CompanyField(
         'branchCode',
         'Branch code',
-        hint: 'Five digits, 00000 for the head office',
+        hint: '5 digits (TIN suffix). Use 00000 for the head office.',
         keyboard: TextInputType.number,
       ),
     ],
@@ -253,6 +254,20 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   late Map<String, String> _saved;
   final _errors = <String, String>{};
   String? _banner;
+
+  /// The banner speaks of field errors, so it goes when they are fixed.
+  bool _fieldBanner = false;
+
+  /// Each field's text as last seen, so a focus or selection change is not
+  /// read as an edit.
+  final _lastText = <String, String>{};
+  final _fieldKeys = <String, GlobalKey>{
+    for (final field in _allFields) field.key: GlobalKey(),
+  };
+  final _focus = <String, FocusNode>{
+    for (final field in _allFields) field.key: FocusNode(),
+  };
+  final _scroll = ScrollController();
   bool _justSaved = false;
   bool _busy = false;
 
@@ -278,8 +293,11 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       for (final field in _allFields)
         if (field.choices == null)
           field.key: TextEditingController(text: _saved[field.key])
-            ..addListener(_changed),
+            ..addListener(() => _edited(field.key)),
     };
+    for (final entry in _text.entries) {
+      _lastText[entry.key] = entry.value.text;
+    }
     _choice = {
       for (final field in _allFields)
         if (field.choices != null) field.key: _saved[field.key]!,
@@ -299,11 +317,67 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     _key = null;
   });
 
+  /// The TIN and its suffix are one number: an edit to either clears both
+  /// fields' errors (R2-F1, U4).
+  static const _paired = {'tin': 'branchCode', 'branchCode': 'tin'};
+
+  void _edited(String key) {
+    final text = _text[key]!.text;
+    if (_lastText[key] == text) return;
+    _lastText[key] = text;
+    _clearFieldError(key);
+    _changed();
+  }
+
+  void _clearFieldError(String key) {
+    final removed = _errors.remove(key) != null;
+    final pairedRemoved =
+        _paired[key] != null && _errors.remove(_paired[key]) != null;
+    if ((removed || pairedRemoved) && _errors.isEmpty && _fieldBanner) {
+      _banner = null;
+      _fieldBanner = false;
+    }
+  }
+
+  /// Brings the first field in error into view and focuses it (U3).
+  Future<void> _showFirstError() async {
+    final first = _allFields
+        .map((f) => f.key)
+        .where(_errors.containsKey)
+        .firstOrNull;
+    if (first == null || !_scroll.hasClients) return;
+    var target = _fieldKeys[first]!.currentContext;
+    if (target == null) {
+      // Not built yet: walk down the list until it is.
+      _scroll.jumpTo(0);
+      for (var i = 0; i < 40 && target == null && mounted; i++) {
+        await WidgetsBinding.instance.endOfFrame;
+        target = _fieldKeys[first]!.currentContext;
+        if (target != null) break;
+        final position = _scroll.position;
+        if (position.pixels >= position.maxScrollExtent) break;
+        _scroll.jumpTo(
+          (position.pixels + position.viewportDimension * 0.8).clamp(
+            0,
+            position.maxScrollExtent,
+          ),
+        );
+      }
+    }
+    if (target == null || !target.mounted || !mounted) return;
+    await Scrollable.ensureVisible(target, alignment: 0.1);
+    if (mounted) _focus[first]?.requestFocus();
+  }
+
   @override
   void dispose() {
     for (final controller in _text.values) {
       controller.dispose();
     }
+    for (final node in _focus.values) {
+      node.dispose();
+    }
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -395,12 +469,29 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     final logo = _logo;
     final edits = {
       ...fields,
+      // A nine-digit TIN is sent with its branch code as the full TIN
+      // (R2-F3). The screen keeps showing what was loaded.
+      'tin': composedTin(fields['tin'] ?? '', fields['branchCode'] ?? ''),
       'registeredTaxTypes': encodeRegisteredTaxes(taxes),
       'logoUrl': logo,
     };
+    final problems = companyFieldProblems(fields);
+    if (problems.isNotEmpty) {
+      // Caught here, so nothing is sent (R2-F2).
+      setState(() {
+        _errors
+          ..clear()
+          ..addAll(problems);
+        _banner = companySaveBanner(problems.length);
+        _fieldBanner = true;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstError());
+      return;
+    }
     setState(() {
       _busy = true;
       _banner = null;
+      _fieldBanner = false;
       _errors.clear();
     });
     final key = _key ??= newIdempotencyKey();
@@ -430,7 +521,11 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       final refused = companyProfileRefusalOf(error);
       final (field, message) = refused == null
           ? (null, '')
-          : companyRefusalTarget(refused, tin: fields['tin'] ?? '');
+          : companyRefusalTarget(
+              refused,
+              tin: fields['tin'] ?? '',
+              branchCode: fields['branchCode'],
+            );
       final refusal = refused == null
           ? null
           : CompanyProfileRefused(message, field: field);
@@ -440,9 +535,14 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
             (_allFields.any((f) => f.key == refusal.field) ||
                 (refusal.field?.startsWith('registeredTaxTypes') ?? false))) {
           _errors[refusal.field!] = refusal.message;
-          _banner = 'Not saved. Check the highlighted field.';
+          _banner = companySaveBanner(1);
+          _fieldBanner = true;
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _showFirstError(),
+          );
         } else if (refusal != null) {
-          _banner = 'Not saved: ${refusal.message}';
+          // Not matched to a field: never say "highlighted" (U3).
+          _banner = companySaveBanner(0, unmapped: refusal.message);
         } else if (error.response?.statusCode == 403) {
           _banner =
               'Not saved. The server did not accept this change for your '
@@ -480,168 +580,182 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         availability != ActionAvailability.readOnly;
     final databaseNotice = widget.profile.text('databaseUpdateNotice');
     final dirty = _dirty;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Semantics(
-          header: true,
-          child: Text('Company Profile', style: theme.textTheme.headlineSmall),
-        ),
-        const SizedBox(height: 4),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            dirty
-                ? 'Unsaved changes'
-                : _justSaved
-                ? 'Saved'
-                : 'All changes saved',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: dirty ? theme.colorScheme.tertiary : null,
-            ),
-          ),
-        ),
-        if (availability != ActionAvailability.enabled) ...[
-          const SizedBox(height: 8),
-          Text(
-            disabledReason(availability) ??
-                'Your account can view this profile but not change it.',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-        if (widget.profile.empty) ...[
-          const SizedBox(height: 8),
-          const Text(
-            'No company profile is saved for this workspace yet. Saving '
-            'creates it.',
-          ),
-        ],
-        for (final (title, fields) in companySections) ...[
-          const SizedBox(height: 24),
+    return UnsavedChangesGuard(
+      dirty: canChange && dirty,
+      formName: 'company profile',
+      child: ListView(
+        controller: _scroll,
+        padding: const EdgeInsets.all(16),
+        children: [
           Semantics(
             header: true,
-            child: Text(title, style: theme.textTheme.titleMedium),
-          ),
-          if (title == 'Permits' && databaseNotice.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(databaseNotice, style: theme.textTheme.bodySmall),
-          ],
-          for (final field in fields) ...[
-            const SizedBox(height: 12),
-            field.choices == null
-                ? TextFormField(
-                    controller: _text[field.key],
-                    enabled:
-                        canEdit &&
-                        (databaseNotice.isEmpty ||
-                            !_permitColumns.contains(field.key)),
-                    keyboardType: field.keyboard,
-                    decoration: InputDecoration(
-                      labelText: field.label,
-                      helperText: field.hint,
-                      helperMaxLines: 2,
-                      errorText: _errors[field.key],
-                      errorMaxLines: 3,
-                      border: const OutlineInputBorder(),
-                    ),
-                  )
-                : DropdownButtonFormField<String>(
-                    initialValue: _choice[field.key]!.isEmpty
-                        ? null
-                        : _choice[field.key],
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: field.label,
-                      errorText: _errors[field.key],
-                      errorMaxLines: 3,
-                      border: const OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final (value, label) in field.choices!)
-                        DropdownMenuItem(value: value, child: Text(label)),
-                    ],
-                    onChanged: canEdit
-                        ? (value) => setState(() {
-                            _choice[field.key] = value ?? '';
-                            _justSaved = false;
-                            _key = null;
-                          })
-                        : null,
-                  ),
-          ],
-        ],
-        const SizedBox(height: 24),
-        RegisteredTaxesSection(
-          rows: _taxes,
-          errors: _errors,
-          enabled: canEdit,
-          canChange: canChange,
-          onChanged: _setTaxes,
-          onAdd: () =>
-              _setTaxes([..._taxes, RegisteredTax(id: newIdempotencyKey())]),
-        ),
-        const SizedBox(height: 24),
-        CompanyLogoSection(
-          url: _logo,
-          picked: _pickedLogo,
-          enabled: canEdit,
-          canChange: canChange,
-          uploading: _uploading,
-          message: _logoMessage,
-          onChooseFile: () => _uploadLogo((picker) => picker.chooseFile()),
-          onChoosePhoto: () => _uploadLogo((picker) => picker.choosePhoto()),
-          onRemove: () {
-            _logo = '';
-            _pickedLogo = null;
-            _logoMessage = null;
-            _changed();
-          },
-        ),
-        const SizedBox(height: 24),
-        Semantics(
-          header: true,
-          child: Text(
-            'Software and provider',
-            style: theme.textTheme.titleMedium,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Managed by the platform. Read-only.',
-          style: theme.textTheme.bodySmall,
-        ),
-        for (final (key, label) in const [
-          ('softwareName', 'Software name'),
-          ('softwareVersion', 'Software version'),
-          ('posSupplierAccreditationNo', 'Supplier accreditation number'),
-        ])
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(label),
-            subtitle: Text(
-              (managed[key] ?? '').isEmpty ? 'Not set' : managed[key]!,
+            child: Text(
+              'Company Profile',
+              style: theme.textTheme.headlineSmall,
             ),
           ),
-        if (_banner case final banner?) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Semantics(
             liveRegion: true,
             child: Text(
-              banner,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
+              dirty
+                  ? 'Unsaved changes'
+                  : _justSaved
+                  ? 'Saved'
+                  : 'All changes saved',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: dirty ? theme.colorScheme.tertiary : null,
               ),
             ),
           ),
-        ],
-        const SizedBox(height: 16),
-        if (canChange)
-          FilledButton(
-            onPressed: canEdit && dirty && !_uploading ? _save : null,
-            child: Text(_busy ? 'Saving…' : 'Save company profile'),
+          if (availability != ActionAvailability.enabled) ...[
+            const SizedBox(height: 8),
+            Text(
+              disabledReason(availability) ??
+                  'Your account can view this profile but not change it.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+          if (widget.profile.empty) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'No company profile is saved for this workspace yet. Saving '
+              'creates it.',
+            ),
+          ],
+          for (final (title, fields) in companySections) ...[
+            const SizedBox(height: 24),
+            Semantics(
+              header: true,
+              child: Text(title, style: theme.textTheme.titleMedium),
+            ),
+            if (title == 'Permits' && databaseNotice.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(databaseNotice, style: theme.textTheme.bodySmall),
+            ],
+            for (final field in fields) ...[
+              const SizedBox(height: 12),
+              field.choices == null
+                  ? TextFormField(
+                      key: _fieldKeys[field.key],
+                      focusNode: _focus[field.key],
+                      controller: _text[field.key],
+                      enabled:
+                          canEdit &&
+                          (databaseNotice.isEmpty ||
+                              !_permitColumns.contains(field.key)),
+                      keyboardType: field.keyboard,
+                      decoration: InputDecoration(
+                        labelText: field.label,
+                        helperText: field.hint,
+                        helperMaxLines: 2,
+                        errorText: _errors[field.key],
+                        errorMaxLines: 3,
+                        border: const OutlineInputBorder(),
+                      ),
+                    )
+                  : DropdownButtonFormField<String>(
+                      key: _fieldKeys[field.key],
+                      focusNode: _focus[field.key],
+                      initialValue: _choice[field.key]!.isEmpty
+                          ? null
+                          : _choice[field.key],
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: field.label,
+                        errorText: _errors[field.key],
+                        errorMaxLines: 3,
+                        border: const OutlineInputBorder(),
+                      ),
+                      items: [
+                        for (final (value, label) in field.choices!)
+                          DropdownMenuItem(value: value, child: Text(label)),
+                      ],
+                      onChanged: canEdit
+                          ? (value) => setState(() {
+                              _choice[field.key] = value ?? '';
+                              _clearFieldError(field.key);
+                              _justSaved = false;
+                              _key = null;
+                            })
+                          : null,
+                    ),
+            ],
+          ],
+          const SizedBox(height: 24),
+          RegisteredTaxesSection(
+            rows: _taxes,
+            errors: _errors,
+            enabled: canEdit,
+            canChange: canChange,
+            onChanged: _setTaxes,
+            onAdd: () =>
+                _setTaxes([..._taxes, RegisteredTax(id: newIdempotencyKey())]),
           ),
-        const SizedBox(height: 24),
-      ],
+          const SizedBox(height: 24),
+          CompanyLogoSection(
+            url: _logo,
+            picked: _pickedLogo,
+            enabled: canEdit,
+            canChange: canChange,
+            uploading: _uploading,
+            message: _logoMessage,
+            onChooseFile: () => _uploadLogo((picker) => picker.chooseFile()),
+            onChoosePhoto: () => _uploadLogo((picker) => picker.choosePhoto()),
+            onRemove: () {
+              _logo = '';
+              _pickedLogo = null;
+              _logoMessage = null;
+              _changed();
+            },
+          ),
+          const SizedBox(height: 24),
+          Semantics(
+            header: true,
+            child: Text(
+              'Software and provider',
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Managed by the platform. Read-only.',
+            style: theme.textTheme.bodySmall,
+          ),
+          for (final (key, label) in const [
+            ('softwareName', 'Software name'),
+            ('softwareVersion', 'Software version'),
+            ('posSupplierAccreditationNo', 'Supplier accreditation number'),
+          ])
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(label),
+              subtitle: Text(
+                (managed[key] ?? '').isEmpty ? 'Not set' : managed[key]!,
+              ),
+            ),
+          if (_banner case final banner?) ...[
+            const SizedBox(height: 8),
+            Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                banner,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          if (canChange)
+            FilledButton(
+              onPressed: canEdit && dirty && !_uploading ? _save : null,
+              child: Text(_busy ? 'Saving…' : 'Save company profile'),
+            ),
+          const SizedBox(height: 24),
+        ],
+      ),
     );
   }
 }

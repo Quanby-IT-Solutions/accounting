@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,8 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/unsaved_changes.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
@@ -21,9 +24,13 @@ import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 /// check runs the page stays, marked refreshing; if it cannot finish, an
 /// offline (or failed) notice with Retry says the app is read-only.
 class AppShell extends ConsumerStatefulWidget {
-  const AppShell({super.key, required this.child});
+  const AppShell({super.key, required this.child, this.formOpen});
 
   final Widget child;
+
+  /// True while a form is pushed on the shell's navigator. The form brings
+  /// its own app bar and ←, so the shell's ← steps aside (U1).
+  final ValueListenable<bool>? formOpen;
 
   @override
   ConsumerState<AppShell> createState() => _AppShellState();
@@ -98,24 +105,44 @@ class _AppShellState extends ConsumerState<AppShell> {
       body = widget.child;
     }
 
-    return Focus(
-      focusNode: _focusRoot,
-      child: Actions(
-        actions: {
-          NextFocusIntent: _ShellTraversal(_focusRoot, forward: true),
-          PreviousFocusIntent: _ShellTraversal(_focusRoot, forward: false),
-        },
-        child: _scaffold(
-          context,
-          access,
-          location,
-          current,
-          items,
-          selected,
-          body,
+    // Back on a tab root other than the first tab goes to the first tab;
+    // Back there leaves the app (U1). Sub-screens pop inside the shell
+    // before this is asked.
+    final home = current == null ? null : firstVisibleTab(current);
+    final atHome = home == null || location == home;
+    return PopScope<Object?>(
+      canPop: atHome,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && home != null) _leaveTo(home);
+      },
+      child: Focus(
+        focusNode: _focusRoot,
+        child: Actions(
+          actions: {
+            NextFocusIntent: _ShellTraversal(_focusRoot, forward: true),
+            PreviousFocusIntent: _ShellTraversal(_focusRoot, forward: false),
+          },
+          child: _scaffold(
+            context,
+            access,
+            location,
+            current,
+            items,
+            selected,
+            body,
+          ),
         ),
       ),
     );
+  }
+
+  /// Goes to [path], asking first when a form holds unsaved input (U2).
+  Future<void> _leaveTo(String path) async {
+    if (ref.read(unsavedChangesProvider).isNotEmpty) {
+      if (!await confirmDiscardChanges(context) || !mounted) return;
+      ref.read(unsavedChangesProvider.notifier).discardAll();
+    }
+    if (mounted) context.go(path);
   }
 
   Widget _scaffold(
@@ -127,8 +154,42 @@ class _AppShellState extends ConsumerState<AppShell> {
     int selected,
     Widget body,
   ) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.formOpen ?? _never,
+      builder: (context, formOpen, _) => _scaffoldFor(
+        context,
+        access,
+        location,
+        current,
+        items,
+        selected,
+        body,
+        formOpen: formOpen,
+      ),
+    );
+  }
+
+  static final ValueListenable<bool> _never = ValueNotifier(false);
+
+  Widget _scaffoldFor(
+    BuildContext context,
+    AsyncValue<Access?> access,
+    String location,
+    Access? current,
+    List<({String path, String label, IconData icon})> items,
+    int selected,
+    Widget body, {
+    required bool formOpen,
+  }) {
     return Scaffold(
       appBar: AppBar(
+        // A sub-screen of More shows ←, which works like system Back (U1).
+        // While a form is open on top, the form's own ← is the only one.
+        leading: showsShellBack(location) && !formOpen
+            ? BackButton(
+                onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
+              )
+            : null,
         title: Text(destinationFor(location)?.label ?? 'More'),
         actions: const [ThemeModeIconButton()],
         bottom: PreferredSize(
@@ -173,7 +234,7 @@ class _AppShellState extends ConsumerState<AppShell> {
               selectedIndex: selected < 0 ? items.length - 1 : selected,
               onDestinationSelected: (index) {
                 ref.invalidate(accessProvider);
-                context.go(items[index].path);
+                _leaveTo(items[index].path);
               },
               destinations: [
                 for (final item in items)
@@ -185,6 +246,51 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
     );
   }
+}
+
+/// Tells the shell when a form (an imperatively pushed route) is open on
+/// its navigator, so the shell's ← steps aside for the form's own (U1).
+class ShellFormObserver extends NavigatorObserver
+    implements ValueListenable<bool> {
+  final _open = ValueNotifier<int>(0);
+  final _forms = <Route<dynamic>>{};
+
+  // Pages built by go_router carry a Page in their settings; a form pushed
+  // with Navigator.push does not.
+  bool _isForm(Route<dynamic> route) =>
+      route is PageRoute && route.settings is! Page;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_isForm(route) && _forms.add(route)) _open.value = _forms.length;
+  }
+
+  void _gone(Route<dynamic> route) {
+    if (_forms.remove(route)) _open.value = _forms.length;
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _gone(route);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _gone(route);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) _gone(oldRoute);
+    if (newRoute != null) didPush(newRoute, null);
+  }
+
+  @override
+  bool get value => _open.value > 0;
+
+  @override
+  void addListener(VoidCallback listener) => _open.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _open.removeListener(listener);
 }
 
 /// Shown when the resume check could not confirm access (WSP-4): the page
@@ -437,3 +543,10 @@ class MoreScreen extends ConsumerWidget {
     );
   }
 }
+
+/// Whether the shell app bar shows ← on [location] (U1, U1b): a More
+/// sub-screen, or a screen under Invoices or Credit Memos. Tab roots don't.
+bool showsShellBack(String location) =>
+    location.startsWith('/more/') ||
+    location.startsWith('/invoices/') ||
+    location.startsWith('/credit-memos/');
