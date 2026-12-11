@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 
 /// Fixed text for a failed workspace load. Never a server message (P14).
 String workspaceErrorMessage(Object? error) => switch (error) {
@@ -58,7 +58,7 @@ class WorkspaceScreen extends ConsumerWidget {
         title: const Text('Choose workspace'),
         actions: [
           TextButton(
-            onPressed: () => ref.read(authStateProvider.notifier).signOut(),
+            onPressed: () => signOutWithDraftCheck(context, ref),
             child: const Text('Sign out'),
           ),
         ],

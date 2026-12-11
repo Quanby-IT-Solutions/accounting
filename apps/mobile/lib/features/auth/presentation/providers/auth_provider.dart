@@ -93,8 +93,9 @@ class AuthState extends _$AuthState {
   /// rebuilds for no user (WSP-2); unsynced drafts stay (PRD D3).
   Future<void> handleRevoked() async {
     if (state.value == null) return;
-    // Server access lost: this user's cached data goes first (WSP-2).
-    await _purgeCachedData(state.value?.user.id);
+    // Server access lost: this user's cached data goes first (WSP-2); their
+    // unsynced drafts stay (PRD D3, OFF-4).
+    await _purgeCachedData(state.value?.user.id, keepDrafts: true);
     _syncIdentity(null);
     try {
       await ref.read(authRepositoryProvider).clearRevokedSession();
@@ -225,11 +226,13 @@ class AuthState extends _$AuthState {
     await ref.read(authRepositoryProvider).abandonSignIn();
   }
 
-  Future<void> signOut() async {
+  /// Signs out. Unsynced offline drafts are kept for this user unless
+  /// [discardDrafts] (OFF-4: "Discard", confirmed twice; PRD D3).
+  Future<void> signOut({bool discardDrafts = false}) async {
     // Everything this user cached goes before the next screen renders
     // (WSP-2). The purge is recorded first, so an app killed half-way
     // finishes it at the next start.
-    await _purgeCachedData(state.value?.user.id);
+    await _purgeCachedData(state.value?.user.id, keepDrafts: !discardDrafts);
     // Identity first: the router shows /login on the loading state below, and
     // nothing after sign-out may carry the previous user (MOB-4).
     _syncIdentity(null);
@@ -243,12 +246,22 @@ class AuthState extends _$AuthState {
     }
   }
 
-  /// Removes [userId]'s cached rows, database, key and PDFs. A failure never
-  /// blocks signing out: the recorded job is finished at the next start.
-  Future<void> _purgeCachedData(String? userId) async {
+  /// Removes [userId]'s cached rows, database, key and PDFs, or with
+  /// [keepDrafts] everything but their unsynced offline drafts (OFF-4). A
+  /// failure never blocks signing out: the recorded job is finished at the
+  /// next start.
+  Future<void> _purgeCachedData(
+    String? userId, {
+    required bool keepDrafts,
+  }) async {
     if (userId == null) return;
     try {
-      await ref.read(workspacePurgeProvider).purgeUser(userId);
+      final purge = ref.read(workspacePurgeProvider);
+      if (keepDrafts) {
+        await purge.purgeUserKeepingDrafts(userId);
+      } else {
+        await purge.purgeUser(userId);
+      }
     } catch (_) {
       // Left pending; WorkspacePurge.completePending runs before any screen.
     }

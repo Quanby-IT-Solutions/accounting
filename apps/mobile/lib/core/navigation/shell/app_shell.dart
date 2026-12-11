@@ -9,11 +9,11 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
-import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
+import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 
 /// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
 /// each tab shown only when its `*.view` key is granted.
@@ -507,38 +507,47 @@ class MoreScreen extends ConsumerWidget {
     final access = ref.watch(accessProvider).value;
     if (access == null) return const StateView(ViewState.loading);
     final theme = Theme.of(context);
-    return RefreshIndicator(
-      onRefresh: () => ref.refresh(accessProvider.future),
-      child: ListView(
-        children: [
-          for (final section in _sections.entries) ...[
-            if (shellDestinations.any(
-              (d) => d.group == section.key && d.visible(access),
-            ))
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Semantics(
-                  header: true,
-                  child: Text(section.value, style: theme.textTheme.titleSmall),
+    // Its own (transparent) Material: the page transition paints a
+    // ColoredBox between the shell's Material and these tiles, which would
+    // hide their ink.
+    return Material(
+      type: MaterialType.transparency,
+      child: RefreshIndicator(
+        onRefresh: () => ref.refresh(accessProvider.future),
+        child: ListView(
+          children: [
+            for (final section in _sections.entries) ...[
+              if (shellDestinations.any(
+                (d) => d.group == section.key && d.visible(access),
+              ))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      section.value,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
                 ),
-              ),
-            for (final destination in shellDestinations.where(
-              (d) => d.group == section.key && d.visible(access),
-            ))
-              ListTile(
-                leading: Icon(destination.icon),
-                title: Text(destination.label),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.go(destination.path),
-              ),
+              for (final destination in shellDestinations.where(
+                (d) => d.group == section.key && d.visible(access),
+              ))
+                ListTile(
+                  leading: Icon(destination.icon),
+                  title: Text(destination.label),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go(destination.path),
+                ),
+            ],
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Sign out'),
+              onTap: () => signOutWithDraftCheck(context, ref),
+            ),
           ],
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.logout),
-            title: const Text('Sign out'),
-            onTap: () => ref.read(authStateProvider.notifier).signOut(),
-          ),
-        ],
+        ),
       ),
     );
   }

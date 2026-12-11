@@ -228,6 +228,70 @@ class WorkspaceCacheStore {
     await _keys.deleteValue(_keyName(id));
   }
 
+  /// Statuses of an `offline_draft` that never reached the server as a
+  /// record (OFF-4): everything but synced and discarded.
+  static const _unsyncedExcluded = ['synced', 'discarded'];
+
+  /// Sign-out with "Keep for me" (OFF-4, PRD D3): deletes everything of
+  /// [userId] in [env] except its unsynced offline drafts. Cached rows,
+  /// pending write records, preparation leases and PDFs go; the encrypted
+  /// database, its key and the `offline_draft` rows stay, bound to this user,
+  /// for when they sign in again.
+  ///
+  /// - A draft left `syncing` by an interrupted run has no confirmed answer:
+  ///   it becomes `unconfirmed` and is sent again (the server records it once).
+  ///   Nothing here ever marks a draft synced (AC4).
+  /// - With no unsynced draft, or a database that can no longer be opened
+  ///   (its drafts are unreadable to anyone), this is [purgeUser].
+  Future<void> purgeUserKeepingDrafts(String env, String userId) async {
+    final file = await _dbFile(env, userId);
+    if (!await file.exists()) return purgeUser(env, userId);
+    var kept = 0;
+    try {
+      final db = await _database(env, userId);
+      await db.transaction(() async {
+        await db.delete(db.cacheEntries).go();
+        await db.delete(db.operationRecords).go();
+        await db.delete(db.preparedSnapshots).go();
+        await (db.update(db.offlineDrafts)
+              ..where((t) => t.status.equals('syncing')))
+            .write(const OfflineDraftsCompanion(status: Value('unconfirmed')));
+        await (db.delete(
+          db.offlineDrafts,
+        )..where((t) => t.status.isIn(_unsyncedExcluded))).go();
+      });
+      kept = (await db.select(db.offlineDrafts).get()).length;
+    } catch (_) {
+      kept = 0;
+    }
+    if (kept == 0) return purgeUser(env, userId);
+    final pdf = Directory('${(await _userDir(env, userId)).path}/pdf');
+    if (await pdf.exists()) await pdf.delete(recursive: true);
+    // Closed, so nothing of this user stays open for the next one.
+    final open = _open.remove(_userId(env, userId));
+    if (open != null) {
+      try {
+        await (await open).close();
+      } catch (_) {}
+    }
+  }
+
+  /// Unsynced offline drafts of [userId] in [env] on this device, every
+  /// context (OFF-4). No database means none; nothing is created to count.
+  Future<int> unsyncedDrafts(String env, String userId) async {
+    if (!await (await _dbFile(env, userId)).exists()) return 0;
+    final db = await _database(env, userId);
+    final count = db.offlineDrafts.id.count();
+    final query = db.selectOnly(db.offlineDrafts)
+      ..addColumns([count])
+      ..where(
+        db.offlineDrafts.env.equals(env) &
+            db.offlineDrafts.userId.equals(userId) &
+            db.offlineDrafts.status.isNotIn(_unsyncedExcluded),
+      );
+    return (await query.getSingle()).read(count) ?? 0;
+  }
+
   /// The database file of [userId] in [env] (tests and diagnostics).
   Future<File> databaseFile(String env, String userId) => _dbFile(env, userId);
 
@@ -300,6 +364,11 @@ class WorkspacePurge {
     if (store == null) return;
     if (job['scope'] == 'user') {
       await store.purgeUser(job['env'] as String, job['userId'] as String);
+    } else if (job['scope'] == 'user-keep-drafts') {
+      await store.purgeUserKeepingDrafts(
+        job['env'] as String,
+        job['userId'] as String,
+      );
     } else {
       await store.purgeContext(CacheContext.fromJson(job));
     }
@@ -324,12 +393,25 @@ class WorkspacePurge {
   Future<void> purgeUser(String userId, {String? env}) =>
       _run({'scope': 'user', 'env': env ?? cacheEnvironment, 'userId': userId});
 
+  /// Removes everything cached for [userId] except their unsynced offline
+  /// drafts (OFF-4: sign-out with "Keep for me", revoked session; PRD D3).
+  Future<void> purgeUserKeepingDrafts(String userId, {String? env}) => _run({
+    'scope': 'user-keep-drafts',
+    'env': env ?? cacheEnvironment,
+    'userId': userId,
+  });
+
   /// Records a purge without running it yet (the first step of [purgeUser],
-  /// exposed so an interruption can be reproduced in tests).
-  Future<void> recordUserPurge(String userId, {String? env}) async {
+  /// or of [purgeUserKeepingDrafts] with [keepDrafts]; exposed so an
+  /// interruption can be reproduced in tests).
+  Future<void> recordUserPurge(
+    String userId, {
+    String? env,
+    bool keepDrafts = false,
+  }) async {
     final jobs = await _pending()
       ..add({
-        'scope': 'user',
+        'scope': keepDrafts ? 'user-keep-drafts' : 'user',
         'env': env ?? cacheEnvironment,
         'userId': userId,
       });

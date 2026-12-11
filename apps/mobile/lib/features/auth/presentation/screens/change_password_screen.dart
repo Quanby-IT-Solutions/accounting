@@ -5,6 +5,7 @@ import 'package:mobile/features/auth/domain/password_policy.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 
 /// The required password change before any protected work (ACC-2, M02).
 ///
@@ -202,7 +203,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                 TextButton(
                   onPressed: _saving
                       ? null
-                      : () => ref.read(authStateProvider.notifier).signOut(),
+                      : () => signOutWithDraftCheck(context, ref),
                   child: const Text('Sign out'),
                 ),
               ],

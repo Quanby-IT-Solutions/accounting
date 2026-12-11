@@ -81,9 +81,8 @@ operation:
   server nests it (`{"error":{"message":…}}`). So `WorkspaceInterceptor`
   doesn't recognize "Workspace changed…" and doesn't reset the workspace.
   OFF-3 reads the nested message itself.
-- **OFF-4:** sign-out purges the user's whole local database, unsynced
-  offline drafts included. PRD D3 asks to show the count and ask first; that
-  is OFF-4's ticket.
+- **OFF-4 (since done):** sign-out now keeps unsynced drafts for their user
+  by default and asks first ([`offline-sign-out.md`](offline-sign-out.md)).
 
 ## Tests
 

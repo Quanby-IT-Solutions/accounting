@@ -235,7 +235,8 @@ class AuthRepository {
   ///
   /// The purge runs in `finally`, so a failed network sign-out still clears
   /// the device: the cookie jar (Keychain or Keystore), the stored session
-  /// token, and everything else in secure storage.
+  /// token, and everything else in secure storage except the local database
+  /// keys (OFF-4: a user's kept drafts stay readable to them).
   Future<void> signOut() async {
     try {
       await _dio.post(ApiConstants.signOut);
@@ -246,7 +247,8 @@ class AuthRepository {
 
   Future<void> _purgeDevice() async {
     await _cookieJar.deleteAll();
-    await _storage.clearAll();
+    // Not the database keys: kept drafts stay readable to their user (OFF-4).
+    await _storage.clearSessionData();
   }
 
   /// Fetches the current session from the backend.

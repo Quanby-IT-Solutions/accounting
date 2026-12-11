@@ -266,8 +266,8 @@ class OfflineDraftStore {
     )..where((t) => t.id.equals(id))).getSingle();
   }
 
-  /// [context]'s drafts still to send (captured, pending or unconfirmed),
-  /// in capture order. Never another context's (AC3, P03).
+  /// [context]'s drafts still to send (captured, pending, unconfirmed, or
+  /// left syncing by an interrupted run), in capture order. Never another context's (AC3, P03).
   Future<List<OfflineDraft>> toSync(CacheContext context) async {
     final db = await _database(context);
     return (db.select(db.offlineDrafts)
@@ -277,7 +277,13 @@ class OfflineDraftStore {
                 t.userId.equals(context.userId) &
                 t.companyId.equals(context.companyId) &
                 t.branchId.equals(context.branch) &
-                t.status.isIn(const ['captured', 'pending', 'unconfirmed']),
+                // `syncing` only survives an interrupted run: no answer.
+                t.status.isIn(const [
+                  'captured',
+                  'pending',
+                  'unconfirmed',
+                  'syncing',
+                ]),
           )
           ..orderBy([
             (t) => OrderingTerm.asc(t.capturedAtDevice),
