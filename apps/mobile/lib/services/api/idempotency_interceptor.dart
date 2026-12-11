@@ -36,7 +36,7 @@ enum WriteOperation {
   branchSeriesSave('branchSeries.save', replaySafe: false),
 
   /// SET-6: creates or edits one POS terminal ({mode, id, ...draft}). Not
-  /// resent automatically: this route's replay does not return the stored
+  /// resent automatically: no test proves that this route replays its stored
   /// answer, so a lost answer is shown and the list reloaded.
   terminalSave('pos-terminal.save', replaySafe: false),
 
