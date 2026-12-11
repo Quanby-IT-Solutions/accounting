@@ -281,6 +281,10 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
                 obscureText: !_showPassword,
                 autocorrect: false,
                 enableSuggestions: false,
+                // Not the signed-in Admin's password: no autofill or saving.
+                keyboardType: TextInputType.visiblePassword,
+                autofillHints: const [],
+                enableIMEPersonalizedLearning: false,
                 // The server's receipt ignores the password, so a changed one
                 // must not reuse the key.
                 onChanged: (_) => _keyBody = null,
