@@ -115,12 +115,35 @@ List<StaffUser> parseStaffUsers(Object? json, {required String companyId}) {
   ].where((user) => user.companyId == companyId).toList();
 }
 
-/// A save the server refused with a reason.
+/// A save the server refused. [message] is one of the app's fixed strings.
 class StaffUserRefused implements Exception {
   const StaffUserRefused(this.message);
 
   final String message;
 }
+
+/// The refusals the app recognises, by a fragment of the server's words. The
+/// words only choose the fixed string; they are never shown.
+const _knownRefusals = <(String, String)>[
+  ('email already exists', 'User with this email already exists'),
+  (
+    'changed while you were editing',
+    'This user changed while you were editing. Reload and try again.',
+  ),
+  ('already syncing', 'The earlier attempt is still running. Try again soon.'),
+  ('your own role', 'You can not change your own role.'),
+  ('deactivate your own account', 'You can not deactivate your own account.'),
+  (
+    'at least one active company admin',
+    'At least one active company Admin must remain.',
+  ),
+  ('active branch', 'Choose an active branch of this company.'),
+  (
+    'password',
+    'The temporary password was not accepted. Choose a longer, less common '
+        'one with upper and lower case, a number and a symbol.',
+  ),
+];
 
 StaffUserRefused? staffUserRefusalOf(DioException error) {
   final status = error.response?.statusCode;
@@ -132,10 +155,15 @@ StaffUserRefused? staffUserRefusalOf(DioException error) {
       : body is Map
       ? body['message']
       : null;
-  if (message is! String || message.trim().isEmpty) return null;
-  final text = message.trim();
-  if (text.contains('://')) return null;
-  return StaffUserRefused(text.length > 300 ? text.substring(0, 300) : text);
+  final words = message is String ? message.toLowerCase() : '';
+  for (final (fragment, fixed) in _knownRefusals) {
+    if (words.contains(fragment)) return StaffUserRefused(fixed);
+  }
+  return StaffUserRefused(
+    status == 409
+        ? 'It conflicts with a saved record. Reload and try again.'
+        : 'Check the entries and try again.',
+  );
 }
 
 /// `users.list`, `users.create` and `users.update`. There is no delete: a
