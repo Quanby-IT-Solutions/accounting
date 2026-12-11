@@ -49,6 +49,23 @@
 	background: transparent;
 }
 
+.brandLink [data-slot="qaccounting-brand"] {
+	display: grid;
+	width: 124px;
+}
+
+.brandLink [data-slot="qaccounting-brand"] > span {
+	/* Keep both artwork variants in the same grid cell during the crossfade. */
+	display: block;
+	grid-area: 1 / 1;
+	align-self: center;
+}
+
+.brandLink [data-slot="qaccounting-brand"] > span:not([data-slot="brand-copy"]) {
+	visibility: hidden;
+	opacity: 0;
+}
+
 .brandLink [data-slot="brand-copy"] {
 	padding: 0;
 }
@@ -126,13 +143,16 @@
 }
 
 .workspaceLabel {
-	height: auto;
+	height: 20px;
+	margin-top: 0;
 	margin-bottom: 5px;
+	overflow: hidden;
 	padding: 0 8px;
 	color: var(--muted-foreground);
 	font-size: var(--type-xs);
 	font-weight: 500;
 	line-height: 20px;
+	white-space: nowrap;
 }
 
 .menu {
@@ -150,10 +170,6 @@
 .mainLink,
 .subLink {
 	color: var(--sidebar-item-foreground);
-	transition:
-		background-color 160ms ease,
-		color 160ms ease,
-		scale 150ms ease-out;
 }
 
 .sidebar :is(.mainLink, .subLink):not([data-active]):hover,
@@ -171,12 +187,12 @@
 .mainLink .linkLabel {
 	min-width: 0;
 	flex: 1;
-	overflow: visible;
+	overflow: hidden;
 	font-size: var(--type-md);
 	font-weight: 500;
 	line-height: 18px;
-	white-space: normal;
-	text-overflow: clip;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .mainLink[data-active] .linkLabel {
@@ -202,7 +218,6 @@
 	width: 13px;
 	height: 13px;
 	color: var(--muted-foreground);
-	transition: transform 180ms ease;
 }
 
 .chevronClosed {
@@ -230,9 +245,6 @@
 	display: grid;
 	grid-template-rows: 0fr;
 	opacity: 0;
-	transition:
-		grid-template-rows 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
-		opacity 180ms ease;
 }
 
 .submenuPanel[data-open="true"] {
@@ -246,6 +258,8 @@
 }
 
 .submenu {
+	/* The panel clips its children while it closes, including on sidebar collapse. */
+	display: flex;
 	margin: 3px 0 7px 16px;
 	padding: 0 0 0 8px;
 	gap: 1px;
@@ -253,6 +267,7 @@
 }
 
 .subLink {
+	display: flex;
 	min-height: 32px;
 	height: auto;
 	padding: 6px 8px;
@@ -395,6 +410,23 @@
 	margin-inline: auto;
 }
 
+:global([data-collapsible="icon"]) .brandLink [data-slot="qaccounting-brand"] {
+	width: 1.5rem;
+}
+
+:global([data-collapsible="icon"]) .brandLink [data-slot="qaccounting-brand"] > span {
+	visibility: visible;
+	opacity: 1;
+}
+
+:global([data-collapsible="icon"])
+	.brandLink
+	[data-slot="qaccounting-brand"]
+	> [data-slot="brand-copy"] {
+	visibility: hidden;
+	opacity: 0;
+}
+
 :global([data-collapsible="icon"]) .switchers {
 	padding-block: 4px 8px;
 }
@@ -402,6 +434,24 @@
 :global([data-collapsible="icon"]) .navigation {
 	padding-right: 11px;
 	padding-left: 11px;
+}
+
+:global([data-collapsible="icon"]) .workspaceLabel {
+	height: 0;
+	margin: 0;
+	opacity: 0;
+}
+
+:global([data-collapsible="icon"]) .mainLink {
+	gap: 0;
+}
+
+:global([data-collapsible="icon"])
+	.mainLink
+	> :is(.linkLabel, .groupCount, .chevron, .setupDot, .reminderDot) {
+	max-width: 0;
+	overflow: hidden;
+	opacity: 0;
 }
 
 :global([data-collapsible="icon"]) .footer {
@@ -423,12 +473,98 @@
 	height: 30px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+	.sidebar {
+		--sidebar-color-transition: var(--motion-interactive, 160ms) ease-out;
+		--sidebar-panel-transition: var(--motion-panel, 280ms) var(--motion-ease, ease-out);
+	}
+
+	.sidebar[data-mobile="true"] {
+		animation-duration: var(--motion-panel, 280ms);
+		animation-timing-function: var(--motion-ease, ease-out);
+	}
+
+	.brandRow,
+	.switchers,
+	.navigation,
+	.footer {
+		transition: padding var(--sidebar-panel-transition);
+	}
+
+	.brandLink [data-slot="qaccounting-brand"] {
+		transition: width var(--sidebar-panel-transition);
+	}
+
+	.brandLink [data-slot="qaccounting-brand"] > span {
+		transition:
+			visibility var(--sidebar-color-transition),
+			opacity var(--sidebar-color-transition);
+	}
+
+	.workspaceLabel {
+		transition:
+			height var(--sidebar-panel-transition),
+			margin-bottom var(--sidebar-panel-transition),
+			opacity var(--sidebar-color-transition);
+	}
+
+	.brandLink,
+	.userButton,
+	.mainLink,
+	.subLink {
+		transition:
+			background-color var(--sidebar-color-transition),
+			color var(--sidebar-color-transition),
+			scale var(--motion-interactive, 160ms) var(--motion-ease, ease-out),
+			width var(--sidebar-panel-transition),
+			gap var(--sidebar-panel-transition),
+			padding var(--sidebar-panel-transition);
+	}
+
+	.mainLink > :is(.linkLabel, .groupCount, .setupDot, .reminderDot, svg) {
+		transition:
+			color var(--sidebar-color-transition),
+			opacity var(--sidebar-color-transition);
+	}
+
+	.mainLink .chevron {
+		transition:
+			transform var(--sidebar-panel-transition),
+			opacity var(--sidebar-color-transition);
+	}
+
+	.submenuPanel {
+		transition:
+			grid-template-rows var(--sidebar-panel-transition),
+			opacity var(--sidebar-color-transition);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+	:is(.brandLink, .userButton, .mainLink, .subLink):hover:not(
+			:disabled,
+			[aria-disabled="true"],
+			[data-disabled]
+		) {
+		scale: 1.02;
+	}
+
+	:is(.brandLink, .userButton, .mainLink, .subLink):active:not(
+			:disabled,
+			[aria-disabled="true"],
+			[data-disabled]
+		) {
+		scale: 0.98;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.quickAction,
+	.workspaceLabel,
+	.brandLink,
+	.userButton,
 	.mainLink,
-	.subLink,
-	.submenuPanel,
-	.mainLink .chevron {
+	.subLink {
 		transition: none;
 	}
 }

@@ -41,8 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 				<link
 					rel="preload"
 					as="image"
-					href="/brand/invoices-ph-loader.svg"
-					media="(prefers-reduced-motion: no-preference)"
+					href="/brand/invoices-ph-icon-reversed.svg"
 					fetchPriority="high"
 				/>
 			</head>

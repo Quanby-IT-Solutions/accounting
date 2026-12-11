@@ -3,7 +3,7 @@
 @custom-variant dark (&:is(.dark *));
 
 .invoice-loading-screen {
-	@apply bg-background fixed inset-0 z-[10000] grid place-items-center px-6;
+	@apply fixed inset-0 z-[10000] grid place-items-center bg-black px-6;
 }
 
 .invoice-logo-artwork {
@@ -21,6 +21,52 @@
 	.invoice-logo-artwork {
 		background-image: url("/brand/invoices-ph-horizontal-full.svg");
 		background-size: calc(100% - 2.5rem) auto;
+	}
+}
+
+.invoice-loading-screen .invoice-logo-artwork,
+.invoice-loading-icon {
+	position: relative;
+	display: block;
+	inline-size: 4.75rem;
+	aspect-ratio: 90.84 / 118.24;
+	background: none;
+
+	&::before {
+		position: absolute;
+		inset: 0;
+		background: url("/brand/invoices-ph-icon-full.svg") center / contain no-repeat;
+		content: "";
+	}
+}
+
+.invoice-loading-screen .invoice-logo-artwork {
+	inline-size: clamp(4.75rem, 10vmin, 6rem);
+
+	&::before {
+		background-image: url("/brand/invoices-ph-icon-reversed.svg");
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:is(.invoice-loading-screen .invoice-logo-artwork, .invoice-loading-icon)::before {
+		animation: invoice-icon-pulse 1.45s ease-in-out infinite;
+	}
+
+	[data-saved-invoice-preview] {
+		animation: page-shell-enter var(--motion-panel) var(--motion-ease);
+	}
+}
+
+@keyframes invoice-icon-pulse {
+	0%,
+	100% {
+		opacity: 0.78;
+		translate: 0 0;
+	}
+	50% {
+		opacity: 1;
+		translate: 0 -0.25rem;
 	}
 }
 
@@ -69,6 +115,9 @@
 	--brand-gold: #a16207;
 	--brand-body-font: "Inter", system-ui, sans-serif;
 	--brand-heading-font: "Parkinsans", "Inter", Arial, sans-serif;
+	--motion-interactive: 160ms;
+	--motion-panel: 280ms;
+	--motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
 	--workspace-background: #fafafa;
 	--workspace-surface: #ffffff;
 	--workspace-header: var(--workspace-surface);
@@ -520,15 +569,20 @@
 		:where(
 			button,
 			input:is([type="button"], [type="submit"], [type="reset"]),
-			[role="button"],
-			[data-slot="button"],
-			[data-slot="sidebar-menu-button"],
-			[data-slot="sidebar-menu-sub-button"]
-		) {
-			transition: scale 150ms ease-out;
+			a[href]:not([role="tab"]),
+			summary,
+			[role="button"]
+		):not(:where(:disabled, [aria-disabled="true"], [data-disabled]:not([data-disabled="false"]))) {
+			transition: scale var(--motion-interactive) var(--motion-ease);
 
-			&:active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
-				scale: 0.97;
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					scale: 1.018;
+				}
+			}
+
+			&:active {
+				scale: 0.98;
 			}
 		}
 
@@ -540,11 +594,11 @@
 			[data-slot="dropdown-menu-content"],
 			[data-slot="dropdown-menu-sub-content"]
 		)[data-open] {
-			animation: popup-enter 180ms ease-out;
+			animation: popup-enter var(--motion-interactive) var(--motion-ease);
 		}
 
 		:where([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"])[data-open] {
-			animation: backdrop-enter 180ms ease-out;
+			animation: backdrop-enter var(--motion-interactive) var(--motion-ease);
 		}
 	}
 }
@@ -555,7 +609,7 @@
 		   template wrappers keep their normal layout and stacking behavior. */
 		[data-page-enter-shell]
 			> :where(:not([data-page-enter], .invoice-loading-screen, :has(.invoice-loading-screen))) {
-			animation: page-shell-enter 180ms ease-out;
+			animation: page-shell-enter var(--motion-panel) var(--motion-ease);
 		}
 
 		.dashboard-login-enter {
@@ -574,6 +628,106 @@
 	}
 	to {
 		opacity: 1;
+	}
+}
+
+/* The register and details share the same animated grid tracks. The panel's
+   content keeps its readable width while the outer track reveals it. */
+[data-invoice-review-layout] {
+	gap: 0;
+}
+
+[data-invoice-review-panel] {
+	display: grid;
+	grid-row: 1;
+	grid-template-rows: 0fr;
+	overflow: clip;
+	visibility: hidden;
+	opacity: 0;
+	translate: 0 -0.4rem;
+}
+
+[data-invoice-review-clip] {
+	min-block-size: 0;
+}
+
+[data-invoice-review-layout][data-review-open="true"][data-review-explicit="true"] {
+	row-gap: 1rem;
+
+	& > [data-invoice-review-panel] {
+		grid-template-rows: 1fr;
+		visibility: visible;
+		opacity: 1;
+		translate: none;
+	}
+}
+
+@container review (min-width: 62rem) {
+	[data-invoice-review-layout] {
+		--invoice-review-width: clamp(17rem, 27cqw, 22rem);
+		grid-template-columns: minmax(0, 1fr) 0px;
+
+		& > [data-invoice-review-panel] {
+			grid-row: auto;
+			grid-template-rows: 1fr;
+			translate: 0.65rem 0;
+		}
+
+		&[data-review-open="true"] {
+			grid-template-columns: minmax(0, 1fr) var(--invoice-review-width);
+			gap: 0 1rem;
+
+			& > [data-invoice-review-panel] {
+				visibility: visible;
+				opacity: 1;
+				translate: none;
+			}
+		}
+	}
+
+	[data-invoice-review-clip] {
+		inline-size: var(--invoice-review-width);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-invoice-review-layout] {
+		transition:
+			grid-template-columns var(--motion-panel) var(--motion-ease),
+			gap var(--motion-panel) var(--motion-ease);
+	}
+
+	[data-invoice-review-panel] {
+		transition:
+			grid-template-rows var(--motion-panel) var(--motion-ease),
+			opacity var(--motion-panel) var(--motion-ease),
+			translate var(--motion-panel) var(--motion-ease),
+			visibility 0s var(--motion-panel);
+
+		[data-review-open="true"] > & {
+			transition-delay: 0s;
+		}
+	}
+
+	[data-invoice-review-content] {
+		animation: invoice-review-content-enter var(--motion-panel) var(--motion-ease);
+	}
+
+	@media (hover: hover) {
+		[data-reviewable="true"]:hover :where([data-invoice-review-trigger]:not(:active)) {
+			scale: 1.025;
+		}
+	}
+}
+
+@keyframes invoice-review-content-enter {
+	from {
+		opacity: 0.45;
+		translate: 0 0.25rem;
+	}
+	to {
+		opacity: 1;
+		translate: none;
 	}
 }
 

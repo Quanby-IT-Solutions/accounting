@@ -1433,6 +1433,7 @@ export default function SalesInvoicePage() {
 	const [reviewSelection, setReviewSelection] = useState<{
 		scope: string
 		id: number | null
+		closingId?: number
 	} | null>(null)
 	const reviewPanelRef = useRef<HTMLDivElement>(null)
 	const reviewTriggerRef = useRef<HTMLButtonElement>(null)
@@ -2196,6 +2197,13 @@ export default function SalesInvoicePage() {
 	useEffect(() => setReviewSelection(null), [reviewScope])
 	useEffect(() => {
 		if (reviewSelection && reviewSelection.id !== null) reviewPanelRef.current?.focus()
+		if (reviewSelection?.closingId === undefined) return
+		const timeout = window.setTimeout(() => {
+			setReviewSelection(current =>
+				current === reviewSelection ? { scope: current.scope, id: null } : current
+			)
+		}, 350)
+		return () => window.clearTimeout(timeout)
 	}, [reviewSelection])
 	const sendBuyer = useMutation({
 		...orpc.einvoiceFunctional.sendToBuyer.mutationOptions(),
@@ -2293,11 +2301,24 @@ export default function SalesInvoicePage() {
 			: defaultReview
 				? invoicePagination.pageItems[0]
 				: undefined
+	// Keep the closing card only long enough to animate its exit in the same register scope.
+	const reviewPanelInvoice =
+		reviewInvoice ??
+		(canReviewInvoices && reviewIsExplicit && reviewSelection.closingId !== undefined
+			? invoicePagination.pageItems.find(invoice => invoice.id === reviewSelection.closingId)
+			: undefined)
 	const extraColumnClass = showAdditionalColumns ? "" : "hidden"
 	const invoiceColumnCount = showAdditionalColumns ? 11 : 8
 	function selectInvoiceReview(invoiceId: number, trigger: HTMLButtonElement | null) {
 		reviewTriggerRef.current = trigger
 		setReviewSelection({ scope: reviewScope, id: invoiceId })
+	}
+	function closeInvoiceReview(invoiceId: number) {
+		const animate = window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches
+		setReviewSelection({ scope: reviewScope, id: null, closingId: animate ? invoiceId : undefined })
+		const trigger = reviewTriggerRef.current
+		if (trigger?.isConnected) trigger.focus()
+		else document.getElementById(`review-invoice-${invoiceId}`)?.focus()
 	}
 	function registerCustomerName(invoice: SalesInvoiceRow) {
 		return (
@@ -3921,8 +3942,10 @@ export default function SalesInvoicePage() {
 				) : null}
 				<div className="@container/review">
 					<div
-						className="data-[review-open=true]:@min-[62rem]/review:grid-cols-[minmax(0,1fr)_clamp(17rem,27%,22rem)] grid min-w-0 items-start gap-4"
+						data-invoice-review-layout=""
+						className="grid min-w-0 items-start"
 						data-review-open={Boolean(reviewInvoice)}
+						data-review-explicit={reviewIsExplicit}
 					>
 						<section
 							aria-labelledby="invoice-register-title"
@@ -4204,6 +4227,7 @@ export default function SalesInvoicePage() {
 																<div>
 																	<button
 																		id={`review-invoice-${invoice.id}`}
+																		data-invoice-review-trigger=""
 																		type="button"
 																		aria-current={isReviewed ? "true" : undefined}
 																		aria-controls={
@@ -4562,64 +4586,62 @@ export default function SalesInvoicePage() {
 								) : null}
 							</div>
 						</section>
-						{reviewInvoice ? (
-							<div
-								id="invoice-register-details"
-								ref={reviewPanelRef}
-								tabIndex={-1}
-								className={
-									reviewIsExplicit
-										? "@min-[62rem]/review:order-last order-first min-w-0 scroll-mt-20 outline-none"
-										: "@min-[62rem]/review:block hidden min-w-0 scroll-mt-20 outline-none"
-								}
-							>
-								<InvoiceReviewCard
-									invoiceNumber={invoiceNumber(reviewInvoice)}
-									staffQrInvoiceId={
-										Number.isSafeInteger(reviewInvoice.id) &&
-										reviewInvoice.id > 0 &&
-										!reviewInvoice.pendingSync
-											? reviewInvoice.id
-											: undefined
-									}
-									customerName={registerCustomerName(reviewInvoice)}
-									statusLabel={registerStatusLabel(reviewInvoice)}
-									paid={
-										reviewInvoice.status === "paid" &&
-										!isUnconfirmedHistoricalInvoice(reviewInvoice)
-									}
-									issued={formatDate(reviewInvoice.transactionDate)}
-									issuedLabel={
-										isUnconfirmedHistoricalInvoice(reviewInvoice) &&
-										reviewInvoice.evidenceType === "client_ledger_extract"
-											? "Source record date"
-											: undefined
-									}
-									total={formatCurrency(reviewInvoice.netAmount)}
-									totalLabel={
-										isUnconfirmedHistoricalInvoice(reviewInvoice) ? "Source amount" : undefined
-									}
-									balance={
-										isUnconfirmedHistoricalInvoice(reviewInvoice)
-											? "Unconfirmed"
-											: formatCurrency(reviewInvoice.balanceDue)
-									}
-									delivery={registerDelivery(reviewInvoice)}
-									onClose={() => {
-										setReviewSelection({ scope: reviewScope, id: null })
-										const trigger = reviewTriggerRef.current
-										if (trigger?.isConnected) trigger.focus()
-										else document.getElementById(`review-invoice-${reviewInvoice.id}`)?.focus()
-									}}
-									onOpenInvoice={() => setDetailId(reviewInvoice.id)}
-									onViewQr={
-										canShareBuyerInvoice(reviewInvoice)
-											? () => openBuyerSharing(reviewInvoice)
-											: undefined
-									}
-								/>
+						<div
+							id="invoice-register-details"
+							data-invoice-review-panel=""
+							ref={reviewPanelRef}
+							inert={!reviewInvoice}
+							tabIndex={-1}
+							className="min-w-0 scroll-mt-20 outline-none"
+						>
+							<div data-invoice-review-clip="">
+								{reviewPanelInvoice ? (
+									<InvoiceReviewCard
+										key={reviewPanelInvoice.id}
+										invoiceNumber={invoiceNumber(reviewPanelInvoice)}
+										staffQrInvoiceId={
+											Number.isSafeInteger(reviewPanelInvoice.id) &&
+											reviewPanelInvoice.id > 0 &&
+											!reviewPanelInvoice.pendingSync
+												? reviewPanelInvoice.id
+												: undefined
+										}
+										customerName={registerCustomerName(reviewPanelInvoice)}
+										statusLabel={registerStatusLabel(reviewPanelInvoice)}
+										paid={
+											reviewPanelInvoice.status === "paid" &&
+											!isUnconfirmedHistoricalInvoice(reviewPanelInvoice)
+										}
+										issued={formatDate(reviewPanelInvoice.transactionDate)}
+										issuedLabel={
+											isUnconfirmedHistoricalInvoice(reviewPanelInvoice) &&
+											reviewPanelInvoice.evidenceType === "client_ledger_extract"
+												? "Source record date"
+												: undefined
+										}
+										total={formatCurrency(reviewPanelInvoice.netAmount)}
+										totalLabel={
+											isUnconfirmedHistoricalInvoice(reviewPanelInvoice)
+												? "Source amount"
+												: undefined
+										}
+										balance={
+											isUnconfirmedHistoricalInvoice(reviewPanelInvoice)
+												? "Unconfirmed"
+												: formatCurrency(reviewPanelInvoice.balanceDue)
+										}
+										delivery={registerDelivery(reviewPanelInvoice)}
+										onClose={() => closeInvoiceReview(reviewPanelInvoice.id)}
+										onOpenInvoice={() => setDetailId(reviewPanelInvoice.id)}
+										onViewQr={
+											canShareBuyerInvoice(reviewPanelInvoice)
+												? () => openBuyerSharing(reviewPanelInvoice)
+												: undefined
+										}
+									/>
+								) : null}
 							</div>
-						) : null}
+						</div>
 					</div>
 				</div>
 

@@ -73,7 +73,7 @@ export function InvoiceReviewCard({
 				</CardAction>
 			</CardHeader>
 			<Separator />
-			<CardContent className="grid gap-4 px-4 py-4">
+			<CardContent data-invoice-review-content="" className="grid gap-4 px-4 py-4">
 				<div className="grid justify-items-start gap-1.5">
 					<p className="text-lg leading-tight font-semibold tracking-tight wrap-break-word">
 						{invoiceNumber}
@@ -110,7 +110,7 @@ export function InvoiceReviewCard({
 						type="button"
 						variant="ghost"
 						aria-label={`Preview invoice ${invoiceNumber}`}
-						className="h-auto w-full max-w-36 justify-self-center rounded-lg p-0 transition-transform hover:-translate-y-px hover:bg-transparent motion-reduce:transition-none"
+						className="h-auto w-full max-w-36 justify-self-center rounded-lg p-0 hover:bg-transparent"
 						onClick={onOpenInvoice}
 					>
 						<span

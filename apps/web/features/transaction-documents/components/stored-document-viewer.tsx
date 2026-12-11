@@ -461,6 +461,7 @@ export function StoredDocumentViewer({
 		}
 	}
 
+	const loading = connected && !error && !fileError && (!documents || selectedReady)
 	if (documentOnly) {
 		const message = !connected
 			? "Connect to the internet to load the saved invoice PDF."
@@ -476,6 +477,7 @@ export function StoredDocumentViewer({
 				{ready ? (
 					<iframe
 						title={`Saved ${label} PDF`}
+						data-saved-invoice-preview=""
 						src={`${ready.url}#toolbar=0&navpanes=0&scrollbar=0&view=Fit&zoom=page-fit`}
 						className="h-full min-h-0 w-full flex-1 border-0 bg-white"
 					/>
@@ -484,7 +486,8 @@ export function StoredDocumentViewer({
 						role={error || fileError ? "alert" : "status"}
 						className="text-muted-foreground flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm"
 					>
-						<p>{message}</p>
+						{loading ? <span aria-hidden="true" className="invoice-loading-icon" /> : null}
+						<p className={loading ? "sr-only" : undefined}>{message}</p>
 						{connected && (error || fileError || documents?.length === 0 || selected) ? (
 							<Button
 								type="button"
@@ -615,15 +618,17 @@ export function StoredDocumentViewer({
 			{ready ? (
 				<iframe
 					title={`Saved ${label} PDF`}
+					data-saved-invoice-preview=""
 					src={`${ready.url}#view=FitH&zoom=page-width`}
 					className="h-[60dvh] min-h-64 w-full rounded-lg border bg-white sm:min-h-[420px]"
 				/>
-			) : connected && !error && !fileError && (!documents || selectedReady) ? (
+			) : loading ? (
 				<div
 					role="status"
-					className="bg-muted flex min-h-64 items-center justify-center rounded-lg border text-sm"
+					className="flex min-h-64 items-center justify-center rounded-lg border bg-white"
 				>
-					Loading saved {label}…
+					<span aria-hidden="true" className="invoice-loading-icon" />
+					<span className="sr-only">Loading saved {label}…</span>
 				</div>
 			) : null}
 		</div>
