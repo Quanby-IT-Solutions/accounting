@@ -13,7 +13,7 @@ part of 'registration_provider.dart';
 /// in memory only, never in a route.
 
 @ProviderFor(SignInPrefill)
-final signInPrefillProvider = SignInPrefillProvider._();
+const signInPrefillProvider = SignInPrefillProvider._();
 
 /// What the sign-in screen starts with after the registration screen: the
 /// email, and whether the account was just [created] but not signed in. Kept
@@ -23,7 +23,7 @@ final class SignInPrefillProvider
   /// What the sign-in screen starts with after the registration screen: the
   /// email, and whether the account was just [created] but not signed in. Kept
   /// in memory only, never in a route.
-  SignInPrefillProvider._()
+  const SignInPrefillProvider._()
     : super(
         from: null,
         argument: null,
@@ -63,7 +63,8 @@ abstract class _$SignInPrefill
   ({bool created, String email})? build();
   @$mustCallSuper
   @override
-  WhenComplete runBuild() {
+  void runBuild() {
+    final created = build();
     final ref =
         this.ref
             as $Ref<
@@ -81,7 +82,7 @@ abstract class _$SignInPrefill
               Object?,
               Object?
             >;
-    return element.handleCreate(ref, build);
+    element.handleValue(ref, created);
   }
 }
 
@@ -89,14 +90,14 @@ abstract class _$SignInPrefill
 /// that runs.
 
 @ProviderFor(Registration)
-final registrationProvider = RegistrationProvider._();
+const registrationProvider = RegistrationProvider._();
 
 /// Registers once, then signs in explicitly (ACC-4). The state is `true` while
 /// that runs.
 final class RegistrationProvider extends $NotifierProvider<Registration, bool> {
   /// Registers once, then signs in explicitly (ACC-4). The state is `true` while
   /// that runs.
-  RegistrationProvider._()
+  const RegistrationProvider._()
     : super(
         from: null,
         argument: null,
@@ -132,7 +133,8 @@ abstract class _$Registration extends $Notifier<bool> {
   bool build();
   @$mustCallSuper
   @override
-  WhenComplete runBuild() {
+  void runBuild() {
+    final created = build();
     final ref = this.ref as $Ref<bool, bool>;
     final element =
         ref.element
@@ -142,6 +144,6 @@ abstract class _$Registration extends $Notifier<bool> {
               Object?,
               Object?
             >;
-    return element.handleCreate(ref, build);
+    element.handleValue(ref, created);
   }
 }
