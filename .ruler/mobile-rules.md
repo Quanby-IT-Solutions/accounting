@@ -12,7 +12,7 @@ Ported from the template in MOB-1 and trimmed to accounting. The P-rules in `pro
 
 - `apps/mobile` is **not** a pnpm package: no `package.json`, excluded by `!apps/mobile` in `pnpm-workspace.yaml` and by `.dockerignore`. Never add it to turbo tasks, the lockfile or a Dockerfile.
 - Run Flutter directly in `apps/mobile`: `flutter pub get`, `dart format lib test`, `flutter analyze`, `flutter test`. CI runs them in `.github/workflows/mobile.yml` (`Mobile` job) when `apps/mobile/**` changes.
-- A mobile ticket changes no file under `apps/backend`, `apps/web` or `packages/`. The app uses the existing API; it adds no endpoint.
+- A mobile ticket uses the existing API by default. It may make an **additive** backend or contract change only when the ticket needs one (see "Ticket defaults" below); it never changes `apps/web` behaviour or an existing response shape.
 
 ## Directory organization
 
@@ -90,6 +90,20 @@ Files and folders are `snake_case.dart`. Generated files (`*.g.dart`, `*.freezed
 - Cache (WSP-2): read screens cache only through `WorkspaceCacheStore` with `CacheContext.of(currentWorkspace)`: an encrypted `cache_entry` row or the context's PDF directory. Never `shared_preferences`, plain files or a provider that outlives the workspace. The purge on switch, sign-out and access loss covers only data stored that way (`apps/mobile/docs/workspace-cache.md`).
 - Resume (WSP-4): `ResumeRevalidation` (`core/lifecycle/resume_revalidation.dart`) is the only resume handler; don't add another `AppLifecycleListener` for data. A gated action takes its availability from `actionAvailability(access, key, revalidation: ...)`, so it stays disabled while access is being, or could not be, rechecked. Writes go through the shared Dio, where `ContextGenerationInterceptor.writesPaused` refuses them meanwhile; never queue or replay one (P12).
 - No self-service account deletion (PRD D8) and no sign-up screen: accounts are created by administrators.
+
+## Ticket defaults (owner standing decisions, 2026-12-11)
+
+Apply these without asking, and record each as "standing decision" in the ticket's verification record. They come from the owner's answers on CRD-2 to CRD-5, which always took the recommended option.
+
+- **Grant mismatch:** when `docs/DOMAIN-MODEL.md` and the server disagree on which page grant opens a capability, align `capabilities.dart` to the server's rule and update the DOMAIN-MODEL row.
+- **Audit marker:** add the opt-in page-denial audit to each backend handler the ticket's screens call (`@AuditPageDenial`, or `SetMetadata(AUDIT_PAGE_DENIAL, …)` where a spec stubs the controller's imports), and list it in `backend-rules.md`.
+- **Additive read endpoint:** when the ticket needs a server figure that no route exposes, add a read-only route (contract first, existing calculation extracted unchanged, same page grant, audited). The web does not have to use it.
+- **Write safety:** save the `operation_record` first; its UUID is `requestId` (when the body takes one) and `Idempotency-Key`. Mark the write replay-safe only when a new harness e2e spec proves the same key and body give one record and a changed body gives 409; otherwise not replay-safe (re-read, then resend the same UUID manually).
+- **Backend proof:** a new `apps/backend/test/<ticket-topic>.e2e-spec.ts` on the harness. Existing specs stay unmodified.
+- **Existing tests:** appending the new key or route to an existing allowlist or list test (for example `test/setup_readiness_test.dart`) and updating an assertion that only encoded a "coming in <ticket>" placeholder the ticket replaces are approved; mark the line with the ticket ID.
+- **UI placement:** put the action on the record's detail screen and on the screen the ticket or guide names; destructive or financial steps get a confirmation dialog with a required reason when the server stores one.
+
+Still ask the owner for: removing or weakening an existing assertion, a non-additive contract or schema change, any change to web behaviour, going against the ticket, PRD or DOMAIN-MODEL beyond a grant mismatch, and a sign-in only they can give.
 
 ## Testing
 
