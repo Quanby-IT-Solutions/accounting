@@ -5,6 +5,9 @@ import 'package:mobile/features/setup/presentation/screens/company_profile_scree
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
+import 'package:mobile/core/navigation/app_links.dart';
+import 'package:mobile/features/auth/presentation/screens/forgot_password_screen.dart';
+import 'package:mobile/features/auth/presentation/screens/reset_password_screen.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/screens/change_password_screen.dart';
@@ -53,6 +56,12 @@ class AppRoutes {
   /// The required password change, before any protected work (ACC-2).
   static const changePassword = '/change-password';
 
+  /// Password recovery (ACC-3). Open in any session state.
+  static const forgotPassword = '/forgot-password';
+
+  /// Also the path of the emailed link (`app_links.dart`).
+  static const resetPassword = resetPasswordLinkPath;
+
   /// Pages a user may be returned to after sign-in. A remembered `from`
   /// that is not one of these is dropped, so a deep link to a page the app
   /// does not have never ends on "Page not found". Feature tickets add their
@@ -91,6 +100,8 @@ String? safeReturnTo(String? location) {
     AppRoutes.changePassword,
     AppRoutes.workspace,
     AppRoutes.home,
+    AppRoutes.forgotPassword,
+    AppRoutes.resetPassword,
   };
   return path == null || steps.contains(path) ? null : location;
 }
@@ -123,6 +134,10 @@ String _withReturnTo(String route, String? returnTo) => returnTo == null
 /// password first (ACC-2): every route, deep links included, goes to
 /// [AppRoutes.changePassword] until it is done, remembering the destination.
 ///
+/// Password recovery ([AppRoutes.forgotPassword], [AppRoutes.resetPassword])
+/// stays whatever the session says (ACC-3): it asks the server for nothing but
+/// the reset, and a link opened at launch must survive the session check.
+///
 /// [returnTo] is where the user was heading before sign-in (the `from`
 /// query parameter, see [safeReturnTo]). After sign-in and workspace
 /// selection the user lands there instead of [AppRoutes.home].
@@ -135,6 +150,10 @@ String? appRedirect({
   bool passwordChangeRequired = false,
   String? returnTo,
 }) {
+  if (location == AppRoutes.forgotPassword ||
+      location == AppRoutes.resetPassword) {
+    return null;
+  }
   final isOnStartup = location == AppRoutes.startup;
   final isOnLogin = location == AppRoutes.login;
   final isOnTwoFactor = location == AppRoutes.twoFactor;
@@ -217,7 +236,20 @@ GoRouter appRouter(Ref ref) {
   final router = GoRouter(
     initialLocation: AppRoutes.home,
     refreshListenable: refreshNotifier,
+    // An ignored link leaves the user where they are (ACC-3).
+    onEnter: (context, current, next, router) =>
+        isExternalLink(next.uri) &&
+            appLinkLocation(next.uri, ref.read(appLinkHostsProvider)) == null &&
+            router.routerDelegate.currentConfiguration.isNotEmpty
+        ? const Block.stop()
+        : const Allow(),
     redirect: (context, state) {
+      // A link from outside becomes its in-app location, or home when it
+      // launched the app and is not allowed. The rules below then apply.
+      if (isExternalLink(state.uri)) {
+        return appLinkLocation(state.uri, ref.read(appLinkHostsProvider)) ??
+            AppRoutes.home;
+      }
       final authState = ref.read(authStateProvider);
       return appRedirect(
         location: state.matchedLocation,
@@ -249,6 +281,25 @@ GoRouter appRouter(Ref ref) {
       GoRoute(
         path: AppRoutes.changePassword,
         builder: (context, state) => const ChangePasswordScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.forgotPassword,
+        builder: (context, state) => ForgotPasswordScreen(
+          initialEmail: state.extra is String ? state.extra as String : null,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.resetPassword,
+        builder: (context, state) {
+          final email = state.uri.queryParameters['email'] ?? '';
+          final token = state.uri.queryParameters['token'] ?? '';
+          // A second link starts a new form, never reuses the first one's.
+          return ResetPasswordScreen(
+            key: ValueKey((email, token)),
+            email: email,
+            token: token,
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.workspace,
