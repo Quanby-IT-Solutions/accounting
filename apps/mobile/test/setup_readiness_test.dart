@@ -300,6 +300,7 @@ void main() {
           WriteOperation.branchSeriesSave,
           // SET-3 (approved by the user, Dec 11).
           WriteOperation.setupSaveTemplate,
+          WriteOperation.terminalSave,
           WriteOperation.invoiceCreate,
           WriteOperation.invoiceUpdate,
           WriteOperation.invoicePost,

@@ -57,6 +57,10 @@ enum WriteOperation {
   /// receipt-template/{companyId}`). Not resent automatically: a lost answer
   /// is shown, and the user saves again with the same key.
   setupSaveTemplate('setup.saveTemplate', replaySafe: false),
+  /// SET-6: creates or edits one POS terminal ({mode, id, ...draft}). Not
+  /// resent automatically: no test proves that this route replays its stored
+  /// answer, so a lost answer is shown and the list reloaded.
+  terminalSave('pos-terminal.save', replaySafe: false),
 
   /// INV-6: creates and posts one cash invoice
   /// (`POST /sales-invoice-official-receipt/invoices`). Never resent

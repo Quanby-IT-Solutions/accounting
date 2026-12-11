@@ -112,6 +112,7 @@ const rows = await createDBClient().select().from(userPageAccess).where(eq(userP
 - SET-9: `users.create` and `users.update` carry `@RequireUserAdministration()` (User Management and company administrator) and `@AuditPageDenial` (module `setup`); a PATCH of only your own profile fields is not user administration (`common/security/self-profile.ts`). Nobody changes their own role or deactivates themself.
 - SET-5: `einvoiceFunctional.saveBranch` and `saveBranchSeries` audit refusals (`module setup`, entity `Branch` / `Branch series`); `branch-setup-audit.ts` audits the administrator rule. A branch with a series or issued numbers cannot change its series code (409).
 - SET-3: `sales-invoice` updateTemplate is marked `@AuditPageDenial({ module: "receipt-template", entityName: "Invoice template" })`: a forced save without the Invoice Template grant, or from a read-only session, answers 403 and is audited.
+- SET-6: `POST /workspace-data/pos-terminals` audits refusals (`module setup`, entity `POS terminal`) and parses `@repo/contracts/src/pos-terminal-dto`; `branchId` is additive beside the branch name.
 - Scope every query by the resolved actor's company and branch (`company-branch-scope.ts`, `workspace-sql.ts`, `actor-policy.ts`). Never trust a company, branch or user ID taken from the body or headers alone (P02).
 - Anonymous access (`@AllowAnonymous()` from `@thallesp/nestjs-better-auth`) is only for endpoints that are public today (buyer links, health, sign-in flows). Do not add new public endpoints without the ticket saying so.
 
