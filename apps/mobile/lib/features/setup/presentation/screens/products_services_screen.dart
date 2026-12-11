@@ -81,8 +81,9 @@ class _ProductsServicesScreenState
       ),
     );
     if (saved != null && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -414,9 +415,11 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
 
   /// What the form held when it opened, to tell real edits apart (U2).
   String? _guardBaseline;
-  String get _guardSnapshot =>
-      [for (final entry in _text.entries) '${entry.key}=${entry.value.text}']
-          .join('\u0001');
+  String get _guardSnapshot => [
+    for (final entry in _text.entries) '${entry.key}=${entry.value.text}',
+    // Choices count too: a dropdown-only edit is an edit (U2).
+    _type, _status, _discountable,
+  ].join('\u0001');
   bool get _guardDirty => (_guardBaseline ??= _guardSnapshot) != _guardSnapshot;
 
   @override
