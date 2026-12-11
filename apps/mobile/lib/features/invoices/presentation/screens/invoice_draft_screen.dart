@@ -5,15 +5,17 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
+import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
-import 'package:mobile/features/invoices/data/invoice_pickers.dart'
-    show sameWorkspace;
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/invoices/data/ocr_upload.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_edit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
@@ -46,10 +48,19 @@ const draftDeniedMessage =
 /// marked "from OCR"; any other opens the review (INV-13), where the user
 /// confirms each entry.
 class InvoiceDraftScreen extends ConsumerStatefulWidget {
-  const InvoiceDraftScreen({super.key, this.template});
+  const InvoiceDraftScreen({
+    super.key,
+    this.template,
+    this.draft,
+    this.draftBuyer,
+  });
 
   /// The seller's template, or `null` while none is shown (no branding).
   final InvoiceTemplate? template;
+
+  /// INV-8: a saved draft to open in Save & Post mode, with its buyer.
+  final EditableDraft? draft;
+  final BuyerPick? draftBuyer;
 
   @override
   ConsumerState<InvoiceDraftScreen> createState() => _InvoiceDraftScreenState();
@@ -87,9 +98,23 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       // Read at the first tap only: opening the editor touches nothing.
       records: () => ref.read(operationRecordStoreProvider),
       onRegisterStale: () {
-        if (mounted) ref.invalidate(invoiceRegisterProvider);
+        if (!mounted) return;
+        ref.invalidate(invoiceRegisterProvider);
+        final id = _draft.recordId;
+        if (id != null) ref.invalidate(invoiceDetailProvider(id));
       },
+      // INV-8: Save keeps the record ID; Post posts that same record.
+      update: (id, body, key) => ref
+          .read(invoiceDraftEditRepositoryProvider)
+          .update(id, body, key: key),
+      post: (id, key) =>
+          ref.read(invoiceDraftEditRepositoryProvider).post(id, key: key),
     )..addListener(_sync);
+    final draft = widget.draft;
+    if (draft != null) {
+      _notes.text = draft.notes;
+      _draft.loadDraft(draft, widget.draftBuyer ?? BuyerPick.empty);
+    }
   }
 
   /// Keeps the text fields in step with the controller (a pick fills the
@@ -271,7 +296,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
           return InvoicePostedView(
             invoice: posted,
             onOpen: () => context.go('/invoices/${posted.id}'),
-            onNew: _draft.startOver,
+            onNew: widget.draft != null
+                ? () => context.go('/invoices/new')
+                : _draft.startOver,
           );
         }
         final locked = _draft.locked;
@@ -346,14 +373,23 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
               ),
             ),
             const Divider(height: 32),
-            InvoiceSubmitSection(
-              controller: _draft,
-              canPost: canPost,
-              onOpenRegister: () => context.go('/invoices'),
-            ),
+            // INV-8: a saved record (opened for edit, or a create the
+            // server saved without posting) gets Save & Post, never Create.
+            if (_draft.recordId != null)
+              InvoiceDraftEditSection(
+                controller: _draft,
+                canPost: canPost,
+                onOpenRegister: () => context.go('/invoices'),
+              )
+            else
+              InvoiceSubmitSection(
+                controller: _draft,
+                canPost: canPost,
+                onOpenRegister: () => context.go('/invoices'),
+              ),
             // INV-14: the editor's historical mode, for evidence of a past
             // sale. Pushed, so this form stays as it is underneath.
-            if (!locked) ...[
+            if (!locked && _draft.recordId == null) ...[
               const SizedBox(height: 16),
               TextButton.icon(
                 key: const ValueKey('invoice-record-historical'),

@@ -15,6 +15,7 @@ import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_draft_edit_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_editor_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -323,6 +324,17 @@ GoRouter appRouter(Ref ref) {
           GoRoute(
             path: AppRoutes.newHistoricalInvoice,
             builder: (context, state) => const HistoricalRecordScreen(),
+          ),
+          // A saved draft in the editor, Save & Post mode (INV-8). Gated by
+          // the screen; registered before /invoices/:id.
+          GoRoute(
+            path: '/invoices/:id/edit',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              return id == null || id <= 0
+                  ? const StateView(ViewState.failed)
+                  : InvoiceDraftEditScreen(id: id);
+            },
           ),
           // An invoice opened from the register or an old link: its saved
           // facts and PDF versions (INV-1 AC4, INV-2).

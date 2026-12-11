@@ -1,0 +1,56 @@
+# Editing drafts and recovering saved-unposted invoices (INV-8)
+
+Ticket: [QUANBY-179](https://linear.app/quanby/issue/QUANBY-179). Risky flow
+RF-3 (write safety), F3, P08-P10.
+
+## What the phone does
+
+- **Recovery (AC1).** If `salesInvoices.create` answers with `status: "draft"`
+  (saved but not posted), the repository raises `SavedUnpostedDraft(id)`. The
+  editor keeps that record ID and switches to Save & Post. Create & Post is no
+  longer offered, so a second invoice can't be made.
+- **Edit (AC2).** `/invoices/:id/edit` loads the record fresh
+  (`salesInvoices.get`). Save sends `salesInvoices.update`
+  (`PATCH /sales-invoice-official-receipt/invoices/{id}`), which keeps the ID.
+- **Save & Post (AC3).** Saves first only if the entries changed since the
+  last save, then sends `salesInvoices.post` for the same record. If the post
+  fails, the record ID and the entries stay, and the next tap posts the same
+  record.
+- **Posted (AC4, P10).** Posted, paid or partially paid invoices have no Edit
+  action. The detail screen and the edit route say corrections go through a
+  credit memo.
+- **Refusal (AC5).** Without `invoice.post.write` the edit action is hidden and
+  the route is refused. A forced update or post gets 403 from the server and is
+  audited once (`Sales invoice draft` for update, `Sales invoice post` for
+  post).
+
+## Which drafts are eligible
+
+Only drafts the editor can show completely, so a save can't drop anything:
+`status` draft, not historical (INV-14), no manual paper serial, no offline
+reference (OFF tickets), the current company and branch, a cash sale, a
+`sales_invoice`, no due date, terms, SC/PWD or statutory benefit, withholding
+or additional VAT, and every line a catalog item with no line discount. Any
+other draft shows why it can't be edited here.
+
+The server's update replaces the invoice from the body (absent adjustments
+default to zero and the sale type to cash), which is why the list is strict.
+Later tickets (INV-7, INV-9, INV-10, INV-11) widen it as the editor gains
+those fields.
+
+## Writes
+
+Both writes are in the register (`write-operations.md`) and are never resent
+automatically (`replaySafe: false`): `invoice.update` and `invoice.post`. Each
+attempt is an `operation_record` saved before dispatch; its UUID is the
+`Idempotency-Key`. After a lost answer only Try again resends, with the same
+key and stored payload. INV-14's historical post stays keyless (see
+`historical-records.md`).
+
+## Test data
+
+The API can't make a system-issued unposted draft: create posts a cash invoice
+in the same transaction, and the QLegal paths post too. Seeding is not
+allowed, so AC1-AC3 are covered by unit and widget tests
+(`invoice_draft_edit_test.dart`, `invoice_draft_edit_controller_test.dart`).
+AC4 can be checked on the device with any posted invoice.
