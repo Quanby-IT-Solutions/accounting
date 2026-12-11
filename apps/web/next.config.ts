@@ -40,6 +40,8 @@ const config: NextConfig = {
 	typescript: { ignoreBuildErrors: true },
 	experimental: {
 		agentUpgrade: "security",
+		// The persisted dev chunk graph can make Fast Refresh reload continuously after a restart.
+		turbopackFileSystemCacheForDev: false,
 		webpackMemoryOptimizations: true,
 	},
 	// Allow a clean production verification build on hosts with limited disk space.

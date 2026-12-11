@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 
-import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
+import { InvoiceLogoLoader } from "@/core/components/loading/invoice-logo-loader"
 import { Button } from "@/core/components/ui/button"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
@@ -22,12 +22,12 @@ function subscribeConnection(change: () => void) {
 	}
 }
 const connectionSnapshot = () => navigator.onLine
-const serverConnectionSnapshot = () => false
+const serverConnectionSnapshot = () => null
 
 export function InvoiceDashboard({ companyId, userId }: { companyId: string; userId: string }) {
 	const { data: session, isPending } = authClient.useSession()
 	const workspace = useBranchWorkspaces()
-	const online = useSyncExternalStore(
+	const online = useSyncExternalStore<boolean | null>(
 		subscribeConnection,
 		connectionSnapshot,
 		serverConnectionSnapshot
@@ -49,7 +49,7 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 	const directory = useQuery({
 		...branchOptions,
 		queryKey: [...branchOptions.queryKey, { companyId, userId, branchId: workspace.branchId }],
-		enabled: identityReady && online,
+		enabled: identityReady && online === true,
 		retry: false,
 		networkMode: "always",
 		staleTime: 0,
@@ -70,6 +70,8 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 		? directory.data!.branches.filter(branch => !activeBranchId || branch.id === activeBranchId)
 		: []
 
+	if (isPending || workspace.isSwitching || online === null) return <InvoiceLogoLoader />
+
 	return (
 		<main className={styles.dashboard} data-testid="invoice-dashboard">
 			<header className={styles.header}>
@@ -84,15 +86,9 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 					View invoices <span aria-hidden="true">→</span>
 				</Button>
 			</header>
-			{!identityReady && (isPending || workspace.isSwitching) ? (
-				<WorkspacePageSkeleton pathname="/dashboard" contentOnly />
-			) : !identityReady ? (
+			{!identityReady ? (
 				<div className={styles.notice} role="status">
-					{isPending
-						? "Verifying your dashboard access…"
-						: workspace.isSwitching
-							? "Switching workspace…"
-							: "Your session or workspace changed. Reload this page to view the current dashboard."}
+					Your session or workspace changed. Reload this page to view the current dashboard.
 				</div>
 			) : (
 				<>
@@ -120,6 +116,7 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 						workspaceBranchId={workspace.branchId}
 						branches={branches}
 						branchesReady={branchesReady}
+						initialLoadingFallback={<InvoiceLogoLoader />}
 					/>
 				</>
 			)}

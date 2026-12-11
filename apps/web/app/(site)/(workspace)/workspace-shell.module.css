@@ -55,7 +55,7 @@
 
 .headerInner {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto auto;
+	grid-template-columns: minmax(0, 1fr) auto;
 	width: 100%;
 	min-width: 0;
 	max-width: var(--workspace-content-width);
@@ -99,33 +99,6 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.search {
-	width: clamp(14rem, 22cqi, 20rem);
-	min-width: 0;
-}
-
-.search > div:not([class~="sr-only"]) {
-	display: flex;
-	max-width: none;
-	flex: none;
-	width: 100%;
-}
-
-.search > button {
-	display: none;
-}
-
-.search > button,
-.search > div > button {
-	border-radius: var(--radius-control);
-	background: var(--workspace-control);
-}
-
-.search > div > button {
-	height: 34px;
-	font-size: var(--type-sm);
 }
 
 .actions {
@@ -187,36 +160,6 @@
 	}
 }
 
-/* The available header space changes when the desktop sidebar is toggled.
-   Switch search controls using that space rather than the viewport width. */
-@container workspace-header (max-width: 700px) {
-	.search {
-		width: auto;
-	}
-
-	.search > div:not([class~="sr-only"]) {
-		display: none;
-	}
-
-	.search > button {
-		display: inline-flex;
-	}
-}
-
-@container workspace-header (max-width: 640px) {
-	.actions {
-		max-width: min(11rem, 45cqi);
-		flex-wrap: wrap;
-	}
-
-	.actions > [data-slot="badge"] {
-		max-width: 100%;
-		white-space: normal;
-		overflow-wrap: anywhere;
-		text-align: center;
-	}
-}
-
 @media (width < 64rem) {
 	.inset {
 		margin-inline-start: var(--workspace-panel-gap);
@@ -248,10 +191,6 @@
 
 	.context > [data-slot="separator"] {
 		display: none;
-	}
-
-	.actions {
-		gap: 0;
 	}
 
 	.actions [data-tour-launcher] {

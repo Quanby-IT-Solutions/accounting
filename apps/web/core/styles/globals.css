@@ -3,7 +3,7 @@
 @custom-variant dark (&:is(.dark *));
 
 .invoice-loading-screen {
-	@apply pointer-events-none fixed inset-0 z-40 grid place-items-center px-6;
+	@apply bg-background fixed inset-0 z-[10000] grid place-items-center px-6;
 }
 
 .invoice-logo-artwork {
@@ -551,7 +551,8 @@
 	@media (prefers-reduced-motion: no-preference) {
 		/* Let each destination and its streamed fallback enter once. The nested
 		   template wrappers keep their normal layout and stacking behavior. */
-		[data-page-enter-shell] > :where(:not([data-page-enter])) {
+		[data-page-enter-shell]
+			> :where(:not([data-page-enter], .invoice-loading-screen, :has(.invoice-loading-screen))) {
 			animation: page-shell-enter 180ms ease-out;
 		}
 

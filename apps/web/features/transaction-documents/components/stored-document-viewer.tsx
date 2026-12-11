@@ -52,6 +52,9 @@ interface ViewerError {
 }
 const requestTimeoutMs = 30_000
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+const readOnlyAuditCode = "DOCUMENT_AUDIT_READ_ONLY"
+const readOnlyAuditMessage =
+	"The server is in read-only mode and cannot record the audit required to open this PDF. Ask your administrator to restore write access for the application server."
 
 function record(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -78,14 +81,26 @@ function utcTime(value: string) {
 	return `${new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", dateStyle: "medium", timeStyle: "medium" }).format(new Date(value))} UTC`
 }
 
-function savedPdfFailureMessage(payload: unknown, label: string): string | undefined {
-	if (!record(payload)) return undefined
+async function savedDocumentFailureCodes(response: Response): Promise<unknown[]> {
+	let payload: unknown
+	try {
+		payload = await response.json()
+	} catch {
+		return []
+	}
+	if (!record(payload)) return []
 	// Nest's exception filter preserves the document code inside error.details;
 	// direct responses use the top-level code. Never display server body text.
 	const error = record(payload.error) ? payload.error : undefined
 	const details = error && record(error.details) ? error.details : undefined
-	for (const code of [payload.code, details?.code, error?.code]) {
+	return [payload.code, details?.code, error?.code]
+}
+
+function savedPdfFailureMessage(codes: unknown[], label: string): string | undefined {
+	for (const code of codes) {
 		switch (code) {
+			case readOnlyAuditCode:
+				return readOnlyAuditMessage
 			case "DOCUMENT_PDF_PENDING":
 				return `The saved ${label} PDF is still being prepared. Retry this saved PDF in a moment.`
 			case "DOCUMENT_PDF_UNAVAILABLE":
@@ -265,10 +280,14 @@ export function StoredDocumentViewer({
 					throw new Error(
 						"The original saved copy could not be loaded. Access to this company or branch archive is unavailable."
 					)
-				if (response.status === 503)
+				if (response.status === 503) {
+					const codes = await savedDocumentFailureCodes(response)
 					throw new Error(
-						"The saved document archive is temporarily unavailable. Try again shortly."
+						codes.includes(readOnlyAuditCode)
+							? readOnlyAuditMessage
+							: "The saved document archive is temporarily unavailable. Try again shortly."
 					)
+				}
 				if (!response.ok) throw new Error("Unable to load saved documents. Try refreshing.")
 				const documents = readDocuments(await response.json(), payment)
 				if (controller.signal.aborted) return
@@ -328,13 +347,8 @@ export function StoredDocumentViewer({
 						throw new Error(`You do not have access to this saved ${label} PDF.`)
 					const unavailable = `The saved ${label} PDF is temporarily unavailable. Try refreshing.`
 					if (!response.ok) {
-						let payload: unknown
-						try {
-							if (typeof response.json === "function") payload = await response.json()
-						} catch {
-							// An unreadable error response is not permission to expose its contents.
-						}
-						throw new Error(savedPdfFailureMessage(payload, label) ?? unavailable)
+						const codes = await savedDocumentFailureCodes(response)
+						throw new Error(savedPdfFailureMessage(codes, label) ?? unavailable)
 					}
 					if (!response.headers.get("content-type")?.includes("application/pdf"))
 						throw new Error(unavailable)

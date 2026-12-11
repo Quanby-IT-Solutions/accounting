@@ -145,7 +145,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 									<HugeiconsIcon
 										aria-hidden="true"
 										icon={item.icon}
-										strokeWidth={isActive ? 2.5 : 2}
+										strokeWidth={isActive ? 2 : 1.75}
 										className="size-4 shrink-0"
 									/>
 									{!isCollapsed && <span className={styles.linkLabel}>{item.title}</span>}

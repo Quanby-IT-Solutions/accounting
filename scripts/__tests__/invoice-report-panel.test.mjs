@@ -104,6 +104,7 @@ async function fixture({
 	exportResult,
 	branchesReady = true,
 	workspaceBranchId = null,
+	initialLoadingFallback,
 } = {}) {
 	const states = [],
 		deps = [],
@@ -123,6 +124,7 @@ async function fixture({
 		branches: [{ id: "21", name: "Registered Branch", seriesCode: "001" }],
 		branchesReady,
 		workspaceBranchId,
+		initialLoadingFallback,
 	}
 	const hooks = {
 		useState(initial) {
@@ -191,6 +193,7 @@ async function fixture({
 						isPending: false,
 						isError: false,
 						isFetching: false,
+						isFetchedAfterMount: false,
 						isPlaceholderData: false,
 						fetchStatus: "idle",
 						...queryState,
@@ -425,6 +428,32 @@ test("initial report loading reserves the shared dashboard layout without displa
 	)
 	assert.ok(page.part("invoice-report-financial-totals"))
 	assert.ok(page.text().includes("BR-000042"))
+})
+
+test("the dashboard loader covers the first report request and keeps later filter loading inline", async () => {
+	const queryState = { isFetching: true, fetchStatus: "fetching" }
+	const initialLoadingFallback = jsx("InvoiceLogoLoader", {})
+	const page = await fixture({ queryState, initialLoadingFallback })
+	assert.deepEqual(page.nodes(), [initialLoadingFallback])
+
+	Object.assign(queryState, {
+		isFetching: false,
+		fetchStatus: "idle",
+		isFetchedAfterMount: true,
+	})
+	await page.flush()
+	assert.ok(page.part("invoice-report-financial-totals"))
+	page.input("invoice-report-search", "Buyer")
+	Object.assign(queryState, {
+		data: undefined,
+		isPending: true,
+		isFetching: true,
+		isFetchedAfterMount: false,
+		fetchStatus: "fetching",
+	})
+	await page.apply()
+	assert.equal(page.nodes()[0].type, "WorkspacePageSkeleton")
+	assert.equal(page.nodes()[0].props.contentOnly, true)
 })
 
 test("background refresh keeps its existing stale-data notice instead of restarting the initial skeleton", async () => {

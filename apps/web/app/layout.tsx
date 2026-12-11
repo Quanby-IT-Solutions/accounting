@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next"
 import { BRAND_IDENTITY, BRAND_NAME } from "@repo/contracts/product-identity"
 
 import { BreakpointIndicator } from "@/core/components/breakpoint-indicator"
+import { InvoiceLoaderHandoff } from "@/core/components/loading/invoice-loader-handoff"
 import { Toaster } from "@/core/components/ui/sonner"
 import { ThemeProvider } from "@/core/context/theme-provider"
 import { AuthProvider } from "@/services/better-auth/context/auth-provider"
@@ -56,6 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 						>
 							{/* No Next.js template header/logo here. Only app content below. */}
 							<BreakpointIndicator />
+							<InvoiceLoaderHandoff />
 							{children}
 							<Toaster richColors closeButton />
 						</ThemeProvider>

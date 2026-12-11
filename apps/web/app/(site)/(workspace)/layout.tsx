@@ -15,7 +15,6 @@ import {
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { ConnectionStatus } from "@/core/components/header/connection-status"
-import { HeaderSearch } from "@/core/components/header/header-search"
 import { WorkspaceBreadcrumbs } from "@/core/components/header/workspace-breadcrumbs"
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
 import { Separator } from "@/core/components/ui/separator"
@@ -231,14 +230,6 @@ export default async function RootLayout({
 			</ClientWorkspacesProvider>
 		)
 	}
-	function switchers(compact = false) {
-		return (
-			<>
-				{canSelectClients ? <ClientWorkspaceSwitcher compact={compact} /> : null}
-				<BranchWorkspaceSwitcher compact={compact} />
-			</>
-		)
-	}
 	if (needsOnboarding && isSetupRoute(pathname)) {
 		return companyShell(
 			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
@@ -249,7 +240,8 @@ export default async function RootLayout({
 						className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6"
 					>
 						<QAccountingBrand />
-						{switchers(true)}
+						{canSelectClients ? <ClientWorkspaceSwitcher compact /> : null}
+						<BranchWorkspaceSwitcher placement="onboarding" />
 					</header>
 					<div className="flex min-w-0">
 						<div className="min-w-0 flex-1">{children}</div>
@@ -269,7 +261,7 @@ export default async function RootLayout({
 							Skip to content
 						</a>
 						<AppSidebar
-							workspaceSwitcher={switchers()}
+							workspaceSwitcher={canSelectClients ? <ClientWorkspaceSwitcher /> : null}
 							session={session}
 							allowedRoutes={userRouteAccess.allowedRoutes}
 						/>
@@ -286,10 +278,8 @@ export default async function RootLayout({
 											<WorkspaceBreadcrumbs />
 										</div>
 									</div>
-									<div className={styles.search}>
-										<HeaderSearch allowedRoutes={userRouteAccess.allowedRoutes} />
-									</div>
 									<div className={styles.actions}>
+										<BranchWorkspaceSwitcher />
 										<ConnectionStatus />
 									</div>
 								</div>

@@ -123,6 +123,7 @@ import {
 	type InvoiceNumbering,
 } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
 import {
+	findActiveBuyerQrShare,
 	parseBuyerInvoiceQr,
 	parseInvoiceQr,
 } from "@/features/sales-invoice-official-receipt/lib/invoice-qr-link"
@@ -3705,6 +3706,15 @@ export default function SalesInvoicePage() {
 		return share
 	}
 
+	async function readBuyerQrShare(invoiceId: number, isViewingInvoice: () => boolean) {
+		const history = await orpc.einvoiceFunctional.buyerDeliveryHistory.call({ id: invoiceId })
+		return findActiveBuyerQrShare(history, shareId =>
+			isViewingInvoice()
+				? orpc.einvoiceFunctional.getBuyerShare.call({ id: invoiceId, shareId })
+				: Promise.resolve(null)
+		)
+	}
+
 	function openBuyerSharing(invoice: SalesInvoiceRow, copyOnReady = false) {
 		if (!canShareBuyerInvoice(invoice)) {
 			setActionError("Buyer sharing is available only for confirmed issued invoices.")
@@ -3910,7 +3920,7 @@ export default function SalesInvoicePage() {
 				) : null}
 				<div className="@container/review">
 					<div
-						className="grid min-w-0 items-start gap-4 data-[review-open=true]:@min-[62rem]/review:grid-cols-[minmax(0,1fr)_clamp(17rem,27%,22rem)]"
+						className="data-[review-open=true]:@min-[62rem]/review:grid-cols-[minmax(0,1fr)_clamp(17rem,27%,22rem)] grid min-w-0 items-start gap-4"
 						data-review-open={Boolean(reviewInvoice)}
 					>
 						<section
@@ -4156,7 +4166,7 @@ export default function SalesInvoicePage() {
 															key={invoice.id}
 															data-state={isReviewed ? "selected" : undefined}
 															data-reviewable={canReviewInvoices || undefined}
-															className="data-[reviewable=true]:cursor-pointer data-[state=selected]:bg-[color-mix(in_srgb,var(--brand-verified)_9%,var(--card))]!"
+															className="data-[state=selected]:bg-[color-mix(in_srgb,var(--brand-verified)_9%,var(--card))]! data-[reviewable=true]:cursor-pointer"
 															onClick={
 																canReviewInvoices
 																	? event => {
@@ -4236,7 +4246,7 @@ export default function SalesInvoicePage() {
 																<div>
 																	<Badge
 																		variant="outline"
-																		className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
+																		className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
 																	>
 																		{invoice.recordOrigin === "historical" &&
 																		invoice.evidenceType === "client_ledger_extract"
@@ -4552,8 +4562,8 @@ export default function SalesInvoicePage() {
 								tabIndex={-1}
 								className={
 									reviewIsExplicit
-										? "order-first min-w-0 scroll-mt-20 outline-none @min-[62rem]/review:order-last"
-										: "hidden min-w-0 scroll-mt-20 outline-none @min-[62rem]/review:block"
+										? "@min-[62rem]/review:order-last order-first min-w-0 scroll-mt-20 outline-none"
+										: "@min-[62rem]/review:block hidden min-w-0 scroll-mt-20 outline-none"
 								}
 							>
 								<InvoiceReviewCard
@@ -6838,11 +6848,11 @@ export default function SalesInvoicePage() {
 											<dl className="bg-muted/35 mt-3 space-y-3 rounded-md border p-3 text-sm">
 												<div>
 													<dt className="text-muted-foreground text-xs">Subject</dt>
-													<dd className="font-medium break-words">{event.emailMessage.subject}</dd>
+													<dd className="break-words font-medium">{event.emailMessage.subject}</dd>
 												</div>
 												<div>
 													<dt className="text-muted-foreground text-xs">Message</dt>
-													<dd className="break-words whitespace-pre-line">
+													<dd className="whitespace-pre-line break-words">
 														{event.emailMessage.body}
 													</dd>
 												</div>
@@ -6893,6 +6903,8 @@ export default function SalesInvoicePage() {
 						)
 					)}
 					copyOnReady={enlargedQr?.copyOnReady ?? false}
+					viewOnly={!enlargedQr?.copyOnReady}
+					onReadBuyerLink={readBuyerQrShare}
 					onCreateBuyerLink={createBuyerShare}
 					onOpenChange={open => {
 						if (!open) setEnlargedQr(null)

@@ -283,6 +283,73 @@ test("older buyer share responses omit the separate QR URL", async () => {
 	assert.equal(panel.qr().props.value, panel.url())
 })
 
+test("the buyer QR dialog recovers the newest available share before trying to create one", async () => {
+	const expiresAt = new Date(
+		Math.max(Date.now(), Date.parse("2026-12-02")) + 86_400_000
+	).toISOString()
+	const recovered = {
+		buyerUrl: "https://public.example/buyer-invoice/PreviouslyIssuedLinkToken12345",
+		buyerQrUrl: "https://public.example/buyer-invoice/PreviouslyIssuedQrToken12345",
+		expiresAt,
+		invoiceNo: "BR-42",
+	}
+	const candidate = { channel: "qr", status: "created", canReveal: true, expiresAt }
+	const reads = []
+	const panel = fixture({
+		open: true,
+		copyOnReady: true,
+		onReadBuyerLink: async id => {
+			assert.equal(id, 42)
+			return links.findActiveBuyerQrShare(
+				[
+					{ ...candidate, id: 94, channel: "link" },
+					{ ...candidate, id: 93, expiresAt: "2000-01-01T00:00:00Z" },
+					{ ...candidate, id: 92 },
+					{ ...candidate, id: 91 },
+				],
+				async shareId => {
+					reads.push(shareId)
+					return shareId === 91 ? recovered : null
+				}
+			)
+		},
+	})
+	await panel.flush()
+	assert.deepEqual(reads, [92, 91])
+	assert.deepEqual(panel.calls, [])
+	assert.equal(panel.qr().props.value, recovered.buyerQrUrl)
+	assert.deepEqual(panel.clipboard, [recovered.buyerUrl])
+})
+
+test("buyer QR creation follows an empty read and never follows a read failure", async () => {
+	const empty = fixture({ open: true, onReadBuyerLink: async () => null })
+	await empty.flush()
+	assert.deepEqual(empty.calls, [42])
+	assert.ok(empty.qr())
+
+	const rejected = fixture({
+		open: true,
+		onReadBuyerLink: async () => {
+			throw new Error("Delivery history is unavailable.")
+		},
+	})
+	await rejected.flush()
+	assert.deepEqual(rejected.calls, [])
+	assert.equal(rejected.qr(), undefined)
+	assert.match(rejected.text(), /Delivery history is unavailable/)
+})
+
+test("an empty history response after the dialog closes cannot create a share", async () => {
+	const history = deferred()
+	const panel = fixture({ open: true, onReadBuyerLink: () => history.promise })
+	await panel.flush()
+	panel.render({ open: false })
+	history.resolve(null)
+	await panel.flush()
+	assert.deepEqual(panel.calls, [])
+	assert.equal(panel.qr(), undefined)
+})
+
 test("a link error can be retried explicitly without minting on rerender", async () => {
 	let attempts = 0
 	const panel = fixture({

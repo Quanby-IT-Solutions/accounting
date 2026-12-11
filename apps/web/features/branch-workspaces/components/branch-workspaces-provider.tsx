@@ -349,11 +349,16 @@ export function BranchWorkspacesProvider({
 	)
 }
 
-export function BranchWorkspaceSwitcher({ compact = false }: { compact?: boolean }) {
+export function BranchWorkspaceSwitcher({
+	placement = "header",
+}: {
+	placement?: "header" | "onboarding"
+}) {
 	const workspace = useBranchWorkspaces()
 	const trigger = useRef<HTMLButtonElement>(null)
 	if (!workspace.identity.companyId)
 		return <span className="text-muted-foreground text-xs">Company setup</span>
+	const inHeader = placement === "header"
 	const current = workspace.branches.find(branch => branch.id === workspace.branchId)
 	const reporting = workspace.isAdmin && workspace.branchId === null
 	const currentName = reporting ? "All branches" : (current?.name ?? "Assigned branch")
@@ -363,13 +368,13 @@ export function BranchWorkspaceSwitcher({ compact = false }: { compact?: boolean
 				<HugeiconsIcon icon={reporting ? Analytics01Icon : Location01Icon} className="size-4" />
 			</span>
 			<span className={styles.summary}>
-				<span className={styles.caption}>Branch workspace</span>
+				{inHeader ? null : <span className={styles.caption}>Branch workspace</span>}
 				<span className={styles.current}>{currentName}</span>
 			</span>
 		</>
 	)
 	return (
-		<div className={compact ? styles.compact : "min-w-0 group-data-[collapsible=icon]:hidden"}>
+		<div className={inHeader ? styles.header : styles.onboarding}>
 			{workspace.isAdmin ? (
 				<Select<number | "all">
 					modal={false}
@@ -387,7 +392,7 @@ export function BranchWorkspaceSwitcher({ compact = false }: { compact?: boolean
 					>
 						<SelectValue className={styles.value}>{summary}</SelectValue>
 					</SelectTrigger>
-					<SelectContent className={styles.popup} sideOffset={6}>
+					<SelectContent className={styles.popup} align={inHeader ? "end" : "start"} sideOffset={6}>
 						<SelectItem value="all" label="All branches" className={styles.option}>
 							<span className={styles.optionIcon} aria-hidden="true">
 								<HugeiconsIcon icon={Analytics01Icon} className="size-4" />

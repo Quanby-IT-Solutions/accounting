@@ -26,7 +26,6 @@ import {
 } from "@/core/components/ui/sidebar"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
-import { BranchWorkspaceSwitcher } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 
 import { INVOICE_NAVIGATION, INVOICE_SETUP_NAVIGATION } from "./invoice-navigation"
 import { NavMain, type NavMainItem } from "./nav-main"
@@ -36,7 +35,7 @@ import styles from "./workspace-sidebar.module.css"
 export function AppSidebar({
 	session,
 	allowedRoutes,
-	workspaceSwitcher = <BranchWorkspaceSwitcher />,
+	workspaceSwitcher,
 }: {
 	session: AuthSession
 	allowedRoutes: readonly string[]
@@ -98,19 +97,20 @@ export function AppSidebar({
 	return (
 		<Sidebar collapsible="icon" variant="floating" className={styles.sidebar}>
 			<SidebarHeader className={styles.header}>
-				<SidebarMenu>
+				<SidebarMenu className={styles.brandRow}>
 					<SidebarMenuItem>
 						<SidebarMenuButton
 							size="xl"
 							className={styles.brandLink}
 							render={<Link href="/accounting/sales-invoice" />}
 							aria-label={BRAND_IDENTITY}
+							data-invoice-loader-target=""
 						>
-							<QAccountingBrand collapseWithSidebar />
+							<QAccountingBrand collapseWithSidebar priority />
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>
-				<div className={styles.switchers}>{workspaceSwitcher}</div>
+				{workspaceSwitcher ? <div className={styles.switchers}>{workspaceSwitcher}</div> : null}
 			</SidebarHeader>
 			<SidebarContent className={styles.content}>
 				<NavMain items={visibleItems} label="Electronic invoicing" />

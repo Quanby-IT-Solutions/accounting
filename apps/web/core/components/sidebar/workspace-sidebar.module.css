@@ -1,8 +1,14 @@
 .sidebar {
 	--sidebar: var(--workspace-sidebar);
 	--muted: var(--workspace-muted);
-	--sidebar-accent: color-mix(in srgb, var(--sidebar-foreground) 7%, var(--sidebar));
-	--sidebar-accent-foreground: var(--sidebar-foreground);
+	--sidebar-accent: color-mix(in srgb, var(--primary) 8%, var(--workspace-surface));
+	--sidebar-accent-foreground: var(--primary);
+	--sidebar-item-foreground: color-mix(
+		in srgb,
+		var(--sidebar-foreground) 75%,
+		var(--muted-foreground)
+	);
+	--sidebar-item-hover: color-mix(in srgb, var(--sidebar-foreground) 4%, var(--workspace-surface));
 	--sidebar-border: var(--workspace-border);
 	border-color: var(--sidebar-border);
 }
@@ -25,12 +31,19 @@
 
 .header {
 	gap: 0;
-	padding: 0 12px 12px;
+	padding: 0;
+}
+
+.brandRow {
+	/* Include the border above the workspace header so the dividers line up. */
+	min-block-size: calc(var(--workspace-header-height, 3.5rem) + 1px);
+	justify-content: center;
+	padding-inline: 12px;
+	border-block-end: 1px solid var(--sidebar-border);
 }
 
 .brandLink {
-	height: 48px;
-	margin-block: 4px;
+	height: 44px;
 	padding: 0 8px;
 	border-radius: var(--radius-control);
 	background: transparent;
@@ -49,15 +62,20 @@
 }
 
 .brandLink:hover {
-	background: var(--sidebar-accent);
+	background: var(--sidebar-item-hover);
 }
 
 .switchers {
 	display: grid;
 	min-width: 0;
 	gap: 2px;
-	padding-block: 6px 10px;
+	margin-inline: 12px;
+	padding-block: 8px 10px;
 	border-block-end: 1px solid var(--sidebar-border);
+}
+
+.switchers:empty {
+	display: none;
 }
 
 .quickActionMenu {
@@ -104,7 +122,7 @@
 }
 
 .navigation {
-	padding: 1px 12px 16px;
+	padding: 10px 12px 16px;
 }
 
 .workspaceLabel {
@@ -118,47 +136,36 @@
 }
 
 .menu {
-	gap: 2px;
+	gap: 3px;
 }
 
 .mainLink {
-	position: relative;
-	min-height: 34px;
+	min-height: 38px;
 	height: auto;
-	padding: 7px 8px;
-	gap: 8px;
+	padding: 8px 10px;
+	gap: 10px;
 	border-radius: var(--radius-control);
-	color: var(--sidebar-foreground);
-	transition:
-		background 160ms ease,
-		color 160ms ease;
 }
 
-.sidebar .mainLink[data-active] {
+.mainLink,
+.subLink {
+	color: var(--sidebar-item-foreground);
+	transition:
+		background-color 160ms ease,
+		color 160ms ease,
+		scale 150ms ease-out;
+}
+
+.sidebar :is(.mainLink, .subLink):not([data-active]):hover,
+.sidebar .mainLink.groupLink:is([aria-expanded="true"], [data-active]) {
+	background: var(--sidebar-item-hover);
+	color: var(--sidebar-foreground);
+}
+
+.sidebar :is(.mainLink:not(.groupLink), .subLink)[data-active] {
 	background: var(--sidebar-accent);
 	color: var(--sidebar-accent-foreground);
 	box-shadow: none;
-}
-
-.sidebar .mainLink.groupLink[data-active] {
-	background: transparent;
-	color: var(--sidebar-foreground);
-}
-
-.sidebar .currentPage[data-active] {
-	background: var(--sidebar-accent);
-	color: var(--sidebar-accent-foreground);
-}
-
-.sidebar .currentPage[data-active]::before {
-	position: absolute;
-	top: 9px;
-	bottom: 9px;
-	left: 0;
-	width: 2px;
-	border-radius: var(--radius);
-	background: var(--primary);
-	content: "";
 }
 
 .mainLink .linkLabel {
@@ -181,7 +188,7 @@
 }
 
 .currentPage[data-active] > svg:first-child {
-	color: var(--primary);
+	color: var(--sidebar-accent-foreground);
 }
 
 .groupCount {
@@ -253,27 +260,10 @@
 	border-radius: var(--radius-control);
 	font-size: var(--type-md);
 	line-height: 19px;
-	transition:
-		background 160ms ease,
-		color 160ms ease;
 }
 
 .sidebar .subLink[data-active] {
-	position: relative;
-	background: var(--sidebar-accent);
-	color: var(--sidebar-accent-foreground);
 	font-weight: 600;
-}
-
-.sidebar .subLink[data-active]::before {
-	position: absolute;
-	top: 0.4rem;
-	bottom: 0.4rem;
-	left: 0;
-	width: 0.15rem;
-	border-radius: var(--radius);
-	background: var(--primary);
-	content: "";
 }
 
 .subLink .subLinkCopy {
@@ -396,18 +386,13 @@
 	min-height: 40px;
 }
 
-:global([data-collapsible="icon"]) .currentPage[data-active]::before,
-:global([data-collapsible="icon"]) .subLink[data-active]::before {
-	display: none;
-}
-
-:global([data-collapsible="icon"]) .header {
-	padding: 8px 11px 11px;
+:global([data-collapsible="icon"]) .brandRow {
+	padding-inline: 11px;
 }
 
 :global([data-collapsible="icon"]) .brandLink {
 	justify-content: center;
-	margin-block: 4px 8px;
+	margin-inline: auto;
 }
 
 :global([data-collapsible="icon"]) .switchers {

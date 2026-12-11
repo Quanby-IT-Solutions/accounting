@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { philippineDay } from "@repo/contracts/downtime-invoice-report"
@@ -109,12 +109,14 @@ export function InvoiceReportPanel({
 	branches,
 	branchesReady = true,
 	workspaceBranchId = null,
+	initialLoadingFallback,
 }: {
 	companyId: string
 	userId: string
 	branches: readonly BranchOption[]
 	branchesReady?: boolean
 	workspaceBranchId?: number | null
+	initialLoadingFallback?: ReactNode
 }) {
 	const queryClient = useQueryClient()
 	const defaultFilters = () => ({
@@ -123,6 +125,7 @@ export function InvoiceReportPanel({
 	})
 	const [form, setForm] = useState<FilterForm>(defaultFilters)
 	const [applied, setApplied] = useState<ReportInput>(() => filterInput(defaultFilters()))
+	const [hasAppliedFilters, setHasAppliedFilters] = useState(false)
 	const [online, setOnline] = useState(true)
 	const [filterError, setFilterError] = useState<string | null>(null)
 	const [exportError, setExportError] = useState<string | null>(null)
@@ -220,6 +223,7 @@ export function InvoiceReportPanel({
 			return
 		}
 		const next = filterInput(form)
+		setHasAppliedFilters(true)
 		if (JSON.stringify(next) === appliedKey) void report.refetch()
 		else {
 			// Cancel the previous export immediately, before React commits the new filters.
@@ -292,6 +296,18 @@ export function InvoiceReportPanel({
 			}
 		}
 	}
+	if (
+		initialLoadingFallback &&
+		!hasAppliedFilters &&
+		companyId &&
+		userId &&
+		connected &&
+		!report.isFetchedAfterMount &&
+		!report.isError &&
+		report.fetchStatus !== "paused" &&
+		(report.isFetching || report.isPending)
+	)
+		return initialLoadingFallback
 	if (
 		companyId &&
 		userId &&
@@ -612,7 +628,7 @@ export function InvoiceReportPanel({
 												"Recorded tender refunds",
 												"Sales totals",
 											].map(label => (
-												<th key={label} scope="col" className="whitespace-nowrap px-3 py-2">
+												<th key={label} scope="col" className="px-3 py-2 whitespace-nowrap">
 													{label}
 												</th>
 											))}
@@ -625,10 +641,10 @@ export function InvoiceReportPanel({
 												className="border-t"
 												data-testid={`invoice-report-row-${row.id}`}
 											>
-												<td className="whitespace-nowrap px-3 py-2">
+												<td className="px-3 py-2 whitespace-nowrap">
 													{row.invoiceNo || "Not assigned"}
 												</td>
-												<td className="whitespace-nowrap px-3 py-2">
+												<td className="px-3 py-2 whitespace-nowrap">
 													{row.issueDate || "Not recorded"}
 												</td>
 												<td className="px-3 py-2">{row.branchName || "Not recorded"}</td>
@@ -646,7 +662,7 @@ export function InvoiceReportPanel({
 													row.outstanding,
 													row.tenderRefunds,
 												].map((amount, index) => (
-													<td key={index} className="whitespace-nowrap px-3 py-2 tabular-nums">
+													<td key={index} className="px-3 py-2 whitespace-nowrap tabular-nums">
 														{formatInvoiceReportMoney(amount)}
 													</td>
 												))}

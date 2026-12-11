@@ -17,6 +17,7 @@ import {
 	requireCompanyActor,
 	type CurrentActor,
 } from "@/common/security/actor-policy"
+import { isReadOnlyTransactionError } from "@/common/security/api-error"
 import { resolveCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
@@ -361,8 +362,12 @@ export class ArchiveAccessService {
 		try {
 			const id = await recordWorkspaceAudit(this.db, input)
 			if (id) return
-		} catch {
-			// Report a safe availability error without leaking credentials or query details.
+		} catch (error) {
+			if (isReadOnlyTransactionError(error))
+				throw new ServiceUnavailableException({
+					code: "DOCUMENT_AUDIT_READ_ONLY",
+					message: "The server is read-only and cannot record the required document audit.",
+				})
 		}
 		throw new ServiceUnavailableException("The requested document could not be audited. Try again.")
 	}

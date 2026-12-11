@@ -9,7 +9,7 @@ import {
 	Optional,
 	ServiceUnavailableException,
 } from "@nestjs/common"
-import { createHash, createHmac, hkdfSync, randomUUID } from "node:crypto"
+import { createHash, createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto"
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 
@@ -264,11 +264,19 @@ const BUYER_LINK_MODE_PREFIXES = { email: "b1e_", link: "b1l_", qr: "b1q_" } as 
 type BuyerLinkMode = keyof typeof BUYER_LINK_MODE_PREFIXES
 const buyerShareNonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 const buyerShareKeyPurpose = "quanby/invoicing/buyer-share-recovery/v1"
+const savedBuyerShareKeyPurpose = "quanby/invoicing/existing-buyer-share/v1"
+const savedBuyerShareTokenPattern = /^b2([lq])_([1-9]\d{0,9})_([A-Za-z0-9_-]{43})$/
 
-function buyerShareKey() {
-	const secret = process.env.BETTER_AUTH_SECRET
-	if (!secret || classifyAuthSecret(secret) !== "ok") return null
-	return Buffer.from(hkdfSync("sha256", secret, "", buyerShareKeyPurpose, 32))
+function buyerShareKey(purpose = buyerShareKeyPurpose) {
+	const auth = process.env.BETTER_AUTH_SECRET
+	const authSecret = classifyAuthSecret(auth) === "ok" ? auth : undefined
+	const signingKey = process.env.BUYER_SHARE_SIGNING_SECRET?.trim()
+	const dedicated =
+		signingKey && buyerShareNonce.safeParse(signingKey).success ? signingKey : undefined
+	// Keep previously recoverable shares tied to the key that issued them.
+	const secret =
+		purpose === savedBuyerShareKeyPurpose ? (dedicated ?? authSecret) : (authSecret ?? dedicated)
+	return secret ? Buffer.from(hkdfSync("sha256", secret, "", purpose, 32)) : null
 }
 
 function canRevealBuyerShare(actor: CurrentActor) {
@@ -308,6 +316,33 @@ function recoverBuyerShareTokens(
 			.update(JSON.stringify([invoice.companyId, invoice.id, nonce, base.href, mode]))
 			.digest("base64url")
 	return { linkToken: token("link"), qrToken: token("qr") }
+}
+
+function savedBuyerShareToken(
+	key: Buffer,
+	grant: {
+		id: number
+		companyId: string
+		salesInvoiceId: number
+		tokenHash: string
+		expiresAt: Date
+	},
+	mode: "link" | "qr"
+) {
+	const signature = createHmac("sha256", key)
+		.update(
+			JSON.stringify([
+				"existing-buyer-share-v1",
+				grant.id,
+				grant.companyId,
+				grant.salesInvoiceId,
+				grant.tokenHash,
+				grant.expiresAt.toISOString(),
+				mode,
+			])
+		)
+		.digest("base64url")
+	return `b2${mode === "qr" ? "q" : "l"}_${grant.id}_${signature}`
 }
 
 function buyerTokenDeliveryMode(token: string): BuyerLinkMode | undefined {
@@ -5291,6 +5326,8 @@ export class SalesInvoiceOfficialReceiptService {
 				nonce: string | null
 				baseUrl: string | null
 				invoiceNo: string | null
+				linkId: number
+				qrId: number
 				linkHash: string
 				qrHash: string
 				expiresAt: Date | string
@@ -5299,6 +5336,7 @@ export class SalesInvoiceOfficialReceiptService {
 					SELECT a.new_values->>'shareNonce' AS nonce,
 						a.new_values->>'shareBaseUrl' AS "baseUrl",
 						a.new_values->>'shareInvoiceNo' AS "invoiceNo",
+						l.id AS "linkId", q.id AS "qrId",
 						l.token_hash AS "linkHash", q.token_hash AS "qrHash",
 						l.expires_at AT TIME ZONE 'UTC' AS "expiresAt"
 					FROM audit_logs a
@@ -5306,20 +5344,58 @@ export class SalesInvoiceOfficialReceiptService {
 						AND l.company_id = a.company_id AND l.sales_invoice_id = ${invoice.id}
 					INNER JOIN buyer_invoice_links q ON q.id::text = a.new_values->>'qrId'
 						AND q.company_id = l.company_id AND q.sales_invoice_id = l.sales_invoice_id
-						AND q.expires_at = l.expires_at
+						AND q.expires_at = l.expires_at AND q.id <> l.id
 					WHERE a.id = ${shareId} AND a.company_id = ${invoice.companyId}
 						AND a.entity_id = ${String(invoice.id)}
 						AND a.branch_id IS NOT DISTINCT FROM ${invoice.branchId}
 						AND a.module = 'sales-invoice' AND a.entity_name = 'sales_invoice' AND a.action = 'export'
 						AND a.new_values->>'protocol' = ${buyerShareAuditProtocol}
-						AND a.new_values->>'shareNonce' IS NOT NULL
 				`)
 			)
-			const nonce = buyerShareNonce.safeParse(share?.nonce)
-			if (!share?.invoiceNo || !share.baseUrl || !nonce.success) return null
-			const base = buyerShareBase(share.baseUrl)
+			if (!share) return null
 			const expiresAt = new Date(share.expiresAt)
-			if (!base || buyerAccessExpired(expiresAt)) return null
+			if (buyerAccessExpired(expiresAt)) return null
+			if (share.nonce === null) {
+				const configured = process.env.FRONTEND_URL?.trim()
+				let base = buyerShareBase(
+					configured || (process.env.NODE_ENV === "production" ? "" : "http://localhost:3001")
+				)
+				// A locally signed code needs the app serving this API, even when email points to production.
+				if (
+					process.env.NODE_ENV === "development" &&
+					base &&
+					!["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)
+				)
+					base = buyerShareBase("http://localhost:3001")
+				if (!base) return null
+				const document = await this.buyerInvoiceDocument(invoice, actorId)
+				const invoiceNo = document.receipt.documentNo?.trim()
+				if (!invoiceNo) return null
+				// Older paired shares retain their grant rows, but their original bearer values were random.
+				const grant = { companyId: invoice.companyId, salesInvoiceId: invoice.id, expiresAt }
+				const savedKey = buyerShareKey(savedBuyerShareKeyPurpose)
+				if (!savedKey) return null
+				const linkToken = savedBuyerShareToken(
+					savedKey,
+					{ ...grant, id: share.linkId, tokenHash: share.linkHash },
+					"link"
+				)
+				const qrToken = savedBuyerShareToken(
+					savedKey,
+					{ ...grant, id: share.qrId, tokenHash: share.qrHash },
+					"qr"
+				)
+				return {
+					buyerUrl: new URL(`buyer-invoice/${linkToken}`, base).toString(),
+					buyerQrUrl: new URL(`buyer-invoice/${qrToken}`, base).toString(),
+					expiresAt: expiresAt.toISOString(),
+					invoiceNo,
+				}
+			}
+			const nonce = buyerShareNonce.safeParse(share.nonce)
+			if (!share.invoiceNo || !share.baseUrl || !nonce.success) return null
+			const base = buyerShareBase(share.baseUrl)
+			if (!base) return null
 			const { linkToken, qrToken } = recoverBuyerShareTokens(key, invoice, nonce.data, base)
 			if (
 				hashBuyerAccessToken(linkToken) !== share.linkHash ||
@@ -5738,7 +5814,9 @@ export class SalesInvoiceOfficialReceiptService {
 				UNION ALL
 				SELECT c.id, c."occurredAt", share.channel, NULL, o."firstOpenedAt", 'created',
 					share.share_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM buyer_access a WHERE a.channel = share.channel),
-					c.new_values->>'expiresAt', c.new_values->>'shareNonce' IS NOT NULL
+					c.new_values->>'expiresAt',
+					c.new_values->>'protocol' IS NOT NULL
+						AND c.new_values->>'linkId' IS NOT NULL AND c.new_values->>'qrId' IS NOT NULL
 				FROM recent_creations c
 				CROSS JOIN LATERAL (VALUES ('link', c.new_values->>'linkId'), ('qr', c.new_values->>'qrId')) share(channel, share_id)
 				LEFT JOIN share_opens o ON o.channel = share.channel AND o.share_id = share.share_id
@@ -5905,13 +5983,30 @@ export class SalesInvoiceOfficialReceiptService {
 	private async buyerLink(token: string) {
 		if (!/^[A-Za-z0-9_-]{20,128}$/.test(token))
 			throw new NotFoundException("This invoice link is invalid or has expired.")
+		const saved = savedBuyerShareTokenPattern.exec(token)
+		const savedId = saved ? Number(saved[2]) : null
+		const key = saved ? buyerShareKey(savedBuyerShareKeyPurpose) : null
+		if (savedId !== null && (!key || savedId > 2_147_483_647))
+			throw new NotFoundException("This invoice link is invalid or has expired.")
 		const [link] = await this.db
 			.select()
 			.from(buyerInvoiceLinks)
-			.where(eq(buyerInvoiceLinks.tokenHash, hashBuyerAccessToken(token)))
+			.where(
+				savedId === null
+					? eq(buyerInvoiceLinks.tokenHash, hashBuyerAccessToken(token))
+					: eq(buyerInvoiceLinks.id, savedId)
+			)
 			.limit(1)
 		if (!link || buyerAccessExpired(link.expiresAt))
 			throw new NotFoundException("This invoice link is invalid or has expired.")
+		if (saved && key) {
+			const mode = saved[1] === "q" ? "qr" : "link"
+			const expected = Buffer.from(savedBuyerShareToken(key, link, mode))
+			const supplied = Buffer.from(token)
+			if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
+				throw new NotFoundException("This invoice link is invalid or has expired.")
+			return { ...link, deliveryMode: mode } as const
+		}
 		return { ...link, deliveryMode: buyerTokenDeliveryMode(token) }
 	}
 

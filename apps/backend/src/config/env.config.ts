@@ -36,6 +36,11 @@ export const env = createEnv({
 		// Authentication
 		BETTER_AUTH_SECRET: z.string(),
 		BETTER_AUTH_TRUSTED_ORIGINS: z.string(),
+		BUYER_SHARE_SIGNING_SECRET: z
+			.string()
+			.trim()
+			.regex(/^[A-Za-z0-9_-]{43}$/)
+			.optional(),
 
 		// QLegal direct API access (optional; all three are required to accept a key)
 		QLEGAL_API_KEY_SHA256: z

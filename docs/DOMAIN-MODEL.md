@@ -141,6 +141,7 @@ These columns are taken from `packages/db/src/schema.ts` at `1047cb56`, and `?` 
 | `SENTRY_DSN`, `POSTHOG_TOKEN`, `POSTHOG_HOST` | mobile `--dart-define` (existing) | unset = off | (MOB-4) |
 | `APP_LINK_HOSTS` | mobile `--dart-define` | the environment's web host from FND-1, comma list | ACC-3 |
 | `PLATFORM_ADMIN_USER_IDS` | backend (existing) | unchanged; mobile never shows platform tools | FND-4 |
+| `BUYER_SHARE_SIGNING_SECRET` | backend, same secret on all instances | unset uses a strong `BETTER_AUTH_SECRET` | Buyer QR recovery |
 
 The app-link association files are static: `apps/web/public/.well-known/assetlinks.json` (Android package `com.quanby.einvoicing` and its signing certificate SHA-256) and `apps/web/public/.well-known/apple-app-site-association` (team ID + bundle ID). They hold public values only.
 

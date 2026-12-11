@@ -136,16 +136,18 @@ test("every individual placeholder is hidden from assistive technology and respe
 	}
 })
 
-test("each setup route selects its own skeleton family", () => {
-	for (const [route, expected] of [
-		["company-profile", "profile"],
-		["tax-configuration", "tax"],
-		["receipt-template", "template"],
+test("setup navigation uses the brand loader while inline setup keeps its own placeholders", () => {
+	const InvoiceLogoLoader = () => null
+	for (const route of [
+		"company-profile",
+		"tax-configuration",
+		"receipt-template",
+		"invoice-setup",
 	]) {
 		const page = load(`${accounting}/${route}/loading.tsx`, {
-			"../components/setup-loading-skeleton": { SetupLoadingSkeleton: "SetupLoadingSkeleton" },
-		}).default()
-		assert.equal(page.props.variant, expected)
+			"@/core/components/loading/invoice-logo-loader": { InvoiceLogoLoader },
+		}).default
+		assert.equal(page, InvoiceLogoLoader)
 	}
 })
 

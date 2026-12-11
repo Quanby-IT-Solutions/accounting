@@ -260,7 +260,9 @@ export function InvoiceQrEnlargeDialog({
 	open,
 	canShare,
 	copyOnReady = false,
+	viewOnly = false,
 	onOpenChange,
+	onReadBuyerLink,
 	onCreateBuyerLink,
 }: {
 	invoiceId: number | null
@@ -268,26 +270,40 @@ export function InvoiceQrEnlargeDialog({
 	open: boolean
 	canShare: boolean
 	copyOnReady?: boolean
+	viewOnly?: boolean
 	onOpenChange: (open: boolean) => void
+	onReadBuyerLink?: (
+		invoiceId: number,
+		isViewingInvoice: () => boolean
+	) => Promise<BuyerShareLink | null>
 	onCreateBuyerLink: (invoiceId: number) => Promise<BuyerShareLink>
 }) {
 	const cache = useRef(new Map<number, BuyerInvoiceLink>())
-	const requests = useRef(new Map<number, Promise<BuyerInvoiceLink>>())
-	const createLink = useRef(onCreateBuyerLink)
-	createLink.current = onCreateBuyerLink
-	const current = useRef({ invoiceId, open, canShare })
-	current.current = { invoiceId, open, canShare }
+	const requests = useRef(new Map<string, Promise<BuyerInvoiceLink | null>>())
+	const shareOperations = useRef({ read: onReadBuyerLink, create: onCreateBuyerLink })
+	shareOperations.current = { read: onReadBuyerLink, create: onCreateBuyerLink }
+	const current = useRef({ invoiceId, open, canShare, viewOnly })
+	current.current = { invoiceId, open, canShare, viewOnly }
+	const mounted = useRef(false)
 	const [link, setLink] = useState<BuyerInvoiceLink | null>(null)
 	const [loading, setLoading] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [copied, setCopied] = useState<string | null>(null)
 	const [expired, setExpired] = useState(false)
+	const [unavailable, setUnavailable] = useState(false)
 	const [attempt, setAttempt] = useState(0)
+	useEffect(() => {
+		mounted.current = true
+		return () => {
+			mounted.current = false
+		}
+	}, [])
 	useEffect(() => {
 		if (!open || invoiceId === null) return
 		setError(null)
 		setCopied(null)
 		setExpired(false)
+		setUnavailable(false)
 		if (!canShare || !Number.isSafeInteger(invoiceId) || invoiceId <= 0) {
 			setLink(null)
 			setLoading(false)
@@ -295,19 +311,28 @@ export function InvoiceQrEnlargeDialog({
 			return
 		}
 		const requestedId = invoiceId
+		const requestKey = `${requestedId}:${viewOnly}`
 		let active = true
-		const isCurrent = () =>
-			active &&
+		const isViewingInvoice = () =>
+			mounted.current &&
 			current.current.open &&
 			current.current.canShare &&
+			current.current.viewOnly === viewOnly &&
 			current.current.invoiceId === requestedId
+		const isCurrent = () => active && isViewingInvoice()
 		const saved = cache.current.get(requestedId)
-		let request = requests.current.get(requestedId)
+		let request = requests.current.get(requestKey)
 		if (saved && Date.parse(saved.expiresAt) > Date.now()) request = Promise.resolve(saved)
 		else if (!request) {
 			request = Promise.resolve()
-				.then(() => createLink.current(requestedId))
+				.then(async () => {
+					if (!isViewingInvoice()) return null
+					const existing = await shareOperations.current.read?.(requestedId, isViewingInvoice)
+					if (!isViewingInvoice()) return null
+					return existing ?? (viewOnly ? null : shareOperations.current.create(requestedId))
+				})
 				.then(result => {
+					if (!result || !mounted.current) return null
 					const origin = window.location.origin
 					const buyerUrl = publicBuyerInvoiceUrl(result.buyerUrl, origin, env.NEXT_PUBLIC_APP_URL)
 					const buyerQrUrl =
@@ -325,8 +350,8 @@ export function InvoiceQrEnlargeDialog({
 					cache.current.set(requestedId, confirmed)
 					return confirmed
 				})
-				.finally(() => requests.current.delete(requestedId))
-			requests.current.set(requestedId, request)
+				.finally(() => requests.current.delete(requestKey))
+			requests.current.set(requestKey, request)
 		}
 		setLink(saved && Date.parse(saved.expiresAt) > Date.now() ? saved : null)
 		setLoading(true)
@@ -335,7 +360,9 @@ export function InvoiceQrEnlargeDialog({
 				if (!isCurrent()) return
 				setLink(confirmed)
 				setLoading(false)
-				if (copyOnReady)
+				if (!confirmed && viewOnly) setUnavailable(true)
+				else if (!confirmed) setError("The buyer link could not be loaded. Try again.")
+				else if (copyOnReady)
 					void copyBuyerLink(confirmed.buyerUrl).then(success => {
 						if (isCurrent()) setCopied(copyMessage(success))
 					})
@@ -343,13 +370,13 @@ export function InvoiceQrEnlargeDialog({
 			failure => {
 				if (!isCurrent()) return
 				setLoading(false)
-				setError(getApiErrorMessage(failure, "The buyer link could not be created. Try again."))
+				setError(getApiErrorMessage(failure, "The buyer link could not be loaded. Try again."))
 			}
 		)
 		return () => {
 			active = false
 		}
-	}, [open, invoiceId, canShare, copyOnReady, attempt])
+	}, [open, invoiceId, canShare, copyOnReady, viewOnly, attempt])
 	useEffect(() => {
 		if (!open || !link || link.invoiceId !== invoiceId) return
 		const remaining = Date.parse(link.expiresAt) - Date.now()
@@ -368,7 +395,7 @@ export function InvoiceQrEnlargeDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>Share invoice with buyer</DialogTitle>
+					<DialogTitle>{viewOnly ? "Buyer QR code" : "Share invoice with buyer"}</DialogTitle>
 					<DialogDescription>
 						Share {label} by QR or link. Buyers can view it and download its PDF without seller
 						sign-in. Buyer links expire after 7 days.
@@ -376,7 +403,7 @@ export function InvoiceQrEnlargeDialog({
 				</DialogHeader>
 				{open && loading ? (
 					<p role="status" className="text-muted-foreground text-sm">
-						Preparing the buyer link…
+						{viewOnly ? "Loading the buyer QR code…" : "Preparing the buyer link…"}
 					</p>
 				) : null}
 				{activeLink ? (
@@ -426,12 +453,19 @@ export function InvoiceQrEnlargeDialog({
 						{error}
 					</p>
 				) : null}
-				{expired && !loading ? (
-					<p role="status" className="text-sm">
-						This buyer link has expired. Create a new link to share this invoice.
+				{unavailable && !loading ? (
+					<p role="status" className="text-muted-foreground text-sm">
+						No active buyer QR code is available for this invoice.
 					</p>
 				) : null}
-				{canShare && !loading && (error || expired) ? (
+				{expired && !loading ? (
+					<p role="status" className="text-sm">
+						{viewOnly
+							? "This buyer QR code has expired."
+							: "This buyer link has expired. Create a new link to share this invoice."}
+					</p>
+				) : null}
+				{canShare && !loading && (error || (expired && !viewOnly)) ? (
 					<Button type="button" variant="outline" onClick={() => setAttempt(value => value + 1)}>
 						{expired ? "Create a new buyer link" : "Retry buyer link"}
 					</Button>

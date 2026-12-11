@@ -1,5 +1,1 @@
-import { PasswordPageSkeleton } from "@/features/auth/components/auth-page-skeleton"
-
-export default function Loading() {
-	return <PasswordPageSkeleton />
-}
+export { InvoiceLogoLoader as default } from "@/core/components/loading/invoice-logo-loader"

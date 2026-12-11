@@ -1,5 +1,1 @@
-import { LandingPageSkeleton } from "@/features/landing/components/landing-page-skeleton"
-
-export default function Loading() {
-	return <LandingPageSkeleton />
-}
+export { InvoiceLogoLoader as default } from "@/core/components/loading/invoice-logo-loader"
