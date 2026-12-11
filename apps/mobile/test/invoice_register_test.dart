@@ -197,14 +197,24 @@ void main() {
     });
 
     test(
-      'keys still decide: no credit grant hides credit; read-only disables',
+      'keys still decide: the invoice grant shows credit; read-only disables',
       () {
+        // CRD-2 (approved by the user, Dec 11): credit.memo.request follows
+        // the server's rule, write on an invoice grant; the credit-memo
+        // grant no longer decides.
         expect(
           registerRowActions(
             row('electronic'),
             _access(extra: const {}),
           ).map((a) => a.$1.label),
-          ['Share buyer link', 'Email to buyer'],
+          ['Request credit memo', 'Share buyer link', 'Email to buyer'],
+        );
+        expect(
+          registerRowActions(
+            row('electronic'),
+            _access(register: false),
+          ).map((a) => a.$1.label),
+          isNot(contains('Request credit memo')),
         );
         final readOnly = registerRowActions(
           row('electronic'),

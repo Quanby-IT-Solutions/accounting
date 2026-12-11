@@ -25,6 +25,7 @@ import 'package:mobile/features/registration/presentation/screens/register_scree
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
@@ -70,6 +71,7 @@ class AppRoutes {
 
   /// Session status, two-factor and password (ACC-7).
   static const security = '/more/account/security';
+
   /// Password recovery (ACC-3). Open in any session state.
   static const forgotPassword = '/forgot-password';
 
@@ -461,6 +463,16 @@ GoRouter appRouter(Ref ref) {
                           ? state.extra as String
                           : null,
                     );
+            },
+          ),
+          // Request a credit memo for one of the invoice's lines (CRD-2).
+          GoRoute(
+            path: '/credit-memos/invoices/:id/request',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              return id == null || id <= 0
+                  ? const StateView(ViewState.failed)
+                  : CreditRequestScreen(invoiceId: id);
             },
           ),
           GoRoute(

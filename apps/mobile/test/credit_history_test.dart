@@ -196,9 +196,11 @@ void main() {
         ActionAvailability.enabled,
       );
       // A missing grant still hides, and read-only still says read-only.
+      // CRD-2 (approved by the user, Dec 11): credit.memo.request follows
+      // the invoice grant, so a missing invoice grant is what hides it.
       expect(
         actionAvailability(
-          _access({'/accounting/sales-invoice'}),
+          _access({'/accounting/credit-memo'}),
           Capability.creditMemoRequest,
           history: HistoryReadiness.loading,
         ),

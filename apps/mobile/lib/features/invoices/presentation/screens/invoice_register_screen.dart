@@ -526,14 +526,23 @@ class _RowTile extends ConsumerWidget {
                             title: Text(action.label),
                             subtitle: Text(
                               disabledReason(availability) ??
-                                  (action.ticket == 'DLV-1'
-                                      ? 'Creates a link that expires in 7 days.'
-                                      : 'Arrives with ${action.ticket}.'),
+                                  switch (action.ticket) {
+                                    'DLV-1' =>
+                                      'Creates a link that expires in 7 days.',
+                                    'CRD-2' =>
+                                      'For a returned or repriced line.',
+                                    _ => 'Arrives with ${action.ticket}.',
+                                  },
                             ),
                           ),
                         ),
                     ],
-                    onSelected: (action) => action.ticket == 'DLV-1'
+                    onSelected: (action) => action.ticket == 'CRD-2'
+                        // CRD-2: the request form for this invoice.
+                        ? context.push(
+                            '/credit-memos/invoices/${row.id}/request',
+                          )
+                        : action.ticket == 'DLV-1'
                         // DLV-1: the same flow as the invoice's button.
                         ? createAndShowBuyerLink(
                             context,

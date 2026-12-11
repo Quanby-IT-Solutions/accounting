@@ -26,6 +26,9 @@ class InvoiceLine {
     required this.quantity,
     required this.unitPrice,
     required this.netAmount,
+    this.id,
+    this.vatAmount,
+    this.vatInclusive,
   });
 
   final int lineNo;
@@ -33,6 +36,15 @@ class InvoiceLine {
   final String quantity;
   final String unitPrice;
   final String netAmount;
+
+  /// The saved line's ID (CRD-2 credits a line by it); `null` from a server
+  /// that does not send it.
+  final int? id;
+
+  /// The line's saved output VAT and whether its price included it (CRD-2:
+  /// the credit value and VAT follow the saved allocation).
+  final String? vatAmount;
+  final bool? vatInclusive;
 }
 
 /// The saved facts of an invoice (`salesInvoices.get`), never rebuilt from
@@ -138,6 +150,15 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
           quantity: money('quantity', line),
           unitPrice: money('unitPrice', line),
           netAmount: money('netAmount', line),
+          id: line['id'] is int ? line['id'] as int : null,
+          vatAmount:
+              line['vatAmount'] is String &&
+                  isDecimalString(line['vatAmount'] as String)
+              ? line['vatAmount'] as String
+              : null,
+          vatInclusive: line['vatInclusive'] is bool
+              ? line['vatInclusive'] as bool
+              : null,
         )
       else
         throw const MalformedDocument(),

@@ -19,7 +19,7 @@ const _refusedMessage =
     'account does not have access to them.';
 
 /// The writes on an invoice's credit screen, and the ticket that builds
-/// each. Until then an enabled one only says when it arrives.
+/// each. An enabled one not built yet only says when it arrives.
 const _creditWrites = [
   GatedActionSpec(
     'Request credit memo',
@@ -96,7 +96,10 @@ class InvoiceCreditsScreen extends ConsumerWidget {
             'Credit memos and refunds for this invoice.',
             style: theme.textTheme.bodyMedium,
           ),
-          _CreditWrites(history: creditHistoryReadiness(memos, refunds)),
+          _CreditWrites(
+            invoiceId: invoiceId,
+            history: creditHistoryReadiness(memos, refunds),
+          ),
           const SizedBox(height: 24),
           _Section<CreditMemo>(
             title: 'Credit memos',
@@ -123,8 +126,9 @@ class InvoiceCreditsScreen extends ConsumerWidget {
 /// The credit writes, each enabled only when granted, both histories are
 /// settled and access is confirmed; otherwise disabled with the reason.
 class _CreditWrites extends ConsumerWidget {
-  const _CreditWrites({required this.history});
+  const _CreditWrites({required this.invoiceId, required this.history});
 
+  final int invoiceId;
   final HistoryReadiness history;
 
   @override
@@ -150,6 +154,11 @@ class _CreditWrites extends ConsumerWidget {
               style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: availability != ActionAvailability.enabled
                   ? null
+                  : action.ticket == 'CRD-2'
+                  // CRD-2: the request form for this invoice.
+                  ? () => context.push(
+                      '/credit-memos/invoices/$invoiceId/request',
+                    )
                   : () => ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         behavior: SnackBarBehavior.floating,

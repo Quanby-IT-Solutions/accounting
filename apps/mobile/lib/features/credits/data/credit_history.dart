@@ -59,10 +59,15 @@ class CreditMemo {
     required this.linkedRefundRef,
     required this.requestedAt,
     required this.postedAt,
+    this.lineId,
   });
 
   final int id;
   final String returnNo;
+
+  /// The invoice line it credits (`salesInvoiceLineId`), when the server
+  /// names one. CRD-2 nets a line's remaining values by it.
+  final int? lineId;
 
   /// A price reduction (no returned quantity), not a quantity return.
   final bool priceReduction;
@@ -216,6 +221,9 @@ CreditMemo parseCreditMemo(Object? body) {
     linkedRefundRef: _optional(json, 'linkedRefundRef'),
     requestedAt: _instant(json, 'createdAt'),
     postedAt: posted ? _instant(json, 'returnedAt') : null,
+    lineId: json['salesInvoiceLineId'] is int
+        ? json['salesInvoiceLineId'] as int
+        : null,
   );
 }
 

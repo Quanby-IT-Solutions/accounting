@@ -52,16 +52,19 @@ class OperationRecordStore {
       sha256.convert(utf8.encode(payloadJson)).toString();
 
   /// Saves a new `pending` operation for [payload] and returns it. Its
-  /// [OperationRecord.operationUuid] is the request's idempotency key.
+  /// [OperationRecord.operationUuid] is the request's idempotency key: a new
+  /// one, or [operationUuid] when the payload already carries it (CRD-2's
+  /// `requestId`).
   Future<OperationRecord> begin(
     CacheContext context, {
     required WriteOperation operation,
     required Map<String, Object?> payload,
+    String? operationUuid,
   }) async {
     final db = await _database(context);
     final payloadJson = jsonEncode(payload);
     final record = OperationRecord(
-      operationUuid: newIdempotencyKey(),
+      operationUuid: operationUuid ?? newIdempotencyKey(),
       kind: operation.id,
       contextJson: contextJson(context),
       payloadJson: payloadJson,

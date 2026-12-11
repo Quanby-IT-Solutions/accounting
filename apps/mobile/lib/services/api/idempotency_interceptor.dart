@@ -48,8 +48,10 @@ enum WriteOperation {
   /// SET-4: archives or restores one tax configuration
   /// (`PATCH /setup/records/tax/{id}/status`). Not resent automatically.
   taxStatus('tax.status', replaySafe: false),
+
   /// resent automatically: its replay e2e test has not run.
   branchSave('branch.save', replaySafe: false),
+
   /// SET-5: saves one branch's series for one document type
   branchSeriesSave('branchSeries.save', replaySafe: false),
 
@@ -57,6 +59,7 @@ enum WriteOperation {
   /// receipt-template/{companyId}`). Not resent automatically: a lost answer
   /// is shown, and the user saves again with the same key.
   setupSaveTemplate('setup.saveTemplate', replaySafe: false),
+
   /// SET-6: creates or edits one POS terminal ({mode, id, ...draft}). Not
   /// resent automatically: no test proves that this route replays its stored
   /// answer, so a lost answer is shown and the list reloaded.
@@ -85,6 +88,13 @@ enum WriteOperation {
   /// resent automatically; the server posts a record once and returns an
   /// already posted invoice unchanged.
   invoicePost('invoice.post', replaySafe: false),
+
+  /// CRD-2: requests one credit memo for an invoice line
+  /// (`POST /invoice-credits`). The `operation_record` UUID is both the
+  /// body's `requestId` and the key. Replay-safe: the same key and body
+  /// return the same memo and one row exists, and a changed body is refused
+  /// (`credit-request.e2e-spec.ts`), so a lost answer is resent once.
+  creditMemoRequest('credit.request', replaySafe: true),
 
   /// ACC-6: edits the signed-in user's own profile fields or avatar
   /// (`PATCH /users/{id}`). Not resent automatically: a lost answer is shown,
