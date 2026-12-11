@@ -1,0 +1,634 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/setup/data/branch_registry.dart';
+import 'package:mobile/features/setup/data/pos_terminals.dart';
+import 'package:mobile/features/setup/presentation/providers/pos_terminals_provider.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+
+const _productionMessage =
+    'An active production terminal needs this. Keep training mode enabled '
+    'until registration is complete.';
+
+/// The web form's rules (POS Terminals `validateDraft` and its required
+/// fields), checked before sending. The server checks them again (SET-6); its
+/// answer wins. [others] are the company's other terminals.
+Map<String, String> validateTerminalDraft(
+  Map<String, String> draft, {
+  required int? branchId,
+  Iterable<Terminal> others = const [],
+}) {
+  final errors = <String, String>{};
+  String v(String key) => (draft[key] ?? '').trim();
+  if (branchId == null) errors['branchId'] = 'Choose a branch.';
+  for (final (key, label) in const [
+    ('terminalCode', 'Terminal code'),
+    ('machineIdentificationNo', 'MIN'),
+    ('serialNo', 'Serial number'),
+  ]) {
+    if (v(key).isEmpty) {
+      errors[key] = '$label is required.';
+    } else if (others.any((t) => t.text(key).trim() == v(key))) {
+      errors[key] = '$label is already used by another terminal.';
+    }
+  }
+  if (draft['status'] == 'Active' && draft['trainingMode'] == 'Disabled') {
+    for (final key in const [
+      'permitToUseNo',
+      'accreditationNo',
+      'softwareVersion',
+    ]) {
+      if (v(key).isEmpty) errors[key] = _productionMessage;
+    }
+  }
+  return errors;
+}
+
+/// POS Terminals (SET-6, M20): the company's registered terminals. This phone
+/// is not one of them unless somebody registers it by hand.
+class PosTerminalsScreen extends ConsumerStatefulWidget {
+  const PosTerminalsScreen({super.key});
+
+  @override
+  ConsumerState<PosTerminalsScreen> createState() => _PosTerminalsScreenState();
+}
+
+class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
+  final _search = TextEditingController();
+  bool _showArchived = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(TerminalRegistry registry, Terminal? terminal) async {
+    final saved = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) =>
+            TerminalFormScreen(registry: registry, terminal: terminal),
+      ),
+    );
+    if (saved != null && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    if (access == null || workspace == null) {
+      return const StateView(ViewState.loading);
+    }
+    if (!access.grant(GrantRoutes.posTerminals)) {
+      return const StateView(ViewState.denied);
+    }
+    final availability = actionAvailability(
+      access,
+      Capability.setupTerminalManage,
+      revalidation: ref.watch(resumeRevalidationProvider),
+    );
+    final registry = ref.watch(terminalRegistryProvider);
+    return switch (registry) {
+      AsyncData(:final value) => RefreshIndicator(
+        onRefresh: () => ref.refresh(terminalRegistryProvider.future),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'POS Terminals',
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (availability != ActionAvailability.hidden &&
+                availability != ActionAvailability.readOnly)
+              FilledButton.icon(
+                onPressed:
+                    availability == ActionAvailability.enabled &&
+                        value.activeBranches.isNotEmpty
+                    ? () => _open(value, null)
+                    : null,
+                icon: const Icon(Icons.add),
+                label: const Text('Add terminal'),
+              ),
+            if (availability != ActionAvailability.enabled ||
+                value.activeBranches.isEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                disabledReason(availability) ??
+                    (availability != ActionAvailability.enabled
+                        ? 'Your account can view terminals but not change them.'
+                        : 'Add an active branch before adding a terminal.'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Search terminals',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show archived'),
+              value: _showArchived,
+              onChanged: (v) => setState(() => _showArchived = v),
+            ),
+            ..._rows(value),
+          ],
+        ),
+      ),
+      AsyncError(:final error) => StateView(
+        viewStateForError(error),
+        onRetry: () => ref.invalidate(terminalRegistryProvider),
+      ),
+      _ => const StateView(ViewState.loading),
+    };
+  }
+
+  List<Widget> _rows(TerminalRegistry registry) {
+    final query = _search.text.trim().toLowerCase();
+    final shown = registry.terminals.where((t) {
+      if (!_showArchived && t.archived) return false;
+      if (query.isEmpty) return true;
+      return [
+        t.terminalCode,
+        t.branchName,
+        t.machineIdentificationNo,
+        t.serialNo,
+      ].any((value) => value.toLowerCase().contains(query));
+    }).toList();
+    if (shown.isEmpty) {
+      return [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Text('No terminals match.', textAlign: TextAlign.center),
+        ),
+      ];
+    }
+    return [
+      for (final terminal in shown)
+        Card(
+          child: ListTile(
+            onTap: () => _open(registry, terminal),
+            title: Text(terminal.terminalCode),
+            subtitle: Text(
+              [
+                terminal.branchName,
+                'MIN ${terminal.machineIdentificationNo}',
+                if (terminal.text('trainingMode') == 'Enabled') 'Training',
+                if (terminal.seriesExhausted) 'Series used up',
+                if (terminal.seriesNearlyExhausted) 'Series nearly used up',
+              ].join(' · '),
+            ),
+            trailing: Text(
+              terminal.status,
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+          ),
+        ),
+    ];
+  }
+}
+
+const _textFields = <(String, String)>[
+  ('terminalCode', 'Terminal code'),
+  ('machineIdentificationNo', 'Machine Identification Number (MIN)'),
+  ('serialNo', 'Serial number'),
+  ('model', 'Model'),
+  ('softwareVersion', 'Software version'),
+  ('permitToUseNo', 'Permit to Use number'),
+  ('accreditationNo', 'Accreditation number'),
+  ('notes', 'Notes'),
+];
+
+/// View, add or edit one terminal, and archive it or restore it to Draft.
+class TerminalFormScreen extends ConsumerStatefulWidget {
+  const TerminalFormScreen({super.key, required this.registry, this.terminal});
+
+  final TerminalRegistry registry;
+
+  /// `null` adds a new terminal.
+  final Terminal? terminal;
+
+  @override
+  ConsumerState<TerminalFormScreen> createState() => _TerminalFormScreenState();
+}
+
+class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
+  late final Map<String, TextEditingController> _text;
+  late int? _branchId;
+  late String _status;
+  late String _trainingMode;
+  late String _onlineStatus;
+  final _errors = <String, String>{};
+  String? _banner;
+  bool _busy = false;
+  Object? _workspace;
+
+  /// The intent's key and the body it was made for, kept until the server
+  /// answers: the same body again is the same intent (P08, P09).
+  String? _key;
+  String? _sent;
+
+  /// The last send of [_key] lost its answer, so it may have taken effect.
+  bool _unconfirmed = false;
+
+  Terminal? get _saved => widget.terminal;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = _saved;
+    _text = {
+      for (final (key, _) in _textFields)
+        key: TextEditingController(text: t?.text(key) ?? ''),
+    };
+    // A new terminal starts as the web's does: a draft, in training, offline.
+    _branchId =
+        t?.branchId ??
+        (widget.registry.activeBranches.length == 1
+            ? widget.registry.activeBranches.single.id
+            : null);
+    _status = t != null && terminalStatuses.contains(t.status)
+        ? t.status
+        : 'Draft';
+    _trainingMode = t?.text('trainingMode') == 'Disabled'
+        ? 'Disabled'
+        : 'Enabled';
+    _onlineStatus = t?.text('onlineStatus') == 'Online' ? 'Online' : 'Offline';
+    _workspace = ref.read(currentWorkspaceProvider);
+  }
+
+  @override
+  void dispose() {
+    for (final c in _text.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Map<String, String> get _values => {
+    for (final entry in _text.entries) entry.key: entry.value.text.trim(),
+    'trainingMode': _trainingMode,
+    'onlineStatus': _onlineStatus,
+    // An archived terminal stays archived until it is restored.
+    'status': _saved?.archived == true ? 'Archived' : _status,
+  };
+
+  Future<void> _send(Map<String, Object?> body, {required String done}) async {
+    if (_busy) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    setState(() {
+      _busy = true;
+      _banner = null;
+      _errors.clear();
+    });
+    final encoded = jsonEncode(body);
+    if (_key == null || _sent != encoded) {
+      _key = newIdempotencyKey();
+      _sent = encoded;
+      _unconfirmed = false;
+    }
+    try {
+      await ref
+          .read(terminalRepositoryProvider)
+          .save(body, create: _saved == null, key: _key!);
+      if (!_stillHere(workspace)) return;
+      _key = null;
+      ref.invalidate(terminalRegistryProvider);
+      if (mounted) Navigator.of(context).pop(done);
+    } on DioException catch (error) {
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      final refusal = terminalRefusalOf(error);
+      // The resend of a lost save was refused: the first one may be saved.
+      final mayBeSaved =
+          _unconfirmed &&
+          error.response?.statusCode == 409 &&
+          refusal?.field == null;
+      setState(() {
+        if (!responseLost(error)) _key = null;
+        _unconfirmed = responseLost(error);
+        final field = refusal?.field == 'branch' ? 'branchId' : refusal?.field;
+        if (refusal != null &&
+            field != null &&
+            (_text.containsKey(field) || field == 'branchId')) {
+          _errors[field] = refusal.message;
+          _banner = 'Not saved. Check the highlighted field.';
+        } else if (mayBeSaved) {
+          _banner =
+              'Your earlier save may have reached the server. Close this form '
+              'and check the list before saving again.';
+        } else if (refusal != null) {
+          _banner = 'Not saved: ${refusal.message}';
+        } else if (error.response?.statusCode == 403) {
+          _banner =
+              'Not saved. The server did not accept this change for your '
+              'account in this workspace.';
+        } else if (error.error is WritesPaused) {
+          _banner = 'Not saved: $checkingAccessReason';
+        } else {
+          _banner = responseLost(error)
+              ? 'The answer was lost. Your entries are kept. Check the list '
+                    'before saving again.'
+              : 'Not saved. Your entries are kept. Try again.';
+        }
+      });
+      // The server may have saved it: show what it holds now (P08).
+      if (responseLost(error)) ref.invalidate(terminalRegistryProvider);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  bool _stillHere(Object? workspace) =>
+      mounted && ref.read(currentWorkspaceProvider) == workspace;
+
+  Future<void> _save() async {
+    final values = _values;
+    final errors = validateTerminalDraft(
+      values,
+      branchId: _branchId,
+      others: widget.registry.terminals.where((t) => t.id != _saved?.id),
+    );
+    if (errors.isNotEmpty) {
+      setState(() {
+        _errors
+          ..clear()
+          ..addAll(errors);
+        _banner = 'Not saved. Check the highlighted fields.';
+      });
+      return;
+    }
+    final saved = _saved;
+    await _send(
+      saved == null
+          ? {...values, 'branchId': _branchId}
+          : saved.draft(values, branchId: _branchId),
+      done: saved == null ? 'Terminal added' : 'Terminal saved',
+    );
+  }
+
+  /// Archive, or restore to Draft: the saved record with only its status
+  /// changed. Unsaved entries are not sent.
+  Future<void> _setStatus(String status) async {
+    if (status == 'Archived') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Archive this terminal?'),
+          content: const Text(
+            'Issued invoices keep their saved terminal details. You can '
+            'restore it later as a draft.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Archive'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await _send(
+      _saved!.draft({'status': status}),
+      done: status == 'Archived'
+          ? 'Terminal archived'
+          : 'Terminal restored as a draft',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A switch closes the form: nothing typed for another company is kept
+    // or sent (P03).
+    ref.listen(currentWorkspaceProvider, (_, next) {
+      if (next != _workspace && mounted) Navigator.of(context).maybePop();
+    });
+    final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final availability = access == null
+        ? ActionAvailability.hidden
+        : actionAvailability(
+            access,
+            Capability.setupTerminalManage,
+            revalidation: ref.watch(resumeRevalidationProvider),
+          );
+    final canEdit = availability == ActionAvailability.enabled && !_busy;
+    final saved = _saved;
+    final archived = saved?.archived == true;
+    return Scaffold(
+      appBar: AppBar(title: Text(saved == null ? 'Add terminal' : 'Terminal')),
+      // Every field stays built, so a long form keeps its errors on screen.
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (availability != ActionAvailability.enabled)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  disabledReason(availability) ??
+                      'Your account can view this terminal but not change it.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            if (archived)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text('This terminal is archived.'),
+              ),
+            _branchField(saved, canEdit),
+            const SizedBox(height: 12),
+            for (final (key, label) in _textFields) ...[
+              TextFormField(
+                controller: _text[key],
+                enabled: canEdit,
+                maxLines: key == 'notes' ? null : 1,
+                decoration: InputDecoration(
+                  labelText: label,
+                  errorText: _errors[key],
+                  errorMaxLines: 4,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            _choice(
+              'Training mode',
+              _trainingMode,
+              trainingModes,
+              canEdit,
+              (v) => _trainingMode = v,
+            ),
+            const SizedBox(height: 12),
+            _choice(
+              'Connection status',
+              _onlineStatus,
+              onlineStatuses,
+              canEdit,
+              (v) => _onlineStatus = v,
+            ),
+            const SizedBox(height: 12),
+            if (!archived) ...[
+              _choice(
+                'Status',
+                _status,
+                terminalStatuses,
+                canEdit,
+                (v) => _status = v,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (saved != null) _AssignedSeries(saved),
+            if (_banner case final banner?)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  banner,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            if (availability != ActionAvailability.hidden &&
+                availability != ActionAvailability.readOnly) ...[
+              FilledButton(
+                onPressed: canEdit ? _save : null,
+                child: Text(
+                  _busy
+                      ? 'Saving…'
+                      : saved == null
+                      ? 'Add terminal'
+                      : 'Save terminal',
+                ),
+              ),
+              if (saved != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: canEdit
+                      ? () => _setStatus(archived ? 'Draft' : 'Archived')
+                      : null,
+                  child: Text(
+                    archived ? 'Restore as draft' : 'Archive terminal',
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Branches are chosen and sent by ID. The terminal's own branch stays
+  /// listed when it is inactive or outside the selected branch workspace.
+  Widget _branchField(Terminal? saved, bool enabled) {
+    final active = widget.registry.activeBranches;
+    final options = <(int, String)>[
+      for (final RegistryBranch branch in active) (branch.id, branch.name),
+      if (saved != null && !active.any((b) => b.id == saved.branchId))
+        (saved.branchId, saved.branchName),
+    ];
+    return DropdownButtonFormField<int>(
+      initialValue: _branchId,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Branch',
+        errorText: _errors['branchId'],
+        errorMaxLines: 4,
+        border: const OutlineInputBorder(),
+      ),
+      items: [
+        for (final (id, name) in options)
+          DropdownMenuItem(value: id, child: Text(name)),
+      ],
+      onChanged: enabled ? (v) => setState(() => _branchId = v) : null,
+    );
+  }
+
+  Widget _choice(
+    String label,
+    String value,
+    List<String> options,
+    bool enabled,
+    void Function(String) set,
+  ) => DropdownButtonFormField<String>(
+    initialValue: value,
+    isExpanded: true,
+    decoration: InputDecoration(
+      labelText: label,
+      border: const OutlineInputBorder(),
+    ),
+    items: [
+      for (final option in options)
+        DropdownMenuItem(value: option, child: Text(option)),
+    ],
+    onChanged: enabled ? (v) => setState(() => set(v ?? value)) : null,
+  );
+}
+
+/// The invoice series assigned to a terminal, read-only: it is maintained in
+/// invoice numbering, and a terminal save never sends it.
+class _AssignedSeries extends StatelessWidget {
+  const _AssignedSeries(this.terminal);
+
+  final Terminal terminal;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final series = terminal.invoiceSeries;
+    final title = terminal.text('seriesDocumentTitle');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Assigned invoice series', style: theme.textTheme.titleSmall),
+          Text(
+            series.isEmpty
+                ? 'No series is assigned.'
+                : [if (title.isNotEmpty) title, series].join(': '),
+          ),
+          if (terminal.seriesExhausted)
+            const Text('This series is used up.')
+          else if (terminal.seriesNearlyExhausted)
+            const Text('This series is nearly used up.'),
+          Text(
+            'Read-only here. A terminal save does not change it.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}

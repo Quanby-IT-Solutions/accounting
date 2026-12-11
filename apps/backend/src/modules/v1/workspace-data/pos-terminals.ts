@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm"
 
 import { MAX_INVOICE_SERIAL, normalizeInvoiceNumberDigits } from "@repo/contracts/receipt-template"
+import { posTerminalSaveIssue, PosTerminalSaveSchema } from "@repo/contracts/src/pos-terminal-dto"
 import { createDBClient, type DBClient } from "@repo/db/client"
 
 import { getWorkspaceActor } from "@/common/security/workspace-context"
@@ -184,6 +185,8 @@ export async function GET(session: DataSession): Promise<Response> {
 				serialNo: row.serialNo,
 				model: row.model,
 				branch: row.branchName,
+				// SET-6: the stable reference; a branch can be renamed.
+				branchId: String(row.branchId),
 				branchStatus: STATUS_FROM_DB[row.branchStatus] ?? "Draft",
 				permitToUseNo: row.permitToUseNo,
 				accreditationNo: row.accreditationNo,
@@ -240,9 +243,16 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			if (!companyId)
 				return Response.json({ message: "No company found for user." }, { status: 409 })
 
-			const body = (await request.json()) as Record<string, unknown>
-			const id = body.id as string | undefined
-			const mode = body.mode as string | undefined
+			// SET-6: the published DTO (`@repo/contracts` pos-terminal-dto). Today's
+			// web bodies still parse; a refusal writes nothing.
+			const raw = (await request.json().catch(() => null)) as unknown
+			const parsed = PosTerminalSaveSchema.safeParse(raw)
+			if (!parsed.success) return Response.json(posTerminalSaveIssue(parsed.error), { status: 400 })
+			const draft = parsed.data
+			// The legacy series keys are read as sent: a key left out keeps the saved value.
+			const body = raw as Record<string, unknown>
+			const id = draft.id === null || draft.id === undefined ? undefined : String(draft.id)
+			const mode = draft.mode
 			if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
 				return Response.json(
 					{ message: "A valid record ID is required for editing." },
@@ -250,30 +260,80 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				)
 			}
 			const now = new Date()
-			const status = STATUS_TO_DB[String(body.status ?? "Draft")]
-			if (!status)
-				return Response.json({ message: "Select a valid terminal status." }, { status: 400 })
-			const isOnline = String(body.onlineStatus ?? "Online") === "Online"
-			const isTrainingModeDisabled = String(body.trainingMode ?? "Disabled") === "Disabled"
+			const status = STATUS_TO_DB[draft.status]!
+			const isOnline = draft.onlineStatus === "Online"
+			const isTrainingModeDisabled = draft.trainingMode === "Disabled"
+			const softwareVersion = String(draft.softwareVersion ?? "1.0.0")
 
-			const branchName = String(body.branch ?? "")
-			const branch = rows<{ id: number }>(
-				await db.execute(sql`
-				SELECT b.id
-				FROM branches b
-				WHERE b.company_id = ${companyId} AND b.name = ${branchName}
-				LIMIT 1
-			`)
-			)[0]
+			let branchId: number
+			if (draft.branchId !== undefined) {
+				const registered = rows<{ id: number; name: string; isActive: boolean }>(
+					await db.execute(sql`
+					SELECT b.id, b.name, (b.is_active AND b.status = 'active') AS "isActive"
+					FROM branches b
+					WHERE b.company_id = ${companyId} AND b.id = ${draft.branchId}
+					LIMIT 1
+				`)
+				)[0]
+				if (!registered) {
+					return Response.json(
+						{ message: "Select a branch from your company registry.", field: "branchId" },
+						{ status: 400 }
+					)
+				}
+				if (draft.branch && draft.branch !== registered.name) {
+					return Response.json(
+						{
+							message:
+								"The branch name and branch ID are different branches. Reload and choose the branch again.",
+							field: "branch",
+						},
+						{ status: 400 }
+					)
+				}
+				if (!registered.isActive) {
+					// A terminal already on this branch can still be edited or archived;
+					// nothing new moves to an inactive branch.
+					const current =
+						mode === "edit"
+							? rows<{ branchId: number }>(
+									await db.execute(sql`
+									SELECT t.branch_id AS "branchId"
+									FROM pos_terminals t
+									JOIN branches b ON b.id = t.branch_id
+									WHERE t.id = ${Number(id)} AND b.company_id = ${companyId}
+									LIMIT 1
+								`)
+								)[0]
+							: undefined
+					if (current?.branchId !== registered.id) {
+						return Response.json(
+							{ message: "Select an active branch.", field: "branchId" },
+							{ status: 400 }
+						)
+					}
+				}
+				branchId = registered.id
+			} else {
+				const branchName = draft.branch
+				const branch = rows<{ id: number }>(
+					await db.execute(sql`
+					SELECT b.id
+					FROM branches b
+					WHERE b.company_id = ${companyId} AND b.name = ${branchName}
+					LIMIT 1
+				`)
+				)[0]
 
-			if (!branch?.id) {
-				return Response.json(
-					{ message: `Branch "${branchName}" not found. Create the branch first.` },
-					{ status: 409 }
-				)
+				if (!branch?.id) {
+					return Response.json(
+						{ message: `Branch "${branchName}" not found. Create the branch first.` },
+						{ status: 409 }
+					)
+				}
+				branchId = branch.id
 			}
 
-			const branchId = branch.id
 			const seqPrefix = body.sequencePrefix ? String(body.sequencePrefix) : null
 			const seqStart = body.sequenceStart ? Number(body.sequenceStart) : null
 			const seqEnd = body.sequenceEnd ? Number(body.sequenceEnd) : null
@@ -327,13 +387,13 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				UPDATE pos_terminals
 				SET
 					branch_id                  = ${branchId},
-					terminal_code              = ${String(body.terminalCode ?? "")},
-					machine_identification_no  = ${String(body.machineIdentificationNo ?? "")},
-					serial_no                  = ${String(body.serialNo ?? "")},
-					model                      = ${String(body.model ?? "")},
-					permit_to_use_no           = ${String(body.permitToUseNo ?? "")},
-					accreditation_no           = ${String(body.accreditationNo ?? "")},
-					software_version           = ${String(body.softwareVersion ?? "1.0.0")},
+					terminal_code              = ${draft.terminalCode},
+					machine_identification_no  = ${draft.machineIdentificationNo},
+					serial_no                  = ${draft.serialNo},
+					model                      = ${draft.model},
+					permit_to_use_no           = ${draft.permitToUseNo},
+					accreditation_no           = ${draft.accreditationNo},
+					software_version           = ${softwareVersion},
 					sequence_prefix            = ${seriesFieldsProvided ? sql`${seqPrefix}` : sql`sequence_prefix`},
 					sequence_start             = ${seriesFieldsProvided ? sql`${seqStart}` : sql`sequence_start`},
 					sequence_end               = ${seriesFieldsProvided ? sql`${seqEnd}` : sql`sequence_end`},
@@ -342,7 +402,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					is_training_mode_disabled  = ${isTrainingModeDisabled},
 					is_active                  = ${status === "active"},
 					status                     = ${status}::pos_terminal_status,
-					notes                      = ${body.notes ? String(body.notes) : null},
+					notes                      = ${draft.notes || null},
 					updated_at                 = ${now}
 				WHERE id = ${Number(id)}
 				  AND branch_id IN (SELECT id FROM branches WHERE company_id = ${companyId})
@@ -362,13 +422,13 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				)
 				VALUES (
 					${branchId},
-					${String(body.terminalCode ?? "")},
-					${String(body.machineIdentificationNo ?? "")},
-					${String(body.serialNo ?? "")},
-					${String(body.model ?? "")},
-					${String(body.permitToUseNo ?? "")},
-					${String(body.accreditationNo ?? "")},
-					${String(body.softwareVersion ?? "1.0.0")},
+					${draft.terminalCode},
+					${draft.machineIdentificationNo},
+					${draft.serialNo},
+					${draft.model},
+					${draft.permitToUseNo},
+					${draft.accreditationNo},
+					${softwareVersion},
 					${seqPrefix},
 					${seqStart},
 					${seqEnd},
@@ -377,7 +437,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${isTrainingModeDisabled},
 					${status === "active"},
 					${status}::pos_terminal_status,
-					${body.notes ? String(body.notes) : null},
+					${draft.notes || null},
 					${now},
 					${now}
 				)
@@ -394,7 +454,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 						? Number(id)
 						: rows<{ id: number }>(
 								await db.execute(sql`SELECT id FROM pos_terminals
-					WHERE terminal_code = ${String(body.terminalCode ?? "")} AND branch_id = ${branchId} LIMIT 1`)
+					WHERE terminal_code = ${draft.terminalCode} AND branch_id = ${branchId} LIMIT 1`)
 							)[0]?.id
 				if (terminalId) {
 					await db.execute(sql`
@@ -427,7 +487,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			return Response.json({ ok: true })
 		})
 	} catch (error) {
-		const msg = error instanceof Error ? error.message : ""
+		// Drizzle wraps the driver's error: the constraint is named by the cause.
+		const cause = (error as { cause?: unknown }).cause
+		const causeMsg = cause instanceof Error ? cause.message : ""
+		const msg = causeMsg || (error instanceof Error ? error.message : "")
 		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {
 			return Response.json(
 				{ message: "Terminal code, MIN, and serial number must each be unique." },

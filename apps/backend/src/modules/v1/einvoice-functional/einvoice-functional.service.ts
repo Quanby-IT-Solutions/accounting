@@ -709,10 +709,17 @@ export class EinvoiceFunctionalService {
 							is_head_office = ${seriesCode === HEAD_OFFICE_SERIES_CODE},
 							updated_at = ${now}
 						WHERE id = ${input.id} AND company_id = ${companyId}
+							AND COALESCE(series_code, code) IN (${seriesCode}, ${storedCode})
 						RETURNING id
 					`)
 				)
-				if (!updated[0]) throw new NotFoundException("Branch not found in this workspace.")
+				if (!updated[0])
+					await this.changeBranchCode(input.id, companyId, seriesCode, {
+						name: input.name,
+						address: input.address,
+						suffix,
+						now,
+					})
 			} else {
 				await this.db.execute(sql`
 					INSERT INTO branches (
@@ -738,6 +745,67 @@ export class EinvoiceFunctionalService {
 		)
 		if (!saved) throw new BadRequestException("The branch was not saved.")
 		return saved
+	}
+
+	/**
+	 * SET-5: invoice series and issued numbers are keyed by the series code, so a
+	 * new code on a branch that has any would restart its counter. Only an
+	 * unused branch may change its code; nothing else about the series moves.
+	 */
+	private async changeBranchCode(
+		id: number,
+		companyId: string,
+		seriesCode: string,
+		values: { name: string; address: string; suffix: string; now: Date }
+	) {
+		const found = rowsOf<{ id: number }>(
+			await this.db.execute(
+				sql`SELECT id FROM branches WHERE id = ${id} AND company_id = ${companyId}`
+			)
+		)
+		if (!found[0]) throw new NotFoundException("Branch not found in this workspace.")
+		await this.db.transaction(async tx => {
+			// The same lock series saves and reservations take first.
+			await this.lockSeriesConfiguration(tx, companyId)
+			const [branch] = rowsOf<{ code: string }>(
+				await tx.execute(sql`
+					SELECT COALESCE(series_code, code) AS code FROM branches
+					WHERE id = ${id} AND company_id = ${companyId} FOR UPDATE
+				`)
+			)
+			if (!branch) throw new NotFoundException("Branch not found in this workspace.")
+			const previous = seriesBranchCode(branch.code)
+			if (previous && previous !== seriesCode) {
+				const aliases = [previous, fiveDigitBranchCode(previous)]
+				const [usage] = rowsOf<{ used: boolean }>(
+					await tx.execute(sql`
+						SELECT (
+							EXISTS (SELECT 1 FROM branch_document_series
+								WHERE company_id = ${companyId} AND branch_code IN (${aliases[0]}, ${aliases[1]}))
+							OR EXISTS (SELECT 1 FROM sales_invoice
+								WHERE company_id = ${companyId} AND series_branch_code IN (${aliases[0]}, ${aliases[1]}))
+							OR EXISTS (SELECT 1 FROM offline_number_blocks
+								WHERE company_id = ${companyId} AND branch_code IN (${aliases[0]}, ${aliases[1]}))
+						) AS used
+					`)
+				)
+				if (usage?.used)
+					throw new ConflictException(
+						"This branch already has an invoice series or issued numbers, so its series code cannot change."
+					)
+			}
+			await tx.execute(sql`
+				UPDATE branches
+				SET code = ${fiveDigitBranchCode(seriesCode)},
+					name = ${values.name},
+					address = ${values.address},
+					series_code = ${seriesCode},
+					tin_branch_suffix = ${values.suffix},
+					is_head_office = ${seriesCode === HEAD_OFFICE_SERIES_CODE},
+					updated_at = ${values.now}
+				WHERE id = ${id} AND company_id = ${companyId}
+			`)
+		})
 	}
 
 	private async branchReadAliases(
@@ -784,9 +852,11 @@ export class EinvoiceFunctionalService {
 				name: string
 				address: string
 				isHeadOffice: boolean
+				isActive?: boolean
 			}>(
 				await this.db.execute(sql`
-					SELECT id, code, name, address, is_head_office AS "isHeadOffice"
+					SELECT id, code, name, address, is_head_office AS "isHeadOffice",
+						(is_active AND status = 'active') AS "isActive"
 					FROM branches WHERE company_id = ${companyId} ${branchFilter}
 					ORDER BY is_head_office DESC, code
 				`)
@@ -798,6 +868,7 @@ export class EinvoiceFunctionalService {
 				address: row.address,
 				tinBranchSuffix: /^\d{5}$/.test(row.code) ? row.code : "",
 				isHeadOffice: row.isHeadOffice || seriesBranchCode(row.code) === HEAD_OFFICE_SERIES_CODE,
+				isActive: row.isActive,
 			}))
 		}
 		const rows = rowsOf<{
@@ -807,10 +878,12 @@ export class EinvoiceFunctionalService {
 			address: string
 			tinBranchSuffix: string | null
 			isHeadOffice: boolean
+			isActive?: boolean
 		}>(
 			await this.db.execute(sql`
 				SELECT id, COALESCE(series_code, code) AS code, name, address,
-					tin_branch_suffix AS "tinBranchSuffix", is_head_office AS "isHeadOffice"
+					tin_branch_suffix AS "tinBranchSuffix", is_head_office AS "isHeadOffice",
+					(is_active AND status = 'active') AS "isActive"
 				FROM branches WHERE company_id = ${companyId} ${branchFilter}
 				ORDER BY is_head_office DESC, series_code NULLS LAST, code
 			`)
@@ -822,6 +895,7 @@ export class EinvoiceFunctionalService {
 			address: row.address,
 			tinBranchSuffix: row.tinBranchSuffix ?? "",
 			isHeadOffice: row.isHeadOffice || seriesBranchCode(row.code) === HEAD_OFFICE_SERIES_CODE,
+			isActive: row.isActive,
 		}))
 	}
 

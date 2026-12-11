@@ -4,20 +4,22 @@ import { branches, sessions } from "@repo/db/schema"
 
 import { requireCurrentActor, requireHomeActor } from "@/common/security/actor-policy"
 
-import { UsersService } from "./users.service"
+import { UsersService } from "../../modules/v1/users/users.service"
 
 jest.mock("@repo/auth", () => ({ getAuth: jest.fn() }))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@repo/contracts", () =>
-	jest.requireActual("../../../../../../packages/contracts/src/app-routes")
+	jest.requireActual("../../../../../packages/contracts/src/app-routes")
 )
 jest.mock("@/common/security/actor-policy", () => ({
 	...jest.requireActual("@/common/security/actor-policy"),
 	requireCurrentActor: jest.fn(),
 	requireHomeActor: jest.fn(),
 }))
-jest.mock("../security-events/security-events.service", () => ({ SecurityEventsService: class {} }))
-jest.mock("./email.service", () => ({ EmailService: class {} }))
+jest.mock("../../modules/v1/security-events/security-events.service", () => ({
+	SecurityEventsService: class {},
+}))
+jest.mock("../../modules/v1/users/email.service", () => ({ EmailService: class {} }))
 
 const admin = {
 	id: "admin-a",

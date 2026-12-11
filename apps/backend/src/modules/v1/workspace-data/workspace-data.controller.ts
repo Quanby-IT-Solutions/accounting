@@ -167,6 +167,8 @@ export class WorkspaceDataController {
 
 	@Post("pos-terminals")
 	@RequireAnyPage("/accounting/pos-terminals")
+	// SET-6 (G08): a refused save answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "setup", entityName: "POS terminal" })
 	async pos_terminals_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,

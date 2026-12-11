@@ -48,6 +48,19 @@ enum WriteOperation {
   /// SET-4: archives or restores one tax configuration
   /// (`PATCH /setup/records/tax/{id}/status`). Not resent automatically.
   taxStatus('tax.status', replaySafe: false),
+  /// resent automatically: its replay e2e test has not run.
+  branchSave('branch.save', replaySafe: false),
+  /// SET-5: saves one branch's series for one document type
+  branchSeriesSave('branchSeries.save', replaySafe: false),
+
+  /// SET-3: saves the invoice template (`PUT /sales-invoice-official-receipt/
+  /// receipt-template/{companyId}`). Not resent automatically: a lost answer
+  /// is shown, and the user saves again with the same key.
+  setupSaveTemplate('setup.saveTemplate', replaySafe: false),
+  /// SET-6: creates or edits one POS terminal ({mode, id, ...draft}). Not
+  /// resent automatically: no test proves that this route replays its stored
+  /// answer, so a lost answer is shown and the list reloaded.
+  terminalSave('pos-terminal.save', replaySafe: false),
 
   /// INV-6: creates and posts one cash invoice
   /// (`POST /sales-invoice-official-receipt/invoices`). Never resent

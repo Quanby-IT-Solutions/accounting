@@ -1,4 +1,4 @@
-import { Controller, SetMetadata } from "@nestjs/common"
+import { Controller, Req, SetMetadata } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { AllowAnonymous, Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -7,6 +7,12 @@ import { AUDIT_PAGE_DENIAL, type PageDenialAudit } from "@/common/security/audit
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import {
+	branchSaveAudit,
+	branchSeriesSaveAudit,
+	requireBranchAdministrator,
+	type BranchSetupRequest,
+} from "./branch-setup-audit"
 import { EinvoiceFunctionalService } from "./einvoice-functional.service"
 import { OfflineSerialService } from "./offline-serial.service"
 
@@ -66,7 +72,10 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.saveBranchSeries)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/company-profile")
-	async saveBranchSeries(@Session() session: UserSession) {
+	// SET-5 (P15, G08): refused saves are audited; same 403.
+	@SetMetadata(AUDIT_PAGE_DENIAL, branchSeriesSaveAudit)
+	async saveBranchSeries(@Session() session: UserSession, @Req() request?: BranchSetupRequest) {
+		await requireBranchAdministrator(request, "series")
 		return implement(v1.einvoiceFunctional.saveBranchSeries).handler(async ({ input }) =>
 			this.service.saveBranchSeries(input, session.user.id)
 		)
@@ -98,7 +107,9 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.saveBranch)
 	@RequireAnyPage("/accounting/company-profile")
-	async saveBranch(@Session() session: UserSession) {
+	@SetMetadata(AUDIT_PAGE_DENIAL, branchSaveAudit)
+	async saveBranch(@Session() session: UserSession, @Req() request?: BranchSetupRequest) {
+		await requireBranchAdministrator(request, "branch")
 		return implement(v1.einvoiceFunctional.saveBranch).handler(async ({ input }) =>
 			this.service.saveBranch(input, session.user.id)
 		)

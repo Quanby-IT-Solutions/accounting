@@ -207,6 +207,8 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.updateTemplate)
 	@RequireAnyPage("/accounting/receipt-template")
+	// SET-3 (G08, P15): a refused template save is audited.
+	@AuditPageDenial({ module: "receipt-template", entityName: "Invoice template" })
 	async updateTemplate(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.updateTemplate).handler(async ({ input }) =>
 			templateResponse(this.service.updateTemplate(input, session.user.id))
