@@ -251,6 +251,12 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
 
   void _changed() => setState(() => _key = null);
 
+  /// Editing a field drops that field's server error (a duplicate code stays
+  /// refused only until the code changes).
+  void _clearError(String key) {
+    if (_errors.containsKey(key)) setState(() => _errors.remove(key));
+  }
+
   @override
   void dispose() {
     for (final c in _text.values) {
@@ -425,6 +431,7 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
               controller: _text[key],
               enabled: canEdit,
               keyboardType: keyboard,
+              onChanged: (_) => _clearError(key),
               maxLines: key == 'taxNotes' ? null : 1,
               decoration: InputDecoration(
                 labelText: label,
