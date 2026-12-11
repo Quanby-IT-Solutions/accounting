@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -6,6 +7,19 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// App-link hosts (ACC-3): the same APP_LINK_HOSTS dart-define the app checks.
+// Flutter hands the defines to Gradle as comma-separated base64 "KEY=value".
+val appLinkHosts: List<String> =
+    (project.findProperty("dart-defines") as String?)
+        ?.split(",")
+        ?.map { String(Base64.getDecoder().decode(it)) }
+        ?.firstOrNull { it.startsWith("APP_LINK_HOSTS=") }
+        ?.substringAfter("=")
+        ?.split(",")
+        ?.map { it.trim().lowercase() }
+        ?.filter { it.isNotEmpty() }
+        .orEmpty()
 
 android {
     // Kept in step with applicationId below; see the warning there.
@@ -44,6 +58,14 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Three intent-filter slots; unused ones repeat the first host. With
+        // no APP_LINK_HOSTS they name a reserved domain nothing can open.
+        require(appLinkHosts.size <= 3) { "APP_LINK_HOSTS takes at most 3 hosts" }
+        for (slot in 0..2) {
+            manifestPlaceholders["appLinkHost$slot"] =
+                appLinkHosts.getOrNull(slot) ?: appLinkHosts.firstOrNull() ?: "applinks.invalid"
+        }
     }
 
     signingConfigs {

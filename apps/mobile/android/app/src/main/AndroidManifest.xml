@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- INV-12: photograph a source document for OCR. Asked only when the
-         user taps Take photo; file upload works without it. -->
+    <!-- INV-12 and ACC-6: photograph a source document for OCR, or the
+         user's own profile photo or signature. Asked only when the user taps
+         the camera button; choosing a file works without it. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
@@ -32,6 +33,18 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- App links (ACC-3). The hosts are the APP_LINK_HOSTS
+                 dart-define (build.gradle.kts); lib/core/navigation/app_links.dart
+                 checks host and path again. autoVerify needs each host to serve
+                 /.well-known/assetlinks.json. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="${appLinkHost0}" android:path="/reset-password"/>
+                <data android:scheme="https" android:host="${appLinkHost1}" android:path="/reset-password"/>
+                <data android:scheme="https" android:host="${appLinkHost2}" android:path="/reset-password"/>
             </intent-filter>
         </activity>
         <!-- PostHog (MOB-4): the native SDK must not start itself from this

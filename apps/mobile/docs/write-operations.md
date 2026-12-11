@@ -44,6 +44,28 @@ and a changed body with the same key is refused with 409.
 | post attempt on a historical draft (`salesInvoices.post`) | `POST /sales-invoice-official-receipt/invoices/{id}/post` | `{}` | **none**: one request per tap, never resent | Not a `WriteOperation` (see [`historical-records.md`](historical-records.md#posting)). The server's guard refuses an unconfirmed historical draft with a 400 and writes nothing; posting is keyed by the record ID and an already posted invoice is returned unchanged, so a repeated tap can't issue twice. | `historical-invoice-capture.e2e-spec.ts` › post refused (not run) | INV-14 |
 
 | buyer link (`einvoiceFunctional.createBuyerLink`) | `POST /einvoice/buyer-link` | `{id}` | **none**: no `Idempotency-Key`, one request per tap, never resent | **No, by design.** A keyed receipt would store the answer, and with it the bearer token, in plain text (`gam_page_collections`), while `buyer_invoice_links` keeps only `token_hash` (P14). Each creation is a new 7-day link; an earlier one stays valid until it expires. After a lost answer the app says no link was confirmed; the next tap makes a new link. | `buyer-link.e2e-spec.ts` (two creations, two links; no receipt holds the token) | DLV-1 |
+| account registration (`RegistrationController`) | `POST /registration` | `{name, email, password}` | **none**: one request per tap, never resent | **No.** Not a `WriteOperation`: there is no signed-in user, and the server's `IdempotencyInterceptor` keeps receipts per user and company only. A second submit is ignored while one runs. After a lost answer the app says the account was not confirmed and offers sign-in; a new tap for an existing email gets 409. Once the account is created, a failed sign-in never leads back to registration. | `test/registration_test.dart` (client); `registration.spec.ts` (server, duplicate email) | ACC-4 |
+| `account.updateProfile` (`users.update`) | `PATCH /users/{id}`, the signed-in user's own ID | only the changed self fields, or `{image}` | per intent, kept until the server answers | **No**: not resent automatically. e2e: pending: backend spec not written (handed off). A lost answer is shown, and the next Save tap sends the same key. | pending: backend spec not written (handed off) | ACC-6 |
+| `account.setSignature` (`users.setEsign`) | `POST /users/{id}/esign`, the signed-in user's own ID | `{esign}`: the uploaded file's URL, or `null` to remove | per intent, kept until the server answers | **No**: not resent automatically. | pending: backend spec not written (handed off) | ACC-6 |
+| `account.uploadImage` | `POST /upload/single?folder=profile` or `signatures` | multipart, the one `file` part | a new key for every upload | **No**, and a key is never reused: the receipt's request hash does not cover a multipart body, so a reused key could answer with another file's URL. A lost answer leaves at most an unused file; Save uploads again. | pending: backend spec not written (handed off) | ACC-6 |
+| account deletion request | `POST /account-deletion-requests` (endpoint **not built yet**) | `{email, password}` | **none**: no `Idempotency-Key`, one request per confirmed tap, never resent | **No, by design.** A keyed receipt stores a hash of the whole request, here with the current password in it. A replay after success has no session left to run in. After a lost answer the app says it was not confirmed and removes nothing. Not a `WriteOperation`; see [`account-deletion.md`](account-deletion.md). | none (no replay to prove) | ACC-5 |
+
+### Account security writes (ACC-7)
+
+None is a `WriteOperation`: one request per tap, no `Idempotency-Key`, never
+resent. A lost answer is shown as unconfirmed and the session and two-factor
+state are read again.
+
+| Operation | Endpoint | Body | Replay-safe | Proof (e2e) |
+| --- | --- | --- | --- | --- |
+| `users.resetPassword` (voluntary change) | `POST /users/{id}/reset-password` | `{id, currentPassword, newPassword, clearMustChangePassword: true, reason, initiatedBy?}` | **No.** A replay with the old password is refused after the first took effect. No key on purpose: the backend's receipt would store an unsalted SHA-256 of the body, which holds both passwords (`gam_page_collections`). | pending: backend spec not written (handed off) |
+| send code | `POST /auth/two-factor/send-otp` | `{purpose: "enable", trustDevice: true}` or `{purpose: "disable"}` | **No**: each call emails a new code. | pending: backend spec not written (handed off) |
+| verify code (turns two-factor on) | `POST /auth/two-factor/verify-otp` | `{code}` | **No**: a code is used once. | pending: backend spec not written (handed off) |
+| turn two-factor off | `POST /auth/two-factor/disable` | `{password}` | **No**: it replaces the session. | pending: backend spec not written (handed off) |
+
+The `/auth` routes are served by Better Auth, which ignores `Idempotency-Key`.
+| password reset request (`users.requestForgotPassword`) | `POST /users/forgot-password/request` | `{email}` | **none**: before sign-in, so the server has no user to keep a receipt for | **No**: never resent automatically. Each accepted request replaces the earlier link and counts against the server's rate limit. | `apps/backend/src/modules/v1/users/users-security.spec.ts` (limits); app: `password_recovery_test.dart` | ACC-3 |
+| password reset completion (`users.completeForgotPassword`) | `POST /users/forgot-password/reset` | `{email, token, newPassword}`; never stored | **none** (as above) | **No**: never resent automatically. The token works once. After a lost answer the app says the password may already have changed. | app: `password_recovery_test.dart` | ACC-3 |
 
 ## oRPC routes (INV-6)
 

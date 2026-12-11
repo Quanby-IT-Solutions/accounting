@@ -283,6 +283,22 @@ const shellDestinations = <Destination>[
     group: DestinationGroup.account,
     visible: _account,
     ticket: 'ACC-6',
+    actions: [
+      GatedActionSpec(
+        'Delete my account',
+        Capability.accountProfileManage,
+        Icons.person_remove_outlined,
+        ticket: 'ACC-5',
+        route: '/more/account/delete',
+      ),
+      GatedActionSpec(
+        'Security',
+        Capability.accountProfileManage,
+        Icons.security,
+        ticket: 'ACC-7',
+        route: '/more/account/security',
+      ),
+    ],
   ),
 ];
 
