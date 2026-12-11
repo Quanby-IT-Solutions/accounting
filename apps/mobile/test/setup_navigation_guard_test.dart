@@ -1,12 +1,90 @@
 // Release 2 UI/UX U1 and U2: Back from a More sub-screen returns to More,
 // and leaving a form with unsaved input asks first.
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/features/setup/presentation/screens/tax_settings_screen.dart';
+import 'package:mobile/features/workspace/data/workspace_models.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/services/storage/theme_storage_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _EmptyServer implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    jsonEncode({'records': <Object?>[]}),
+    200,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _Idle extends ResumeRevalidation {
+  @override
+  RevalidationState build() => RevalidationState.idle;
+}
+
+const _facts = AccessFacts(
+  allowedRoutes: {
+    '/dashboard',
+    '/accounting/sales-invoice',
+    '/accounting/invoice-setup',
+    '/accounting/tax-configuration',
+  },
+  isReadOnlyWorkspace: false,
+  isFirmAdmin: false,
+  isAdmin: true,
+  workspaceRole: null,
+  isClientWorkspace: false,
+  hasWorkspace: true,
+  concreteBranch: true,
+);
+
+const _workspace = Workspace(
+  userId: 'u1',
+  companyId: 'c1',
+  companyName: 'Example',
+  branchId: 1,
+  branchName: 'Head Office',
+  canSwitchCompany: false,
+  canSwitchBranch: false,
+);
+
+List<Override> _overrides(SharedPreferences prefs) => [
+  dioProvider.overrideWithValue(
+    Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
+      ..httpClientAdapter = _EmptyServer()
+      ..interceptors.add(IdempotencyInterceptor()),
+  ),
+  accessProvider.overrideWith(
+    (ref) async => Access(_facts, computeCapabilities(_facts)),
+  ),
+  resumeRevalidationProvider.overrideWith(_Idle.new),
+  sharedPreferencesProvider.overrideWithValue(prefs),
+  currentWorkspaceProvider.overrideWithValue(_workspace),
+];
 
 class _Form extends StatefulWidget {
   const _Form();
@@ -161,6 +239,151 @@ void main() {
       await tester.pumpAndSettle();
       expect(handled, isTrue);
       expect(find.text('More list'), findsOneWidget);
+    });
+  });
+
+  group('M1 the shell back arrow steps aside for a pushed form', () {
+    Future<GoRouter> pumpShell(WidgetTester tester, String start) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(overrides: _overrides(prefs));
+      addTearDown(container.dispose);
+      final forms = ShellFormObserver();
+      final router = GoRouter(
+        initialLocation: start,
+        routes: [
+          ShellRoute(
+            observers: [forms],
+            builder: (context, state, child) =>
+                AppShell(formOpen: forms, child: child),
+            routes: [
+              GoRoute(
+                path: '/dashboard',
+                builder: (context, state) => const Text('Dashboard page'),
+              ),
+              GoRoute(
+                path: '/invoices',
+                builder: (context, state) => const Text('Invoices page'),
+              ),
+              GoRoute(
+                path: '/more',
+                builder: (context, state) => const Text('More list'),
+                routes: [
+                  GoRoute(
+                    path: 'invoice-setup',
+                    builder: (context, state) => Builder(
+                      builder: (context) => TextButton(
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => Scaffold(
+                              appBar: AppBar(title: const Text('Add form')),
+                              body: const Text('form body'),
+                            ),
+                          ),
+                        ),
+                        child: const Text('Open form'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    testWidgets('only the form\'s own ← shows while a form is open', (
+      tester,
+    ) async {
+      await pumpShell(tester, '/more/invoice-setup');
+      // The shell's ← on a More sub-screen.
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.text('Open form'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add form'), findsOneWidget);
+      // One ← (the form's), not two stacked.
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      // Back on the sub-screen: the shell's ← returns.
+      expect(find.text('Open form'), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+    });
+
+    testWidgets('Back on a tab root goes to the first tab, then exits', (
+      tester,
+    ) async {
+      final router = await pumpShell(tester, '/invoices');
+      expect(find.text('Invoices page'), findsOneWidget);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/dashboard');
+      expect(find.text('Dashboard page'), findsOneWidget);
+      expect(await tester.binding.handlePopRoute(), isFalse);
+    });
+  });
+
+  group('M2 a dropdown-only edit counts as unsaved', () {
+    testWidgets('the tax code form asks before leaving', (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(overrides: _overrides(prefs));
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(builder: (_) => const TaxFormScreen()),
+                  ),
+                  child: const Text('Tax list'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Tax list'));
+      await tester.pumpAndSettle();
+
+      // Untouched: leaves with no prompt.
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text(discardChangesTitle), findsNothing);
+      expect(find.text('Tax list'), findsOneWidget);
+
+      await tester.tap(find.text('Tax list'));
+      await tester.pumpAndSettle();
+      // Change only a dropdown: Default tax code No -> Yes.
+      final dropdown = find.widgetWithText(
+        DropdownButtonFormField<String>,
+        'Default tax code',
+      );
+      await tester.ensureVisible(dropdown);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes').last);
+      await tester.pumpAndSettle();
+      expect(container.read(unsavedChangesProvider), isNotEmpty);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text(discardChangesTitle), findsOneWidget);
     });
   });
 }
