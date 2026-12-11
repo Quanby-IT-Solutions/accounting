@@ -132,6 +132,10 @@ const _knownRefusals = <(String, String)>[
   ),
   ('already syncing', 'The earlier attempt is still running. Try again soon.'),
   ('your own role', 'You can not change your own role.'),
+  (
+    'before changing your own email',
+    'Add another active company Admin before changing your own email.',
+  ),
   ('deactivate your own account', 'You can not deactivate your own account.'),
   (
     'at least one active company admin',
