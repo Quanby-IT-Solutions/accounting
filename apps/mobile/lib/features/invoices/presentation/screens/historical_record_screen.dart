@@ -15,6 +15,7 @@ import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// INV-14: the historical mode of the invoice editor.
 
@@ -192,7 +193,10 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
           actions: [if (!unknown) save(footer: true)],
           builder: (context, inline) => ListView(
             key: ValueKey('historical-form-$_generation'),
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            padding: AppLayout.scrollPadding(
+              context,
+              const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            ),
             children: [
               Semantics(
                 header: true,
@@ -675,7 +679,10 @@ class HistoricalSavedView extends StatelessWidget {
     String confirmed(bool value) => value ? 'Confirmed' : 'Unconfirmed';
     return ListView(
       key: const ValueKey('historical-saved'),
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.fromLTRB(16, 24, 16, 32),
+      ),
       children: [
         Icon(
           Icons.inventory_2_outlined,

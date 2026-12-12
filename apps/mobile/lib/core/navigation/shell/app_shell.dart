@@ -194,8 +194,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     // accidental tab tap out of a half-filled form.
     final showNav = current != null && !formOpen && !hidesShellNav(location);
     return Scaffold(
-      // The phase 0 pill sits in the bottom slot (the body ends above it),
-      // so no existing screen needs the 118 dp clearance yet.
+      // The body runs under the pill, so only the pill is painted over the
+      // page. Scroll views clear it with AppLayout.scrollPadding.
+      extendBody: true,
       appBar: AppCompactHeader(
         toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
         tabRoot: tabRoot || location == '/',
@@ -210,6 +211,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 RevalidationPhase.checking,
       ),
       body: SafeArea(
+        bottom: !showNav,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -479,7 +481,7 @@ class DestinationPage extends ConsumerWidget {
     if (!destination.visible(access)) return const StateView(ViewState.denied);
     final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: AppLayout.scrollPadding(context, const EdgeInsets.all(24)),
       children: [
         Semantics(
           header: true,
@@ -590,7 +592,10 @@ class MoreScreen extends ConsumerWidget {
         color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(accessProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.s16),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.all(AppSpacing.s16),
+          ),
           children: [
             for (final section in _sections.entries)
               if (shellDestinations

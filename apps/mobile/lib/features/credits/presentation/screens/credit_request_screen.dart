@@ -15,6 +15,7 @@ import 'package:mobile/features/credits/presentation/screens/credit_memos_screen
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 const _deniedMessage =
     'Your account can’t request credit memos for this invoice in this '
@@ -222,7 +223,10 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
             ),
         ],
         builder: (context, inline) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          ),
           children: [
             Semantics(
               header: true,

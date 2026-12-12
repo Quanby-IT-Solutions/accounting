@@ -296,7 +296,7 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
         actions: footer,
         // Not lazy: the whole checklist is laid out and read in order.
         builder: (context, inline) => ListView(
-          padding: const EdgeInsets.all(16),
+          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             Column(

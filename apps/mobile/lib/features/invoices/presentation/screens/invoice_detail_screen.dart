@@ -98,7 +98,10 @@ class InvoiceDetailScreen extends ConsumerWidget {
               final _ = await ref.refresh(invoiceDetailProvider(id).future);
             },
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              padding: AppLayout.scrollPadding(
+                context,
+                const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              ),
               children: [
                 _Hero(invoice: invoice, buyerHint: buyerHint),
                 // INV-8: why a posted invoice can't be edited.
@@ -782,7 +785,7 @@ class _PdfPagesState extends ConsumerState<PdfPages> {
     return ColoredBox(
       color: theme.colorScheme.surfaceContainerLow,
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
         itemCount: _pages.length + (_done ? 0 : 1),
         itemBuilder: (context, index) {
           if (index == _pages.length) {

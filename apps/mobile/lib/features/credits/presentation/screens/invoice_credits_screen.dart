@@ -105,7 +105,10 @@ class InvoiceCreditsScreen extends ConsumerWidget {
         color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: reload,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          ),
           children: [
             Semantics(
               header: true,
@@ -479,7 +482,10 @@ class _MemoDetail extends ConsumerWidget {
           ),
       ],
       builder: (context, inline) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Semantics(
             header: true,

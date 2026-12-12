@@ -331,7 +331,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     Widget plain(Widget state) => pinned(
       ListView(
         controller: _scroll,
-        padding: _padding,
+        padding: _padding(context),
         children: [...header, state],
       ),
     );
@@ -372,7 +372,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
           onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
           child: ListView(
             controller: _scroll,
-            padding: _padding,
+            padding: _padding(context),
             children: [
               ...header,
               if (filters.isDefault)
@@ -431,7 +431,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
             child: ListView.builder(
               controller: _scroll,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: _padding,
+              padding: _padding(context),
               itemCount:
                   header.length + (notice == null ? 0 : 1) + shown.length + 1,
               itemBuilder: (context, index) {
@@ -483,7 +483,8 @@ class _Notice extends StatelessWidget {
   );
 }
 
-const _padding = EdgeInsets.fromLTRB(16, 8, 16, AppLayout.navClearance);
+EdgeInsets _padding(BuildContext context) =>
+    EdgeInsets.fromLTRB(16, 8, 16, AppLayout.clearance(context));
 
 List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
   FilterSheetSection<Object?>(

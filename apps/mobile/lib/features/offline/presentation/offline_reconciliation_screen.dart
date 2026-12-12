@@ -113,7 +113,10 @@ class OfflineReconciliationScreen extends ConsumerWidget {
         ref.invalidate(offlineReconciliationReadProvider);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Material(
             color: theme.colorScheme.surfaceContainer,

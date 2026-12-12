@@ -13,6 +13,7 @@ import 'package:mobile/features/credits/presentation/providers/refund_request_pr
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 const _deniedMessage =
     'Your account can’t request refunds for this invoice in this workspace.';
@@ -216,7 +217,10 @@ class _RefundFormState extends ConsumerState<_RefundForm> {
           ),
       ],
       builder: (context, inline) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Semantics(
             header: true,

@@ -40,7 +40,13 @@ class SectionedFormLayout extends StatelessWidget {
             Expanded(
               child: ListView(
                 controller: controller,
-                padding: padding,
+                padding: padding.add(
+                  EdgeInsets.only(
+                    bottom: pinned && bottom != null
+                        ? 0
+                        : MediaQuery.paddingOf(context).bottom,
+                  ),
+                ),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 children: [
@@ -260,16 +266,24 @@ class ActionFooterLayout extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            // Its own semantics node: without it Flutter's semantics pass
-            // can fail while the screen above pops.
-            child: Semantics(
-              container: true,
-              child: builder(context, [
-                if (!pinned && actions.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  column,
-                ],
-              ]),
+            // A pinned footer already clears the bottom inset (the floating
+            // pill included), so the list above it doesn't pad for it again.
+            child: MediaQuery.removePadding(
+              context: context,
+              removeBottom: pinned && actions.isNotEmpty,
+              // Its own semantics node: without it Flutter's semantics pass
+              // can fail while the screen above pops.
+              child: Semantics(
+                container: true,
+                child: Builder(
+                  builder: (context) => builder(context, [
+                    if (!pinned && actions.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      column,
+                    ],
+                  ]),
+                ),
+              ),
             ),
           ),
           if (pinned && actions.isNotEmpty) StickyActionBar(child: column),

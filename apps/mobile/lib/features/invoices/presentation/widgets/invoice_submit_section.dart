@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// INV-6: Create & Post, its outcomes, and the posted invoice.
 
@@ -191,7 +192,10 @@ class InvoicePostedView extends StatelessWidget {
     final theme = Theme.of(context);
     return ListView(
       key: const ValueKey('invoice-posted'),
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.fromLTRB(16, 24, 16, 32),
+      ),
       children: [
         Icon(
           Icons.check_circle,

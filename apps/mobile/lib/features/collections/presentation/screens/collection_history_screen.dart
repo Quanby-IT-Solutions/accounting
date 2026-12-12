@@ -12,6 +12,7 @@ import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 const _deniedMessage =
     'Your account can’t see this invoice’s payments in this workspace.';
@@ -65,7 +66,10 @@ class CollectionHistoryScreen extends ConsumerWidget {
         onRefresh: () =>
             ref.refresh(collectionHistoryProvider(invoiceId).future),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          ),
           children: [
             Semantics(
               header: true,
@@ -175,7 +179,10 @@ class CollectionReceiptScreen extends ConsumerWidget {
               onRetry: () => ref.invalidate(collectionEntryProvider(paymentId)),
             ),
       data: (value) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Semantics(
             header: true,

@@ -21,6 +21,7 @@ import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// The web form's rules (Customers page `validateDraft`), checked before
 /// sending. The server checks them again (SET-7 AC1); its answer wins.
@@ -76,8 +77,9 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
       MaterialPageRoute(builder: (_) => CustomerFormScreen(customer: customer)),
     );
     if (saved != null && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -240,7 +242,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                   controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(16),
+                  padding: AppLayout.scrollPadding(
+                    context,
+                    const EdgeInsets.all(16),
+                  ),
                   itemCount: header.length + shown.length + 1,
                   itemBuilder: (context, index) {
                     if (index < header.length) return header[index];

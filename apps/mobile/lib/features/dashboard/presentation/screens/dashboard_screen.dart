@@ -288,7 +288,7 @@ class _Page extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, AppLayout.navClearance),
+    padding: EdgeInsets.fromLTRB(16, 8, 16, AppLayout.clearance(context)),
     children: children,
   );
 }

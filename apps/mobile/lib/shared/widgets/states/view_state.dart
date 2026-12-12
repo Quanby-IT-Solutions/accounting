@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// The shared screen states (P11, FND-4). Every screen uses these instead of
 /// its own spinners or error text, so loading, denied, failed, offline and
@@ -127,7 +128,7 @@ class StateView extends StatelessWidget {
     final loading = state == ViewState.loading;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(24)),
         child: Semantics(
           liveRegion: true,
           container: true,

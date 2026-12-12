@@ -82,8 +82,9 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
       ),
     );
     if (saved != null && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -109,7 +110,7 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
         color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(taxSettingsProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
           children: _content(value, availability, theme),
         ),
       ),

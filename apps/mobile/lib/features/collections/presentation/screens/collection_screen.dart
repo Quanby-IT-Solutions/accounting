@@ -13,6 +13,7 @@ import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 const _deniedMessage =
     'Your account can’t take collections on this invoice in this '
@@ -237,7 +238,10 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
           ),
       ],
       builder: (context, inline) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Semantics(
             header: true,
@@ -447,7 +451,10 @@ class _Recorded extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      ),
       children: [
         Semantics(
           header: true,

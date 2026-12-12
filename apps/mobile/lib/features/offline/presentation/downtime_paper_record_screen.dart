@@ -400,7 +400,7 @@ class _DowntimePaperRecordScreenState
     if (send.phase == PaperRecordPhase.recorded) {
       final result = send.result!;
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
         children: [
           Semantics(
             liveRegion: true,
@@ -548,7 +548,10 @@ class _DowntimePaperRecordScreenState
         actions: actions,
         builder: (context, inline) => ListView(
           controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          ),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             for (final (i, section) in sections.indexed) ...[

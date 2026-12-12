@@ -38,11 +38,13 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
   }
 
   Future<void> _open(BuildContext context, Widget form) async {
-    final saved = await Navigator.of(context)
-        .push<String>(MaterialPageRoute(builder: (_) => form));
+    final saved = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (_) => form));
     if (saved != null && context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -72,7 +74,7 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
         color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(branchRegistryProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
           children: [
             Text(
               'The series code numbers a branch’s documents. The TIN branch '

@@ -240,11 +240,11 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
                   controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     16,
                     8,
                     16,
-                    AppLayout.navClearance,
+                    AppLayout.clearance(context),
                   ),
                   itemCount: itemCount,
                   itemBuilder: (context, index) {

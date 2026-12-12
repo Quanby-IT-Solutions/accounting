@@ -85,7 +85,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
         color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(staffUsersProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
           children: [
             if (availability != ActionAvailability.hidden &&
                 availability != ActionAvailability.readOnly)
