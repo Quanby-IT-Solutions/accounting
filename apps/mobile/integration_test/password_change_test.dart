@@ -107,6 +107,9 @@ void main() {
         who['password'] as String,
       );
       await tester.pump();
+      // On the iPhone simulator the keyboard covers the button (REL-4).
+      await tester.ensureVisible(find.text('Save new password'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save new password'));
       await tester.pumpAndSettle(const Duration(seconds: 2));
       expect(
@@ -119,6 +122,8 @@ void main() {
       await tester.enterText(field('New password'), fresh);
       await tester.enterText(field('Confirm new password'), fresh);
       await tester.pump();
+      await tester.ensureVisible(find.text('Save new password'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save new password'));
       for (
         var i = 0;

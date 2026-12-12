@@ -300,9 +300,17 @@ void main() {
       find.widgetWithText(TextField, 'Unit price, line 1'),
       '100.00',
     );
-    final save = find.widgetWithText(FilledButton, 'Save offline draft');
-    await tester.ensureVisible(save);
+    // The editor is a lazy list: on the iPhone simulator the real keyboard
+    // resizes it, so the keyboard goes first, then the button is scrolled
+    // to and tapped while it is built (REL-4).
+    FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+    final save = find.text('Save offline draft');
+    await tester.scrollUntilVisible(
+      save,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(save);
     await until(tester, find.text('Saved offline'));
     // Capture times differ by at least a millisecond.

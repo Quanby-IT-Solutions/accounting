@@ -149,3 +149,61 @@ Run before each release (guide §11). How it works:
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-12 | Android emulator (Pixel 8 Pro, Android 17) | `12c907e8` → REL-3 | PASS: guard `upgraded`; draft `OFF-REL3-mxk33vh5` intact (`captured`), schema 4, SQLCipher, no plaintext; started signed in | PASS: guard `fresh`, 0 leftover keys; sign-in showed the register (`0000770001`), 0 drafts; only GETs plus the sign-in, all 2xx; 0 Flutter errors | Claude (REL-3) |
 | 2026-12-12 | iPhone 17 simulator (iOS) | REL-3 | — | PASS: seeded Keychain (3 keys), `simctl uninstall` (confirmed gone), reinstall: the Keychain still held 3 keys; guard `fresh` wiped them; no local database | Claude (REL-3) |
+
+## Release matrix: access, session, workspace, native safety (REL-4)
+
+Guide §10 rows of these four groups, run on 2026-12-12 against an FND-2
+sandbox with synthetic accounts:
+
+- **Android:** emulator (Pixel 8 Pro, Android 17).
+- **iOS:** iPhone 17 simulator.
+
+**Evidence:**
+- **Device tests:** in `integration_test/`; the session, workspace and
+  access rows without a test of their own are in `release_matrix_test.dart`,
+  seeded by `support/release_matrix_seed.mjs`.
+- **Verification record:** [`verification/rel-4.md`](verification/rel-4.md).
+- **Earlier tickets:** each one's verification record holds its
+  server-side SQL.
+
+A row that fails links its bug in the last column and stays FAIL until the
+fix is merged and the row is run again.
+
+| Group | Row | Android | iOS | Evidence | Bug |
+| --- | --- | --- | --- | --- | --- |
+| Access | Business admin | PASS | PASS | `navigation_shell_test` (administrator keys), `workspace_switch_test` (business administrator switches branch, no seller), `release_matrix_test` (head office preselected) | — |
+| Access | Firm admin | PASS | PASS | `workspace_switch_test` AC1-AC2 (switches seller from the banner; server session and context generation move) | — |
+| Access | Assigned staff | PASS | PASS | `navigation_shell_test` (staff can invoice, not manage users or branches), `workspace_switch_test` AC3+AC5 (no switcher; a forced switch is refused) | — |
+| Access | Read-only | PASS | PASS | `navigation_shell_test` (a read-only workspace keeps views and loses every write) | — |
+| Access | Revoked assignment | PASS | PASS | `release_matrix_test`: the admin moves the staff member's branch; the old branch is refused (403), the session ends, and signing in again lands in the new branch | Found and fixed in REL-4: BUG-REL4-1 |
+| Access | Foreign company/branch IDs | PASS | PASS | `workspace_switch_test` (a forced seller switch is refused), `invoice_register_test` AC4 (another branch's invoice by an old link is refused, denied state) | — |
+| Access | Deep link without a page grant | PASS | PASS | `dashboard_test` AC5 (deep link without the grants shows denied; the server refuses with 403, audited) | — |
+| Access | Stale permission refresh | PASS | PASS | `navigation_shell_test` (a grant removed on the server ends that session on the next refresh; the next session no longer has it), `resume_revalidation_test` (grants re-read on resume) | — |
+| Session | Bad password | PASS | PASS | `release_matrix_test`: fixed "Incorrect email or password" message; no session; `failed_login` security events | — |
+| Session | Locked/suspended | PASS | PASS | `release_matrix_test`: after 3 failures the account is locked (`account_locked`), and the right password is refused with the same message; a suspended account the same (`failed_login`, reason `suspended`) | — |
+| Session | Requested 2FA | PASS | PASS | `second_factor_test` (the emailed code is asked for, then the workspace) | — |
+| Session | Required change | PASS | PASS | `password_change_test` (a temporary password goes only to the change screen, then to the workspace) | — |
+| Session | Reset expiry | PASS | PASS | `release_matrix_test`: an expired or used reset link is refused with the fixed "Invalid or expired reset link" message | — |
+| Session | Server timeout | PASS | PASS | `session_transport_test` AC3 (no answer is temporarily unavailable, never signed out); the REL-2 sweep's offline start-up offers Retry | — |
+| Session | Background/resume | PASS | PASS | `resume_revalidation_test` (back after more than 60 s: writes wait for revalidation; within 60 s only the grants; signed out elsewhere goes to sign-in; offline stays read-only) | — |
+| Session | Logout with unsynced drafts and a second user | PASS | PASS | `offline_sign_out_test` ("Keep for me" keeps A's draft encrypted; B sees none; A signs back in and it syncs; "Discard" confirmed twice) | Found and fixed in REL-4: BUG-REL4-2 |
+| Workspace | Sole/head-office default | PASS | PASS | `release_matrix_test` (the single head office is preselected for the administrator, never All branches); staff go straight to their branch (`workspace_switch_test` AC3) | — |
+| Workspace | Saved All branches | PASS | PASS | `release_matrix_test` (after a relaunch the saved All branches is restored without the chooser) | — |
+| Workspace | No valid branch | PASS | PASS | `workspace_switch_test` (a seller with no branch yet: the firm administrator is brought back to the workspace they had) | — |
+| Workspace | Company switch with an open form/PDF/request | PASS | PASS | `workspace_switch_test` RF-2 (a switch cancels a request in flight, discards a late answer, and closes the screen and an unsaved form after asking) | — |
+| Workspace | Late response | PASS | PASS | `workspace_switch_test` RF-2, `resume_revalidation_test` AC1+AC2 (a new generation discards the old answer) | — |
+| Workspace | Two concurrent app views | PASS | PASS | `release_matrix_test` (a second session of the same account works in a branch while this view keeps All branches; each request answers for its own context) | — |
+| Native safety | Protected storage | PASS | PASS | `workspace_cache_test` (SQLCipher cache, key in the Keystore/Keychain, cache directory not backed up); REL-3 rehearsal (encrypted across an upgrade; the Keychain wiped on reinstall) | — |
+| Native safety | Log/token redaction | PASS | PASS | Logcat of every Android run: 0 session tokens, passwords, `Idempotency-Key`s or PDF bodies (the only "password" lines are the system keyboard's own input type); iOS: the app's simulator log (10,780 `Runner` lines: 0 tokens, passwords, keys or PDF bodies); unit `auth_log_redaction_test`, `redaction_test`, `sentry_scrub_test` | — |
+| Native safety | Denied camera/file permissions | PASS | PASS | REL-2 sweep on both platforms: the QR scanner with the camera denied keeps the invoice number search, which opens the register; unit `invoice_scan_sheet_test` (camera or photos denied keeps file upload) | — |
+| Native safety | Approved deep links | PASS | N/A | `buyer_app_links_test` (a buyer link on the approved host opens the public view with no session; a scan link asks for sign-in, then the server decides). iOS: universal links need an associated domain that the simulator build has no host for; the parser is the same Dart code (unit `buyer_app_links_test`) | — |
+| Native safety | App background termination | PASS | PASS | `session_transport_test` AC4 (a killed and reopened app resumes without a password); REL-3 (drafts persist across an upgrade) | — |
+| Native safety | Offline data cleanup | PASS | PASS | `workspace_cache_test` (user A signs out, user B signs in: no A data in the cache, PDFs or screens; a refused switch purges nothing), `offline_sign_out_test` | — |
+| Native safety | Accessible labels/focus/text scaling | PASS | PASS | REL-2 sweep: 51 screens at 360×640 and 200 % on Android (TalkBack on) and iOS, 0 violations | — |
+
+**Bugs found by the matrix**
+
+| Bug | Row | Defect | Fix |
+| --- | --- | --- | --- |
+| BUG-REL4-1 | Access / Revoked assignment | `isWorkspaceRejection` read only a top-level `message`. `FreshActorGuard` answers `{error: {message}}`, so a revoked assignment's "This account is limited to its assigned branch." (and every guard workspace refusal) never reset the workspace | It reads the nested message too (`workspace_rules.dart`); `test/release_matrix_fixes_test.dart` |
+| BUG-REL4-2 | Session / Logout with drafts | `AuthState.signOut` set `state` after its awaits. A provider disposed mid sign-out threw `UnmountedRefException` | The repository is read first, the backend sign-out always runs, and `state` is set only while mounted; `test/release_matrix_fixes_test.dart` |
