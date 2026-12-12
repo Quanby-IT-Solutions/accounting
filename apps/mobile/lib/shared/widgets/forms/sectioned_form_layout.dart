@@ -23,29 +23,43 @@ class SectionedFormLayout extends StatelessWidget {
   final ScrollController? controller;
   final EdgeInsetsGeometry padding;
 
+  /// Below this body height (large text with the keyboard up) the footer
+  /// scrolls with the form instead of covering it (REL-2).
+  static const compactHeight = 320.0;
+
   @override
   Widget build(BuildContext context) {
     final top = banner;
     final bottom = footer;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            controller: controller,
-            padding: padding,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            children: [
-              if (top != null) ...[top, const SizedBox(height: 16)],
-              for (var i = 0; i < sections.length; i++) ...[
-                if (i > 0) const SizedBox(height: 16),
-                sections[i],
-              ],
-            ],
-          ),
-        ),
-        ?bottom,
-      ],
+    return LayoutBuilder(
+      builder: (context, box) {
+        final pinned = box.maxHeight >= compactHeight;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                controller: controller,
+                padding: padding,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  if (top != null) ...[top, const SizedBox(height: 16)],
+                  for (var i = 0; i < sections.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 16),
+                    sections[i],
+                  ],
+                  if (!pinned && bottom != null) ...[
+                    const SizedBox(height: 16),
+                    bottom,
+                  ],
+                ],
+              ),
+            ),
+            if (pinned) ?bottom,
+          ],
+        );
+      },
     );
   }
 }
@@ -68,35 +82,36 @@ class FormSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final note = description;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.s16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
-        borderRadius: AppRadii.cardRadius,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
+    // Material, not a plain box: list tiles inside paint their ink on it.
+    return Material(
+      color: theme.colorScheme.surfaceContainer,
+      borderRadius: AppRadii.cardRadius,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
-          if (note != null) ...[
-            const SizedBox(height: AppSpacing.s4),
-            Text(note, style: AppTypography.helper(theme)),
+            if (note != null) ...[
+              const SizedBox(height: AppSpacing.s4),
+              Text(note, style: AppTypography.helper(theme)),
+            ],
+            for (final child in children) ...[
+              const SizedBox(height: AppSpacing.s16),
+              child,
+            ],
           ],
-          for (final child in children) ...[
-            const SizedBox(height: AppSpacing.s16),
-            child,
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -129,69 +144,137 @@ class StickyFormFooter extends StatelessWidget {
     final theme = Theme.of(context);
     final line = status;
     final secondary = secondaryLabel;
+    return StickyActionBar(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (line != null) ...[
+            Semantics(
+              liveRegion: true,
+              container: true,
+              child: Text(line, style: AppTypography.helper(theme)),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Row(
+            children: [
+              if (secondary != null) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                    onPressed: busy ? null : onSecondary,
+                    child: Text(secondary),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                flex: secondary == null ? 1 : 2,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  onPressed: busy ? null : onPrimary,
+                  child: busy
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: 'Saving',
+                          ),
+                        )
+                      : Text(primaryLabel),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The pinned strip under a screen's scroll view that holds its primary
+/// action: surface, a hairline on top, clear of the safe area.
+class StickyActionBar extends StatelessWidget {
+  const StickyActionBar({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Material(
-      color: theme.colorScheme.surface,
+      color: colors.surface,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
+          border: Border(top: BorderSide(color: colors.outlineVariant)),
         ),
         child: SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (line != null) ...[
-                  Semantics(
-                    liveRegion: true,
-                    container: true,
-                    child: Text(line, style: AppTypography.helper(theme)),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Row(
-                  children: [
-                    if (secondary != null) ...[
-                      Expanded(
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                          ),
-                          onPressed: busy ? null : onSecondary,
-                          child: Text(secondary),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                    ],
-                    Expanded(
-                      flex: secondary == null ? 1 : 2,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                        ),
-                        onPressed: busy ? null : onPrimary,
-                        child: busy
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  semanticsLabel: 'Saving',
-                                ),
-                              )
-                            : Text(primaryLabel),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: child,
           ),
         ),
       ),
     );
   }
+}
+
+/// A scroll view over its [actions]: pinned in a [StickyActionBar] while
+/// there is room, else the last items of the list (large text, short
+/// screens, REL-2). [builder] gets the items to append to the list.
+class ActionFooterLayout extends StatelessWidget {
+  const ActionFooterLayout({
+    super.key,
+    required this.actions,
+    required this.builder,
+  });
+
+  /// Null or empty: no footer.
+  final List<Widget> actions;
+  final Widget Function(BuildContext context, List<Widget> inline) builder;
+
+  /// The smallest screen height that keeps a pinned footer.
+  static const compactHeight = 480.0;
+
+  @override
+  // The screen's height, not a LayoutBuilder or a metrics observer: both can
+  // break Flutter's semantics pass while a dialog above the body closes.
+  Widget build(BuildContext context) => Builder(
+    builder: (context) {
+      final height = MediaQuery.sizeOf(context).height;
+      final pinned =
+          height >= compactHeight &&
+          MediaQuery.textScalerOf(context).scale(1) <= 1.5;
+      final column = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: actions,
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            // Its own semantics node: without it Flutter's semantics pass
+            // can fail while the screen above pops.
+            child: Semantics(
+              container: true,
+              child: builder(context, [
+                if (!pinned && actions.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  column,
+                ],
+              ]),
+            ),
+          ),
+          if (pinned && actions.isNotEmpty) StickyActionBar(child: column),
+        ],
+      );
+    },
+  );
 }

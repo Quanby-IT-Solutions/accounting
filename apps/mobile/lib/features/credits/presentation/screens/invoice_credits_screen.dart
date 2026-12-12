@@ -7,6 +7,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/data/refund_request.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_decision_provider.dart';
@@ -15,6 +16,9 @@ import 'package:mobile/features/credits/presentation/providers/credit_post_provi
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 const _refusedMessage =
@@ -82,45 +86,63 @@ class InvoiceCreditsScreen extends ConsumerWidget {
       ]).catchError((Object _) => const <List<Object>>[]);
     }
 
-    return RefreshIndicator(
-      onRefresh: reload,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              number == null ? 'Invoice credits' : 'Invoice $number',
-              style: theme.textTheme.headlineSmall,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Credit memos and refunds for this invoice.',
-            style: theme.textTheme.bodyMedium,
-          ),
+    final readiness = creditHistoryReadiness(memos, refunds);
+    final request = _creditWrites.first;
+    final pinned =
+        actionAvailability(access, request.capability) !=
+        ActionAvailability.hidden;
+    return ActionFooterLayout(
+      actions: [
+        if (pinned)
           _CreditWrites(
             invoiceId: invoiceId,
-            history: creditHistoryReadiness(memos, refunds),
+            history: readiness,
+            actions: [request],
           ),
-          const SizedBox(height: 24),
-          _Section<CreditMemo>(
-            title: 'Credit memos',
-            value: memos,
-            empty: 'No credit memos for this invoice.',
-            onRetry: () =>
-                ref.invalidate(invoiceCreditMemosProvider(invoiceId)),
-            tile: (memo) => _MemoTile(memo: memo),
-          ),
-          const SizedBox(height: 24),
-          _Section<CreditRefund>(
-            title: 'Refunds',
-            value: refunds,
-            empty: 'No refunds for this invoice.',
-            onRetry: () => ref.invalidate(invoiceRefundsProvider(invoiceId)),
-            tile: (refund) => _RefundTile(refund: refund),
-          ),
-        ],
+      ],
+      builder: (context, inline) => RefreshIndicator(
+        onRefresh: reload,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                number == null ? 'Invoice credits' : 'Invoice $number',
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Credit memos and refunds for this invoice.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            _CreditWrites(
+              invoiceId: invoiceId,
+              history: readiness,
+              actions: _creditWrites.sublist(1),
+              spaced: true,
+            ),
+            const SizedBox(height: 24),
+            _Section<CreditMemo>(
+              title: 'Credit memos',
+              value: memos,
+              empty: 'No credit memos for this invoice.',
+              onRetry: () =>
+                  ref.invalidate(invoiceCreditMemosProvider(invoiceId)),
+              tile: (memo) => _MemoTile(memo: memo),
+            ),
+            const SizedBox(height: 24),
+            _Section<CreditRefund>(
+              title: 'Refunds',
+              value: refunds,
+              empty: 'No refunds for this invoice.',
+              onRetry: () => ref.invalidate(invoiceRefundsProvider(invoiceId)),
+              tile: (refund) => _RefundTile(refund: refund),
+            ),
+            ...inline,
+          ],
+        ),
       ),
     );
   }
@@ -129,8 +151,17 @@ class InvoiceCreditsScreen extends ConsumerWidget {
 /// The credit writes, each enabled only when granted, both histories are
 /// settled and access is confirmed; otherwise disabled with the reason.
 class _CreditWrites extends ConsumerWidget {
-  const _CreditWrites({required this.invoiceId, required this.history});
+  const _CreditWrites({
+    required this.invoiceId,
+    required this.history,
+    required this.actions,
+    this.spaced = false,
+  });
 
+  final List<GatedActionSpec> actions;
+
+  /// Leaves room above each button when they sit in the list.
+  final bool spaced;
   final int invoiceId;
   final HistoryReadiness history;
 
@@ -143,7 +174,7 @@ class _CreditWrites extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final action in _creditWrites)
+        for (final action in actions)
           if (actionAvailability(
                 access,
                 action.capability,
@@ -152,7 +183,7 @@ class _CreditWrites extends ConsumerWidget {
               )
               case final availability
               when availability != ActionAvailability.hidden) ...[
-            const SizedBox(height: 16),
+            if (spaced) const SizedBox(height: 16),
             FilledButton.icon(
               style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: availability != ActionAvailability.enabled
@@ -208,27 +239,32 @@ class _Section<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
+    Widget titled(Widget child) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(
           header: true,
-          child: Text(title, style: theme.textTheme.titleMedium),
+          child: Text(title, style: AppTypography.sectionTitle(theme)),
         ),
-        const SizedBox(height: 8),
-        // A reload shows the loading state, not the earlier rows: the
-        // writes above are paused meanwhile, and nothing stale is listed.
-        value.when(
-          skipLoadingOnRefresh: false,
-          skipLoadingOnReload: false,
-          loading: () => const StateView(ViewState.loading),
-          error: (error, _) =>
-              StateView(viewStateForError(error), onRetry: onRetry),
-          data: (rows) => rows.isEmpty
-              ? StateView(ViewState.empty, message: empty)
-              : Column(children: [for (final row in rows) tile(row)]),
-        ),
+        const SizedBox(height: 12),
+        child,
       ],
+    );
+    // A reload shows the loading state, not the earlier rows: the writes
+    // are paused meanwhile, and nothing stale is listed.
+    return value.when(
+      skipLoadingOnRefresh: false,
+      skipLoadingOnReload: false,
+      loading: () => titled(const StateView(ViewState.loading)),
+      error: (error, _) =>
+          titled(StateView(viewStateForError(error), onRetry: onRetry)),
+      data: (rows) => rows.isEmpty
+          ? titled(StateView(ViewState.empty, message: empty))
+          : GroupedListCard(
+              title: title,
+              dividerIndent: 72,
+              children: [for (final row in rows) tile(row)],
+            ),
     );
   }
 }
@@ -248,32 +284,19 @@ class _MemoTile extends StatelessWidget {
     void open() => context.push(
       '/credit-memos/invoices/${memo.salesInvoiceId}/memos/${memo.id}',
     );
-    return Card(
-      child: Semantics(
-        container: true,
-        button: true,
-        label:
-            'Credit memo ${memo.returnNo}, ${memo.status.label}, '
-            '${memo.kindLabel}, $amount, source invoice '
-            '${memo.sourceInvoiceNo}. $pdf. Open for details.',
-        excludeSemantics: true,
-        onTap: open,
-        child: ListTile(
-          onTap: open,
-          leading: Icon(
-            memo.hasPdf
-                ? Icons.picture_as_pdf_outlined
-                : Icons.assignment_return_outlined,
-          ),
-          title: Text('${memo.returnNo} · ${memo.status.label}'),
-          subtitle: Text(
-            '${memo.kindLabel} · $amount\n'
-            'Source invoice ${memo.sourceInvoiceNo}',
-          ),
-          isThreeLine: true,
-          trailing: const Icon(Icons.chevron_right),
-        ),
-      ),
+    return EntityRowTile(
+      onTap: open,
+      showChevron: true,
+      icon: memo.hasPdf
+          ? Icons.picture_as_pdf_outlined
+          : Icons.assignment_return_outlined,
+      title: '${memo.returnNo} · ${memo.status.label}',
+      subtitle: '${memo.kindLabel} · $amount',
+      thirdLine: 'Source invoice ${memo.sourceInvoiceNo}',
+      semanticsLabel:
+          'Credit memo ${memo.returnNo}, ${memo.status.label}, '
+          '${memo.kindLabel}, $amount, source invoice '
+          '${memo.sourceInvoiceNo}. $pdf. Open for details.',
     );
   }
 }
@@ -293,29 +316,18 @@ class _RefundTile extends StatelessWidget {
     void open() => context.push(
       '/credit-memos/invoices/${refund.salesInvoiceId}/refunds/${refund.id}',
     );
-    return Card(
-      child: Semantics(
-        container: true,
-        button: true,
-        onTap: open,
-        label:
-            'Refund ${refund.refundNo}, ${refund.status.label}, '
-            '${refund.methodLabel}, $amount, source invoice '
-            '${refund.sourceInvoiceNo}'
-            '${refund.linkedReturnRef == null ? '' : ', for credit memo ${refund.linkedReturnRef}'}. Open for details.',
-        excludeSemantics: true,
-        child: ListTile(
-          onTap: open,
-          leading: const Icon(Icons.payments_outlined),
-          title: Text('${refund.refundNo} · ${refund.status.label}'),
-          subtitle: Text(
-            '${refund.methodLabel} · $amount$linked\n'
-            'Source invoice ${refund.sourceInvoiceNo}',
-          ),
-          isThreeLine: true,
-          trailing: const Icon(Icons.chevron_right),
-        ),
-      ),
+    return EntityRowTile(
+      onTap: open,
+      showChevron: true,
+      icon: Icons.payments_outlined,
+      title: '${refund.refundNo} · ${refund.status.label}',
+      subtitle: '${refund.methodLabel} · $amount$linked',
+      thirdLine: 'Source invoice ${refund.sourceInvoiceNo}',
+      semanticsLabel:
+          'Refund ${refund.refundNo}, ${refund.status.label}, '
+          '${refund.methodLabel}, $amount, source invoice '
+          '${refund.sourceInvoiceNo}'
+          '${refund.linkedReturnRef == null ? '' : ', for credit memo ${refund.linkedReturnRef}'}. Open for details.',
     );
   }
 }
@@ -377,7 +389,37 @@ class CreditMemoDetailScreen extends ConsumerWidget {
   }
 }
 
-class _MemoDetail extends StatelessWidget {
+/// A record's facts as one grouped card; each row reads as one node.
+class CreditFacts extends StatelessWidget {
+  const CreditFacts(this.rows, {super.key});
+
+  final List<(String, String)> rows;
+
+  @override
+  Widget build(BuildContext context) => GroupedListCard(
+    children: [
+      for (final (label, value) in rows)
+        Semantics(
+          container: true,
+          label: '$label, $value',
+          excludeSemantics: true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text(label)),
+                const SizedBox(width: 12),
+                Flexible(child: Text(value, textAlign: TextAlign.end)),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+class _MemoDetail extends ConsumerWidget {
   const _MemoDetail({
     required this.memo,
     required this.invoiceId,
@@ -389,8 +431,15 @@ class _MemoDetail extends StatelessWidget {
   final HistoryReadiness history;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final canPost =
+        memo.status == CreditStatus.approved &&
+        !memo.posted &&
+        access != null &&
+        actionAvailability(access, Capability.creditMemoPost) !=
+            ActionAvailability.hidden;
     final rows = <(String, String)>[
       ('Status', memo.status.label),
       ('Posting', memo.posted ? 'Posted' : 'Not posted'),
@@ -409,67 +458,59 @@ class _MemoDetail extends StatelessWidget {
       if (memo.documentNo != null) ('Credit memo document', memo.documentNo!),
       if (memo.linkedRefundRef != null) ('Refund', memo.linkedRefundRef!),
     ];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Credit memo ${memo.returnNo}',
-            style: theme.textTheme.headlineSmall,
-          ),
-        ),
-        const SizedBox(height: 12),
-        for (final (label, value) in rows)
-          Semantics(
-            container: true,
-            label: '$label, $value',
-            excludeSemantics: true,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: Text(label)),
-                  const SizedBox(width: 12),
-                  Flexible(child: Text(value, textAlign: TextAlign.end)),
-                ],
-              ),
-            ),
-          ),
-        if (memo.posted)
-          CreditMemoRefundAction(
-            invoiceId: invoiceId,
-            memo: memo,
-            history: history,
-          ),
-        if (memo.status == CreditStatus.approved && !memo.posted)
+    return ActionFooterLayout(
+      actions: [
+        if (canPost)
           CreditMemoPostAction(
             invoiceId: invoiceId,
             memo: memo,
             history: history,
           ),
-        if (memo.status == CreditStatus.pending && !memo.posted)
-          CreditMemoDecisions(
-            invoiceId: invoiceId,
-            memo: memo,
-            history: history,
-          ),
-        const SizedBox(height: 24),
         if (memo.hasPdf)
           FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
             onPressed: () => context.push('/credit-memos/memos/${memo.id}/pdf'),
             icon: const Icon(Icons.picture_as_pdf_outlined),
             label: const Text('Open credit memo PDF'),
-          )
-        else
-          Text(
-            'This credit memo has no PDF. Its document is issued when it '
-            'is posted.',
-            style: theme.textTheme.bodyMedium,
           ),
       ],
+      builder: (context, inline) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Credit memo ${memo.returnNo}',
+              style: theme.textTheme.headlineSmall,
+            ),
+          ),
+          const SizedBox(height: 12),
+          CreditFacts(rows),
+          if (memo.posted)
+            CreditMemoRefundAction(
+              invoiceId: invoiceId,
+              memo: memo,
+              history: history,
+            ),
+          if (memo.status == CreditStatus.pending && !memo.posted)
+            CreditMemoDecisions(
+              invoiceId: invoiceId,
+              memo: memo,
+              history: history,
+            ),
+          if (!memo.hasPdf) ...[
+            const SizedBox(height: 24),
+            Text(
+              'This credit memo has no PDF. Its document is issued when it '
+              'is posted.',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ],
+          ...inline,
+        ],
+      ),
     );
   }
 }
@@ -844,9 +885,8 @@ class CreditMemoPostAction extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 24),
         FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: enabled ? confirmAndPost : null,
           icon: state.sending
               ? const SizedBox.square(

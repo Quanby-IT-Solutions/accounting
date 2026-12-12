@@ -10,6 +10,8 @@ import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/providers/refund_decision_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 const _refusedMessage =
@@ -75,7 +77,7 @@ class RefundDetailScreen extends ConsumerWidget {
   }
 }
 
-class _RefundDetail extends StatelessWidget {
+class _RefundDetail extends ConsumerWidget {
   const _RefundDetail({
     required this.refund,
     required this.invoiceId,
@@ -87,8 +89,14 @@ class _RefundDetail extends StatelessWidget {
   final HistoryReadiness history;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final access = ref.watch(accessProvider).value;
+    final canPost =
+        canPostRefund(refund) &&
+        access != null &&
+        actionAvailability(access, Capability.creditRefundManage) !=
+            ActionAvailability.hidden;
     final requested = refund.requestedAt;
     final rows = <(String, String)>[
       ('Status', refund.status.label),
@@ -101,53 +109,42 @@ class _RefundDetail extends StatelessWidget {
       ('Reason', refund.reason),
       ('Requested', requested == null ? '—' : formatManilaInstant(requested)),
     ];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Refund ${refund.refundNo}',
-            style: theme.textTheme.headlineSmall,
-          ),
-        ),
-        const SizedBox(height: 12),
-        for (final (label, value) in rows)
-          Semantics(
-            container: true,
-            label: '$label, $value',
-            excludeSemantics: true,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: Text(label)),
-                  const SizedBox(width: 12),
-                  Flexible(child: Text(value, textAlign: TextAlign.end)),
-                ],
-              ),
-            ),
-          ),
-        if (canPostRefund(refund))
+    return ActionFooterLayout(
+      actions: [
+        if (canPost)
           RefundPostAction(
             invoiceId: invoiceId,
             refund: refund,
             history: history,
           ),
-        if (canRejectRefund(refund))
-          RefundDecisions(
-            invoiceId: invoiceId,
-            refund: refund,
-            history: history,
-          ),
-        const SizedBox(height: 24),
-        Text(
-          'A refund is a record. This app never moves money through a bank or '
-          'card provider.',
-          style: theme.textTheme.bodySmall,
-        ),
       ],
+      builder: (context, inline) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Refund ${refund.refundNo}',
+              style: theme.textTheme.headlineSmall,
+            ),
+          ),
+          const SizedBox(height: 12),
+          CreditFacts(rows),
+          if (canRejectRefund(refund))
+            RefundDecisions(
+              invoiceId: invoiceId,
+              refund: refund,
+              history: history,
+            ),
+          const SizedBox(height: 24),
+          Text(
+            'A refund is a record. This app never moves money through a bank '
+            'or card provider.',
+            style: theme.textTheme.bodySmall,
+          ),
+          ...inline,
+        ],
+      ),
     );
   }
 }
@@ -457,9 +454,8 @@ class RefundPostAction extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 24),
         FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: enabled ? confirmAndPost : null,
           icon: state.sending
               ? const SizedBox.square(

@@ -9,6 +9,7 @@ import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// INV-11: the two sheets the editor's lines section opens besides the item
@@ -107,8 +108,14 @@ class _FreeTextLineSheetState extends ConsumerState<FreeTextLineSheet> {
         false;
     if (!allowed) return const StateView(ViewState.denied);
     final theme = Theme.of(context);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    return _SheetForm(
+      actions: [
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          onPressed: _add,
+          child: const Text('Add line'),
+        ),
+      ],
       children: [
         Semantics(
           header: true,
@@ -152,8 +159,6 @@ class _FreeTextLineSheetState extends ConsumerState<FreeTextLineSheet> {
             border: OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 16),
-        FilledButton(onPressed: _add, child: const Text('Add line')),
       ],
     );
   }
@@ -251,8 +256,38 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
                 ),
               ),
             );
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        return _SheetForm(
+          actions: [
+            if (c.busy)
+              const Center(child: CircularProgressIndicator())
+            else if (c.saved) ...[
+              if (c.phase == InlineItemPhase.refreshFailed)
+                OutlinedButton(
+                  onPressed: c.retryRefresh,
+                  child: const Text('Retry refresh'),
+                ),
+              const SizedBox(height: 8),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                onPressed: c.canUse ? _use : null,
+                child: const Text('Add to invoice'),
+              ),
+            ] else
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                // The treatment is part of the item: wait for the list.
+                onPressed: taxes.isLoading && !taxes.hasValue
+                    ? null
+                    : () => c.save(_body(type, taxId)),
+                child: Text(
+                  c.phase == InlineItemPhase.lost ? 'Save again' : 'Save item',
+                ),
+              ),
+          ],
           children: [
             Semantics(
               header: true,
@@ -305,7 +340,10 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
                       DropdownMenuItem(
                         value: tax.id,
                         child: Text(
-                          taxOptionLabel(tax, nonVatSeller: seller == 'non_vat'),
+                          taxOptionLabel(
+                            tax,
+                            nonVatSeller: seller == 'non_vat',
+                          ),
                         ),
                       ),
                   ],
@@ -336,32 +374,29 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
                   ),
                 ),
               ),
-            if (c.busy)
-              const Center(child: CircularProgressIndicator())
-            else if (c.saved) ...[
-              if (c.phase == InlineItemPhase.refreshFailed)
-                OutlinedButton(
-                  onPressed: c.retryRefresh,
-                  child: const Text('Retry refresh'),
-                ),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: c.canUse ? _use : null,
-                child: const Text('Add to invoice'),
-              ),
-            ] else
-              FilledButton(
-                // The treatment is part of the item: wait for the list.
-                onPressed: taxes.isLoading && !taxes.hasValue
-                    ? null
-                    : () => c.save(_body(type, taxId)),
-                child: Text(
-                  c.phase == InlineItemPhase.lost ? 'Save again' : 'Save item',
-                ),
-              ),
           ],
         );
       },
     );
   }
+}
+
+/// A sheet's form: [children] scroll, [actions] stay above the keyboard.
+class _SheetForm extends StatelessWidget {
+  const _SheetForm({required this.children, required this.actions});
+
+  final List<Widget> children;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: ActionFooterLayout(
+      actions: actions,
+      builder: (context, inline) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [...children, ...inline],
+      ),
+    ),
+  );
 }

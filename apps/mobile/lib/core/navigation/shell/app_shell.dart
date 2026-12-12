@@ -10,11 +10,15 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 
@@ -564,46 +568,61 @@ class MoreScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(accessProvider).value;
-    if (access == null) return const StateView(ViewState.loading);
+    if (access == null) {
+      return const SingleChildScrollView(child: AppLoadingSkeleton(rows: 5));
+    }
     final theme = Theme.of(context);
     // Its own (transparent) Material: the page transition paints a
-    // ColoredBox between the shell's Material and these tiles, which would
+    // ColoredBox between the shell's Material and these rows, which would
     // hide their ink.
     return Material(
       type: MaterialType.transparency,
       child: RefreshIndicator(
         onRefresh: () => ref.refresh(accessProvider.future),
         child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.s16),
           children: [
-            for (final section in _sections.entries) ...[
-              if (shellDestinations.any(
-                (d) => d.group == section.key && d.visible(access),
-              ))
+            for (final section in _sections.entries)
+              if (shellDestinations
+                      .where(
+                        (d) => d.group == section.key && d.visible(access),
+                      )
+                      .toList()
+                  case final destinations when destinations.isNotEmpty) ...[
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                   child: Semantics(
                     header: true,
                     child: Text(
-                      section.value,
-                      style: theme.textTheme.titleSmall,
+                      section.value.toUpperCase(),
+                      semanticsLabel: section.value,
+                      style: AppTypography.kicker(theme),
                     ),
                   ),
                 ),
-              for (final destination in shellDestinations.where(
-                (d) => d.group == section.key && d.visible(access),
-              ))
-                ListTile(
-                  leading: Icon(destination.icon),
-                  title: Text(destination.label),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go(destination.path),
+                GroupedListCard(
+                  dividerIndent: 72,
+                  children: [
+                    for (final destination in destinations)
+                      EntityRowTile(
+                        icon: destination.icon,
+                        title: destination.label,
+                        showChevron: true,
+                        onTap: () => context.go(destination.path),
+                      ),
+                  ],
                 ),
-            ],
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('Sign out'),
-              onTap: () => signOutWithDraftCheck(context, ref),
+                const SizedBox(height: AppSpacing.s16),
+              ],
+            GroupedListCard(
+              children: [
+                EntityRowTile(
+                  icon: Icons.logout,
+                  title: 'Sign out',
+                  foreground: theme.colorScheme.error,
+                  onTap: () => signOutWithDraftCheck(context, ref),
+                ),
+              ],
             ),
           ],
         ),

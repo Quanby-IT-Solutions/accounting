@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 
 /// INV-8: Save and Save & Post for a saved draft, and what happened.
@@ -37,7 +38,10 @@ class InvoiceDraftEditSection extends StatelessWidget {
     required this.controller,
     required this.canPost,
     this.onOpenRegister,
+    this.part = SubmitPart.all,
   });
+
+  final SubmitPart part;
 
   final InvoiceDraftController controller;
 
@@ -53,19 +57,26 @@ class InvoiceDraftEditSection extends StatelessWidget {
     final phase = controller.submitPhase;
     final sending = phase == SubmitPhase.sending;
     final postFailed = controller.lastWrite == WriteOperation.invoicePost;
+    final actions = part != SubmitPart.body;
+    final messages = part != SubmitPart.footer;
     return Semantics(
       container: true,
       liveRegion: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(savedDraftLabel(id), style: theme.textTheme.titleSmall),
-          if (controller.recovered) ...[
-            const SizedBox(height: 4),
-            Text(recoveredDraftText, key: const ValueKey('invoice-recovered')),
+          if (messages) ...[
+            Text(savedDraftLabel(id), style: theme.textTheme.titleSmall),
+            if (controller.recovered) ...[
+              const SizedBox(height: 4),
+              Text(
+                recoveredDraftText,
+                key: const ValueKey('invoice-recovered'),
+              ),
+            ],
+            const SizedBox(height: 8),
           ],
-          const SizedBox(height: 8),
-          if (phase == SubmitPhase.unknown)
+          if (phase == SubmitPhase.unknown && messages)
             Card(
               key: const ValueKey('invoice-edit-unknown'),
               color: theme.colorScheme.errorContainer,
@@ -96,8 +107,11 @@ class InvoiceDraftEditSection extends StatelessWidget {
                 ),
               ),
             )
-          else ...[
+          else if (phase != SubmitPhase.unknown && actions) ...[
             FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
               key: const ValueKey('invoice-save-post'),
               onPressed: canPost && controller.canSaveAndPost
                   ? controller.saveAndPost
@@ -113,19 +127,19 @@ class InvoiceDraftEditSection extends StatelessWidget {
               child: const Text(saveDraftLabel),
             ),
           ],
-          const SizedBox(height: 8),
-          if (!canPost)
+          if (actions && !canPost)
             Text(
               'Your account can\u2019t post invoices in this workspace.',
               style: theme.textTheme.bodySmall,
             )
-          else if (!sending &&
+          else if (actions &&
+              !sending &&
               phase != SubmitPhase.unknown &&
               !controller.canSaveAndPost)
             Text(editNeedsPreviewText, style: theme.textTheme.bodySmall)
-          else if (controller.hasUnsavedEdits && !sending)
+          else if (actions && controller.hasUnsavedEdits && !sending)
             Text(unsavedEditsText, style: theme.textTheme.bodySmall),
-          if (phase == SubmitPhase.refused) ...[
+          if (messages && phase == SubmitPhase.refused) ...[
             Text(
               controller.submitErrors.contains(recordSaveFailedText)
                   ? recordSaveFailedText
@@ -142,7 +156,8 @@ class InvoiceDraftEditSection extends StatelessWidget {
                   ),
                 ),
           ],
-          if (phase == SubmitPhase.denied) const Text(editDeniedText),
+          if (messages && phase == SubmitPhase.denied)
+            const Text(editDeniedText),
         ],
       ),
     );

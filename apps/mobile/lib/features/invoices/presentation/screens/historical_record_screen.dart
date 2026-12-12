@@ -12,6 +12,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// INV-14: the historical mode of the invoice editor.
@@ -180,56 +181,63 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
           );
         }
         final locked = _record.locked;
-        return ListView(
-          key: ValueKey('historical-form-$_generation'),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                historicalTitle,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(historicalIntroText),
-            const SizedBox(height: 16),
-            IgnorePointer(
-              ignoring: locked,
-              child: Opacity(
-                opacity: locked ? 0.6 : 1,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _SourceCustomerSection(controller: _record),
-                    const Divider(height: 32),
-                    _EvidenceSection(
-                      controller: _record,
-                      date: _date,
-                      onPickDate: _pickDate,
-                    ),
-                    const Divider(height: 32),
-                    const _UnconfirmedCard(),
-                    const Divider(height: 32),
-                    _HistoricalLinesSection(controller: _record),
-                    const Divider(height: 32),
-                    TextFormField(
-                      key: const ValueKey('historical-notes'),
-                      initialValue: _record.draft.notes,
-                      decoration: const InputDecoration(labelText: 'Notes'),
-                      maxLines: 3,
-                      onChanged: _record.setNotes,
-                    ),
-                  ],
+        final unknown = _record.phase == HistoricalSavePhase.unknown;
+        Widget save({required bool footer}) => _HistoricalSaveSection(
+          footer: footer,
+          controller: _record,
+          onOpenRegister: () => context.go('/invoices'),
+        );
+        return ActionFooterLayout(
+          actions: [if (!unknown) save(footer: true)],
+          builder: (context, inline) => ListView(
+            key: ValueKey('historical-form-$_generation'),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  historicalTitle,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-            ),
-            const Divider(height: 32),
-            _HistoricalSaveSection(
-              controller: _record,
-              onOpenRegister: () => context.go('/invoices'),
-            ),
-          ],
+              const SizedBox(height: 8),
+              const Text(historicalIntroText),
+              const SizedBox(height: 16),
+              IgnorePointer(
+                ignoring: locked,
+                child: Opacity(
+                  opacity: locked ? 0.6 : 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _EvidenceSection(
+                        controller: _record,
+                        date: _date,
+                        onPickDate: _pickDate,
+                      ),
+                      const SizedBox(height: 16),
+                      _SourceCustomerSection(controller: _record),
+                      const SizedBox(height: 16),
+                      const _UnconfirmedCard(),
+                      const SizedBox(height: 16),
+                      _HistoricalLinesSection(controller: _record),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        key: const ValueKey('historical-notes'),
+                        initialValue: _record.draft.notes,
+                        decoration: const InputDecoration(labelText: 'Notes'),
+                        maxLines: 3,
+                        onChanged: _record.setNotes,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              save(footer: false),
+              ...inline,
+            ],
+          ),
         );
       },
     );
@@ -244,11 +252,9 @@ class _SourceCustomerSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final draft = controller.draft;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FormSection(
+      title: 'Source customer',
       children: [
-        Text('Source customer', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
         TextFormField(
           key: const ValueKey('historical-customer-name'),
           initialValue: draft.customerName,
@@ -291,11 +297,9 @@ class _EvidenceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final draft = controller.draft;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FormSection(
+      title: 'Evidence',
       children: [
-        Text('Evidence', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
         DropdownButtonFormField<HistoricalEvidenceType>(
           key: const ValueKey('historical-evidence-type'),
           initialValue: draft.evidenceType,
@@ -394,16 +398,12 @@ class _HistoricalLinesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lines = controller.draft.lines;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Source lines', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(
+    return FormSection(
+      title: 'Source lines',
+      description:
           'Enter the amounts exactly as the source shows them. The server '
           'keeps them as recorded and never applies today\u2019s rates.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
+      children: [
         for (final (index, line) in lines.indexed)
           _HistoricalLineCard(
             key: ValueKey('historical-line-${controller.lineKey(index)}'),
@@ -412,7 +412,6 @@ class _HistoricalLinesSection extends StatelessWidget {
             onChanged: (next) => controller.updateLine(index, next),
             onRemove: () => controller.removeLine(index),
           ),
-        const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const ValueKey('historical-add-line'),
           onPressed: controller.addLine,
@@ -442,7 +441,8 @@ class _HistoricalLineCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = index + 1;
     return Card(
-      margin: const EdgeInsets.only(top: 12),
+      margin: EdgeInsets.zero,
+      color: Theme.of(context).colorScheme.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 4, 12),
         child: Column(
@@ -546,10 +546,13 @@ class _HistoricalLineCard extends StatelessWidget {
 
 class _HistoricalSaveSection extends StatelessWidget {
   const _HistoricalSaveSection({
+    required this.footer,
     required this.controller,
     required this.onOpenRegister,
   });
 
+  /// The pinned button, or the messages that stay in the form.
+  final bool footer;
   final HistoricalRecordController controller;
   final VoidCallback onOpenRegister;
 
@@ -561,13 +564,21 @@ class _HistoricalSaveSection extends StatelessWidget {
     final errorStyle = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.error,
     );
+    // Nothing to say: no empty live region (it breaks the semantics pass).
+    if (!footer &&
+        !(phase == HistoricalSavePhase.editing && missing.isNotEmpty) &&
+        phase != HistoricalSavePhase.unknown &&
+        phase != HistoricalSavePhase.refused &&
+        phase != HistoricalSavePhase.denied) {
+      return const SizedBox.shrink();
+    }
     return Semantics(
       container: true,
       liveRegion: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (phase == HistoricalSavePhase.unknown)
+          if (phase == HistoricalSavePhase.unknown && !footer)
             Card(
               key: const ValueKey('historical-outcome-unknown'),
               color: theme.colorScheme.errorContainer,
@@ -604,21 +615,25 @@ class _HistoricalSaveSection extends StatelessWidget {
                 ),
               ),
             )
-          else
+          else if (phase != HistoricalSavePhase.unknown && footer)
             FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
               key: const ValueKey('historical-save'),
               onPressed: controller.canSave ? controller.save : null,
               child: phase == HistoricalSavePhase.saving
                   ? const Text(savingHistoricalLabel)
                   : const Text(saveHistoricalLabel),
             ),
-          const SizedBox(height: 8),
-          if (phase == HistoricalSavePhase.editing && missing.isNotEmpty)
+          if (!footer &&
+              phase == HistoricalSavePhase.editing &&
+              missing.isNotEmpty)
             Text(
               'Still needed: ${missing.join(', ')}.',
               style: theme.textTheme.bodySmall,
             ),
-          if (phase == HistoricalSavePhase.refused) ...[
+          if (!footer && phase == HistoricalSavePhase.refused) ...[
             Text(
               controller.reasons.contains(historicalRecordSaveFailedText)
                   ? historicalRecordSaveFailedText
@@ -628,7 +643,7 @@ class _HistoricalSaveSection extends StatelessWidget {
               if (reason != historicalRecordSaveFailedText)
                 Text(reason, style: errorStyle),
           ],
-          if (phase == HistoricalSavePhase.denied)
+          if (!footer && phase == HistoricalSavePhase.denied)
             const Text(historicalDeniedText),
         ],
       ),

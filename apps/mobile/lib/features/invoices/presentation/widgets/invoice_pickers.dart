@@ -9,7 +9,35 @@ import 'package:mobile/features/setup/presentation/providers/customers_provider.
 import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+
+/// How many matches a picker lists; typing narrows the rest.
+const pickerLimit = 50;
+
+/// Shown over a picker's list when more than [pickerLimit] match.
+const pickerNarrowText = 'Showing first $pickerLimit. Type to narrow.';
+
+/// The first [pickerLimit] of [items], built as they scroll into view.
+Widget _pickerList<T>(List<T> items, Widget Function(T item) row) {
+  final more = items.length > pickerLimit ? 1 : 0;
+  return ListView.builder(
+    itemCount: (more == 1 ? pickerLimit : items.length) + more,
+    itemBuilder: (context, index) {
+      if (index < more) {
+        return const Padding(
+          padding: EdgeInsets.fromLTRB(4, 4, 4, 8),
+          child: Text(pickerNarrowText),
+        );
+      }
+      return Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        clipBehavior: Clip.antiAlias,
+        child: row(items[index - more]),
+      );
+    },
+  );
+}
 
 /// Opens the customer picker (INV-4). Returns the picked customer, or `null`
 /// when it was dismissed, or when the workspace changed while it was open:
@@ -150,31 +178,26 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
     if (shown.isEmpty) {
       return const Center(child: Text('No active customers match.'));
     }
-    return ListView(
-      children: [
-        for (final customer in shown)
-          Card(
-            child: ListTile(
-              key: ValueKey('customer-${customer.id}'),
-              onTap: () => Navigator.of(context).pop(customer),
-              leading: isWalkIn(customer)
-                  ? const Icon(Icons.lock_outline, semanticLabel: 'Protected')
-                  : null,
-              title: Text(customer.name),
-              subtitle: Text(
-                isWalkIn(customer)
-                    ? '${customer.customerNo} · Walk-in · Cash Only · Protected,'
-                          'can\u2019t be edited'
-                    : '${customer.customerNo} · ${customer.type}'
-                          '${customer.text('tin').isEmpty ? '' : ' · TIN ${customer.text('tin')}'}',
-              ),
-              trailing: customer.arStatus == 'Blocked'
-                  ? const Text('Blocked')
-                  : null,
-            ),
-          ),
-      ],
-    );
+    return _pickerList(shown, (customer) {
+      final walkIn = isWalkIn(customer);
+      final tin = customer.text('tin');
+      return EntityRowTile(
+        key: ValueKey('customer-${customer.id}'),
+        onTap: () => Navigator.of(context).pop(customer),
+        icon: walkIn ? Icons.lock_outline : Icons.person_outline,
+        title: customer.name,
+        subtitle: walkIn
+            ? customer.customerNo
+            : '${customer.customerNo} · ${customer.type}'
+                  '${tin.isEmpty ? '' : ' · TIN $tin'}',
+        // Under the row, where it wraps instead of being cut off.
+        footer: [
+          if (walkIn)
+            const Text('Walk-in · Cash Only · Protected, can\u2019t be edited'),
+        ],
+        status: customer.arStatus == 'Blocked' ? 'Blocked' : null,
+      );
+    });
   }
 }
 
@@ -240,19 +263,15 @@ class _ItemPickerSheetState extends ConsumerState<ItemPickerSheet> {
     if (shown.isEmpty) {
       return const Center(child: Text('No sellable items match.'));
     }
-    return ListView(
-      children: [
-        for (final item in shown)
-          Card(
-            child: ListTile(
-              key: ValueKey('item-${item.id}'),
-              onTap: () => Navigator.of(context).pop(item),
-              title: Text(item.name),
-              subtitle: Text(itemPriceLabel(item)),
-              trailing: Text(item.type),
-            ),
-          ),
-      ],
+    return _pickerList(
+      shown,
+      (item) => EntityRowTile(
+        key: ValueKey('item-${item.id}'),
+        onTap: () => Navigator.of(context).pop(item),
+        title: item.name,
+        subtitle: itemPriceLabel(item),
+        thirdLine: item.type,
+      ),
     );
   }
 }
