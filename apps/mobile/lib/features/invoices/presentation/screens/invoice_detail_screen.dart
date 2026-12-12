@@ -26,6 +26,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The label every draft preview carries (AC5).
 const draftNotIssued = 'DRAFT – NOT ISSUED';
@@ -91,6 +92,7 @@ class InvoiceDetailScreen extends ConsumerWidget {
         return ActionFooterLayout(
           actions: actions,
           builder: (context, inline) => RefreshIndicator(
+            color: BrandColors.accentInk(Theme.of(context).colorScheme),
             onRefresh: () async {
               ref.invalidate(invoiceDocumentsProvider(id));
               final _ = await ref.refresh(invoiceDetailProvider(id).future);

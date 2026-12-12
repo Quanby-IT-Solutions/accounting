@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../../core/theme/app_styles.dart';
+
+import 'package:mobile/core/theme/brand_colors.dart';
 
 class CustomSwitch extends StatelessWidget {
   final bool value;
@@ -21,7 +24,7 @@ class CustomSwitch extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: AppRadii.pillRadius,
           color: value
-              ? theme.colorScheme.primary
+              ? BrandColors.accentInk(theme.colorScheme)
               : theme.colorScheme.surfaceContainerHigh,
         ),
         child: Stack(
@@ -38,7 +41,7 @@ class CustomSwitch extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: value
-                      ? theme.colorScheme.onPrimary
+                      ? theme.colorScheme.surface
                       : theme.colorScheme.onSurface,
                   boxShadow: [
                     BoxShadow(

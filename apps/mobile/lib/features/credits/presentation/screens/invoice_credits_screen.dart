@@ -20,6 +20,7 @@ import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 const _refusedMessage =
     'This invoice’s credits are not in your current workspace, or your '
@@ -101,6 +102,7 @@ class InvoiceCreditsScreen extends ConsumerWidget {
           ),
       ],
       builder: (context, inline) => RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: reload,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),

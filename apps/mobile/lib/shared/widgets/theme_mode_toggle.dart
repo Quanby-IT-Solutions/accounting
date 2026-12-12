@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/theme_provider.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// A simple switch widget for toggling between light and dark mode.
 ///
@@ -25,10 +26,9 @@ class ThemeModeSwitch extends ConsumerWidget {
             Icons.light_mode,
             size: 18,
             color: !isDark
-                ? Theme.of(context).colorScheme.primary
-                : Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.5),
+                ? BrandColors.accentInk(Theme.of(context).colorScheme)
+                : Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.5),
           ),
           const SizedBox(width: 8),
         ],
@@ -46,10 +46,9 @@ class ThemeModeSwitch extends ConsumerWidget {
             Icons.dark_mode,
             size: 18,
             color: isDark
-                ? Theme.of(context).colorScheme.primary
-                : Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.5),
+                ? BrandColors.accentInk(Theme.of(context).colorScheme)
+                : Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.5),
           ),
         ],
       ],
@@ -373,7 +372,10 @@ class ThemeModeListTile extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListTile(
-      leading: Icon(icon, color: isSelected ? colorScheme.primary : null),
+      leading: Icon(
+        icon,
+        color: isSelected ? BrandColors.accentInk(colorScheme) : null,
+      ),
       title: Text(
         title,
         style: TextStyle(
@@ -382,7 +384,7 @@ class ThemeModeListTile extends ConsumerWidget {
       ),
       subtitle: Text(subtitle),
       trailing: isSelected
-          ? Icon(Icons.check_circle, color: colorScheme.primary)
+          ? Icon(Icons.check_circle, color: BrandColors.accentInk(colorScheme))
           : null,
       onTap: () {
         ref.read(themeControllerProvider.notifier).setThemeMode(mode);

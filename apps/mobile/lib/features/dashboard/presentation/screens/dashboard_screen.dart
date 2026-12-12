@@ -23,6 +23,7 @@ import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The dashboard (DSH-1, M05): the server's invoice totals and counts for a
 /// period, branch, status, email status and search. Every number comes from
@@ -186,6 +187,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         : branches.where((b) => b.id == filters.branchId).firstOrNull?.label;
 
     return RefreshIndicator(
+      color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () => ref.refresh(dashboardReportProvider.future),
       child: _Page(
         children: [

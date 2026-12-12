@@ -14,6 +14,7 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// INV-14: the historical mode of the invoice editor.
 
@@ -679,7 +680,7 @@ class HistoricalSavedView extends StatelessWidget {
         Icon(
           Icons.inventory_2_outlined,
           size: 48,
-          color: theme.colorScheme.primary,
+          color: BrandColors.accentInk(theme.colorScheme),
         ),
         const SizedBox(height: 12),
         Semantics(

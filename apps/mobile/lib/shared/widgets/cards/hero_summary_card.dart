@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The one `primary` card on a tab root (spec 2.4): kicker, a big server
 /// amount, a helper, up to two translucent pills and a full-width CTA.
@@ -48,15 +49,15 @@ class HeroSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final onHero = colors.onPrimary;
+    final (fill, onHero) = BrandColors.hero(colors);
+    // Light: a white button on the forest. Dark brand: the sage button on
+    // the deep forest card.
+    final darkHero = colors == BrandColors.dark;
     final label = actionLabel;
     final reason = disabledReason;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.s20),
-      decoration: BoxDecoration(
-        color: colors.primary,
-        borderRadius: AppRadii.heroRadius,
-      ),
+      decoration: BoxDecoration(color: fill, borderRadius: AppRadii.heroRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -121,8 +122,8 @@ class HeroSummaryCard extends StatelessWidget {
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
-                backgroundColor: colors.surface,
-                foregroundColor: colors.primary,
+                backgroundColor: darkHero ? colors.primary : colors.surface,
+                foregroundColor: darkHero ? colors.onPrimary : colors.primary,
                 disabledBackgroundColor: onHero.withValues(alpha: 0.16),
                 disabledForegroundColor: onHero.withValues(alpha: 0.82),
               ),

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../../core/theme/app_styles.dart';
+
+import 'package:mobile/core/theme/brand_colors.dart';
 
 class SectionHeader extends StatelessWidget {
   final String title;
@@ -17,7 +20,7 @@ class SectionHeader extends StatelessWidget {
       child: Text(
         title,
         style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.primary,
+          color: BrandColors.accentInk(theme.colorScheme),
           fontWeight: FontWeight.w600,
           letterSpacing: 0.5,
         ),

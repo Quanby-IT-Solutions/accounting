@@ -21,6 +21,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
 /// each tab shown only when its `*.view` key is granted.
@@ -586,15 +587,14 @@ class MoreScreen extends ConsumerWidget {
     return Material(
       type: MaterialType.transparency,
       child: RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(accessProvider.future),
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.s16),
           children: [
             for (final section in _sections.entries)
               if (shellDestinations
-                      .where(
-                        (d) => d.group == section.key && d.visible(access),
-                      )
+                      .where((d) => d.group == section.key && d.visible(access))
                       .toList()
                   case final destinations when destinations.isNotEmpty) ...[
                 Padding(

@@ -23,6 +23,7 @@ import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 const _productionMessage =
     'An active production terminal needs this. Keep training mode enabled '
@@ -96,9 +97,8 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
       ),
     );
     if (saved != null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -261,6 +261,7 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
             list: NotificationListener<ScrollNotification>(
               onNotification: _onScroll,
               child: RefreshIndicator(
+                color: BrandColors.accentInk(Theme.of(context).colorScheme),
                 onRefresh: () {
                   setState(_chunks.reset);
                   return ref.refresh(terminalRegistryProvider.future);

@@ -15,6 +15,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 enum _Status {
   all('All'),
@@ -81,6 +82,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
     final users = ref.watch(staffUsersProvider);
     return switch (users) {
       AsyncData(:final value) => RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(staffUsersProvider.future),
         child: ListView(
           padding: const EdgeInsets.all(16),

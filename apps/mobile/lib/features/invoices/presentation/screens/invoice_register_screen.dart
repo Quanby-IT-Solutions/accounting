@@ -26,6 +26,7 @@ import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// An action a register row may offer. Only issued electronic invoices ever
 /// offer any (AC3); each still needs its key and arrives with its ticket.
@@ -367,6 +368,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     if (rows.isEmpty && live) {
       return pinned(
         RefreshIndicator(
+          color: BrandColors.accentInk(Theme.of(context).colorScheme),
           onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
           child: ListView(
             controller: _scroll,
@@ -421,6 +423,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
         list: NotificationListener<ScrollNotification>(
           onNotification: live ? _onScroll : null,
           child: RefreshIndicator(
+            color: BrandColors.accentInk(Theme.of(context).colorScheme),
             onRefresh: () {
               _filledFor = null;
               return ref.refresh(invoiceRegisterProvider.future);

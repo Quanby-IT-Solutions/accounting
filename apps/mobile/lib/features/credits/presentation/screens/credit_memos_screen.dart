@@ -18,6 +18,7 @@ import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// Whether [error] means the server refused (403 or 404), or the key is
 /// missing: the denied state, nothing else shown.
@@ -230,6 +231,7 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
             list: NotificationListener<ScrollNotification>(
               onNotification: _onScroll,
               child: RefreshIndicator(
+                color: BrandColors.accentInk(Theme.of(context).colorScheme),
                 onRefresh: () {
                   _emptyStreak = 0;
                   return ref.refresh(creditSourceInvoicesProvider.future);

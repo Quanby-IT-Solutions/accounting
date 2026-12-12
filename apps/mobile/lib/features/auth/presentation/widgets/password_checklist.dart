@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/features/auth/domain/password_policy.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The password rules, ticked as [password] meets them. They stay visible
 /// beside any error (UIUX P6). The server still decides.
@@ -29,7 +30,7 @@ class PasswordChecklist extends StatelessWidget {
                         : Icons.radio_button_unchecked,
                     size: 18,
                     color: check.met
-                        ? theme.colorScheme.primary
+                        ? BrandColors.accentInk(theme.colorScheme)
                         : theme.colorScheme.outline,
                   ),
                   const SizedBox(width: 8),

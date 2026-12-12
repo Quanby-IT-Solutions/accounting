@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../../core/theme/app_styles.dart';
+
+import 'package:mobile/core/theme/brand_colors.dart';
 
 class AppButton extends StatelessWidget {
   final VoidCallback? onPressed;
@@ -92,7 +95,7 @@ class AppTextButton extends StatelessWidget {
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        foregroundColor: theme.colorScheme.primary,
+        foregroundColor: BrandColors.accentInk(theme.colorScheme),
         minimumSize: const Size(48, 48), // Accessibility minimum
         shape: RoundedRectangleBorder(borderRadius: AppRadii.smallRadius),
         textStyle: theme.textTheme.bodyLarge?.copyWith(
