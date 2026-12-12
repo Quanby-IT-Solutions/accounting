@@ -317,6 +317,8 @@ bool hidesShellNav(String location) {
     ['invoices', 'historical', 'new'] ||
     ['invoices', 'scan'] ||
     ['invoices', _, 'edit'] ||
+    // UIUX-P4 (P2): the collection form, like every other form.
+    ['invoices', _, 'collect'] ||
     ['credit-memos', 'invoices', _, 'request'] ||
     ['credit-memos', 'invoices', _, 'refund'] ||
     ['more', 'offline-queue', 'new'] ||

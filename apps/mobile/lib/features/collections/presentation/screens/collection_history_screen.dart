@@ -106,24 +106,43 @@ class CollectionHistoryScreen extends ConsumerWidget {
                         constraints: const BoxConstraints(minHeight: 48),
                         child: Padding(
                           padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                          // UIUX-P4 (P3): the row opens its receipt, and
+                          // says so with a chevron.
+                          child: Row(
                             children: [
-                              Text(
-                                '${_date(entry.receivedAt)} · '
-                                '${entry.tenderLabel}'
-                                '${entry.receiptNo.isEmpty ? '' : ' · ${entry.receiptNo}'}',
-                                style: theme.textTheme.titleSmall,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      '${_date(entry.receivedAt)} · '
+                                      '${entry.tenderLabel}'
+                                      '${entry.receiptNo.isEmpty ? '' : ' · ${entry.receiptNo}'}',
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                    Text(
+                                      'Applied ${formatMoney(entry.amountApplied)}'
+                                      '${entry.status == 'refund' ? ' (reversed)' : ''}',
+                                    ),
+                                    Text(
+                                      'Balance after '
+                                      '${formatMoney(entry.balanceDueAfter)}',
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                              Text(
-                                'Applied ${formatMoney(entry.amountApplied)}'
-                                '${entry.status == 'refund' ? ' (reversed)' : ''}',
-                              ),
-                              Text(
-                                'Balance after '
-                                '${formatMoney(entry.balanceDueAfter)}',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
+                              ExcludeSemantics(
+                                child: Icon(
+                                  Icons.chevron_right,
+                                  color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
                             ],
