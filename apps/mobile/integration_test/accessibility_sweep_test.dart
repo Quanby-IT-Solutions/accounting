@@ -28,6 +28,10 @@ import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/auth/presentation/screens/change_password_screen.dart';
+import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
+import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
@@ -99,7 +103,7 @@ void main() {
     }
   });
 
-  Future<void> launch(WidgetTester tester) async {
+  Future<void> launch(WidgetTester tester, {bool offline = false}) async {
     await const FlutterSecureStorage().deleteAll();
     final storage = SecureStorageService();
     final client = await createApiClient(storage);
@@ -111,11 +115,30 @@ void main() {
     );
     network = _NetworkLog();
     client.dio.interceptors.insert(0, network);
+    if (offline) {
+      // No connection: every request fails before it leaves the phone.
+      client.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (options, handler) => handler.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionError,
+            ),
+          ),
+        ),
+      );
+    }
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // The camera is denied: the scanner's manual path (AC3).
+          qrCameraProvider.overrideWithValue((context, onCode, onDenied) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => onDenied());
+            return const ColoredBox(color: Colors.black);
+          }),
           sharedPreferencesProvider.overrideWithValue(prefs),
           workspaceCacheStoreProvider.overrideWithValue(store),
           workspacePurgeProvider.overrideWithValue(
@@ -261,7 +284,9 @@ void main() {
     if (pages.evaluate().isEmpty) return;
     FocusScope.of(tester.element(pages.last)).requestFocus();
     await tester.pump();
-    final seen = <FocusNode>{};
+    // Where focus starts (a scope restores its last field) counts as seen,
+    // so wrapping back to it ends the walk.
+    final seen = <FocusNode>{?FocusManager.instance.primaryFocus};
     final last = <ScrollableState?, Rect>{};
     for (var i = 0; i < 30; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -346,6 +371,18 @@ void main() {
   ]) async =>
       (await dioOf(tester).get<Object?>(url, queryParameters: query)).data;
 
+  /// TalkBack on the device turns the platform's accessible navigation on
+  /// and makes the engine expose the semantics tree to Android.
+  void screenReader(WidgetTester tester) {
+    final talkBack =
+        tester.platformDispatcher.accessibilityFeatures.accessibleNavigation;
+    // ignore: avoid_print
+    print(
+      'SCREEN_READER accessibleNavigation=$talkBack '
+      'semanticsEnabled=${tester.binding.semanticsEnabled}',
+    );
+  }
+
   tearDownAll(() {
     // ignore: avoid_print
     print('AUDITED ${audited.length}: ${audited.join(' ')}');
@@ -358,11 +395,13 @@ void main() {
   testWidgets(
     'signed out: sign-in, registration, password recovery and the buyer view',
     (tester) async {
+      final start = violations.length;
       await launch(tester);
       captureErrors();
       smallScreen(tester);
       addTearDown(() => resetScreen(tester));
       await until(tester, find.text('Sign in'));
+      screenReader(tester);
       await audit(tester, '/login');
       for (final location in [
         '/register',
@@ -373,16 +412,95 @@ void main() {
         appRouter(tester).go(location);
         await audit(tester, location.split('?').first);
       }
-      expect(violations, isEmpty);
+      expect(violations.sublist(start), isEmpty);
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 10)),
   );
 
   testWidgets(
+    'startup: the session check without a connection offers Retry',
+    (tester) async {
+      final start = violations.length;
+      await launch(tester, offline: true);
+      captureErrors();
+      smallScreen(tester);
+      addTearDown(() => resetScreen(tester));
+      await until(tester, find.text('Could not check your session'));
+      await audit(tester, '/startup');
+      expect(find.text('Retry'), findsOneWidget);
+      expect(violations.sublist(start), isEmpty);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  Map<String, dynamic> special(String key) =>
+      (jsonDecode(File(credentialsPath).readAsStringSync())
+              as Map<String, dynamic>)[key]
+          as Map<String, dynamic>;
+
+  /// Signs in and waits for the screen that follows, however long the
+  /// sign-in takes (the shared helper would retry the tap after 2 s).
+  Future<void> signInDirect(
+    WidgetTester tester,
+    Map<String, dynamic> account,
+  ) async {
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      account['email'] as String,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      account['password'] as String,
+    );
+    await tester.tap(find.text('Sign in'));
+    await tester.pump();
+  }
+
+  testWidgets(
+    'two-factor: the code screen after the password (nothing submitted)',
+    (tester) async {
+      final start = violations.length;
+      await launch(tester);
+      captureErrors();
+      await until(tester, find.text('Sign in'));
+      final account = special('twoFactorAccount');
+      await signInDirect(tester, account);
+      await until(tester, find.byType(TwoFactorScreen));
+      smallScreen(tester);
+      addTearDown(() => resetScreen(tester));
+      await audit(tester, '/two-factor');
+      expect(violations.sublist(start), isEmpty);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets(
+    'a required password change (nothing submitted)',
+    (tester) async {
+      final start = violations.length;
+      await launch(tester);
+      captureErrors();
+      await until(tester, find.text('Sign in'));
+      final account = special('passwordChangeAccount');
+      await signInDirect(tester, account);
+      await until(tester, find.byType(ChangePasswordScreen));
+      smallScreen(tester);
+      addTearDown(() => resetScreen(tester));
+      await audit(tester, '/change-password');
+      expect(violations.sublist(start), isEmpty);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets(
     'the business administrator in All branches: every setup, report and '
     'account screen',
     (tester) async {
+      final start = violations.length;
       await launch(tester);
       captureErrors();
       await signIn(tester, 'business-admin');
@@ -426,7 +544,7 @@ void main() {
       ]) {
         await visit(tester, location);
       }
-      expect(violations, isEmpty);
+      expect(violations.sublist(start), isEmpty);
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 30)),
@@ -436,6 +554,7 @@ void main() {
     'assigned-branch staff: invoices, documents, credits, refunds and '
     'offline screens',
     (tester) async {
+      final start = violations.length;
       await launch(tester);
       captureErrors();
       await signIn(tester, 'branch-staff');
@@ -488,10 +607,30 @@ void main() {
         '/more/offline-queue/prepare',
         '/more/offline-queue/new',
         '/more/reconciliation/notices/$_notice',
+        '/invoices/scan',
       ]) {
         await visit(tester, location);
       }
-      expect(violations, isEmpty);
+      // AC3: with the camera denied, the invoice number search still works.
+      expect(find.text(cameraDeniedMessage), findsOneWidget);
+      final number = find.widgetWithText(TextField, 'Invoice number');
+      await tester.ensureVisible(number);
+      await tester.enterText(number, '0000770001');
+      await tester.tap(find.byTooltip('Search invoices'));
+      await settle(tester);
+      expect(
+        appRouter(tester).routeInformationProvider.value.uri.path,
+        '/invoices',
+      );
+      // The register opened with the number as its search filter.
+      expect(
+        ProviderScope.containerOf(
+          tester.element(find.byType(App)),
+        ).read(invoiceRegisterFiltersProvider).search,
+        '0000770001',
+      );
+      error(tester, '/invoices/scan (manual search)');
+      expect(violations.sublist(start), isEmpty);
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 30)),

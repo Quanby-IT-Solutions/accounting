@@ -13,7 +13,7 @@ Check a new screen against it, and add its route to the device sweep
 | 3 | Focus order follows the visual order; Tab never reaches a hidden page | Sweep: Tab through each screen; within one scroll area, focus never moves up except along a row. No `sortKey`, `FocusTraversalOrder` or ordered policy in `lib/`. The shell's Tab skips routes covered by the page on view (`_ShellTraversal`, unit test) |
 | 4 | At 360×640 with 200 % text nothing is clipped (no overflow), and every part of the page is reachable by scrolling | Sweep: every screen at 360×640 and 200 %, scrolled to the end in steps; any framework error fails it |
 | 5 | With the keyboard up (300 of 640 points) nothing overflows; a focused field keeps its focus | Sweep: every screen with the keyboard inset. `ListFilterBar` and `CappedHeader` cap their header and scroll it (unit tests) |
-| 6 | Denied camera or photos never block a task: a manual path stays | `test/invoice_scan_test.dart` (QR camera denied → invoice number search, also at 320 px / 200 %); `test/invoice_scan_sheet_test.dart` (camera or photos denied → file upload and manual entry stay); `test/account_test.dart` (camera denied for the profile photo) |
+| 6 | Denied camera or photos never block a task: a manual path stays | Sweep: the QR scanner with the camera denied, and its manual search, on the device. `test/accessibility_test.dart` (the same at 360×640, 200 %, keyboard up); `test/invoice_scan_test.dart` (QR camera denied → invoice number search, also at 320 px / 200 %); `test/invoice_scan_sheet_test.dart` (camera or photos denied → file upload and manual entry stay); `test/account_test.dart` (camera denied for the profile photo) |
 | 7 | Share and print go through `pdfPlatformProvider` or `csvSharePlatformProvider`; a failure shows a fixed message and the content stays on screen | The INV-2, CRD-1, OFF-6 and OFF-7 screen tests |
 | 8 | The official invoice PDF is shown as the server's pages (`PdfPages`, rasterised), never rebuilt as a phone receipt; only native cards adapt to text size (guide §6) | `test/accessibility_test.dart` AC4: the only PDF built on the phone is the printed list of manual records (OFF-5); the invoice, buyer and credit memo views render the server's bytes |
 | 9 | Errors are visible text, read as a live region; destructive or financial steps confirm first | Each screen's own widget tests |
@@ -47,14 +47,36 @@ Check a new screen against it, and add its route to the device sweep
 - the Tab order;
 - the layout with the keyboard up.
 
-**Not in the sweep:** these need a state the sandbox can't put on screen
-without a live action:
-- two-factor (`/two-factor`, a sign-in challenge);
-- the required password change (`/change-password`);
-- startup (`/startup`);
-- the QR scanner (`/invoices/scan`, the camera).
+- **Startup:** the session check with no connection, which offers Retry.
+- **Two-factor:** the code screen, using the sandbox's two-factor account.
+- **Required password change:** the sandbox's flagged account.
+- **The QR scanner:** with the camera denied, including a manual number
+  search.
 
-Each has its own widget tests at small sizes (ACC-1, ACC-2, DLV-3).
+**On each screen it checks:**
+- no framework error, at the top or at any scroll step;
+- tap target size and labels, at each step;
+- the Tab order;
+- the layout with the keyboard up.
+
+### Running it with TalkBack and on iOS
+
+- **TalkBack (Android emulator):** before the run,
+  `adb shell settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService`
+  and `adb shell settings put secure accessibility_enabled 1`.
+  - Answer TalkBack's own notification prompt once, or grant
+    `POST_NOTIFICATIONS` to `com.google.android.marvin.talkback`.
+  - Dump the accessibility tree during the run with
+    `uiautomator dump --compressed`. That is what TalkBack reads. Every
+    clickable node of the app must have text, a description or, for a text
+    field, a hint.
+  - Close any system dialog that covers the app (on 16 KB emulators,
+    "App Compatibility").
+  - Turn TalkBack off afterwards.
+- **iOS simulator:** use `API_BASE_URL=http://localhost:3000/api`, and point
+  `SANDBOX_CREDENTIALS` at the host path of `sandbox-accounts.json`.
+  VoiceOver does not run in the Simulator: listen on a physical iPhone for
+  the release sign-off.
 
 ## Shared layout helpers
 
@@ -69,3 +91,6 @@ Each has its own widget tests at small sizes (ACC-1, ACC-2, DLV-3).
 - `CappedHeader` (`shared/widgets/layout/capped_header.dart`): facts and
   actions above an expanding body (a PDF) take at most 45 % of the height
   and scroll. The adjustment notice and the paper source copy use it.
+- The QR scan page (`compactScanHeight`, 420 points) and the startup screen
+  scroll when large text or the keyboard leaves little height. Keyed
+  subtrees keep the focused field when the layout switches.

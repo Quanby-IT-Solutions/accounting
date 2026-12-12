@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
@@ -268,6 +269,55 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Print'));
       expect(printed, isTrue);
+    });
+  });
+
+  group('AC3: a denied camera leaves the manual path', () {
+    testWidgets('QR scan at 360x640, 200 % text, keyboard up: the invoice '
+        'number search is reachable and opens the register', (tester) async {
+      _smallScreen(tester);
+      final router = GoRouter(
+        initialLocation: '/invoices/scan',
+        routes: [
+          GoRoute(
+            path: '/invoices',
+            builder: (context, state) => const Text('register'),
+          ),
+          GoRoute(
+            path: '/invoices/scan',
+            builder: (context, state) =>
+                const Scaffold(body: InvoiceScanScreen()),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            qrCameraProvider.overrideWithValue((context, onCode, onDenied) {
+              WidgetsBinding.instance.addPostFrameCallback((_) => onDenied());
+              return const ColoredBox(color: Colors.black);
+            }),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(cameraDeniedMessage), findsOneWidget);
+      final number = find.widgetWithText(TextField, 'Invoice number');
+      await tester.ensureVisible(number);
+      await tester.tap(number);
+      await tester.pump();
+      tester.view.viewInsets = _keyboard;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(number);
+      await tester.enterText(number, 'SI-0001');
+      await tester.ensureVisible(find.byTooltip('Search invoices'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Search invoices'));
+      await tester.pumpAndSettle();
+      expect(find.text('register'), findsOneWidget);
     });
   });
 

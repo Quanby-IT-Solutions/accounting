@@ -17,6 +17,9 @@ typedef QrCameraBuilder =
       VoidCallback onCameraDenied,
     );
 
+/// Below this height (logical pixels) the scan page scrolls (REL-2).
+const compactScanHeight = 420.0;
+
 final qrCameraProvider = Provider<QrCameraBuilder>(
   (ref) =>
       (context, onCode, onCameraDenied) => MobileScanner(
@@ -117,6 +120,9 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
     context.go('/invoices');
   }
 
+  final _bodyKey = GlobalKey();
+  final _searchKey = GlobalKey();
+
   void _again() => setState(() => _phase = _Phase.scanning);
 
   @override
@@ -174,22 +180,40 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
       ),
     };
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Semantics(
-            header: true,
-            child: Text(
-              'Scan invoice QR',
-              style: theme.textTheme.headlineSmall,
+    final title = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Semantics(
+        header: true,
+        child: Text('Scan invoice QR', style: theme.textTheme.headlineSmall),
+      ),
+    );
+    // REL-2: with large text or the keyboard up there may be too little
+    // height for the title, the camera and the search; then the page
+    // scrolls, with the camera (or its message) at a fixed height.
+    // The keys keep the search field (and its focus, so the keyboard stays
+    // open) and the camera when the layout switches.
+    final keptBody = KeyedSubtree(key: _bodyKey, child: body);
+    final keptSearch = KeyedSubtree(key: _searchKey, child: search);
+    return LayoutBuilder(
+      builder: (context, box) => box.maxHeight < compactScanHeight
+          ? SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  title,
+                  SizedBox(height: box.maxHeight * 0.6, child: keptBody),
+                  keptSearch,
+                ],
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                title,
+                Expanded(child: keptBody),
+                keptSearch,
+              ],
             ),
-          ),
-        ),
-        Expanded(child: body),
-        search,
-      ],
     );
   }
 }

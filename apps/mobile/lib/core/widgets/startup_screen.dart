@@ -19,8 +19,9 @@ class StartupScreen extends ConsumerWidget {
         sessionStatusOf(auth) == SessionStatus.temporarilyUnavailable;
 
     return Scaffold(
+      // REL-2: scrolls when large text leaves too little height.
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
