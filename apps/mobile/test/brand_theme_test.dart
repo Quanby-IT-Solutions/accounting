@@ -1,10 +1,16 @@
 // BRAND-1: the invoices.ph brand kit on the app. One group per item of the
 // ticket: (a) palette roles, (b) contrast, (c) fonts, (d) sign-in header,
 // (e) app name, (f) launcher and launch files, (g) BrandLogo.
+// BRAND-2 closes the gaps: the full licence text, the Android 12+ splash,
+// the themed (monochrome) icon and the dark iOS launch screen.
+import 'dart:convert'; // BRAND-2
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
+import 'dart:ui' as ui; // BRAND-2
 
+import 'package:crypto/crypto.dart'; // BRAND-2
+// BRAND-2: LicenseRegistry; it also provides the typed data BRAND-1 used.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -127,6 +133,38 @@ List<(String, String, int)> _pubspecFonts() {
     height: data.getUint32(20),
     alpha: colourType == 4 || colourType == 6 || hasTrns,
   );
+}
+
+// BRAND-2 helpers.
+
+/// The entries of a colour set in the iOS asset catalog.
+List<Map<String, dynamic>> _colorSet(String name) =>
+    ((jsonDecode(
+                  _read(
+                    'ios/Runner/Assets.xcassets/$name.colorset/Contents.json',
+                  ),
+                )
+                as Map<String, dynamic>)['colors']
+            as List)
+        .cast<Map<String, dynamic>>();
+
+List<Object?> _components(Map<String, dynamic> entry) {
+  final c = (entry['color'] as Map)['components'] as Map;
+  return [c['red'], c['green'], c['blue']];
+}
+
+bool _isDark(Map<String, dynamic> entry) =>
+    jsonEncode(entry['appearances']) ==
+    '[{"appearance":"luminosity","value":"dark"}]';
+
+/// A PNG's pixels as straight RGBA. Call inside `tester.runAsync`.
+Future<({int width, int height, ByteData rgba})> _pixels(String path) async {
+  final codec = await ui.instantiateImageCodec(File(path).readAsBytesSync());
+  final image = (await codec.getNextFrame()).image;
+  final data = await image.toByteData(
+    format: ui.ImageByteFormat.rawStraightRgba,
+  );
+  return (width: image.width, height: image.height, rgba: data!);
 }
 
 class _NoSession implements AuthRepository {
@@ -644,10 +682,16 @@ void main() {
       }
       final storyboard = _read('ios/Runner/Base.lproj/LaunchScreen.storyboard');
       expect(storyboard, contains('<image name="LaunchImage" width="72"'));
+      // BRAND-2: the background is the named colour (white in light,
+      // near-black in dark), no longer a literal white in the storyboard.
       expect(
         storyboard,
-        contains('<color key="backgroundColor" red="1" green="1" blue="1"'),
+        contains('<color key="backgroundColor" name="LaunchBackground"/>'),
       );
+      final light = _colorSet(
+        'LaunchBackground',
+      ).firstWhere((c) => c['appearances'] == null);
+      expect(_components(light), ['0xFF', '0xFF', '0xFF']);
     });
 
     test('the logo files ship at 1x, 2x and 3x', () {
@@ -666,6 +710,286 @@ void main() {
           expect(png.alpha, isTrue, reason: '$dir$name');
         }
       });
+    });
+  });
+
+  group('BRAND-2 licence', () {
+    final text = _read(BrandFonts.licenceAsset);
+    const start =
+        '-----------------------------------------------------------\n'
+        'SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007';
+
+    test('OFL.txt has the notices and the full, unedited OFL 1.1', () {
+      expect(text, contains('Copyright 2016 The Inter Project Authors'));
+      expect(text, contains('Copyright 2024 The Parkinsans Project Authors'));
+      expect(text, contains('static instances'));
+      for (final section in [
+        'PREAMBLE',
+        'DEFINITIONS',
+        'PERMISSION & CONDITIONS',
+        'TERMINATION',
+        'DISCLAIMER',
+      ]) {
+        expect(text, contains('\n$section\n'), reason: section);
+      }
+      // Byte for byte the text of openfontlicense.org/documents/OFL.txt,
+      // from its title line to the end.
+      final licence = text.substring(text.indexOf(start));
+      expect(
+        sha256.convert(utf8.encode(licence)).toString(),
+        'ebc109078c06f79af74cf2b27454c262830d12a65749f0e2bf25d1ac1db7a02a',
+      );
+    });
+
+    testWidgets('the licence page gets Inter and Parkinsans with that text', (
+      tester,
+    ) async {
+      BrandFonts.registerLicence();
+      final entries = (await tester.runAsync(
+        () => LicenseRegistry.licenses.toList(),
+      ))!;
+      final fonts = entries.where((e) => e.packages.contains('Inter')).toList();
+      expect(fonts, hasLength(1));
+      expect(fonts.single.packages, ['Inter', 'Parkinsans']);
+      final shown = fonts.single.paragraphs.map((p) => p.text).join('\n');
+      expect(shown, contains('The Inter Project Authors'));
+      expect(shown, contains('The Parkinsans Project Authors'));
+      expect(shown, contains('PERMISSION & CONDITIONS'));
+      expect(shown, contains('TERMINATION'));
+      expect(shown, contains('OTHER DEALINGS IN THE FONT SOFTWARE.'));
+    });
+  });
+
+  group('BRAND-2 Android 12+ splash and themed icon', () {
+    const res = 'android/app/src/main/res';
+    const densities = {
+      'mdpi': 1.0,
+      'hdpi': 1.5,
+      'xhdpi': 2.0,
+      'xxhdpi': 3.0,
+      'xxxhdpi': 4.0,
+    };
+
+    test('v31 themes set the splash background and icon, light and night', () {
+      for (final (dir, parent, colour) in [
+        ('values-v31', 'Theme.Light.NoTitleBar', '#FFFFFF'),
+        ('values-night-v31', 'Theme.Black.NoTitleBar', '#0A1F19'),
+      ]) {
+        final xml = _read('$res/$dir/styles.xml');
+        expect(
+          xml,
+          contains(
+            '<style name="LaunchTheme" parent="@android:style/$parent">',
+          ),
+        );
+        expect(
+          xml,
+          contains(
+            '<item name="android:windowSplashScreenBackground">$colour</item>',
+          ),
+        );
+        expect(
+          xml,
+          contains(
+            '<item name="android:windowSplashScreenAnimatedIcon">'
+            '@drawable/splash_icon</item>',
+          ),
+        );
+        // Still the BRAND-1 window background behind the Flutter view.
+        expect(xml, contains('@drawable/launch_background'));
+        // NormalTheme is not redefined: it comes from values/ as before.
+        expect(xml, isNot(contains('NormalTheme')));
+      }
+    });
+
+    test('Android 11 and older are unchanged', () {
+      for (final dir in ['values', 'values-night']) {
+        final xml = _read('$res/$dir/styles.xml');
+        expect(xml, isNot(contains('windowSplashScreen')), reason: dir);
+        expect(xml, contains('@drawable/launch_background'), reason: dir);
+      }
+    });
+
+    test('the splash and monochrome files exist at every density', () {
+      final adaptive = _read('$res/mipmap-anydpi-v26/ic_launcher.xml');
+      expect(
+        adaptive,
+        contains(
+          '<monochrome android:drawable="@mipmap/ic_launcher_monochrome" />',
+        ),
+      );
+      densities.forEach((density, scale) {
+        final mono = _png('$res/mipmap-$density/ic_launcher_monochrome.png');
+        expect((mono.width, mono.height), (108 * scale, 108 * scale));
+        expect(mono.alpha, isTrue, reason: density);
+        for (final dir in ['drawable-$density', 'drawable-night-$density']) {
+          final splash = _png('$res/$dir/splash_icon.png');
+          expect((splash.width, splash.height), (288 * scale, 288 * scale));
+          expect(splash.alpha, isTrue, reason: dir);
+        }
+      });
+    });
+
+    test('both drawings stay inside their safe circle', () {
+      // Receipt: 70.84 x 98.24 units, centred. 66 dp of 108 for a launcher
+      // layer; 192 dp of 288 for a splash icon without a background.
+      for (final (file, canvas, circle) in [
+        ('foreground.svg', 108.0, 66.0),
+        ('splash.svg', 288.0, 192.0),
+      ]) {
+        final svg = _read('assets/brand/launcher/$file');
+        expect(svg, contains('viewBox="0 0 ${canvas.toInt()} '));
+        final m = RegExp(
+          r'translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)',
+        ).firstMatch(svg)!;
+        final scale = double.parse(m.group(3)!);
+        final w = 70.84 * scale;
+        final h = 98.24 * scale;
+        expect(double.parse(m.group(1)!), closeTo((canvas - w) / 2, 0.01));
+        expect(double.parse(m.group(2)!), closeTo((canvas - h) / 2, 0.01));
+        expect(
+          math.sqrt(w * w + h * h),
+          lessThanOrEqualTo(circle),
+          reason: file,
+        );
+      }
+    });
+
+    testWidgets('one colour each, with the peso cut out as transparency', (
+      tester,
+    ) async {
+      for (final (path, colour) in [
+        ('$res/mipmap-xxxhdpi/ic_launcher_monochrome.png', 0xFFFFFF),
+        // Forest on white; mint on near-black, with no forest disc.
+        ('$res/drawable-xxhdpi/splash_icon.png', 0x0B3C2F),
+        ('$res/drawable-night-xxhdpi/splash_icon.png', 0xEAFBF1),
+      ]) {
+        final image = (await tester.runAsync(() => _pixels(path)))!;
+        final rgba = image.rgba;
+        int alphaAt(double u, double v) {
+          // (u, v) in receipt units; the receipt is centred on the canvas.
+          final svg = _read(
+            'assets/brand/launcher/'
+            '${path.contains('splash') ? 'splash' : 'foreground'}.svg',
+          );
+          final m = RegExp(
+            r'translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)',
+          ).firstMatch(svg)!;
+          final canvas = path.contains('splash') ? 288 : 108;
+          final k = image.width / canvas;
+          final scale = double.parse(m.group(3)!);
+          final x = ((double.parse(m.group(1)!) + u * scale) * k).round();
+          final y = ((double.parse(m.group(2)!) + v * scale) * k).round();
+          return rgba.getUint8((y * image.width + x) * 4 + 3);
+        }
+
+        var painted = 0;
+        for (var i = 0; i < image.width * image.height; i++) {
+          final alpha = rgba.getUint8(i * 4 + 3);
+          if (alpha == 0) continue;
+          painted++;
+          // The decoder premultiplies, so a faint edge pixel's colour comes
+          // back rounded. Judge the colour where the pixel is mostly solid.
+          if (alpha < 128) continue;
+          for (final (channel, shift) in [(0, 16), (1, 8), (2, 0)]) {
+            final want = (colour >> shift) & 0xFF;
+            if ((rgba.getUint8(i * 4 + channel) - want).abs() > 2) {
+              fail('$path: a second colour at pixel $i');
+            }
+          }
+        }
+        expect(painted, greaterThan(0), reason: path);
+        // Paper: solid. Stem, bowl and a bar of the peso: cut out.
+        expect(alphaAt(35, 8), 255, reason: '$path paper');
+        expect(alphaAt(60, 80), 255, reason: '$path paper');
+        expect(alphaAt(18.5, 65), 0, reason: '$path stem');
+        expect(alphaAt(56, 30), 0, reason: '$path bowl');
+        expect(alphaAt(9, 34), 0, reason: '$path bar');
+        // Outside the receipt, and between its teeth: nothing.
+        expect(alphaAt(-5, 50), 0, reason: '$path outside');
+        expect(alphaAt(14.168, 97), 0, reason: '$path tear-off edge');
+      }
+    });
+
+    test('tool/brand_assets.sh makes every BRAND-2 file', () {
+      final script = _read('tool/brand_assets.sh');
+      for (final made in [
+        'ic_launcher_monochrome.png',
+        'splash_icon.png',
+        'splash.svg',
+        'LaunchImageDark.png',
+        'LaunchImageDark@2x.png',
+        'LaunchImageDark@3x.png',
+        'SOURCE_DATE_EPOCH',
+      ]) {
+        expect(script, contains(made), reason: made);
+      }
+    });
+  });
+
+  group('BRAND-2 iOS dark launch screen', () {
+    const set = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
+
+    test('the reversed icon on near-black in dark, full on white in light', () {
+      final images =
+          ((jsonDecode(_read('$set/Contents.json')) as Map)['images'] as List)
+              .cast<Map<String, dynamic>>();
+      for (final (scale, suffix, width) in [
+        ('1x', '', 72),
+        ('2x', '@2x', 144),
+        ('3x', '@3x', 216),
+      ]) {
+        final any = images.singleWhere(
+          (i) => i['scale'] == scale && i['appearances'] == null,
+        );
+        final dark = images.singleWhere(
+          (i) => i['scale'] == scale && _isDark(i),
+        );
+        expect(any['filename'], 'LaunchImage$suffix.png');
+        expect(dark['filename'], 'LaunchImageDark$suffix.png');
+        final png = _png('$set/${dark['filename']}');
+        expect(png.width, width);
+        expect(png.width / png.height, closeTo(800 / 1041, 0.01));
+        // Same box as the light icon, so the storyboard size fits both.
+        final lightPng = _png('$set/${any['filename']}');
+        expect((png.width, png.height), (lightPng.width, lightPng.height));
+      }
+
+      final colours = _colorSet('LaunchBackground');
+      expect(colours, hasLength(2));
+      expect(
+        _components(colours.singleWhere((c) => c['appearances'] == null)),
+        ['0xFF', '0xFF', '0xFF'],
+      );
+      expect(_components(colours.singleWhere(_isDark)), [
+        '0x0A',
+        '0x1F',
+        '0x19',
+      ]);
+
+      final storyboard = _read('ios/Runner/Base.lproj/LaunchScreen.storyboard');
+      expect(storyboard, contains('image="LaunchImage"'));
+      expect(storyboard, contains('<namedColor name="LaunchBackground">'));
+    });
+
+    testWidgets('the dark icon is the mint (reversed) one', (tester) async {
+      final image = (await tester.runAsync(
+        () => _pixels('$set/LaunchImageDark@3x.png'),
+      ))!;
+      // The receipt's top-left paper, away from the peso.
+      final i =
+          ((image.height * 0.16).round() * image.width +
+              (image.width * 0.5).round()) *
+          4;
+      expect(image.rgba.getUint8(i + 3), 255);
+      expect(
+        (
+          image.rgba.getUint8(i),
+          image.rgba.getUint8(i + 1),
+          image.rgba.getUint8(i + 2),
+        ),
+        (0xEA, 0xFB, 0xF1),
+      );
     });
   });
 

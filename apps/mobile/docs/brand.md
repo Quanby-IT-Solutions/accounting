@@ -1,4 +1,4 @@
-# Brand (BRAND-1)
+# Brand (BRAND-1, BRAND-2)
 
 The app carries the invoices.ph brand kit v1.0 (December 2026): palette,
 typefaces, logo, launcher icon and launch screen. The kit's guidelines PDF
@@ -131,17 +131,29 @@ name in a typeface as a logo.
   - **Android 8+:** adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`).
     The background is `#0B3C2F`; the foreground is the receipt, 52 dp high
     on the 108 dp canvas, inside the 66 dp safe zone.
+  - **Android 13+ themed icons (BRAND-2):** the `<monochrome>` layer is the
+    same receipt in one colour with the peso cut out as transparency. The
+    launcher tints it.
   - **Older Android:** the rounded tile, in `mipmap-*dpi/ic_launcher.png`.
   - **iOS:** the square tile at every `AppIcon.appiconset` size, with no
     alpha channel.
-- **Launch screen:** the receipt icon, centred.
-  - Android: on white (`drawable/` and `drawable-v21/launch_background.xml`)
-    and, in dark mode, the reversed icon on `#0A1F19` (`drawable-night/`).
-  - iOS: on white (`LaunchScreen.storyboard`, `LaunchImage.imageset`).
-  - Android 12 and later show the system splash first: the adaptive icon
-    on the system's light or dark background.
+- **Launch screen:** the receipt icon, centred: full colour on white, and
+  reversed (mint) on near-black `#0A1F19` in dark mode.
+  - **Android 12+ (BRAND-2):** the system splash. `values-v31/styles.xml`
+    and `values-night-v31/styles.xml` set `windowSplashScreenBackground`
+    and `windowSplashScreenAnimatedIcon` (`@drawable/splash_icon`). The
+    icon is the receipt alone, 140 dp high on the 288 dp canvas, inside the
+    192 dp circle: forest in `drawable-*dpi`, mint in `drawable-night-*dpi`.
+    There is no forest disc on the dark splash.
+  - **Android 11 and older:** `drawable/` and `drawable-v21/`
+    `launch_background.xml` (white) and `drawable-night/` (`#0A1F19`),
+    through `values/` and `values-night/styles.xml`, as in BRAND-1.
+  - **iOS (BRAND-2):** `LaunchScreen.storyboard` uses the named colour
+    `LaunchBackground` (white; dark `#0A1F19`) and `LaunchImage`, which has
+    a dark variant (`LaunchImageDark*.png`, the reversed icon).
 - Untouched: `data_extraction_rules.xml`, the cleartext settings,
-  `PrivacyInfo.xcprivacy` and `scripts/check-apk-assets.sh`.
+  `PrivacyInfo.xcprivacy`, the signing config and
+  `scripts/check-apk-assets.sh`.
 
 ## Assets and how to regenerate them
 
@@ -153,22 +165,33 @@ It needs `uvx`, `sips` and Homebrew's `cairo`. The kit folder is not
 committed. After a run, look at the pictures and run
 `flutter test test/brand_theme_test.dart`.
 
-| Files                                                                                | Made from                                                                     | With                             |
-| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | -------------------------------- |
-| `assets/fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf`                              | `fonts/Inter-VariableFont_opsz,wght.ttf` at `wght` 400/500/600/700, `opsz` 14 | fontTools `varLib.instancer`     |
-| `assets/fonts/Parkinsans-Bold.ttf`                                                   | `fonts/Parkinsans-VariableFont_wght.ttf` at `wght` 700                        | fontTools `varLib.instancer`     |
-| `assets/fonts/OFL.txt`                                                               | The fonts' copyright and licence notices                                      | By hand                          |
-| `assets/brand/{,2.0x/,3.0x/}logo_horizontal_{full,reversed}.png` (240 px wide at 1x) | `logos/png-transparent/invoices-ph-horizontal-*.png`                          | `sips`                           |
-| `assets/brand/{,2.0x/,3.0x/}logo_icon_{full,reversed}.png` (96 px wide at 1x)        | `logos/png-transparent/invoices-ph-icon-*.png`                                | `sips`                           |
-| `assets/brand/{,2.0x/,3.0x/}logo_icon_small.png` (24 px at 1x)                       | `favicons/favicon-16.svg`                                                     | CairoSVG                         |
-| `assets/brand/launcher/*.svg` (not bundled in the app)                               | `favicons/favicon.svg`                                                        | The script                       |
-| `android/…/res/mipmap-*dpi/ic_launcher.png`, `ic_launcher_foreground.png`            | `assets/brand/launcher/tile-rounded.svg`, `foreground.svg`                    | CairoSVG                         |
-| `android/…/res/drawable-*dpi/launch_icon.png`, `drawable-night-*dpi/launch_icon.png` | `logos/png-transparent/invoices-ph-icon-{full,reversed}.png`                  | `sips`                           |
-| `ios/…/AppIcon.appiconset/*.png`                                                     | `assets/brand/launcher/tile-square.svg` at 1024 px                            | CairoSVG, Pillow (alpha removed) |
-| `ios/…/LaunchImage.imageset/*.png`                                                   | `logos/png-transparent/invoices-ph-icon-full.png`                             | `sips`                           |
+| Files                                                                                | Made from                                                                                                                                       | With                             |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `assets/fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf`                              | `fonts/Inter-VariableFont_opsz,wght.ttf` at `wght` 400/500/600/700, `opsz` 14                                                                   | fontTools `varLib.instancer`     |
+| `assets/fonts/Parkinsans-Bold.ttf`                                                   | `fonts/Parkinsans-VariableFont_wght.ttf` at `wght` 700                                                                                          | fontTools `varLib.instancer`     |
+| `assets/fonts/OFL.txt`                                                               | The fonts' copyright notices, then the full SIL OFL 1.1 text from `openfontlicense.org/documents/OFL.txt`, unedited (the test pins its SHA-256) | By hand                          |
+| `assets/brand/{,2.0x/,3.0x/}logo_horizontal_{full,reversed}.png` (240 px wide at 1x) | `logos/png-transparent/invoices-ph-horizontal-*.png`                                                                                            | `sips`                           |
+| `assets/brand/{,2.0x/,3.0x/}logo_icon_{full,reversed}.png` (96 px wide at 1x)        | `logos/png-transparent/invoices-ph-icon-*.png`                                                                                                  | `sips`                           |
+| `assets/brand/{,2.0x/,3.0x/}logo_icon_small.png` (24 px at 1x)                       | `favicons/favicon-16.svg`                                                                                                                       | CairoSVG                         |
+| `assets/brand/launcher/*.svg` (not bundled in the app)                               | `favicons/favicon.svg`                                                                                                                          | The script                       |
+| `android/…/res/mipmap-*dpi/ic_launcher.png`, `ic_launcher_foreground.png`            | `assets/brand/launcher/tile-rounded.svg`, `foreground.svg`                                                                                      | CairoSVG                         |
+| `android/…/res/drawable-*dpi/launch_icon.png`, `drawable-night-*dpi/launch_icon.png` | `logos/png-transparent/invoices-ph-icon-{full,reversed}.png`                                                                                    | `sips`                           |
+| `android/…/res/mipmap-*dpi/ic_launcher_monochrome.png`                               | `assets/brand/launcher/foreground.svg`, made one colour                                                                                         | CairoSVG, Pillow                 |
+| `android/…/res/drawable-*dpi/splash_icon.png`, `drawable-night-*dpi/splash_icon.png` | `assets/brand/launcher/splash.svg`, made one colour (forest; mint at night)                                                                     | CairoSVG, Pillow                 |
+| `ios/…/AppIcon.appiconset/*.png`                                                     | `assets/brand/launcher/tile-square.svg` at 1024 px                                                                                              | CairoSVG, Pillow (alpha removed) |
+| `ios/…/LaunchImage.imageset/LaunchImage*.png`, `LaunchImageDark*.png`                | `logos/png-transparent/invoices-ph-icon-{full,reversed}.png`                                                                                    | `sips`                           |
 
-Two things to know:
+Things to know:
 
+- **Same bytes every run.** The script sets `SOURCE_DATE_EPOCH`, so the
+  fonts' "modified" date is fixed and a re-run changes no file.
+- **One colour from two.** CairoSVG can't cut the peso out (next point), so
+  the monochrome layer and the splash icon are rendered in two colours, and
+  then each pixel's alpha is set from how mint it is. Forest becomes
+  transparent.
+- **No hairline.** In `favicon.svg` the peso's bowl starts exactly where
+  its stem ends, and two antialiased edges on one line leave a hairline.
+  The mask-free copies start the bowl half a unit inside the stem.
 - **The mask.** `favicon.svg` cuts the peso out of the receipt with an SVG
   `<mask>`. CairoSVG ignores it, and the receipt comes out blank. The
   script writes mask-free copies (`assets/brand/launcher/`) that draw the
@@ -180,7 +203,8 @@ Two things to know:
 
 ## Known gaps
 
-- **Full licence text:** the kit has only a short OFL notice
-  (`fonts/FONT-LICENSES.txt`) and the notices inside the fonts.
-  `assets/fonts/OFL.txt` carries those. The full SIL OFL 1.1 text has to be
-  added to that file before a store release.
+- **No licence page in the app.** `BrandFonts.registerLicence()` adds the
+  fonts' licence to Flutter's `LicenseRegistry`, and the test reads it back
+  from there. No screen calls `showLicensePage` or `showAboutDialog` yet,
+  so a user has no way to open it. A ticket that adds an "About" entry
+  shows it with no further work.
