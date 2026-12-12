@@ -239,14 +239,17 @@ class ActionFooterLayout extends StatelessWidget {
   final List<Widget> actions;
   final Widget Function(BuildContext context, List<Widget> inline) builder;
 
-  /// The smallest body that keeps a pinned footer.
+  /// The smallest screen height that keeps a pinned footer.
   static const compactHeight = 480.0;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
+  // The screen's height, not a LayoutBuilder or a metrics observer: both can
+  // break Flutter's semantics pass while a dialog above the body closes.
+  Widget build(BuildContext context) => Builder(
+    builder: (context) {
+      final height = MediaQuery.sizeOf(context).height;
       final pinned =
-          box.maxHeight >= compactHeight &&
+          height >= compactHeight &&
           MediaQuery.textScalerOf(context).scale(1) <= 1.5;
       final column = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

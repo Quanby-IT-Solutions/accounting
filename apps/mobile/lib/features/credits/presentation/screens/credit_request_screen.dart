@@ -13,6 +13,7 @@ import 'package:mobile/features/credits/presentation/providers/credit_history_pr
 import 'package:mobile/features/credits/presentation/providers/credit_request_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 const _deniedMessage =
@@ -192,196 +193,17 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
       ref.read(creditRequestProvider(_invoiceId).notifier).submit(draft);
     }
 
+    final unknown = request.phase == CreditRequestPhase.unknown;
     return UnsavedChangesGuard(
       dirty: _dirty,
       formName: 'credit memo request',
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Request credit memo',
-              style: theme.textTheme.headlineSmall,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Invoice ${widget.invoice.number}. The original invoice stays '
-            'unchanged; approval and posting are separate steps.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
-          if (_lines.isEmpty)
-            const Text('This invoice has no line that can be credited here.')
-          else
-            DropdownButtonFormField<int>(
-              initialValue: _lineId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Invoice line',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                for (final l in _lines)
-                  DropdownMenuItem(
-                    value: l.id,
-                    child: Text(
-                      'Line ${l.lineNo}: '
-                      '${l.description.isEmpty ? 'Item' : l.description}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              onChanged: locked ? null : (id) => setState(() => _lineId = id),
-            ),
-          const SizedBox(height: 12),
-          _Remaining(
-            history: history,
-            line: line,
-            remaining: remaining,
-            onRetry: _reloadHistories,
-          ),
-          const SizedBox(height: 16),
-          SegmentedButton<CreditKind>(
-            segments: [
-              for (final kind in CreditKind.values)
-                ButtonSegment(value: kind, label: Text(kind.label)),
-            ],
-            selected: {_kind},
-            onSelectionChanged: locked
-                ? null
-                : (selection) => setState(() => _kind = selection.first),
-          ),
-          const SizedBox(height: 16),
-          if (_kind == CreditKind.quantityReturn) ...[
-            TextField(
-              controller: _quantity,
-              enabled: !locked,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: 'Returned quantity',
-                border: const OutlineInputBorder(),
-                errorText:
-                    _showProblems &&
-                        problems.contains(CreditDraftProblem.quantity)
-                    ? CreditDraftProblem.quantity.message
-                    : null,
-                errorMaxLines: 3,
-              ),
-            ),
-            const SizedBox(height: 12),
-          ] else
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'A price reduction returns no items, so the quantity is zero '
-                'and nothing goes back to stock.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          TextField(
-            controller: _amount,
-            enabled: !locked,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Credit amount (VAT included)',
-              border: const OutlineInputBorder(),
-              // P6-N1: no figure for a quantity the line can't take.
-              helperText: switch (draft?.hintCap) {
-                final cap? =>
-                  'Up to ${formatMoney(unscaled(cap, moneyPlaces))}. Leave '
-                      'blank to credit the most allowed.',
-                null => null,
-              },
-              helperMaxLines: 3,
-              errorText:
-                  _showProblems && problems.contains(CreditDraftProblem.amount)
-                  ? CreditDraftProblem.amount.message
-                  : null,
-              errorMaxLines: 3,
-            ),
-          ),
-          if (draft?.creditAmount case final amount?
-              when remaining != null &&
-                  draft?.hintCap != null &&
-                  amount > BigInt.zero &&
-                  amount <= draft!.hintCap!) ...[
-            const SizedBox(height: 8),
-            Text(
-              'VAT follows the saved allocation: '
-              '${formatMoney(unscaled(remaining.vatFor(amount), moneyPlaces))} '
-              'of this credit is VAT. The server confirms it.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
-          const SizedBox(height: 16),
-          DropdownButtonFormField<ItemCondition>(
-            initialValue: _condition,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Item condition',
-              border: OutlineInputBorder(),
-            ),
-            items: [
-              for (final condition in ItemCondition.values)
-                DropdownMenuItem(
-                  value: condition,
-                  child: Text(condition.label),
-                ),
-            ],
-            onChanged: locked
-                ? null
-                : (condition) => setState(
-                    () => _condition = condition ?? ItemCondition.good,
-                  ),
-          ),
-          if (restockOffered)
-            // Its own Material: the shell paints a ColoredBox above the list,
-            // which would hide the tile's ink.
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Return items to stock'),
-                value: _restock,
-                onChanged: locked ? null : (v) => setState(() => _restock = v),
-              ),
-            ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _reason,
-            enabled: !locked,
-            maxLines: 2,
-            decoration: InputDecoration(
-              labelText: 'Reason',
-              border: const OutlineInputBorder(),
-              errorText:
-                  _showProblems && problems.contains(CreditDraftProblem.reason)
-                  ? CreditDraftProblem.reason.message
-                  : null,
-            ),
-          ),
-          if (_showProblems && problems.contains(CreditDraftProblem.exhausted))
-            _Message(CreditDraftProblem.exhausted.message, error: true),
-          const SizedBox(height: 16),
-          if (request.phase == CreditRequestPhase.unknown) ...[
-            const _Message(creditUnknownMessage, error: true),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: availability == ActionAvailability.enabled
-                  ? () => ref
-                        .read(creditRequestProvider(_invoiceId).notifier)
-                        .retry()
-                  : null,
-              child: const Text('Try again'),
-            ),
-          ] else
+      child: ActionFooterLayout(
+        actions: [
+          if (!unknown)
             FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
               onPressed:
                   availability != ActionAvailability.enabled ||
                       locked ||
@@ -398,10 +220,221 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
                 request.sending ? 'Requesting…' : 'Request credit memo',
               ),
             ),
-          if (disabledReason(availability) case final reason?) _Message(reason),
-          if (request.failure case final failure?)
-            _Message(failure.message, error: true),
         ],
+        builder: (context, inline) => ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Request credit memo',
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Invoice ${widget.invoice.number}. The original invoice stays '
+              'unchanged; approval and posting are separate steps.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 16),
+            FormSection(
+              title: 'Line',
+              children: [
+                if (_lines.isEmpty)
+                  const Text(
+                    'This invoice has no line that can be credited here.',
+                  )
+                else
+                  DropdownButtonFormField<int>(
+                    initialValue: _lineId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Invoice line',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final l in _lines)
+                        DropdownMenuItem(
+                          value: l.id,
+                          child: Text(
+                            'Line ${l.lineNo}: '
+                            '${l.description.isEmpty ? 'Item' : l.description}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: locked
+                        ? null
+                        : (id) => setState(() => _lineId = id),
+                  ),
+                _Remaining(
+                  history: history,
+                  line: line,
+                  remaining: remaining,
+                  onRetry: _reloadHistories,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            FormSection(
+              title: 'Type',
+              children: [
+                SegmentedButton<CreditKind>(
+                  expandedInsets: EdgeInsets.zero,
+                  segments: [
+                    for (final kind in CreditKind.values)
+                      ButtonSegment(value: kind, label: Text(kind.label)),
+                  ],
+                  selected: {_kind},
+                  onSelectionChanged: locked
+                      ? null
+                      : (selection) => setState(() => _kind = selection.first),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            FormSection(
+              title: 'Details',
+              children: [
+                if (_kind == CreditKind.quantityReturn) ...[
+                  TextField(
+                    controller: _quantity,
+                    enabled: !locked,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Returned quantity',
+                      border: const OutlineInputBorder(),
+                      errorText:
+                          _showProblems &&
+                              problems.contains(CreditDraftProblem.quantity)
+                          ? CreditDraftProblem.quantity.message
+                          : null,
+                      errorMaxLines: 3,
+                    ),
+                  ),
+                ] else
+                  Text(
+                    'A price reduction returns no items, so the quantity is zero '
+                    'and nothing goes back to stock.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                TextField(
+                  controller: _amount,
+                  enabled: !locked,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Credit amount (VAT included)',
+                    border: const OutlineInputBorder(),
+                    // P6-N1: no figure for a quantity the line can't take.
+                    helperText: switch (draft?.hintCap) {
+                      final cap? =>
+                        'Up to ${formatMoney(unscaled(cap, moneyPlaces))}. Leave '
+                            'blank to credit the most allowed.',
+                      null => null,
+                    },
+                    helperMaxLines: 3,
+                    errorText:
+                        _showProblems &&
+                            problems.contains(CreditDraftProblem.amount)
+                        ? CreditDraftProblem.amount.message
+                        : null,
+                    errorMaxLines: 3,
+                  ),
+                ),
+                if (draft?.creditAmount case final amount?
+                    when remaining != null &&
+                        draft?.hintCap != null &&
+                        amount > BigInt.zero &&
+                        amount <= draft!.hintCap!) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'VAT follows the saved allocation: '
+                    '${formatMoney(unscaled(remaining.vatFor(amount), moneyPlaces))} '
+                    'of this credit is VAT. The server confirms it.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                DropdownButtonFormField<ItemCondition>(
+                  initialValue: _condition,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Item condition',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final condition in ItemCondition.values)
+                      DropdownMenuItem(
+                        value: condition,
+                        child: Text(condition.label),
+                      ),
+                  ],
+                  onChanged: locked
+                      ? null
+                      : (condition) => setState(
+                          () => _condition = condition ?? ItemCondition.good,
+                        ),
+                ),
+                if (restockOffered)
+                  // Its own Material: the shell paints a ColoredBox above the list,
+                  // which would hide the tile's ink.
+                  Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Return items to stock'),
+                      value: _restock,
+                      onChanged: locked
+                          ? null
+                          : (v) => setState(() => _restock = v),
+                    ),
+                  ),
+                TextField(
+                  controller: _reason,
+                  enabled: !locked,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: 'Reason',
+                    border: const OutlineInputBorder(),
+                    errorText:
+                        _showProblems &&
+                            problems.contains(CreditDraftProblem.reason)
+                        ? CreditDraftProblem.reason.message
+                        : null,
+                  ),
+                ),
+                if (_showProblems &&
+                    problems.contains(CreditDraftProblem.exhausted))
+                  _Message(CreditDraftProblem.exhausted.message, error: true),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (unknown) ...[
+              const _Message(creditUnknownMessage, error: true),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: availability == ActionAvailability.enabled
+                    ? () => ref
+                          .read(creditRequestProvider(_invoiceId).notifier)
+                          .retry()
+                    : null,
+                child: const Text('Try again'),
+              ),
+            ],
+            if (disabledReason(availability) case final reason?)
+              _Message(reason),
+            if (request.failure case final failure?)
+              _Message(failure.message, error: true),
+            ...inline,
+          ],
+        ),
       ),
     );
   }
@@ -470,6 +503,7 @@ class _Remaining extends StatelessWidget {
     );
     return Card(
       margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

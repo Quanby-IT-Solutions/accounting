@@ -11,6 +11,7 @@ import 'package:mobile/features/credits/data/refund_request.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/providers/refund_request_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 const _deniedMessage =
@@ -191,173 +192,203 @@ class _RefundFormState extends ConsumerState<_RefundForm> {
       ),
     );
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      children: [
-        Semantics(
-          header: true,
-          child: Text('Request refund', style: theme.textTheme.headlineSmall),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'This records returned tender against a posted credit memo. It '
-          'never moves money through a bank or card provider.',
-          style: theme.textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 16),
-        if (widget.eligible.isEmpty)
-          const _Message(
-            'No posted credit memo on this invoice can take a refund. A '
-            'pending, approved or rejected memo, or one that already has a '
-            'refund, has none.',
-          )
-        else ...[
-          DropdownButtonFormField<int>(
-            initialValue: _memoId,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Posted credit memo',
-              border: OutlineInputBorder(),
+    final unknown = request.phase == RefundRequestPhase.unknown;
+    return ActionFooterLayout(
+      actions: [
+        if (!unknown && widget.eligible.isNotEmpty)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
             ),
-            items: [
-              for (final m in widget.eligible)
-                DropdownMenuItem(
-                  value: m.id,
-                  child: Text(
-                    '${m.documentNo ?? m.returnNo} · ${formatMoney(m.amount)}',
-                    overflow: TextOverflow.ellipsis,
+            onPressed:
+                availability != ActionAvailability.enabled ||
+                    locked ||
+                    draft == null
+                ? null
+                : submit,
+            icon: request.sending
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.payments_outlined),
+            label: Text(request.sending ? 'Requesting…' : 'Request refund'),
+          ),
+      ],
+      builder: (context, inline) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          Semantics(
+            header: true,
+            child: Text('Request refund', style: theme.textTheme.headlineSmall),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'This records returned tender against a posted credit memo. It '
+            'never moves money through a bank or card provider.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+          if (widget.eligible.isEmpty)
+            const _Message(
+              'No posted credit memo on this invoice can take a refund. A '
+              'pending, approved or rejected memo, or one that already has a '
+              'refund, has none.',
+            )
+          else ...[
+            FormSection(
+              title: 'Credit memo',
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: _memoId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Posted credit memo',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final m in widget.eligible)
+                      DropdownMenuItem(
+                        value: m.id,
+                        child: Text(
+                          '${m.documentNo ?? m.returnNo} · ${formatMoney(m.amount)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: locked
+                      ? null
+                      : (id) => setState(() => _memoId = id),
+                ),
+                Card(
+                  margin: EdgeInsets.zero,
+                  color: theme.colorScheme.surface,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: switch (cap) {
+                      AsyncValue(:final value?) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'From the server',
+                            style: theme.textTheme.labelLarge,
+                          ),
+                          const SizedBox(height: 6),
+                          fact('Maximum refund', formatMoney(value.maximum)),
+                          fact(
+                            'Credit remaining on the memo',
+                            formatMoney(value.creditRemaining),
+                          ),
+                          fact(
+                            'Refundable tender (withholding excluded)',
+                            formatMoney(value.refundableTender),
+                          ),
+                          fact(
+                            'Invoice outstanding',
+                            formatMoney(widget.outstanding),
+                          ),
+                        ],
+                      ),
+                      AsyncValue(hasError: true) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const _Message(
+                            'The refund maximum could not be loaded.',
+                            error: true,
+                          ),
+                          TextButton(
+                            onPressed: () => ref.invalidate(
+                              refundCapProvider(invoiceId, memo!.returnNo),
+                            ),
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                      _ => const Text('Loading the refund maximum…'),
+                    },
                   ),
                 ),
-            ],
-            onChanged: locked ? null : (id) => setState(() => _memoId = id),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: switch (cap) {
-                AsyncValue(:final value?) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('From the server', style: theme.textTheme.labelLarge),
-                    const SizedBox(height: 6),
-                    fact('Maximum refund', formatMoney(value.maximum)),
-                    fact(
-                      'Credit remaining on the memo',
-                      formatMoney(value.creditRemaining),
-                    ),
-                    fact(
-                      'Refundable tender (withholding excluded)',
-                      formatMoney(value.refundableTender),
-                    ),
-                    fact(
-                      'Invoice outstanding',
-                      formatMoney(widget.outstanding),
-                    ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            FormSection(
+              title: 'Refund',
+              children: [
+                DropdownButtonFormField<RefundMethod>(
+                  initialValue: _method,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Refund method',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final m in RefundMethod.values)
+                      DropdownMenuItem(value: m, child: Text(m.label)),
                   ],
+                  onChanged: locked
+                      ? null
+                      : (m) => setState(() => _method = m ?? RefundMethod.cash),
                 ),
-                AsyncValue(hasError: true) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const _Message(
-                      'The refund maximum could not be loaded.',
-                      error: true,
-                    ),
-                    TextButton(
-                      onPressed: () => ref.invalidate(
-                        refundCapProvider(invoiceId, memo!.returnNo),
-                      ),
-                      child: const Text('Retry'),
-                    ),
-                  ],
+                TextField(
+                  controller: _amount,
+                  enabled: !locked,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Refund amount',
+                    border: const OutlineInputBorder(),
+                    errorText:
+                        _showProblems &&
+                            problems.contains(RefundDraftProblem.amount)
+                        ? RefundDraftProblem.amount.message
+                        : null,
+                    errorMaxLines: 3,
+                  ),
                 ),
-                _ => const Text('Loading the refund maximum…'),
-              },
+                TextField(
+                  controller: _reason,
+                  enabled: !locked,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: 'Reason',
+                    border: const OutlineInputBorder(),
+                    errorText:
+                        _showProblems &&
+                            problems.contains(RefundDraftProblem.reason)
+                        ? RefundDraftProblem.reason.message
+                        : null,
+                  ),
+                ),
+                if (_showProblems &&
+                    problems.contains(RefundDraftProblem.nothing))
+                  _Message(RefundDraftProblem.nothing.message, error: true),
+              ],
             ),
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<RefundMethod>(
-            initialValue: _method,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Refund method',
-              border: OutlineInputBorder(),
-            ),
-            items: [
-              for (final m in RefundMethod.values)
-                DropdownMenuItem(value: m, child: Text(m.label)),
+            const SizedBox(height: 16),
+            if (unknown) ...[
+              const _Message(refundUnknownMessage, error: true),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: availability == ActionAvailability.enabled
+                    ? () => ref
+                          .read(refundRequestProvider(invoiceId).notifier)
+                          .retry()
+                    : null,
+                child: const Text('Try again'),
+              ),
             ],
-            onChanged: locked
-                ? null
-                : (m) => setState(() => _method = m ?? RefundMethod.cash),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _amount,
-            enabled: !locked,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Refund amount',
-              border: const OutlineInputBorder(),
-              errorText:
-                  _showProblems && problems.contains(RefundDraftProblem.amount)
-                  ? RefundDraftProblem.amount.message
-                  : null,
-              errorMaxLines: 3,
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _reason,
-            enabled: !locked,
-            maxLines: 2,
-            decoration: InputDecoration(
-              labelText: 'Reason',
-              border: const OutlineInputBorder(),
-              errorText:
-                  _showProblems && problems.contains(RefundDraftProblem.reason)
-                  ? RefundDraftProblem.reason.message
-                  : null,
-            ),
-          ),
-          if (_showProblems && problems.contains(RefundDraftProblem.nothing))
-            _Message(RefundDraftProblem.nothing.message, error: true),
-          const SizedBox(height: 16),
-          if (request.phase == RefundRequestPhase.unknown) ...[
-            const _Message(refundUnknownMessage, error: true),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: availability == ActionAvailability.enabled
-                  ? () => ref
-                        .read(refundRequestProvider(invoiceId).notifier)
-                        .retry()
-                  : null,
-              child: const Text('Try again'),
-            ),
-          ] else
-            FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed:
-                  availability != ActionAvailability.enabled ||
-                      locked ||
-                      draft == null
-                  ? null
-                  : submit,
-              icon: request.sending
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.payments_outlined),
-              label: Text(request.sending ? 'Requesting…' : 'Request refund'),
-            ),
-          if (disabledReason(availability) case final reason?) _Message(reason),
-          if (request.failure case final failure?)
-            _Message(failure.message, error: true),
+            if (disabledReason(availability) case final reason?)
+              _Message(reason),
+            if (request.failure case final failure?)
+              _Message(failure.message, error: true),
+          ],
+          ...inline,
         ],
-      ],
+      ),
     );
   }
 }
