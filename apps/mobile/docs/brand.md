@@ -1,4 +1,4 @@
-# Brand (BRAND-1, BRAND-2)
+# Brand (BRAND-1, BRAND-2, BRAND-3)
 
 The app carries the invoices.ph brand kit v1.0 (December 2026): palette,
 typefaces, logo, launcher icon and launch screen. The kit's guidelines PDF
@@ -99,6 +99,10 @@ Rules:
 - Licence: both fonts are under the SIL Open Font License 1.1.
   `BrandFonts.registerLicence()` (called in `main.dart`) adds
   `assets/fonts/OFL.txt` to Flutter's licence page.
+- Where a user reads it (BRAND-3): More → "Open-source licences", above
+  Sign out. The page is Flutter's own (`showLicensePage`), titled
+  "invoices.ph"; "Inter" and "Parkinsans" each open the notices and the
+  full OFL text.
 
 ## Logo
 
@@ -200,11 +204,3 @@ Things to know:
   `apple-touch-icon-180.png` are a lighter drawing (smaller receipt,
   thinner peso) than `favicon.svg`. The app uses `favicon.svg`, as the
   ticket says.
-
-## Known gaps
-
-- **No licence page in the app.** `BrandFonts.registerLicence()` adds the
-  fonts' licence to Flutter's `LicenseRegistry`, and the test reads it back
-  from there. No screen calls `showLicensePage` or `showAboutDialog` yet,
-  so a user has no way to open it. A ticket that adds an "About" entry
-  shows it with no further work.

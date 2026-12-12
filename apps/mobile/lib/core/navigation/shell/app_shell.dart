@@ -592,9 +592,7 @@ class MoreScreen extends ConsumerWidget {
           children: [
             for (final section in _sections.entries)
               if (shellDestinations
-                      .where(
-                        (d) => d.group == section.key && d.visible(access),
-                      )
+                      .where((d) => d.group == section.key && d.visible(access))
                       .toList()
                   case final destinations when destinations.isNotEmpty) ...[
                 Padding(
@@ -622,6 +620,23 @@ class MoreScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.s16),
               ],
+            // BRAND-3: the fonts' licence (and every package's), for every
+            // signed-in user. Over the shell: the page has its own app bar.
+            GroupedListCard(
+              children: [
+                EntityRowTile(
+                  icon: LucideIcons.scrollText,
+                  title: 'Open-source licences',
+                  showChevron: true,
+                  onTap: () => showLicensePage(
+                    context: context,
+                    applicationName: 'invoices.ph',
+                    useRootNavigator: true,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.s16),
             GroupedListCard(
               children: [
                 EntityRowTile(

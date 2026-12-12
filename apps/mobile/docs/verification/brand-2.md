@@ -98,7 +98,7 @@ iOS launch screen:
 
 ## Gaps
 
-- **No licence page in the app.** No screen calls `showLicensePage` or
+- **No licence page in the app (closed by BRAND-3, `brand-3.md`).** No screen calls `showLicensePage` or
   `showAboutDialog`, so the licence was not seen on a device; the test reads
   it from `LicenseRegistry` instead. Next action: a ticket that adds an
   "About" entry. No UI was added here (ticket).
