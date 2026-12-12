@@ -22,6 +22,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
@@ -186,8 +187,17 @@ class _Hero extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            _Row('Total due', formatMoney(invoice.totalDue), strong: true),
-            _Row('Balance', formatMoney(invoice.balance), strong: true),
+            // UIUX-P4 (P1): the amount is the biggest figure on the card.
+            _Row(
+              'Total due',
+              formatMoney(invoice.totalDue),
+              valueStyle: AppTypography.moneyKpi(theme),
+            ),
+            _Row(
+              'Balance',
+              formatMoney(invoice.balance),
+              valueStyle: AppTypography.moneyRow(theme),
+            ),
             _Row('Date', invoice.date?.label ?? 'No date'),
             _Row('Buyer', invoice.buyer ?? buyerHint ?? 'Not recorded'),
           ],
@@ -506,42 +516,17 @@ class _DraftPreview extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row(this.label, this.value, {this.strong = false});
+  const _Row(this.label, this.value, {this.valueStyle});
 
   final String label;
   final String value;
-  final bool strong;
+  final TextStyle? valueStyle;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      container: true,
-      label: value.isEmpty ? label : '$label, $value',
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
-            const SizedBox(width: 12),
-            Flexible(
-              child: Text(
-                value,
-                textAlign: TextAlign.end,
-                style: strong
-                    ? theme.textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      )
-                    : theme.textTheme.bodyMedium,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: FactRow(label, value, valueStyle: valueStyle),
+  );
 }
 
 /// The one "still being prepared" notice over the versions.
