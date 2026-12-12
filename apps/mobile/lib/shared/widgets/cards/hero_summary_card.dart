@@ -3,7 +3,8 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 
 /// The one `primary` card on a tab root (spec 2.4): kicker, a big server
-/// amount, a helper, up to two translucent pills and a full-width CTA.
+/// amount, a helper, up to two translucent pills and a full-width, quiet
+/// action.
 class HeroSummaryCard extends StatelessWidget {
   const HeroSummaryCard({
     super.key,
@@ -70,8 +71,9 @@ class HeroSummaryCard extends StatelessWidget {
                 Text(
                   kicker.toUpperCase(),
                   semanticsLabel: kicker,
-                  style: AppTypography.kicker(theme)
-                      .copyWith(color: onHero.withValues(alpha: 0.88)),
+                  style: AppTypography.kicker(
+                    theme,
+                  ).copyWith(color: onHero.withValues(alpha: 0.88)),
                 ),
                 const SizedBox(height: AppSpacing.s8),
                 AmountText(
@@ -119,11 +121,13 @@ class HeroSummaryCard extends StatelessWidget {
           if (label != null) ...[
             const SizedBox(height: AppSpacing.s16),
             FilledButton.icon(
+              // UIUX-P4 (P1, P2): a quiet action on the card's own colour,
+              // so the amount stays the loudest thing on the screen.
               style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-                backgroundColor: colors.surface,
-                foregroundColor: colors.primary,
-                disabledBackgroundColor: onHero.withValues(alpha: 0.16),
+                minimumSize: const Size.fromHeight(48),
+                backgroundColor: onHero.withValues(alpha: 0.16),
+                foregroundColor: onHero,
+                disabledBackgroundColor: onHero.withValues(alpha: 0.08),
                 disabledForegroundColor: onHero.withValues(alpha: 0.82),
               ),
               onPressed: busy ? null : onAction,
