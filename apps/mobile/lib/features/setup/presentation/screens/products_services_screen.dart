@@ -13,7 +13,11 @@ import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/shared/widgets/lists/chunked_list.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
@@ -76,6 +80,8 @@ class _ProductsServicesScreenState
   }
 
   Future<void> _open(Catalog catalog, CatalogItem? item) async {
+    // An earlier "saved" snackbar must not cover the form's pinned footer.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     final saved = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => ItemFormScreen(
@@ -176,26 +182,27 @@ class _ProductsServicesScreenState
     _chunks.update(matching, resetKey: (_tab, query, _showArchived));
     final shown = _chunks.visible;
     final noun = _nouns[_tab] ?? 'item';
+    final canAdd =
+        availability != ActionAvailability.hidden &&
+        availability != ActionAvailability.readOnly;
+    final add = canAdd
+        ? FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+            onPressed:
+                availability == ActionAvailability.enabled &&
+                    catalog.newTypes.isNotEmpty
+                ? () => _open(catalog, null)
+                : null,
+            icon: const Icon(Icons.add),
+            label: const Text('Add item'),
+          )
+        : null;
+    // With nothing at all, the empty card carries the one Add button.
+    final noData = catalog.items.isEmpty;
     final header = <Widget>[
-      Semantics(
-        header: true,
-        child: Text(
-          'Products and Services',
-          style: theme.textTheme.headlineSmall,
-        ),
-      ),
-      const SizedBox(height: 12),
-      if (availability != ActionAvailability.hidden &&
-          availability != ActionAvailability.readOnly)
-        FilledButton.icon(
-          onPressed:
-              availability == ActionAvailability.enabled &&
-                  catalog.newTypes.isNotEmpty
-              ? () => _open(catalog, null)
-              : null,
-          icon: const Icon(Icons.add),
-          label: const Text('Add item'),
-        ),
+      if (add != null && !noData) add,
       if (availability != ActionAvailability.enabled) ...[
         const SizedBox(height: 8),
         Text(
@@ -205,10 +212,17 @@ class _ProductsServicesScreenState
         ),
       ],
       const SizedBox(height: 12),
-      if (shown.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('No items match.', textAlign: TextAlign.center),
+      if (noData) ...[
+        const AppEmptyState(
+          kind: EmptyKind.noData,
+          message: 'There are no items in this workspace yet.',
+        ),
+        if (add != null) ...[const SizedBox(height: 12), add],
+      ] else if (shown.isEmpty)
+        AppEmptyState(
+          kind: EmptyKind.noMatch,
+          message: 'No items match.',
+          onClearFilters: _filtered ? _clearFilters : null,
         ),
     ];
     final count = query.isEmpty
@@ -221,6 +235,10 @@ class _ProductsServicesScreenState
         ListFilterBar(
           top: [
             SegmentedButton<String>(
+              style: const ButtonStyle(
+                minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+              ),
+              expandedInsets: EdgeInsets.zero,
               segments: [
                 const ButtonSegment(value: 'Product', label: Text('Products')),
                 const ButtonSegment(value: 'Service', label: Text('Services')),
@@ -234,14 +252,10 @@ class _ProductsServicesScreenState
               },
             ),
           ],
-          search: TextField(
+          search: ListSearchField(
             controller: _search,
+            labelText: 'Search items',
             onChanged: (_) => _onSearchChanged(),
-            decoration: const InputDecoration(
-              labelText: 'Search items',
-              prefixIcon: Icon(Icons.search),
-              border: OutlineInputBorder(),
-            ),
           ),
           below: [
             SwitchListTile(
@@ -299,34 +313,20 @@ class _ProductsServicesScreenState
   }
 
   Widget _tile(Catalog catalog, CatalogItem item) => Card(
-    child: ListTile(
+    margin: const EdgeInsets.only(bottom: 8),
+    clipBehavior: Clip.antiAlias,
+    child: EntityRowTile(
+      icon: Icons.inventory_2_outlined,
+      title: item.name,
+      subtitle: [
+        if (item.sku.isNotEmpty) item.sku,
+        if (item.unit.isNotEmpty) item.unit,
+        'Price ${item.unitPrice}',
+      ].join(' · '),
+      status: item.active ? null : item.status,
+      statusTone: StatusTone.tag,
       onTap: () => _open(catalog, item),
-      title: Text(item.name),
-      subtitle: Text(
-        [
-          if (item.sku.isNotEmpty) item.sku,
-          if (item.unit.isNotEmpty) item.unit,
-          'Price ${item.unitPrice}',
-        ].join(' · '),
-      ),
-      trailing: item.active ? null : _Tag(item.status),
     ),
-  );
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(
-      border: Border.all(color: Theme.of(context).colorScheme.outline),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Text(label, style: Theme.of(context).textTheme.labelSmall),
   );
 }
 
@@ -373,6 +373,13 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
   /// The intent's key, kept until the server answers (P08, P09).
   String? _key;
 
+  final _formScroll = ScrollController();
+
+  /// The banner sits at the top of the form; Save is pinned at the bottom.
+  void _showBanner() {
+    if (_formScroll.hasClients) _formScroll.jumpTo(0);
+  }
+
   CatalogItem? get _saved => widget.item;
 
   @override
@@ -405,6 +412,7 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
     for (final c in _text.values) {
       c.dispose();
     }
+    _formScroll.dispose();
     super.dispose();
   }
 
@@ -461,6 +469,7 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
               : 'Not saved. Your entries are kept. Try again.';
         }
       });
+      _showBanner();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -479,6 +488,7 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
           ..addAll(errors);
         _banner = 'Not saved. Check the highlighted fields.';
       });
+      _showBanner();
       return;
     }
     await _send(values, done: _saved == null ? 'Item added' : 'Item saved');
@@ -554,117 +564,115 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         ),
         title: Text(saved == null ? 'Add item' : 'Item'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (availability != ActionAvailability.enabled)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                disabledReason(availability) ??
-                    'Your account can view this item but not change it.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          if (typeOptions.isNotEmpty) ...[
-            _choice(
-              'Item type',
-              'type',
-              _type,
-              typeOptions,
-              canEdit,
-              (v) => _type = v,
-            ),
-            const SizedBox(height: 12),
-          ],
-          for (final (key, label, keyboard) in _textFields)
-            if (key != 'sku' || _type == 'Product') ...[
-              TextFormField(
-                controller: _text[key],
-                enabled: canEdit,
-                keyboardType: keyboard,
-                maxLines: key == 'notes' || key == 'description' ? null : 1,
-                decoration: InputDecoration(
-                  labelText: label,
-                  errorText: _errors[key],
-                  errorMaxLines: 3,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (key == 'sku' && saved != null && saved.barcode.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Barcode ${saved.barcode} (derived from the SKU)',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-            ],
-          _choice(
-            'Discountable',
-            'discountable',
-            _discountable,
-            const ['Yes', 'No'],
-            canEdit,
-            (v) => _discountable = v,
-          ),
-          const SizedBox(height: 12),
-          if (!archived) ...[
-            _choice(
-              'Status',
-              'status',
-              _status,
-              itemStatuses,
-              canEdit,
-              (v) => _status = v,
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (saved != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'Statutory benefit classification: ${saved.statutoryLabel}. '
-                'It is reviewed with evidence on the web and kept as saved.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          if (_banner case final banner?)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                banner,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
-          const SizedBox(height: 12),
-          if (availability != ActionAvailability.hidden &&
-              availability != ActionAvailability.readOnly) ...[
-            FilledButton(
-              onPressed: canEdit ? _save : null,
-              child: Text(
-                _busy
+      body: SectionedFormLayout(
+        controller: _formScroll,
+        banner: _banner == null ? null : FormErrorBanner(message: _banner!),
+        footer:
+            availability == ActionAvailability.hidden ||
+                availability == ActionAvailability.readOnly
+            ? null
+            : StickyFormFooter(
+                primaryLabel: _busy
                     ? 'Saving…'
                     : saved == null
                     ? 'Add item'
                     : 'Save item',
-              ),
-            ),
-            if (saved != null) ...[
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: canEdit
+                onPrimary: canEdit ? _save : null,
+                secondaryLabel: saved == null
+                    ? null
+                    : archived
+                    ? 'Restore item'
+                    : 'Archive item',
+                onSecondary: canEdit
                     ? () => _setStatus(archived ? 'Active' : 'Archived')
                     : null,
-                child: Text(archived ? 'Restore item' : 'Archive item'),
               ),
+        sections: [
+          if (availability != ActionAvailability.enabled)
+            Text(
+              disabledReason(availability) ??
+                  'Your account can view this item but not change it.',
+              style: theme.textTheme.bodySmall,
+            ),
+          FormSection(
+            title: 'Basics',
+            children: [
+              if (typeOptions.isNotEmpty)
+                _choice(
+                  'Item type',
+                  'type',
+                  _type,
+                  typeOptions,
+                  canEdit,
+                  (v) => _type = v,
+                ),
+              _field('name', canEdit),
+              _field('description', canEdit),
+              if (_type == 'Product') _field('sku', canEdit),
+              if (_type == 'Product' &&
+                  saved != null &&
+                  saved.barcode.isNotEmpty)
+                Text(
+                  'Barcode ${saved.barcode} (derived from the SKU)',
+                  style: theme.textTheme.bodySmall,
+                ),
+              _field('unit', canEdit),
             ],
-          ],
-          const SizedBox(height: 24),
+          ),
+          FormSection(
+            title: 'Pricing & tax',
+            children: [
+              _field('unitPrice', canEdit),
+              _field('cost', canEdit),
+              _choice(
+                'Discountable',
+                'discountable',
+                _discountable,
+                const ['Yes', 'No'],
+                canEdit,
+                (v) => _discountable = v,
+              ),
+              if (saved != null)
+                Text(
+                  'Statutory benefit classification: '
+                  '${saved.statutoryLabel}. '
+                  'It is reviewed with evidence on the web and kept as saved.',
+                  style: theme.textTheme.bodySmall,
+                ),
+            ],
+          ),
+          FormSection(
+            title: 'Status',
+            children: [
+              if (!archived)
+                _choice(
+                  'Status',
+                  'status',
+                  _status,
+                  itemStatuses,
+                  canEdit,
+                  (v) => _status = v,
+                ),
+              _field('notes', canEdit),
+            ],
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _field(String key, bool canEdit) {
+    final (_, label, keyboard) = _textFields.firstWhere((f) => f.$1 == key);
+    return TextFormField(
+      controller: _text[key],
+      enabled: canEdit,
+      keyboardType: keyboard,
+      maxLines: key == 'notes' || key == 'description' ? null : 1,
+      decoration: InputDecoration(
+        labelText: label,
+        errorText: _errors[key],
+        errorMaxLines: 3,
+        border: const OutlineInputBorder(),
       ),
     );
   }

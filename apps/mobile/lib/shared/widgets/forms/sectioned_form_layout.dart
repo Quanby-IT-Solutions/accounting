@@ -23,29 +23,43 @@ class SectionedFormLayout extends StatelessWidget {
   final ScrollController? controller;
   final EdgeInsetsGeometry padding;
 
+  /// Below this body height (large text with the keyboard up) the footer
+  /// scrolls with the form instead of covering it (REL-2).
+  static const compactHeight = 320.0;
+
   @override
   Widget build(BuildContext context) {
     final top = banner;
     final bottom = footer;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            controller: controller,
-            padding: padding,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            children: [
-              if (top != null) ...[top, const SizedBox(height: 16)],
-              for (var i = 0; i < sections.length; i++) ...[
-                if (i > 0) const SizedBox(height: 16),
-                sections[i],
-              ],
-            ],
-          ),
-        ),
-        ?bottom,
-      ],
+    return LayoutBuilder(
+      builder: (context, box) {
+        final pinned = box.maxHeight >= compactHeight;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                controller: controller,
+                padding: padding,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  if (top != null) ...[top, const SizedBox(height: 16)],
+                  for (var i = 0; i < sections.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 16),
+                    sections[i],
+                  ],
+                  if (!pinned && bottom != null) ...[
+                    const SizedBox(height: 16),
+                    bottom,
+                  ],
+                ],
+              ),
+            ),
+            if (pinned) ?bottom,
+          ],
+        );
+      },
     );
   }
 }

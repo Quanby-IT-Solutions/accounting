@@ -14,7 +14,11 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/shared/widgets/lists/chunked_list.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// The web form's rules (Customers page `validateDraft`), checked before
@@ -65,6 +69,8 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   }
 
   Future<void> _open(Customer? customer) async {
+    // An earlier "saved" snackbar must not cover the form's pinned footer.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     final saved = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => CustomerFormScreen(customer: customer)),
     );
@@ -150,21 +156,25 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final listed = all.where((c) => _showArchived || c.active).length;
     _chunks.update(matching, resetKey: (query, _showArchived));
     final shown = _chunks.visible;
+    final canAdd =
+        availability != ActionAvailability.hidden &&
+        availability != ActionAvailability.readOnly;
+    final add = canAdd
+        ? FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+            onPressed: availability == ActionAvailability.enabled
+                ? () => _open(null)
+                : null,
+            icon: const Icon(Icons.add),
+            label: const Text('Add customer'),
+          )
+        : null;
+    // With nothing at all, the empty card carries the one Add button.
+    final noData = all.isEmpty;
     final header = <Widget>[
-      Semantics(
-        header: true,
-        child: Text('Customers', style: theme.textTheme.headlineSmall),
-      ),
-      const SizedBox(height: 12),
-      if (availability != ActionAvailability.hidden &&
-          availability != ActionAvailability.readOnly)
-        FilledButton.icon(
-          onPressed: availability == ActionAvailability.enabled
-              ? () => _open(null)
-              : null,
-          icon: const Icon(Icons.add),
-          label: const Text('Add customer'),
-        ),
+      if (add != null && !noData) add,
       if (availability != ActionAvailability.enabled) ...[
         const SizedBox(height: 8),
         Text(
@@ -174,10 +184,17 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
         ),
       ],
       const SizedBox(height: 12),
-      if (shown.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('No customers match.', textAlign: TextAlign.center),
+      if (noData) ...[
+        const AppEmptyState(
+          kind: EmptyKind.noData,
+          message: 'There are no customers in this workspace yet.',
+        ),
+        if (add != null) ...[const SizedBox(height: 12), add],
+      ] else if (shown.isEmpty)
+        AppEmptyState(
+          kind: EmptyKind.noMatch,
+          message: 'No customers match.',
+          onClearFilters: _filtered ? _clearFilters : null,
         ),
     ];
     final count = query.isEmpty
@@ -189,14 +206,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListFilterBar(
-          search: TextField(
+          search: ListSearchField(
             controller: _search,
+            labelText: 'Search customers',
             onChanged: (_) => _onSearchChanged(),
-            decoration: const InputDecoration(
-              labelText: 'Search customers',
-              prefixIcon: Icon(Icons.search),
-              border: OutlineInputBorder(),
-            ),
           ),
           below: [
             SwitchListTile(
@@ -251,42 +264,37 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     );
   }
 
-  Widget _tile(Customer customer) => Card(
-    child: ListTile(
-      onTap: () => _open(customer),
-      title: Text(customer.name),
-      subtitle: Text(
-        '${customer.customerNo} · ${customer.type}\n'
-        'AR: ${customer.arStatus} · Credit limit ${customer.creditLimit}',
-      ),
-      isThreeLine: true,
-      trailing: Wrap(
-        spacing: 4,
-        direction: Axis.vertical,
-        crossAxisAlignment: WrapCrossAlignment.end,
-        children: [
-          if (customer.protected) const _Tag('Protected'),
-          if (!customer.active) _Tag(customer.status),
+  Widget _tile(Customer customer) {
+    final tin = customer.text('tin');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      child: EntityRowTile(
+        icon: Icons.person_outline,
+        title: customer.name,
+        subtitle: tin.isEmpty
+            ? customer.customerNo
+            : '${customer.customerNo} · $tin',
+        thirdLine:
+            '${customer.type} · AR: ${customer.arStatus} · '
+            'Credit limit ${customer.creditLimit}',
+        status: !customer.active
+            ? customer.status
+            : customer.protected
+            ? 'Protected'
+            : null,
+        statusTone: StatusTone.tag,
+        footer: [
+          if (customer.protected && !customer.active)
+            const Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: StatusPill('Protected', tone: StatusTone.tag),
+            ),
         ],
+        onTap: () => _open(customer),
       ),
-    ),
-  );
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(
-      border: Border.all(color: Theme.of(context).colorScheme.outline),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Text(label, style: Theme.of(context).textTheme.labelSmall),
-  );
+    );
+  }
 }
 
 const _textFields = <(String, String, TextInputType)>[
@@ -327,6 +335,13 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   /// The intent's key, kept until the server answers (P08, P09).
   String? _key;
 
+  final _formScroll = ScrollController();
+
+  /// The banner sits at the top of the form; Save is pinned at the bottom.
+  void _showBanner() {
+    if (_formScroll.hasClients) _formScroll.jumpTo(0);
+  }
+
   Customer? get _saved => widget.customer;
   bool get _protected => _saved?.protected ?? false;
 
@@ -354,6 +369,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     for (final c in _text.values) {
       c.dispose();
     }
+    _formScroll.dispose();
     super.dispose();
   }
 
@@ -409,6 +425,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
               : 'Not saved. Your entries are kept. Try again.';
         }
       });
+      _showBanner();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -427,6 +444,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
           ..addAll(errors);
         _banner = 'Not saved. Check the highlighted fields.';
       });
+      _showBanner();
       return;
     }
     await _send(
@@ -504,28 +522,45 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         ),
         title: Text(saved == null ? 'Add customer' : 'Customer'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_protected)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: Text(
-                'Protected walk-in record: its number, type, name and status '
-                "can't be changed, and it can't be archived.",
+      body: SectionedFormLayout(
+        controller: _formScroll,
+        banner: _banner == null ? null : FormErrorBanner(message: _banner!),
+        footer:
+            availability == ActionAvailability.hidden ||
+                availability == ActionAvailability.readOnly
+            ? null
+            : StickyFormFooter(
+                primaryLabel: _busy
+                    ? 'Saving…'
+                    : saved == null
+                    ? 'Add customer'
+                    : 'Save customer',
+                onPrimary: canEdit ? _save : null,
+                secondaryLabel: saved == null || _protected
+                    ? null
+                    : saved.active
+                    ? 'Archive customer'
+                    : 'Restore customer',
+                onSecondary: canEdit && saved != null
+                    ? () => _setStatus(saved.active ? 'Archived' : 'Active')
+                    : null,
               ),
+        sections: [
+          if (_protected)
+            const Text(
+              'Protected walk-in record: its number, type, name and status '
+              "can't be changed, and it can't be archived.",
             ),
           if (availability != ActionAvailability.enabled)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                disabledReason(availability) ??
-                    'Your account can view this customer but not change it.',
-                style: theme.textTheme.bodySmall,
-              ),
+            Text(
+              disabledReason(availability) ??
+                  'Your account can view this customer but not change it.',
+              style: theme.textTheme.bodySmall,
             ),
-          for (final (key, label, keyboard) in _textFields) ...[
-            if (key == 'name') ...[
+          FormSection(
+            title: 'Identity',
+            children: [
+              _field('customerNo', canEdit, locked),
               _choice(
                 'Customer type',
                 'type',
@@ -534,22 +569,21 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                 canEdit && !_protected,
                 (v) => _type = v,
               ),
-              const SizedBox(height: 12),
+              _field('name', canEdit, locked),
             ],
-            TextFormField(
-              controller: _text[key],
-              enabled: canEdit && !locked.contains(key),
-              keyboardType: keyboard,
-              maxLines: key == 'notes' || key == 'address' ? null : 1,
-              decoration: InputDecoration(
-                labelText: label,
-                errorText: _errors[key],
-                errorMaxLines: 3,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (key == 'creditLimit') ...[
+          ),
+          FormSection(title: 'Tax', children: [_field('tin', canEdit, locked)]),
+          FormSection(
+            title: 'Contact & address',
+            children: [
+              for (final key in const ['email', 'phone', 'address'])
+                _field(key, canEdit, locked),
+            ],
+          ),
+          FormSection(
+            title: 'Status',
+            children: [
+              _field('creditLimit', canEdit, locked),
               _choice(
                 'AR status',
                 'arStatus',
@@ -559,46 +593,26 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                 canEdit && !_protected,
                 (v) => _arStatus = v,
               ),
-              const SizedBox(height: 12),
+              _field('notes', canEdit, locked),
             ],
-          ],
-          if (_banner case final banner?)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                banner,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
-          const SizedBox(height: 12),
-          if (availability != ActionAvailability.hidden &&
-              availability != ActionAvailability.readOnly) ...[
-            FilledButton(
-              onPressed: canEdit ? _save : null,
-              child: Text(
-                _busy
-                    ? 'Saving…'
-                    : saved == null
-                    ? 'Add customer'
-                    : 'Save customer',
-              ),
-            ),
-            if (saved != null && !_protected) ...[
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: canEdit
-                    ? () => _setStatus(saved.active ? 'Archived' : 'Active')
-                    : null,
-                child: Text(
-                  saved.active ? 'Archive customer' : 'Restore customer',
-                ),
-              ),
-            ],
-          ],
-          const SizedBox(height: 24),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _field(String key, bool canEdit, Set<String> locked) {
+    final (_, label, keyboard) = _textFields.firstWhere((f) => f.$1 == key);
+    return TextFormField(
+      controller: _text[key],
+      enabled: canEdit && !locked.contains(key),
+      keyboardType: keyboard,
+      maxLines: key == 'notes' || key == 'address' ? null : 1,
+      decoration: InputDecoration(
+        labelText: label,
+        errorText: _errors[key],
+        errorMaxLines: 3,
+        border: const OutlineInputBorder(),
       ),
     );
   }
