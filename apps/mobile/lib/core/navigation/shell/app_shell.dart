@@ -434,7 +434,15 @@ class _ShellTraversal extends Action<Intent> {
     final next = forward
         ? nodes[(index + 1) % nodes.length]
         : nodes[(index <= 0 ? nodes.length : index) - 1];
-    next.requestFocus();
+    // REL-4: as Flutter's own traversal does, scroll the new focus into
+    // view. A lazy list builds its next rows only once scrolled to, so
+    // without this Tab never reached the rows below the fold.
+    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+      next,
+      alignmentPolicy: forward
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+          : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
     return null;
   }
 }
