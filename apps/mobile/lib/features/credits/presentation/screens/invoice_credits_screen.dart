@@ -18,6 +18,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_document
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
@@ -399,21 +400,10 @@ class CreditFacts extends StatelessWidget {
   Widget build(BuildContext context) => GroupedListCard(
     children: [
       for (final (label, value) in rows)
-        Semantics(
-          container: true,
-          label: '$label, $value',
-          excludeSemantics: true,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: Text(label)),
-                const SizedBox(width: 12),
-                Flexible(child: Text(value, textAlign: TextAlign.end)),
-              ],
-            ),
-          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          // UIUX-P4 (P1): a status is a word and an icon, not plain text.
+          child: FactRow(label, value, status: label == 'Status'),
         ),
     ],
   );
