@@ -77,6 +77,7 @@ expect:
 | 5 | iOS, after erasing | the 6 left | `workspace_cache`, `dashboard` passed; `invoice_register` AC4 and AC5 passed (its INV-1 browsing case expects a row the shorter screen had not built); `second_factor`, `password_change`, `offline_sign_out` failed | **Test:** inbox host; Save behind the real keyboard; the sandbox's password-change account already used |
 | 6 | iOS, fresh sandbox | `second_factor`, `password_change`, `offline_sign_out` | **All passed**, after the test fixes above (`offline_sign_out` needed the keyboard closed first; one diagnostic run showed the lazy list unbuilding Save) | |
 | 7 | Android | `offline_sign_out`, `second_factor` (edited tests) | **Passed** | |
+| 8 | Android and iOS, fresh sandbox | `invoice_register` with a scroll fix (INV-1 case) | Android 3 of 3 passed; iOS timed out in AC1–AC3, with AC4 and AC5 failing after it | Fix reverted; see Gaps |
 
 **Logs:** 0 Flutter errors in Android logcat and in the iOS app log, and no
 secret values.
@@ -99,10 +100,21 @@ secret values.
 - **Approved deep links on iOS:** N/A on the simulator. They need an
   associated domain served for a real host; it is a store-release check
   (REL-6).
-- **`invoice_register_test` AC1–AC3 on iOS** (INV-1, outside this matrix):
-  the test expects a row built without scrolling. On the iPhone's shorter
-  screen that row is below the fold. The test should scroll first, as
-  `offline_sign_out_test` now does (follow-up).
+- **`invoice_register_test` AC1–AC3 on iOS** (INV-1's browsing case, not a
+  REL-4 row):
+  - **The failure:** on the iPhone simulator the test expects invoice
+    `0000770001` built without scrolling, but the register's header pushes
+    it below the fold.
+  - **A fix attempt** (scroll to the row; scroll back before the actions
+    check) passed on Android, 3 of 3, but timed out on iOS at 4 minutes, and
+    AC4 and AC5 failed after that timeout. It was reverted, so the test is
+    unchanged.
+  - **The REL-4 row is still evidenced:** "Foreign company/branch IDs" rests
+    on AC4 and AC5, which passed on iOS in run 5 (the file ended with 2
+    passed, 1 failed), and on `workspace_switch_test`'s refused forced
+    switch (iOS run 4).
+  - **Next action:** debug the browsing case on iOS under INV-1, with at
+    least 6 GB of free disk for the iOS build.
 - **Disk space:** the machine ran out of disk twice during the iOS builds.
   The build output and this project's DerivedData were removed after the
   runs.
