@@ -11,7 +11,10 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -163,21 +166,29 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
 
     final List<Widget> lead = sources.when(
       skipLoadingOnRefresh: false,
-      loading: () => const [StateView(ViewState.loading)],
+      loading: () => const [AppLoadingSkeleton()],
       error: (error, _) => [
         if (isCreditRefusal(error))
-          const StateView(ViewState.denied)
+          const AppErrorState(ViewState.denied)
         else
-          StateView(viewStateForError(error), onRetry: reload),
+          AppErrorState(viewStateForError(error), onRetry: reload),
       ],
       data: (state) => [
         if (state.rows.isEmpty && !state.hasMore)
-          StateView(
-            ViewState.empty,
-            message: ref.watch(creditSourceSearchProvider).isEmpty
-                ? 'There are no issued invoices in this workspace yet.'
-                : 'No issued invoices match this search.',
-          ),
+          if (ref.watch(creditSourceSearchProvider).isEmpty)
+            const AppEmptyState(
+              kind: EmptyKind.noData,
+              message: 'There are no issued invoices in this workspace yet.',
+            )
+          else
+            AppEmptyState(
+              kind: EmptyKind.noMatch,
+              message: 'No issued invoices match this search.',
+              onClearFilters: () {
+                _search.clear();
+                _setSearch('');
+              },
+            ),
       ],
     );
     final footer = data == null
@@ -204,24 +215,12 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListFilterBar(
-          search: TextField(
+          search: ListSearchField(
             controller: _search,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              labelText: 'Search invoices',
-              prefixIcon: const Icon(Icons.search),
-              border: const OutlineInputBorder(),
-              suffixIcon: IconButton(
-                tooltip: 'Clear search',
-                icon: const Icon(Icons.clear),
-                onPressed: () {
-                  _search.clear();
-                  _setSearch('');
-                },
-              ),
-            ),
+            labelText: 'Search invoices',
             onChanged: _onSearchChanged,
             onSubmitted: _setSearch,
+            onCleared: () => _setSearch(''),
           ),
           countText: count,
         ),
@@ -239,7 +238,12 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
                   controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(
+                    16,
+                    8,
+                    16,
+                    AppLayout.navClearance,
+                  ),
                   itemCount: itemCount,
                   itemBuilder: (context, index) {
                     if (index < header.length) return header[index];
@@ -277,22 +281,19 @@ class _SourceTile extends StatelessWidget {
     void open() =>
         context.push('/credit-memos/invoices/${row.id}', extra: row.number);
     return Card(
-      child: Semantics(
-        container: true,
-        button: true,
-        label:
+      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(bottom: AppSpacing.s8),
+      child: EntityRowTile(
+        icon: Icons.receipt_long_outlined,
+        title: 'Invoice ${row.number}',
+        subtitle: '$date · $buyer',
+        amount: row.total,
+        status: row.statusLabel,
+        showChevron: true,
+        semanticsLabel:
             'Invoice ${row.number}, $buyer, $date, ${row.statusLabel}, '
             'total $total. Open its credit memos and refunds.',
-        excludeSemantics: true,
         onTap: open,
-        child: ListTile(
-          onTap: open,
-          leading: const Icon(Icons.receipt_long_outlined),
-          title: Text('Invoice ${row.number}'),
-          subtitle: Text('$buyer\n$date · ${row.statusLabel} · $total'),
-          isThreeLine: true,
-          trailing: const Icon(Icons.chevron_right),
-        ),
       ),
     );
   }

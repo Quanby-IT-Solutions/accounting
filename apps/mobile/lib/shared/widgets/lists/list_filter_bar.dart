@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
@@ -244,8 +245,11 @@ class ListSearchField extends StatelessWidget {
     this.onSubmitted,
     this.onCleared,
     this.focusNode,
+    this.maxLength,
   });
 
+  /// The most characters accepted.
+  final int? maxLength;
   final TextEditingController controller;
   final String labelText;
   final String? hintText;
@@ -268,6 +272,9 @@ class ListSearchField extends StatelessWidget {
       builder: (context, value, _) => TextField(
         controller: controller,
         focusNode: focusNode,
+        inputFormatters: [
+          if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
+        ],
         textInputAction: TextInputAction.search,
         onChanged: onChanged,
         onSubmitted: onSubmitted,

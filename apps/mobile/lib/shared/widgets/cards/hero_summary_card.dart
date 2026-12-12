@@ -16,6 +16,8 @@ class HeroSummaryCard extends StatelessWidget {
     this.onAction,
     this.busy = false,
     this.disabledReason,
+    this.semanticsLabel,
+    this.message,
   });
 
   final String kicker;
@@ -36,6 +38,12 @@ class HeroSummaryCard extends StatelessWidget {
   /// Why the action is disabled, shown under it.
   final String? disabledReason;
 
+  /// Reads the kicker and amount as one node with this label.
+  final String? semanticsLabel;
+
+  /// Shown under the action, such as an export result.
+  final Widget? message;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -53,7 +61,8 @@ class HeroSummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          MergeSemantics(
+          _Summary(
+            label: semanticsLabel,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -61,9 +70,8 @@ class HeroSummaryCard extends StatelessWidget {
                 Text(
                   kicker.toUpperCase(),
                   semanticsLabel: kicker,
-                  style: AppTypography.kicker(
-                    theme,
-                  ).copyWith(color: onHero.withValues(alpha: 0.88)),
+                  style: AppTypography.kicker(theme)
+                      .copyWith(color: onHero.withValues(alpha: 0.88)),
                 ),
                 const SizedBox(height: AppSpacing.s8),
                 AmountText(
@@ -138,8 +146,26 @@ class HeroSummaryCard extends StatelessWidget {
               ),
             ],
           ],
+          ?message,
         ],
       ),
     );
   }
+}
+
+class _Summary extends StatelessWidget {
+  const _Summary({required this.label, required this.child});
+
+  final String? label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => label == null
+      ? MergeSemantics(child: child)
+      : Semantics(
+          container: true,
+          label: label,
+          excludeSemantics: true,
+          child: child,
+        );
 }

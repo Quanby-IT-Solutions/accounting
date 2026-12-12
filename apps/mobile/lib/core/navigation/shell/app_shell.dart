@@ -6,6 +6,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
@@ -183,7 +185,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     required bool formOpen,
   }) {
     final tabRoot = isTabRoot(location);
-    final title = tabRootTitle(location);
     // Forms and editors hide the pill (spec 2.1, U2): more room, and no
     // accidental tab tap out of a half-filled form.
     final showNav = current != null && !formOpen && !hidesShellNav(location);
@@ -210,7 +211,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             const _UnconfirmedAccessNotice(),
             // Always in the tree (empty off a tab root), so the page below
             // keeps its place and its state when the title comes and goes.
-            _TabRootTitleSlot(title),
+            TabRootTitleSlot(location),
             Expanded(
               // Its own semantics container: the nested navigator's route
               // blocks the semantics of whatever is painted before it in the
@@ -245,18 +246,59 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
-/// The tab root's large title, or nothing off a tab root.
-class _TabRootTitleSlot extends StatelessWidget {
-  const _TabRootTitleSlot(this.title);
+/// The tab root's large title, or nothing off a tab root. The Dashboard
+/// carries today's Manila date; Invoices carries its "⋯" menu.
+class TabRootTitleSlot extends ConsumerWidget {
+  const TabRootTitleSlot(this.location, {super.key});
 
-  final ({String lead, String emphasis})? title;
+  final String location;
 
   @override
-  Widget build(BuildContext context) {
-    final t = title;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = tabRootTitle(location);
     if (t == null) return const SizedBox.shrink();
-    return AppScreenTitle(lead: t.lead, emphasis: t.emphasis);
+    final scan =
+        location == '/invoices' &&
+        (ref.watch(accessProvider).value?.can(Capability.invoiceRegisterView) ??
+            false);
+    return AppScreenTitle(
+      lead: t.lead,
+      emphasis: t.emphasis,
+      dateline: location == '/dashboard'
+          ? manilaDateline(ref.watch(dashboardClockProvider)())
+          : null,
+      trailing: scan
+          ? PopupMenuButton<String>(
+              tooltip: 'More actions',
+              icon: const Icon(Icons.more_horiz),
+              onSelected: (path) => context.push(path),
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: '/invoices/scan',
+                  child: ListTile(
+                    leading: Icon(Icons.qr_code_scanner),
+                    title: Text('Scan invoice QR'),
+                  ),
+                ),
+              ],
+            )
+          : null,
+    );
   }
+}
+
+/// "Saturday, December 12": the Manila calendar day of [now].
+String manilaDateline(DateTime now) {
+  final day = BusinessDate.todayInManila(now).toUtcMidnight();
+  const weekdays = [
+    'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+    'Sunday', //
+  ];
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June', 'July',
+    'August', 'September', 'October', 'November', 'December', //
+  ];
+  return '${weekdays[day.weekday - 1]}, ${months[day.month - 1]} ${day.day}';
 }
 
 /// Whether the floating nav is hidden on [location] (spec 2.1 "Nav" N):
@@ -478,8 +520,10 @@ class DestinationActions extends ConsumerWidget {
               )
               case final availability
               when availability != ActionAvailability.hidden) ...[
-            const SizedBox(height: 24),
-            FilledButton.icon(
+            const SizedBox(height: 12),
+            (action == destination.actions.first
+                ? FilledButton.icon
+                : FilledButton.tonalIcon)(
               onPressed: availability != ActionAvailability.enabled
                   ? null
                   : action.route != null

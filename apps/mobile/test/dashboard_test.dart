@@ -448,14 +448,15 @@ void main() {
           find.semantics.byLabel(RegExp(r'^Report period, Dec 1, 2026')),
           findsOne,
         );
-        for (final label in [
-          'Invoice status',
-          'Email status',
-          'Search',
-          'Branch',
-        ]) {
+        // T2: the status, email and branch filters are in the filter sheet.
+        expect(find.text('Search'), findsWidgets, reason: 'Search');
+        await tester.tap(find.byTooltip('Filters'));
+        await tester.pumpAndSettle();
+        for (final label in ['Invoice status', 'Email status', 'Branch']) {
           expect(find.text(label), findsWidgets, reason: label);
         }
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
         // Keyboard: Tab reaches the period field and the search field.
         var reachedSearch = false;
         for (var i = 0; i < 30 && !reachedSearch; i++) {

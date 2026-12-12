@@ -136,6 +136,27 @@ void main() {
     return client;
   }
 
+  /// Scrolls the register's rows (the scroll view holding the invoice
+  /// cards) until [text] is built, with plain pumps so it cannot hang.
+  Future<void> revealRow(
+    WidgetTester tester,
+    String text, {
+    bool up = false,
+  }) async {
+    final rows = find
+        .ancestor(
+          of: find.byType(Card).first,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    for (var i = 0; i < 30 && find.text(text).evaluate().isEmpty; i++) {
+      await tester.drag(rows, Offset(0, up ? 150 : -150));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(text), findsOneWidget, reason: '$text is in the register');
+  }
+
   Future<void> until(WidgetTester tester, Finder finder) async {
     for (var i = 0; i < 160 && finder.evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 250));
@@ -237,7 +258,13 @@ void main() {
       expect(first.uri.queryParameters, {'limit': '25', 'offset': '0'});
 
       await search(tester, _tag);
-      await until(tester, find.text('0000770001'));
+      // The search keeps the keyboard up on a real device; with it the list
+      // is short and (iPhone simulator) the filter bar scrolls on its own.
+      // Close it, then bring the issued row into view (REL-4).
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await until(tester, find.byType(Card));
+      await revealRow(tester, '0000770001');
       expect(network.lists.last.uri.queryParameters['search'], _tag);
       expect(network.lists.last.status, 200);
       // Leading zeros kept; amounts as sent; each source labelled.
@@ -275,6 +302,8 @@ void main() {
             .toSet(),
         InvoiceSource.values.toSet(),
       );
+      // Back to the issued row, which may have scrolled out of view.
+      await revealRow(tester, '0000770001', up: true);
       // Another branch's invoice is not in staff's register.
       expect(find.text('0000770005'), findsNothing);
       // Only the issued electronic row has actions.

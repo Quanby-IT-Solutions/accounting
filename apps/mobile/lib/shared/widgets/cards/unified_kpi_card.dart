@@ -5,7 +5,15 @@ import 'package:mobile/shared/widgets/amount_text.dart';
 /// One cell of a [UnifiedKpiCard]: a kicker label, a server value and a
 /// one-line helper.
 class KpiItem {
-  const KpiItem({required this.label, required this.value, this.helper});
+  const KpiItem({
+    required this.label,
+    required this.value,
+    this.helper,
+    this.semanticsLabel,
+  });
+
+  /// Reads the label and value as one node with this text.
+  final String? semanticsLabel;
 
   final String label;
 
@@ -87,35 +95,50 @@ class _KpiCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final helper = item.helper;
-    return MergeSemantics(
-      child: Semantics(
+    final spoken = item.semanticsLabel;
+    Widget figure = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          item.label.toUpperCase(),
+          style: AppTypography.kicker(theme),
+          semanticsLabel: item.label,
+        ),
+        const SizedBox(height: AppSpacing.s8),
+        AmountText(item.value, style: AppTypography.moneyKpi(theme)),
+      ],
+    );
+    if (spoken != null) {
+      figure = Semantics(
         container: true,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.s16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
+        label: spoken,
+        excludeSemantics: true,
+        child: figure,
+      );
+    }
+    final cell = Semantics(
+      container: true,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            figure,
+            if (helper != null) ...[
+              const SizedBox(height: AppSpacing.s4),
               Text(
-                item.label.toUpperCase(),
-                style: AppTypography.kicker(theme),
-                semanticsLabel: item.label,
+                helper,
+                style: AppTypography.helper(theme),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: AppSpacing.s8),
-              AmountText(item.value, style: AppTypography.moneyKpi(theme)),
-              if (helper != null) ...[
-                const SizedBox(height: AppSpacing.s4),
-                Text(
-                  helper,
-                  style: AppTypography.helper(theme),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );
+    return spoken == null ? MergeSemantics(child: cell) : cell;
   }
 }
