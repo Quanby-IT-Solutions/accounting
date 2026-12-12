@@ -89,14 +89,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Invoice dashboard',
-              style: theme.textTheme.headlineSmall,
-            ),
-          ),
-          const SizedBox(height: 4),
+          // The title is the shell's AppScreenTitle (UI/UX phase 0, C3).
           Text(
             'Totals from the server for the period and filters below.',
             style: theme.textTheme.bodyMedium,

@@ -2,17 +2,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
-import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 
 /// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
@@ -87,7 +88,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final items = [
       for (final tab in tabs)
         (path: tab.path, label: tab.label, icon: tab.icon),
-      (path: '/more', label: 'More', icon: Icons.menu),
+      (path: '/more', label: 'More', icon: LucideIcons.ellipsis),
     ];
     final selected = items.indexWhere(
       (item) => location == item.path || location.startsWith('${item.path}/'),
@@ -181,37 +182,39 @@ class _AppShellState extends ConsumerState<AppShell> {
     Widget body, {
     required bool formOpen,
   }) {
+    final tabRoot = isTabRoot(location);
+    final title = tabRootTitle(location);
+    // Forms and editors hide the pill (spec 2.1, U2): more room, and no
+    // accidental tab tap out of a half-filled form.
+    final showNav = current != null && !formOpen && !hidesShellNav(location);
     return Scaffold(
-      appBar: AppBar(
+      // The phase 0 pill sits in the bottom slot (the body ends above it),
+      // so no existing screen needs the 118 dp clearance yet.
+      appBar: AppCompactHeader(
+        toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
+        tabRoot: tabRoot || location == '/',
+        // A sub-screen shows its destination's name (U1).
+        title: destinationFor(location)?.label ?? 'More',
         // A sub-screen of More shows ←, which works like system Back (U1).
         // While a form is open on top, the form's own ← is the only one.
-        leading: showsShellBack(location) && !formOpen
-            ? BackButton(
-                onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
-              )
-            : null,
-        title: Text(destinationFor(location)?.label ?? 'More'),
-        actions: const [ThemeModeIconButton()],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(4),
-          child: RefreshingIndicator(
-            active:
-                (access.isLoading && current != null) ||
-                ref.watch(resumeRevalidationProvider).phase ==
-                    RevalidationPhase.checking,
-          ),
-        ),
+        showBack: showsShellBack(location) && !formOpen,
+        refreshing:
+            (access.isLoading && current != null) ||
+            ref.watch(resumeRevalidationProvider).phase ==
+                RevalidationPhase.checking,
       ),
       body: SafeArea(
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // The context every screen works in (WSP-1).
-            const WorkspaceBanner(),
             const _UnconfirmedAccessNotice(),
+            // Always in the tree (empty off a tab root), so the page below
+            // keeps its place and its state when the title comes and goes.
+            _TabRootTitleSlot(title),
             Expanded(
               // Its own semantics container: the nested navigator's route
               // blocks the semantics of whatever is painted before it in the
-              // same container, which would hide the banner from screen
+              // same container, which would hide the title from screen
               // readers (WSP-1).
               child: Semantics(
                 container: true,
@@ -228,24 +231,53 @@ class _AppShellState extends ConsumerState<AppShell> {
           ],
         ),
       ),
-      bottomNavigationBar: current == null
+      bottomNavigationBar: !showNav
           ? null
-          : NavigationBar(
+          : FloatingPillBottomNav(
+              items: items,
               selectedIndex: selected < 0 ? items.length - 1 : selected,
-              onDestinationSelected: (index) {
+              onSelected: (index) {
                 ref.invalidate(accessProvider);
                 _leaveTo(items[index].path);
               },
-              destinations: [
-                for (final item in items)
-                  NavigationDestination(
-                    icon: Icon(item.icon),
-                    label: item.label,
-                  ),
-              ],
             ),
     );
   }
+}
+
+/// The tab root's large title, or nothing off a tab root.
+class _TabRootTitleSlot extends StatelessWidget {
+  const _TabRootTitleSlot(this.title);
+
+  final ({String lead, String emphasis})? title;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = title;
+    if (t == null) return const SizedBox.shrink();
+    return AppScreenTitle(lead: t.lead, emphasis: t.emphasis);
+  }
+}
+
+/// Whether the floating nav is hidden on [location] (spec 2.1 "Nav" N):
+/// the invoice editors, historical record, QR scan, credit memo and
+/// refund requests, and the offline and paper record forms. Read-only
+/// detail screens keep it. Pushed forms hide it through `formOpen`.
+bool hidesShellNav(String location) {
+  final parts = location.split('/').where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return false;
+  return switch (parts) {
+    ['invoices', 'new'] ||
+    ['invoices', 'historical', 'new'] ||
+    ['invoices', 'scan'] ||
+    ['invoices', _, 'edit'] ||
+    ['credit-memos', 'invoices', _, 'request'] ||
+    ['credit-memos', 'invoices', _, 'refund'] ||
+    ['more', 'offline-queue', 'new'] ||
+    ['more', 'offline-queue', 'prepare'] ||
+    ['more', _, 'record'] => true,
+    _ => false,
+  };
 }
 
 /// Tells the shell when a form (an imperatively pushed route) is open on
@@ -307,38 +339,15 @@ class _UnconfirmedAccessNotice extends ConsumerWidget {
     }
     final offline = check.failure == ViewState.offline;
     final copy = StateView.defaults(check.failure ?? ViewState.failed);
-    final theme = Theme.of(context);
-    return Semantics(
-      container: true,
-      liveRegion: true,
-      child: Material(
-        color: theme.colorScheme.surfaceContainerHighest,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-          child: Row(
-            children: [
-              Icon(copy.icon, color: theme.colorScheme.onSurfaceVariant),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  offline
-                      ? 'You’re offline. Showing what was loaded earlier, '
-                            'read-only. Nothing is sent until your access is '
-                            'checked.'
-                      : 'Your access could not be checked. Showing what was '
-                            'loaded earlier, read-only.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-              TextButton(
-                onPressed: () =>
-                    ref.read(resumeRevalidationProvider.notifier).revalidate(),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppOfflineBanner(
+      icon: copy.icon,
+      message: offline
+          ? 'You’re offline. Showing what was loaded earlier, '
+                'read-only. Nothing is sent until your access is '
+                'checked.'
+          : 'Your access could not be checked. Showing what was '
+                'loaded earlier, read-only.',
+      onRetry: () => ref.read(resumeRevalidationProvider.notifier).revalidate(),
     );
   }
 }

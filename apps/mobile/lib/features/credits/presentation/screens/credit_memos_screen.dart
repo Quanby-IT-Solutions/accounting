@@ -91,7 +91,10 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
   /// After a page that adds no issued invoice, loads the next one by itself
   /// (infinite scroll cannot fire when nothing new shows), up to
   /// [_maxEmptyPages] in a row.
-  void _onSources(AsyncValue<CreditSources>? previous, AsyncValue<CreditSources> next) {
+  void _onSources(
+    AsyncValue<CreditSources>? previous,
+    AsyncValue<CreditSources> next,
+  ) {
     final state = next.value;
     if (state == null || next.isLoading || state.loadingMore) return;
     if (state.moreError != null) {
@@ -137,11 +140,8 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
     void reload() => ref.invalidate(creditSourceInvoicesProvider);
 
     // Scrolls with the rows; the search stays pinned above.
+    // The title is the shell's AppScreenTitle (UI/UX phase 0, C3).
     final header = <Widget>[
-      Semantics(
-        header: true,
-        child: Text('Credit Memos', style: theme.textTheme.headlineSmall),
-      ),
       DestinationActions(
         shellDestinations.firstWhere((d) => d.id == 'credit-memos'),
       ),

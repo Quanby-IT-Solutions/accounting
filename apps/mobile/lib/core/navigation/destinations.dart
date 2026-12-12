@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 
@@ -67,7 +68,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'dashboard',
     label: 'Dashboard',
-    icon: Icons.space_dashboard_outlined,
+    icon: LucideIcons.layoutDashboard,
     path: '/dashboard',
     group: DestinationGroup.tab,
     visible: _dashboard,
@@ -76,7 +77,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'invoices',
     label: 'Invoices',
-    icon: Icons.receipt_long_outlined,
+    icon: LucideIcons.receiptText,
     path: '/invoices',
     group: DestinationGroup.tab,
     visible: _invoices,
@@ -104,7 +105,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'credit-memos',
     label: 'Credit Memos',
-    icon: Icons.assignment_return_outlined,
+    icon: LucideIcons.fileMinus2,
     path: '/credit-memos',
     group: DestinationGroup.tab,
     visible: _creditMemos,
@@ -121,7 +122,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'company-profile',
     label: 'Company Profile',
-    icon: Icons.business_outlined,
+    icon: LucideIcons.building2,
     path: '/more/company-profile',
     group: DestinationGroup.setup,
     visible: _companyProfile,
@@ -137,7 +138,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'invoice-setup',
     label: 'Invoice Setup',
-    icon: Icons.tune,
+    icon: LucideIcons.settings2,
     path: '/more/invoice-setup',
     group: DestinationGroup.setup,
     visible: _invoiceSetup,
@@ -153,7 +154,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'tax-settings',
     label: 'Tax Settings',
-    icon: Icons.percent,
+    icon: LucideIcons.percent,
     path: '/more/tax-settings',
     group: DestinationGroup.setup,
     visible: _taxSettings,
@@ -165,7 +166,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'branch-numbering',
     label: 'Branch & Numbering',
-    icon: Icons.account_tree_outlined,
+    icon: LucideIcons.network,
     path: '/more/branch-numbering',
     group: DestinationGroup.setup,
     visible: _branchNumbering,
@@ -177,7 +178,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'terminals',
     label: 'Terminals',
-    icon: Icons.point_of_sale,
+    icon: LucideIcons.monitorSmartphone,
     path: '/more/terminals',
     group: DestinationGroup.setup,
     visible: _terminals,
@@ -193,7 +194,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'customers',
     label: 'Customers',
-    icon: Icons.people_outline,
+    icon: LucideIcons.users,
     path: '/more/customers',
     group: DestinationGroup.setup,
     visible: _customers,
@@ -209,7 +210,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'products-services',
     label: 'Products and Services',
-    icon: Icons.inventory_2_outlined,
+    icon: LucideIcons.package,
     path: '/more/products-services',
     group: DestinationGroup.setup,
     visible: _productsServices,
@@ -221,7 +222,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'user-management',
     label: 'User Management',
-    icon: Icons.manage_accounts_outlined,
+    icon: LucideIcons.userCog,
     path: '/more/user-management',
     group: DestinationGroup.setup,
     visible: _userManagement,
@@ -234,7 +235,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'offline-queue',
     label: 'Offline Queue',
-    icon: Icons.cloud_queue,
+    icon: LucideIcons.cloudOff,
     path: '/more/offline-queue',
     group: DestinationGroup.offline,
     visible: _offlineQueue,
@@ -261,7 +262,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'downtime-records',
     label: 'Downtime Records',
-    icon: Icons.history,
+    icon: LucideIcons.history,
     path: '/more/downtime-records',
     group: DestinationGroup.offline,
     visible: _downtimeRecords,
@@ -270,7 +271,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'reconciliation',
     label: 'Reconciliation',
-    icon: Icons.fact_check_outlined,
+    icon: LucideIcons.clipboardCheck,
     path: '/more/reconciliation',
     group: DestinationGroup.offline,
     visible: _reconciliation,
@@ -279,7 +280,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'downtime-report',
     label: 'Downtime Report',
-    icon: Icons.summarize_outlined,
+    icon: LucideIcons.fileText,
     path: '/more/downtime-report',
     group: DestinationGroup.offline,
     visible: _downtimeReport,
@@ -296,7 +297,7 @@ const shellDestinations = <Destination>[
   Destination(
     id: 'account',
     label: 'Account',
-    icon: Icons.person_outline,
+    icon: LucideIcons.user,
     path: '/more/account',
     group: DestinationGroup.account,
     visible: _account,

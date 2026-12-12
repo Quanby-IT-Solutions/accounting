@@ -296,14 +296,10 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     _applyPendingTop();
     final register = ref.watch(invoiceRegisterProvider);
     final cached = ref.watch(cachedRegisterPageProvider).value;
-    final theme = Theme.of(context);
 
     // Scrolls with the rows; the search and filters stay pinned above.
+    // The title is the shell's AppScreenTitle (UI/UX phase 0, C3).
     final header = <Widget>[
-      Semantics(
-        header: true,
-        child: Text('Invoices', style: theme.textTheme.headlineSmall),
-      ),
       DestinationActions(
         shellDestinations.firstWhere((d) => d.id == 'invoices'),
       ),
@@ -575,9 +571,7 @@ class _Filters extends StatelessWidget {
           onTap: onPickPeriod,
         ),
       ],
-      onClearFilters: filters.isDefault && search.text.isEmpty
-          ? null
-          : onClear,
+      onClearFilters: filters.isDefault && search.text.isEmpty ? null : onClear,
       countText: countText,
     );
   }
