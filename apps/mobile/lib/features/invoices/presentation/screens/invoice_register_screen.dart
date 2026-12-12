@@ -131,7 +131,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     final current = _current;
     final picked = await showDateRangePicker(
       context: context,
-      initialEntryMode: DatePickerEntryMode.input,
+      initialEntryMode: DatePickerEntryMode.calendar,
       firstDate: DateTime.utc(2000),
       lastDate: today.toUtcMidnight(),
       initialDateRange: current.from == null || current.to == null

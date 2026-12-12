@@ -1,3 +1,4 @@
+import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -282,9 +283,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
         subtitle: tin.isEmpty
             ? customer.customerNo
             : '${customer.customerNo} · $tin',
-        thirdLine:
-            '${customer.type} · AR: ${customer.arStatus} · '
-            'Credit limit ${customer.creditLimit}',
+        thirdLine: '${customer.type} · AR: ${customer.arStatus}',
         status: !customer.active
             ? customer.status
             : customer.protected
@@ -292,6 +291,19 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
             : null,
         statusTone: StatusTone.tag,
         footer: [
+          // On its own line, never cut short (UX-016).
+          Padding(
+            padding: EdgeInsets.only(
+              left: MediaQuery.textScalerOf(context).scale(1) > 1.5 ? 0 : 56,
+              top: 2,
+            ),
+            child: Text(
+              customer.creditLimit.isEmpty
+                  ? 'No credit limit'
+                  : 'Credit limit ${formatMoney(customer.creditLimit)}',
+              style: AppTypography.helper(Theme.of(context)),
+            ),
+          ),
           if (customer.protected && !customer.active)
             const Align(
               alignment: AlignmentDirectional.centerEnd,
@@ -542,7 +554,14 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                     : saved == null
                     ? 'Add customer'
                     : 'Save customer',
-                onPrimary: canEdit ? _save : null,
+                status: saved == null
+                    ? null
+                    : _guardDirty
+                    ? 'Unsaved changes'
+                    : 'All changes saved',
+                onPrimary: canEdit && (saved == null || _guardDirty)
+                    ? _save
+                    : null,
                 secondaryLabel: saved == null || _protected
                     ? null
                     : saved.active

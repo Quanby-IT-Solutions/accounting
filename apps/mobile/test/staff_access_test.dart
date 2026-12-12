@@ -293,12 +293,19 @@ void main() {
     expect(server.saves.single.data, {'branchId': 2});
   });
 
-  testWidgets('no change sends nothing', (tester) async {
+  testWidgets('no change sends nothing: Save is disabled', (tester) async {
     await pump(tester);
     await open(tester, 'Staff Sam');
-    await save(tester);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Save access'),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(find.text('All changes saved'), findsOneWidget);
     expect(server.saves, isEmpty);
-    expect(find.text('No changes to save'), findsOneWidget);
   });
 
   testWidgets('staff without an active branch must be given one', (
@@ -307,6 +314,8 @@ void main() {
     server.users = [_user('s1', 'Staff Sam', branchId: 9)];
     await pump(tester);
     await open(tester, 'Staff Sam');
+    await tester.tap(find.byKey(const ValueKey('page-$_customers')));
+    await tester.pumpAndSettle();
     await save(tester);
     expect(find.text('Choose an active branch.'), findsOneWidget);
     expect(server.saves, isEmpty);

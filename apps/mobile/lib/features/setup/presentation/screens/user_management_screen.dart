@@ -209,6 +209,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
               icon: Icons.person_outline,
               title: user.id == selfId ? '${user.name} (you)' : user.name,
               subtitle: user.email,
+              subtitleLines: 2,
               thirdLine: [
                 user.role.label,
                 if (user.position.isNotEmpty) user.position,

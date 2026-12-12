@@ -584,7 +584,14 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
                     : saved == null
                     ? 'Add item'
                     : 'Save item',
-                onPrimary: canEdit ? _save : null,
+                status: saved == null
+                    ? null
+                    : _guardDirty
+                    ? 'Unsaved changes'
+                    : 'All changes saved',
+                onPrimary: canEdit && (saved == null || _guardDirty)
+                    ? _save
+                    : null,
                 secondaryLabel: saved == null
                     ? null
                     : archived

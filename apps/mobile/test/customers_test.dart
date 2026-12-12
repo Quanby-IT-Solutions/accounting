@@ -268,6 +268,7 @@ void main() {
       },
     );
     await tester.enterText(field('Customer number'), 'WALK-IN');
+    await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Save customer'));
     await tester.pumpAndSettle();
     expect(
@@ -342,6 +343,8 @@ void main() {
       403,
       {'message': 'This client workspace is read-only'},
     );
+    await tester.enterText(field('Notes'), 'Edited');
+    await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Save customer'));
     await tester.pumpAndSettle();
     expect(find.textContaining('did not accept this change'), findsOneWidget);

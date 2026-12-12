@@ -268,8 +268,8 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               : dirty
               ? 'Unsaved changes'
               : 'All changes saved',
-          primaryLabel: busy ? 'Saving…' : 'Save',
-          onPrimary: canEdit ? onSave : null,
+          primaryLabel: busy ? 'Saving…' : 'Save $formName',
+          onPrimary: canEdit && (!editing || dirty) ? onSave : null,
         ),
         sections: [
           if (availability != ActionAvailability.enabled)

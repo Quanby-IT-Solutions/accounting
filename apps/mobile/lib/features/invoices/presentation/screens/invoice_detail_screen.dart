@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:mobile/core/format/trim_number.dart';
 import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
@@ -270,7 +271,7 @@ class _Lines extends StatelessWidget {
           child: _Row(
             '${line.lineNo}. '
             '${line.description.isEmpty ? 'Item' : line.description}'
-            ' (${line.quantity} × ${formatMoney(line.unitPrice)})',
+            ' (${formatTrimmed(line.quantity)} × ${formatMoney(line.unitPrice)})',
             formatMoney(line.netAmount),
           ),
         ),

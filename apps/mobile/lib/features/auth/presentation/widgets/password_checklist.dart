@@ -17,30 +17,39 @@ class PasswordChecklist extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (final check in passwordChecks(password))
-          Semantics(
-            label: '${check.label}: ${check.met ? 'met' : 'not met'}',
-            excludeSemantics: true,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Icon(
-                    check.met
-                        ? Icons.check_circle
-                        : Icons.radio_button_unchecked,
-                    size: 18,
-                    color: check.met
-                        ? BrandColors.accentInk(theme.colorScheme)
-                        : theme.colorScheme.outline,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(check.label, style: theme.textTheme.bodySmall),
-                  ),
-                ],
+          // UX-024: nothing is ticked or crossed until something is typed.
+          if (check.met && password.isNotEmpty case final met)
+            Semantics(
+              label: '${check.label}: ${met ? 'met' : 'not met'}',
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(
+                      met
+                          ? Icons.check_circle
+                          : password.isEmpty
+                          ? Icons.radio_button_unchecked
+                          : Icons.cancel_outlined,
+                      size: 18,
+                      color: met
+                          ? BrandColors.accentInk(theme.colorScheme)
+                          : password.isEmpty
+                          ? theme.colorScheme.onSurfaceVariant
+                          : theme.colorScheme.error,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        check.label,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
       ],
     );
   }

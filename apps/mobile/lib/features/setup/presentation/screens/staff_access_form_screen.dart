@@ -265,7 +265,7 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),
-              onPressed: canEdit && branches.hasValue
+              onPressed: canEdit && branches.hasValue && _dirty
                   ? () => _save(branches.requireValue)
                   : null,
               child: Text(_busy ? 'Saving…' : 'Save access'),

@@ -207,7 +207,7 @@ class _ManualInvoiceHistoryScreenState
     );
     final picked = await showDateRangePicker(
       context: context,
-      initialEntryMode: DatePickerEntryMode.input,
+      initialEntryMode: DatePickerEntryMode.calendar,
       firstDate: DateTime.utc(2000),
       lastDate: today.toUtcMidnight(),
       initialDateRange: DateTimeRange(

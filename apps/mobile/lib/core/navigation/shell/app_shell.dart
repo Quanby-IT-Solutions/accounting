@@ -673,9 +673,16 @@ class DestinationActions extends ConsumerWidget {
               case final availability
               when availability != ActionAvailability.hidden) ...[
             const SizedBox(height: 12),
-            (action == destination.actions.first
-                ? FilledButton.icon
-                : FilledButton.tonalIcon)(
+            FilledButton.icon(
+              // UX-021: only the first action is filled; the others are
+              // quiet, without looking disabled.
+              style: action == destination.actions.first
+                  ? null
+                  : FilledButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      disabledBackgroundColor: Colors.transparent,
+                      foregroundColor: theme.colorScheme.onSurface,
+                    ),
               onPressed:
                   availability != ActionAvailability.enabled ||
                       blocked.containsKey(action.capability)

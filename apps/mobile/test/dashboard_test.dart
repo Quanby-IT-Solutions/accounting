@@ -287,6 +287,8 @@ void main() {
       final before = server.reports.length;
       await tester.tap(find.bySemanticsLabel(RegExp('^Report period')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Switch to input'));
+      await tester.pumpAndSettle();
       // Typed dates, as a keyboard user would.
       final dates = find.descendant(
         of: find.byType(Dialog),

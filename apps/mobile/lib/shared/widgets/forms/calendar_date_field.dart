@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:mobile/core/format/business_date.dart';
 
 /// The earliest and latest dates the calendar offers.
@@ -36,13 +35,11 @@ Future<String?> pickCalendarDate(
   return picked == null ? null : BusinessDate.fromPicked(picked).toIso();
 }
 
-/// A text field for a `YYYY-MM-DD` date with a calendar button.
-///
-/// It stays a typeable [TextFormField] on a [TextEditingController]: typing
-/// works as before and a picked date is written into the same controller, so
-/// anything listening to it (dirty tracking, error clearing) sees a pick like
-/// an edit. [onChanged] is also called with the picked or cleared text, since
-/// a field's own `onChanged` only fires for typing.
+/// A picker field for a date (UX-025): it shows `Mar 5, 2026` and keeps
+/// `YYYY-MM-DD` in its [TextEditingController], so what is sent is unchanged
+/// and anything listening to it (dirty tracking, error clearing) sees a pick.
+/// [onChanged] is called with the picked or cleared `YYYY-MM-DD` text. A
+/// saved value that is not a real date is shown as it is.
 class CalendarDateField extends StatefulWidget {
   const CalendarDateField({
     super.key,
@@ -55,11 +52,9 @@ class CalendarDateField extends StatefulWidget {
     this.helperMaxLines,
     this.errorText,
     this.errorMaxLines,
-    this.maxLength,
-    this.inputFormatters,
     this.enabled = true,
     this.readOnly = false,
-    this.clearable = false,
+    this.clearable = true,
     this.onChanged,
     this.firstDate,
     this.lastDate,
@@ -79,13 +74,11 @@ class CalendarDateField extends StatefulWidget {
   final int? helperMaxLines;
   final String? errorText;
   final int? errorMaxLines;
-  final int? maxLength;
-  final List<TextInputFormatter>? inputFormatters;
 
-  /// `false` disables typing and the calendar.
+  /// `false` disables the calendar.
   final bool enabled;
 
-  /// `true` shows the date but offers no edit (typing, calendar or clear).
+  /// `true` shows the date but offers no edit (calendar or clear).
   final bool readOnly;
 
   /// Offers a clear button while there is text (for optional dates).
@@ -100,13 +93,43 @@ class CalendarDateField extends StatefulWidget {
 
 class _CalendarDateFieldState extends State<CalendarDateField> {
   TextEditingController? _own;
+  final _shown = TextEditingController();
+  TextEditingController? _listened;
 
   TextEditingController get _controller =>
       widget.controller ??
       (_own ??= TextEditingController(text: widget.initialValue));
 
+  void _show() {
+    final value = _listened!.text;
+    final text = BusinessDate.tryParse(value.trim())?.label ?? value;
+    if (_shown.text != text) _shown.text = text;
+  }
+
+  void _listen() {
+    final next = _controller;
+    if (identical(next, _listened)) return;
+    _listened?.removeListener(_show);
+    _listened = next..addListener(_show);
+    _show();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _listen();
+  }
+
+  @override
+  void didUpdateWidget(CalendarDateField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _listen();
+  }
+
   @override
   void dispose() {
+    _listened?.removeListener(_show);
+    _shown.dispose();
     _own?.dispose();
     super.dispose();
   }
@@ -136,21 +159,17 @@ class _CalendarDateFieldState extends State<CalendarDateField> {
     final controller = _controller;
     return TextFormField(
       key: widget.fieldKey,
-      controller: controller,
+      controller: _shown,
       focusNode: widget.focusNode,
       enabled: widget.enabled,
-      readOnly: widget.readOnly,
-      maxLength: widget.maxLength,
-      inputFormatters: widget.inputFormatters,
-      keyboardType: TextInputType.datetime,
-      onChanged: widget.onChanged,
+      readOnly: true,
+      onTap: _editable ? _pick : null,
       decoration: InputDecoration(
         labelText: widget.label,
         helperText: widget.helperText,
         helperMaxLines: widget.helperMaxLines,
         errorText: widget.errorText,
         errorMaxLines: widget.errorMaxLines,
-        counterText: widget.maxLength == null ? null : '',
         border: const OutlineInputBorder(),
         suffixIcon: ListenableBuilder(
           listenable: controller,

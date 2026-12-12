@@ -67,6 +67,8 @@ import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
+import 'support/date_field.dart';
+
 void main() {
   cpTests();
   txTests();
@@ -325,8 +327,8 @@ void cpTests() {
           size: const Size(390, 6000),
         );
         await tester.enterText(cpField('E-invoice permit number'), 'EP-1');
-        await tester.enterText(cpField('Permit date issued'), '2026-05-01');
-        await tester.enterText(cpField('Permit valid until'), '2026-01-01');
+        await setDate(tester, cpField('Permit date issued'), '2026-05-01');
+        await setDate(tester, cpField('Permit valid until'), '2026-01-01');
         await tester.pump();
         expect(
           tester
@@ -684,7 +686,7 @@ void txTests() {
       expect(find.byType(TextField), findsNothing);
       expect(find.text('Add tax code'), findsOneWidget);
       expect(find.byType(GroupedListCard), findsOneWidget);
-      expect(find.text('12.0000%'), findsNWidgets(2));
+      expect(find.text('12%'), findsNWidgets(2));
       expect(find.text('Active'), findsNWidgets(2));
     });
 

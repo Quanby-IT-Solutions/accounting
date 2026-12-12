@@ -21,6 +21,8 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 
+import 'support/date_field.dart';
+
 const _record = {
   'id': 'c1',
   'referenceNo': 'CP-2026-0001',
@@ -196,6 +198,7 @@ void main() {
   Finder field(String label) => find.widgetWithText(TextFormField, label);
 
   Future<void> edit(WidgetTester tester, String label, String value) async {
+    if (await setDate(tester, field(label), value)) return;
     await tester.enterText(field(label), value);
     await tester.pump();
   }
@@ -236,7 +239,7 @@ void main() {
   }
 
   String textIn(WidgetTester tester, String label) =>
-      tester.widget<TextFormField>(field(label)).controller!.text;
+      fieldValue(tester, field(label));
 
   Future<bool> askedToDiscard(WidgetTester tester) async {
     await tester.binding.handlePopRoute();
@@ -304,13 +307,15 @@ void main() {
       expect(errorOf(tester, 'Permit valid until'), isNull);
     });
 
-    testWidgets('typing still works next to the picker', (tester) async {
+    testWidgets('the field is not typed into; a later pick replaces it', (
+      tester,
+    ) async {
       await pump(tester);
       await edit(tester, 'Permit date issued', '2026-03-10');
-      expect(textIn(tester, 'Permit date issued'), '2026-03-10');
+      expect(find.text('Mar 10, 2026'), findsOneWidget);
       await pickDay(tester, 'Permit date issued', '11');
-      await edit(tester, 'Permit date issued', '2026-04-02');
-      expect(textIn(tester, 'Permit date issued'), '2026-04-02');
+      expect(textIn(tester, 'Permit date issued'), '2026-03-11');
+      expect(find.text('Mar 11, 2026'), findsOneWidget);
     });
 
     testWidgets('clear empties an optional date and counts as an edit', (
@@ -431,33 +436,26 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    const from = 'Effective from (YYYY-MM-DD)';
+    const from = 'Effective from';
     const to = 'Effective to (optional)';
 
     testWidgets('a pick replaces a bad date and clears its error', (
       tester,
     ) async {
       await pumpTax(tester);
-      await tester.enterText(field(from), '2026-02-30');
-      await tester.pump();
+      await setDate(tester, field(from), '2026-02-30');
       final add = find.widgetWithText(FilledButton, 'Add tax code');
       await tester.ensureVisible(add);
       await tester.tap(add);
       await tester.pumpAndSettle();
-      expect(
-        find.text('Enter the effective-from date as YYYY-MM-DD.'),
-        findsOneWidget,
-      );
+      expect(find.text('Pick the effective-from date.'), findsOneWidget);
 
       // The calendar opens on today when the typed date is not real.
       await tester.tap(calendarOf(from));
       await tester.pumpAndSettle();
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Enter the effective-from date as YYYY-MM-DD.'),
-        findsNothing,
-      );
+      expect(find.text('Pick the effective-from date.'), findsNothing);
       expect(
         RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(textIn(tester, from)),
         isTrue,
@@ -466,8 +464,7 @@ void main() {
 
     testWidgets('effective-to can be picked and cleared', (tester) async {
       await pumpTax(tester);
-      await tester.enterText(field(to), '2031-07-04');
-      await tester.pump();
+      await setDate(tester, field(to), '2031-07-04');
       await pickDay(tester, to, '18');
       expect(textIn(tester, to), '2031-07-18');
       await tester.tap(find.byTooltip('Clear $to'));
@@ -575,7 +572,7 @@ void main() {
         ),
       );
       await pickDay(tester, 'Due', '12');
-      expect(find.text('2026-03-12'), findsOneWidget);
+      expect(find.text('Mar 12, 2026'), findsOneWidget);
       expect(last, '2026-03-12');
     });
   });

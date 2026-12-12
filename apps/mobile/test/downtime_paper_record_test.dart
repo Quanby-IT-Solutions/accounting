@@ -225,11 +225,7 @@ void main() {
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       if (time.isNotEmpty) {
-        await enter(
-          'Printed time, HH:MM (leave blank if unknown)',
-          time,
-          tester,
-        );
+        await enter('Printed time', time, tester);
       }
       await enter('VATable amount', '100.00', tester);
       await enter('VAT', '12.00', tester);

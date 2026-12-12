@@ -262,7 +262,8 @@ void main() {
       400,
       {'message': 'The next branch number cannot go backwards.'},
     );
-    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.tap(find.text('Save series'));
     await tester.pumpAndSettle();
 
     expect(
@@ -295,7 +296,8 @@ void main() {
     await tester.tap(inBranch(2, find.text('Edit branch')));
     await tester.pumpAndSettle();
     await tester.enterText(field('Branch name'), 'Cebu City');
-    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.tap(find.text('Save branch'));
     await tester.pumpAndSettle();
 
     final sent = server.saves.single;
@@ -320,14 +322,14 @@ void main() {
     await tester.enterText(field('Branch name'), 'Davao');
     await tester.enterText(field('Address'), 'Davao street');
     server.dropNextSave = true;
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Save branch'));
     await tester.pumpAndSettle();
     // Sent once only; the entries stay.
     expect(server.saves, hasLength(1));
     expect(valueOf(tester, 'Branch name'), 'Davao');
     expect(find.textContaining('The answer was lost'), findsOneWidget);
 
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Save branch'));
     await tester.pumpAndSettle();
     expect(server.saves, hasLength(2));
     expect(
@@ -350,7 +352,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(field('Prefix (optional)'), findsNothing);
     await tester.enterText(field('Range end'), '99');
-    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.tap(find.text('Save series'));
     await tester.pumpAndSettle();
     expect((server.saves.single.data as Map).containsKey('prefix'), isFalse);
   });

@@ -623,7 +623,9 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
                     : saved == null
                     ? 'Add terminal'
                     : 'Save terminal',
-                onPrimary: canEdit ? _save : null,
+                onPrimary: canEdit && (saved == null || _guardDirty)
+                    ? _save
+                    : null,
                 secondaryLabel: saved == null
                     ? null
                     : archived

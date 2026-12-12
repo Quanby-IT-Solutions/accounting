@@ -26,9 +26,13 @@ class EntityRowTile extends StatelessWidget {
     this.foreground,
     this.figure,
     this.identifier = false,
+    this.subtitleLines = 1,
     this.tags = const [],
     this.amountNotes = const [],
   });
+
+  /// Lines the subtitle may take, for a long email (UX-017).
+  final int subtitleLines;
 
   /// The title is a number that tells rows apart (UX-002): it gets the full
   /// line, scaled down rather than cut, and the status and amount move to a
@@ -182,6 +186,8 @@ class EntityRowTile extends StatelessWidget {
                                 ? 3
                                 : identifier && (index == 1 || _large(context))
                                 ? 2
+                                : index == 0
+                                ? subtitleLines
                                 : 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.helper(theme),

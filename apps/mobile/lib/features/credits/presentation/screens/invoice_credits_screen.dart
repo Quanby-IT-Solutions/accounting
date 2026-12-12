@@ -1,3 +1,5 @@
+import 'package:mobile/features/credits/data/credit_request.dart';
+import 'package:mobile/core/format/trim_number.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -457,8 +459,10 @@ class _MemoDetail extends ConsumerWidget {
       ('Source invoice', memo.sourceInvoiceNo),
       if (memo.customerName != null) ('Customer', memo.customerName!),
       ('Item', memo.itemName),
-      if (!memo.priceReduction) ('Quantity returned', memo.quantityReturned),
-      if (!memo.priceReduction) ('Condition', memo.itemCondition),
+      if (!memo.priceReduction)
+        ('Quantity returned', formatTrimmed(memo.quantityReturned)),
+      if (!memo.priceReduction)
+        ('Condition', _conditionLabel(memo.itemCondition)),
       if (!memo.priceReduction) ('Restock', memo.restock ? 'Yes' : 'No'),
       ('Amount', formatMoney(memo.amount)),
       ('Output VAT', formatMoney(memo.vat)),
@@ -1018,3 +1022,12 @@ extension CreditMemoNumber on CreditMemo {
 String? memoNumberFor(List<CreditMemo>? memos, String? returnNo) =>
     memos?.where((m) => m.returnNo == returnNo).firstOrNull?.displayNo ??
     returnNo;
+
+/// UX-020: a stored value in words.
+String _conditionLabel(String wire) {
+  for (final condition in ItemCondition.values) {
+    if (condition.wire == wire) return condition.label;
+  }
+  final words = wire.replaceAll('_', ' ');
+  return words.isEmpty ? words : words[0].toUpperCase() + words.substring(1);
+}

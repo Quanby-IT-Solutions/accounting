@@ -396,6 +396,7 @@ void main() {
       findsOneWidget,
     );
     await tester.enterText(field('Model'), 'T2');
+    await tester.pump();
     await tap(tester, 'Save terminal');
     final body = server.lastBody;
     expect(body['mode'], 'edit');
@@ -445,6 +446,8 @@ void main() {
       400,
       {'message': 'Select an active branch.', 'field': 'branchId'},
     );
+    await tester.enterText(field('Model'), 'T2');
+    await tester.pump();
     await tap(tester, 'Save terminal');
     expect(find.text('Select an active branch.'), findsOneWidget);
     expect(
@@ -465,6 +468,8 @@ void main() {
     await pump(tester);
     await tap(tester, 'POS-01');
     server.loseSave = true;
+    await tester.enterText(field('Model'), 'T2');
+    await tester.pump();
     await tap(tester, 'Save terminal');
     expect(server.saves, hasLength(1));
     expect(find.textContaining('The answer was lost'), findsOneWidget);

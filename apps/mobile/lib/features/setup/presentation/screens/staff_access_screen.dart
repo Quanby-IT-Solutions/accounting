@@ -143,6 +143,7 @@ class _StaffAccessScreenState extends ConsumerState<StaffAccessScreen> {
                 initials: _initials(user.name),
                 title: user.name,
                 subtitle: user.email,
+                subtitleLines: 2,
                 thirdLine: [
                   user.role.label,
                   if (user.isSuspended) 'Inactive',

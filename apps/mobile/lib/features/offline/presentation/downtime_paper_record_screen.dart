@@ -356,6 +356,7 @@ class _DowntimePaperRecordScreenState
     int? maxLength,
     int maxLines = 1,
     String? hint,
+    String? helper,
   }) => TextField(
     controller: controller,
     enabled: !ref.watch(downtimePaperRecordSendProvider).locked,
@@ -364,7 +365,12 @@ class _DowntimePaperRecordScreenState
         : null,
     maxLength: maxLength,
     maxLines: maxLines,
-    decoration: InputDecoration(labelText: label, hintText: hint),
+    decoration: InputDecoration(
+      labelText: label,
+      hintText: hint,
+      helperText: helper,
+      helperMaxLines: 2,
+    ),
     onChanged: (_) {
       ref.read(downtimePaperRecordSendProvider.notifier).edit();
       // Also so the discard guard sees the input (U2).
@@ -474,8 +480,9 @@ class _DowntimePaperRecordScreenState
           ),
           _field(
             _time,
-            'Printed time, HH:MM (leave blank if unknown)',
-            hint: 'Unknown: the record stays date-only',
+            'Printed time',
+            hint: 'HH:MM',
+            helper: 'Leave blank if unknown: the record stays date-only.',
           ),
         ],
       ),

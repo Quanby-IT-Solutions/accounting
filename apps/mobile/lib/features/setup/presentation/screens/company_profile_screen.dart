@@ -34,13 +34,17 @@ class CompanyField {
     this.hint,
     this.choices,
     this.keyboard = TextInputType.text,
+    this.maxLines = 1,
   });
+
+  /// More than one: the field grows as the text wraps.
+  final int maxLines;
 
   final String key;
   final String label;
   final String? hint;
 
-  /// A `YYYY-MM-DD` date, picked from a calendar or typed.
+  /// A `YYYY-MM-DD` date, picked from a calendar.
   bool get isDate => keyboard == TextInputType.datetime;
 
   /// (value sent, label shown); `null` for free text.
@@ -74,7 +78,12 @@ const companySections = <(String, List<CompanyField>)>[
   (
     'Address and contact',
     [
-      CompanyField('businessAddress', 'Registered address'),
+      CompanyField(
+        'businessAddress',
+        'Registered address',
+        keyboard: TextInputType.streetAddress,
+        maxLines: 3,
+      ),
       CompanyField('zipCode', 'ZIP code', keyboard: TextInputType.number),
       CompanyField(
         'registeredEmail',
@@ -94,7 +103,6 @@ const companySections = <(String, List<CompanyField>)>[
       CompanyField(
         'tinIssuanceDate',
         'TIN issuance date',
-        hint: 'YYYY-MM-DD',
         keyboard: TextInputType.datetime,
       ),
       CompanyField(
@@ -121,7 +129,7 @@ const companySections = <(String, List<CompanyField>)>[
       CompanyField(
         'businessRegistrationDate',
         'Business registration date',
-        hint: 'YYYY-MM-DD, not after today',
+        hint: 'Not after today',
         keyboard: TextInputType.datetime,
       ),
       CompanyField('psicCode', 'PSIC code'),
@@ -155,13 +163,13 @@ const companySections = <(String, List<CompanyField>)>[
       CompanyField(
         'eInvoicePermitIssuedAt',
         'Permit date issued',
-        hint: 'YYYY-MM-DD, needs the permit number',
+        hint: 'Needs the permit number',
         keyboard: TextInputType.datetime,
       ),
       CompanyField(
         'eInvoicePermitValidUntil',
         'Permit valid until',
-        hint: 'YYYY-MM-DD, not before the date issued',
+        hint: 'Not before the date issued',
         keyboard: TextInputType.datetime,
       ),
       CompanyField('ptuAccreditationNo', 'Permit to use (PTU) number'),
@@ -626,6 +634,9 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         controller: _text[field.key],
         enabled: enabled,
         keyboardType: field.keyboard,
+        minLines: 1,
+        maxLines: field.maxLines,
+        textInputAction: field.maxLines > 1 ? TextInputAction.next : null,
         decoration: decoration,
       );
     }

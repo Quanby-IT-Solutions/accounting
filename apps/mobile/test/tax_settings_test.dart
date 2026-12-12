@@ -276,7 +276,7 @@ void main() {
     await tester.enterText(field('Tax code'), 'ZR');
     await tester.enterText(field('Tax name'), 'Zero rated');
     await tester.enterText(field('Rate (%)'), '0');
-    await tester.enterText(field('Effective from (YYYY-MM-DD)'), '2026-02-01');
+    await tester.enterText(field('Effective from'), '2026-02-01');
     await tester.tap(find.text('VATable'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Zero Rated').last);
@@ -349,6 +349,7 @@ void main() {
     await tester.tap(find.text('VAT12 · VAT 12%'));
     await tester.pumpAndSettle();
     await tester.enterText(field('Tax name'), 'VAT twelve');
+    await tester.pump();
     await tapText(tester, 'Save tax code');
     final write = server.writes.single;
     expect(write.method, 'PATCH');
@@ -386,6 +387,8 @@ void main() {
     await tester.tap(find.text('VAT12 · VAT 12%'));
     await tester.pumpAndSettle();
     server.writeAnswer = (403, {'message': 'Forbidden'});
+    await tester.enterText(field('Tax name'), 'Edited');
+    await tester.pump();
     await tapText(tester, 'Save tax code');
     expect(
       find.textContaining('The server did not accept this change'),

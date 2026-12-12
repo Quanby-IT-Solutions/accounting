@@ -102,6 +102,8 @@ class InvoiceHeaderSection extends StatelessWidget {
           decoration: const InputDecoration(
             labelText: 'Branch',
             helperText: 'Set by the workspace. Switch workspace to change it.',
+            helperMaxLines: 2,
+            suffixIcon: Icon(Icons.lock_outline),
             border: OutlineInputBorder(),
             enabled: false,
           ),
