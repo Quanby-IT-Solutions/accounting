@@ -60,6 +60,9 @@ class EntityRowTile extends StatelessWidget {
   /// A right-column figure that is not money (a tax rate).
   final String? figure;
 
+  /// The most the amount and status column takes.
+  static const double _figuresWidth = 140;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -83,6 +86,45 @@ class EntityRowTile extends StatelessWidget {
         const SizedBox(height: AppSpacing.s4),
       if (state != null) StatusPill(state, tone: statusTone),
     ];
+    final titleText = Text(
+      title,
+      maxLines: stacked ? 3 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppTypography.rowTitle(theme).copyWith(color: foreground),
+    );
+    final lines = [
+      for (final line in [subtitle, thirdLine])
+        if (line != null)
+          Text(
+            line,
+            maxLines: stacked ? 3 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.helper(theme),
+          ),
+    ];
+    final figureColumn = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _figuresWidth),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: figures,
+      ),
+    );
+    // Whether the title, beside the figures, would be cut: then it takes the
+    // row's whole width and the figures share the lines under it.
+    bool cut(double width) {
+      if (stacked || figures.isEmpty || lines.isEmpty) return false;
+      final painter = TextPainter(
+        text: TextSpan(text: title, style: titleText.style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final wide = painter.width > width - _figuresWidth - AppSpacing.s12;
+      painter.dispose();
+      return wide;
+    }
+
     Widget content = ConstrainedBox(
       constraints: BoxConstraints(minHeight: twoLine ? 76 : 56),
       child: Padding(
@@ -125,41 +167,51 @@ class EntityRowTile extends StatelessWidget {
                   const SizedBox(width: AppSpacing.s16),
                 ],
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: stacked ? 3 : 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.rowTitle(
-                          theme,
-                        ).copyWith(color: foreground),
-                      ),
-                      for (final line in [subtitle, thirdLine])
-                        if (line != null)
-                          Text(
-                            line,
-                            maxLines: stacked ? 3 : 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.helper(theme),
-                          ),
-                      if (stacked) ...figures,
-                    ],
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      // UIUX-P4 (P1): a long name (an invoice number) is
+                      // never cut by the amount beside it.
+                      final titleFirst = cut(box.maxWidth);
+                      final text = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          titleText,
+                          if (titleFirst)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: lines,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.s12),
+                                figureColumn,
+                              ],
+                            )
+                          else ...[
+                            ...lines,
+                            if (stacked) ...figures,
+                          ],
+                        ],
+                      );
+                      if (stacked || titleFirst || figures.isEmpty) {
+                        return text;
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: text),
+                          const SizedBox(width: AppSpacing.s12),
+                          figureColumn,
+                        ],
+                      );
+                    },
                   ),
                 ),
-                if (!stacked && figures.isNotEmpty) ...[
-                  const SizedBox(width: AppSpacing.s12),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 140),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: figures,
-                    ),
-                  ),
-                ],
                 if (showChevron)
                   ExcludeSemantics(
                     child: Icon(
