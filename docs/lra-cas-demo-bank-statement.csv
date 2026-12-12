@@ -1,0 +1,4 @@
+Date,Description,Debit,Credit,Reference
+2026-12-09,Partial bank collection for invoice 980001,0.00,400.00,CR-LRA-0001
+2026-12-09,Check disbursement for voucher DV-LRA-0001,5600.00,0.00,LRA-CK-1001
+2026-12-09,ADA disbursement for voucher DV-LRA-0002,2800.00,0.00,ADA-LRA-0002

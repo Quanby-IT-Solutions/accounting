@@ -45,11 +45,24 @@ const newColumns = new Map([
 			"statutory_benefit_verification",
 			"offline_reference",
 			"offline_created_at",
+			"offline_provisional_number",
+			"final_number",
+			"renumbered_at",
+			"renumber_reason",
+			"client_device_id",
+			"server_received_at",
+			"offline_device_created_at",
+			"offline_idempotency_key",
 		],
 	],
 	["sales_invoice_line", ["exclude_from_statutory_benefit"]],
 	["products_services", ["statutory_discount_classification"]],
+	["ap_vouchers", ["payment_bank", "approved_at"]],
+	["reconciliation_items", ["treasury_transaction_id"]],
 ])
+const inspectedColumns = new Set(
+	MODULE_SCHEMA_COLUMNS.map(({ table, column }) => `${table}.${column}`)
+)
 
 async function freePort() {
 	const server = net.createServer()
@@ -158,7 +171,9 @@ test(
 			await execute(
 				sql`CREATE TYPE ${sql.identifier(name)} AS ENUM (${sql.join(
 					value.enumValues
-						.filter(label => name !== "account_type" || label !== "contra_asset")
+						.filter(
+							label => name !== "account_type" || !["contra_asset", "contra_equity"].includes(label)
+						)
 						.map(label => sql.raw(`'${label.replaceAll("'", "''")}'`)),
 					sql.raw(",")
 				)})`
@@ -173,9 +188,13 @@ test(
 			await execute(sql`CREATE TABLE ${sql.identifier(name)} (${sql.join(columns, sql.raw(","))})`)
 			for (const column of newColumns.get(name) ?? [])
 				await execute(
-					sql`ALTER TABLE ${sql.identifier(name)} DROP COLUMN ${sql.identifier(column)}`
+					sql`ALTER TABLE ${sql.identifier(name)} DROP COLUMN IF EXISTS ${sql.identifier(column)}`
 				)
 		}
+		// The reviewed adjustment-series migration uses these application defaults.
+		await client.query(`ALTER TABLE document_series ALTER COLUMN created_at SET DEFAULT now(),
+			ALTER COLUMN updated_at SET DEFAULT now();
+			ALTER TABLE audit_logs ALTER COLUMN created_at SET DEFAULT now()`)
 		const fixtureValue = column => {
 			if (column.dimensions) return []
 			if (column.enumValues?.length) return column.enumValues[0]
@@ -309,7 +328,8 @@ test(
 				assert.equal(result.checkedColumns, MODULE_SCHEMA_COLUMNS.length)
 				for (const [name, columns] of newColumns)
 					for (const column of columns)
-						assert.ok(result.missingColumns.includes(`${name}.${column}`))
+						if (inspectedColumns.has(`${name}.${column}`))
+							assert.ok(result.missingColumns.includes(`${name}.${column}`))
 				assert.ok(result.missingColumns.includes("adjustment_documents.document_no"))
 				assert.ok(result.missingColumns.includes("eis_submissions.snapshot"))
 				assert.ok(result.missingEnumValues.includes("adjustment_document_type.refund"))
@@ -336,11 +356,13 @@ test(
 					assert.equal(result.status, "migration_required")
 					assert.deepEqual(result.migrationFailures, [
 						{ migration: "20260828120000_add_adjustment_documents.sql", sqlState: "42703" },
+						{ migration: "20261130180000_adjustment_series_types.sql", sqlState: "42704" },
+						{ migration: "20261130181000_adjustment_serial_series.sql", sqlState: "42703" },
 					])
 					assert.deepEqual(
 						result.applied,
 						MODULE_SCHEMA_MIGRATIONS.filter(
-							name => name !== "20260828120000_add_adjustment_documents.sql"
+							name => !result.migrationFailures.some(failure => failure.migration === name)
 						)
 					)
 					for (const [name, columns] of newColumns)

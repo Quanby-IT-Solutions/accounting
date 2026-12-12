@@ -13,7 +13,14 @@ import {
 	equalCells,
 	text,
 } from "./1702-ex-pdf"
-import { amountValue, calculateBir2000Dst, type Bir2000DstFormData } from "./2000-dst-model"
+import {
+	amountValue,
+	calculateBir2000Dst,
+	calculateDstScheduleLine,
+	dstScheduleRateLabel,
+	formatMoney,
+	type Bir2000DstFormData,
+} from "./2000-dst-model"
 import {
 	drawPdfCharacterRows,
 	drawPdfDecimalAmountCells,
@@ -44,7 +51,12 @@ function money(
 	)
 }
 
-function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
+function drawPageOne(
+	page: PDFPage,
+	font: PDFFont,
+	data: Bir2000DstFormData,
+	numberOfSheets: string
+) {
 	const computed = calculateBir2000Dst(data)
 
 	const monthOf = data.monthOf.match(/^(\d{4})-(\d{2})-\d{2}$/)
@@ -57,7 +69,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 	)
 	check(page, font, data.amendedReturn === "yes", 345.36, 358.8, 125.4)
 	check(page, font, data.amendedReturn === "no", 390.24, 403.68, 125.52)
-	characters(page, font, data.numberOfSheets, equalCells(557.5, 585.5, 2), 129.5)
+	characters(page, font, numberOfSheets, equalCells(557.5, 585.5, 2), 129.5)
 
 	characters(
 		page,
@@ -195,8 +207,8 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 		const bottom = taxBottoms[index]!
 		characterGrid(page, font, row.atc.replace(/\s/g, ""), 26.52, 95.54, 5, [bottom])
 		money(page, font, row.taxBase, 96.02, 196.22, bottom)
-		text(page, font, row.taxRate, 292.73, 97.58, bottom, 6.2, "right")
-		money(page, font, row.taxDue, 390.5, 196.5, bottom)
+		text(page, font, dstScheduleRateLabel(row), 292.73, 97.58, bottom, 6.2, "right")
+		money(page, font, calculateDstScheduleLine(row) ?? 0, 390.5, 196.5, bottom)
 	})
 	money(page, font, computed.taxDueForMonth, 390.5, 196.5, 219)
 
@@ -231,6 +243,92 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 	money(page, font, computed.looseStampRemittance, 268.5, 114.5, 539)
 }
 
+function drawContinuationSheets(output: PDFDocument, font: PDFFont, data: Bir2000DstFormData) {
+	const formatAmount = (value: string) => (value.trim() ? formatMoney(amountValue(value)) : "")
+	const schedules = [
+		{
+			title: "Part III - Details of Payment",
+			headings: ["Particulars", "Drawee Bank", "Number", "Date", "Amount (PHP)"],
+			rows: data.paymentRows
+				.slice(4)
+				.map(row => [
+					row.particulars,
+					row.draweeBank,
+					row.number,
+					row.date,
+					formatAmount(row.amount),
+				]),
+		},
+		{
+			title: "Schedule 1 - Taxes Due for the Month",
+			headings: ["ATC", "Tax Base (PHP)", "Tax Rate", "Tax Due (PHP)"],
+			rows: data.taxDueRows
+				.slice(3)
+				.map(row => [
+					row.atc,
+					formatAmount(row.taxBase),
+					dstScheduleRateLabel(row),
+					formatMoney(calculateDstScheduleLine(row) ?? 0),
+				]),
+		},
+		...[
+			{ title: "Schedule 2 - Constructive Affixture", data: data.constructiveAffixtureRows },
+			{ title: "Schedule 3 - DST Payments and Purchases", data: data.dstPaymentRows },
+		].map(schedule => ({
+			title: schedule.title,
+			headings: ["Date", "Receipt / Reference", "Amount (PHP)"],
+			rows: schedule.data.slice(3).map(row => [row.date, row.reference, formatAmount(row.amount)]),
+		})),
+		{
+			title: "Schedule 4 - Remittance from Loose Stamp Sales",
+			headings: [
+				"RCO Code",
+				"Remittance Date",
+				"Agent Bank",
+				"Amount (PHP)",
+				"First Serial",
+				"Last Serial",
+			],
+			rows: data.looseStampRows
+				.slice(3)
+				.map(row => [
+					row.rcoCode,
+					row.remittanceDate,
+					row.authorizedAgentBank,
+					formatAmount(row.amountRemitted),
+					row.inclusiveFrom,
+					row.inclusiveTo,
+				]),
+		},
+	]
+	const rowsPerSheet = 24
+	for (const schedule of schedules) {
+		for (let index = 0; index < schedule.rows.length; index += rowsPerSheet) {
+			const page = output.addPage([612, 792])
+			text(page, font, "BIR FORM 2000 - CONTINUATION SHEET", 36, 540, 58, 14)
+			text(page, font, schedule.title, 36, 540, 84, 12)
+			text(
+				page,
+				font,
+				`${data.taxpayerName} / TIN ${data.taxpayerTin} / ${data.monthOf.slice(0, 7)}`,
+				36,
+				540,
+				106,
+				10
+			)
+			const width = 540 / schedule.headings.length
+			schedule.headings.forEach((heading, column) =>
+				text(page, font, heading, 36 + column * width, width, 140, 9)
+			)
+			schedule.rows.slice(index, index + rowsPerSheet).forEach((row, rowIndex) => {
+				row.forEach((value, column) =>
+					text(page, font, value, 36 + column * width, width, 165 + rowIndex * 23, 9)
+				)
+			})
+		}
+	}
+}
+
 export async function buildFilledBir2000Dst(data: Bir2000DstFormData, templateBytes?: ArrayBuffer) {
 	assertValidBirAmounts(data, false)
 	let sourceBytes: ArrayBuffer
@@ -258,7 +356,18 @@ export async function buildFilledBir2000Dst(data: Bir2000DstFormData, templateBy
 		throw new Error("The BIR Form 2000-DST template must have two pages.")
 
 	const font = await output.embedFont(StandardFonts.Helvetica)
-	drawPageOne(output.getPage(0), font, data)
+	drawContinuationSheets(output, font, data)
+	const continuationSheets = output.getPageCount() - 2
+	const attachedSheets = continuationSheets + Number(data.numberOfSheets || 0)
+	if (!Number.isInteger(attachedSheets) || attachedSheets < 0 || attachedSheets > 99) {
+		throw new Error("BIR Form 2000 supports up to 99 attached sheets.")
+	}
+	drawPageOne(
+		output.getPage(0),
+		font,
+		data,
+		continuationSheets ? String(attachedSheets).padStart(2, "0") : data.numberOfSheets
+	)
 	drawPageTwo(output.getPage(1), font, data)
 	output.setTitle("BIR Form No. 2000 - Monthly Documentary Stamp Tax Declaration/Return")
 	output.setSubject("January 2018 ENCS")

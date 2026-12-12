@@ -3,7 +3,9 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { requireCurrentActor } from "@/common/security/actor-policy"
 import { withHttpErrors } from "@/common/security/orpc-http-error"
+import { assertActionPageAccess } from "@/common/security/page-access"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
@@ -133,7 +135,7 @@ export class AccountsPayableApController {
 	}
 
 	@Implement(v1.accountsPayable.listVouchers)
-	@RequireAnyPage("/accounting/payments")
+	@RequireAnyPage("/accounting/payments", "/accounting/accounts-payable")
 	async listVouchers(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.listVouchers).handler(async ({ input }) =>
 			withHttpErrors(() => this.service.listVouchers(input ?? {}, session.user.id))
@@ -144,9 +146,16 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/payments")
 	async createVoucher(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.createVoucher).handler(async ({ input }) =>
-			withHttpErrors(() =>
-				this.service.createVoucher({ ...input, actorById: session.user.id }, session.user.id)
-			)
+			withHttpErrors(async () => {
+				if (input.payImmediately) {
+					await assertActionPageAccess(
+						await requireCurrentActor(session.user.id),
+						{ routes: ["/accounting/accounts-payable"] },
+						{}
+					)
+				}
+				return this.service.createVoucher(input, session.user.id)
+			})
 		)
 	}
 
@@ -157,6 +166,14 @@ export class AccountsPayableApController {
 			withHttpErrors(() =>
 				this.service.payVoucher({ ...input, actorById: session.user.id }, session.user.id)
 			)
+		)
+	}
+
+	@Implement(v1.accountsPayable.approveVoucher)
+	@RequireAnyPage("/accounting/accounts-payable")
+	async approveVoucher(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.approveVoucher).handler(async ({ input }) =>
+			withHttpErrors(() => this.service.approveVoucher(input.id, session.user.id))
 		)
 	}
 

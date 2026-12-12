@@ -16,6 +16,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
+import { AccountingPdfButton } from "@/core/components/accounting/accounting-pdf-button"
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
@@ -57,6 +58,7 @@ import {
 	type GlAccountLedgerInput,
 } from "@/features/general-ledger/api/use-general-ledger"
 import { LedgerBook, ledgerBookCsv } from "@/features/general-ledger/components/ledger-book"
+import { SubsidiaryLedger } from "@/features/general-ledger/components/subsidiary-ledger"
 
 const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -692,6 +694,15 @@ function GeneralLedgerContent() {
 					</div>
 				</form>
 
+				<SubsidiaryLedger
+					accountCode={accountCode === ALL_ACCOUNTS_VALUE ? undefined : accountCode}
+					year={bookYear}
+					month={bookMonth}
+					sourceLines={ledger?.lines ?? []}
+					loadingOptions={ledgerQuery.isLoading}
+					optionsUnavailable={ledgerQuery.isError}
+				/>
+
 				{ledger?.hasImbalanceWarning ? (
 					<Alert variant="destructive">
 						<HugeiconsIcon icon={Alert02Icon} className="size-4" />
@@ -808,6 +819,13 @@ function GeneralLedgerContent() {
 														</TableCell>
 														<TableCell className="min-w-28 whitespace-nowrap text-right align-top">
 															<RowActionsMenu label={`Actions for ${line.referenceNo}`}>
+																<AccountingPdfButton
+																	path={`/general-ledger/journal-entries/${line.entryId}/voucher.pdf`}
+																	filename={`journal-entry-voucher-${line.entryId}.pdf`}
+																	variant="ghost"
+																>
+																	Download JEV
+																</AccountingPdfButton>
 																<OverrideDeleteButton
 																	kind="journal-entry"
 																	id={line.entryId}

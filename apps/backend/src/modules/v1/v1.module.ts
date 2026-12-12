@@ -22,6 +22,8 @@ import { HealthModule } from "./health/health.module"
 import { LooseleafBooksModule } from "./looseleaf-books/looseleaf-books.module"
 import { NotificationsModule } from "./notifications/notifications.module"
 import { PaymentsModule } from "./payments/payments.module"
+import { PayrollModule } from "./payroll/payroll.module"
+import { PropertyEquipmentModule } from "./property-equipment/property-equipment.module"
 import { ReconciliationModule } from "./reconciliation/reconciliation.module"
 import { RefundTransactionsModule } from "./refund-transactions/refund-transactions.module"
 import { SalesInvoiceOfficialReceiptModule } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.module"
@@ -59,6 +61,8 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		GamStateModule,
 		NotificationsModule,
 		PaymentsModule,
+		PayrollModule,
+		PropertyEquipmentModule,
 		VoidTransactionsModule,
 		RefundTransactionsModule,
 		SalesReturnsModule,

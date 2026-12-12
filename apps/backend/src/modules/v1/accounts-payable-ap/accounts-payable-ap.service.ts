@@ -1100,7 +1100,10 @@ export class AccountsPayableService {
 		const search = input.search?.trim().toLowerCase()
 		if (!search) return hydrated
 		return hydrated.filter(v =>
-			[v.voucherNo, v.sourceNo, v.supplierName ?? ""].join(" ").toLowerCase().includes(search)
+			[v.voucherNo, v.sourceNo, v.supplierName, v.paymentReference, v.paymentBank]
+				.join(" ")
+				.toLowerCase()
+				.includes(search)
 		)
 	}
 
@@ -1159,6 +1162,8 @@ export class AccountsPayableService {
 			throw new BadRequestException("A supplier advance account is only valid for purchase orders.")
 		const method = this.paymentMethod(input.paymentMethod)
 		const reference = input.paymentReference?.trim() || null
+		const paymentBank = input.paymentBank?.trim() || null
+		this.assertInstrumentDetails(method, reference, paymentBank)
 		if (reference) {
 			const [existing] = await tx
 				.select()
@@ -1179,6 +1184,7 @@ export class AccountsPayableService {
 					)
 				if (
 					this.paymentMethod(existing.paymentMethod) !== method ||
+					(paymentBank !== null && (existing.paymentBank ?? null) !== paymentBank) ||
 					(input.amount !== undefined &&
 						Math.abs(toNumber(existing.amount) - round2(input.amount)) > 0.009)
 				)
@@ -1200,6 +1206,8 @@ export class AccountsPayableService {
 						.set({ ...proofUpdate, updatedAt: new Date() })
 						.where(eq(apVouchers.id, existing.id))
 				if (input.payImmediately && existing.status !== "paid") {
+					if (existing.status !== "approved")
+						throw new BadRequestException("Approve the saved voucher before posting its payment.")
 					const amount = this.paymentAmount(toNumber(existing.amount), inv)
 					await this.applyPayment(
 						tx,
@@ -1231,15 +1239,17 @@ export class AccountsPayableService {
 					? (input.supplierAdvanceAccountId ?? null)
 					: null,
 				amount: toMoney(amount),
-				status: "approved",
+				status: input.payImmediately ? "approved" : "draft",
 				paymentMethod: method,
 				paymentReference: reference,
+				paymentBank,
 				proofAttachmentKey: proof?.proofAttachmentKey ?? null,
 				proofAttachmentFileName: proof?.proofAttachmentFileName ?? null,
 				proofAttachmentMimeType: proof?.proofAttachmentMimeType ?? null,
 				proofAttachmentSize: proof?.proofAttachmentSize ?? null,
 				notes: input.notes?.trim() || null,
-				approvedById: actorId,
+				approvedById: input.payImmediately ? actorId : null,
+				approvedAt: input.payImmediately ? new Date() : null,
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			})
@@ -1278,6 +1288,45 @@ export class AccountsPayableService {
 		return voucher.id
 	}
 
+	async approveVoucher(id: number, actorId: string): Promise<VoucherOutput> {
+		const current = await this.getVoucherRow(id)
+		await this.assertCompany(current.companyId, actorId, current.branchId)
+		await this.db.transaction(async tx => {
+			const source = await this.lockPaymentSource(tx, current)
+			const voucher = await this.lockVoucher(tx, current.id)
+			this.assertVoucherSource(voucher, source)
+			if (voucher.status === "approved") return
+			if (voucher.status !== "draft")
+				throw new BadRequestException("Only draft disbursement vouchers can be approved.")
+			this.assertPayableSource(source)
+			if (isPurchaseOrder(source)) await this.assertUninvoicedOrder(tx, source)
+			this.paymentAmount(toNumber(voucher.amount), source)
+			const now = new Date()
+			this.assertInstrumentDetails(
+				this.paymentMethod(voucher.paymentMethod),
+				voucher.paymentReference,
+				voucher.paymentBank
+			)
+			await tx
+				.update(apVouchers)
+				.set({ status: "approved", approvedById: actorId, approvedAt: now, updatedAt: now })
+				.where(eq(apVouchers.id, voucher.id))
+			await this.writeAudit(
+				{
+					companyId: voucher.companyId,
+					branchId: voucher.branchId,
+					userId: actorId,
+					action: "update",
+					entityName: "ap_voucher",
+					entityId: String(voucher.id),
+					activity: `Approved disbursement voucher ${voucher.voucherNo}`,
+				},
+				tx
+			)
+		})
+		return this.getVoucher(id, actorId)
+	}
+
 	async payVoucher(
 		input: V1Inputs["accountsPayable"]["payVoucher"],
 		actorId: string
@@ -1311,7 +1360,8 @@ export class AccountsPayableService {
 						this.paymentMethod(input.paymentMethod) !==
 							this.paymentMethod(voucher.paymentMethod)) ||
 					(input.paymentReference?.trim() &&
-						input.paymentReference.trim() !== voucher.paymentReference)
+						input.paymentReference.trim() !== voucher.paymentReference) ||
+					(input.paymentBank?.trim() && input.paymentBank.trim() !== voucher.paymentBank)
 				)
 					throw new BadRequestException(
 						"This voucher is already paid with different payment details."
@@ -1326,6 +1376,10 @@ export class AccountsPayableService {
 			}
 			if (voucher.status === "cancelled" || voucher.status === "reversed")
 				throw new BadRequestException("Cancelled/reversed vouchers cannot be paid.")
+			if (voucher.status !== "approved")
+				throw new BadRequestException(
+					"Approve the disbursement voucher before posting its payment."
+				)
 			this.assertPayableSource(inv)
 			if (isPurchaseOrder(inv)) await this.assertUninvoicedOrder(tx, inv)
 			const amount = this.paymentAmount(input.amount ?? toNumber(voucher.amount), inv)
@@ -1339,6 +1393,26 @@ export class AccountsPayableService {
 					"Enter the verified original payment reference for a historical payment."
 				)
 			const method = this.paymentMethod(input.paymentMethod || voucher.paymentMethod)
+			const reference = input.paymentReference?.trim() || voucher.paymentReference
+			const paymentBank = input.paymentBank?.trim() || voucher.paymentBank
+			this.assertInstrumentDetails(method, reference, paymentBank)
+			if (
+				voucher.approvedAt &&
+				(amount !== toNumber(voucher.amount) ||
+					method !== this.paymentMethod(voucher.paymentMethod))
+			)
+				throw new BadRequestException(
+					"The payment amount and method must match the approved voucher."
+				)
+			if (
+				voucher.approvedAt &&
+				(method === "check" || method === "ada") &&
+				(reference !== voucher.paymentReference ||
+					(paymentBank ?? null) !== (voucher.paymentBank ?? null))
+			)
+				throw new BadRequestException(
+					"The bank instrument details must match the approved voucher."
+				)
 			const proofUpdate = this.paymentProofUpdate(voucher, proof)
 			await tx
 				.update(apVouchers)
@@ -1348,7 +1422,8 @@ export class AccountsPayableService {
 					supplierAdvanceAccountId: isPurchaseOrder(inv)
 						? (input.supplierAdvanceAccountId ?? voucher.supplierAdvanceAccountId)
 						: null,
-					paymentReference: input.paymentReference?.trim() || voucher.paymentReference,
+					paymentReference: reference,
+					paymentBank,
 					...proofUpdate,
 				})
 				.where(eq(apVouchers.id, voucher.id))
@@ -2790,6 +2865,16 @@ export class AccountsPayableService {
 
 	private async hydrateVouchers(rows: VoucherRow[]): Promise<VoucherOutput[]> {
 		if (rows.length === 0) return []
+		const approverIds = [
+			...new Set(rows.flatMap(row => (row.approvedById ? [row.approvedById] : []))),
+		]
+		const approvers = approverIds.length
+			? await this.db
+					.select({ id: users.id, name: users.name })
+					.from(users)
+					.where(inArray(users.id, approverIds))
+			: []
+		const approverNames = new Map(approvers.map(row => [row.id, row.name]))
 		const invoiceIds = rows
 			.map(row => row.supplierInvoiceId)
 			.filter((id): id is number => typeof id === "number")
@@ -2883,6 +2968,9 @@ export class AccountsPayableService {
 				status: row.status,
 				paymentMethod: row.paymentMethod,
 				paymentReference: row.paymentReference,
+				paymentBank: row.paymentBank ?? null,
+				approvedByName: row.approvedById ? (approverNames.get(row.approvedById) ?? null) : null,
+				approvedAt: toTimestamp(row.approvedAt),
 				proofAttachmentKey: row.proofAttachmentKey ?? null,
 				proofAttachmentFileName: row.proofAttachmentFileName ?? null,
 				proofAttachmentMimeType: row.proofAttachmentMimeType ?? null,
@@ -3059,11 +3147,22 @@ export class AccountsPayableService {
 
 	private paymentMethod(value: string | null | undefined) {
 		const method = value?.trim().toLowerCase() || "bank_transfer"
-		if (!["cash", "card", "bank_transfer", "check", "ewallet"].includes(method))
+		if (!["cash", "card", "bank_transfer", "check", "ewallet", "ada"].includes(method))
 			throw new BadRequestException(
-				"Choose cash, card, bank transfer, check, or e-wallet for a disbursement."
+				"Choose cash, card, bank transfer, check, e-wallet, or ADA for a disbursement."
 			)
 		return method
+	}
+
+	private assertInstrumentDetails(
+		method: string,
+		reference: string | null | undefined,
+		paymentBank: string | null | undefined
+	) {
+		if (method === "check" && !reference)
+			throw new BadRequestException("Enter the issued check number.")
+		if (method === "ada" && (!reference || !paymentBank))
+			throw new BadRequestException("An ADA number and debit bank account label are required.")
 	}
 
 	private async getInvoiceRow(id: number) {

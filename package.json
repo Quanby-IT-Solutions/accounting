@@ -33,7 +33,8 @@
 		"test:e2e": "turbo run test:e2e",
 		"typecheck": "turbo run typecheck",
 		"db:seed:empty": "pnpm --filter @repo/db seed:empty",
-		"db:seed:demo": "pnpm --filter @repo/db seed:demo"
+		"db:seed:demo": "pnpm --filter @repo/db seed:demo",
+		"db:seed:lra": "pnpm --filter @repo/contracts build && pnpm --filter @repo/db seed:lra"
 	},
 	"devDependencies": {
 		"@electric-sql/pglite": "0.3.14",

@@ -42,13 +42,13 @@ import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/sou
 import {
 	useApPostingAccountsQuery,
 	useApproveApSupplierInvoiceMutation,
+	useApproveApVoucherMutation,
 	useApPurchaseOrderQuery,
 	useApPurchaseOrdersQuery,
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
 	useCreateApPurchaseOrderMutation,
 	useCreateApSupplierInvoiceMutation,
-	useCreateApVoucherMutation,
 	usePostApSupplierInvoiceMutation,
 	useReverseApVoucherMutation,
 	type ApSupplierInvoice,
@@ -184,7 +184,6 @@ type InvForm = {
 	lines: InvoiceLineForm[]
 	notes: string
 }
-type VoucherForm = { supplierInvoiceId: string; amount: string; paymentReference: string }
 
 const EMPTY_INV: InvForm = {
 	supplierId: "",
@@ -208,7 +207,6 @@ const EMPTY_INV: InvForm = {
 	],
 	notes: "",
 }
-const EMPTY_VOUCHER: VoucherForm = { supplierInvoiceId: "1", amount: "1000", paymentReference: "" }
 
 export default function PurchaseDocumentsWorkspace({
 	documentKind = "invoice",
@@ -232,6 +230,7 @@ export default function PurchaseDocumentsWorkspace({
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const [activeTab, setActiveTab] = useState<Tab>(isPurchaseOrder ? "purchase-orders" : "invoices")
+	const isVoucherTab = !isPurchaseOrder && activeTab === "vouchers"
 	const sourceSearch = searchParams.get("search") ?? ""
 	const [search, setSearch] = useState(sourceSearch)
 	useEffect(() => setSearch(sourceSearch), [sourceSearch])
@@ -279,8 +278,6 @@ export default function PurchaseDocumentsWorkspace({
 	const [historyFile, setHistoryFile] = useState<File | null>(null)
 	const [historyError, setHistoryError] = useState<string | null>(null)
 	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
-	const [voucherForm, setVoucherForm] = useState<VoucherForm>(EMPTY_VOUCHER)
-	const voucherRequestReference = useRef("")
 
 	// The invoice date decides the EWT month, so the alert follows the chosen date exactly.
 	const invoiceEwtPeriod = (() => {
@@ -323,7 +320,7 @@ export default function PurchaseDocumentsWorkspace({
 		{ search: search.trim() || undefined },
 		!isPurchaseOrder
 	)
-	const vouchersQuery = useApVouchersQuery({ search: search.trim() || undefined }, false)
+	const vouchersQuery = useApVouchersQuery({ search: search.trim() || undefined }, isVoucherTab)
 	const purchaseOrderQuery = useApPurchaseOrderQuery(viewPurchaseOrderId, isPurchaseOrder)
 	const viewPurchaseOrder =
 		!purchaseOrderQuery.isFetching &&
@@ -337,7 +334,7 @@ export default function PurchaseDocumentsWorkspace({
 	const createInvoice = useCreateApSupplierInvoiceMutation()
 	const approveInvoice = useApproveApSupplierInvoiceMutation()
 	const postInvoice = usePostApSupplierInvoiceMutation()
-	const createVoucher = useCreateApVoucherMutation()
+	const approveVoucher = useApproveApVoucherMutation()
 	const reverseVoucher = useReverseApVoucherMutation()
 	useEffect(() => {
 		setHistoryRegistration(viewInvoice?.historicalBuyerVatRegistrationType ?? "")
@@ -371,7 +368,13 @@ export default function PurchaseDocumentsWorkspace({
 	}, [viewInvoice])
 
 	useEffect(() => {
-		setActiveTab(isPurchaseOrder ? "purchase-orders" : "invoices")
+		setActiveTab(
+			isPurchaseOrder
+				? "purchase-orders"
+				: searchParams.get("tab") === "vouchers"
+					? "vouchers"
+					: "invoices"
+		)
 		if (searchParams.get("ocr") === "1") {
 			setIsOcrOpen(true)
 		} else if (searchParams.get("create") === "1") {
@@ -953,22 +956,12 @@ export default function PurchaseDocumentsWorkspace({
 		else commitOcrResult(result, file)
 	}
 
-	async function handleCreateVoucher() {
+	async function handleApproveVoucher(id: number) {
 		setFormError(null)
 		try {
-			await createVoucher.mutateAsync({
-				supplierInvoiceId: Number(voucherForm.supplierInvoiceId),
-				amount: voucherForm.amount.trim() ? parseNumeric(voucherForm.amount) : undefined,
-				paymentReference:
-					voucherForm.paymentReference.trim() ||
-					(voucherRequestReference.current ||= `PAY-${crypto.randomUUID()}`),
-				payImmediately: true,
-			})
-			setIsFormOpen(false)
-			setVoucherForm(EMPTY_VOUCHER)
-			voucherRequestReference.current = ""
+			await approveVoucher.mutateAsync({ id })
 		} catch (error) {
-			setFormError(error instanceof Error ? error.message : "Failed to create voucher.")
+			setFormError(getApiErrorMessage(error, "Voucher approval failed."))
 		}
 	}
 
@@ -1051,38 +1044,71 @@ export default function PurchaseDocumentsWorkspace({
 
 	return (
 		<PsmsModulePage
-			title={isPurchaseOrder ? "Purchase Orders" : "Purchase Invoices"}
+			title={
+				isPurchaseOrder
+					? "Purchase Orders"
+					: isVoucherTab
+						? "Disbursement Vouchers"
+						: "Purchase Invoices"
+			}
 			description={
 				isPurchaseOrder
 					? "Record supplier orders and track payments entered under Payments."
-					: "Record supplier invoices and their cash disbursements in one step."
+					: isVoucherTab
+						? "Review prepared vouchers and approve them for posting in Payments."
+						: "Record supplier invoices and track amounts due."
 			}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						onClick={openInvoiceOcr}
-						disabled={
-							!canWrite || isUploadingInvoice || createInvoice.isPending || createPo.isPending
-						}
-					>
-						{isPurchaseOrder ? "Upload or scan source" : "Upload or scan invoice"}
-					</Button>
-					<Button
-						type="button"
-						size="sm"
-						className="gap-1.5"
-						onClick={openForm}
-						disabled={
-							!canWrite || isUploadingInvoice || createInvoice.isPending || createPo.isPending
-						}
-					>
-						<HugeiconsIcon icon={Add01Icon} className="size-4" />
-						{isPurchaseOrder ? "Add Purchase Order" : "Add Purchase Invoice"}
-					</Button>
+					{!isPurchaseOrder && (
+						<Button
+							variant="outline"
+							size="sm"
+							render={
+								<Link
+									href={
+										isVoucherTab
+											? "/accounting/accounts-payable"
+											: "/accounting/accounts-payable?tab=vouchers"
+									}
+								/>
+							}
+						>
+							{isVoucherTab ? "Purchase Invoices" : "Voucher Approvals"}
+						</Button>
+					)}
+					{isVoucherTab ? (
+						<Button size="sm" render={<Link href="/accounting/payments?create=1" />}>
+							Prepare Voucher in Payments
+						</Button>
+					) : (
+						<>
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								onClick={openInvoiceOcr}
+								disabled={
+									!canWrite || isUploadingInvoice || createInvoice.isPending || createPo.isPending
+								}
+							>
+								{isPurchaseOrder ? "Upload or scan source" : "Upload or scan invoice"}
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								className="gap-1.5"
+								onClick={openForm}
+								disabled={
+									!canWrite || isUploadingInvoice || createInvoice.isPending || createPo.isPending
+								}
+							>
+								<HugeiconsIcon icon={Add01Icon} className="size-4" />
+								{isPurchaseOrder ? "Add Purchase Order" : "Add Purchase Invoice"}
+							</Button>
+						</>
+					)}
 				</div>
 			}
 		>
@@ -1139,14 +1165,18 @@ export default function PurchaseDocumentsWorkspace({
 						search={search}
 						onSearchChange={setSearch}
 						placeholder={
-							isPurchaseOrder
-								? "Search order no., reference or supplier"
-								: "Search invoice no. or supplier"
+							isVoucherTab
+								? "Voucher, supplier, or payment reference"
+								: isPurchaseOrder
+									? "Search order no., reference or supplier"
+									: "Search invoice no. or supplier"
 						}
 						countLabel={
-							isPurchaseOrder
-								? `${pos.length} purchase orders`
-								: `${invoices.length} purchase invoices`
+							isVoucherTab
+								? `${vouchers.length} vouchers`
+								: isPurchaseOrder
+									? `${pos.length} purchase orders`
+									: `${invoices.length} purchase invoices`
 						}
 						onReset={search ? () => setSearch("") : undefined}
 					/>
@@ -1154,7 +1184,7 @@ export default function PurchaseDocumentsWorkspace({
 						{activeTab === "purchase-orders" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="w-full min-w-5xl text-sm">
+									<table className="min-w-5xl w-full text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">PO No.</th>
@@ -1272,7 +1302,7 @@ export default function PurchaseDocumentsWorkspace({
 										</div>
 									</Alert>
 								) : null}
-								<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+								<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
 									<RecordTableViewport
 										label="Purchase invoices"
 										sizing="natural"
@@ -1286,22 +1316,22 @@ export default function PurchaseDocumentsWorkspace({
 											</colgroup>
 											<thead>
 												<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Invoice No.
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Supplier
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Matched PO
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Total / Balance
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Payment Status
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Actions
 													</th>
 												</tr>
@@ -1400,14 +1430,23 @@ export default function PurchaseDocumentsWorkspace({
 
 						{activeTab === "vouchers" ? (
 							<div className="min-w-0 space-y-5">
+								{vouchersQuery.isError || formError ? (
+									<Alert variant="destructive">
+										<AlertDescription>
+											{formError ??
+												getApiErrorMessage(vouchersQuery.error, "Unable to load vouchers.")}
+										</AlertDescription>
+									</Alert>
+								) : null}
 								<RecordTableViewport>
-									<table className="w-full min-w-5xl text-sm">
+									<table className="min-w-5xl w-full text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">Voucher No.</th>
-												<th className="px-3 py-2 font-semibold">Invoice</th>
+												<th className="px-3 py-2 font-semibold">Purchase Document</th>
 												<th className="px-3 py-2 font-semibold">Supplier</th>
 												<th className="px-3 py-2 font-semibold">Amount</th>
+												<th className="px-3 py-2 font-semibold">Payment Details</th>
 												<th className="px-3 py-2 font-semibold">Payment Journal</th>
 												<th className="px-3 py-2 font-semibold">Status</th>
 												<th className="px-3 py-2 font-semibold">Actions</th>
@@ -1417,9 +1456,20 @@ export default function PurchaseDocumentsWorkspace({
 											{voucherPagination.pageItems.map(v => (
 												<tr key={v.id} className="border-b last:border-0">
 													<td className="px-3 py-3 align-top">{v.voucherNo}</td>
-													<td className="px-3 py-3 align-top">{v.supplierInvoiceNo}</td>
+													<td className="px-3 py-3 align-top">{v.sourceNo}</td>
 													<td className="px-3 py-3 align-top">{v.supplierName ?? "-"}</td>
 													<td className="px-3 py-3 align-top">{formatCurrency(v.amount)}</td>
+													<td className="px-3 py-3 align-top">
+														<div className="capitalize">
+															{v.paymentMethod?.replaceAll("_", " ") ?? "—"}
+														</div>
+														<div className="text-muted-foreground text-xs">
+															{v.paymentReference}
+														</div>
+														{v.paymentBank && (
+															<div className="text-muted-foreground text-xs">{v.paymentBank}</div>
+														)}
+													</td>
 													<td className="px-3 py-3 align-top">{v.paymentJournalRef ?? "-"}</td>
 													<td className="px-3 py-3 align-top">
 														<span
@@ -1427,9 +1477,36 @@ export default function PurchaseDocumentsWorkspace({
 														>
 															{v.status}
 														</span>
+														{v.approvedByName && (
+															<div className="text-muted-foreground text-xs">
+																{v.approvedByName}
+															</div>
+														)}
 													</td>
 													<td className="px-3 py-3 align-top">
 														<RowActionsMenu label={`Actions for ${v.voucherNo}`}>
+															{v.status === "draft" && canWrite ? (
+																<Button
+																	size="sm"
+																	onClick={() => void handleApproveVoucher(v.id)}
+																	disabled={approveVoucher.isPending}
+																>
+																	Approve Voucher
+																</Button>
+															) : null}
+															{v.status === "approved" && (
+																<Button
+																	size="sm"
+																	variant="outline"
+																	render={
+																		<Link
+																			href={`/accounting/payments?voucher=${encodeURIComponent(v.voucherNo)}`}
+																		/>
+																	}
+																>
+																	Open in Payments
+																</Button>
+															)}
 															{v.status === "paid" ? (
 																<Button
 																	type="button"
@@ -1451,7 +1528,7 @@ export default function PurchaseDocumentsWorkspace({
 											))}
 											{vouchers.length === 0 ? (
 												<tr>
-													<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
+													<td className="text-muted-foreground px-3 py-8 text-center" colSpan={8}>
 														No vouchers yet.
 													</td>
 												</tr>
@@ -1464,45 +1541,6 @@ export default function PurchaseDocumentsWorkspace({
 						) : null}
 					</div>
 				</div>
-
-				{isFormOpen && activeTab === "vouchers" ? (
-					<div className="bg-background rounded-lg border p-4">
-						<h3 className="text-sm font-semibold">Create Disbursement Voucher</h3>
-						<p className="text-muted-foreground mt-1 text-xs">
-							Creates a voucher and records the supplier payment against accounts payable and cash
-							or bank.
-						</p>
-						<div className="mt-3 grid gap-3 md:grid-cols-3">
-							<Input
-								value={voucherForm.supplierInvoiceId}
-								onChange={e => setVoucherForm(p => ({ ...p, supplierInvoiceId: e.target.value }))}
-								placeholder="Supplier Invoice ID"
-							/>
-							<Input
-								value={voucherForm.amount}
-								onChange={e => setVoucherForm(p => ({ ...p, amount: e.target.value }))}
-								placeholder="Amount (optional)"
-							/>
-							<Input
-								value={voucherForm.paymentReference}
-								onChange={e => setVoucherForm(p => ({ ...p, paymentReference: e.target.value }))}
-								placeholder="Payment Reference"
-							/>
-						</div>
-						{formError ? (
-							<p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{formError}</p>
-						) : null}
-						<div className="mt-3">
-							<Button
-								type="button"
-								onClick={handleCreateVoucher}
-								disabled={createVoucher.isPending}
-							>
-								Create &amp; Pay Voucher
-							</Button>
-						</div>
-					</div>
-				) : null}
 			</div>
 
 			<Dialog
@@ -2029,7 +2067,7 @@ export default function PurchaseDocumentsWorkspace({
 								</div>
 								<div className="overflow-x-auto">
 									<div className="min-w-0 px-3 py-4 sm:px-5 xl:min-w-[960px]">
-										<div className="hidden grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase xl:grid dark:text-slate-400">
+										<div className="hidden grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:grid dark:text-slate-400">
 											<span>Description</span>
 											<span>ATC</span>
 											<span>Qty</span>
@@ -2052,7 +2090,7 @@ export default function PurchaseDocumentsWorkspace({
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] xl:items-center xl:border-0 xl:p-2 [&>div]:min-w-0 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1"
+														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] xl:items-center xl:border-0 xl:p-2 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1 [&>div]:min-w-0"
 													>
 														<div>
 															<Label
@@ -2239,7 +2277,7 @@ export default function PurchaseDocumentsWorkspace({
 																}
 															/>
 														</div>
-														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
+														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold tabular-nums text-slate-800">
 															{formatCurrency(lineTotal)}
 														</div>
 														<Button
@@ -2268,10 +2306,10 @@ export default function PurchaseDocumentsWorkspace({
 												+ Add line item
 											</Button>
 											<div className="flex items-baseline gap-4">
-												<span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+												<span className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
 													Net
 												</span>
-												<span className="dark:text-foreground text-lg font-bold text-slate-950 tabular-nums">
+												<span className="dark:text-foreground text-lg font-bold tabular-nums text-slate-950">
 													{formatCurrency(invoiceSubtotal)}
 												</span>
 											</div>
@@ -2569,7 +2607,7 @@ export default function PurchaseDocumentsWorkspace({
 								</table>
 							</RecordTableViewport>
 							{viewPurchaseOrder.notes ? (
-								<p className="rounded-lg border p-3 whitespace-pre-wrap">
+								<p className="whitespace-pre-wrap rounded-lg border p-3">
 									{viewPurchaseOrder.notes}
 								</p>
 							) : null}
@@ -2618,7 +2656,7 @@ export default function PurchaseDocumentsWorkspace({
 								<div className="dark:bg-card rounded-2xl border bg-white p-5 text-sm shadow-sm">
 									<div className="mb-4 flex items-center justify-between border-b pb-3">
 										<div>
-											<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+											<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
 												Invoice summary
 											</div>
 											<div className="dark:text-foreground mt-1 text-sm font-semibold text-slate-900">
@@ -2631,7 +2669,7 @@ export default function PurchaseDocumentsWorkspace({
 											{paymentStatus(viewInvoice)}
 										</span>
 									</div>
-									<div className="grid min-w-0 gap-x-5 gap-y-4 wrap-anywhere sm:grid-cols-2">
+									<div className="wrap-anywhere grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2">
 										{[
 											[
 												"Supplier",
@@ -2677,7 +2715,7 @@ export default function PurchaseDocumentsWorkspace({
 									{viewInvoice.lines.map(line => (
 										<div
 											key={line.id}
-											className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm wrap-anywhere last:border-0"
+											className="wrap-anywhere grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm last:border-0"
 										>
 											<div>
 												<div className="font-medium">{line.description}</div>
@@ -2839,7 +2877,7 @@ export default function PurchaseDocumentsWorkspace({
 							<div className="dark:bg-card flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-sm lg:min-h-[620px]">
 								<div className="dark:bg-card flex items-center justify-between border-b bg-white px-5 py-4">
 									<div className="min-w-0">
-										<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+										<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
 											Attached document
 										</div>
 										<div

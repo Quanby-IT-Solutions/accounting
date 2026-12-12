@@ -5,13 +5,15 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, asc, desc, eq, gte, ilike, inArray, lt, or } from "drizzle-orm"
+import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql } from "drizzle-orm"
 
+import { ledgerReportColumns } from "@repo/contracts/src/report-layout"
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
 	branches,
 	chartOfAccounts,
+	companies,
 	customers,
 	financeChartAccounts,
 	glCurrencies,
@@ -20,9 +22,12 @@ import {
 	glPeriods,
 	looseleafSourceDocuments,
 	posTerminals,
+	users,
 } from "@repo/db/schema"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { buildAccountingForm } from "@/common/documents/accounting-form"
+import { reportCsv } from "@/common/reporting/spreadsheet-csv"
 import {
 	assertPlatformAdministrator,
 	canWriteCompanyAccounting,
@@ -122,6 +127,119 @@ type SourceTraceRow = DimensionRefs & {
 export class GeneralLedgerService {
 	private readonly db = createDBClient()
 
+	async generalJournalPdf(actorId: string, search?: string) {
+		const companyId = await this.resolveUserCompanyId(actorId)
+		const [entries, [company]] = await Promise.all([
+			this.listJournalEntries({ journalScope: "manual", search }, actorId),
+			this.db
+				.select({ name: companies.legalName, address: companies.businessAddress })
+				.from(companies)
+				.where(eq(companies.id, companyId)),
+		])
+		if (!company) throw new NotFoundException("Organization not found.")
+		const journal = entries
+			.filter(entry => entry.status === "Posted" || entry.status === "Reversed")
+			.reverse()
+		const rows = journal.flatMap(entry =>
+			entry.lines.map(line => [
+				entry.entryDate,
+				entry.referenceNo,
+				`${line.accountCode} ${line.accountTitle}`,
+				[entry.description, line.remarks].filter(Boolean).join("\n"),
+				line.debitAmount,
+				line.creditAmount,
+			])
+		)
+		return buildAccountingForm({
+			title: "General Journal",
+			organization: company.name,
+			address: company.address,
+			fields: [
+				["Entries", String(journal.length)],
+				["Currency", "PHP (base ledger amounts)"],
+				["Search", search],
+			],
+			columns: [
+				{ label: "Date", width: 65 },
+				{ label: "JEV No.", width: 80 },
+				{ label: "Account", width: 125 },
+				{ label: "Particulars", width: 105 },
+				{ label: "Debit", width: 70, right: true },
+				{ label: "Credit", width: 70, right: true },
+			],
+			rows,
+			closingFields: [["Certified correct by", "______________________________"]],
+		})
+	}
+
+	async journalVoucherPdf(id: number, actorId: string) {
+		const companyId = await this.resolveUserCompanyId(actorId)
+		const [row] = await this.db
+			.select()
+			.from(glJournalEntries)
+			.where(and(eq(glJournalEntries.id, id), eq(glJournalEntries.companyId, companyId)))
+			.limit(1)
+		if (!row) throw new NotFoundException(`Journal entry #${id} not found.`)
+		const signers = [
+			...new Set([row.preparerId ?? row.createdById, row.reviewerId, row.postedById]),
+		].filter((signer): signer is string => Boolean(signer))
+		const [[entry], [company], people] = await Promise.all([
+			this.hydrateJournalEntries([row]),
+			this.db
+				.select({ name: companies.legalName, address: companies.businessAddress })
+				.from(companies)
+				.where(eq(companies.id, companyId)),
+			signers.length
+				? this.db
+						.select({ id: users.id, name: users.name })
+						.from(users)
+						.where(inArray(users.id, signers))
+				: [],
+		])
+		if (!entry || !company) throw new NotFoundException(`Journal entry #${id} not found.`)
+		const names = new Map(people.map(person => [person.id, person.name]))
+		const signerName = (signer: string | null) =>
+			signer ? (names.get(signer) ?? signer) : "____________________"
+		return buildAccountingForm({
+			title: "Journal Entry Voucher",
+			organization: company.name,
+			address: company.address,
+			status: entry.status.toUpperCase(),
+			fields: [
+				["JEV number", entry.referenceNo],
+				["Entry date", entry.entryDate],
+				["Accounting period", `${entry.period} / ${entry.fiscalYear}`],
+				["Currency", entry.currencyCode ?? "PHP"],
+				["Branch", entry.source.branchName],
+				["Supporting document", entry.source.sourceReference ?? entry.source.sourceDocumentId],
+				["Explanation", entry.sourceDescription || entry.description],
+				["Reverses journal entry", entry.reversedEntryId?.toString()],
+			],
+			columns: [
+				{ label: "Account code", width: 90 },
+				{ label: "Account title and explanation", width: 245 },
+				{ label: "Debit", width: 90, right: true },
+				{ label: "Credit", width: 90, right: true },
+			],
+			rows: [
+				...entry.lines.map(line => [
+					line.accountCode,
+					[line.accountTitle, line.remarks].filter(Boolean).join("\n"),
+					line.debitAmount,
+					line.creditAmount,
+				]),
+				["", "Totals", entry.totalDebit, entry.totalCredit],
+			],
+			closingFields: [
+				["Notes", entry.notes],
+				["Prepared by", signerName(row.preparerId ?? row.createdById)],
+				["Certified correct by", signerName(row.reviewerId)],
+				["Posted by", row.postedAt ? signerName(row.postedById) : null],
+				["Posted on", row.postedAt ? businessDateKey(row.postedAt) : null],
+			],
+		})
+	}
+
 	async listChartAccounts(
 		input: ChartAccountListInput,
 		actorId: string
@@ -134,7 +252,7 @@ export class GeneralLedgerService {
 				? or(
 						ilike(chartOfAccounts.accountCode, `%${input.search.trim()}%`),
 						ilike(chartOfAccounts.accountName, `%${input.search.trim()}%`),
-						ilike(chartOfAccounts.accountType, `%${input.search.trim()}%`)
+						ilike(sql`${chartOfAccounts.accountType}::text`, `%${input.search.trim()}%`)
 					)
 				: undefined,
 			input.isActive === undefined ? undefined : eq(chartOfAccounts.isActive, input.isActive),
@@ -1366,6 +1484,7 @@ export class GeneralLedgerService {
 				lineId: row.lineId,
 				entryId: row.entryId,
 				entryDate: this.formatDate(row.entryDate),
+				period: row.period,
 				referenceNo: row.referenceNo,
 				description: row.description,
 				accountCode: row.accountCode,
@@ -1488,6 +1607,7 @@ export class GeneralLedgerService {
 				lineId: row.lineId,
 				entryId: row.entryId,
 				entryDate: this.formatDate(row.entryDate),
+				period: row.period,
 				referenceNo: row.referenceNo,
 				description: row.description,
 				accountCode: row.accountCode ?? "",
@@ -1527,56 +1647,29 @@ export class GeneralLedgerService {
 		})
 		const accountId = ledger.accountId || null
 
-		const header = [
-			"Reference No",
-			"Entry Date",
-			"Period",
-			"Account Code",
-			"Account Title",
-			"Description",
-			"Debit",
-			"Credit",
-			"Source Module",
-			"Source Document",
-			"Branch",
-			"Terminal",
-			"Customer",
-			"Supplier",
-		]
-
-		const escape = (value: string | number | null) => {
-			const text = value === null || value === undefined ? "" : String(value)
-			return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-		}
-
-		const rows: string[] = [header.join(",")]
-		for (const line of ledger.lines) {
+		const rows = ledger.lines.map(line => {
 			const sourceDocument = [line.source.sourceDocumentType, line.source.sourceDocumentId]
 				.filter(Boolean)
 				.join(" #")
-			rows.push(
-				[
-					line.referenceNo,
-					line.entryDate,
-					periodByEntry.get(line.entryId) ?? "",
-					line.accountCode,
-					line.accountTitle,
-					line.description,
-					line.debit,
-					line.credit,
-					line.source.sourceModule,
-					sourceDocument,
-					line.source.branchName,
-					line.source.terminalCode,
-					line.source.customerName,
-					line.source.supplierName,
-				]
-					.map(escape)
-					.join(",")
-			)
-		}
+			return {
+				referenceNo: line.referenceNo,
+				entryDate: line.entryDate,
+				period: periodByEntry.get(line.entryId) ?? "",
+				accountCode: line.accountCode,
+				accountTitle: line.accountTitle,
+				description: line.description,
+				debit: line.debit,
+				credit: line.credit,
+				sourceModule: line.source.sourceModule,
+				sourceDocument,
+				branch: line.source.branchName,
+				terminal: line.source.terminalCode,
+				customer: line.source.customerName,
+				supplier: line.source.supplierName,
+			}
+		})
 
-		const rowCount = rows.length - 1
+		const rowCount = rows.length
 		const generatedAt = new Date()
 		const stamp = generatedAt.toISOString().slice(0, 10)
 
@@ -1602,6 +1695,7 @@ export class GeneralLedgerService {
 					terminalId: input.terminalId ?? null,
 					customerId: input.customerId ?? null,
 					supplierId: input.supplierId ?? null,
+					...(input.layout ? { layout: input.layout } : {}),
 					rowCount,
 				},
 				createdAt: generatedAt,
@@ -1614,7 +1708,7 @@ export class GeneralLedgerService {
 			fileName: `general-ledger-${stamp}.csv`,
 			mimeType: "text/csv",
 			rowCount,
-			content: rows.join("\n"),
+			content: reportCsv(ledgerReportColumns, rows, input.layout, "\n"),
 			generatedAt: generatedAt.toISOString(),
 		}
 	}
@@ -1671,17 +1765,20 @@ export class GeneralLedgerService {
 		if (missingRows.length === 0) return
 
 		const now = new Date()
-		await this.db.insert(financeChartAccounts).values(
-			missingRows.map(row => ({
-				accountCode: row.accountCode,
-				title: row.accountName,
-				classification: this.mapPrimaryAccountType(row.accountType),
-				normalBalance: row.normalBalance,
-				isActive: row.isActive,
-				createdAt: now,
-				updatedAt: now,
-			}))
-		)
+		await this.db
+			.insert(financeChartAccounts)
+			.values(
+				missingRows.map(row => ({
+					accountCode: row.accountCode,
+					title: row.accountName,
+					classification: this.mapPrimaryAccountType(row.accountType),
+					normalBalance: row.normalBalance,
+					isActive: row.isActive,
+					createdAt: now,
+					updatedAt: now,
+				}))
+			)
+			.onConflictDoNothing({ target: financeChartAccounts.accountCode })
 	}
 
 	private mapPrimaryAccountType(accountType: string | null) {

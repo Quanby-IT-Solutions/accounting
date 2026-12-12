@@ -184,6 +184,59 @@ const sourceInput = {
 }
 
 describe("paid purchase invoices and independent purchase-order advances", () => {
+	it("prepares a draft and posts only after the approver authorizes its amount and method", async () => {
+		const preparation = transactionFixture({ purchase_invoice: [baseInvoice] })
+		const preparer = service(preparation)
+		await preparer.createVoucher(
+			{
+				supplierInvoiceId: 7,
+				amount: 100,
+				paymentMethod: "ada",
+				paymentReference: "ADA-5",
+				paymentBank: "Demo Bank • 1234",
+			},
+			"actor-a"
+		)
+		expect(preparation.committed[0]).toMatchObject({
+			table: "ap_vouchers",
+			values: { status: "draft", approvedById: null, approvedAt: null },
+		})
+		expect(preparer.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+
+		const draft = {
+			...baseVoucher,
+			status: "draft",
+			paymentMethod: "ada",
+			paymentReference: "ADA-5",
+			paymentBank: "Demo Bank • 1234",
+		}
+		const approval = transactionFixture({ purchase_invoice: [baseInvoice], ap_vouchers: [draft] })
+		const approver = service(approval)
+		await expect(approver.payVoucher({ id: draft.id }, "actor-a")).rejects.toThrow("Approve")
+		await approver.approveVoucher(draft.id, "actor-a")
+		expect(approval.committed[0]).toMatchObject({
+			table: "ap_vouchers",
+			values: { status: "approved", approvedById: "actor-a", approvedAt: expect.any(Date) },
+		})
+		expect(approver.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+
+		const approved = { ...draft, status: "approved", approvedAt: new Date() }
+		const release = transactionFixture({ purchase_invoice: [baseInvoice], ap_vouchers: [approved] })
+		const payer = service(release)
+		await expect(payer.payVoucher({ id: approved.id, amount: 101 }, "actor-a")).rejects.toThrow(
+			"match the approved voucher"
+		)
+		await payer.payVoucher({ id: approved.id }, "actor-a")
+		expect(payer.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
+		expect(release.committed).toContainEqual(
+			expect.objectContaining({
+				operation: "update",
+				table: "ap_vouchers",
+				values: expect.objectContaining({ status: "paid", paymentJournalEntryId: 301 }),
+			})
+		)
+	})
+
 	it.each([null, 5])(
 		"lists invoice-eligible orders in the authoritative exact workspace branch %s",
 		async branchId => {

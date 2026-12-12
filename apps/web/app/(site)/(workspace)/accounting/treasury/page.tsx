@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 
@@ -20,6 +21,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/t
 import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import {
+	downloadAccountingCsv,
+	downloadAccountingPdf,
+} from "@/features/accounting-fmis/lib/accounting-report-download"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -87,6 +92,7 @@ type TransactionFormState = {
 	referenceNo: string
 	sourceDocumentType: string
 	sourceDocumentNo: string
+	existingJournalReference: string
 }
 
 type TransferFormState = {
@@ -203,6 +209,7 @@ function buildEmptyTransactionForm(bankAccountId?: number) {
 		referenceNo: "",
 		sourceDocumentType: "",
 		sourceDocumentNo: "",
+		existingJournalReference: "",
 	} satisfies TransactionFormState
 }
 
@@ -388,11 +395,14 @@ function TransactionFormPanel({
 	setForm: React.Dispatch<React.SetStateAction<TransactionFormState>>
 	bankAccounts: TreasuryBankAccount[]
 }) {
+	const linksPostedJournal =
+		form.transactionType === "AP Payment" || form.transactionType === "AR Collection"
 	return (
 		<div className="space-y-4">
 			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
-				Provide a reference number when possible so Treasury can auto-link the movement to a
-				matching general-ledger account.
+				{linksPostedJournal
+					? "Copy the posted journal reference from the voucher or receipt. Treasury will use the existing bank line."
+					: "Provide a reference number when possible to identify the movement."}
 			</div>
 			<div className="space-y-1.5">
 				<Label>Bank Account</Label>
@@ -473,6 +483,20 @@ function TransactionFormPanel({
 					placeholder="Describe the bank movement"
 				/>
 			</div>
+			{linksPostedJournal && (
+				<div className="space-y-1.5">
+					<Label htmlFor="treasury-posted-journal">Posted journal reference</Label>
+					<Input
+						id="treasury-posted-journal"
+						value={form.existingJournalReference}
+						onChange={event =>
+							setForm(prev => ({ ...prev, existingJournalReference: event.target.value }))
+						}
+						placeholder="JE-JB-00000001"
+						maxLength={120}
+					/>
+				</div>
+			)}
 			<div className="grid gap-3 md:grid-cols-3">
 				<div className="space-y-1.5">
 					<Label>Reference No.</Label>
@@ -1058,6 +1082,13 @@ export default function TreasuryPage() {
 		}
 		const debitAmount = Number(transactionForm.debitAmount || 0)
 		const creditAmount = Number(transactionForm.creditAmount || 0)
+		const linksPostedJournal =
+			transactionForm.transactionType === "AP Payment" ||
+			transactionForm.transactionType === "AR Collection"
+		if (linksPostedJournal && !transactionForm.existingJournalReference.trim()) {
+			setTransactionError("Enter the posted AP voucher or AR collection journal reference.")
+			return
+		}
 		if ((!debitAmount && !creditAmount) || (debitAmount > 0 && creditAmount > 0)) {
 			setTransactionError("Provide either a debit or credit amount, not both.")
 			return
@@ -1075,12 +1106,49 @@ export default function TreasuryPage() {
 				referenceNo: transactionForm.referenceNo.trim() || undefined,
 				sourceDocumentType: transactionForm.sourceDocumentType.trim() || undefined,
 				sourceDocumentNo: transactionForm.sourceDocumentNo.trim() || undefined,
+				existingJournalReference: linksPostedJournal
+					? transactionForm.existingJournalReference.trim()
+					: undefined,
 			})
 			toast.success("Treasury transaction recorded.")
 			setTransactionModalOpen(false)
 		} catch (error) {
 			setTransactionError(getErrorMessage(error, "Unable to record the transaction."))
 		}
+	}
+
+	function exportBankReport(asPdf: boolean) {
+		const columns = [
+			"Date",
+			"Bank account",
+			"Type",
+			"Reference",
+			"Source document",
+			"Debit",
+			"Credit",
+			"Currency",
+			"Status",
+		]
+		const rows = filteredTransactions.map(row => [
+			row.transactionDate,
+			`${row.bankName} / ${row.bankAccountName}`,
+			row.transactionType,
+			row.referenceNo,
+			row.sourceDocumentNo,
+			Number(row.debitAmount),
+			Number(row.creditAmount),
+			row.currencyCode,
+			row.isReconciled ? "Reconciled" : row.status,
+		])
+		if (!asPdf) return downloadAccountingCsv("bank-transaction-report", columns, rows)
+		void downloadAccountingPdf({
+			fileName: "bank-transaction-report",
+			title: "Bank Transaction Report",
+			columns,
+			rows,
+		}).catch(error =>
+			toast.error(getErrorMessage(error, "Unable to download the bank transaction report."))
+		)
 	}
 
 	function openTransferModal() {
@@ -1239,8 +1307,11 @@ export default function TreasuryPage() {
 					>
 						Record Transfer
 					</Button>
-					<Button onClick={openImportModal} disabled={bankAccounts.length === 0}>
-						Import Statement
+					<Button variant="outline" onClick={openImportModal} disabled={bankAccounts.length === 0}>
+						Import Bank Movements
+					</Button>
+					<Button render={<Link href="/accounting/reconciliation" />}>
+						Reconcile Bank Statement
 					</Button>
 				</div>
 			}
@@ -1277,9 +1348,9 @@ export default function TreasuryPage() {
 									</p>
 								</div>
 								<ModuleTableShell className="mt-0">
-									<table className="w-full min-w-160 border-collapse text-sm">
+									<table className="min-w-160 w-full border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 												<th className="px-4 py-3">Bank</th>
 												<th className="px-4 py-3">Account</th>
 												<th className="px-4 py-3">Balance</th>
@@ -1314,9 +1385,9 @@ export default function TreasuryPage() {
 									</p>
 								</div>
 								<ModuleTableShell className="mt-0">
-									<table className="w-full min-w-160 border-collapse text-sm">
+									<table className="min-w-160 w-full border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 												<th className="px-4 py-3">Release Ref</th>
 												<th className="px-4 py-3">Fund Source</th>
 												<th className="px-4 py-3">Released</th>
@@ -1357,9 +1428,9 @@ export default function TreasuryPage() {
 								</p>
 							</div>
 							<ModuleTableShell className="mt-0">
-								<table className="w-full min-w-190 border-collapse text-sm">
+								<table className="min-w-190 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Date</th>
 											<th className="px-4 py-3">Account</th>
 											<th className="px-4 py-3">Description</th>
@@ -1437,9 +1508,9 @@ export default function TreasuryPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-215 border-collapse text-sm">
+								<table className="min-w-215 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Bank</th>
 											<th className="px-4 py-3">Account</th>
 											<th className="px-4 py-3">Account No.</th>
@@ -1578,10 +1649,28 @@ export default function TreasuryPage() {
 								</Select>
 							</ModuleSearchFilterRow>
 
+							<div className="flex flex-wrap gap-2">
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={!filteredTransactions.length}
+									onClick={() => exportBankReport(false)}
+								>
+									Bank Report CSV
+								</Button>
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={!filteredTransactions.length}
+									onClick={() => exportBankReport(true)}
+								>
+									Bank Report PDF
+								</Button>
+							</div>
 							<ModuleTableShell>
-								<table className="w-full min-w-270 border-collapse text-sm">
+								<table className="min-w-270 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Date</th>
 											<th className="px-4 py-3">Bank Account</th>
 											<th className="px-4 py-3">Type</th>
@@ -1651,7 +1740,33 @@ export default function TreasuryPage() {
 															<DataTableRowActions
 																row={transaction}
 																customActions={[
-																	...(transaction.status === "Posted" && !transaction.reversalOfId
+																	...(transaction.sourceDocumentType === "Linked AP Payment" &&
+																	transaction.sourceDocumentNo
+																		? [
+																				{
+																					label: "Open Supplier Voucher",
+																					onClick: (row: TreasuryBankTransaction) =>
+																						router.push(
+																							`/accounting/payments?voucher=${encodeURIComponent(row.sourceDocumentNo!)}`
+																						),
+																				},
+																			]
+																		: []),
+																	...(transaction.sourceDocumentType === "Linked AR Collection" &&
+																	transaction.sourceDocumentNo
+																		? [
+																				{
+																					label: "Find Customer Receipt",
+																					onClick: (row: TreasuryBankTransaction) =>
+																						router.push(
+																							`/accounting/receipts?search=${encodeURIComponent(row.sourceDocumentNo!)}`
+																						),
+																				},
+																			]
+																		: []),
+																	...(transaction.status === "Posted" &&
+																	!transaction.reversalOfId &&
+																	!transaction.sourceDocumentType?.startsWith("Linked ")
 																		? [
 																				{
 																					label: "Reverse",
@@ -1737,9 +1852,9 @@ export default function TreasuryPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-280 border-collapse text-sm">
+								<table className="min-w-280 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Fund Release</th>
 											<th className="px-4 py-3">Department</th>
 											<th className="px-4 py-3">Fund Source</th>
@@ -1862,9 +1977,9 @@ export default function TreasuryPage() {
 			<RecordModal
 				open={importModalOpen}
 				onOpenChange={setImportModalOpen}
-				title="Import Bank Statement"
-				description="Upload a CSV bank statement and let Treasury create transaction rows plus GL matches where references line up."
-				saveLabel="Import Statement"
+				title="Import Bank Movements"
+				description="Import book-side transaction rows from a CSV. Use Reconcile Bank Statement to upload bank-side statement lines."
+				saveLabel="Import Movements"
 				form={
 					<StatementImportPanel
 						form={importForm}

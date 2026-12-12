@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common"
 import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm"
 
+import { taxReconciliationColumns } from "@repo/contracts/src/report-layout"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import {
 	apSupplierInvoiceLines,
@@ -22,6 +23,7 @@ import {
 } from "@repo/db/schema"
 
 import { parsePhilippineBusinessDate } from "@/common/dates/philippine-business-date"
+import { reportCsv } from "@/common/reporting/spreadsheet-csv"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
@@ -127,6 +129,57 @@ export class TaxManagementService {
 				.orderBy(asc(chartOfAccounts.accountCode)),
 		])
 		return { lines, accounts }
+	}
+
+	async exportReconciliation(
+		input: V1Inputs["taxManagement"]["sourceLines"]["exportReconciliation"],
+		actorId: string
+	): Promise<V1Outputs["taxManagement"]["sourceLines"]["exportReconciliation"]> {
+		const scope = await this.sourceScope(actorId)
+		const { start, end } = this.parseMonthPeriod(input.period)
+		const applicability = input.applicability ?? "All"
+		const [lines, types] = await Promise.all([
+			canonicalTaxSources(this.db, scope, start, end, input.period, applicability),
+			this.db
+				.select({ id: taxTypes.id, code: taxTypes.code, isActive: taxTypes.isActive })
+				.from(taxTypes),
+		])
+		const typesById = new Map(types.map(type => [type.id, type]))
+		const csv = reportCsv(
+			taxReconciliationColumns,
+			lines.map(line => {
+				const type = line.taxTypeId === null ? undefined : typesById.get(line.taxTypeId)
+				const notes = [
+					line.validationMessage,
+					!line.accountCode || !type ? "Missing filing classification" : null,
+					type && !type.isActive ? "Inactive filing tax type" : null,
+				]
+					.filter(Boolean)
+					.join(". ")
+				return { ...line, taxType: type?.code ?? null, reviewNotes: notes }
+			}),
+			input.layout
+		)
+		await this.db.insert(auditLogs).values({
+			companyId: scope.companyId,
+			branchId: scope.branchId,
+			userId: actorId,
+			action: "export",
+			module: "tax-management",
+			entityName: "tax_reconciliation_schedule",
+			activity: `Exported ${lines.length} canonical invoice lines for tax reconciliation.`,
+			newValues: {
+				period: input.period,
+				applicability,
+				rowCount: lines.length,
+				...(input.layout ? { layout: input.layout } : {}),
+			},
+		})
+		return {
+			filename: `tax-reconciliation-${input.period}-${applicability.toLowerCase()}.csv`,
+			csv,
+			rowCount: lines.length,
+		}
 	}
 
 	async assignSourceLine(

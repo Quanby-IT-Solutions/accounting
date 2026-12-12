@@ -29,6 +29,13 @@ export class TaxManagementController {
 		)
 	}
 
+	@Implement(v1.taxManagement.sourceLines.exportReconciliation)
+	exportReconciliation(@Session() session: UserSession) {
+		return implement(v1.taxManagement.sourceLines.exportReconciliation).handler(({ input }) =>
+			withHttpErrors(() => this.service.exportReconciliation(input, session.user.id))
+		)
+	}
+
 	@Implement(v1.taxManagement.taxTypes.list)
 	async listTaxTypes() {
 		return implement(v1.taxManagement.taxTypes.list).handler(async ({ input }) =>

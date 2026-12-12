@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
 	Add01Icon,
@@ -10,6 +11,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -35,6 +37,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { Skeleton } from "@/core/components/ui/skeleton"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -47,13 +50,20 @@ import {
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import {
+	downloadAccountingCsv,
+	downloadAccountingPdf,
+} from "@/features/accounting-fmis/lib/accounting-report-download"
+import {
 	useApPurchaseOrderQuery,
 	useApPurchaseOrdersQuery,
 	useApSupplierInvoiceQuery,
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
 	useCreateApVoucherMutation,
+	usePayApVoucherMutation,
+	useReverseApVoucherMutation,
 	type ApSupplierInvoice,
+	type ApVoucher,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import {
 	createPaymentProofAttachmentUploader,
@@ -99,6 +109,7 @@ const moduleSlug = "payments"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
 const statusTabs = ["all", "posted", "refund"] as const
 const modeOfPaymentOptions = ["cash", "card", "bank_transfer", "check", "ewallet"] as const
+const disbursementMethods = [...modeOfPaymentOptions, "ada"] as const
 type PaymentTab = "sales" | "purchase"
 
 function PurchaseInvoiceAttachment({
@@ -325,6 +336,7 @@ function bankNameForTender(tenderType: FormState["tenderType"]) {
 }
 
 function modeOfPaymentLabel(value: string) {
+	if (value === "ada") return "ADA"
 	return value.replaceAll("_", " ").replace(/\b\w/g, character => character.toUpperCase())
 }
 
@@ -477,8 +489,15 @@ const sourceKey = (document: PayablePurchaseDocument) => `${document.sourceType}
 function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; href?: string }[] }) {
 	const searchParams = useSearchParams()
 	const router = useRouter()
-	const [search, setSearch] = useState("")
+	const [search, setSearch] = useState(searchParams.get("voucher") ?? "")
 	const [statusFilter, setStatusFilter] = useState("all")
+	const [instrumentFilter, setInstrumentFilter] = useState<"all" | "check" | "ada">("all")
+	const [postingVoucher, setPostingVoucher] = useState<ApVoucher | null>(null)
+	const [postingDate, setPostingDate] = useState("")
+	const [postingProofFile, setPostingProofFile] = useState<File | null>(null)
+	const [postingError, setPostingError] = useState<string | null>(null)
+	const [reversingVoucher, setReversingVoucher] = useState<ApVoucher | null>(null)
+	const [reversalReason, setReversalReason] = useState("")
 	const [isOpen, setIsOpen] = useState(false)
 	const [selectedId, setSelectedId] = useState("")
 	const [amountTendered, setAmountTendered] = useState("")
@@ -487,7 +506,6 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const [reference, setReference] = useState("")
 	const paymentRequestReference = useRef("")
 	const handledPaymentRequest = useRef<string | null>(null)
-	const [paidAt, setPaidAt] = useState("")
 	const [bankName, setBankName] = useState("")
 	const [supplierAdvanceAccountId, setSupplierAdvanceAccountId] = useState("")
 	const [advanceAccounts, setAdvanceAccounts] = useState<{ id: string; label: string }[]>([])
@@ -525,6 +543,8 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const purchaseOrdersQuery = useApPurchaseOrdersQuery()
 	const vouchersQuery = useApVouchersQuery()
 	const createVoucher = useCreateApVoucherMutation()
+	const payVoucher = usePayApVoucherMutation()
+	const reverseVoucher = useReverseApVoucherMutation()
 	const invoicedOrderIds = useMemo(
 		() =>
 			new Set(
@@ -629,10 +649,17 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 		return () => controller.abort()
 	}, [selectingOrder])
 	const vouchers = vouchersQuery.data ?? []
+	useEffect(() => {
+		const voucher = searchParams.get("voucher")
+		if (voucher) setSearch(voucher)
+	}, [searchParams])
 	const filteredVouchers = useMemo(() => {
 		const query = search.trim().toLowerCase()
 		return vouchers.filter(voucher => {
 			const matchesStatus = statusFilter === "all" || voucher.status === statusFilter
+			const matchesInstrument =
+				instrumentFilter === "all" ||
+				(voucher.paymentMethod === instrumentFilter && Boolean(voucher.paidAt))
 			const haystack = [
 				voucher.voucherNo,
 				voucher.supplierInvoiceNo,
@@ -640,13 +667,17 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 				voucher.supplierName,
 				voucher.paymentMethod,
 				voucher.paymentReference,
+				voucher.paymentBank,
 			]
 				.join(" ")
 				.toLowerCase()
-			return matchesStatus && (!query || haystack.includes(query))
+			return matchesStatus && matchesInstrument && (!query || haystack.includes(query))
 		})
-	}, [search, statusFilter, vouchers])
-	const voucherPagination = useRecordPagination(filteredVouchers, `${search}|${statusFilter}`)
+	}, [search, statusFilter, instrumentFilter, vouchers])
+	const voucherPagination = useRecordPagination(
+		filteredVouchers,
+		`${search}|${statusFilter}|${instrumentFilter}`
+	)
 	const totalPaid = vouchers
 		.filter(voucher => voucher.status === "paid")
 		.reduce((sum, voucher) => sum + parseNumeric(voucher.amount), 0)
@@ -681,7 +712,6 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 				: null
 		)
 		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
-		setPaidAt("")
 		setProofFile(null)
 		setProofInputKey(value => value + 1)
 		setIsOpen(true)
@@ -739,7 +769,6 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 
 	function openPayment() {
 		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
-		setPaidAt("")
 		setError(null)
 		const invoice = payable[0]
 		setSelectedId(invoice ? sourceKey(invoice) : "")
@@ -773,12 +802,16 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			setError("The payment amount cannot exceed the document's remaining balance.")
 			return
 		}
-		if (selected.historicalRecord && !paidAt) {
-			setError("Enter the verified actual payment date for this historical invoice.")
-			return
-		}
 		if (selected.historicalRecord && !reference.trim()) {
 			setError("Enter the verified original payment reference for this historical payment.")
+			return
+		}
+		if ((paymentMethod === "check" || paymentMethod === "ada") && !reference.trim()) {
+			setError(paymentMethod === "check" ? "Enter the check number." : "Enter the ADA number.")
+			return
+		}
+		if (paymentMethod === "ada" && !bankName.trim()) {
+			setError("Enter the debit bank account label for the ADA.")
 			return
 		}
 		const invalidProof = proofFile ? validatePaymentProofFile(proofFile) : null
@@ -795,11 +828,10 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 				? { supplierAdvanceAccountId: Number(supplierAdvanceAccountId) }
 				: {}),
 			paymentMethod,
-			paidAt: paidAt || undefined,
 			paymentReference:
 				reference.trim() || (paymentRequestReference.current ||= `PAY-${crypto.randomUUID()}`),
+			paymentBank: bankName.trim() || undefined,
 			notes: notes.trim() || undefined,
-			payImmediately: true,
 		}
 		submissionLock.current = true
 		setIsSubmitting(true)
@@ -808,7 +840,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			setError(null)
 			const proof = proofFile ? await uploadPaymentProof.current(proofFile) : null
 			proofUploaded = Boolean(proof)
-			await createVoucher.mutateAsync({
+			const voucher = await createVoucher.mutateAsync({
 				...payment,
 				...(proof
 					? {
@@ -819,6 +851,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						}
 					: {}),
 			})
+			toast.success(
+				voucher.status === "draft"
+					? `${voucher.voucherNo} is ready for approval.`
+					: `${voucher.voucherNo} payment recorded.`
+			)
 			setIsOpen(false)
 			setProofFile(null)
 			setProofInputKey(value => value + 1)
@@ -840,16 +877,130 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 		}
 	}
 
+	function openVoucherPosting(voucher: ApVoucher) {
+		setPostingVoucher(voucher)
+		setPostingDate("")
+		setPostingProofFile(null)
+		setPostingError(null)
+	}
+
+	async function postVoucherPayment() {
+		if (!postingVoucher || submissionLock.current) return
+		const proofError = postingProofFile ? validatePaymentProofFile(postingProofFile) : null
+		if (proofError) return setPostingError(proofError)
+		submissionLock.current = true
+		setIsSubmitting(true)
+		try {
+			setPostingError(null)
+			const proof = postingProofFile ? await uploadPaymentProof.current(postingProofFile) : null
+			await payVoucher.mutateAsync({
+				id: postingVoucher.id,
+				paidAt: postingDate || undefined,
+				...(proof && {
+					proofAttachmentKey: proof.key,
+					proofAttachmentFileName: proof.fileName,
+					proofAttachmentMimeType: proof.mimeType,
+					proofAttachmentSize: proof.size,
+				}),
+			})
+			toast.success(`Posted payment for ${postingVoucher.voucherNo}.`)
+			setPostingVoucher(null)
+		} catch (error) {
+			setPostingError(getApiErrorMessage(error, "Unable to post the approved voucher."))
+		} finally {
+			submissionLock.current = false
+			setIsSubmitting(false)
+		}
+	}
+
+	async function reversePostedVoucher() {
+		if (!reversingVoucher || !reversalReason.trim() || reverseVoucher.isPending) return
+		try {
+			setPostingError(null)
+			await reverseVoucher.mutateAsync({ id: reversingVoucher.id, reason: reversalReason.trim() })
+			toast.success(`Reversed ${reversingVoucher.voucherNo}.`)
+			setReversingVoucher(null)
+		} catch (error) {
+			setPostingError(getApiErrorMessage(error, "Unable to reverse the voucher payment."))
+		}
+	}
+
+	function downloadVoucher(voucher: ApVoucher, advice = false) {
+		void downloadAccountingPdf({
+			fileName: `${advice ? "ada" : "disbursement"}-${voucher.voucherNo}`,
+			title: advice ? "Authority to Debit Account" : "Disbursement Voucher",
+			subtitle: voucher.voucherNo,
+			columns: ["Field", "Details"],
+			rows: [
+				["Voucher status", voucher.status],
+				["Payee", voucher.supplierName],
+				["Purchase document", voucher.sourceNo],
+				["Amount", formatCurrency(voucher.amount)],
+				["Method", modeOfPaymentLabel(voucher.paymentMethod ?? "")],
+				[advice ? "ADA number" : "Payment reference", voucher.paymentReference],
+				["Debit account / provider", voucher.paymentBank],
+				["Prepared", formatDateTime(voucher.createdAt)],
+				["Approved by", voucher.approvedByName],
+				["Approved on", formatDateTime(voucher.approvedAt)],
+				["Payment date", formatDateTime(voucher.paidAt)],
+				["Payment journal", voucher.paymentJournalRef],
+				["Purpose / notes", voucher.notes],
+				...(advice
+					? [
+							["Bank acknowledgement", ""],
+							["Authorized signatory / date", ""],
+						]
+					: []),
+			],
+		}).catch(error => toast.error(getApiErrorMessage(error, "Unable to download the voucher.")))
+	}
+
+	function exportInstrumentRegister(asPdf: boolean) {
+		const title = instrumentFilter === "ada" ? "ADA Register" : "Check Register"
+		const fileName = instrumentFilter === "ada" ? "ada-register" : "check-register"
+		const columns = [
+			"Payment date",
+			"Voucher",
+			"Reference",
+			"Debit account",
+			"Payee",
+			"Amount (PHP)",
+			"Status",
+			"Journal",
+		]
+		const rows = filteredVouchers.map(voucher => [
+			formatDateTime(voucher.paidAt),
+			voucher.voucherNo,
+			voucher.paymentReference,
+			voucher.paymentBank,
+			voucher.supplierName,
+			Number(voucher.amount),
+			voucher.status,
+			voucher.paymentJournalRef,
+		])
+		if (!asPdf) return downloadAccountingCsv(fileName, columns, rows)
+		void downloadAccountingPdf({ fileName, title, columns, rows }).catch(error =>
+			toast.error(getApiErrorMessage(error, "Unable to download the register."))
+		)
+	}
+
 	return (
 		<PsmsModulePage
 			title="Payments"
-			description="Record supplier payments and review outstanding balances."
+			description="Prepare disbursement vouchers, post approved payments, and review check and ADA registers."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					<Button
+						size="sm"
+						variant="outline"
+						render={<Link href="/accounting/accounts-payable?tab=vouchers" />}
+					>
+						Voucher Approvals
+					</Button>
 					<Button type="button" size="sm" className="gap-1.5" onClick={openPayment}>
 						<HugeiconsIcon icon={Add01Icon} className="size-4" />
-						Record Purchase Payment
+						Prepare Disbursement Voucher
 					</Button>
 				</div>
 			}
@@ -868,6 +1019,59 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 					]}
 				/>
 				<div className="w-full min-w-0 max-w-full space-y-4 overflow-hidden">
+					<div className="flex flex-wrap items-center gap-2">
+						{(["all", "check", "ada"] as const).map(instrument => (
+							<Button
+								key={instrument}
+								size="sm"
+								variant={instrument === instrumentFilter ? "default" : "outline"}
+								onClick={() => {
+									setInstrumentFilter(instrument)
+									setStatusFilter("all")
+								}}
+							>
+								{instrument === "all"
+									? "Vouchers"
+									: instrument === "check"
+										? "Check Register"
+										: "ADA Register"}
+							</Button>
+						))}
+						{instrumentFilter !== "all" && !vouchersQuery.isError && (
+							<>
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={!filteredVouchers.length}
+									onClick={() => exportInstrumentRegister(false)}
+								>
+									Download CSV
+								</Button>
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={!filteredVouchers.length}
+									onClick={() => exportInstrumentRegister(true)}
+								>
+									Download PDF
+								</Button>
+							</>
+						)}
+						{instrumentFilter === "check" && (
+							<Button
+								size="sm"
+								variant="outline"
+								render={<Link href="/accounting/cash-disbursements-journal?instrument=check" />}
+							>
+								Check Disbursements Journal
+							</Button>
+						)}
+					</div>
+					{vouchersQuery.isError && (
+						<p className="text-destructive text-sm" role="alert">
+							{getApiErrorMessage(vouchersQuery.error, "Unable to load disbursement vouchers.")}
+						</p>
+					)}
 					<SourceDocumentToolbar
 						filterGridClassName="sm:grid-cols-[minmax(0,1fr)_180px] xl:grid-cols-[minmax(0,1fr)_180px]"
 						id="purchase-payments-search"
@@ -896,7 +1100,10 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									{["all", "paid", "approved", "draft", "cancelled"].map(status => (
+									{(instrumentFilter === "all"
+										? ["all", "paid", "approved", "draft", "cancelled", "reversed"]
+										: ["all", "paid", "reversed"]
+									).map(status => (
 										<SelectItem key={status} value={status}>
 											{status === "all"
 												? "All"
@@ -952,6 +1159,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 													<div className="text-muted-foreground text-xs">
 														{formatDateTime(voucher.paidAt ?? voucher.createdAt)}
 													</div>
+													{voucher.paymentJournalRef && (
+														<div className="text-muted-foreground text-xs">
+															{voucher.paymentJournalRef}
+														</div>
+													)}
 												</td>
 												<td className="px-4 py-3 align-top font-medium">
 													{voucher.sourceNo ?? voucher.supplierInvoiceNo}
@@ -968,7 +1180,14 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 												<td className="px-4 py-3 align-top font-medium">
 													{formatCurrency(voucher.amount)}
 												</td>
-												<td className="px-4 py-3 align-top">{voucher.paymentReference ?? "-"}</td>
+												<td className="px-4 py-3 align-top">
+													{voucher.paymentReference ?? "-"}
+													{voucher.paymentBank && (
+														<div className="text-muted-foreground text-xs">
+															{voucher.paymentBank}
+														</div>
+													)}
+												</td>
 												<td className="px-4 py-3 align-top">
 													<Badge variant={voucher.status === "paid" ? "default" : "outline"}>
 														{voucher.status}
@@ -978,6 +1197,42 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 													<DataTableRowActions
 														row={voucher}
 														customActions={[
+															{ label: "Download Voucher", onClick: row => downloadVoucher(row) },
+															...(voucher.paymentMethod === "ada" &&
+															["approved", "paid"].includes(voucher.status)
+																? [
+																		{
+																			label: "Download ADA",
+																			onClick: (row: ApVoucher) => downloadVoucher(row, true),
+																		},
+																	]
+																: []),
+															...(voucher.status === "draft"
+																? [
+																		{
+																			label: "Open Voucher Approval",
+																			onClick: (row: ApVoucher) =>
+																				router.push(
+																					`/accounting/accounts-payable?tab=vouchers&search=${encodeURIComponent(row.voucherNo)}`
+																				),
+																		},
+																	]
+																: []),
+															...(voucher.status === "approved"
+																? [{ label: "Post Approved Payment", onClick: openVoucherPosting }]
+																: []),
+															...(voucher.status === "paid"
+																? [
+																		{
+																			label: "Reverse Payment",
+																			onClick: (row: ApVoucher) => {
+																				setReversingVoucher(row)
+																				setReversalReason("")
+																				setPostingError(null)
+																			},
+																		},
+																	]
+																: []),
 															{
 																label:
 																	voucher.sourceType === "purchase_order"
@@ -1024,9 +1279,10 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 				>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
 						<DialogHeader>
-							<DialogTitle>Record Purchase Payment</DialogTitle>
+							<DialogTitle>Prepare Disbursement Voucher</DialogTitle>
 							<DialogDescription>
-								Apply a payment to an unpaid purchase invoice or purchase order.
+								Prepare a voucher for an unpaid purchase invoice or purchase order, then open
+								Voucher Approvals.
 							</DialogDescription>
 						</DialogHeader>
 						<div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
@@ -1168,31 +1424,13 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 												<SelectValue>{modeOfPaymentLabel(paymentMethod)}</SelectValue>
 											</SelectTrigger>
 											<SelectContent>
-												{modeOfPaymentOptions.map(method => (
+												{disbursementMethods.map(method => (
 													<SelectItem key={method} value={method}>
 														{modeOfPaymentLabel(method)}
 													</SelectItem>
 												))}
 											</SelectContent>
 										</Select>
-									</div>
-									<div className="space-y-2">
-										<Label htmlFor="purchase-payment-date">
-											Actual payment date {selected?.historicalRecord ? "(required)" : "(optional)"}
-										</Label>
-										<Input
-											id="purchase-payment-date"
-											type="date"
-											value={paidAt}
-											disabled={isSubmitting}
-											onChange={event => setPaidAt(event.target.value)}
-										/>
-										<p className="text-muted-foreground text-xs">
-											Use the date funds were actually paid.{" "}
-											{selected?.historicalRecord
-												? "Leave an unverified settlement unrecorded."
-												: "Leave blank for a payment made now."}
-										</p>
 									</div>
 									<div className="space-y-2">
 										<Label htmlFor="purchase-payment-tendered">Amount Tendered</Label>
@@ -1250,7 +1488,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										<Label htmlFor="purchase-payment-reference">
 											{selected?.historicalRecord
 												? "Original payment reference (required)"
-												: "Reference Number"}
+												: paymentMethod === "check"
+													? "Check Number"
+													: paymentMethod === "ada"
+														? "ADA Number"
+														: "Reference Number"}
 										</Label>
 										<Input
 											id="purchase-payment-reference"
@@ -1261,13 +1503,22 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										/>
 									</div>
 									<div className="space-y-2">
-										<Label htmlFor="purchase-payment-bank">Bank / Provider</Label>
+										<Label htmlFor="purchase-payment-bank">
+											{paymentMethod === "ada"
+												? "Debit Bank Account Label (required)"
+												: "Bank / Provider"}
+										</Label>
 										<Input
 											id="purchase-payment-bank"
 											className="h-10"
 											value={bankName}
 											onChange={event => setBankName(event.target.value)}
-											placeholder="Bank / Provider"
+											maxLength={160}
+											placeholder={
+												paymentMethod === "ada"
+													? "Bank name and masked account number"
+													: "Bank / Provider"
+											}
 										/>
 									</div>
 									<div className="space-y-2 md:col-span-2">
@@ -1425,7 +1676,108 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 								onClick={() => void submit()}
 								disabled={isSubmitting || createVoucher.isPending || !selected}
 							>
-								{isSubmitting ? "Saving payment…" : "Record Payment"}
+								{isSubmitting ? "Saving…" : "Save for Approval"}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+
+				<Dialog
+					open={postingVoucher !== null}
+					onOpenChange={open => !open && !isSubmitting && setPostingVoucher(null)}
+				>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>Post approved payment</DialogTitle>
+							<DialogDescription>
+								{postingVoucher?.voucherNo} · {postingVoucher?.supplierName} ·{" "}
+								{formatCurrency(postingVoucher?.amount ?? "0")}
+							</DialogDescription>
+						</DialogHeader>
+						<div className="space-y-2">
+							<Label htmlFor="voucher-posting-date">Actual payment date</Label>
+							<Input
+								id="voucher-posting-date"
+								type="date"
+								value={postingDate}
+								onChange={event => setPostingDate(event.target.value)}
+								disabled={isSubmitting}
+							/>
+							<p className="text-muted-foreground text-xs">
+								Required for historical settlements. Leave blank for a payment made now.
+							</p>
+						</div>
+						{!postingVoucher?.proofAttachmentKey && (
+							<div className="space-y-2">
+								<Label htmlFor="voucher-posting-proof">Proof of payment (optional)</Label>
+								<Input
+									id="voucher-posting-proof"
+									type="file"
+									accept=".pdf,.jpg,.jpeg,.png,.webp,.tif,.tiff"
+									disabled={isSubmitting}
+									onChange={event => setPostingProofFile(event.target.files?.[0] ?? null)}
+								/>
+							</div>
+						)}
+						{postingError && (
+							<p className="text-destructive text-sm" role="alert">
+								{postingError}
+							</p>
+						)}
+						<DialogFooter>
+							<Button
+								variant="outline"
+								disabled={isSubmitting}
+								onClick={() => setPostingVoucher(null)}
+							>
+								Cancel
+							</Button>
+							<Button disabled={isSubmitting} onClick={() => void postVoucherPayment()}>
+								{isSubmitting ? "Posting…" : "Post Payment"}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+
+				<Dialog
+					open={reversingVoucher !== null}
+					onOpenChange={open => !open && !reverseVoucher.isPending && setReversingVoucher(null)}
+				>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>Reverse voucher payment</DialogTitle>
+							<DialogDescription>
+								Record a reversal for {reversingVoucher?.voucherNo}.
+							</DialogDescription>
+						</DialogHeader>
+						<div className="space-y-2">
+							<Label htmlFor="voucher-reversal-reason">Reason</Label>
+							<Input
+								id="voucher-reversal-reason"
+								value={reversalReason}
+								onChange={event => setReversalReason(event.target.value)}
+								disabled={reverseVoucher.isPending}
+							/>
+						</div>
+						{postingError && (
+							<p className="text-destructive text-sm" role="alert">
+								{postingError}
+							</p>
+						)}
+						<DialogFooter>
+							<Button
+								variant="outline"
+								disabled={reverseVoucher.isPending}
+								onClick={() => setReversingVoucher(null)}
+							>
+								Cancel
+							</Button>
+							<Button
+								variant="destructive"
+								disabled={!reversalReason.trim() || reverseVoucher.isPending}
+								onClick={() => void reversePostedVoucher()}
+							>
+								{reverseVoucher.isPending ? "Reversing…" : "Reverse Payment"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -3024,6 +3376,12 @@ export function ReceiptsPage() {
 											<div className="text-muted-foreground text-xs">Reconciliation</div>
 											<div className="font-medium">{detail.reconciliationStatus}</div>
 										</div>
+										{detail.batchNo && (
+											<div>
+												<div className="text-muted-foreground text-xs">Bank Journal Reference</div>
+												<div className="font-medium">JE-{detail.batchNo}</div>
+											</div>
+										)}
 										<div className="[&>div]:border-border [&>div]:bg-muted/25 grid gap-3 !border-0 !bg-transparent !p-0 !shadow-none sm:col-span-2 sm:grid-cols-2 [&>div]:rounded-lg [&>div]:border [&>div]:p-3 [&>div]:shadow-sm">
 											<div>
 												<div className="text-muted-foreground text-xs">Payment Date</div>

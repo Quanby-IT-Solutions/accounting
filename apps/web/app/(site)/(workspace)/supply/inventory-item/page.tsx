@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
 import type { Route } from "next"
 import Link from "next/link"
 import {
@@ -12,6 +12,7 @@ import {
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -29,6 +30,9 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/core/components
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { getApiErrorMessage } from "@/core/lib/api-error"
+import { downloadCsv } from "@/core/lib/download-csv"
+import { useRealtimeWorkspace } from "@/services/realtime/workspace-context"
 import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -120,6 +124,7 @@ type StockMovement = {
 	enteredBy: string
 	qtyBefore: number
 	qtyAfter: number
+	party?: string
 	remarks?: string
 }
 
@@ -430,12 +435,21 @@ function adjustUnitsForPhysicalCount(
 }
 
 export default function Page() {
-	const { value: items, setValue: setItems } = useGamCollectionState<InventoryItem[]>({
+	const workspace = useRealtimeWorkspace()
+	const {
+		value: items,
+		setValue: setItems,
+		reload: reloadItems,
+	} = useGamCollectionState<InventoryItem[]>({
 		moduleKey: "supply-inventory-item",
 		collectionKey: "items-v3",
 		initialValue: [],
 	})
-	const { value: movements, setValue: setMovements } = useGamCollectionState<StockMovement[]>({
+	const {
+		value: movements,
+		setValue: setMovements,
+		reload: reloadMovements,
+	} = useGamCollectionState<StockMovement[]>({
 		moduleKey: "supply-inventory-item",
 		collectionKey: "movements-v3",
 		initialValue: [],
@@ -447,12 +461,20 @@ export default function Page() {
 		collectionKey: "phys-counts-v3",
 		initialValue: [],
 	})
-	const { value: units, setValue: setUnits } = useGamCollectionState<InventoryUnitRecord[]>({
+	const {
+		value: units,
+		setValue: setUnits,
+		reload: reloadUnits,
+	} = useGamCollectionState<InventoryUnitRecord[]>({
 		moduleKey: "supply-inventory-item",
 		collectionKey: "units-v1",
 		initialValue: [],
 	})
-	const { value: batchLots, setValue: setBatchLots } = useGamCollectionState<BatchRow[]>({
+	const {
+		value: batchLots,
+		setValue: setBatchLots,
+		reload: reloadBatches,
+	} = useGamCollectionState<BatchRow[]>({
 		moduleKey: "supply-batch-expiry-monitoring",
 		collectionKey: "batches",
 		initialValue: [],
@@ -465,6 +487,11 @@ export default function Page() {
 	const { data: iarRecords = [] } = useInspectionAndAcceptanceReportsQuery()
 
 	const [activeTab, setActiveTab] = useState("available")
+	const [movementId, setMovementId] = useState<string | null>(null)
+	const [movementDirection, setMovementDirection] = useState<"in" | "out">("in")
+	const [movementPending, setMovementPending] = useState(false)
+	const [movementSearch, setMovementSearch] = useState("")
+	const [movementPage, setMovementPage] = useState(1)
 
 	const [search, setSearch] = useState("")
 	const [categoryFilter, setCategoryFilter] = useState<ItemCategory | "All">("All")
@@ -724,6 +751,26 @@ export default function Page() {
 					trackerAction: row.endUserActionStatus,
 				}))
 			})
+		const tracked = new Set(rows.map(row => row.unitId))
+		for (const unit of normalizedUnits) {
+			if (unit.status !== "issued" || !unit.issueReference || tracked.has(unit.unitId)) continue
+			const item = itemByCode.get(unit.itemCode)
+			rows.push({
+				id: unit.unitId,
+				unitId: unit.unitId,
+				barcode: unit.barcode,
+				batchNo: unit.batchNo,
+				status: unit.status,
+				issuedAt: unit.issuedAt,
+				issuedTo: unit.issuedTo,
+				itemCode: unit.itemCode,
+				description: item?.description ?? unit.itemDescription,
+				category: item?.category ?? "Supplies/Materials",
+				officeWarehouse: item?.officeWarehouse ?? unit.warehouse,
+				risNo: unit.issueReference,
+				trackerStatus: "Issued",
+			})
+		}
 		return rows.filter(row => {
 			const text =
 				`${row.itemCode} ${row.description} ${row.category} ${row.officeWarehouse} ${row.barcode} ${row.batchNo} ${row.risNo ?? ""}`.toLowerCase()
@@ -924,6 +971,23 @@ export default function Page() {
 			setItems(prev => [newItem, ...prev])
 			setBatchLots(prev => [...createdBatches, ...prev])
 			setUnits(prev => normalizeUnits([...prev, ...createdUnits]))
+			if (initialQty > 0)
+				setMovements(prev => [
+					{
+						id: crypto.randomUUID(),
+						date: now.slice(0, 10),
+						itemId: newItem.id,
+						itemCode: code,
+						description: newItem.description,
+						documentType: "Opening stock",
+						quantity: initialQty,
+						referenceDoc: newItem.propertyDocRef || newItem.id,
+						enteredBy: workspace?.userId ?? "",
+						qtyBefore: 0,
+						qtyAfter: initialQty,
+					},
+					...prev,
+				])
 			setPendingBatches([])
 			return true
 		}
@@ -1156,7 +1220,7 @@ export default function Page() {
 
 	const countPreviewPane = (
 		<div className="bg-background space-y-3 rounded-md border p-4 text-sm">
-			<h4 className="text-center font-semibold tracking-wide uppercase">Physical Count Preview</h4>
+			<h4 className="text-center font-semibold uppercase tracking-wide">Physical Count Preview</h4>
 			<div className="grid gap-2 border p-3 text-xs sm:grid-cols-2">
 				<p>
 					<span className="font-semibold">Item:</span> {countSelectedItem?.description ?? "—"}
@@ -1191,6 +1255,95 @@ export default function Page() {
 		})
 		return all
 	}, [unitViewerItem, unitsByItem, unitStatusFilter])
+	const moveRows = movements.filter(row =>
+		[row.itemCode, row.description, row.referenceDoc, row.party]
+			.join(" ")
+			.toLowerCase()
+			.includes(movementSearch.trim().toLowerCase())
+	)
+	const movementPages = Math.max(1, Math.ceil(moveRows.length / 20))
+	const currentMovementPage = Math.min(movementPage, movementPages)
+	const ledgerRows = (rows: StockMovement[]) =>
+		rows.map(row => [
+			row.date,
+			row.itemCode,
+			row.description,
+			row.documentType,
+			row.referenceDoc,
+			row.party ?? "",
+			String(row.quantity),
+			String(row.qtyBefore),
+			String(row.qtyAfter),
+			row.enteredBy,
+		])
+	const ledgerHeaders = [
+		"Date",
+		"Item code",
+		"Item",
+		"Movement",
+		"Reference",
+		"Supplier or recipient",
+		"Quantity",
+		"Before",
+		"After",
+		"Recorded by",
+	]
+	function exportMovements() {
+		const csv = [ledgerHeaders, ...ledgerRows(moveRows)]
+			.map(row =>
+				row
+					.map(value => {
+						const cell = /^\s*[=+\-@]|^[\t\r\n]/.test(value) ? `'${value}` : value
+						return `"${cell.replaceAll('"', '""')}"`
+					})
+					.join(",")
+			)
+			.join("\r\n")
+		downloadCsv("inventory-ledger.csv", csv)
+	}
+	async function saveMovement(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault()
+		if (!workspace?.companyId || !movementId) return
+		const form = new FormData(event.currentTarget)
+		setMovementPending(true)
+		try {
+			const response = await fetch("/api/v1/gam/state/inventory/movements", {
+				method: "POST",
+				credentials: "same-origin",
+				headers: {
+					"Content-Type": "application/json",
+					"x-workspace-company-id": workspace.companyId,
+					"x-workspace-user-id": workspace.userId,
+				},
+				body: JSON.stringify({
+					id: movementId,
+					itemId: form.get("itemId"),
+					date: form.get("date"),
+					direction: movementDirection,
+					quantity: Number(form.get("quantity")),
+					reference: form.get("reference"),
+					party: form.get("party"),
+					remarks: form.get("remarks"),
+				}),
+			})
+			if (!response.ok)
+				throw new Error(
+					getApiErrorMessage(
+						await response.json().catch(() => null),
+						"Stock movement could not be posted."
+					)
+				)
+			await Promise.all([reloadItems(), reloadUnits(), reloadBatches(), reloadMovements()])
+			setMovementId(null)
+			setActiveTab("ledger")
+			setMovementPage(1)
+			toast.success("Stock movement recorded.")
+		} catch (error) {
+			toast.error(getApiErrorMessage(error, "Stock movement could not be posted."))
+		} finally {
+			setMovementPending(false)
+		}
+	}
 
 	const headerContent = (
 		<div className="flex flex-wrap items-center justify-between gap-3">
@@ -1208,12 +1361,23 @@ export default function Page() {
 					"Alerts are shown per item with tooltip reasons.",
 				]}
 			/>
+			<Button
+				type="button"
+				variant="outline"
+				disabled={!items.some(item => item.lifecycleStatus === "Active")}
+				onClick={() => {
+					setMovementDirection("in")
+					setMovementId(crypto.randomUUID())
+				}}
+			>
+				Record stock movement
+			</Button>
 			<Link
-				href={"/supply/audit-trails" as Route}
+				href={"/accounting/property-equipment" as Route}
 				className="hover:bg-muted dark:border-border inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 dark:text-slate-300"
 			>
 				<HugeiconsIcon icon={ListViewIcon} className="size-4" />
-				Open Audit Trails
+				Property, Plant and Equipment
 			</Link>
 		</div>
 	)
@@ -1259,7 +1423,7 @@ export default function Page() {
 					<TabsList className="h-auto w-full justify-start gap-0 rounded-none border-b bg-transparent p-0">
 						<TabsTrigger
 							value="available"
-							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
+							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pb-3 pt-2.5 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
 						>
 							Available
 							<span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
@@ -1268,14 +1432,90 @@ export default function Page() {
 						</TabsTrigger>
 						<TabsTrigger
 							value="issued"
-							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
+							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pb-3 pt-2.5 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
 						>
 							Issued
 							<span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
 								{issuedSummaryRows.length}
 							</span>
 						</TabsTrigger>
+						<TabsTrigger value="ledger">Inventory Ledger</TabsTrigger>
 					</TabsList>
+					<TabsContent value="ledger" className="mt-0">
+						<div className="bg-background grid gap-3 rounded-lg border p-4">
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<input
+									className="rounded-md border px-3 py-2 text-sm"
+									aria-label="Search inventory ledger"
+									placeholder="Search item or reference"
+									value={movementSearch}
+									onChange={event => {
+										setMovementSearch(event.target.value)
+										setMovementPage(1)
+									}}
+								/>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={exportMovements}
+									disabled={!moveRows.length}
+								>
+									Export ledger CSV
+								</Button>
+							</div>
+							<div className="overflow-x-auto">
+								<table className="w-full text-left text-sm">
+									<thead>
+										<tr>
+											{ledgerHeaders.map(label => (
+												<th className="whitespace-nowrap border-b px-2 py-2" key={label}>
+													{label}
+												</th>
+											))}
+										</tr>
+									</thead>
+									<tbody>
+										{ledgerRows(
+											moveRows.slice((currentMovementPage - 1) * 20, currentMovementPage * 20)
+										).map((cells, index) => (
+											<tr key={moveRows[(currentMovementPage - 1) * 20 + index]!.id}>
+												{cells.map((cell, cellIndex) => (
+													<td className="border-b px-2 py-2" key={cellIndex}>
+														{cell}
+													</td>
+												))}
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+							{moveRows.length ? (
+								<div className="flex items-center justify-end gap-2 text-sm">
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={currentMovementPage === 1}
+										onClick={() => setMovementPage(currentMovementPage - 1)}
+									>
+										Previous
+									</Button>
+									<span>
+										{currentMovementPage} of {movementPages}
+									</span>
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={currentMovementPage === movementPages}
+										onClick={() => setMovementPage(currentMovementPage + 1)}
+									>
+										Next
+									</Button>
+								</div>
+							) : (
+								<p className="text-muted-foreground text-sm">No matching stock movements.</p>
+							)}
+						</div>
+					</TabsContent>
 
 					<TabsContent value="available" className="mt-0">
 						<div className="bg-background rounded-lg border p-4">
@@ -1732,6 +1972,111 @@ export default function Page() {
 						</div>
 					</TabsContent>
 				</Tabs>
+				<Dialog
+					open={movementId !== null}
+					onOpenChange={open => {
+						if (!open && !movementPending) setMovementId(null)
+					}}
+				>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>Record stock movement</DialogTitle>
+							<DialogDescription>
+								Record a receipt or issue against an active inventory item.
+							</DialogDescription>
+						</DialogHeader>
+						<form onSubmit={saveMovement} className="grid gap-3 sm:grid-cols-2">
+							<label className="grid gap-1 text-sm sm:col-span-2">
+								Inventory item
+								<select name="itemId" className="bg-background rounded-md border p-2" required>
+									<option value="">Select an item</option>
+									{items
+										.filter(item => item.lifecycleStatus === "Active")
+										.map(item => (
+											<option key={item.id} value={item.id}>
+												{item.itemCode} · {item.description}
+											</option>
+										))}
+								</select>
+							</label>
+							<label className="grid gap-1 text-sm">
+								Movement
+								<select
+									name="direction"
+									className="bg-background rounded-md border p-2"
+									value={movementDirection}
+									onChange={event => setMovementDirection(event.target.value as "in" | "out")}
+								>
+									<option value="in">Stock in</option>
+									<option value="out">Stock out</option>
+								</select>
+							</label>
+							<label className="grid gap-1 text-sm">
+								Quantity
+								<input
+									name="quantity"
+									className="bg-background rounded-md border p-2"
+									type="number"
+									min="1"
+									max="500"
+									defaultValue="1"
+									required
+								/>
+							</label>
+							<label className="grid gap-1 text-sm">
+								Movement date
+								<input
+									name="date"
+									className="bg-background rounded-md border p-2"
+									type="date"
+									defaultValue={new Intl.DateTimeFormat("en-CA", {
+										timeZone: "Asia/Manila",
+									}).format(new Date())}
+									required
+								/>
+							</label>
+							<label className="grid gap-1 text-sm">
+								Source document
+								<input
+									name="reference"
+									className="bg-background rounded-md border p-2"
+									maxLength={120}
+									required
+								/>
+							</label>
+							<label className="grid gap-1 text-sm">
+								{movementDirection === "out" ? "Recipient" : "Supplier"}
+								<input
+									name="party"
+									className="bg-background rounded-md border p-2"
+									maxLength={120}
+									required={movementDirection === "out"}
+								/>
+							</label>
+							<label className="grid gap-1 text-sm">
+								Remarks
+								<input
+									name="remarks"
+									className="bg-background rounded-md border p-2"
+									maxLength={500}
+								/>
+							</label>
+							<DialogFooter className="sm:col-span-2">
+								<Button
+									type="button"
+									variant="outline"
+									disabled={movementPending}
+									onClick={() => setMovementId(null)}
+								>
+									Cancel
+								</Button>
+								<Button disabled={movementPending} type="submit">
+									{movementPending ? "Recording…" : "Record movement"}
+								</Button>
+							</DialogFooter>
+						</form>
+					</DialogContent>
+				</Dialog>
 			</div>
 
 			{itemModalOpen && (
@@ -1996,7 +2341,7 @@ export default function Page() {
 							{itemModalMode === "create" && (
 								<div className="dark:border-border space-y-3 rounded-lg border border-slate-200 p-4">
 									<div className="flex items-center justify-between">
-										<p className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											Batch / Lot Tracking
 										</p>
 										<span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-600 dark:bg-rose-950/40 dark:text-rose-400">

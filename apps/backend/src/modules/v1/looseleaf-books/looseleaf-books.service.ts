@@ -141,8 +141,13 @@ export class LooseleafBooksService {
 	async list(input: ListInput = {}, actorId: string): Promise<Payload> {
 		const company = await this.resolveCompany(input.companyId, actorId)
 		const search = input.search?.trim()
+		const branchId = getWorkspaceActor(actorId)?.branchId
 		const conditions = [
 			eq(looseleafSourceDocuments.companyId, company.id),
+			branchId &&
+			(input.journalKind === "cash_receipts" || input.journalKind === "cash_disbursements")
+				? eq(looseleafSourceDocuments.branchId, branchId)
+				: undefined,
 			// A reversal is a separate signed movement; retain its original posted movement.
 			inArray(looseleafSourceDocuments.postingStatus, ["posted", "reversed"]),
 			input.documentType
@@ -176,8 +181,8 @@ export class LooseleafBooksService {
 			company.id,
 			rows.map(row => row.document.canonicalJournalEntryId)
 		)
-		const records = rows.map(row =>
-			this.mapDocument(
+		const records = rows.map(row => ({
+			...this.mapDocument(
 				row.document,
 				row.invoice,
 				row.sourceInvoiceId,
@@ -187,8 +192,10 @@ export class LooseleafBooksService {
 				row.purchaseOrder,
 				row.purchaseAmounts,
 				row.saleSource
-			)
-		)
+			),
+			paymentMethod: row.paymentMethod,
+			paymentReference: row.paymentReference,
+		}))
 		const supplemented =
 			input.journalKind === "purchases_book"
 				? await this.missingPostedPurchases(company.id, records, input)
@@ -225,17 +232,21 @@ export class LooseleafBooksService {
 		const postedAccounts = await this.loadPostedAccounts(company.id, [
 			row.document.canonicalJournalEntryId,
 		])
-		return this.mapDocument(
-			row.document,
-			row.invoice,
-			row.sourceInvoiceId,
-			row.sourcePurchaseInvoiceId,
-			row.sourcePaymentVoucherId,
-			postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? [],
-			row.purchaseOrder,
-			row.purchaseAmounts,
-			row.saleSource
-		)
+		return {
+			...this.mapDocument(
+				row.document,
+				row.invoice,
+				row.sourceInvoiceId,
+				row.sourcePurchaseInvoiceId,
+				row.sourcePaymentVoucherId,
+				postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? [],
+				row.purchaseOrder,
+				row.purchaseAmounts,
+				row.saleSource
+			),
+			paymentMethod: row.paymentMethod,
+			paymentReference: row.paymentReference,
+		}
 	}
 
 	async resolvePurchasesBookInvoice(id: number, actorId: string) {
@@ -496,6 +507,12 @@ export class LooseleafBooksService {
 					sourceInvoiceId: linkedInvoice.id,
 					sourcePurchaseInvoiceId: linkedPurchaseInvoice.id,
 					sourcePaymentVoucherId: linkedPaymentVoucher.id,
+					paymentMethod: sql<
+						string | null
+					>`coalesce(${linkedPaymentVoucher.paymentMethod}, ${salesPayments.paymentMethod}::text)`,
+					paymentReference: sql<
+						string | null
+					>`coalesce(${linkedPaymentVoucher.paymentReference}, ${salesPayments.referenceNo})`,
 					purchaseOrder: {
 						id: linkedPurchaseOrder.id,
 						poNo: linkedPurchaseOrder.poNo,
@@ -533,8 +550,13 @@ export class LooseleafBooksService {
 				.leftJoin(
 					salesPayments,
 					and(
-						eq(looseleafSourceDocuments.sourceModule, "payments"),
-						eq(salesPayments.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
+						eq(
+							salesPayments.id,
+							sql`CASE
+								WHEN ${looseleafSourceDocuments.sourceModule} = 'payments' THEN ${numericSourceId(looseleafSourceDocuments.sourceRecordId)}
+								WHEN ${original.sourceModule} = 'payments' THEN ${numericSourceId(original.sourceRecordId)}
+								ELSE NULL END`
+						)
 					)
 				)
 				.leftJoin(

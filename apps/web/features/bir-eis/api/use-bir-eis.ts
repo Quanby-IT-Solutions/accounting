@@ -7,6 +7,7 @@ import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 
 export type BirEisSubmission = V1Outputs["birEis"]["list"][number]
 export type BirEisSubmissionDetail = V1Outputs["birEis"]["get"]
+export type BirEisReportFilter = V1Inputs["birEis"]["exportReport"]
 
 export function useBirEisHealthQuery(enabled = true) {
 	return useQuery({ ...orpc.birEis.health.queryOptions(), enabled, staleTime: 15_000 })
@@ -28,6 +29,19 @@ export function useBirEisSubmissionQuery(id: string, enabled = true) {
 		staleTime: 5_000,
 		refetchInterval: enabled ? 10_000 : false,
 	})
+}
+
+export function useBirEisReportQuery(input: V1Inputs["birEis"]["report"], enabled: boolean) {
+	return useQuery({
+		...orpc.birEis.report.queryOptions({ input }),
+		enabled,
+		staleTime: 5_000,
+		refetchInterval: enabled ? 10_000 : false,
+	})
+}
+
+export function useExportBirEisReportMutation() {
+	return useMutation(orpc.birEis.exportReport.mutationOptions())
 }
 
 export function useRetryBirEisSubmissionMutation() {

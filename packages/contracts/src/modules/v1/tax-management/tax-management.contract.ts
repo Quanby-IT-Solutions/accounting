@@ -9,6 +9,7 @@ import {
 	CreateTaxTemplateSchema,
 	CreateTaxTypeSchema,
 	ExportTaxComputationsSchema,
+	ExportTaxReconciliationSchema,
 	ListCanonicalTaxSourcesSchema,
 	ListTaxComputationsSchema,
 	ListTaxTemplatesSchema,
@@ -38,6 +39,15 @@ export const taxManagementContract = {
 			})
 			.input(ListCanonicalTaxSourcesSchema)
 			.output(CanonicalTaxSourcesSchema),
+		exportReconciliation: oc
+			.route({
+				method: "POST",
+				path: "/tax-management/source-lines/reconciliation/export",
+				summary: "Export the issued-invoice tax reconciliation schedule",
+				tags: [TAX_MANAGEMENT_TAG],
+			})
+			.input(ExportTaxReconciliationSchema)
+			.output(TaxComputationExportSchema),
 		assign: oc
 			.route({
 				method: "PATCH",

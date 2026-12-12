@@ -43,6 +43,10 @@ import { Textarea } from "@/core/components/ui/textarea"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
+import {
+	downloadAccountingCsv,
+	downloadAccountingPdf,
+} from "@/features/accounting-fmis/lib/accounting-report-download"
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
@@ -91,6 +95,8 @@ const BOOK_COLUMN_WIDTHS: Record<string, number> = {
 	purchaseOrderNo: 180,
 	purchaseOrderReferenceNo: 220,
 	referenceNo: 220,
+	paymentMethod: 136,
+	paymentReference: 188,
 	description: 280,
 	taxTreatment: 152,
 }
@@ -174,6 +180,47 @@ function taxLabel(value: string) {
 	return TAX_TREATMENTS.find(option => option.value === value)?.label ?? value
 }
 
+function paymentMethodLabel(value: string | null | undefined) {
+	if (!value) return "Unclassified"
+	if (value === "ada") return "ADA"
+	return value.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase())
+}
+
+function dailyReceiptRows(records: LooseleafSourceDocument[]) {
+	const grouped = new Map<
+		string,
+		{ date: string; method: string; count: number; amountCents: number }
+	>()
+	for (const record of records) {
+		const method = paymentMethodLabel(record.paymentMethod)
+		const key = `${record.documentDate}|${method}`
+		const current = grouped.get(key) ?? {
+			date: record.documentDate,
+			method,
+			count: 0,
+			amountCents: 0,
+		}
+		current.count++
+		current.amountCents += Math.round(Number(record.grossAmount) * 100)
+		grouped.set(key, current)
+	}
+	return [...grouped.values()].sort(
+		(a, b) => b.date.localeCompare(a.date) || a.method.localeCompare(b.method)
+	)
+}
+
+function accountReportCell(
+	record: LooseleafSourceDocument,
+	amountKey: "debitAmount" | "creditAmount"
+) {
+	return record.postedAccounts
+		.filter(account => Number(account[amountKey]) !== 0)
+		.map(account =>
+			`${account.accountCode} ${account.accountName ?? ""} ${account[amountKey]}`.trim()
+		)
+		.join("\n")
+}
+
 function getErrorMessage(error: unknown) {
 	return getApiErrorMessage(error, "Unable to save the source document.")
 }
@@ -192,6 +239,7 @@ function displayValue(
 	if (key === "adjustedFromSource") return value === true ? "Adjusted from source" : ""
 	if (key === "documentType") return value === "sale" ? "Sale" : "Purchase"
 	if (key === "taxTreatment") return taxLabel(String(value))
+	if (key === "paymentMethod") return paymentMethodLabel(typeof value === "string" ? value : null)
 	return value ? String(value) : "—"
 }
 
@@ -216,6 +264,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 				: "Source invoice"
 	const router = useRouter()
 	const searchParams = useSearchParams()
+	const checkOnly = isCashDisbursements && searchParams.get("instrument") === "check"
+	const showDailyCash = isCashReceipts && searchParams.get("view") === "daily"
+	const cashBook = isCashReceipts || isCashDisbursements
+	const title = checkOnly
+		? "Check Disbursements Journal"
+		: showDailyCash
+			? "Daily Cash Receipts"
+			: definition.title
 	const [search, setSearch] = useState("")
 	const deferredSearch = useDeferredValue(search)
 	const [taxTreatment, setTaxTreatment] = useState("all")
@@ -254,7 +310,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const deleteMutation = useDeleteLooseleafSourceDocumentMutation()
 
 	const payload = query.data
-	const records = useMemo(() => payload?.records ?? [], [payload?.records])
+	const records = useMemo(
+		() => (payload?.records ?? []).filter(record => !checkOnly || record.paymentMethod === "check"),
+		[payload?.records, checkOnly]
+	)
+	const dailyRows = useMemo(
+		() => (showDailyCash ? dailyReceiptRows(records) : []),
+		[records, showDailyCash]
+	)
 	const tableLayout = useMemo(() => {
 		let fixedWidth = ACTIONS_COLUMN_WIDTH
 		let currencyCharacters = 0
@@ -264,6 +327,15 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 						column,
 						{ key: "debitAccounts", label: "Debit accounts (COA)" },
 						{ key: "creditAccounts", label: "Credit accounts (COA)" },
+						...(cashBook
+							? [
+									{ key: "paymentMethod", label: "Payment method" },
+									{
+										key: "paymentReference",
+										label: checkOnly ? "Check number" : "Payment reference",
+									},
+								]
+							: []),
 					]
 				: [column]
 		)
@@ -284,7 +356,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			return { ...column, width: `${width}px` }
 		})
 		return { columns, minWidth: `calc(${fixedWidth}px + ${currencyCharacters}ch)` }
-	}, [definition.columns, kind, records])
+	}, [definition.columns, kind, records, cashBook, checkOnly])
 	const totalPages = Math.max(1, Math.ceil(records.length / pageSize))
 	const pageRecords = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -293,7 +365,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	useEffect(() => {
 		setPage(1)
-	}, [deferredSearch, taxTreatment, dateFrom, dateTo])
+	}, [deferredSearch, taxTreatment, dateFrom, dateTo, checkOnly])
 
 	useEffect(() => {
 		setPage(current => Math.min(current, totalPages))
@@ -315,6 +387,48 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	function openCreate() {
 		router.push(sourceCreationRoute(definition.journalKind, definition.documentType))
+	}
+
+	function exportCashBook(asPdf: boolean) {
+		const fileName = checkOnly
+			? "check-disbursements-journal"
+			: showDailyCash
+				? "daily-cash-receipts"
+				: kind
+		const columns = showDailyCash
+			? ["Date", "Method", "Movements", "Net receipts (PHP)"]
+			: [
+					"Date",
+					"Book reference",
+					"Party",
+					"Method",
+					checkOnly ? "Check number" : "Payment reference",
+					"Amount (PHP)",
+					"Debit accounts",
+					"Credit accounts",
+				]
+		const rows = showDailyCash
+			? dailyRows.map(row => [row.date, row.method, row.count, row.amountCents / 100])
+			: records.map(row => [
+					row.documentDate,
+					row.referenceNo,
+					row.partyName,
+					paymentMethodLabel(row.paymentMethod),
+					row.paymentReference,
+					Number(row.grossAmount),
+					accountReportCell(row, "debitAmount"),
+					accountReportCell(row, "creditAmount"),
+				])
+		if (!asPdf) return downloadAccountingCsv(fileName, columns, rows)
+		void downloadAccountingPdf({
+			fileName,
+			title,
+			subtitle: payload?.company.legalName,
+			columns,
+			rows,
+		}).catch(error =>
+			toast.error(getApiErrorMessage(error, "Unable to download this cash report."))
+		)
 	}
 
 	useEffect(() => {
@@ -387,7 +501,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	if (query.isLoading) {
 		return (
-			<PsmsModulePage title={definition.title} description={definition.description}>
+			<PsmsModulePage title={title} description={definition.description}>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -395,11 +509,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	return (
 		<PsmsModulePage
-			title={definition.title}
+			title={title}
 			description={definition.description}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
-					<EJournalExportButton />
+					{!checkOnly && !showDailyCash && <EJournalExportButton />}
 					<Button size="sm" className="gap-1.5" onClick={openCreate}>
 						<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
 						New Source Document
@@ -426,6 +540,58 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 				/>
 
 				<div className="space-y-4">
+					{cashBook && (
+						<div className="flex flex-wrap gap-2">
+							{isCashDisbursements && (
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() =>
+										router.replace(
+											checkOnly
+												? "/accounting/cash-disbursements-journal"
+												: "/accounting/cash-disbursements-journal?instrument=check",
+											{ scroll: false }
+										)
+									}
+								>
+									{checkOnly ? "All Disbursements" : "Check Disbursements Journal"}
+								</Button>
+							)}
+							{isCashReceipts && (
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() =>
+										router.replace(
+											showDailyCash
+												? "/accounting/cash-receipts-journal"
+												: "/accounting/cash-receipts-journal?view=daily",
+											{ scroll: false }
+										)
+									}
+								>
+									{showDailyCash ? "Cash Receipts Journal" : "Daily Cash Report"}
+								</Button>
+							)}
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={!records.length || query.isFetching}
+								onClick={() => exportCashBook(false)}
+							>
+								Download CSV
+							</Button>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={!records.length || query.isFetching}
+								onClick={() => exportCashBook(true)}
+							>
+								Download PDF
+							</Button>
+						</div>
+					)}
 					<SourceDocumentToolbar
 						id={`${kind}-search`}
 						search={search}
@@ -489,9 +655,43 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 						</div>
 					</SourceDocumentToolbar>
 
+					{showDailyCash && (
+						<div className="rounded-lg border">
+							<Table>
+								<TableHeader>
+									<TableRow>
+										<TableHead>Business Date</TableHead>
+										<TableHead>Payment Method</TableHead>
+										<TableHead className="text-right">Movements</TableHead>
+										<TableHead className="text-right">Net Receipts</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{dailyRows.map(row => (
+										<TableRow key={`${row.date}|${row.method}`}>
+											<TableCell>{dateLabel(row.date)}</TableCell>
+											<TableCell>{row.method}</TableCell>
+											<TableCell className="text-right">{row.count}</TableCell>
+											<TableCell className="text-right">
+												{currency(row.amountCents / 100)}
+											</TableCell>
+										</TableRow>
+									))}
+									{dailyRows.length === 0 && (
+										<TableRow>
+											<TableCell colSpan={4}>
+												No receipt movements for the selected filters.
+											</TableCell>
+										</TableRow>
+									)}
+								</TableBody>
+							</Table>
+						</div>
+					)}
 					<div
 						ref={tableShellRef}
-						className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"
+						hidden={showDailyCash}
+						className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border"
 					>
 						<div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
 							<p className="text-muted-foreground text-xs">Scroll to view all book columns</p>
@@ -522,16 +722,16 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 											key={column.key}
 											className={`${
 												column.format === "currency"
-													? "text-right whitespace-nowrap"
+													? "whitespace-nowrap text-right"
 													: column.format === "date"
 														? "whitespace-nowrap"
-														: "[overflow-wrap:anywhere] whitespace-normal"
-											} px-4 py-3 align-top text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400 ${column.key === "documentDate" ? "dark:bg-muted sticky left-0 z-10 bg-gray-50" : column.key === "partyTin" ? "dark:bg-muted sticky left-32 z-10 bg-gray-50" : ""}`}
+														: "whitespace-normal [overflow-wrap:anywhere]"
+											} px-4 py-3 align-top text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 ${column.key === "documentDate" ? "dark:bg-muted sticky left-0 z-10 bg-gray-50" : column.key === "partyTin" ? "dark:bg-muted sticky left-32 z-10 bg-gray-50" : ""}`}
 										>
 											{column.label}
 										</TableHead>
 									))}
-									<TableHead className="min-w-28 px-4 py-3 text-right align-top text-xs font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase dark:text-slate-400">
+									<TableHead className="min-w-28 whitespace-nowrap px-4 py-3 text-right align-top text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 										Actions
 									</TableHead>
 								</TableRow>
@@ -556,10 +756,10 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 													key={column.key}
 													className={`px-3 py-3 align-top ${
 														column.format === "currency"
-															? "text-right font-medium whitespace-nowrap tabular-nums"
+															? "whitespace-nowrap text-right font-medium tabular-nums"
 															: column.format === "date"
 																? "whitespace-nowrap"
-																: "[overflow-wrap:anywhere] whitespace-normal"
+																: "whitespace-normal [overflow-wrap:anywhere]"
 													} ${column.key === "documentDate" ? "bg-background sticky left-0 z-10" : column.key === "partyTin" ? "bg-background sticky left-32 z-10" : ""}`}
 												>
 													{column.key === "debitAccounts" || column.key === "creditAccounts" ? (
@@ -571,8 +771,8 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 														<span
 															className={
 																column.format === "currency" || column.format === "date"
-																	? "block [overflow-wrap:normal] whitespace-nowrap"
-																	: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
+																	? "block whitespace-nowrap [overflow-wrap:normal]"
+																	: "block min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]"
 															}
 														>
 															{supportsInvoicePreview &&
@@ -586,7 +786,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 																	type="button"
 																	onClick={() => setSelected(record)}
 																	aria-label={`View invoice ${record.invoiceNo ?? record.referenceNo}`}
-																	className="text-primary focus-visible:outline-ring rounded-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4"
+																	className="text-primary focus-visible:outline-ring decoration-current/40 rounded-sm font-medium underline underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4"
 																>
 																	{displayValue(record, column.key, column.format)}
 																</button>
@@ -882,7 +1082,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 											key={label}
 											className={`bg-muted/30 min-w-0 rounded-lg border p-3 ${label === "Description" ? "sm:col-span-2" : ""}`}
 										>
-											<dt className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">
+											<dt className="text-muted-foreground text-[11px] font-semibold uppercase tracking-wide">
 												{label}
 											</dt>
 											<dd className="mt-1 text-sm [overflow-wrap:anywhere]">{value}</dd>
@@ -900,10 +1100,10 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 												<TableHeader>
 													<TableRow>
 														<TableHead className="whitespace-normal">Account</TableHead>
-														<TableHead className="min-w-32 text-right whitespace-nowrap">
+														<TableHead className="min-w-32 whitespace-nowrap text-right">
 															Debit
 														</TableHead>
-														<TableHead className="min-w-32 text-right whitespace-nowrap">
+														<TableHead className="min-w-32 whitespace-nowrap text-right">
 															Credit
 														</TableHead>
 													</TableRow>

@@ -250,6 +250,21 @@ function getQuanbySections(
 			"Stock counts, valuation, and reconciliation."
 		),
 		routeItem(
+			"Inventory Item",
+			"/supply/inventory-item",
+			"Register stock, record receipts and issues, and review the inventory ledger."
+		),
+		routeItem(
+			"Property, Plant and Equipment",
+			"/accounting/property-equipment",
+			"Manage asset custody, depreciation and disposals."
+		),
+		routeItem(
+			"Payroll and Remittances",
+			"/accounting/payroll",
+			"Maintain employees and post payroll and remittances."
+		),
+		routeItem(
 			"Schedules",
 			"/accounting/schedules",
 			"Prepare recurring financial and compliance schedules."
@@ -287,7 +302,11 @@ function getQuanbySections(
 		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),
 		routeItem("Release Log", "/accounting/release-log", "Record application releases."),
 		routeItem("Own Billing", "/accounting/own-billing", "Separate Quanby subscription invoices."),
-		routeItem("Incident Reports", "/accounting/incident-reports", "Record incidents and the BIR deadline."),
+		routeItem(
+			"Incident Reports",
+			"/accounting/incident-reports",
+			"Record incidents and the BIR deadline."
+		),
 		routeItem("Platform Notices", "/accounting/platform-notices", "Broadcast operational notices."),
 		routeItem("Support Tickets", "/accounting/support-tickets", "Workspace support requests."),
 	].filter(item => item !== null)

@@ -126,6 +126,7 @@ export const CreateTreasuryBankTransactionSchema = z
 		glAccountId: z.number().int().positive().optional(),
 		sourceDocumentType: z.string().optional(),
 		sourceDocumentNo: z.string().optional(),
+		existingJournalReference: z.string().trim().min(1).max(120).optional(),
 		isReconciled: z.boolean().optional(),
 	})
 	.superRefine((value, ctx) => {

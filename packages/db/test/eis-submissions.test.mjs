@@ -451,6 +451,65 @@ test(
 			}
 		)
 		await t.test(
+			"filters and pages the sales report by literal invoice text, company, status and Manila month",
+			async () => {
+				const insertReportRow = async (companyId, documentNo, createdAt, status = "queued") => {
+					const source = await newSource(companyId)
+					const id = randomUUID()
+					await db.query(
+						"INSERT INTO eis_submissions(id,company_id,invoice_id,document_no,snapshot,payload_hash,status,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+						[
+							id,
+							companyId,
+							source.invoiceId,
+							documentNo,
+							snapshot,
+							eisPayloadHash(snapshot),
+							status,
+							createdAt,
+						]
+					)
+					return id
+				}
+				const older = await insertReportRow(
+					"company-a",
+					"LRA%_Report-1",
+					"2026-02-28T16:00:00.000Z"
+				)
+				const newer = await insertReportRow(
+					"company-a",
+					"LRA%_Report-2",
+					"2026-03-31T15:59:59.999Z"
+				)
+				await insertReportRow("company-a", "LRA%_Report-3", "2026-03-31T16:00:00.000Z")
+				await insertReportRow("company-a", "LRAZZReport-4", "2026-03-19T00:00:00.000Z")
+				await insertReportRow(
+					"company-a",
+					"LRA%_Report-5",
+					"2026-03-19T00:00:00.000Z",
+					"configuration_required"
+				)
+				const foreign = await insertReportRow(
+					"company-b",
+					"LRA%_Report-6",
+					"2026-03-19T00:00:00.000Z"
+				)
+				const filter = { documentNo: "%_report", status: "queued", period: "2026-03" }
+				assert.deepEqual(
+					Array.from(await repo.report("company-a", filter, 1), row => row.id),
+					[newer]
+				)
+				assert.deepEqual(
+					Array.from(
+						await repo.report("company-a", { ...filter, cursor: newer }, 2),
+						row => row.id
+					),
+					[older]
+				)
+				assert.equal((await repo.report("company-a", { ...filter, cursor: foreign }, 2)).length, 0)
+			}
+		)
+		await t.test(
 			"retains per-document partial acceptance and prevents both manual and pre-send batch replay",
 			async () => {
 				await holdOtherJobs()

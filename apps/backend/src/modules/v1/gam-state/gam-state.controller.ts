@@ -5,12 +5,16 @@ import {
 	Delete,
 	Get,
 	Param,
+	Post,
 	Put,
 	Query,
 } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { RequireAnyPage } from "@/common/security/require-any-page"
+
 import { GamStateService } from "./gam-state.service"
+import { InventoryMovementService, stockMovementInput } from "./inventory-movement.service"
 
 type UpsertGamStateBody = {
 	payload?: unknown
@@ -21,7 +25,19 @@ type UpsertGamStateBody = {
 
 @Controller({ path: "gam/state", version: "1" })
 export class GamStateController {
-	constructor(private readonly gamStateService: GamStateService) {}
+	constructor(
+		private readonly gamStateService: GamStateService,
+		private readonly inventory: InventoryMovementService
+	) {}
+
+	@Post("inventory/movements")
+	@RequireAnyPage("/supply/inventory-item")
+	stockMovement(@Body() body: unknown, @Session() session: UserSession) {
+		const result = stockMovementInput.safeParse(body)
+		if (!result.success)
+			throw new BadRequestException(result.error.issues.map(issue => issue.message))
+		return this.inventory.move(result.data, session.user.id)
+	}
 
 	@Get("logs")
 	async listLogs(

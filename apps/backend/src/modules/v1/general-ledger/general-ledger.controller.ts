@@ -1,8 +1,18 @@
-import { Controller } from "@nestjs/common"
+import {
+	Controller,
+	Get,
+	Header,
+	Param,
+	ParseIntPipe,
+	Query,
+	StreamableFile,
+	Version,
+} from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { GeneralLedgerService } from "./general-ledger.service"
@@ -10,6 +20,37 @@ import { GeneralLedgerService } from "./general-ledger.service"
 @Controller()
 export class GeneralLedgerController {
 	constructor(private readonly service: GeneralLedgerService) {}
+
+	@Get("general-ledger/journal-entries/:id/voucher.pdf")
+	@Version("1")
+	@Header("Cache-Control", "private, no-store")
+	@RequireAnyPage("/accounting/general-journal", "/accounting/general-ledger")
+	async journalVoucher(@Param("id", ParseIntPipe) id: number, @Session() session: UserSession) {
+		return new StreamableFile(await this.service.journalVoucherPdf(id, session.user.id), {
+			type: "application/pdf",
+			disposition: `attachment; filename="journal-entry-voucher-${id}.pdf"`,
+		})
+	}
+
+	@Get("general-ledger/general-journal.pdf")
+	@Version("1")
+	@Header("Cache-Control", "private, no-store")
+	@RequireAnyPage("/accounting/general-journal")
+	async generalJournalPdf(
+		@Query("search") search: string | undefined,
+		@Session() session: UserSession
+	) {
+		return new StreamableFile(
+			await this.service.generalJournalPdf(
+				session.user.id,
+				typeof search === "string" ? search.slice(0, 200) : undefined
+			),
+			{
+				type: "application/pdf",
+				disposition: 'attachment; filename="general-journal.pdf"',
+			}
+		)
+	}
 
 	@Implement(v1.glChartAccounts.list)
 	async listChartAccounts(@Session() session: UserSession) {

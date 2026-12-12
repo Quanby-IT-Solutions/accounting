@@ -11,6 +11,7 @@ const CORE_VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/tax-configuration", label: "Tax Configuration", category: "Setup" },
 	{ path: "/accounting/products-services", label: "Products and Services", category: "Setup" },
 	{ path: "/accounting/inventory-listing", label: "Inventory Listing", category: "Reports" },
+	{ path: "/accounting/property-equipment", label: "Property, Plant and Equipment", category: "Books of Accounts" },
 	{ path: "/accounting/customers", label: "Customers", category: "Setup" },
 	{ path: "/accounting/pos-terminals", label: "POS Terminals", category: "Setup" },
 	{ path: "/shared/suppliers-directory", label: "Suppliers", category: "Setup" },
@@ -455,6 +456,7 @@ export const COMPANY_ADMIN_APP_ROUTE_PATHS: AppRoutePath[] = APP_ROUTE_PATHS.fil
 		path === DASHBOARD_ROUTE ||
 		path === "/account" ||
 		path.startsWith("/accounting") ||
+		path === "/supply/inventory-item" ||
 		path === "/shared/suppliers-directory" ||
 		["/help", "/privacy", "/settings", "/compliance"].includes(path)
 )

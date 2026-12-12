@@ -59,9 +59,14 @@ per-document processing results. Public application endpoints are:
 - `GET /api/v1/bir-eis/submissions?invoiceId=...&status=...`
 - `GET /api/v1/bir-eis/submissions/{id}`
 - `POST /api/v1/bir-eis/submissions/{id}/retry`
+- `GET /api/v1/bir-eis/sales-report` with the invoice number, queue month in Philippine time, submission status and pagination cursor as optional filters.
+- `POST /api/v1/bir-eis/sales-report/export` with the same filters. Each export writes an audit event and can include up to 5,000 filtered submissions.
 
 They require the authenticated selected company and invoice-page access. Retry
 also requires accounting write access. Read-only viewers cannot trigger delivery.
+Open **Electronic Sales Report** from **Sales Invoice** to monitor the company queue, review each
+transmission attempt and open the source invoice. The CSV records submission identifiers,
+statuses, outcome codes and UTC timestamps for operations and audit review.
 Accepted/rejected submissions and partially accepted batches cannot be resent by
 the retry action. Server status is authoritative; the UI never infers acceptance
 from HTTP 200, posting, a submission ID, or a receipt acknowledgement.
@@ -152,6 +157,7 @@ do not replace BIR certification testing with issued credentials and approved da
 - [Certification downloads](https://eis-cert.bir.gov.ph/#/downloads)
 - [RMC 110-2026](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%20110-2026_redacted.pdf)
 - [RMC 98-2026 digest](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2098-2026%20Digest.pdf)
+- [RR 26-2025 digest](https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%2026-2025%20Digest.pdf)
 
 The public guide contains inconsistent `/api` and `/v2` path examples. Configuration
 requires explicit confirmation of the approved endpoint set. No endpoint probing,

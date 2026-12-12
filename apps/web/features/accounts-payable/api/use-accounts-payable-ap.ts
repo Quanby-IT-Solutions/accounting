@@ -147,3 +147,21 @@ export function useReverseApVoucherMutation() {
 		})
 	)
 }
+
+export function useApproveApVoucherMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.accountsPayable.approveVoucher.mutationOptions({
+			onSuccess: async () => invalidateAp(queryClient),
+		})
+	)
+}
+
+export function usePayApVoucherMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.accountsPayable.payVoucher.mutationOptions({
+			onSuccess: async () => invalidateAp(queryClient),
+		})
+	)
+}

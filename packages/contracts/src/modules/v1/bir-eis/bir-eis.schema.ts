@@ -70,3 +70,29 @@ export const BirEisListInputSchema = z
 	.strict()
 
 export const BirEisIdInputSchema = z.object({ id: z.uuid() }).strict()
+
+export const BirEisReportFilterSchema = z
+	.object({
+		status: BirEisStatusSchema.optional(),
+		documentNo: z.string().trim().min(1).max(128).optional(),
+		period: z
+			.string()
+			.regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/)
+			.optional(),
+	})
+	.strict()
+
+export const BirEisReportInputSchema = BirEisReportFilterSchema.extend({
+	cursor: z.uuid().optional(),
+})
+
+export const BirEisReportSchema = z.object({
+	submissions: z.array(BirEisSubmissionSchema),
+	nextCursor: z.uuid().nullable(),
+})
+
+export const BirEisReportExportSchema = z.object({
+	filename: z.string(),
+	csv: z.string(),
+	rowCount: z.number().int().nonnegative(),
+})

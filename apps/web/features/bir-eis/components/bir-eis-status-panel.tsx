@@ -10,7 +10,7 @@ import {
 	type BirEisSubmission,
 } from "@/features/bir-eis/api/use-bir-eis"
 
-const statusLabels: Record<BirEisSubmission["status"], string> = {
+export const birEisStatusLabels: Record<BirEisSubmission["status"], string> = {
 	queued: "Queued",
 	sending: "Sending",
 	awaiting_result: "Awaiting BIR result",
@@ -21,7 +21,7 @@ const statusLabels: Record<BirEisSubmission["status"], string> = {
 	needs_review: "Needs review",
 }
 
-function timestamp(value: string | null) {
+export function birEisTimestamp(value: string | null) {
 	if (!value) return "Not recorded"
 	const date = new Date(value)
 	return Number.isFinite(date.getTime())
@@ -29,7 +29,7 @@ function timestamp(value: string | null) {
 		: "Not recorded"
 }
 
-function SubmissionStatus({ submission }: { submission: BirEisSubmission }) {
+export function BirEisSubmissionStatus({ submission }: { submission: BirEisSubmission }) {
 	const detailQuery = useBirEisSubmissionQuery(submission.id)
 	const retryMutation = useRetryBirEisSubmissionMutation()
 	const detail = detailQuery.data
@@ -46,7 +46,7 @@ function SubmissionStatus({ submission }: { submission: BirEisSubmission }) {
 		<div className="space-y-3 border-t pt-3" data-testid="bir-eis-submission">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<Badge variant={current.status === "accepted" ? "secondary" : "outline"}>
-					{statusLabels[current.status]}
+					{birEisStatusLabels[current.status]}
 				</Badge>
 				{current.canRetry ? (
 					<Button
@@ -65,9 +65,9 @@ function SubmissionStatus({ submission }: { submission: BirEisSubmission }) {
 					["Invoice number", current.documentNo],
 					["Attempts", String(current.attemptCount)],
 					["BIR submit ID", current.submitId || "Not assigned"],
-					["Next retry", timestamp(current.nextRetryAt)],
-					["Submitted", timestamp(current.submittedAt)],
-					["Accepted", timestamp(current.acceptedAt)],
+					["Next retry", birEisTimestamp(current.nextRetryAt)],
+					["Submitted", birEisTimestamp(current.submittedAt)],
+					["Accepted", birEisTimestamp(current.acceptedAt)],
 				].map(([label, value]) => (
 					<div key={label}>
 						<dt className="text-muted-foreground text-xs">{label}</dt>
@@ -107,8 +107,8 @@ function SubmissionStatus({ submission }: { submission: BirEisSubmission }) {
 									{attempt.action === "submit" ? "Submission" : "Result inquiry"} · {attempt.status}
 								</p>
 								<p className="text-muted-foreground text-xs">
-									Started: {timestamp(attempt.startedAt)} · Completed:{" "}
-									{timestamp(attempt.completedAt)}
+									Started: {birEisTimestamp(attempt.startedAt)} · Completed:{" "}
+									{birEisTimestamp(attempt.completedAt)}
 									{attempt.httpStatus ? ` · HTTP ${attempt.httpStatus}` : ""}
 								</p>
 								{attempt.error ? (
@@ -143,7 +143,7 @@ export function BirEisStatusPanel({
 	recordOrigin?: string | null
 }) {
 	const historical = recordOrigin === "historical"
-	const eligible = postingStatus === "posted" && !historical
+	const eligible = !historical
 	const healthQuery = useBirEisHealthQuery(eligible)
 	const submissionsQuery = useBirEisSubmissionsQuery({ invoiceId }, eligible)
 	const health = healthQuery.data
@@ -162,9 +162,7 @@ export function BirEisStatusPanel({
 			</div>
 			{!eligible ? (
 				<p className="text-muted-foreground text-sm">
-					{historical
-						? "Historical source records are not automatically queued for EIS certification."
-						: "Not queued. This invoice must be posted before certification submission."}
+					Historical source records are excluded from automatic EIS certification submissions.
 				</p>
 			) : (
 				<>
@@ -201,11 +199,13 @@ export function BirEisStatusPanel({
 					!submissionsQuery.isError &&
 					submissionsQuery.data?.length === 0 ? (
 						<p className="text-muted-foreground text-sm">
-							No certification submission is recorded for this invoice.
+							{postingStatus === "posted"
+								? "No certification submission is recorded for this invoice."
+								: "Post the invoice to create a certification submission."}
 						</p>
 					) : null}
 					{submissionsQuery.data?.map(submission => (
-						<SubmissionStatus key={submission.id} submission={submission} />
+						<BirEisSubmissionStatus key={submission.id} submission={submission} />
 					))}
 				</>
 			)}

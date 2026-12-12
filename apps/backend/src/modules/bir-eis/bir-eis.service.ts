@@ -9,7 +9,10 @@ import {
 } from "@nestjs/common"
 
 import { createDBClient } from "@repo/db/client"
+import { auditLogs } from "@repo/db/schema"
 
+import { philippineDateOnly } from "@/common/dates/philippine-business-date"
+import { spreadsheetCsv } from "@/common/reporting/spreadsheet-csv"
 import {
 	canWriteCompanyAccounting,
 	requireCompanyActor,
@@ -29,6 +32,8 @@ const PAGES = {
 	routes: ["/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt"] as const,
 }
 const RETRYABLE = new Set(["configuration_required", "retry", "awaiting_result", "needs_review"])
+const REPORT_PAGE_SIZE = 25
+const REPORT_EXPORT_LIMIT = 5_000
 
 @Injectable()
 export class BirEisService implements OnModuleInit, OnModuleDestroy {
@@ -95,9 +100,9 @@ export class BirEisService implements OnModuleInit, OnModuleDestroy {
 	}
 	private decorate(
 		row: EisSubmissionSummary,
-		actor: CurrentActor
+		actor: CurrentActor,
+		config = loadEisCertificationConfig()
 	): V1Outputs["birEis"]["list"][number] {
-		const config = loadEisCertificationConfig()
 		return {
 			...row,
 			canRetry:
@@ -132,9 +137,77 @@ export class BirEisService implements OnModuleInit, OnModuleDestroy {
 		actorId: string
 	): Promise<V1Outputs["birEis"]["list"]> {
 		const actor = await this.actor(actorId)
+		const config = loadEisCertificationConfig()
 		return (await this.repository.list(actor.companyId, input ?? {})).map(row =>
-			this.decorate(row, actor)
+			this.decorate(row, actor, config)
 		)
+	}
+	async report(
+		input: V1Inputs["birEis"]["report"],
+		actorId: string
+	): Promise<V1Outputs["birEis"]["report"]> {
+		const actor = await this.actor(actorId)
+		const rows = await this.repository.report(actor.companyId, input, REPORT_PAGE_SIZE + 1)
+		const config = loadEisCertificationConfig()
+		return {
+			submissions: rows.slice(0, REPORT_PAGE_SIZE).map(row => this.decorate(row, actor, config)),
+			nextCursor: rows.length > REPORT_PAGE_SIZE ? rows[REPORT_PAGE_SIZE - 1]!.id : null,
+		}
+	}
+	async exportReport(
+		input: V1Inputs["birEis"]["exportReport"],
+		actorId: string
+	): Promise<V1Outputs["birEis"]["exportReport"]> {
+		const actor = await this.actor(actorId)
+		const rows = await this.repository.report(actor.companyId, input, REPORT_EXPORT_LIMIT + 1)
+		if (rows.length > REPORT_EXPORT_LIMIT)
+			throw new ConflictException("Refine the filters to export 5,000 or fewer submissions.")
+		const csv = spreadsheetCsv([
+			[
+				"Invoice Number",
+				"Submission Record ID",
+				"Environment",
+				"Status",
+				"BIR Submit ID",
+				"Attempts",
+				"Queued UTC",
+				"Submitted UTC",
+				"Accepted UTC",
+				"Next Retry UTC",
+				"Outcome Code",
+			],
+			...rows.map(row => [
+				row.documentNo,
+				row.id,
+				row.environment,
+				row.status,
+				row.submitId,
+				row.attemptCount,
+				row.createdAt,
+				row.submittedAt,
+				row.acceptedAt,
+				row.nextRetryAt,
+				row.lastError,
+			]),
+		])
+		await this.db.insert(auditLogs).values({
+			companyId: actor.companyId,
+			userId: actor.id,
+			action: "export",
+			module: "bir_eis",
+			entityName: "eis_submission",
+			activity: `Exported ${rows.length} EIS certification submission records.`,
+			newValues: {
+				period: input.period ?? null,
+				status: input.status ?? null,
+				rowCount: rows.length,
+			},
+		})
+		return {
+			filename: `eis-certification-sales-${input.period ?? philippineDateOnly(new Date())}.csv`,
+			csv,
+			rowCount: rows.length,
+		}
 	}
 	async get(id: string, actorId: string): Promise<V1Outputs["birEis"]["get"]> {
 		const actor = await this.actor(actorId),

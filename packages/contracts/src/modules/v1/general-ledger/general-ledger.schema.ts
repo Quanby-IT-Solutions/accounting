@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { LedgerReportLayoutSchema } from "../../../report-layout.js"
+
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
@@ -334,6 +336,7 @@ export const GlLedgerLineSchema = z.object({
 	lineId: z.number(),
 	entryId: z.number(),
 	entryDate: DateStringSchema,
+	period: z.string().optional(),
 	referenceNo: z.string(),
 	description: z.string(),
 	accountCode: z.string(),
@@ -364,6 +367,7 @@ export const GlAccountLedgerSchema = z.object({
 // ── Ledger export (audited CSV for the current filter set) ──
 
 export const ExportGlLedgerSchema = LedgerDimensionFiltersSchema.extend({
+	layout: LedgerReportLayoutSchema.optional(),
 	accountId: z.number().int().positive().optional(),
 	accountCode: z.string().min(1).optional(),
 	status: GlJournalEntryStatusSchema.optional(),

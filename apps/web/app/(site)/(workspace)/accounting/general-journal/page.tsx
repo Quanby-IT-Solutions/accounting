@@ -6,6 +6,7 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 
+import { AccountingPdfButton } from "@/core/components/accounting/accounting-pdf-button"
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -35,6 +36,7 @@ import {
 } from "@/core/components/ui/table"
 import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { downloadCsv } from "@/core/lib/download-csv"
 import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
@@ -90,6 +92,40 @@ function formatDate(value: string | null | undefined) {
 
 function journalExplanation(entry: GlJournalEntry) {
 	return (!entry.isManual && entry.sourceDescription?.trim()) || entry.description
+}
+
+function exportPostedJournal(entries: GlJournalEntry[]) {
+	const eligible = entries
+		.filter(entry => entry.status === "Posted" || entry.status === "Reversed")
+		.reverse()
+	const rows = [
+		["Date", "JEV No.", "Account code", "Account title", "Particulars", "Debit", "Credit"],
+		...eligible.flatMap(entry =>
+			entry.lines.map(line => [
+				entry.entryDate,
+				entry.referenceNo,
+				line.accountCode,
+				line.accountTitle,
+				[entry.description, line.remarks].filter(Boolean).join(" · "),
+				line.debitAmount,
+				line.creditAmount,
+			])
+		),
+	]
+	const csv = rows
+		.map(row =>
+			row
+				.map(value => {
+					const cell =
+						/^\s*[=+\-@]|^[\t\r\n]/.test(value) && !/^-?\d+(?:\.\d+)?$/.test(value)
+							? `'${value}`
+							: value
+					return `"${cell.replaceAll('"', '""')}"`
+				})
+				.join(",")
+		)
+		.join("\r\n")
+	downloadCsv("general-journal.csv", csv)
 }
 
 function formatSourceModule(value: string | null | undefined) {
@@ -373,6 +409,39 @@ export default function GeneralJournalPage() {
 			description={description}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					{!entriesUnavailable ? (
+						<>
+							<AccountingPdfButton
+								path={`/general-ledger/general-journal.pdf?search=${encodeURIComponent(search.trim().slice(0, 200))}`}
+								filename="general-journal.pdf"
+							>
+								Posted journal PDF
+							</AccountingPdfButton>
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() =>
+									exportPostedJournal(
+										entries.filter(entry =>
+											[
+												entry.referenceNo,
+												entry.period,
+												journalExplanation(entry),
+												entry.source.sourceModule,
+												entry.source.sourceDocumentId,
+												entry.source.sourceReference,
+											]
+												.join(" ")
+												.toLowerCase()
+												.includes(search.trim().toLowerCase())
+										)
+									)
+								}
+							>
+								Posted journal CSV
+							</Button>
+						</>
+					) : null}
 					{canWriteAccounting ? (
 						<Button
 							size="sm"
@@ -496,30 +565,30 @@ export default function GeneralJournalPage() {
 							</div>
 						</SourceDocumentToolbar>
 
-						<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+						<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
 							<Table className="min-w-[1120px] text-xs" containerClassName="border-0 shadow-none">
-								<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-slate-500 [&_th]:uppercase dark:[&_th]:text-slate-400">
+								<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-slate-500 dark:[&_th]:text-slate-400">
 									<TableRow className="hover:bg-transparent">
-										<TableHead className="h-10 min-w-28 px-4 text-xs font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase dark:text-slate-400">
+										<TableHead className="h-10 min-w-28 whitespace-nowrap px-4 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 											GL DATE
 										</TableHead>
-										<TableHead className="h-10 min-w-72 px-3 whitespace-normal">
+										<TableHead className="h-10 min-w-72 whitespace-normal px-3">
 											BRIEF DESCRIPTION / EXPLANATION
 										</TableHead>
-										<TableHead className="h-10 w-64 min-w-40 px-3 whitespace-normal">
+										<TableHead className="h-10 w-64 min-w-40 whitespace-normal px-3">
 											REFERENCE
 										</TableHead>
-										<TableHead className="h-10 min-w-64 px-3 whitespace-normal">
+										<TableHead className="h-10 min-w-64 whitespace-normal px-3">
 											ACCOUNT TITLE
 										</TableHead>
-										<TableHead className="h-10 min-w-32 px-3 text-right whitespace-nowrap">
+										<TableHead className="h-10 min-w-32 whitespace-nowrap px-3 text-right">
 											DEBIT
 										</TableHead>
-										<TableHead className="h-10 min-w-32 px-3 text-right whitespace-nowrap">
+										<TableHead className="h-10 min-w-32 whitespace-nowrap px-3 text-right">
 											CREDIT
 										</TableHead>
-										<TableHead className="h-10 min-w-28 px-3 whitespace-nowrap">STATUS</TableHead>
-										<TableHead className="h-10 min-w-28 px-3 text-right whitespace-nowrap">
+										<TableHead className="h-10 min-w-28 whitespace-nowrap px-3">STATUS</TableHead>
+										<TableHead className="h-10 min-w-28 whitespace-nowrap px-3 text-right">
 											ACTIONS
 										</TableHead>
 									</TableRow>
@@ -543,7 +612,7 @@ export default function GeneralJournalPage() {
 												<TableCell className="px-3 align-top font-medium text-slate-600 dark:text-slate-300">
 													{formatDate(entry.entryDate)}
 												</TableCell>
-												<TableCell className="min-w-72 px-3 align-top whitespace-normal">
+												<TableCell className="min-w-72 whitespace-normal px-3 align-top">
 													<div className="dark:text-foreground font-semibold text-slate-800">
 														{journalExplanation(entry)}
 													</div>
@@ -566,9 +635,9 @@ export default function GeneralJournalPage() {
 														</div>
 													) : null}
 												</TableCell>
-												<TableCell className="w-64 min-w-40 px-3 align-top whitespace-normal text-slate-700 dark:text-slate-300">
+												<TableCell className="w-64 min-w-40 whitespace-normal px-3 align-top text-slate-700 dark:text-slate-300">
 													<span
-														className="block max-w-64 font-mono font-semibold wrap-anywhere whitespace-normal"
+														className="wrap-anywhere block max-w-64 whitespace-normal font-mono font-semibold"
 														title={entry.referenceNo}
 													>
 														{entry.referenceNo}
@@ -579,7 +648,7 @@ export default function GeneralJournalPage() {
 														{entry.isManual ? "manual" : "generated"}
 													</span>
 												</TableCell>
-												<TableCell className="min-w-64 px-3 align-top whitespace-normal">
+												<TableCell className="min-w-64 whitespace-normal px-3 align-top">
 													<div className="space-y-1">
 														{entry.lines.map(line => (
 															<div
@@ -591,10 +660,10 @@ export default function GeneralJournalPage() {
 														))}
 													</div>
 												</TableCell>
-												<TableCell className="min-w-32 px-3 text-right font-mono font-semibold whitespace-nowrap text-slate-700 tabular-nums dark:text-slate-300">
+												<TableCell className="min-w-32 whitespace-nowrap px-3 text-right font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">
 													{formatCurrency(entry.totalDebit)}
 												</TableCell>
-												<TableCell className="min-w-32 px-3 text-right font-mono font-semibold whitespace-nowrap text-slate-700 tabular-nums dark:text-slate-300">
+												<TableCell className="min-w-32 whitespace-nowrap px-3 text-right font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">
 													{formatCurrency(entry.totalCredit)}
 												</TableCell>
 												<TableCell className="px-3">
@@ -700,6 +769,12 @@ export default function GeneralJournalPage() {
 											Open source module
 										</Link>
 									) : null}
+									<AccountingPdfButton
+										path={`/general-ledger/journal-entries/${detail.id}/voucher.pdf`}
+										filename={`journal-entry-voucher-${detail.id}.pdf`}
+									>
+										Download JEV
+									</AccountingPdfButton>
 									<Link
 										href={"/accounting/general-ledger" as Route}
 										className="text-primary underline"
@@ -889,7 +964,7 @@ export default function GeneralJournalPage() {
 									Add Line
 								</Button>
 							</div>
-							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
 								<span className="col-span-5">Account Title</span>
 								<span className="col-span-3">Debit</span>
 								<span className="col-span-3">Credit</span>

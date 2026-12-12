@@ -45,6 +45,13 @@ export class SetupController {
 		return this.service.initializeRecords(body.module, session.user.id)
 	}
 
+	@Post("accounts/import")
+	@RequireAnyPage("/accounting/chart-of-accounts")
+	async importAccounts(@Body() body: unknown, @Session() session: UserSession) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return this.service.importChartAccounts(body, session.user.id)
+	}
+
 	@Patch("records/:module/:id")
 	@RequireSetupPage("module", "params")
 	async updateRecord(

@@ -26,6 +26,7 @@ import { normalizeBirRate } from "@/features/bir-compliance/lib/tax-arithmetic"
 
 import {
 	calculateBir2000Dst,
+	calculateDstScheduleLine,
 	digitsOnly,
 	formatMoney,
 	normalizeAmount,
@@ -142,6 +143,81 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 	)
 }
 
+function TaxDueFields({
+	row,
+	index,
+	onChange,
+}: {
+	row: TaxDueRow
+	index: number
+	onChange: (patch: Partial<TaxDueRow>) => void
+}) {
+	const prefix = `dst-tax-row-${index}`
+	const calculation = row.calculation ?? "manual"
+	const taxDue = calculateDstScheduleLine(row)
+	return (
+		<Fields>
+			<Control
+				id={`${prefix}-atc`}
+				label="ATC"
+				value={row.atc}
+				onChange={atc => onChange({ atc })}
+			/>
+			<div className="space-y-1.5">
+				<Label htmlFor={`${prefix}-method`}>Calculation</Label>
+				<select
+					id={`${prefix}-method`}
+					className="bg-background block h-8 w-full rounded-lg border px-2"
+					value={calculation}
+					onChange={event =>
+						onChange({ calculation: event.target.value as TaxDueRow["calculation"] })
+					}
+				>
+					<option value="manual">Assessed amount</option>
+					<option value="percentage">Percentage of tax base</option>
+					<option value="per_unit">Per commenced unit</option>
+				</select>
+			</div>
+			<Control
+				id={`${prefix}-taxBase`}
+				label="Tax base"
+				value={row.taxBase}
+				onChange={taxBase => onChange({ taxBase: normalizeAmount(taxBase) })}
+			/>
+			{calculation === "per_unit" ? (
+				<>
+					<Control
+						id={`${prefix}-taxUnit`}
+						label="Size of one unit"
+						value={row.taxUnit ?? ""}
+						onChange={taxUnit => onChange({ taxUnit: normalizeAmount(taxUnit) })}
+					/>
+					<Control
+						id={`${prefix}-unitTaxAmount`}
+						label="Tax per unit (PHP)"
+						value={row.unitTaxAmount ?? ""}
+						onChange={unitTaxAmount => onChange({ unitTaxAmount: normalizeAmount(unitTaxAmount) })}
+					/>
+				</>
+			) : (
+				<Control
+					id={`${prefix}-taxRate`}
+					label="Tax rate (%)"
+					value={row.taxRate}
+					onChange={taxRate => onChange({ taxRate: normalizeBirRate(taxRate) })}
+				/>
+			)}
+			<Control
+				id={`${prefix}-taxDue`}
+				label="Tax due (PHP)"
+				value={calculation === "manual" ? row.taxDue : (taxDue?.toFixed(2) ?? "")}
+				readOnly={calculation !== "manual"}
+				onChange={taxDue => onChange({ taxDue: normalizeAmount(taxDue) })}
+			/>
+		</Fields>
+	)
+}
+
 export function Bir2000DstFormModal({
 	open,
 	editing,
@@ -184,12 +260,17 @@ export function Bir2000DstFormModal({
 		)
 	}
 
-	function setTaxDue(index: number, key: keyof TaxDueRow, value: string) {
+	function setTaxDue(index: number, patch: Partial<TaxDueRow>) {
 		setField(
 			"taxDueRows",
-			form.taxDueRows.map((row, candidate) =>
-				candidate === index ? { ...row, [key]: value } : row
-			)
+			form.taxDueRows.map((row, candidate) => {
+				if (candidate !== index) return row
+				const next = { ...row, ...patch }
+				if (next.calculation && next.calculation !== "manual") {
+					next.taxDue = calculateDstScheduleLine(next)?.toFixed(2) ?? ""
+				}
+				return next
+			})
 		)
 	}
 
@@ -262,7 +343,7 @@ export function Bir2000DstFormModal({
 										/>
 										<Control
 											id="dst-sheets"
-											label="Number of Sheets Attached"
+											label="Manually attached sheets"
 											value={form.numberOfSheets}
 											onChange={value => setField("numberOfSheets", digitsOnly(value, 2))}
 										/>
@@ -523,31 +604,46 @@ export function Bir2000DstFormModal({
 								</Section>
 
 								<Section title="Schedule 1 - Taxes Due for the Month">
+									<p className="text-muted-foreground text-sm">
+										Use the calculation and rate applicable to each instrument and its ATC. Enter
+										the assessed amount for calculations involving other rules.
+									</p>
 									{form.taxDueRows.map((row, index) => (
 										<Group key={index} title={`Tax Due Row ${index + 1}`}>
-											<Fields>
-												{(["atc", "taxBase", "taxRate", "taxDue"] as const).map(key => (
-													<Control
-														key={key}
-														id={`dst-tax-row-${index}-${key}`}
-														label={key === "atc" ? "ATC" : key.replaceAll(/([A-Z])/g, " $1")}
-														value={row[key]}
-														onChange={value =>
-															setTaxDue(
-																index,
-																key,
-																key === "atc"
-																	? value
-																	: key === "taxRate"
-																		? normalizeBirRate(value)
-																		: normalizeAmount(value)
-															)
-														}
-													/>
-												))}
-											</Fields>
+											<TaxDueFields
+												row={row}
+												index={index}
+												onChange={patch => setTaxDue(index, patch)}
+											/>
+											{index >= 3 ? (
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() =>
+														setField(
+															"taxDueRows",
+															form.taxDueRows.filter((_, candidate) => candidate !== index)
+														)
+													}
+												>
+													Remove row
+												</Button>
+											) : null}
 										</Group>
 									))}
+									<Button
+										type="button"
+										variant="outline"
+										onClick={() =>
+											setField("taxDueRows", [
+												...form.taxDueRows,
+												{ atc: "", taxBase: "", taxRate: "", taxDue: "" },
+											])
+										}
+									>
+										Add tax due row
+									</Button>
 									<Fields>
 										{result("dst-schedule-1-total", "Total Tax Due", computed.taxDueForMonth)}
 									</Fields>

@@ -3,7 +3,9 @@ import {
 	birAmountValue,
 	blankBirReturn,
 	manilaFilingDate,
+	MAX_BIR_AMOUNT,
 	normalizeBirAmount,
+	percentageTax,
 	subtractTaxAmounts,
 	validateBirAmounts,
 	validateBirRelationships,
@@ -18,6 +20,9 @@ export type TaxDueRow = {
 	taxBase: string
 	taxRate: string
 	taxDue: string
+	calculation?: "manual" | "percentage" | "per_unit"
+	taxUnit?: string
+	unitTaxAmount?: string
 }
 
 export type ReceiptRow = {
@@ -105,8 +110,48 @@ function sum(values: readonly string[]) {
 	return values.reduce((total, value) => addTaxAmounts(total, amountValue(value)), 0)
 }
 
+/** The filer selects the applicable ATC, basis and rate from the source rule. */
+export function calculateDstScheduleLine(row: TaxDueRow): number | null {
+	if (row.calculation !== "percentage" && row.calculation !== "per_unit") {
+		return amountValue(row.taxDue)
+	}
+	if (
+		!row.atc.trim() ||
+		!row.taxBase.trim() ||
+		validateBirAmounts({ taxBase: row.taxBase }).taxBase
+	)
+		return null
+	if (row.calculation === "percentage") {
+		if (!row.taxRate.trim() || validateBirAmounts({ taxRate: row.taxRate }).taxRate) return null
+		return percentageTax(row.taxBase, row.taxRate)
+	}
+	const unit = row.taxUnit ?? ""
+	const charge = row.unitTaxAmount ?? ""
+	if (
+		!unit.trim() ||
+		!charge.trim() ||
+		Object.keys(validateBirAmounts({ taxBase: unit, taxDue: charge })).length
+	)
+		return null
+	const unitCents = BigInt(Math.round(amountValue(unit) * 100))
+	if (unitCents === 0n) return null
+	const basisCents = BigInt(Math.round(amountValue(row.taxBase) * 100))
+	const unitCount = (basisCents + unitCents - 1n) / unitCents
+	const dueCents = unitCount * BigInt(Math.round(amountValue(charge) * 100))
+	if (dueCents > BigInt(Math.round(MAX_BIR_AMOUNT * 100))) return null
+	return Number(dueCents) / 100
+}
+
+export function dstScheduleRateLabel(row: TaxDueRow) {
+	if (row.calculation === "per_unit") return `${row.unitTaxAmount || "—"} / ${row.taxUnit || "—"}`
+	return row.calculation === "percentage" && row.taxRate ? `${row.taxRate}%` : row.taxRate
+}
+
 export function calculateBir2000Dst(data: Bir2000DstFormData) {
-	const taxDueForMonth = sum(data.taxDueRows.map(row => row.taxDue))
+	const taxDueForMonth = data.taxDueRows.reduce(
+		(total, row) => addTaxAmounts(total, calculateDstScheduleLine(row) ?? 0),
+		0
+	)
 	const constructiveAffixturePayments = sum(data.constructiveAffixtureRows.map(row => row.amount))
 	const advancePayments = sum(data.dstPaymentRows.map(row => row.amount))
 	const totalDeductions = addTaxAmounts(
@@ -263,6 +308,15 @@ export function validateBir2000DstForm(data: Bir2000DstFormData) {
 	if (data.zipCode.replace(/\D/g, "").length !== 4) errors.zipCode = "Enter a 4-digit ZIP code."
 	if (!data.contactNumber.trim()) errors.contactNumber = "Contact number is required."
 	if (!data.emailAddress.trim()) errors.emailAddress = "Email address is required."
+	for (const [index, row] of data.taxDueRows.entries()) {
+		if (row.calculation && row.calculation !== "manual" && calculateDstScheduleLine(row) === null) {
+			errors[`taxDueRows[${index}].calculation`] =
+				`Tax due row ${index + 1} needs a valid ATC, tax base and rate or unit amount.`
+		}
+	}
+	if (calculateBir2000Dst(data).taxDueForMonth > MAX_BIR_AMOUNT) {
+		errors.taxDueForMonth = "Total tax due exceeds the form's supported amount."
+	}
 	return {
 		...errors,
 		...validateBirAmounts(data, false),

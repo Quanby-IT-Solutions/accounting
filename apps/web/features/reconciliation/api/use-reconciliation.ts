@@ -27,6 +27,7 @@ async function invalidate(queryClient: ReturnType<typeof useQueryClient>) {
 	await Promise.all([
 		queryClient.invalidateQueries({ queryKey: orpc.reconciliationSessions.key() }),
 		queryClient.invalidateQueries({ queryKey: orpc.reconciliationItems.key() }),
+		queryClient.invalidateQueries({ queryKey: orpc.treasuryBankTransactions.key() }),
 	])
 }
 

@@ -5,6 +5,6 @@ import { BirTechnicalService } from "./bir-technical.service"
 
 @Module({
 	controllers: [BirTechnicalController],
-	providers: [BirTechnicalService],
+	providers: [{ provide: BirTechnicalService, useFactory: () => new BirTechnicalService() }],
 })
 export class BirTechnicalModule {}

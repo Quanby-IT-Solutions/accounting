@@ -1,11 +1,5 @@
 export type InventoryUnitStatus =
-	| "available"
-	| "issued"
-	| "in_transit_return"
-	| "received_return"
-	| "lost"
-	| "damaged"
-	| "disposed"
+	"available" | "issued" | "in_transit_return" | "received_return" | "lost" | "damaged" | "disposed"
 
 export type InventoryReturnState = "none" | "in_transit" | "received"
 
@@ -20,6 +14,7 @@ export type InventoryUnitRecord = {
 	warehouse: string
 	issuedTo?: string | null
 	issuedAt?: string | null
+	issueReference?: string
 	returnState?: InventoryReturnState
 	expiryDate?: string | null
 	mfgDate?: string | null
@@ -130,6 +125,7 @@ export function normalizeInventoryUnit(
 		warehouse: row.warehouse?.trim() || "",
 		issuedTo: row.issuedTo ?? null,
 		issuedAt: row.issuedAt ?? null,
+		...(row.issueReference ? { issueReference: row.issueReference } : {}),
 		returnState: row.returnState ?? "none",
 		expiryDate: row.expiryDate ?? null,
 		mfgDate: row.mfgDate ?? null,

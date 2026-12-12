@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
 	Add01Icon,
@@ -87,6 +88,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
+import { BirEisSalesReport } from "@/features/bir-eis/components/bir-eis-sales-report"
 import { BirEisStatusPanel } from "@/features/bir-eis/components/bir-eis-status-panel"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
@@ -3652,6 +3654,7 @@ export default function SalesInvoicePage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					<BirEisSalesReport onViewInvoice={setDetailId} />
 					<Button type="button" size="sm" variant="outline" onClick={openInvoiceOcr}>
 						Upload or scan invoice
 					</Button>
@@ -6578,6 +6581,21 @@ export default function SalesInvoicePage() {
 						</div>
 
 						<DialogFooter className="mx-0 mb-0 shrink-0 flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:justify-between sm:px-6 sm:py-4">
+							{detailInvoice?.postingStatus === "posted" &&
+							detailInvoice.salesType === "credit" &&
+							parseMoney(detailInvoice.balanceDue) > 0 ? (
+								<Button
+									nativeButton={false}
+									variant="outline"
+									render={
+										<Link
+											href={`/accounting/accounts-receivable?search=${encodeURIComponent(detailInvoice.transactionNo)}`}
+										/>
+									}
+								>
+									Order of Payment
+								</Button>
+							) : null}
 							<Button type="button" variant="outline" onClick={() => setDetailId(null)}>
 								Close
 							</Button>

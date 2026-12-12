@@ -55,6 +55,8 @@ export const LooseleafSourceDocumentSchema = z.object({
 	purchaseOrderNo: z.string().nullable().optional(),
 	purchaseOrderReferenceNo: z.string().nullable().optional(),
 	sourcePaymentVoucherId: z.number().int().positive().nullable().optional(),
+	paymentMethod: z.string().nullable().optional(),
+	paymentReference: z.string().nullable().optional(),
 	postingStatus: z.string(),
 	canonicalJournalEntryId: z.number().int().positive().nullable(),
 	postedAccounts: z.array(LooseleafPostedAccountSchema).default([]),

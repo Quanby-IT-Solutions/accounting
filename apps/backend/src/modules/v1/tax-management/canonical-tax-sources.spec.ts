@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { drizzle } from "drizzle-orm/node-postgres"
@@ -51,8 +52,13 @@ integration("canonical tax sources without legacy invoice ledgers", () => {
 		service: TaxManagementService,
 		started = false
 	const run = (cmd: string, args: string[]) => {
-		const r = spawnSync(join(bin!, cmd), args, { encoding: "utf8" })
-		if (r.status !== 0) throw Error(r.stderr || r.stdout)
+		const r = spawnSync(join(bin!, cmd), args, {
+			encoding: "utf8",
+			stdio: cmd === "pg_ctl" ? "ignore" : undefined,
+			timeout: 40_000,
+			windowsHide: true,
+		})
+		if (r.status !== 0) throw new Error(r.error?.message || r.stderr || r.stdout || `${cmd} failed`)
 	}
 	const period = "2026-03",
 		start = new Date("2026-02-28T16:00:00Z"),
@@ -176,18 +182,28 @@ integration("canonical tax sources without legacy invoice ledgers", () => {
 	beforeAll(async () => {
 		dir = mkdtempSync(join(realpathSync(tmpdir()), "canonical-tax-"))
 		run("initdb", ["-D", join(dir, "data"), "-A", "trust", "--no-locale", "-U", "postgres"])
+		const reservation = createServer()
+		const port = await new Promise<number>((resolve, reject) => {
+			reservation.once("error", reject)
+			reservation.listen({ host: "127.0.0.1", port: 0 }, () => {
+				const address = reservation.address()
+				if (!address || typeof address === "string")
+					return reject(new Error("Test port unavailable"))
+				reservation.close(error => (error ? reject(error) : resolve(address.port)))
+			})
+		})
 		run("pg_ctl", [
 			"-D",
 			join(dir, "data"),
 			"-l",
 			join(dir, "postgres.log"),
 			"-o",
-			`-F -k ${dir} -c listen_addresses=''`,
+			`-F -h 127.0.0.1 -p ${port}`,
 			"-w",
 			"start",
 		])
 		started = true
-		pool = new Pool({ host: dir, user: "postgres", database: "postgres" })
+		pool = new Pool({ host: "127.0.0.1", port, user: "postgres", database: "postgres" })
 		db = drizzle({ client: pool })
 		for (const table of [
 			companies,
@@ -227,7 +243,7 @@ integration("canonical tax sources without legacy invoice ledgers", () => {
 			if (actor.id === "denied") throw new ForbiddenException("Page denied")
 		})
 		service = new TaxManagementService()
-	})
+	}, 45_000)
 	afterAll(async () => {
 		await pool?.end()
 		if (started) run("pg_ctl", ["-D", join(dir, "data"), "-m", "immediate", "-w", "stop"])
@@ -259,6 +275,47 @@ integration("canonical tax sources without legacy invoice ledgers", () => {
 		expect(
 			(await pool.query("SELECT to_regclass('public.ar_invoices') AS legacy")).rows[0].legacy
 		).toBeNull()
+	})
+	it("exports reconciled invoice amounts, posted journal references and escaped descriptions within scope", async () => {
+		await sale(1)
+		await sale(2, "b")
+		await purchase(1)
+		await pool.query("UPDATE sales_invoice_line SET description='=1+1' WHERE id=1")
+		const result = await service.exportReconciliation({ period, applicability: "AR" }, "owner-a")
+		expect(result).toMatchObject({ filename: "tax-reconciliation-2026-03-ar.csv", rowCount: 1 })
+		expect(result.csv).toContain("'" + "=1+1,1,JE-1")
+		expect(result.csv).toContain("Missing filing classification")
+		expect(result.csv).not.toMatch(/JE-2|AP-JE-1/)
+		expect((await service.exportReconciliation({ period }, "branch-a")).rowCount).toBe(0)
+		expect(
+			(
+				await pool.query(
+					"SELECT company_id,entity_name FROM audit_logs WHERE entity_name='tax_reconciliation_schedule'"
+				)
+			).rows
+		).toEqual([
+			{ company_id: "a", entity_name: "tax_reconciliation_schedule" },
+			{ company_id: "a", entity_name: "tax_reconciliation_schedule" },
+		])
+	})
+	it("projects a custom reconciliation layout inside the same company and source scope", async () => {
+		await sale(1)
+		await sale(2, "b")
+		await purchase(1)
+		const layout = { title: "March review", columns: ["invoiceNo", "outputVat"] } as const
+		const result = await service.exportReconciliation(
+			{ period, applicability: "AR", layout: { ...layout, columns: [...layout.columns] } },
+			"owner-a"
+		)
+		expect(result.csv).toBe("March review,\r\nInvoice Number,Output VAT PHP\r\nS-1,0.00")
+		expect(result.rowCount).toBe(1)
+		expect(
+			(
+				await pool.query(
+					"SELECT new_values FROM audit_logs WHERE entity_name='tax_reconciliation_schedule'"
+				)
+			).rows[0].new_values
+		).toMatchObject({ period, applicability: "AR", layout })
 	})
 	it("excludes drafts, foreign posting proof and unconfirmed historical source facts", async () => {
 		await sale(1, "a", { status: "draft" })

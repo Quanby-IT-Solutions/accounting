@@ -9,6 +9,7 @@ import {
 	ApPurchaseOrderSchema,
 	ApSupplierInvoiceIdSchema,
 	ApSupplierInvoiceSchema,
+	ApVoucherIdSchema,
 	ApVoucherSchema,
 	CancelSupplierInvoiceSchema,
 	CreateApPurchaseOrderSchema,
@@ -168,6 +169,16 @@ export const accountsPayableContract = {
 			tags: [AP_TAG],
 		})
 		.input(CreateApVoucherSchema)
+		.output(ApVoucherSchema),
+
+	approveVoucher: oc
+		.route({
+			method: "POST",
+			path: "/ap/vouchers/{id}/approve",
+			summary: "Approve a prepared disbursement voucher before posting payment",
+			tags: [AP_TAG],
+		})
+		.input(ApVoucherIdSchema)
 		.output(ApVoucherSchema),
 
 	payVoucher: oc

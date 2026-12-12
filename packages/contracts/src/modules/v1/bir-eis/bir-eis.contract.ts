@@ -5,6 +5,10 @@ import {
 	BirEisHealthSchema,
 	BirEisIdInputSchema,
 	BirEisListInputSchema,
+	BirEisReportExportSchema,
+	BirEisReportFilterSchema,
+	BirEisReportInputSchema,
+	BirEisReportSchema,
 	BirEisSubmissionDetailSchema,
 	BirEisSubmissionSchema,
 } from "./bir-eis.schema.js"
@@ -17,6 +21,14 @@ export const birEisContract = {
 		.route({ method: "GET", path: "/bir-eis/submissions", tags })
 		.input(BirEisListInputSchema)
 		.output(z.array(BirEisSubmissionSchema)),
+	report: oc
+		.route({ method: "GET", path: "/bir-eis/sales-report", tags })
+		.input(BirEisReportInputSchema)
+		.output(BirEisReportSchema),
+	exportReport: oc
+		.route({ method: "POST", path: "/bir-eis/sales-report/export", tags })
+		.input(BirEisReportFilterSchema)
+		.output(BirEisReportExportSchema),
 	get: oc
 		.route({ method: "GET", path: "/bir-eis/submissions/{id}", tags })
 		.input(BirEisIdInputSchema)

@@ -8,6 +8,7 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 import { SetupPresetPanel } from "../components/setup-preset-panel"
+import { ChartCsv } from "./chart-csv"
 import { CHART_OF_ACCOUNT_RECORDS } from "./chart-of-account-records"
 
 async function loadChartOfAccounts(nonVat = false): Promise<SetupRecord[]> {
@@ -90,27 +91,35 @@ export default function ChartOfAccountsPage() {
 							"Choose Business Tax Registration in Company Profile to preview the applicable preset."}
 					</p>
 				) : (
-					<SetupPresetPanel
-						module="accounts"
-						savedRecords={records}
-						onApplied={refreshRecords}
-						title={nonVat ? "NON-VAT chart of accounts" : "Standard chart of accounts"}
-						description={
-							nonVat
-								? "Start with 13 posting accounts, including percentage tax payable and expense for use when applicable. No Input VAT or Output VAT account is added. Percentage tax is recorded separately from sales invoices; confirm the applicable tax regime, including any valid 8% election."
-								: "Start with 13 posting accounts for cash, receivables, inventory, payables, tax, equity, sales and costs. You can also add your own accounts."
-						}
-						rows={presetRecords.map(row => ({
-							code: row.accountCode!,
-							name:
-								row.accountCode === "1010"
-									? "Cash on Hand"
-									: row.accountCode === "1100"
-										? "Accounts Receivable"
-										: row.accountName!,
-							detail: `${row.accountType} · ${row.normalBalance}`,
-						}))}
-					/>
+					<>
+						<ChartCsv
+							records={records}
+							refresh={async () => {
+								await refreshRecords()
+							}}
+						/>
+						<SetupPresetPanel
+							module="accounts"
+							savedRecords={records}
+							onApplied={refreshRecords}
+							title={nonVat ? "NON-VAT chart of accounts" : "Standard chart of accounts"}
+							description={
+								nonVat
+									? "Start with 13 posting accounts, including percentage tax payable and expense for use when applicable. No Input VAT or Output VAT account is added. Percentage tax is recorded separately from sales invoices; confirm the applicable tax regime, including any valid 8% election."
+									: "Start with 13 posting accounts for cash, receivables, inventory, payables, tax, equity, sales and costs. You can also add your own accounts."
+							}
+							rows={presetRecords.map(row => ({
+								code: row.accountCode!,
+								name:
+									row.accountCode === "1010"
+										? "Cash on Hand"
+										: row.accountCode === "1100"
+											? "Accounts Receivable"
+											: row.accountName!,
+								detail: `${row.accountType} · ${row.normalBalance}`,
+							}))}
+						/>
+					</>
 				)
 			}
 			initialLoad={() => loadChartOfAccounts(nonVat)}

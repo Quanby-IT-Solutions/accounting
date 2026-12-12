@@ -49,6 +49,14 @@ describe("read-only canonical AR controller", () => {
 			"constructor",
 			"get",
 			"list",
+			"orderOfPayment",
 		])
+	})
+	it("renders the order for the selected invoice using the signed-in actor", async () => {
+		const orderOfPaymentPdf = jest.fn().mockResolvedValue(Buffer.from("%PDF-fixture"))
+		const controller = new AccountsReceivableController({ orderOfPaymentPdf } as never)
+		const file = await controller.orderOfPayment(42, session)
+		expect(orderOfPaymentPdf).toHaveBeenCalledWith(42, "session-actor")
+		expect(file.getHeaders().type).toBe("application/pdf")
 	})
 })

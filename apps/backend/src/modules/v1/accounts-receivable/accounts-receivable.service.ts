@@ -9,6 +9,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } 
 import { createDBClient } from "@repo/db/client"
 import {
 	branches,
+	companies,
 	customers,
 	glJournalEntries,
 	refundTransactions,
@@ -23,6 +24,7 @@ import {
 	parsePhilippineBusinessDate,
 	philippineDateOnly,
 } from "@/common/dates/philippine-business-date"
+import { buildAccountingForm } from "@/common/documents/accounting-form"
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
@@ -70,6 +72,48 @@ export class AccountsReceivableService {
 		const [invoice] = await this.read({}, actorId, salesInvoiceId)
 		if (!invoice) throw new NotFoundException("Issued sales invoice not found.")
 		return invoice
+	}
+	async orderOfPaymentPdf(salesInvoiceId: number, actorId: string | undefined) {
+		const invoice = await this.get(salesInvoiceId, actorId)
+		if (invoice.salesType !== "credit" || cents(invoice.balanceDue) <= 0n) {
+			throw new BadRequestException("An Order of Payment requires an outstanding charge invoice.")
+		}
+		const [organization] = await this.db
+			.select({ name: companies.legalName, address: companies.businessAddress })
+			.from(companies)
+			.where(eq(companies.id, invoice.companyId))
+			.limit(1)
+		if (!organization) throw new NotFoundException("Issuing organization not found.")
+		return buildAccountingForm({
+			title: "Order of Payment",
+			organization: organization.name,
+			address: organization.address,
+			fields: [
+				["Order reference", `OP-${invoice.transactionNo}`],
+				["Billing document", invoice.primaryDocumentNo],
+				["Payer", invoice.customerName],
+				["Payer address", invoice.customerAddress],
+				["Invoice date", invoice.invoiceDate],
+				["Due date", invoice.dueDate],
+				["Balance as of", philippineDateOnly(new Date())],
+			],
+			columns: [
+				{ label: "Particulars", width: 385 },
+				{ label: "Amount (PHP)", width: 130, right: true },
+			],
+			rows: [
+				...invoice.lineItems.map(line => [line.description, line.netAmount]),
+				["Effective amount after posted adjustments", invoice.effectiveAmount],
+				["Collections applied", invoice.amountPaid],
+				["Total to pay", invoice.balanceDue],
+			],
+			closingFields: [
+				[
+					"Payment instructions",
+					"Present this order and the billing reference to the cashier. The cashier will issue the receipt after recording payment.",
+				],
+			],
+		})
 	}
 	async getAgingReport(input: ListInput, actorId: string | undefined) {
 		const invoices = await this.list(input, actorId)
@@ -242,9 +286,7 @@ export class AccountsReceivableService {
 					row => row.salesInvoiceId
 				)
 				const paymentsByInvoice = group(
-					paymentRows
-						.map(row => row.payment)
-						.filter(payment => payment.salesInvoiceId !== null),
+					paymentRows.map(row => row.payment).filter(payment => payment.salesInvoiceId !== null),
 					row => row.salesInvoiceId!
 				)
 				const returnsByInvoice = group(

@@ -7,6 +7,8 @@ export type CanonicalTaxSource = {
 	source: "AP" | "AR"
 	invoiceId: number
 	invoiceNo: string
+	journalEntryId: number
+	journalReference: string
 	lineId: number
 	lineNo: number
 	description: string
@@ -37,6 +39,7 @@ export async function canonicalTaxSources(
 			: rows<CanonicalTaxSource>(
 					await db.execute(sql`
 		SELECT 'AP' AS source,i.id AS "invoiceId",i.invoice_no AS "invoiceNo",
+		 e.id AS "journalEntryId",e.reference_no AS "journalReference",
 		 l.id AS "lineId",l.line_no AS "lineNo",l.description,
 		 to_char((i.invoice_date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Manila','YYYY-MM-DD') AS "documentDate",
 		 l.filing_account_code AS "accountCode",l.filing_tax_type_id AS "taxTypeId",
@@ -62,6 +65,7 @@ export async function canonicalTaxSources(
 			: rows<CanonicalTaxSource>(
 					await db.execute(sql`
 		SELECT 'AR' AS source,i.id AS "invoiceId",i.invoice_no AS "invoiceNo",
+		 e.id AS "journalEntryId",e.reference_no AS "journalReference",
 		 l.id AS "lineId",l.line_no AS "lineNo",l.description,
 		 to_char((i.transaction_date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Manila','YYYY-MM-DD') AS "documentDate",
 		 l.filing_account_code AS "accountCode",l.filing_tax_type_id AS "taxTypeId",

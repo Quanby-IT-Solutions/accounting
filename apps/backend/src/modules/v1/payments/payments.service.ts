@@ -276,6 +276,7 @@ export class PaymentsService {
 		}
 		const companyId = await this.resolveUserCompanyId(actorId)
 		await this.assertCompany(companyId, actorId)
+		const branchId = getWorkspaceActor(actorId)?.branchId ?? null
 		if (!["cash", "card", "bank_transfer", "ewallet", "check"].includes(input.tenderType)) {
 			throw new BadRequestException("Choose cash, card, transfer, e-wallet, or check.")
 		}
@@ -355,7 +356,7 @@ export class PaymentsService {
 			`)
 			const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
 				companyId,
-				branchId: null,
+				branchId,
 				customerId: input.customerId ?? null,
 				entryDate: receivedAt,
 				sourceModule: "acknowledgements",
@@ -383,9 +384,29 @@ export class PaymentsService {
 				.update(salesPayments)
 				.set({ canonicalJournalEntryId: canonical.journalEntryId })
 				.where(eq(salesPayments.id, payment.id))
+			await tx.insert(looseleafSourceDocuments).values({
+				companyId,
+				branchId,
+				documentType: "sale",
+				journalKind: "cash_receipts",
+				documentDate: receivedAt,
+				partyName: input.payerName.trim(),
+				partyTin: input.payerTin?.trim() || null,
+				partyAddress: input.payerAddress?.trim() || null,
+				referenceNo: paymentCode(payment.id, receivedAt),
+				sourceModule: "payments",
+				sourceRecordId: String(payment.id),
+				postingStatus: "posted",
+				canonicalJournalEntryId: canonical.journalEntryId,
+				description: input.description.trim(),
+				taxTreatment: "tax_exempt",
+				grossAmount: toMoney(amount),
+				vatRate: "0.000000",
+				createdById: actorId,
+			})
 			await this.writeAudit(tx, {
 				companyId,
-				branchId: null,
+				branchId,
 				terminalId: null,
 				userId: payment.receivedById,
 				action: "create",

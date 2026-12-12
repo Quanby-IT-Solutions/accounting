@@ -38,6 +38,7 @@ const row = {
 let service: BirEisService
 let repository: {
 	list: jest.Mock
+	report: jest.Mock
 	detail: jest.Mock
 	retry: jest.Mock
 	resumeConfigured: jest.Mock
@@ -48,6 +49,7 @@ beforeEach(() => {
 	process.env.BACKGROUND_JOBS_ENABLED = "true"
 	repository = {
 		list: jest.fn().mockResolvedValue([row]),
+		report: jest.fn().mockResolvedValue([row]),
 		detail: jest.fn().mockResolvedValue({ submission: row, attempts: [] }),
 		retry: jest.fn().mockResolvedValue(true),
 		resumeConfigured: jest.fn(),
@@ -89,6 +91,16 @@ it("cannot read another company's detail", async () => {
 	repository.detail.mockResolvedValue(null)
 	await expect(service.get(id, "user-a")).rejects.toBeInstanceOf(NotFoundException)
 	expect(repository.detail).toHaveBeenCalledWith("company-a", id)
+})
+it("pages the certification report using only the authenticated company", async () => {
+	repository.report.mockResolvedValue(
+		Array.from({ length: 26 }, (_, index) => ({ ...row, id: String(index) }))
+	)
+	const filters = { period: "2026-11", documentNo: "00000", status: "retry" as const }
+	const result = await service.report(filters, "user-a")
+	expect(result.nextCursor).toBe("24")
+	expect(result.submissions).toHaveLength(25)
+	expect(repository.report).toHaveBeenCalledWith("company-a", filters, 26)
 })
 it("denies page access before listing any evidence", async () => {
 	;(assertActionPageAccess as jest.Mock).mockRejectedValue(new ForbiddenException())

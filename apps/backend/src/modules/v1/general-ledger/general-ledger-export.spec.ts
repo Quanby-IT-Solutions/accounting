@@ -312,6 +312,29 @@ describe("ledger CSV exports use the displayed posted movements", () => {
 		expect(select).toHaveBeenCalledTimes(1)
 	})
 
+	it("neutralizes formulas in exported record descriptions", async () => {
+		const { service } = fixture([selection([{ ...cashMovement, description: "=1+1" }])])
+		const result = await service.exportLedger({}, "actor-a")
+		expect(csvRows(result.content)[1]?.[5]).toBe("'=1+1")
+	})
+
+	it("applies the custom title and columns to the scoped export and records the layout", async () => {
+		const { service, values } = fixture([selection([cashMovement])])
+		const layout = { title: "=Custom", columns: ["credit", "referenceNo"] } as const
+		const result = await service.exportLedger(
+			{ branchId: 3, layout: { ...layout, columns: [...layout.columns] } },
+			"actor-a"
+		)
+		expect(csvRows(result.content)).toEqual([
+			["'=Custom", ""],
+			["Credit", "Reference No"],
+			["0.00", "JE-original"],
+		])
+		expect(values).toHaveBeenCalledWith(
+			expect.objectContaining({ newValues: expect.objectContaining({ branchId: 3, layout }) })
+		)
+	})
+
 	it("rejects an unavailable actor before queries or export auditing", async () => {
 		const { service, select, insert } = fixture([])
 		jest

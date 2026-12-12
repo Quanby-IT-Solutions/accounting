@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { TaxReconciliationLayoutSchema } from "../../../report-layout.js"
+
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
 const MonthPeriodSchema = z.string().regex(/^\d{4}-\d{2}$/)
@@ -218,10 +220,16 @@ export const ListCanonicalTaxSourcesSchema = z.object({
 	applicability: z.enum(["AP", "AR", "All"]).optional(),
 })
 
+export const ExportTaxReconciliationSchema = ListCanonicalTaxSourcesSchema.extend({
+	layout: TaxReconciliationLayoutSchema.optional(),
+})
+
 export const CanonicalTaxSourceSchema = z.object({
 	source: TaxValidationIssueSourceSchema,
 	invoiceId: z.number().int().positive(),
 	invoiceNo: z.string(),
+	journalEntryId: z.number().int().positive(),
+	journalReference: z.string(),
 	lineId: z.number().int().positive(),
 	lineNo: z.number().int().positive(),
 	description: z.string(),

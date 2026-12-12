@@ -1,9 +1,11 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 
+import { AccountingPdfButton } from "@/core/components/accounting/accounting-pdf-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -97,6 +99,14 @@ function invoiceActions(invoice: ArInvoice) {
 			>
 				Collections
 			</Button>
+			{invoice.salesType === "credit" && money(invoice.balanceDue) > 0 ? (
+				<AccountingPdfButton
+					path={`/accounts-receivable/invoices/${invoice.id}/order-of-payment.pdf`}
+					filename={`order-of-payment-${invoice.id}.pdf`}
+				>
+					Download Order of Payment
+				</AccountingPdfButton>
+			) : null}
 			{invoice.status === "paid" && money(invoice.netAmount) > 0 ? (
 				<Button
 					size="sm"
@@ -112,14 +122,16 @@ function invoiceActions(invoice: ArInvoice) {
 }
 
 export default function AccountsReceivablePage() {
+	const sourceSearch = useSearchParams().get("search") || ""
 	const { data: session, isPending } = authClient.useSession()
 	const companyId = session?.user && "companyId" in session.user ? session.user.companyId : null
 	const [activeStatus, setActiveStatus] = useState<(typeof STATUSES)[number]>("All")
 	const [agingBucket, setAgingBucket] = useState<(typeof AGING_BUCKETS)[number]>("All")
-	const [search, setSearch] = useState("")
+	const [search, setSearch] = useState(sourceSearch)
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
+	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const invalidRange = Boolean(dateFrom && dateTo && dateFrom > dateTo)
 	const input = useMemo(
 		() => ({
@@ -300,7 +312,7 @@ export default function AccountsReceivablePage() {
 					) : !invalidRange ? (
 						<>
 							<RecordTableViewport>
-								<table className="w-full min-w-7xl text-sm">
+								<table className="min-w-7xl w-full text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											{[
@@ -424,7 +436,7 @@ export default function AccountsReceivablePage() {
 							<ModuleLoadingSkeleton />
 						) : (
 							<RecordTableViewport>
-								<table className="w-full min-w-2xl text-sm">
+								<table className="min-w-2xl w-full text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Bucket</th>
@@ -495,7 +507,7 @@ export default function AccountsReceivablePage() {
 								].map(([label, value]) => (
 									<div key={label}>
 										<dt className="text-muted-foreground text-xs">{label}</dt>
-										<dd className="mt-1 text-sm font-medium break-words">{value}</dd>
+										<dd className="mt-1 break-words text-sm font-medium">{value}</dd>
 									</div>
 								))}
 							</dl>
@@ -537,7 +549,7 @@ export default function AccountsReceivablePage() {
 								) : null}
 							</div>
 							{selectedInvoice.notes ? (
-								<p className="text-muted-foreground text-sm whitespace-pre-wrap">
+								<p className="text-muted-foreground whitespace-pre-wrap text-sm">
 									{selectedInvoice.notes}
 								</p>
 							) : null}

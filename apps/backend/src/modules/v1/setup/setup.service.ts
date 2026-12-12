@@ -9,6 +9,7 @@ import { createHash } from "node:crypto"
 import { inArray, sql } from "drizzle-orm"
 
 import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
+import { chartAccountImportSchema } from "@repo/contracts/src/chart-account-import"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
 import { schemaCapability } from "@repo/db/schema-capability"
@@ -19,7 +20,12 @@ import {
 	loadSystemProviderProfile,
 	normalizeProviderSoftwareName,
 } from "@/common/provider/system-provider-profile"
-import { isPlatformAdministrator, requireCurrentActor } from "@/common/security/actor-policy"
+import {
+	canWriteCompanyAccounting,
+	isPlatformAdministrator,
+	requireCompanyActor,
+	requireCurrentActor,
+} from "@/common/security/actor-policy"
 import {
 	loadSetupCompletionState,
 	type SetupCompletionState,
@@ -529,6 +535,63 @@ export class SetupService {
 		const companyId = await this.ensureCompanyForUser(userId, {})
 		const added = await this.initializeCompanyRecords(companyId, moduleKey)
 		return { ok: true, companyId, added }
+	}
+
+	async importChartAccounts(input: unknown, userId: string) {
+		const actor = await requireCompanyActor(userId)
+		if (!canWriteCompanyAccounting(actor))
+			throw new ForbiddenException("Chart of Accounts write access is required.")
+		const parsed = chartAccountImportSchema.safeParse(input)
+		if (!parsed.success) {
+			throw new BadRequestException(
+				parsed.error.issues.map(issue => {
+					const row = issue.path[1]
+					return typeof row === "number" ? `CSV row ${row + 2}: ${issue.message}` : issue.message
+				})
+			)
+		}
+		const rows = parsed.data.rows.map(row => ({
+			...row,
+			accountCode: row.accountCode.toUpperCase(),
+		}))
+		if (new Set(rows.map(row => row.accountCode)).size !== rows.length)
+			throw new BadRequestException("The file contains duplicate account codes.")
+		return this.db.transaction(async tx => {
+			for (const row of rows.sort((left, right) =>
+				left.accountCode.localeCompare(right.accountCode)
+			)) {
+				try {
+					await this.upsertAccount(
+						actor.companyId,
+						row.accountCode,
+						row.accountName,
+						row.accountType,
+						row.normalBalance,
+						row.isPostingAccount,
+						tx,
+						{ status: "Active" },
+						true
+					)
+				} catch (error) {
+					if (error instanceof ConflictException)
+						throw new ConflictException(
+							`Account code ${row.accountCode} already exists. Remove existing account codes and retry.`
+						)
+					throw error
+				}
+			}
+			await recordWorkspaceAudit(tx, {
+				companyId: actor.companyId,
+				userId: actor.id,
+				userName: actor.name,
+				action: "create",
+				module: "chart-of-accounts",
+				entityName: "Account import",
+				activity: `Imported ${rows.length} accounts from CSV.`,
+				newValues: { accountCodes: rows.map(row => row.accountCode) },
+			})
+			return { imported: rows.length }
+		})
 	}
 
 	async updateRecord(moduleKey: string, id: number, draft: SetupDraft, userId: string) {

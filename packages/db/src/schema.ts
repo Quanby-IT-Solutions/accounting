@@ -2234,6 +2234,7 @@ export const apVouchers = createTable(
 		status: apVoucherStatusEnum("status").notNull().default("draft"),
 		paymentMethod: t.text("payment_method"),
 		paymentReference: t.text("payment_reference"),
+		paymentBank: t.text("payment_bank"),
 		proofAttachmentKey: t.text("proof_attachment_key"),
 		proofAttachmentFileName: t.text("proof_attachment_file_name"),
 		proofAttachmentMimeType: t.text("proof_attachment_mime_type"),
@@ -2242,6 +2243,7 @@ export const apVouchers = createTable(
 		paymentJournalEntryId: t.integer("payment_journal_entry_id"),
 		reversalJournalEntryId: t.integer("reversal_journal_entry_id"),
 		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
 		paidAt: t.timestamp("paid_at", { mode: "date" }),
 		notes: t.text("notes"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
@@ -3922,6 +3924,8 @@ export const reconciliationItems = createTable(
 		side: reconciliationItemSideEnum("side").notNull(),
 		sourceModule: reconciliationItemSourceEnum("source_module").notNull().default("Manual"),
 		sourceRef: t.text("source_ref"),
+		treasuryTransactionId: t.integer("treasury_transaction_id")
+			.references(() => treasuryBankTransactions.id, { onDelete: "set null" }),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).notNull(),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		reference: t.text("reference"),
@@ -3939,6 +3943,7 @@ export const reconciliationItems = createTable(
 		index("reconciliation_items_side_idx").on(t.side),
 		index("reconciliation_items_match_status_idx").on(t.matchStatus),
 		index("reconciliation_items_matched_idx").on(t.matchedItemId),
+		index("reconciliation_items_treasury_transaction_idx").on(t.treasuryTransactionId),
 	]
 )
 

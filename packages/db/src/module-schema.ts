@@ -22,6 +22,7 @@ export const MODULE_SCHEMA_MIGRATIONS = [
 	"20261130180000_adjustment_series_types.sql",
 	"20261130181000_adjustment_serial_series.sql",
 	"20261130180000_offline_serial_reconcile.sql",
+	"20261212110000_ap_disbursement_controls.sql",
 ] as const
 
 export type ModuleSchemaMigrationFailure = {
@@ -88,6 +89,7 @@ const requiredIndexes = [
 	"eis_attempts_start_unique",
 	"eis_attempts_completion_unique",
 	"eis_attempts_company_submission_idx",
+	"reconciliation_items_treasury_transaction_idx",
 ] as const
 
 const guards = [

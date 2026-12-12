@@ -274,6 +274,33 @@ export class PgEisRepository implements EisRepository {
 		).map(summary)
 	}
 
+	async report(
+		companyId: string,
+		input: { status?: EisStatus; documentNo?: string; period?: string; cursor?: string },
+		limit: number
+	): Promise<EisSubmissionSummary[]> {
+		const status = input.status ? sql`AND s.status=${input.status}` : sql``
+		const document = input.documentNo
+			? sql`AND strpos(lower(s.document_no),lower(${input.documentNo}))>0`
+			: sql``
+		const monthStart = input.period ? `${input.period}-01` : null
+		const period = monthStart
+			? sql`AND s.created_at>=(${monthStart}::date::timestamp AT TIME ZONE 'Asia/Manila')
+			      AND s.created_at<((${monthStart}::date + interval '1 month') AT TIME ZONE 'Asia/Manila')`
+			: sql``
+		const after = input.cursor
+			? sql`AND (s.created_at,s.id)<(SELECT c.created_at,c.id FROM public.eis_submissions c
+				WHERE c.id=${input.cursor}::uuid AND c.company_id=${companyId})`
+			: sql``
+		return rows(
+			await this.db.execute(sql`
+				SELECT ${SUMMARY} FROM public.eis_submissions s
+				WHERE s.company_id=${companyId} ${status} ${document} ${period} ${after}
+				ORDER BY s.created_at DESC,s.id DESC LIMIT ${limit}
+			`)
+		).map(summary)
+	}
+
 	async detail(companyId: string, id: string): Promise<EisSubmissionDetail | null> {
 		if (!UUID.test(id)) return null
 		const row = rows(

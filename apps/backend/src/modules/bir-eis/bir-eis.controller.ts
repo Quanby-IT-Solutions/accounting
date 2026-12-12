@@ -31,6 +31,18 @@ export class BirEisController {
 			withHttpErrors(() => this.service.get(input.id, session.user.id))
 		)
 	}
+	@Implement(v1.birEis.report)
+	report(@Session() session: UserSession) {
+		return implement(v1.birEis.report).handler(({ input }) =>
+			withHttpErrors(() => this.service.report(input, session.user.id))
+		)
+	}
+	@Implement(v1.birEis.exportReport)
+	exportReport(@Session() session: UserSession) {
+		return implement(v1.birEis.exportReport).handler(({ input }) =>
+			withHttpErrors(() => this.service.exportReport(input, session.user.id))
+		)
+	}
 	@Implement(v1.birEis.retry)
 	retry(@Session() session: UserSession) {
 		return implement(v1.birEis.retry).handler(({ input }) =>

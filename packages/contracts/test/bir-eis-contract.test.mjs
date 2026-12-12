@@ -5,6 +5,8 @@ import {
 	BirEisHealthSchema,
 	BirEisIdInputSchema,
 	BirEisListInputSchema,
+	BirEisReportFilterSchema,
+	BirEisReportInputSchema,
 	BirEisSubmissionDetailSchema,
 	BirEisSubmissionSchema,
 } from "../dist/modules/v1/bir-eis/bir-eis.schema.js"
@@ -79,6 +81,20 @@ test("health output and submission records strip undeclared credentials and upst
 	})
 	assert.equal(record.rawResponse, undefined)
 	assert.equal(record.invoiceSnapshot, undefined)
+})
+
+test("EIS sales report accepts company-neutral filters and restricts pagination to reads", () => {
+	assert.deepEqual(
+		BirEisReportInputSchema.parse({ documentNo: " ABC% ", period: "2026-12", cursor: id }),
+		{
+			documentNo: "ABC%",
+			period: "2026-12",
+			cursor: id,
+		}
+	)
+	assert.equal(BirEisReportInputSchema.safeParse({ period: "2026-13" }).success, false)
+	assert.equal(BirEisReportInputSchema.safeParse({ companyId: "foreign" }).success, false)
+	assert.equal(BirEisReportFilterSchema.safeParse({ cursor: id }).success, false)
 })
 
 test("attempt history has explicit operation and HTTP outcome without raw request or response bodies", () => {

@@ -3,11 +3,12 @@
  * Run with: pnpm db:seed or pnpm --filter @repo/db seed
  */
 
+import { pathToFileURL } from "node:url"
 import { hashPassword } from "better-auth/crypto"
 import { config } from "dotenv"
 import { sql } from "drizzle-orm"
 
-import { createDBClient } from "./client.js"
+import { createDBClient, type DBClient } from "./client.js"
 import {
 	accounts,
 	adjustmentDocuments,
@@ -94,9 +95,6 @@ import {
 	seedEmptyAccounts,
 } from "./seed-empty-accounts.js"
 
-config()
-
-const db = createDBClient()
 const PASSWORD = "password123"
 const now = new Date("2026-06-08T08:00:00+08:00")
 const SEEDED_ADMIN_ROUTES = [
@@ -847,7 +845,7 @@ function createBir1701QSeedForm(
 	}
 }
 
-async function cleanup() {
+async function cleanup(db: DBClient) {
 	await db.execute(sql`
 		DO $$
 		DECLARE
@@ -871,15 +869,12 @@ function requireRow<T>(row: T | undefined, label: string): T {
 	return row
 }
 
-async function bootstrap() {
-	await db.execute(sql`ALTER TYPE branch_status ADD VALUE IF NOT EXISTS 'draft'`)
-	await db.execute(sql`ALTER TYPE pos_terminal_status ADD VALUE IF NOT EXISTS 'draft'`)
-	await db.execute(sql`ALTER TYPE pos_terminal_status ADD VALUE IF NOT EXISTS 'archived'`)
-	await db.execute(sql`ALTER TYPE product_status ADD VALUE IF NOT EXISTS 'for_review'`)
-	await db.execute(sql`ALTER TYPE product_status ADD VALUE IF NOT EXISTS 'archived'`)
-	await cleanup()
-
-	const hashedPassword = await hashPassword(PASSWORD)
+export async function seedAccountingDemo(
+	db: DBClient,
+	password = PASSWORD,
+	companyId = "quanby-company-demo"
+) {
+	const hashedPassword = await hashPassword(password)
 	const superAdminId = "quanby-user-super-admin"
 	const setupAdminId = "quanby-user-setup-admin"
 	const chrismaAdminId = "quanby-user-chrisma-admin"
@@ -996,7 +991,7 @@ async function bootstrap() {
 			await db
 				.insert(companies)
 				.values({
-					id: "quanby-company-demo",
+					id: companyId,
 					legalName: "Quanby Solutions Inc.",
 					tradeName: "Quanby",
 					logoUrl: "/quanby.png",
@@ -3498,7 +3493,7 @@ async function bootstrap() {
 				createdAt: now,
 			},
 		])
-		.onConflictDoNothing({ target: adjustmentDocuments.documentNo })
+		.onConflictDoNothing()
 
 	// Statutory-benefit examples include the evidence fields used by the BIR sales
 	// report catalogue. These are independently traceable sales-book adjustments.
@@ -8070,7 +8065,24 @@ async function bootstrap() {
 		},
 	})
 
-	await seedEmptyAccounts(db)
+	return { companyId: company.id, branchId: branchId("HO"), administratorId: superAdminId }
+}
+
+async function bootstrap() {
+	config()
+	const db = createDBClient()
+	try {
+		await db.execute(sql`ALTER TYPE branch_status ADD VALUE IF NOT EXISTS 'draft'`)
+		await db.execute(sql`ALTER TYPE pos_terminal_status ADD VALUE IF NOT EXISTS 'draft'`)
+		await db.execute(sql`ALTER TYPE pos_terminal_status ADD VALUE IF NOT EXISTS 'archived'`)
+		await db.execute(sql`ALTER TYPE product_status ADD VALUE IF NOT EXISTS 'for_review'`)
+		await db.execute(sql`ALTER TYPE product_status ADD VALUE IF NOT EXISTS 'archived'`)
+		await cleanup(db)
+		await seedAccountingDemo(db)
+		await seedEmptyAccounts(db)
+	} finally {
+		await db.$client.end()
+	}
 
 	console.log(
 		`Empty workspaces: ${EMPTY_SAMPLE_ACCOUNTS.map(account => account.email).join(", ")} (${EMPTY_SAMPLE_PASSWORD})`
@@ -8086,7 +8098,5 @@ async function bootstrap() {
 	)
 }
 
-bootstrap().catch(error => {
-	console.error(error)
-	process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+	await bootstrap()

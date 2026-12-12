@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, desc, eq, inArray, ne } from "drizzle-orm"
+import { createHash } from "node:crypto"
+import { and, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -93,7 +94,9 @@ function parseDateOnly(value: string) {
 		const year = isoMatch[1]!
 		const month = isoMatch[2]!.padStart(2, "0")
 		const day = isoMatch[3]!.padStart(2, "0")
-		return new Date(`${year}-${month}-${day}T00:00:00Z`)
+		const dateKey = `${year}-${month}-${day}`
+		const date = new Date(`${dateKey}T00:00:00Z`)
+		return !Number.isNaN(date.getTime()) && toDateOnly(date) === dateKey ? date : null
 	}
 
 	const slashMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
@@ -101,7 +104,7 @@ function parseDateOnly(value: string) {
 		const year = slashMatch[3]!
 		const month = slashMatch[1]!.padStart(2, "0")
 		const day = slashMatch[2]!.padStart(2, "0")
-		return new Date(`${year}-${month}-${day}T00:00:00Z`)
+		return parseDateOnly(`${year}-${month}-${day}`)
 	}
 
 	const parsed = new Date(trimmed)
@@ -170,8 +173,9 @@ function getPeriodWindow(period: string) {
 	if (!match) return null
 	const year = Number(match[1])
 	const month = Number(match[2])
+	if (year < 100 || month < 1 || month > 12) return null
 	const start = new Date(Date.UTC(year, month - 1, 1))
-	const end = new Date(Date.UTC(year, month, 0, 23, 59, 59))
+	const end = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
 	return { start, end }
 }
 
@@ -182,9 +186,7 @@ export class ReconciliationService {
 	async listSessions(input: ListSessionsInput): Promise<SessionOutput[]> {
 		const filters = [
 			input.status ? eq(reconciliationSessions.status, input.status) : null,
-			input.bankAccountId
-				? eq(reconciliationSessions.bankAccountId, input.bankAccountId)
-				: null,
+			input.bankAccountId ? eq(reconciliationSessions.bankAccountId, input.bankAccountId) : null,
 		].filter((clause): clause is NonNullable<typeof clause> => clause !== null)
 
 		const rows = filters.length
@@ -237,8 +239,7 @@ export class ReconciliationService {
 
 		const now = new Date()
 		const openingBalance = input.openingBalance ?? bankAccount.openingBalance
-		const statementBalance =
-			input.statementBalance ?? bankAccount.currentBalance ?? "0.00"
+		const statementBalance = input.statementBalance ?? bankAccount.currentBalance ?? "0.00"
 		const tolerance = input.tolerance ?? "0.05"
 
 		const session = await this.db.transaction(async tx => {
@@ -273,6 +274,7 @@ export class ReconciliationService {
 						side: "Book" as const,
 						sourceModule: row.sourceModule,
 						sourceRef: row.sourceRef,
+						treasuryTransactionId: row.treasuryTransactionId,
 						transactionDate: row.transactionDate,
 						amount: row.amount,
 						reference: row.reference,
@@ -304,23 +306,53 @@ export class ReconciliationService {
 	}
 
 	async importStatement(input: ImportStatementInput, actor?: AuditActor): Promise<SessionOutput> {
-		const session = await this.getSessionRow(input.sessionId)
-		this.ensureMutable(session)
-
 		const rows = this.collectStatementRows(input)
 		if (rows.length === 0) {
 			throw new BadRequestException("The statement import did not produce any usable rows.")
 		}
+		const hash = createHash("sha256")
+			.update(JSON.stringify(rows.map(row => JSON.stringify(row)).sort()))
+			.digest("hex")
 
 		const now = new Date()
 		await this.db.transaction(async tx => {
+			const [session] = await tx
+				.select()
+				.from(reconciliationSessions)
+				.where(eq(reconciliationSessions.id, input.sessionId))
+				.for("update")
+			if (!session) throw new NotFoundException("Reconciliation session not found.")
+			this.ensureMutable(session)
+			const window = getPeriodWindow(session.period)
+			if (
+				!window ||
+				rows.some(row => {
+					const date = parseDateOnly(row.transactionDate)
+					return !date || date < window.start || date > window.end || Number(row.amount) === 0
+				})
+			)
+				throw new BadRequestException(
+					"All statement rows need a nonzero amount and a date within the reconciliation period."
+				)
+			const [existing] = await tx
+				.select({ id: reconciliationAuditEvents.id })
+				.from(reconciliationAuditEvents)
+				.where(
+					and(
+						eq(reconciliationAuditEvents.sessionId, session.id),
+						eq(reconciliationAuditEvents.action, "session.import"),
+						sql`${reconciliationAuditEvents.payload} ->> 'contentHash' = ${hash}`
+					)
+				)
+				.limit(1)
+			if (existing) return
 			await tx.insert(reconciliationItems).values(
 				rows.map(row => ({
 					sessionId: session.id,
 					side: "Statement" as const,
 					sourceModule: "Bank Statement" as const,
 					sourceRef: input.fileName?.trim() || null,
-					transactionDate: parseDateOnly(row.transactionDate) ?? new Date(),
+					transactionDate: parseDateOnly(row.transactionDate)!,
 					amount: row.amount,
 					reference: row.reference,
 					description: row.description,
@@ -334,17 +366,66 @@ export class ReconciliationService {
 				sessionId: session.id,
 				action: "session.import",
 				actor,
-				payload: { rowsImported: rows.length, fileName: input.fileName ?? null },
+				payload: { rowsImported: rows.length, fileName: input.fileName ?? null, contentHash: hash },
 			})
 		})
 
-		await this.recalculateSessionTotals(session.id)
-		return this.getSessionDetail(session.id)
+		await this.recalculateSessionTotals(input.sessionId)
+		return this.getSessionDetail(input.sessionId)
 	}
 
 	async autoMatch(input: AutoMatchInput, actor?: AuditActor): Promise<SessionOutput> {
-		const session = await this.getSessionRow(input.sessionId)
-		this.ensureMutable(session)
+		const session = await this.db.transaction(async tx => {
+			const [row] = await tx
+				.select()
+				.from(reconciliationSessions)
+				.where(eq(reconciliationSessions.id, input.sessionId))
+				.for("update")
+			if (!row) throw new NotFoundException("Reconciliation session not found.")
+			this.ensureMutable(row)
+			const window = getPeriodWindow(row.period)
+			if (!window) throw new BadRequestException("The saved reconciliation period is invalid.")
+			const sourceRows = await this.loadBookSourceRows(row.bankAccountId, window, tx)
+			const existing = await tx
+				.select()
+				.from(reconciliationItems)
+				.where(and(eq(reconciliationItems.sessionId, row.id), eq(reconciliationItems.side, "Book")))
+			const linked = new Set(
+				existing.flatMap(item => (item.treasuryTransactionId ? [item.treasuryTransactionId] : []))
+			)
+			const legacy = existing.filter(item => !item.treasuryTransactionId)
+			const now = new Date()
+			const additions: (typeof reconciliationItems.$inferInsert)[] = []
+			for (const movement of sourceRows) {
+				if (linked.has(movement.treasuryTransactionId)) continue
+				const legacyIndex = legacy.findIndex(
+					item =>
+						item.sourceRef === movement.sourceRef &&
+						toDateOnly(item.transactionDate) === toDateOnly(movement.transactionDate) &&
+						toNumber(item.amount) === toNumber(movement.amount) &&
+						item.reference === movement.reference
+				)
+				if (legacyIndex >= 0) {
+					const [item] = legacy.splice(legacyIndex, 1)
+					await tx
+						.update(reconciliationItems)
+						.set({ treasuryTransactionId: movement.treasuryTransactionId, updatedAt: now })
+						.where(eq(reconciliationItems.id, item!.id))
+				} else {
+					additions.push({ ...movement, sessionId: row.id, side: "Book" })
+				}
+			}
+			if (additions.length) {
+				await tx.insert(reconciliationItems).values(additions)
+				await this.writeAudit(tx, {
+					sessionId: row.id,
+					action: "session.refresh-book",
+					actor,
+					payload: { movementsAdded: additions.length },
+				})
+			}
+			return row
+		})
 		const tolerance = toNumber(session.tolerance)
 
 		const items = await this.db
@@ -355,9 +436,7 @@ export class ReconciliationService {
 		const statementItems = items.filter(
 			item => item.side === "Statement" && item.matchStatus === "Unmatched"
 		)
-		const bookItems = items.filter(
-			item => item.side === "Book" && item.matchStatus === "Unmatched"
-		)
+		const bookItems = items.filter(item => item.side === "Book" && item.matchStatus === "Unmatched")
 
 		const candidates: RankedMatch[] = []
 		for (const statementItem of statementItems) {
@@ -536,10 +615,7 @@ export class ReconciliationService {
 		return this.hydrateItems(updated)
 	}
 
-	async resolveException(
-		input: ResolveExceptionInput,
-		actor?: AuditActor
-	): Promise<ItemOutput> {
+	async resolveException(input: ResolveExceptionInput, actor?: AuditActor): Promise<ItemOutput> {
 		const item = await this.getItemRow(input.itemId)
 		const session = await this.getSessionRow(item.sessionId)
 		this.ensureMutable(session)
@@ -547,9 +623,7 @@ export class ReconciliationService {
 			throw new BadRequestException("Locked items cannot be modified.")
 		}
 		if (item.matchStatus === "Matched") {
-			throw new BadRequestException(
-				"Unmatch the item before tagging an exception on it."
-			)
+			throw new BadRequestException("Unmatch the item before tagging an exception on it.")
 		}
 
 		const now = new Date()
@@ -581,50 +655,53 @@ export class ReconciliationService {
 		return this.hydrateSingleItem(updated)
 	}
 
-	async completeSession(
-		input: CompleteSessionInput,
-		actor?: AuditActor
-	): Promise<SessionOutput> {
-		const session = await this.getSessionRow(input.id)
-		if (session.status === "Closed") {
-			return this.getSessionDetail(session.id)
-		}
-
-		const items = await this.db
-			.select()
-			.from(reconciliationItems)
-			.where(eq(reconciliationItems.sessionId, session.id))
-
-		if (items.length === 0) {
-			throw new BadRequestException(
-				"Import statement and book items before closing the session."
-			)
-		}
-
-		const blocking = items.filter(
-			item => item.matchStatus === "Unmatched" && item.exceptionType === "None"
-		)
-		if (blocking.length > 0) {
-			throw new BadRequestException(
-				`Resolve or tag an exception type on every unmatched item before closing (${blocking.length} blocking item${blocking.length === 1 ? "" : "s"}).`
-			)
-		}
-
-		const totals = this.computeSessionTotals(session, items)
-		if (!totals.withinTolerance) {
-			throw new BadRequestException(
-				`Reconciled balance is out of tolerance (variance ${totals.variance}, tolerance ${session.tolerance}). Adjust matches or tolerance before closing.`
-			)
-		}
-
+	async completeSession(input: CompleteSessionInput, actor?: AuditActor): Promise<SessionOutput> {
 		const now = new Date()
 		await this.db.transaction(async tx => {
+			const [session] = await tx
+				.select()
+				.from(reconciliationSessions)
+				.where(eq(reconciliationSessions.id, input.id))
+				.for("update")
+			if (!session) throw new NotFoundException("Reconciliation session not found.")
+			if (session.status === "Closed") return
+			const items = await tx
+				.select()
+				.from(reconciliationItems)
+				.where(eq(reconciliationItems.sessionId, session.id))
+				.for("update")
+			if (
+				!items.some(item => item.side === "Statement") ||
+				!items.some(item => item.side === "Book")
+			)
+				throw new BadRequestException("Import statement and book items before closing the session.")
+			const statementMovement = items
+				.filter(item => item.side === "Statement")
+				.reduce((sum, item) => sum + toNumber(item.amount), 0)
+			const statementVariance =
+				toNumber(session.statementBalance) - toNumber(session.openingBalance) - statementMovement
+			if (Math.abs(statementVariance) > toNumber(session.tolerance) + 0.0001)
+				throw new BadRequestException(
+					"The imported statement movements do not reconcile to its closing balance."
+				)
+			const blocking = items.filter(
+				item => item.matchStatus === "Unmatched" && item.exceptionType === "None"
+			)
+			if (blocking.length)
+				throw new BadRequestException(
+					`Resolve or tag an exception on each unmatched item before closing (${blocking.length} blocking).`
+				)
+			const totals = this.computeSessionTotals(session, items)
+			if (!totals.withinTolerance)
+				throw new BadRequestException(
+					`Reconciled balance is out of tolerance (variance ${totals.variance}, tolerance ${session.tolerance}).`
+				)
 			await tx
 				.update(reconciliationSessions)
 				.set({
 					status: "Closed",
 					closedAt: now,
-					closedById: input.completedById ?? session.closedById,
+					closedById: actor?.id ?? null,
 					bookBalance: totals.bookBalance,
 					matchedAmount: totals.matchedAmount,
 					unreconciledAmount: totals.unreconciledAmount,
@@ -641,10 +718,25 @@ export class ReconciliationService {
 						eq(reconciliationItems.matchStatus, "Matched")
 					)
 				)
+			const bankMovementIds = items.flatMap(item =>
+				item.matchStatus === "Matched" && item.treasuryTransactionId
+					? [item.treasuryTransactionId]
+					: []
+			)
+			if (bankMovementIds.length)
+				await tx
+					.update(treasuryBankTransactions)
+					.set({ isReconciled: true, updatedAt: now })
+					.where(
+						and(
+							eq(treasuryBankTransactions.bankAccountId, session.bankAccountId),
+							inArray(treasuryBankTransactions.id, bankMovementIds)
+						)
+					)
 			await this.writeAudit(tx, {
 				sessionId: session.id,
 				action: "session.close",
-				actor: actor ?? (input.completedById ? { id: input.completedById } : undefined),
+				actor,
 				payload: {
 					matchedAmount: totals.matchedAmount,
 					unreconciledAmount: totals.unreconciledAmount,
@@ -653,22 +745,24 @@ export class ReconciliationService {
 			})
 		})
 
-		return this.getSessionDetail(session.id)
+		return this.getSessionDetail(input.id)
 	}
 
 	async reopenSession(input: ReopenSessionInput, actor?: AuditActor): Promise<SessionOutput> {
-		const session = await this.getSessionRow(input.id)
-		if (session.status !== "Closed") {
-			return this.getSessionDetail(session.id)
-		}
-
 		const now = new Date()
 		await this.db.transaction(async tx => {
+			const [session] = await tx
+				.select()
+				.from(reconciliationSessions)
+				.where(eq(reconciliationSessions.id, input.id))
+				.for("update")
+			if (!session) throw new NotFoundException("Reconciliation session not found.")
+			if (session.status !== "Closed") return
 			await tx
 				.update(reconciliationSessions)
-				.set({ status: "Open", closedAt: null, updatedAt: now })
+				.set({ status: "Open", closedAt: null, closedById: null, updatedAt: now })
 				.where(eq(reconciliationSessions.id, session.id))
-			await tx
+			const unlocked = await tx
 				.update(reconciliationItems)
 				.set({ matchStatus: "Matched", lockedAt: null, updatedAt: now })
 				.where(
@@ -677,6 +771,27 @@ export class ReconciliationService {
 						eq(reconciliationItems.matchStatus, "Locked")
 					)
 				)
+				.returning({ treasuryTransactionId: reconciliationItems.treasuryTransactionId })
+			const bankMovementIds = unlocked.flatMap(item =>
+				item.treasuryTransactionId ? [item.treasuryTransactionId] : []
+			)
+			if (bankMovementIds.length)
+				await tx
+					.update(treasuryBankTransactions)
+					.set({ isReconciled: false, updatedAt: now })
+					.where(
+						and(
+							eq(treasuryBankTransactions.bankAccountId, session.bankAccountId),
+							inArray(treasuryBankTransactions.id, bankMovementIds),
+							sql`NOT EXISTS (
+							SELECT 1 FROM ${reconciliationItems}
+							JOIN ${reconciliationSessions} ON ${reconciliationSessions.id} = ${reconciliationItems.sessionId}
+							WHERE ${reconciliationItems.treasuryTransactionId} = ${treasuryBankTransactions.id}
+							AND ${reconciliationItems.matchStatus} = 'Locked'
+							AND ${reconciliationSessions.status} = 'Closed'
+						)`
+						)
+					)
 			await this.writeAudit(tx, {
 				sessionId: session.id,
 				action: "session.reopen",
@@ -685,14 +800,11 @@ export class ReconciliationService {
 			})
 		})
 
-		await this.recalculateSessionTotals(session.id)
-		return this.getSessionDetail(session.id)
+		await this.recalculateSessionTotals(input.id)
+		return this.getSessionDetail(input.id)
 	}
 
-	async exportCsv(
-		input: ExportSessionInput,
-		actor?: AuditActor
-	): Promise<ExportSessionOutput> {
+	async exportCsv(input: ExportSessionInput, actor?: AuditActor): Promise<ExportSessionOutput> {
 		const session = await this.getSessionDetail(input.id)
 		const itemRows = await this.db
 			.select()
@@ -719,8 +831,9 @@ export class ReconciliationService {
 		const escape = (value: string | number | null | undefined) => {
 			if (value === null || value === undefined) return ""
 			const str = String(value)
-			if (/[",\n\r]/.test(str)) return `"${str.replace(/"/g, '""')}"`
-			return str
+			const safe = typeof value === "string" && /^[\s\uFEFF]*[=+@-]/.test(str) ? `'${str}` : str
+			if (/[",\n\r]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`
+			return safe
 		}
 
 		const summaryLines = [
@@ -728,13 +841,13 @@ export class ReconciliationService {
 			`# Bank,${escape(session.bankName)}`,
 			`# Period,${escape(session.period)}`,
 			`# Status,${escape(session.status)}`,
-			`# Opening Balance,${escape(session.openingBalance)}`,
-			`# Statement Balance,${escape(session.statementBalance)}`,
-			`# Book Balance,${escape(session.bookBalance)}`,
-			`# Matched Amount,${escape(session.matchedAmount)}`,
-			`# Unreconciled Amount,${escape(session.unreconciledAmount)}`,
-			`# Variance,${escape(session.variance)}`,
-			`# Tolerance,${escape(session.tolerance)}`,
+			`# Opening Balance,${escape(Number(session.openingBalance))}`,
+			`# Statement Balance,${escape(Number(session.statementBalance))}`,
+			`# Book Balance,${escape(Number(session.bookBalance))}`,
+			`# Matched Amount,${escape(Number(session.matchedAmount))}`,
+			`# Unreconciled Amount,${escape(Number(session.unreconciledAmount))}`,
+			`# Variance,${escape(Number(session.variance))}`,
+			`# Tolerance,${escape(Number(session.tolerance))}`,
 		]
 
 		const itemLines = items.map(item =>
@@ -743,7 +856,7 @@ export class ReconciliationService {
 				item.sourceModule,
 				item.sourceRef,
 				item.transactionDate,
-				item.amount,
+				Number(item.amount),
 				item.reference,
 				item.description,
 				item.matchStatus,
@@ -811,17 +924,11 @@ export class ReconciliationService {
 					.select()
 					.from(reconciliationItems)
 					.where(and(...filters))
-					.orderBy(
-						desc(reconciliationItems.transactionDate),
-						desc(reconciliationItems.id)
-					)
+					.orderBy(desc(reconciliationItems.transactionDate), desc(reconciliationItems.id))
 			: await this.db
 					.select()
 					.from(reconciliationItems)
-					.orderBy(
-						desc(reconciliationItems.transactionDate),
-						desc(reconciliationItems.id)
-					)
+					.orderBy(desc(reconciliationItems.transactionDate), desc(reconciliationItems.id))
 
 		const items = this.hydrateItems(rows)
 		const search = input.search?.trim().toLowerCase()
@@ -849,40 +956,44 @@ export class ReconciliationService {
 
 	private async loadBookSourceRows(
 		bankAccountId: number,
-		window: { start: Date; end: Date }
+		window: { start: Date; end: Date },
+		executor: Pick<typeof this.db, "select"> = this.db
 	): Promise<
 		Array<{
 			sourceModule: ItemRow["sourceModule"]
 			sourceRef: string | null
+			treasuryTransactionId: number
 			transactionDate: Date
 			amount: string
 			reference: string | null
 			description: string | null
 		}>
 	> {
-		const treasuryRows = await this.db
+		const treasuryRows = await executor
 			.select()
 			.from(treasuryBankTransactions)
-			.where(eq(treasuryBankTransactions.bankAccountId, bankAccountId))
+			.where(
+				and(
+					eq(treasuryBankTransactions.bankAccountId, bankAccountId),
+					gte(treasuryBankTransactions.transactionDate, window.start),
+					lte(treasuryBankTransactions.transactionDate, window.end)
+				)
+			)
 
-		return treasuryRows
-			.filter(row => {
-				const ts = row.transactionDate?.getTime() ?? 0
-				return ts >= window.start.getTime() && ts <= window.end.getTime()
-			})
-			.map(row => {
-				const debit = toNumber(row.debitAmount)
-				const credit = toNumber(row.creditAmount)
-				const amount = credit >= debit ? credit : -debit
-				return {
-					sourceModule: this.mapTreasurySource(row.sourceDocumentType),
-					sourceRef: row.sourceDocumentNo ?? `TRX-${row.id}`,
-					transactionDate: row.transactionDate,
-					amount: toMoneyString(amount),
-					reference: row.referenceNo ?? null,
-					description: row.description ?? null,
-				}
-			})
+		return treasuryRows.map(row => {
+			const debit = toNumber(row.debitAmount)
+			const credit = toNumber(row.creditAmount)
+			const amount = credit >= debit ? credit : -debit
+			return {
+				sourceModule: this.mapTreasurySource(row.sourceDocumentType),
+				sourceRef: row.sourceDocumentNo ?? `TRX-${row.id}`,
+				treasuryTransactionId: row.id,
+				transactionDate: row.transactionDate,
+				amount: toMoneyString(amount),
+				reference: row.referenceNo ?? null,
+				description: row.description ?? null,
+			}
+		})
 	}
 
 	private mapTreasurySource(sourceDocumentType: string | null): ItemRow["sourceModule"] {
@@ -898,7 +1009,7 @@ export class ReconciliationService {
 	private collectStatementRows(input: ImportStatementInput): StatementRow[] {
 		const fromCsv = input.csvContent ? this.parseCsv(input.csvContent) : []
 		const fromItems = (input.items ?? []).map<StatementRow>(item => ({
-			transactionDate: item.transactionDate,
+			transactionDate: toDateOnly(parseDateOnly(item.transactionDate)),
 			amount: toMoneyString(toNumber(item.amount)),
 			reference: item.reference?.trim() || null,
 			description: item.description?.trim() || null,
@@ -918,12 +1029,7 @@ export class ReconciliationService {
 				"posting date",
 				"value date",
 			]),
-			description: resolveColumnIndex(headerRow, [
-				"description",
-				"details",
-				"particulars",
-				"memo",
-			]),
+			description: resolveColumnIndex(headerRow, ["description", "details", "particulars", "memo"]),
 			amount: resolveColumnIndex(headerRow, ["amount", "transaction amount", "total amount"]),
 			debit: resolveColumnIndex(headerRow, ["debit", "debits", "withdrawal", "outflow"]),
 			credit: resolveColumnIndex(headerRow, ["credit", "credits", "deposit", "inflow"]),
@@ -938,9 +1044,7 @@ export class ReconciliationService {
 
 		const hasHeader =
 			headerIndexes.date >= 0 &&
-			headerIndexes.description >= 0 &&
-			(headerIndexes.amount >= 0 ||
-				(headerIndexes.debit >= 0 && headerIndexes.credit >= 0))
+			(headerIndexes.amount >= 0 || (headerIndexes.debit >= 0 && headerIndexes.credit >= 0))
 
 		const dataRows = hasHeader ? rows.slice(1) : rows
 		const indexes = hasHeader
@@ -950,26 +1054,27 @@ export class ReconciliationService {
 				: { date: 0, description: 1, amount: 2, debit: -1, credit: -1, reference: 3 }
 
 		const result: StatementRow[] = []
-		for (const row of dataRows) {
+		for (const [index, row] of dataRows.entries()) {
 			const rawDate = row[indexes.date] ?? ""
 			const rawDescription = row[indexes.description] ?? ""
 			const rawReference = indexes.reference >= 0 ? (row[indexes.reference] ?? "") : ""
 			const amount =
 				indexes.amount >= 0
 					? parseAmount(row[indexes.amount] ?? "")
-					: parseAmount(row[indexes.credit] ?? "") - parseAmount(row[indexes.debit] ?? "")
+					: parseAmount(row[indexes.credit] || "0") - parseAmount(row[indexes.debit] || "0")
 			const parsedDate = parseDateOnly(rawDate)
 			const description = normalizeText(rawDescription)
 
-			if (!parsedDate || description.length === 0 || !Number.isFinite(amount)) {
-				continue
-			}
+			if (!parsedDate || !Number.isFinite(amount) || amount === 0)
+				throw new BadRequestException(
+					`Check the bank statement date and amount on data row ${index + 1}.`
+				)
 
 			result.push({
 				transactionDate: toDateOnly(parsedDate),
 				amount: toMoneyString(amount),
 				reference: rawReference.trim() || null,
-				description,
+				description: description || null,
 			})
 		}
 
@@ -987,8 +1092,7 @@ export class ReconciliationService {
 		if (amountDelta > Math.max(tolerance, 0.01)) return null
 
 		const dateDelta = Math.abs(
-			(statementItem.transactionDate.getTime() - bookItem.transactionDate.getTime()) /
-				MS_PER_DAY
+			(statementItem.transactionDate.getTime() - bookItem.transactionDate.getTime()) / MS_PER_DAY
 		)
 		if (dateDelta > 5) return null
 
@@ -1031,9 +1135,7 @@ export class ReconciliationService {
 
 		const sessionIds = rows.map(r => r.id)
 		const bankAccountIds = Array.from(new Set(rows.map(r => r.bankAccountId)))
-		const closedByIds = Array.from(
-			new Set(rows.flatMap(r => (r.closedById ? [r.closedById] : [])))
-		)
+		const closedByIds = Array.from(new Set(rows.flatMap(r => (r.closedById ? [r.closedById] : []))))
 
 		const [itemRows, bankRows, userRows] = await Promise.all([
 			this.db
@@ -1111,7 +1213,9 @@ export class ReconciliationService {
 	private computeSessionTotals(session: SessionRow, items: ItemRow[]) {
 		const statementItems = items.filter(i => i.side === "Statement")
 		const bookItems = items.filter(i => i.side === "Book")
-		const matchedItems = items.filter(i => i.matchStatus === "Matched" || i.matchStatus === "Locked")
+		const matchedItems = items.filter(
+			i => i.matchStatus === "Matched" || i.matchStatus === "Locked"
+		)
 		const exceptionItems = items.filter(i => i.matchStatus === "Excepted")
 		const lockedItems = items.filter(i => i.matchStatus === "Locked")
 		const unmatchedItems = items.filter(i => i.matchStatus === "Unmatched")
@@ -1127,8 +1231,7 @@ export class ReconciliationService {
 		const openingBalance = toNumber(session.openingBalance)
 		const statementBalance = toNumber(session.statementBalance)
 		const bookBalance =
-			openingBalance +
-			bookItems.reduce((sum, item) => sum + toNumber(item.amount), 0)
+			openingBalance + bookItems.reduce((sum, item) => sum + toNumber(item.amount), 0)
 		const variance = statementBalance - bookBalance
 		const tolerance = toNumber(session.tolerance)
 		const withinTolerance = Math.abs(variance) <= tolerance + 0.0001
@@ -1185,7 +1288,12 @@ export class ReconciliationService {
 				status: nextStatus,
 				updatedAt: new Date(),
 			})
-			.where(eq(reconciliationSessions.id, sessionId))
+			.where(
+				and(
+					eq(reconciliationSessions.id, sessionId),
+					eq(reconciliationSessions.status, sessionRow.status)
+				)
+			)
 	}
 
 	private async getSessionDetail(id: number) {

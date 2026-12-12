@@ -1,4 +1,12 @@
-import { Controller } from "@nestjs/common"
+import {
+	Controller,
+	Get,
+	Header,
+	Param,
+	ParseIntPipe,
+	StreamableFile,
+	Version,
+} from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -13,6 +21,15 @@ import { AccountsReceivableService } from "./accounts-receivable.service"
 @RequireAnyPage("/accounting/accounts-receivable")
 export class AccountsReceivableController {
 	constructor(private readonly service: AccountsReceivableService) {}
+	@Get("accounts-receivable/invoices/:id/order-of-payment.pdf")
+	@Version("1")
+	@Header("Cache-Control", "private, no-store")
+	async orderOfPayment(@Param("id", ParseIntPipe) id: number, @Session() session: UserSession) {
+		return new StreamableFile(await this.service.orderOfPaymentPdf(id, session?.user?.id), {
+			type: "application/pdf",
+			disposition: `attachment; filename="order-of-payment-${id}.pdf"`,
+		})
+	}
 	@Implement(v1.arInvoices.list)
 	async list(@Session() session: UserSession) {
 		return implement(v1.arInvoices.list).handler(async ({ input }) =>

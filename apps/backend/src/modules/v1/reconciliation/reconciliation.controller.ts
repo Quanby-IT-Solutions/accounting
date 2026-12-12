@@ -1,7 +1,9 @@
 import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { withHttpErrors } from "@/common/security/orpc-http-error"
 import { PlatformAdministration } from "@/common/security/platform-administration"
 import { v1 } from "@/config/api-versions.config"
 
@@ -15,84 +17,84 @@ export class ReconciliationController {
 	@Implement(v1.reconciliationSessions.list)
 	async listSessions() {
 		return implement(v1.reconciliationSessions.list).handler(async ({ input }) =>
-			this.service.listSessions(input ?? {})
+			withHttpErrors(() => this.service.listSessions(input ?? {}))
 		)
 	}
 
 	@Implement(v1.reconciliationSessions.create)
-	async createSession() {
+	async createSession(@Session() session: UserSession) {
 		return implement(v1.reconciliationSessions.create).handler(async ({ input }) =>
-			this.service.createSession(input)
+			withHttpErrors(() => this.service.createSession(input, session.user))
 		)
 	}
 
 	@Implement(v1.reconciliationSessions.importStatement)
-	async importStatement() {
+	async importStatement(@Session() session: UserSession) {
 		return implement(v1.reconciliationSessions.importStatement).handler(async ({ input }) =>
-			this.service.importStatement(input)
+			withHttpErrors(() => this.service.importStatement(input, session.user))
 		)
 	}
 
 	@Implement(v1.reconciliationSessions.autoMatch)
-	async autoMatch() {
+	async autoMatch(@Session() session: UserSession) {
 		return implement(v1.reconciliationSessions.autoMatch).handler(async ({ input }) =>
-			this.service.autoMatch(input)
+			withHttpErrors(() => this.service.autoMatch(input, session.user))
 		)
 	}
 
 	@Implement(v1.reconciliationSessions.complete)
-	async completeSession() {
+	async completeSession(@Session() session: UserSession) {
 		return implement(v1.reconciliationSessions.complete).handler(async ({ input }) =>
-			this.service.completeSession(input)
+			withHttpErrors(() => this.service.completeSession(input, session.user))
 		)
 	}
 
 	@Implement(v1.reconciliationSessions.reopen)
-	async reopenSession() {
+	async reopenSession(@Session() session: UserSession) {
 		return implement(v1.reconciliationSessions.reopen).handler(async ({ input }) =>
-			this.service.reopenSession(input)
+			withHttpErrors(() => this.service.reopenSession(input, session.user))
 		)
 	}
 
 	@Implement(v1.reconciliationSessions.exportCsv)
-	async exportCsv() {
+	async exportCsv(@Session() session: UserSession) {
 		return implement(v1.reconciliationSessions.exportCsv).handler(async ({ input }) =>
-			this.service.exportCsv(input)
+			withHttpErrors(() => this.service.exportCsv(input, session.user))
 		)
 	}
 
 	@Implement(v1.reconciliationSessions.listAuditEvents)
 	async listAuditEvents() {
 		return implement(v1.reconciliationSessions.listAuditEvents).handler(async ({ input }) =>
-			this.service.listAuditEvents(input)
+			withHttpErrors(() => this.service.listAuditEvents(input))
 		)
 	}
 
 	@Implement(v1.reconciliationItems.list)
 	async listItems() {
 		return implement(v1.reconciliationItems.list).handler(async ({ input }) =>
-			this.service.listItems(input ?? {})
+			withHttpErrors(() => this.service.listItems(input ?? {}))
 		)
 	}
 
 	@Implement(v1.reconciliationItems.manualMatch)
-	async manualMatch() {
+	async manualMatch(@Session() session: UserSession) {
 		return implement(v1.reconciliationItems.manualMatch).handler(async ({ input }) =>
-			this.service.manualMatch(input)
+			withHttpErrors(() => this.service.manualMatch(input, session.user))
 		)
 	}
 
 	@Implement(v1.reconciliationItems.unmatch)
-	async unmatch() {
+	async unmatch(@Session() session: UserSession) {
 		return implement(v1.reconciliationItems.unmatch).handler(async ({ input }) =>
-			this.service.unmatch(input)
+			withHttpErrors(() => this.service.unmatch(input, session.user))
 		)
 	}
 
 	@Implement(v1.reconciliationItems.resolveException)
-	async resolveException() {
+	async resolveException(@Session() session: UserSession) {
 		return implement(v1.reconciliationItems.resolveException).handler(async ({ input }) =>
-			this.service.resolveException(input)
+			withHttpErrors(() => this.service.resolveException(input, session.user))
 		)
 	}
 }

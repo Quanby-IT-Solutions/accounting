@@ -27,14 +27,20 @@ export type ExportTaxComputationsInput = V1Inputs["taxManagement"]["taxComputati
 export type TaxComputationExport = V1Outputs["taxManagement"]["taxComputations"]["export"]
 export type CanonicalTaxSource = V1Outputs["taxManagement"]["sourceLines"]["list"]["lines"][number]
 
-export function useCanonicalTaxSourcesQuery(period: string) {
+export type CanonicalTaxSourceFilter = V1Inputs["taxManagement"]["sourceLines"]["list"]
+
+export function useCanonicalTaxSourcesQuery(input: CanonicalTaxSourceFilter) {
 	return useQuery(
 		orpc.taxManagement.sourceLines.list.queryOptions({
-			input: { period },
-			enabled: /^\d{4}-\d{2}$/.test(period),
+			input,
+			enabled: /^\d{4}-(0[1-9]|1[0-2])$/.test(input.period),
 			staleTime: 0,
 		})
 	)
+}
+
+export function useExportTaxReconciliationMutation() {
+	return useMutation(orpc.taxManagement.sourceLines.exportReconciliation.mutationOptions())
 }
 
 export function useAssignCanonicalTaxSourceMutation() {

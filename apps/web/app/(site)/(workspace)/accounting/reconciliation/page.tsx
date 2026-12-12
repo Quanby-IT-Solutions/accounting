@@ -610,7 +610,7 @@ export default function ReconciliationPage() {
 								Import Statement
 							</Button>
 							<Button variant="outline" onClick={handleAutoMatch}>
-								Run Auto-Match
+								Refresh Book &amp; Auto-Match
 							</Button>
 							<Button onClick={() => handleCompleteSession(currentSession)}>
 								Validate &amp; Close
@@ -740,9 +740,9 @@ export default function ReconciliationPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-240 border-collapse text-sm">
+								<table className="min-w-240 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Bank Account</th>
 											<th className="px-4 py-3">Period</th>
 											<th className="px-4 py-3">Status</th>
@@ -817,20 +817,20 @@ export default function ReconciliationPage() {
 										<Button variant="outline" onClick={openImportModal}>
 											Import Statement
 										</Button>
-										<Button onClick={handleAutoMatch}>Run Auto-Match</Button>
+										<Button onClick={handleAutoMatch}>Refresh Book &amp; Auto-Match</Button>
 									</>
 								) : null}
 							</ModuleSearchFilterRow>
 
 							<div className="grid gap-4 lg:grid-cols-2">
 								<div className="min-w-0">
-									<div className="px-4 py-2 text-xs font-semibold tracking-wide uppercase">
+									<div className="px-4 py-2 text-xs font-semibold uppercase tracking-wide">
 										Statement Items
 									</div>
 									<ModuleTableShell className="mt-0">
 										<table className="w-full border-collapse text-sm">
 											<thead>
-												<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+												<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 													<th className="px-4 py-3">Date</th>
 													<th className="px-4 py-3">Ref</th>
 													<th className="px-4 py-3">Amount</th>
@@ -897,13 +897,13 @@ export default function ReconciliationPage() {
 								</div>
 
 								<div className="min-w-0">
-									<div className="px-4 py-2 text-xs font-semibold tracking-wide uppercase">
+									<div className="px-4 py-2 text-xs font-semibold uppercase tracking-wide">
 										Book Items
 									</div>
 									<ModuleTableShell className="mt-0">
 										<table className="w-full border-collapse text-sm">
 											<thead>
-												<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+												<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 													<th className="px-4 py-3">Date</th>
 													<th className="px-4 py-3">Source</th>
 													<th className="px-4 py-3">Amount</th>
@@ -951,7 +951,7 @@ export default function ReconciliationPage() {
 								<ModuleTableShell>
 									<table className="w-full border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 												<th className="px-4 py-3">Statement</th>
 												<th className="px-4 py-3">Book</th>
 												<th className="px-4 py-3">Amount</th>
@@ -1015,9 +1015,9 @@ export default function ReconciliationPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-240 border-collapse text-sm">
+								<table className="min-w-240 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Side</th>
 											<th className="px-4 py-3">Date</th>
 											<th className="px-4 py-3">Reference</th>
@@ -1081,7 +1081,7 @@ export default function ReconciliationPage() {
 							<ModuleTableShell>
 								<table className="w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Timestamp</th>
 											<th className="px-4 py-3">Action</th>
 											<th className="px-4 py-3">Actor</th>
@@ -1125,9 +1125,9 @@ export default function ReconciliationPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-220 border-collapse text-sm">
+								<table className="min-w-220 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Bank Account</th>
 											<th className="px-4 py-3">Period</th>
 											<th className="px-4 py-3">Closed</th>
