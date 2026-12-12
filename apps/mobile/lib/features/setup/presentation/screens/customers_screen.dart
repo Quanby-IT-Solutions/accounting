@@ -555,7 +555,8 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                 'arStatus',
                 _arStatus,
                 customerArStatuses,
-                canEdit,
+                // The walk-in stays Cash Only.
+                canEdit && !_protected,
                 (v) => _arStatus = v,
               ),
               const SizedBox(height: 12),

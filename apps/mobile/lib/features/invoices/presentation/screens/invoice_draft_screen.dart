@@ -231,8 +231,16 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
 
   /// INV-11 AC2: the saved item, by the ID the server answered, used once.
   Future<void> _createItem() async {
-    final item = await createItemInline(context, ref);
-    if (item != null && mounted) _draft.addItem(item);
+    // R2-F5: the treatments load before the line shows the one picked.
+    if (!_taxesWanted) setState(() => _taxesWanted = true);
+    final item = await createItemInline(
+      context,
+      ref,
+      sellerVatRegistrationType: _sellerType,
+    );
+    if (item == null || !mounted) return;
+    final tax = item.text('taxConfigId');
+    _draft.addItem(item, taxConfigId: tax.isEmpty ? null : tax);
   }
 
   /// Opens the scan sheet. A result that comes back after a workspace

@@ -195,7 +195,7 @@ export async function GET(session: DataSession): Promise<Response> {
 				ORDER BY p.created_at ASC
 			`),
 			db.execute(sql`
-				SELECT id, code, name, tax_type AS "taxType", rate
+				SELECT id, code, name, tax_type AS "taxType", rate, is_default AS "isDefault"
 				FROM tax_configurations
 				WHERE company_id = ${company.id} AND is_active = true
 				ORDER BY code ASC
@@ -256,12 +256,14 @@ export async function GET(session: DataSession): Promise<Response> {
 			name: string
 			taxType: string
 			rate: string
+			isDefault?: boolean
 		}>(taxRows).map(row => ({
 			id: String(row.id),
 			code: String(row.code),
 			name: String(row.name),
 			taxType: String(row.taxType),
 			rate: String(row.rate),
+			isDefault: row.isDefault === true,
 		}))
 
 		return Response.json({
@@ -471,8 +473,38 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				{ status: 409 }
 			)
 
-		// Tax treatment is selected on the invoice, not on the reusable catalog item.
-		const taxConfigId = null
+		// A catalog item has a tax treatment only when one is sent (the invoice
+		// editor's inline item, R2-F5); an edit that sends none keeps the saved one.
+		const hasTaxConfig = draft.taxConfigId !== null && draft.taxConfigId !== undefined
+		const taxConfigId = hasTaxConfig ? Number(draft.taxConfigId) : null
+		if (hasTaxConfig) {
+			const [tax] = rows<{ taxType: string; rate: string; regime: string | null }>(
+				await db.execute(sql`
+					SELECT t.tax_type::text AS "taxType", t.rate, c.business_tax_regime AS regime
+					FROM tax_configurations t
+					JOIN companies c ON c.id = t.company_id
+					WHERE t.id = ${taxConfigId} AND t.company_id = ${company.id} AND t.is_active = true
+					LIMIT 1
+				`)
+			)
+			if (!tax)
+				return Response.json(
+					{ message: "Choose an active tax treatment of your company.", field: "taxConfigId" },
+					{ status: 400 }
+				)
+			if (
+				tax.regime === "non_vat" &&
+				(!["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) ||
+					Number(tax.rate) !== 0)
+			)
+				return Response.json(
+					{
+						message: "Choose a Non-VAT, exempt, or out-of-scope tax treatment.",
+						field: "taxConfigId",
+					},
+					{ status: 400 }
+				)
+		}
 		const salesAccountId = salesAccount?.id ?? null
 		const inventoryAccountId = itemType === "product" ? (inventoryAccount?.id ?? null) : null
 		const cogsAccountId = itemType === "product" ? (cogsAccount?.id ?? null) : null
@@ -493,7 +525,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					unit                = ${unit},
 					unit_price          = ${unitPrice},
 					cost                = ${cost},
-					tax_config_id       = ${taxConfigId},
+					tax_config_id       = CASE WHEN ${hasTaxConfig} THEN ${taxConfigId} ELSE tax_config_id END,
 					sales_account_id    = CASE WHEN ${hasSalesAccount} THEN ${salesAccountId} ELSE sales_account_id END,
 					inventory_account_id = CASE WHEN ${hasInventoryAccount} THEN ${inventoryAccountId} ELSE inventory_account_id END,
 					cogs_account_id     = CASE WHEN ${hasCogsAccount} THEN ${cogsAccountId} ELSE cogs_account_id END,

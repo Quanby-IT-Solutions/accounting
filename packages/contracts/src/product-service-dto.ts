@@ -79,6 +79,8 @@ export const ProductServiceSaveSchema = z
 		inventoryAccount: text(300).optional(),
 		cogsAccount: text(300).optional(),
 		statutoryDiscountClassification: z.unknown().optional(),
+		/** The item's tax treatment (a `tax_configurations` ID); left out keeps it as saved. */
+		taxConfigId: z.coerce.number().int().positive().nullish(),
 	})
 	.superRefine((draft, ctx) => {
 		if (draft.mode !== "edit" && !(NEW_ITEM_TYPES as readonly string[]).includes(draft.type))

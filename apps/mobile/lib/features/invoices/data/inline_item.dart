@@ -36,10 +36,13 @@ Map<String, Object?> quickCreateBody({
   String unitPrice = '',
   String unit = '',
   String sku = '',
+  String? taxConfigId,
 }) => {
   'quickCreate': true,
   'type': type,
   'name': name.trim(),
+  if (taxConfigId != null && taxConfigId.isNotEmpty)
+    'taxConfigId': int.tryParse(taxConfigId) ?? taxConfigId,
   if (unitPrice.trim().isNotEmpty) 'unitPrice': unitPrice.trim(),
   if (unit.trim().isNotEmpty) 'unit': unit.trim(),
   if (sku.trim().isNotEmpty) 'sku': sku.trim(),
@@ -68,6 +71,7 @@ CatalogItem quickCreatedItem(String id, Map<String, Object?> body) {
     'unit': text('unit'),
     'unitPrice': price.isEmpty ? '0' : price,
     'status': 'Active',
+    if (body['taxConfigId'] != null) 'taxConfigId': '${body['taxConfigId']}',
   });
 }
 
@@ -219,10 +223,15 @@ class InlineItemController extends ChangeNotifier {
     try {
       final catalog = await _refresh();
       if (_disposed) return;
-      _item = catalog.items.firstWhere(
+      final found = catalog.items.firstWhere(
         (item) => item.id == _savedId,
         orElse: () => fallback,
       );
+      // The line starts with the treatment that was picked in the form.
+      final tax = fallback.record['taxConfigId'];
+      _item = tax == null
+          ? found
+          : CatalogItem({...found.record, 'taxConfigId': tax});
       _phase = InlineItemPhase.ready;
       _message = null;
     } on Object {

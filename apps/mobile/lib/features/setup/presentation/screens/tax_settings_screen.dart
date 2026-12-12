@@ -64,9 +64,16 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
   bool _showArchived = false;
 
   Future<void> _open(TaxConfiguration? tax) async {
-    final saved = await Navigator.of(
-      context,
-    ).push<String>(MaterialPageRoute(builder: (_) => TaxFormScreen(tax: tax)));
+    final list = ref.read(taxSettingsProvider).value;
+    final seller = list is TaxSettingsList
+        ? list.sellerVatRegistrationType
+        : '';
+    final saved = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) =>
+            TaxFormScreen(tax: tax, sellerVatRegistrationType: seller),
+      ),
+    );
     if (saved != null && mounted) {
       ScaffoldMessenger.of(
         context,
@@ -205,10 +212,17 @@ String _today() => DateTime.now().toIso8601String().substring(0, 10);
 
 /// Add or edit one tax configuration, and archive or restore it (SET-4).
 class TaxFormScreen extends ConsumerStatefulWidget {
-  const TaxFormScreen({super.key, this.tax});
+  const TaxFormScreen({
+    super.key,
+    this.tax,
+    this.sellerVatRegistrationType = '',
+  });
 
   /// `null` adds a new code.
   final TaxConfiguration? tax;
+
+  /// The seller's registration; a Non-VAT seller gets fewer treatments.
+  final String sellerVatRegistrationType;
 
   @override
   ConsumerState<TaxFormScreen> createState() => _TaxFormScreenState();
@@ -232,12 +246,13 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
   void initState() {
     super.initState();
     final t = _saved;
+    final nonVat = widget.sellerVatRegistrationType == 'non_vat';
     _text = {
       for (final (key, _, _) in _textFields)
         key: TextEditingController(
           text: t == null
               ? switch (key) {
-                  'rate' => '12.0000',
+                  'rate' => nonVat ? '0.0000' : '12.0000',
                   'effectiveFrom' => _today(),
                   _ => '',
                 }
@@ -246,6 +261,8 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     };
     _taxType = t != null && taxTreatments.contains(t.taxType)
         ? t.taxType
+        : nonVat
+        ? 'Non-VAT'
         : 'VATable';
     _isDefault = t?.isDefault == true ? 'Yes' : 'No';
     _workspace = ref.read(currentWorkspaceProvider);
@@ -265,6 +282,17 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Only what the seller may use; a saved treatment stays listed, so it is
+  /// never changed without the user seeing it.
+  List<String> get _treatmentOptions {
+    final allowed = allowedTaxTreatments(widget.sellerVatRegistrationType);
+    final saved = _saved?.taxType;
+    return [
+      for (final label in taxTreatments)
+        if (allowed.contains(label) || label == saved) label,
+    ];
   }
 
   Map<String, String> get _values => {
@@ -439,7 +467,7 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
                 'Treatment',
                 'taxType',
                 _taxType,
-                taxTreatments,
+                _treatmentOptions,
                 canEdit,
                 (v) => _taxType = v,
               ),

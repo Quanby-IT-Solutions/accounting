@@ -1,5 +1,9 @@
+import 'dart:collection';
+
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/invoices/data/invoice_tax.dart'
+    show nonVatSellerTaxTypes;
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -57,17 +61,44 @@ class TaxConfiguration {
   };
 }
 
-List<TaxConfiguration> parseTaxSettings(Object? json) {
+/// The configurations, with the seller's registration they were read for
+/// (`vat`, `non_vat`, `unconfigured`, or empty when the server sent none).
+class TaxSettingsList extends UnmodifiableListView<TaxConfiguration> {
+  TaxSettingsList(super.source, {this.sellerVatRegistrationType = ''});
+
+  final String sellerVatRegistrationType;
+}
+
+/// The treatment labels' server `taxType` values.
+const _treatmentTypes = {
+  'VATable': 'vatable',
+  'VAT Exempt': 'vat_exempt',
+  'Zero Rated': 'zero_rated',
+  'Non-VAT': 'non_vat',
+  'Out of Scope': 'out_of_scope',
+};
+
+/// The treatments a seller may configure, by the invoice editor's rule.
+List<String> allowedTaxTreatments(String sellerVatRegistrationType) =>
+    sellerVatRegistrationType == 'non_vat'
+    ? [
+        for (final label in taxTreatments)
+          if (nonVatSellerTaxTypes.contains(_treatmentTypes[label])) label,
+      ]
+    : taxTreatments;
+
+TaxSettingsList parseTaxSettings(Object? json) {
   if (json is! Map || json['records'] is! List) {
     throw const MalformedTaxSettings();
   }
-  return [
+  final seller = json['sellerVatRegistrationType'];
+  return TaxSettingsList([
     for (final row in json['records'] as List)
       if (row is Map && row['id'] != null)
         TaxConfiguration(Map<String, Object?>.from(row))
       else
         throw const MalformedTaxSettings(),
-  ];
+  ], sellerVatRegistrationType: seller is String ? seller : '');
 }
 
 /// A save the server refused with a reason (400 or 409): the field it names

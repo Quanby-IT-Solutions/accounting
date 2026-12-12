@@ -28,7 +28,11 @@ class TaxOption {
     required this.name,
     required this.taxType,
     required this.rate,
+    this.isDefault = false,
   });
+
+  /// The company's default treatment.
+  final bool isDefault;
 
   final String id;
   final String code;
@@ -65,6 +69,7 @@ List<TaxOption> parseTaxOptions(Object? json) {
           name: text(row, 'name'),
           taxType: text(row, 'taxType'),
           rate: text(row, 'rate'),
+          isDefault: row['isDefault'] == true,
         ),
   ];
 }
@@ -88,6 +93,23 @@ List<TaxOption> allowedTaxOptions(
             tax,
       ]
     : List.unmodifiable(all);
+
+/// The treatment a new item starts with: the company's default, else VATable
+/// (Non-VAT for a non-VAT seller), else the first allowed; `null` when none.
+TaxOption? defaultTaxOption(
+  List<TaxOption> all,
+  String sellerVatRegistrationType,
+) {
+  final allowed = allowedTaxOptions(all, sellerVatRegistrationType);
+  final usual = sellerVatRegistrationType == 'non_vat' ? 'non_vat' : 'vatable';
+  for (final tax in allowed) {
+    if (tax.isDefault) return tax;
+  }
+  for (final tax in allowed) {
+    if (tax.taxType == usual) return tax;
+  }
+  return allowed.isEmpty ? null : allowed.first;
+}
 
 /// [rate] (`0.12`) as a percentage (`12`), by moving the decimal point.
 String ratePercent(String rate) {
