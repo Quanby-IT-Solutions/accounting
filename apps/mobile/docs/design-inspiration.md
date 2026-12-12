@@ -11,22 +11,45 @@ The last column says what happened: **New** (changed in UIUX-P4),
 
 ## How the references were gathered, and their limits
 
-- Public pages only: no sign-in, no sign-up, no purchase. Two passes, each
-  reporting only pages that were opened and had the content described.
-- Every area has at least three shipped products. Most of the evidence is
-  the vendor's own help, product or design-system page describing the
-  screen, not a screenshot of it.
-- **Read through a page reader, not a browser tab:** the Chrome extension
-  was not connected. Pages that need JavaScript could not be read:
-  m3.material.io, Apple's Human Interface Guidelines, wise.design, Shopify
-  Polaris and Uber Base. The Material numbers therefore come from Google's
-  Material Components documentation on GitHub, developer.android.com and
-  the Flutter team's `animations` package.
-- **Not opened:** Mobbin, Page Flows and Refero (gated), and GCash, Maya,
-  Revolut, Mercury, N26, Cash App and PayPal.
-- No shipped design system page gave a corner-radius scale or an
-  empty-state rule; those two rest on Material and on usability research.
+- Public pages only: no sign-in, no sign-up, no purchase.
+- **Two reading passes** through a page reader, each reporting only pages
+  that were opened and had the content described. These give the vendor's
+  own account of each screen (help, product and design-system pages).
+- **One browsing pass in Chrome** (2026-12-13): the pages below were opened
+  in new tabs of the installed Chrome, in a fresh, empty profile, and looked
+  at. This is where real screens were seen, in Mobbin's public galleries,
+  and where the Material and Apple pages that need JavaScript were read. The
+  Claude browser extension was not connected, so Chrome was driven by the
+  repo's Playwright instead. The pictures taken stay outside the repository.
+- Every area has at least three shipped products.
+- **Limits:** Mobbin shows only the first rows of each gallery without an
+  account, and Page Flows only locked thumbnails. GCash and Maya were opened
+  (gcash.com, maya.ph) but their sites are marketing pages; no screen of
+  either app was studied. Wise's design site, Shopify Polaris and Uber Base
+  did not give usable pages. Refero's home page was opened but its library
+  needs an account.
+- No shipped design system page gave a corner-radius scale; that rests on
+  Material.
 - No screenshot of another product is kept in this repository.
+
+## Seen in Chrome
+
+What was on the page, and what it meant for this app.
+
+| Page                                                                                                                                                                     | What it shows                                                                                                                                                                                                               | In this app                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [Material 3: easing and duration](https://m3.material.io/styles/motion/easing-and-duration/tokens-specs)                                                                 | Short 50 to 200 ms, medium 250 to 400 ms; standard `cubic-bezier(0.2, 0, 0, 1)`, decelerate `(0, 0, 0, 1)`, accelerate `(0.3, 0, 1, 1)`. A note that the newer "expressive" system uses springs                             | **New:** `AppMotion` uses these three curves and 150, 250, 300 ms. **Gap:** the spring system is not adopted                           |
+| [Material 3: transitions](https://m3.material.io/styles/motion/transitions/transition-patterns)                                                                          | "Forward and backward": a horizontal move between consecutive levels (a list to its item). "Top level": the leaving screen fades out, then the entering one fades in, because the destinations are unrelated                | **New:** exactly these two: the shared axis into a screen, the fade through between tabs                                               |
+| [Apple HIG: motion](https://developer.apple.com/design/human-interface-guidelines/motion)                                                                                | "Add motion purposefully"; "Make motion optional"; brief and precise feedback; no extra motion on frequent interactions                                                                                                     | **New:** principle P6 and the reduced-motion rule. **Kept:** iOS keeps its own push                                                    |
+| [Apple HIG: color](https://developer.apple.com/design/human-interface-guidelines/color)                                                                                  | "Avoid relying solely on color to differentiate between objects … or communicate essential information"                                                                                                                     | **New:** an icon beside every status word                                                                                              |
+| [Mobbin: dashboard](https://mobbin.com/explore/mobile/screens/dashboard)                                                                                                 | Shopify: the period in the title, each metric a card with its number and change. Revolut Business: one large amount per card with its dates. Jira Cloud: small cards, a count and its period. Fitbit: a grid of key metrics | **Kept:** one hero amount and a grid of four tiles under one period. **Gap:** their charts (no series from the server)                 |
+| [Mobbin: bank apps](https://mobbin.com/explore/mobile/screens/bank-app)                                                                                                  | Monzo, Lloyds, Ubank: amounts at the right edge, cents smaller than the units, rows grouped by day with the day's total                                                                                                     | **Kept:** `AmountText` (smaller cents). **New:** every fact's amount at the right edge                                                 |
+| [Mobbin: order detail](https://mobbin.com/explore/mobile/screens/order-detail)                                                                                           | On: the item, a status tag, then Subtotal, Shipping and Total right-aligned with Total bold. Shipt and Walmart: the status and the main button first                                                                        | **New:** Total due as the largest right-aligned figure. **Kept:** summary first, then documents and facts                              |
+| [Mobbin: empty state](https://mobbin.com/explore/mobile/screens/empty-state)                                                                                             | Evernote: an icon, "No notes found", what to try, one button. Satispay: "No results for …" with suggestions. Revolut Business: "Can't find what you're looking for?" with "Create new invoice"                              | **Kept:** `AppEmptyState` (nothing yet, or no match, each with its action). **New:** the icon tile; a title on the empty Offline Queue |
+| [Mobbin: settings](https://mobbin.com/explore/mobile/screens/settings-preferences)                                                                                       | Plata, Ubank, Nextdoor: grouped rows with headings, the current value at the right, a chevron, and "Log out" set apart                                                                                                      | **Kept:** the More hub's groups; Sign out apart, last                                                                                  |
+| [Mobbin: filter and sort](https://mobbin.com/explore/mobile/screens/filter-sort)                                                                                         | Zocdoc, Behance, Nike: a sheet with "Clear all" or "Reset" beside one main "Apply" or "Show results"                                                                                                                        | **Kept:** the filter sheet and Clear filters                                                                                           |
+| [Mobbin: billing](https://mobbin.com/explore/mobile/screens/billing), [Mobbin: available offline](https://mobbin.com/explore/mobile/screens/downloads-available-offline) | Opened; the first rows are subscription and media-download screens                                                                                                                                                          | Nothing taken: not close enough to invoicing or offline drafts                                                                         |
+| [Page Flows: Revolut iOS](https://pageflows.com/ios/products/revolut/)                                                                                                   | Home screens: the balance on top, a row of actions, then recent activity (thumbnails only)                                                                                                                                  | **Kept:** the amount first, actions next, the list last                                                                                |
 
 ## J. Foundations
 
