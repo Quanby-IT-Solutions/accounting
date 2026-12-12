@@ -1,44 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/lists/chunked_list.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 
 /// A label and value read together by a screen reader. Nothing is shown for
 /// a missing value.
 class OfflineFact extends StatelessWidget {
-  const OfflineFact(this.label, this.value, {super.key});
+  const OfflineFact(this.label, this.value, {super.key, this.status = false});
 
   final String label;
   final String? value;
+
+  /// Shows the value as a status pill (a word and an icon).
+  final bool status;
 
   @override
   Widget build(BuildContext context) {
     final value = this.value;
     if (value == null || value.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Semantics(
-      container: true,
-      label: '$label, $value',
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Text(label, style: AppTypography.helper(theme))),
-            const SizedBox(width: AppSpacing.s12),
-            Flexible(
-              child: Text(
-                value,
-                textAlign: TextAlign.end,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s4),
+      child: FactRow(
+        label,
+        value,
+        status: status,
+        labelStyle: AppTypography.helper(Theme.of(context)),
       ),
     );
   }

@@ -213,6 +213,8 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
               ? const AppEmptyState(
                   kind: EmptyKind.noData,
                   icon: Icons.edit_note,
+                  // UIUX-P4 (P4): what this is, then what to do next.
+                  title: 'Nothing waiting to sync',
                   message: 'No offline drafts for this workspace.',
                 )
               : OfflineChunkedCard<OfflineDraft>(

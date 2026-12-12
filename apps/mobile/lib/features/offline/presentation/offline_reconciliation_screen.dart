@@ -248,7 +248,7 @@ class _MappingFacts extends StatelessWidget {
         children: [
           OfflineFact('Offline reference', row.provisionalNumber),
           OfflineFact('Server serial', serial ?? 'Not assigned yet'),
-          OfflineFact('Status', row.status),
+          OfflineFact('Status', row.status, status: true),
           OfflineFact('Captured on device', _when(row.offlineCreatedAt)),
           OfflineFact('Received by server', _when(row.syncedAt)),
           OfflineFact('Device', row.deviceId),
