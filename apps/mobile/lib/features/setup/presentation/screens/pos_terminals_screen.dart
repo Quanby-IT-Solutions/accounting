@@ -14,6 +14,14 @@ import 'package:mobile/features/setup/presentation/providers/pos_terminals_provi
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/chunked_list.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/list_footer.dart';
+import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 const _productionMessage =
@@ -68,14 +76,19 @@ class PosTerminalsScreen extends ConsumerStatefulWidget {
 class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
   final _search = TextEditingController();
   bool _showArchived = false;
+  final _scroll = ScrollController();
+  final _chunks = ChunkedList<Terminal>();
 
   @override
   void dispose() {
+    _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
 
   Future<void> _open(TerminalRegistry registry, Terminal? terminal) async {
+    // An earlier "saved" snackbar must not cover the form's pinned footer.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     final saved = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) =>
@@ -83,8 +96,9 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
       ),
     );
     if (saved != null && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
     }
   }
 
@@ -106,66 +120,7 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     );
     final registry = ref.watch(terminalRegistryProvider);
     return switch (registry) {
-      AsyncData(:final value) => RefreshIndicator(
-        onRefresh: () => ref.refresh(terminalRegistryProvider.future),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'POS Terminals',
-                style: theme.textTheme.headlineSmall,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (availability != ActionAvailability.hidden &&
-                availability != ActionAvailability.readOnly)
-              FilledButton.icon(
-                onPressed:
-                    availability == ActionAvailability.enabled &&
-                        value.activeBranches.isNotEmpty
-                    ? () => _open(value, null)
-                    : null,
-                icon: const Icon(Icons.add),
-                label: const Text('Add terminal'),
-              ),
-            if (availability != ActionAvailability.enabled ||
-                value.activeBranches.isEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                disabledReason(availability) ??
-                    (availability != ActionAvailability.enabled
-                        ? 'Your account can view terminals but not change them.'
-                        : 'Add an active branch before adding a terminal.'),
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Search terminals',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show archived'),
-              value: _showArchived,
-              onChanged: (v) => setState(() => _showArchived = v),
-            ),
-            ..._rows(
-              value,
-              canAdd:
-                  availability == ActionAvailability.enabled &&
-                  value.activeBranches.isNotEmpty,
-            ),
-          ],
-        ),
-      ),
+      AsyncData(:final value) => _list(value, availability, theme),
       AsyncError(:final error) => StateView(
         viewStateForError(error),
         onRetry: () => ref.invalidate(terminalRegistryProvider),
@@ -174,9 +129,38 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     };
   }
 
-  List<Widget> _rows(TerminalRegistry registry, {required bool canAdd}) {
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+
+  void _clearFilters() {
+    setState(() {
+      _search.clear();
+      _showArchived = false;
+    });
+    _toTop();
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical &&
+        notification.metrics.extentAfter < 400 &&
+        _chunks.hasMore) {
+      setState(_chunks.showMore);
+    }
+    return false;
+  }
+
+  /// Client mode, like Customers: 25 rows at a time, search and the
+  /// archived switch pinned above them.
+  Widget _list(
+    TerminalRegistry registry,
+    ActionAvailability availability,
+    ThemeData theme,
+  ) {
     final query = _search.text.trim().toLowerCase();
-    final shown = registry.terminals.where((t) {
+    final matching = registry.terminals.where((t) {
       if (!_showArchived && t.archived) return false;
       if (query.isEmpty) return true;
       return [
@@ -186,48 +170,152 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
         t.serialNo,
       ].any((value) => value.toLowerCase().contains(query));
     }).toList();
-    if (shown.isEmpty) {
-      return [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 24),
-          // An empty list with no search is not a failed search (P9).
-          child: Text(
-            query.isNotEmpty
-                ? 'No terminals match.'
-                : registry.terminals.isNotEmpty
-                ? 'No active terminals. Turn on Show archived to see the '
-                      'archived ones.'
-                : canAdd
-                ? 'No terminals yet. Use Add terminal to register one.'
-                : 'No terminals yet.',
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ];
-    }
-    return [
-      for (final terminal in shown)
-        Card(
-          child: ListTile(
-            onTap: () => _open(registry, terminal),
-            title: Text(terminal.terminalCode),
-            subtitle: Text(
-              [
-                terminal.branchName,
-                'MIN ${terminal.machineIdentificationNo}',
-                if (terminal.text('trainingMode') == 'Enabled') 'Training',
-                if (terminal.seriesExhausted) 'Series used up',
-                if (terminal.seriesNearlyExhausted) 'Series nearly used up',
-              ].join(' · '),
+    _chunks.update(matching, resetKey: (query, _showArchived));
+    final shown = _chunks.visible;
+    final canAdd =
+        availability == ActionAvailability.enabled &&
+        registry.activeBranches.isNotEmpty;
+    final add =
+        availability != ActionAvailability.hidden &&
+            availability != ActionAvailability.readOnly
+        ? FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
             ),
-            trailing: Text(
-              terminal.status,
-              style: Theme.of(context).textTheme.labelSmall,
-            ),
-          ),
+            onPressed: canAdd ? () => _open(registry, null) : null,
+            icon: const Icon(Icons.add),
+            label: const Text('Add terminal'),
+          )
+        : null;
+    // With nothing at all, the one Add button follows the empty card.
+    final noData = registry.terminals.isEmpty;
+    final header = <Widget>[
+      if (add != null && !noData) add,
+      if (availability != ActionAvailability.enabled ||
+          registry.activeBranches.isEmpty) ...[
+        const SizedBox(height: 8),
+        Text(
+          disabledReason(availability) ??
+              (availability != ActionAvailability.enabled
+                  ? 'Your account can view terminals but not change them.'
+                  : 'Add an active branch before adding a terminal.'),
+          style: theme.textTheme.bodySmall,
         ),
+      ],
+      const SizedBox(height: 12),
+      // An empty list with no search is not a failed search (P9).
+      if (noData) ...[
+        AppEmptyState(
+          kind: EmptyKind.noData,
+          message: canAdd
+              ? 'No terminals yet. Use Add terminal to register one.'
+              : 'No terminals yet.',
+        ),
+        if (add != null) ...[const SizedBox(height: 12), add],
+      ] else if (shown.isEmpty)
+        query.isNotEmpty
+            ? AppEmptyState(
+                kind: EmptyKind.noMatch,
+                message: 'No terminals match.',
+                onClearFilters: _clearFilters,
+              )
+            : const AppEmptyState(
+                kind: EmptyKind.noData,
+                message:
+                    'No active terminals. Turn on Show archived to see the '
+                    'archived ones.',
+              ),
     ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListFilterBar(
+          search: ListSearchField(
+            controller: _search,
+            labelText: 'Search terminals',
+            onChanged: (_) {
+              setState(() {});
+              _toTop();
+            },
+          ),
+          below: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show archived'),
+              value: _showArchived,
+              onChanged: (v) {
+                setState(() => _showArchived = v);
+                _toTop();
+              },
+            ),
+          ],
+          onClearFilters: _filtered ? _clearFilters : null,
+          countText: noData
+              ? null
+              : 'Showing ${_chunks.visibleCount} of '
+                    '${countNoun(matching.length, 'terminal')}',
+        ),
+        Expanded(
+          child: ScrollToTopButton.overlay(
+            controller: _scroll,
+            list: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: RefreshIndicator(
+                onRefresh: () {
+                  setState(_chunks.reset);
+                  return ref.refresh(terminalRegistryProvider.future);
+                },
+                child: ListView.builder(
+                  controller: _scroll,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: header.length + shown.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index < header.length) return header[index];
+                    index -= header.length;
+                    if (index < shown.length) {
+                      return _tile(registry, shown[index]);
+                    }
+                    return ListFooter(
+                      state: _chunks.hasMore
+                          ? ListFooterState.hasMore
+                          : shown.isEmpty
+                          ? ListFooterState.none
+                          : ListFooterState.end,
+                      endText: 'All ${shown.length} shown',
+                      onLoadMore: () => setState(_chunks.showMore),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
+
+  Widget _tile(TerminalRegistry registry, Terminal terminal) => Card(
+    margin: const EdgeInsets.only(bottom: 8),
+    clipBehavior: Clip.antiAlias,
+    child: EntityRowTile(
+      icon: Icons.point_of_sale_outlined,
+      title: terminal.terminalCode,
+      subtitle: '${terminal.branchName} · ${terminal.serialNo}',
+      thirdLine: [
+        'MIN ${terminal.machineIdentificationNo}',
+        if (terminal.text('trainingMode') == 'Enabled') 'Training',
+        if (terminal.seriesExhausted) 'Series used up',
+        if (terminal.seriesNearlyExhausted) 'Series nearly used up',
+      ].join(' · '),
+      status: terminal.status,
+      statusTone: terminal.status == 'Active'
+          ? StatusTone.info
+          : StatusTone.neutral,
+      onTap: () => _open(registry, terminal),
+    ),
+  );
 }
 
 const _textFields = <(String, String)>[
@@ -264,6 +352,12 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
   String? _banner;
   bool _busy = false;
   Object? _workspace;
+  final _formScroll = ScrollController();
+
+  /// The banner sits at the top of the form; Save is pinned at the bottom.
+  void _showBanner() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (_formScroll.hasClients) _formScroll.jumpTo(0);
+  });
 
   /// The intent's key and the body it was made for, kept until the server
   /// answers: the same body again is the same intent (P08, P09).
@@ -280,8 +374,7 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     super.initState();
     final t = _saved;
     _text = {
-      for (final (key, _) in _textFields)
-        key: TextEditingController(text: t?.text(key) ?? ''),
+      for (final (key, _) in _textFields) key: _controller(t?.text(key) ?? ''),
     };
     // A new terminal starts as the web's does: a draft, in training, offline.
     _branchId =
@@ -299,8 +392,22 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     _workspace = ref.read(currentWorkspaceProvider);
   }
 
+  /// Rebuilds on a text change, so the discard guard and the footer's status
+  /// see typed edits (U2). Focus and cursor moves are ignored.
+  TextEditingController _controller(String initial) {
+    var last = initial;
+    final controller = TextEditingController(text: initial);
+    controller.addListener(() {
+      if (controller.text == last) return;
+      last = controller.text;
+      setState(() {});
+    });
+    return controller;
+  }
+
   @override
   void dispose() {
+    _formScroll.dispose();
     for (final c in _text.values) {
       c.dispose();
     }
@@ -373,6 +480,7 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
               : 'Not saved. Your entries are kept. Try again.';
         }
       });
+      _showBanner();
       // The server may have saved it: show what it holds now (P08).
       if (responseLost(error)) ref.invalidate(terminalRegistryProvider);
     } finally {
@@ -407,6 +515,7 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
           ..addAll(errors);
         _banner = _invalidBanner;
       });
+      _showBanner();
       return;
     }
     final saved = _saved;
@@ -489,112 +598,96 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
         ),
         title: Text(saved == null ? 'Add terminal' : 'Terminal'),
       ),
-      // Every field stays built, so a long form keeps its errors on screen.
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (availability != ActionAvailability.enabled)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  disabledReason(availability) ??
-                      'Your account can view this terminal but not change it.',
-                  style: theme.textTheme.bodySmall,
-                ),
+      body: SectionedFormLayout(
+        controller: _formScroll,
+        banner: _banner == null ? null : FormErrorBanner(message: _banner!),
+        footer:
+            availability == ActionAvailability.hidden ||
+                availability == ActionAvailability.readOnly
+            ? null
+            : StickyFormFooter(
+                status: saved == null
+                    ? null
+                    : _guardDirty
+                    ? 'Unsaved changes'
+                    : 'All changes saved',
+                primaryLabel: _busy
+                    ? 'Saving…'
+                    : saved == null
+                    ? 'Add terminal'
+                    : 'Save terminal',
+                onPrimary: canEdit ? _save : null,
+                secondaryLabel: saved == null
+                    ? null
+                    : archived
+                    ? 'Restore as draft'
+                    : 'Archive terminal',
+                onSecondary: canEdit && saved != null
+                    ? () => _setStatus(archived ? 'Draft' : 'Archived')
+                    : null,
               ),
-            if (archived)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text('This terminal is archived.'),
-              ),
-            _branchField(saved, canEdit),
-            const SizedBox(height: 12),
-            for (final (key, label) in _textFields) ...[
-              TextFormField(
-                controller: _text[key],
-                enabled: canEdit,
-                maxLines: key == 'notes' ? null : 1,
-                decoration: InputDecoration(
-                  labelText: label,
-                  errorText: _errors[key],
-                  errorMaxLines: 4,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            _choice(
-              'Training mode',
-              _trainingMode,
-              trainingModes,
-              canEdit,
-              (v) {
+        sections: [
+          if (availability != ActionAvailability.enabled)
+            Text(
+              disabledReason(availability) ??
+                  'Your account can view this terminal but not change it.',
+              style: theme.textTheme.bodySmall,
+            ),
+          if (archived) const Text('This terminal is archived.'),
+          FormSection(
+            title: 'Terminal',
+            children: [
+              _field('terminalCode', canEdit),
+              _field('model', canEdit),
+              _field('softwareVersion', canEdit),
+              _choice('Training mode', _trainingMode, trainingModes, canEdit, (
+                v,
+              ) {
                 _trainingMode = v;
                 _dropStaleProductionErrors();
-              },
-            ),
-            const SizedBox(height: 12),
-            _choice(
-              'Connection status',
-              _onlineStatus,
-              onlineStatuses,
-              canEdit,
-              (v) => _onlineStatus = v,
-            ),
-            const SizedBox(height: 12),
-            if (!archived) ...[
+              }),
               _choice(
-                'Status',
-                _status,
-                terminalStatuses,
+                'Connection status',
+                _onlineStatus,
+                onlineStatuses,
                 canEdit,
-                (v) {
+                (v) => _onlineStatus = v,
+              ),
+              if (!archived)
+                _choice('Status', _status, terminalStatuses, canEdit, (v) {
                   _status = v;
                   _dropStaleProductionErrors();
-                },
-              ),
-              const SizedBox(height: 12),
+                }),
+              _field('notes', canEdit),
             ],
-            if (saved != null) _AssignedSeries(saved),
-            if (_banner case final banner?)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  banner,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
-            const SizedBox(height: 12),
-            if (availability != ActionAvailability.hidden &&
-                availability != ActionAvailability.readOnly) ...[
-              FilledButton(
-                onPressed: canEdit ? _save : null,
-                child: Text(
-                  _busy
-                      ? 'Saving…'
-                      : saved == null
-                      ? 'Add terminal'
-                      : 'Save terminal',
-                ),
-              ),
-              if (saved != null) ...[
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: canEdit
-                      ? () => _setStatus(archived ? 'Draft' : 'Archived')
-                      : null,
-                  child: Text(
-                    archived ? 'Restore as draft' : 'Archive terminal',
-                  ),
-                ),
-              ],
+          ),
+          FormSection(
+            title: 'Serial & branch',
+            children: [
+              _branchField(saved, canEdit),
+              _field('serialNo', canEdit),
+              _field('machineIdentificationNo', canEdit),
+              _field('permitToUseNo', canEdit),
+              _field('accreditationNo', canEdit),
             ],
-          ],
-        ),
+          ),
+          if (saved != null) _AssignedSeries(saved),
+        ],
+      ),
+    );
+  }
+
+  Widget _field(String key, bool canEdit) {
+    final (_, label) = _textFields.firstWhere((f) => f.$1 == key);
+    return TextFormField(
+      controller: _text[key],
+      enabled: canEdit,
+      maxLines: key == 'notes' ? null : 1,
+      decoration: InputDecoration(
+        labelText: label,
+        errorText: _errors[key],
+        errorMaxLines: 4,
+        border: const OutlineInputBorder(),
       ),
     );
   }
@@ -658,27 +751,28 @@ class _AssignedSeries extends StatelessWidget {
     final theme = Theme.of(context);
     final series = terminal.invoiceSeries;
     final title = terminal.text('seriesDocumentTitle');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Assigned invoice series', style: theme.textTheme.titleSmall),
-          Text(
-            series.isEmpty
-                ? 'No series is assigned.'
-                : [if (title.isNotEmpty) title, series].join(': '),
-          ),
-          if (terminal.seriesExhausted)
-            const Text('This series is used up.')
-          else if (terminal.seriesNearlyExhausted)
-            const Text('This series is nearly used up.'),
-          Text(
-            'Read-only here. A terminal save does not change it.',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-      ),
+    return FormSection(
+      title: 'Assigned invoice series',
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              series.isEmpty
+                  ? 'No series is assigned.'
+                  : [if (title.isNotEmpty) title, series].join(': '),
+            ),
+            if (terminal.seriesExhausted)
+              const Text('This series is used up.')
+            else if (terminal.seriesNearlyExhausted)
+              const Text('This series is nearly used up.'),
+            Text(
+              'Read-only here. A terminal save does not change it.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

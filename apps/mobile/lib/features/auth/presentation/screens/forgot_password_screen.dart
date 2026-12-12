@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/features/auth/data/password_recovery_repository.dart';
 import 'package:mobile/features/auth/presentation/utils/password_recovery_message.dart';
+import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
 
 /// Requests a password reset email (ACC-3).
@@ -63,79 +64,68 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
+    return AuthShell(
       appBar: AppBar(
         title: const Text('Forgot password'),
         leading: BackButton(onPressed: _back),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: _sent
-                ? [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        resetRequestedMessage,
-                        style: theme.textTheme.titleMedium,
-                      ),
+      children: _sent
+          ? [
+              AuthCard(
+                children: [
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      resetRequestedMessage,
+                      style: theme.textTheme.titleMedium,
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'The link works once and expires after 15 minutes. '
+                    'Open it on this phone.',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              AppButton(onPressed: _back, child: const Text('Back to sign in')),
+            ]
+          : [
+              AuthCard(
+                children: [
+                  Text(
+                    'Enter your account email and we will send a link to '
+                    'set a new password.',
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _email,
+                    enabled: !_sending,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    autocorrect: false,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _submit(),
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (_error != null) ...[
                     const SizedBox(height: 12),
-                    const Text(
-                      'The link works once and expires after 15 minutes. '
-                      'Open it on this phone.',
-                    ),
-                    const SizedBox(height: 24),
-                    AppButton(
-                      onPressed: _back,
-                      child: const Text('Back to sign in'),
-                    ),
-                  ]
-                : [
-                    Text(
-                      'Enter your account email and we will send a link to '
-                      'set a new password.',
-                      style: theme.textTheme.bodyLarge,
-                    ),
-                    const SizedBox(height: 24),
-                    TextField(
-                      controller: _email,
-                      enabled: !_sending,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      autocorrect: false,
-                      textInputAction: TextInputAction.done,
-                      onChanged: (_) => setState(() {}),
-                      onSubmitted: (_) => _submit(),
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 16),
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          _error!,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 24),
-                    AppButton(
-                      onPressed: _canSubmit ? _submit : null,
-                      isLoading: _sending,
-                      child: const Text('Send reset link'),
-                    ),
+                    AuthError(_error!),
                   ],
-          ),
-        ),
-      ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              AppButton(
+                onPressed: _canSubmit ? _submit : null,
+                isLoading: _sending,
+                child: const Text('Send reset link'),
+              ),
+            ],
     );
   }
 }

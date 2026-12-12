@@ -8,10 +8,14 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/offline/data/downtime_report.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -256,26 +260,31 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Invoices issued during downtime',
-              style: theme.textTheme.headlineSmall,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Rows and totals come from the server; dates recorded without a '
-            'time stay date-only.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 8),
-          Semantics(
-            container: true,
-            child: Text(
-              scope,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+          Material(
+            color: theme.colorScheme.surfaceContainer,
+            borderRadius: AppRadii.cardRadius,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Invoices issued during downtime. Rows and totals come '
+                    'from the server; dates recorded without a time stay '
+                    'date-only.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Semantics(
+                    container: true,
+                    child: Text(
+                      scope,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -317,7 +326,7 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              FilledButton.tonal(
+              OutlinedButton(
                 onPressed: () => applyFilters(
                   DowntimeReportFilters(
                     filters.from,
@@ -327,7 +336,7 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
                 ),
                 child: const Text('Apply filter'),
               ),
-              OutlinedButton.icon(
+              FilledButton.icon(
                 onPressed: loaded == null || _exporting
                     ? null
                     : () => _export('csv', filters, loaded),
@@ -343,7 +352,7 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
               ),
               // OFF-8: record a paper original (report-only evidence).
               if (access.can(Capability.downtimePaperRecord))
-                FilledButton.icon(
+                FilledButton.tonalIcon(
                   onPressed: () => context.go('$downtimeReportPath/record'),
                   icon: const Icon(Icons.post_add_outlined),
                   label: const Text('Record paper invoice'),
@@ -373,16 +382,20 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
             data: (data) {
               if (data == null) return [const StateView(ViewState.loading)];
               return [
-                _TotalsCard(data.totals),
-                const SizedBox(height: 12),
+                _Totals(data.totals),
+                const SizedBox(height: AppSpacing.s16),
                 if (data.rows.isEmpty)
-                  const StateView(
-                    ViewState.empty,
+                  const AppEmptyState(
+                    kind: EmptyKind.noData,
                     message:
-                        'Nothing was issued during downtime in this '
-                        'period.',
+                        'Nothing was issued during downtime in this period.',
+                  )
+                else
+                  OfflineChunkedCard<DowntimeReportRow>(
+                    items: data.rows,
+                    resetKey: filters,
+                    rowBuilder: _RowFacts.new,
                   ),
-                for (final row in data.rows) _RowCard(row),
               ];
             },
           ),
@@ -392,100 +405,74 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
   }
 }
 
-class _Fact extends StatelessWidget {
-  const _Fact(this.label, this.value);
-
-  final String label;
-  final String? value;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = this.value;
-    if (value == null || value.isEmpty) return const SizedBox.shrink();
-    return Semantics(
-      container: true,
-      label: '$label, $value',
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Text(label)),
-            const SizedBox(width: 12),
-            Flexible(child: Text(value, textAlign: TextAlign.end)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TotalsCard extends StatelessWidget {
-  const _TotalsCard(this.totals);
+class _Totals extends StatelessWidget {
+  const _Totals(this.totals);
 
   final DowntimeTotals totals;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Totals (${totals.count})',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          _Fact('VATable', formatMoney(totals.vatable)),
-          _Fact('VAT', formatMoney(totals.vat)),
-          _Fact('Exempt', formatMoney(totals.exempt)),
-          _Fact('Zero-rated', formatMoney(totals.zeroRated)),
-          _Fact('Total', formatMoney(totals.total)),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    KpiItem item(String label, String value) => KpiItem(
+      label: label,
+      value: value,
+      semanticsLabel: '$label, ${formatMoney(value)}',
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OfflineSectionTitle('Totals (${totals.count})'),
+        UnifiedKpiCard(
+          items: [
+            item('Total', totals.total),
+            item('VAT', totals.vat),
+            item('VATable', totals.vatable),
+            item('Exempt', totals.exempt),
+            item('Zero-rated', totals.zeroRated),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
-class _RowCard extends StatelessWidget {
-  const _RowCard(this.row);
+class _RowFacts extends StatelessWidget {
+  const _RowFacts(this.row);
 
   final DowntimeReportRow row;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(top: 8),
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            row.provisionalNumber,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          Text(row.source.label),
-          _Fact('Final serial', row.finalNumber),
-          _Fact(
-            row.dateOnly ? 'Date (date only)' : 'Created (Manila)',
-            row.createdLabel,
-          ),
-          _Fact(
-            'Synced',
-            row.syncedAt == null ? null : formatManilaInstant(row.syncedAt!),
-          ),
-          _Fact('Device', row.deviceId),
-          _Fact('Issued by', row.issuedBy),
-          _Fact('Customer', row.customerName),
-          _Fact('Total', formatMoney(row.total)),
-          _Fact('Status', row.status),
-          _Fact('Adjustment notice', row.noticeNumber),
-        ],
-      ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(AppSpacing.s16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          row.provisionalNumber,
+          style: AppTypography.rowTitle(Theme.of(context)),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: StatusPill(row.source.label, tone: StatusTone.tag),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        OfflineFact('Final serial', row.finalNumber),
+        OfflineFact(
+          row.dateOnly ? 'Date (date only)' : 'Created (Manila)',
+          row.createdLabel,
+        ),
+        OfflineFact(
+          'Synced',
+          row.syncedAt == null ? null : formatManilaInstant(row.syncedAt!),
+        ),
+        OfflineFact('Device', row.deviceId),
+        OfflineFact('Issued by', row.issuedBy),
+        OfflineFact('Customer', row.customerName),
+        OfflineFact('Total', formatMoney(row.total)),
+        OfflineFact('Status', row.status),
+        OfflineFact('Adjustment notice', row.noticeNumber),
+      ],
     ),
   );
 }

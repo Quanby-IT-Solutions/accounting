@@ -4,7 +4,10 @@ import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/domain/password_policy.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
+import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
+import 'package:mobile/features/auth/presentation/widgets/password_checklist.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 
 /// The required password change before any protected work (ACC-2, M02).
@@ -105,7 +108,6 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final checks = passwordChecks(_next.text);
     final mismatch = _confirm.text.isNotEmpty && !_matches;
 
     return Scaffold(
@@ -114,99 +116,78 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
         automaticallyImplyLeading: false,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: AutofillGroup(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Your administrator requires a new password before you '
-                  'continue. Enter the password you signed in with, then '
-                  'choose a new one.',
-                  style: theme.textTheme.bodyLarge,
-                ),
-                const SizedBox(height: 24),
-                _passwordField(
-                  controller: _current,
-                  label: 'Current password',
-                  hidden: _hideCurrent,
-                  onToggle: () => setState(() => _hideCurrent = !_hideCurrent),
-                  autofillHints: const [AutofillHints.password],
-                ),
-                const SizedBox(height: 16),
-                _passwordField(
-                  controller: _next,
-                  label: 'New password',
-                  hidden: _hideNext,
-                  onToggle: () => setState(() => _hideNext = !_hideNext),
-                  autofillHints: const [AutofillHints.newPassword],
-                ),
-                const SizedBox(height: 12),
-                for (final check in checks)
-                  Semantics(
-                    label: '${check.label}: ${check.met ? 'met' : 'not met'}',
-                    excludeSemantics: true,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
+        child: ActionFooterLayout(
+          actions: [
+            AppButton(
+              onPressed: _canSubmit ? _submit : null,
+              isLoading: _saving,
+              child: const Text('Save new password'),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              style: authLinkStyle,
+              onPressed: _saving
+                  ? null
+                  : () => signOutWithDraftCheck(context, ref),
+              child: const Text('Sign out'),
+            ),
+          ],
+          builder: (context, inline) => SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: authMaxWidth),
+                child: AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Your administrator requires a new password before '
+                        'you continue. Enter the password you signed in with, '
+                        'then choose a new one.',
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                      const SizedBox(height: 16),
+                      FormSection(
+                        title: 'Password',
                         children: [
-                          Icon(
-                            check.met
-                                ? Icons.check_circle
-                                : Icons.radio_button_unchecked,
-                            size: 18,
-                            color: check.met
-                                ? theme.colorScheme.primary
-                                : theme.colorScheme.outline,
+                          _passwordField(
+                            controller: _current,
+                            label: 'Current password',
+                            hidden: _hideCurrent,
+                            onToggle: () =>
+                                setState(() => _hideCurrent = !_hideCurrent),
+                            autofillHints: const [AutofillHints.password],
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              check.label,
-                              style: theme.textTheme.bodySmall,
-                            ),
+                          _passwordField(
+                            controller: _next,
+                            label: 'New password',
+                            hidden: _hideNext,
+                            onToggle: () =>
+                                setState(() => _hideNext = !_hideNext),
+                            autofillHints: const [AutofillHints.newPassword],
                           ),
+                          PasswordChecklist(password: _next.text),
+                          _passwordField(
+                            controller: _confirm,
+                            label: 'Confirm new password',
+                            hidden: _hideConfirm,
+                            onToggle: () =>
+                                setState(() => _hideConfirm = !_hideConfirm),
+                            autofillHints: const [AutofillHints.newPassword],
+                            action: TextInputAction.done,
+                            errorText: mismatch
+                                ? 'The passwords do not match.'
+                                : null,
+                          ),
+                          if (_error != null) AuthError(_error!),
                         ],
                       ),
-                    ),
+                      ...inline,
+                    ],
                   ),
-                const SizedBox(height: 16),
-                _passwordField(
-                  controller: _confirm,
-                  label: 'Confirm new password',
-                  hidden: _hideConfirm,
-                  onToggle: () => setState(() => _hideConfirm = !_hideConfirm),
-                  autofillHints: const [AutofillHints.newPassword],
-                  action: TextInputAction.done,
-                  errorText: mismatch ? 'The passwords do not match.' : null,
                 ),
-                if (_error != null) ...[
-                  const SizedBox(height: 16),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _error!,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 24),
-                AppButton(
-                  onPressed: _canSubmit ? _submit : null,
-                  isLoading: _saving,
-                  child: const Text('Save new password'),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: _saving
-                      ? null
-                      : () => signOutWithDraftCheck(context, ref),
-                  child: const Text('Sign out'),
-                ),
-              ],
+              ),
             ),
           ),
         ),

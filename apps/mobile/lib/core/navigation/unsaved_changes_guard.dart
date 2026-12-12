@@ -104,7 +104,13 @@ class _UnsavedChangesGuardState extends ConsumerState<UnsavedChangesGuard> {
   void dispose() {
     final unsaved = _unsaved;
     final form = this;
-    WidgetsBinding.instance.addPostFrameCallback((_) => unsaved.clear(form));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      try {
+        unsaved.clear(form);
+      } catch (_) {
+        // The whole provider scope went away with the form: nothing to clear.
+      }
+    });
     super.dispose();
   }
 

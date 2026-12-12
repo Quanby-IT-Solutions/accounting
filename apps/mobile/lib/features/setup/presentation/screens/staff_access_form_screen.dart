@@ -8,6 +8,8 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/staff_access.dart';
 import 'package:mobile/features/setup/data/staff_users.dart';
 import 'package:mobile/features/setup/presentation/providers/staff_access_provider.dart';
@@ -16,6 +18,8 @@ import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// One staff member's assigned branch and page checklist (SET-10, M23).
@@ -96,6 +100,21 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
   /// answers (P08, P09).
   String? _key;
   String? _keyBody;
+  final _branchAnchor = GlobalKey();
+  final _bannerAnchor = GlobalKey();
+
+  bool get _dirty =>
+      !setEquals(_pages, {dashboardPage, ..._saved.allowedRoutes}) ||
+      _branchId != _saved.branchId;
+
+  /// Brings the field in error, else the banner, into view.
+  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    final target = _branchError != null
+        ? _branchAnchor.currentContext
+        : _bannerAnchor.currentContext;
+    if (target != null) revealFirstError(target);
+  });
 
   /// Why this account's access is only shown, never edited here.
   String? get _fixed {
@@ -120,7 +139,10 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
       _branchError = active ? null : 'Choose an active branch.';
       _banner = active ? null : 'Not saved. Choose a branch.';
     });
-    if (!active) return;
+    if (!active) {
+      _reveal();
+      return;
+    }
     final changes = staffAccessChanges(
       savedPages: _saved.allowedRoutes,
       pages: _pages,
@@ -148,6 +170,7 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
                 'Not saved. This user’s access changed since you opened it. '
                 'Go back and open it again.',
           );
+          _reveal();
           return;
         }
         if (!mounted || !stillHere()) return;
@@ -180,9 +203,11 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
               : 'Not saved. Your choices are kept. Try again.';
         }
       });
+      _reveal();
     } on MalformedStaffUsers {
       if (!mounted || !stillHere()) return;
       setState(() => _banner = 'Not saved. Your choices are kept. Try again.');
+      _reveal();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -214,115 +239,174 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
     final canEdit =
         availability == ActionAvailability.enabled && fixed == null && !_busy;
     final branches = fixed == null ? ref.watch(staffBranchesProvider) : null;
-    // Not a lazy list: the whole checklist is laid out and read in order.
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(_saved.name, style: theme.textTheme.headlineSmall),
-          ),
-          Text(_saved.email),
-          const SizedBox(height: 12),
-          if (availability != ActionAvailability.enabled)
-            _note(
-              disabledReason(availability) ??
-                  'Only a company Admin can manage users.',
-            ),
-          if (fixed != null) _note(fixed),
-          if (branches != null) ...[
-            ..._branch(branches, canEdit),
-            for (final (category, pages) in staffPageGroups) ...[
-              Semantics(
-                header: true,
-                child: Text(category, style: theme.textTheme.titleSmall),
-              ),
-              for (final page in pages)
-                CheckboxListTile(
-                  key: ValueKey('page-${page.route}'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(page.label),
-                  subtitle: page.route == dashboardPage
-                      ? const Text('Always included')
-                      : null,
-                  value: _pages.contains(page.route),
-                  onChanged: canEdit && page.route != dashboardPage
-                      ? (on) => setState(() {
-                          on == true
-                              ? _pages.add(page.route)
-                              : _pages.remove(page.route);
-                        })
-                      : null,
-                ),
-              const SizedBox(height: 8),
-            ],
-          ],
-          if (_banner case final banner?)
+    final banner = _banner;
+    final footer =
+        branches != null &&
+            availability != ActionAvailability.hidden &&
+            availability != ActionAvailability.readOnly
+        ? <Widget>[
             Semantics(
               liveRegion: true,
+              container: true,
               child: Text(
-                banner,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
+                _dirty ? 'Unsaved changes' : 'All changes saved',
+                style: AppTypography.helper(theme),
               ),
             ),
-          if (branches != null &&
-              availability != ActionAvailability.hidden &&
-              availability != ActionAvailability.readOnly) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Saving a change signs this person out of their sessions.',
+              style: AppTypography.helper(theme),
+            ),
             const SizedBox(height: 8),
-            _note('Saving a change signs this person out of their sessions.'),
             FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
               onPressed: canEdit && branches.hasValue
                   ? () => _save(branches.requireValue)
                   : null,
               child: Text(_busy ? 'Saving…' : 'Save access'),
             ),
+          ]
+        : const <Widget>[];
+    final sections = <Widget>[
+      if (banner != null) FormErrorBanner(key: _bannerAnchor, message: banner),
+      _header(theme),
+      if (availability != ActionAvailability.enabled)
+        _note(
+          disabledReason(availability) ??
+              'Only a company Admin can manage users.',
+        ),
+      if (fixed != null) _note(fixed),
+      if (branches != null) ...[
+        FormSection(
+          title: 'Branch access',
+          children: [
+            KeyedSubtree(key: _branchAnchor, child: _branch(branches, canEdit)),
           ],
-        ],
+        ),
+        FormSection(title: 'Pages', children: [_checklist(theme, canEdit)]),
+      ],
+    ];
+    return UnsavedChangesGuard(
+      dirty: canEdit && branches != null && _dirty,
+      child: ActionFooterLayout(
+        actions: footer,
+        // Not lazy: the whole checklist is laid out and read in order.
+        builder: (context, inline) => ListView(
+          padding: const EdgeInsets.all(16),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < sections.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 16),
+                  sections[i],
+                ],
+                ...inline,
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  List<Widget> _branch(
-    AsyncValue<List<BranchWorkspace>> branches,
-    bool canEdit,
-  ) => switch (branches) {
-    AsyncData(:final value) => [
-      DropdownButtonFormField<int>(
-        key: const ValueKey('branch'),
-        // A branch that is no longer active is not offered.
-        initialValue: value.any((b) => b.id == _branchId) ? _branchId : null,
-        isExpanded: true,
-        decoration: InputDecoration(
-          labelText: 'Assigned branch',
-          helperText: 'Staff work only in their assigned branch.',
-          errorText: _branchError,
-          border: const OutlineInputBorder(),
-        ),
-        items: [
-          for (final branch in value)
-            DropdownMenuItem(value: branch.id, child: Text(branch.label)),
-        ],
-        onChanged: canEdit ? (id) => setState(() => _branchId = id) : null,
+  Widget _header(ThemeData theme) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(
+        header: true,
+        child: Text(_saved.name, style: AppTypography.sectionTitle(theme)),
       ),
-      const SizedBox(height: 16),
+      Text(_saved.email, style: AppTypography.helper(theme)),
     ],
-    AsyncError() => [
-      _note('Branches could not be loaded.'),
-      TextButton(
-        onPressed: () => ref.invalidate(staffBranchesProvider),
-        child: const Text('Retry'),
-      ),
-    ],
-    _ => const [LinearProgressIndicator(), SizedBox(height: 16)],
-  };
-
-  Widget _note(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Text(text, style: Theme.of(context).textTheme.bodySmall),
   );
+
+  Widget _checklist(ThemeData theme, bool canEdit) {
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (category, pages) in staffPageGroups) ...[
+          Semantics(
+            header: true,
+            child: Text(category, style: theme.textTheme.titleSmall),
+          ),
+          for (final page in pages)
+            // Dashboard is a lock row: not tappable, at normal contrast
+            // (UIUX P11), not the greyed disabled look.
+            CheckboxListTile(
+              key: ValueKey('page-${page.route}'),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(page.label),
+              subtitle: page.route == dashboardPage
+                  ? const Text('Always included')
+                  : null,
+              secondary: page.route == dashboardPage
+                  ? ExcludeSemantics(
+                      child: Icon(
+                        Icons.lock_outline,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    )
+                  : null,
+              enabled: page.route == dashboardPage ? true : null,
+              fillColor: page.route == dashboardPage
+                  ? WidgetStatePropertyAll(colors.primary)
+                  : null,
+              checkColor: page.route == dashboardPage ? colors.onPrimary : null,
+              value: _pages.contains(page.route),
+              onChanged: canEdit && page.route != dashboardPage
+                  ? (on) => setState(() {
+                      on == true
+                          ? _pages.add(page.route)
+                          : _pages.remove(page.route);
+                    })
+                  : null,
+            ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
+  Widget _branch(AsyncValue<List<BranchWorkspace>> branches, bool canEdit) =>
+      switch (branches) {
+        AsyncData(:final value) => DropdownButtonFormField<int>(
+          key: const ValueKey('branch'),
+          // A branch that is no longer active is not offered.
+          initialValue: value.any((b) => b.id == _branchId) ? _branchId : null,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: 'Assigned branch',
+            helperText: 'Staff work only in their assigned branch.',
+            helperMaxLines: 3,
+            errorText: _branchError,
+            errorMaxLines: 3,
+          ),
+          items: [
+            for (final branch in value)
+              DropdownMenuItem(value: branch.id, child: Text(branch.label)),
+          ],
+          onChanged: canEdit ? (id) => setState(() => _branchId = id) : null,
+        ),
+        AsyncError() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _note('Branches could not be loaded.'),
+            TextButton(
+              onPressed: () => ref.invalidate(staffBranchesProvider),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+        _ => const LinearProgressIndicator(),
+      };
+
+  Widget _note(String text) =>
+      Text(text, style: AppTypography.helper(Theme.of(context)));
 }

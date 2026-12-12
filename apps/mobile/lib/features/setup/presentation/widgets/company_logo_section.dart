@@ -2,8 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/company_logo.dart';
 import 'package:mobile/features/setup/presentation/providers/company_logo_provider.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 /// SET-2: the logo section of Company Profile. The upload itself is run by
 /// the screen, so scrolling this section away does not lose it.
@@ -42,66 +44,72 @@ class CompanyLogoSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          header: true,
-          child: Text('Company logo', style: theme.textTheme.titleMedium),
-        ),
-        const SizedBox(height: 4),
-        Text(
+    return FormSection(
+      title: 'Company logo',
+      description:
           'PNG, JPG or WebP, up to 5 MB. It appears on your company profile '
           'and invoices. A logo is not a permit or a registration.',
-          style: theme.textTheme.bodySmall,
-        ),
-        const SizedBox(height: 8),
-        if (url.isEmpty)
-          const Text('No logo')
-        else
-          _LogoPreview(url: url, picked: picked),
-        if (uploading) ...[
-          const SizedBox(height: 8),
-          Semantics(
-            liveRegion: true,
-            label: 'Uploading logo',
-            child: const LinearProgressIndicator(),
-          ),
-        ],
-        if (message case final text?) ...[
-          const SizedBox(height: 8),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              text,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Material(
+              color: theme.colorScheme.surface,
+              borderRadius: AppRadii.tileRadius,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.s12),
+                child: url.isEmpty
+                    ? const Text('No logo')
+                    : _LogoPreview(url: url, picked: picked),
               ),
             ),
-          ),
-        ],
-        if (canChange) ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(
-                onPressed: enabled && !uploading ? onChooseFile : null,
-                child: const Text('Choose logo file'),
+            if (uploading) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Semantics(
+                liveRegion: true,
+                label: 'Uploading logo',
+                child: const LinearProgressIndicator(),
               ),
-              OutlinedButton(
-                onPressed: enabled && !uploading ? onChoosePhoto : null,
-                child: const Text('Choose from photos'),
-              ),
-              if (url.isNotEmpty)
-                TextButton(
-                  onPressed: enabled && !uploading ? onRemove : null,
-                  child: const Text('Remove logo'),
-                ),
             ],
-          ),
-        ],
+            if (message case final text?) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            ],
+            if (canChange) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: enabled && !uploading ? onChooseFile : null,
+                    child: const Text('Choose logo file'),
+                  ),
+                  OutlinedButton(
+                    onPressed: enabled && !uploading ? onChoosePhoto : null,
+                    child: const Text('Choose from photos'),
+                  ),
+                  if (url.isNotEmpty)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: enabled && !uploading ? onRemove : null,
+                      child: const Text('Remove logo'),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ],
     );
   }

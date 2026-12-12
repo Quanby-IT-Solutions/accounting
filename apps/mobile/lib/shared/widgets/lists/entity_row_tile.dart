@@ -13,6 +13,7 @@ class EntityRowTile extends StatelessWidget {
     this.subtitle,
     this.thirdLine,
     this.icon,
+    this.initials,
     this.amount,
     this.status,
     this.statusTone,
@@ -23,12 +24,16 @@ class EntityRowTile extends StatelessWidget {
     this.amountPrefix = '',
     this.footer = const [],
     this.foreground,
+    this.figure,
   });
 
   final String title;
   final String? subtitle;
   final String? thirdLine;
   final IconData? icon;
+
+  /// Letters in the tile instead of [icon] (a person's row).
+  final String? initials;
 
   /// A decimal amount string from the server.
   final String? amount;
@@ -52,6 +57,9 @@ class EntityRowTile extends StatelessWidget {
   /// Colours the icon and title of an action row ("Sign out" in error).
   final Color? foreground;
 
+  /// A right-column figure that is not money (a tax rate).
+  final String? figure;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -70,7 +78,9 @@ class EntityRowTile extends StatelessWidget {
               ? AlignmentDirectional.centerStart
               : AlignmentDirectional.centerEnd,
         ),
-      if (money != null && state != null) const SizedBox(height: AppSpacing.s4),
+      if (figure != null) Text(figure!, style: AppTypography.moneyRow(theme)),
+      if ((money != null || figure != null) && state != null)
+        const SizedBox(height: AppSpacing.s4),
       if (state != null) StatusPill(state, tone: statusTone),
     ];
     Widget content = ConstrainedBox(
@@ -87,7 +97,7 @@ class EntityRowTile extends StatelessWidget {
           children: [
             Row(
               children: [
-                if (icon != null && !stacked) ...[
+                if ((icon != null || initials != null) && !stacked) ...[
                   Container(
                     width: 40,
                     height: 40,
@@ -95,12 +105,21 @@ class EntityRowTile extends StatelessWidget {
                       color: colors.surface,
                       borderRadius: AppRadii.tileRadius,
                     ),
+                    alignment: Alignment.center,
                     child: ExcludeSemantics(
-                      child: Icon(
-                        icon,
-                        size: 20,
-                        color: foreground ?? colors.onSurfaceVariant,
-                      ),
+                      child: initials != null
+                          ? Text(
+                              initials!,
+                              textScaler: TextScaler.noScaling,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: foreground ?? colors.onSurfaceVariant,
+                              ),
+                            )
+                          : Icon(
+                              icon,
+                              size: 20,
+                              color: foreground ?? colors.onSurfaceVariant,
+                            ),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.s16),

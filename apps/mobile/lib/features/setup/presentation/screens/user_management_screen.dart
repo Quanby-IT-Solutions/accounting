@@ -4,11 +4,16 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/staff_users.dart';
 import 'package:mobile/features/setup/presentation/providers/staff_users_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/staff_access_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/staff_user_form_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 enum _Status {
@@ -80,17 +85,12 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'User Management',
-                style: theme.textTheme.headlineSmall,
-              ),
-            ),
-            const SizedBox(height: 12),
             if (availability != ActionAvailability.hidden &&
                 availability != ActionAvailability.readOnly)
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
                 onPressed: availability == ActionAvailability.enabled
                     ? () => _open(null)
                     : null,
@@ -102,20 +102,17 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
               Text(
                 disabledReason(availability) ??
                     'Only a company Admin can manage users.',
-                style: theme.textTheme.bodySmall,
+                style: AppTypography.helper(theme),
               ),
             ],
+            const SizedBox(height: 12),
             // Staff page grants and branch (SET-10).
             const StaffAccessEntry(),
             const SizedBox(height: 12),
-            TextField(
+            ListSearchField(
               controller: _search,
+              labelText: 'Search users',
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Search users',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
-              ),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -184,33 +181,50 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
   List<Widget> _rows(List<StaffUser> users, String selfId) {
     final shown = users.where((u) => _matches(u, _role, _status)).toList();
     if (shown.isEmpty) {
+      final filtered =
+          _search.text.trim().isNotEmpty ||
+          _role != null ||
+          _status != _Status.all;
       return [
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('No users match.', textAlign: TextAlign.center),
+        AppEmptyState(
+          kind: filtered ? EmptyKind.noMatch : EmptyKind.noData,
+          message: 'No users match.',
+          onClearFilters: () => setState(() {
+            _search.clear();
+            _role = null;
+            _status = _Status.all;
+          }),
         ),
       ];
     }
     return [
-      for (final user in shown)
-        Card(
-          child: ListTile(
-            onTap: () => _open(user),
-            title: Text(user.id == selfId ? '${user.name} (you)' : user.name),
-            subtitle: Text(
-              [
-                user.email,
-                [
-                  user.role.label,
-                  if (user.position.isNotEmpty) user.position,
-                  if (user.isSuspended) 'Inactive',
-                  if (user.locked) 'Locked',
-                ].join(' · '),
-              ].join('\n'),
+      GroupedListCard(
+        dividerIndent: 72,
+        children: [
+          for (final user in shown)
+            EntityRowTile(
+              onTap: () => _open(user),
+              icon: Icons.person_outline,
+              title: user.id == selfId ? '${user.name} (you)' : user.name,
+              subtitle: user.email,
+              thirdLine: [
+                user.role.label,
+                if (user.position.isNotEmpty) user.position,
+                if (user.locked) 'Locked',
+              ].join(' · '),
+              footer: [
+                if (user.isSuspended)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: StatusPill('Inactive'),
+                    ),
+                  ),
+              ],
             ),
-            isThreeLine: true,
-          ),
-        ),
+        ],
+      ),
     ];
   }
 }

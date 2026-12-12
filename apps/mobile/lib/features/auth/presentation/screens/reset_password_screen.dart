@@ -5,6 +5,8 @@ import 'package:mobile/features/auth/data/password_recovery_repository.dart';
 import 'package:mobile/features/auth/domain/password_policy.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/utils/password_recovery_message.dart';
+import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
+import 'package:mobile/features/auth/presentation/widgets/password_checklist.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
 
 /// Finishes a password reset from the emailed link (ACC-3).
@@ -111,63 +113,41 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
       child: const Text('Request a new link'),
     ),
     const SizedBox(height: 8),
-    TextButton(onPressed: _leave, child: const Text('Back to sign in')),
+    TextButton(
+      style: authLinkStyle,
+      onPressed: _leave,
+      child: const Text('Back to sign in'),
+    ),
   ];
 
   List<Widget> _form(ThemeData theme) {
     final failure = _failure;
     final mismatch = _confirm.text.isNotEmpty && !_matches;
     return [
-      Text(
-        'Set a new password for ${widget.email}.',
-        style: theme.textTheme.bodyLarge,
-      ),
-      const SizedBox(height: 24),
-      _passwordField(_next, 'New password'),
-      const SizedBox(height: 12),
-      for (final check in passwordChecks(_next.text))
-        Semantics(
-          label: '${check.label}: ${check.met ? 'met' : 'not met'}',
-          excludeSemantics: true,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(
-              children: [
-                Icon(
-                  check.met ? Icons.check_circle : Icons.radio_button_unchecked,
-                  size: 18,
-                  color: check.met
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.outline,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(check.label, style: theme.textTheme.bodySmall),
-                ),
-              ],
-            ),
+      AuthCard(
+        children: [
+          Text(
+            'Set a new password for ${widget.email}.',
+            style: theme.textTheme.bodyLarge,
           ),
-        ),
+          const SizedBox(height: 16),
+          _passwordField(_next, 'New password'),
+          const SizedBox(height: 12),
+          PasswordChecklist(password: _next.text),
+          const SizedBox(height: 16),
+          _passwordField(
+            _confirm,
+            'Confirm new password',
+            action: TextInputAction.done,
+            errorText: mismatch ? 'The passwords do not match.' : null,
+          ),
+          if (failure != null) ...[
+            const SizedBox(height: 12),
+            AuthError(resetCompletionFailureMessage(failure)),
+          ],
+        ],
+      ),
       const SizedBox(height: 16),
-      _passwordField(
-        _confirm,
-        'Confirm new password',
-        action: TextInputAction.done,
-        errorText: mismatch ? 'The passwords do not match.' : null,
-      ),
-      if (failure != null) ...[
-        const SizedBox(height: 16),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            resetCompletionFailureMessage(failure),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-        ),
-      ],
-      const SizedBox(height: 24),
       AppButton(
         onPressed: _canSubmit ? _submit : null,
         isLoading: _saving,
@@ -175,6 +155,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
       ),
       const SizedBox(height: 8),
       TextButton(
+        style: authLinkStyle,
         onPressed: _saving ? null : _leave,
         child: const Text('Back to sign in'),
       ),
@@ -222,22 +203,12 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
       children = _form(theme);
     }
 
-    return Scaffold(
+    return AuthShell(
       appBar: AppBar(
         title: const Text('Reset password'),
         automaticallyImplyLeading: false,
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: AutofillGroup(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
-            ),
-          ),
-        ),
-      ),
+      children: children,
     );
   }
 }

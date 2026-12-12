@@ -6,6 +6,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/tax_settings.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/tax_settings_provider.dart';
@@ -13,6 +14,11 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
@@ -103,43 +109,7 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
         onRefresh: () => ref.refresh(taxSettingsProvider.future),
         child: ListView(
           padding: const EdgeInsets.all(16),
-          children: [
-            Semantics(
-              header: true,
-              child: Text('Tax Settings', style: theme.textTheme.headlineSmall),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Changes apply to new invoices only. Issued invoices keep '
-              'their amounts.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            if (availability != ActionAvailability.hidden &&
-                availability != ActionAvailability.readOnly)
-              FilledButton.icon(
-                onPressed: availability == ActionAvailability.enabled
-                    ? () => _open(null)
-                    : null,
-                icon: const Icon(Icons.add),
-                label: const Text('Add tax code'),
-              ),
-            if (availability != ActionAvailability.enabled) ...[
-              const SizedBox(height: 8),
-              Text(
-                disabledReason(availability) ??
-                    'Your account can view tax settings but not change them.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show archived'),
-              value: _showArchived,
-              onChanged: (value) => setState(() => _showArchived = value),
-            ),
-            ..._rows(value),
-          ],
+          children: _content(value, availability, theme),
         ),
       ),
       AsyncError(:final error) => StateView(
@@ -150,51 +120,75 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     };
   }
 
-  List<Widget> _rows(List<TaxConfiguration> all) {
+  List<Widget> _content(
+    List<TaxConfiguration> all,
+    ActionAvailability availability,
+    ThemeData theme,
+  ) {
     final shown = all.where((t) => _showArchived || t.active).toList();
-    if (shown.isEmpty) {
-      return [
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('No tax codes yet.', textAlign: TextAlign.center),
-        ),
-      ];
-    }
-    return [
-      for (final tax in shown)
-        Card(
-          child: ListTile(
-            onTap: () => _open(tax),
-            title: Text('${tax.code} · ${tax.name}'),
-            subtitle: Text('${tax.taxType} · ${tax.rate}%'),
-            trailing: Wrap(
-              spacing: 4,
-              direction: Axis.vertical,
-              crossAxisAlignment: WrapCrossAlignment.end,
-              children: [
-                if (tax.isDefault) const _Tag('Default'),
-                if (!tax.active) _Tag(tax.status),
-              ],
+    final add =
+        availability != ActionAvailability.hidden &&
+            availability != ActionAvailability.readOnly
+        ? FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
             ),
-          ),
+            onPressed: availability == ActionAvailability.enabled
+                ? () => _open(null)
+                : null,
+            icon: const Icon(Icons.add),
+            label: const Text('Add tax code'),
+          )
+        : null;
+    return [
+      Text(
+        'Changes apply to new invoices only. Issued invoices keep '
+        'their amounts.',
+        style: AppTypography.helper(theme),
+      ),
+      const SizedBox(height: 12),
+      // With nothing to list, the one Add button follows the empty card.
+      if (add != null && shown.isNotEmpty) add,
+      if (availability != ActionAvailability.enabled) ...[
+        const SizedBox(height: 8),
+        Text(
+          disabledReason(availability) ??
+              'Your account can view tax settings but not change them.',
+          style: theme.textTheme.bodySmall,
         ),
+      ],
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Show archived'),
+        value: _showArchived,
+        onChanged: (value) => setState(() => _showArchived = value),
+      ),
+      if (shown.isNotEmpty)
+        GroupedListCard(children: [for (final tax in shown) _row(tax)])
+      else ...[
+        const AppEmptyState(
+          kind: EmptyKind.noData,
+          message: 'No tax codes yet.',
+        ),
+        if (add != null) ...[const SizedBox(height: 12), add],
+      ],
     ];
   }
-}
 
-class _Tag extends StatelessWidget {
-  const _Tag(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(
-      border: Border.all(color: Theme.of(context).colorScheme.outline),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+  Widget _row(TaxConfiguration tax) => EntityRowTile(
+    title: '${tax.code} · ${tax.name}',
+    subtitle: tax.taxType,
+    figure: '${tax.rate}%',
+    status: tax.active ? 'Active' : tax.status,
+    statusTone: tax.active ? StatusTone.info : StatusTone.neutral,
+    footer: [
+      if (tax.isDefault)
+        const Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: StatusPill('Default', tone: StatusTone.tag),
+        ),
+    ],
+    onTap: () => _open(tax),
   );
 }
 
@@ -236,6 +230,12 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
   String? _banner;
   bool _busy = false;
   Object? _workspace;
+  final _formScroll = ScrollController();
+
+  /// The banner sits at the top of the form; Save is pinned at the bottom.
+  void _showBanner() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (_formScroll.hasClients) _formScroll.jumpTo(0);
+  });
 
   /// The intent's key, kept until the server answers (P08, P09).
   String? _key;
@@ -278,6 +278,7 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
 
   @override
   void dispose() {
+    _formScroll.dispose();
     for (final c in _text.values) {
       c.dispose();
     }
@@ -350,6 +351,7 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
               : 'Not saved. Your entries are kept. Try again.';
         }
       });
+      _showBanner();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -368,6 +370,7 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
           ..addAll(errors);
         _banner = 'Not saved. Check the highlighted fields.';
       });
+      _showBanner();
       return;
     }
     final repository = ref.read(taxSettingsRepositoryProvider);
@@ -449,20 +452,51 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
         ),
         title: Text(saved == null ? 'Add tax code' : 'Tax code'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (availability != ActionAvailability.enabled)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                disabledReason(availability) ??
-                    'Your account can view this tax code but not change it.',
-                style: theme.textTheme.bodySmall,
+      body: SectionedFormLayout(
+        controller: _formScroll,
+        banner: _banner == null ? null : FormErrorBanner(message: _banner!),
+        footer:
+            availability == ActionAvailability.hidden ||
+                availability == ActionAvailability.readOnly
+            ? null
+            : StickyFormFooter(
+                status: saved == null
+                    ? null
+                    : _guardDirty
+                    ? 'Unsaved changes'
+                    : 'All changes saved',
+                primaryLabel: _busy
+                    ? 'Saving…'
+                    : saved == null
+                    ? 'Add tax code'
+                    : 'Save tax code',
+                onPrimary: canEdit ? _save : null,
+                secondaryLabel: saved == null
+                    ? null
+                    : saved.active
+                    ? 'Archive tax code'
+                    : 'Restore tax code',
+                onSecondary: canEdit && saved != null
+                    ? () => _setStatus(saved.active ? 'Archived' : 'Active')
+                    : null,
               ),
+        sections: [
+          if (availability != ActionAvailability.enabled)
+            Text(
+              disabledReason(availability) ??
+                  'Your account can view this tax code but not change it.',
+              style: theme.textTheme.bodySmall,
             ),
-          for (final (key, label, keyboard) in _textFields) ...[
-            if (key == 'rate') ...[
+          FormSection(
+            title: 'Code',
+            children: [
+              for (final key in const ['code', 'name', 'taxNotes'])
+                _field(key, canEdit),
+            ],
+          ),
+          FormSection(
+            title: 'Treatment',
+            children: [
               _choice(
                 'Treatment',
                 'taxType',
@@ -471,34 +505,15 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
                 canEdit,
                 (v) => _taxType = v,
               ),
-              const SizedBox(height: 12),
+              _field('rate', canEdit),
+              _field('discountVatRule', canEdit),
             ],
-            if (keyboard == TextInputType.datetime)
-              CalendarDateField(
-                label: label,
-                controller: _text[key]!,
-                enabled: canEdit,
-                clearable: key == 'effectiveTo',
-                errorText: _errors[key],
-                errorMaxLines: 3,
-                onChanged: (_) => _clearError(key),
-              )
-            else
-              TextFormField(
-                controller: _text[key],
-                enabled: canEdit,
-                keyboardType: keyboard,
-                onChanged: (_) => _clearError(key),
-                maxLines: key == 'taxNotes' ? null : 1,
-                decoration: InputDecoration(
-                  labelText: label,
-                  errorText: _errors[key],
-                  errorMaxLines: 3,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            const SizedBox(height: 12),
-            if (key == 'effectiveTo') ...[
+          ),
+          FormSection(
+            title: 'Validity',
+            children: [
+              _field('effectiveFrom', canEdit),
+              _field('effectiveTo', canEdit),
               _choice(
                 'Default tax code',
                 'isDefault',
@@ -507,46 +522,37 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
                 canEdit,
                 (v) => _isDefault = v,
               ),
-              const SizedBox(height: 12),
             ],
-          ],
-          if (_banner case final banner?)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                banner,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
-          const SizedBox(height: 12),
-          if (availability != ActionAvailability.hidden &&
-              availability != ActionAvailability.readOnly) ...[
-            FilledButton(
-              onPressed: canEdit ? _save : null,
-              child: Text(
-                _busy
-                    ? 'Saving…'
-                    : saved == null
-                    ? 'Add tax code'
-                    : 'Save tax code',
-              ),
-            ),
-            if (saved != null) ...[
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: canEdit
-                    ? () => _setStatus(saved.active ? 'Archived' : 'Active')
-                    : null,
-                child: Text(
-                  saved.active ? 'Archive tax code' : 'Restore tax code',
-                ),
-              ),
-            ],
-          ],
-          const SizedBox(height: 24),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _field(String key, bool canEdit) {
+    final (_, label, keyboard) = _textFields.firstWhere((f) => f.$1 == key);
+    if (keyboard == TextInputType.datetime) {
+      return CalendarDateField(
+        label: label,
+        controller: _text[key]!,
+        enabled: canEdit,
+        clearable: key == 'effectiveTo',
+        errorText: _errors[key],
+        errorMaxLines: 3,
+        onChanged: (_) => _clearError(key),
+      );
+    }
+    return TextFormField(
+      controller: _text[key],
+      enabled: canEdit,
+      keyboardType: keyboard,
+      onChanged: (_) => _clearError(key),
+      maxLines: key == 'taxNotes' ? null : 1,
+      decoration: InputDecoration(
+        labelText: label,
+        errorText: _errors[key],
+        errorMaxLines: 3,
+        border: const OutlineInputBorder(),
       ),
     );
   }

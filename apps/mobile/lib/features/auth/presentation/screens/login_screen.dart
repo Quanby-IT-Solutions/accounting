@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/features/account_deletion/presentation/widgets/account_deletion_notice.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
+import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -30,6 +32,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// An account was just created here but not signed in (ACC-4).
   bool _justRegistered = false;
 
+  /// The last sign-in failure, in the app's own words.
+  String? _error;
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +57,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _handleSignIn() async {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
+    setState(() => _error = null);
 
     // An account with two-factor continues on the code screen: the router
     // moves there once the server asks for a code.
@@ -89,14 +95,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     // Show a fixed, mapped string. Never `toString()`, and never the
     // server's own text: `error.message` embeds the host and port it tried
     // to reach, which then lands in a user's screenshot.
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(authErrorMessage(error)),
-        ),
-      );
+    setState(() => _error = authErrorMessage(error));
   }
 
   @override
@@ -104,146 +103,141 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final authState = ref.watch(authStateProvider);
     final isLoading = authState.isLoading;
     final theme = Theme.of(context);
+    final error = _error;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Icon(
-                    Icons.receipt_long_rounded,
-                    size: 64,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(height: 32),
-                  Text(
-                    'Quanby E-Invoicing',
-                    style: theme.textTheme.headlineLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.9),
-                      letterSpacing: -0.5,
-                      height: 1.1,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Sign in with your accounting account',
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                      height: 1.47,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 48),
-                  if (_justRegistered) ...[
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        'Your account was created, but you are not signed in '
-                        'yet. Sign in to continue.',
-                        style: theme.textTheme.bodyMedium,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  const AccountDeletionNotice(),
-                  AppTextField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.email],
-                    labelText: 'Email',
-                    prefixIcon: const Icon(Icons.email_outlined),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Email is required';
-                      }
-                      if (!value.contains('@')) {
-                        return 'Enter a valid email';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  AppTextField(
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    textInputAction: TextInputAction.done,
-                    autofillHints: const [AutofillHints.password],
-                    labelText: 'Password',
-                    prefixIcon: const Icon(Icons.lock_outlined),
-                    suffixIcon: IconButton(
-                      // REL-2: a label for TalkBack and VoiceOver.
-                      tooltip: _obscurePassword
-                          ? 'Show password'
-                          : 'Hide password',
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_off
-                            : Icons.visibility,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _obscurePassword = !_obscurePassword;
-                        });
-                      },
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Password is required';
-                      }
-                      return null;
-                    },
-                    onFieldSubmitted: (_) => _handleSignIn(),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Keep me signed in'),
-                    subtitle: const Text(
-                      'Turn off on a shared phone: you are signed out when '
-                      'the app closes.',
-                    ),
-                    value: _rememberMe,
-                    onChanged: isLoading
-                        ? null
-                        : (value) => setState(() => _rememberMe = value),
-                  ),
-                  const SizedBox(height: 24),
-                  AppButton(
-                    onPressed: isLoading ? null : _handleSignIn,
-                    isLoading: isLoading,
-                    child: const Text('Sign in'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: isLoading
-                        ? null
-                        : () => context.push(
-                            '/forgot-password',
-                            extra: _emailController.text.trim(),
-                          ),
-                    child: const Text('Forgot password?'),
-                  ),
-                  TextButton(
-                    onPressed: isLoading
-                        ? null
-                        : () => context.go(AppRoutes.register),
-                    child: const Text('Create account'),
-                  ),
-                ],
-              ),
+    return Form(
+      key: _formKey,
+      child: AuthShell(
+        children: [
+          ExcludeSemantics(
+            child: Icon(
+              Icons.receipt_long_rounded,
+              size: 56,
+              color: theme.colorScheme.primary,
             ),
           ),
-        ),
+          const SizedBox(height: AppSpacing.s16),
+          Semantics(
+            header: true,
+            child: Text(
+              'Quanby E-Invoicing',
+              style: AppTypography.screenTitle(
+                theme,
+              ).copyWith(fontWeight: AppTypography.screenTitleEmphasis),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s8),
+          Text(
+            'Sign in with your accounting account',
+            style: theme.textTheme.bodyLarge?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.s24),
+          if (_justRegistered) ...[
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'Your account was created, but you are not signed in '
+                'yet. Sign in to continue.',
+                style: theme.textTheme.bodyMedium,
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s16),
+          ],
+          const AccountDeletionNotice(),
+          AuthCard(
+            children: [
+              AppTextField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.email],
+                labelText: 'Email',
+                prefixIcon: const Icon(Icons.email_outlined),
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Email is required';
+                  }
+                  if (!value.contains('@')) {
+                    return 'Enter a valid email';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppSpacing.s16),
+              AppTextField(
+                controller: _passwordController,
+                obscureText: _obscurePassword,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.password],
+                labelText: 'Password',
+                prefixIcon: const Icon(Icons.lock_outlined),
+                suffixIcon: IconButton(
+                  // REL-2: a label for TalkBack and VoiceOver.
+                  tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                  icon: Icon(
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _obscurePassword = !_obscurePassword;
+                    });
+                  },
+                ),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Password is required';
+                  }
+                  return null;
+                },
+                onFieldSubmitted: (_) => _handleSignIn(),
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Keep me signed in'),
+                subtitle: const Text(
+                  'Turn off on a shared phone: you are signed out when '
+                  'the app closes.',
+                ),
+                value: _rememberMe,
+                onChanged: isLoading
+                    ? null
+                    : (value) => setState(() => _rememberMe = value),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: AppSpacing.s8),
+                AuthError(error),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          AppButton(
+            onPressed: isLoading ? null : _handleSignIn,
+            isLoading: isLoading,
+            child: const Text('Sign in'),
+          ),
+          const SizedBox(height: AppSpacing.s8),
+          TextButton(
+            style: authLinkStyle,
+            onPressed: isLoading
+                ? null
+                : () => context.push(
+                    '/forgot-password',
+                    extra: _emailController.text.trim(),
+                  ),
+            child: const Text('Forgot password?'),
+          ),
+          TextButton(
+            style: authLinkStyle,
+            onPressed: isLoading ? null : () => context.go(AppRoutes.register),
+            child: const Text('Create account'),
+          ),
+        ],
       ),
     );
   }

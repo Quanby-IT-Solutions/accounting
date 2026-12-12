@@ -8,12 +8,15 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -178,69 +181,38 @@ class OfflinePreparationScreen extends ConsumerWidget {
     final prepared = lease.value?.snapshot;
     final ready = ref.watch(offlineCaptureReadyProvider);
 
-    Widget row(String label, String value) => Semantics(
-      container: true,
-      label: '$label, $value',
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Text(label)),
-            const SizedBox(width: 12),
-            Flexible(child: Text(value, textAlign: TextAlign.end)),
-          ],
-        ),
-      ),
-    );
+    final status = ready
+        ? 'Offline capture is ready.'
+        : lease.value?.expired == true
+        ? 'The offline preparation expired. Prepare again while online.'
+        : 'Offline capture is off: this phone is not prepared for this '
+              'workspace.';
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Prepare for offline',
-            style: theme.textTheme.headlineSmall,
+    return ActionFooterLayout(
+      actions: [
+        if (state.failure case final failure?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                failure.message,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Prepare while online to keep drafting invoices during an outage. '
-          'Only drafts can be captured offline; nothing is issued on this '
-          'phone. The preparation lasts 24 hours or until your session ends, '
-          'whichever is earlier.',
-          style: theme.textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 16),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            ready
-                ? 'Offline capture is ready.'
-                : lease.value?.expired == true
-                ? 'The offline preparation expired. Prepare again while '
-                      'online.'
-                : 'Offline capture is off: this phone is not prepared for '
-                      'this workspace.',
-            style: theme.textTheme.titleMedium,
+        if (disabledReason(availability) case final reason?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(reason, style: theme.textTheme.bodySmall),
+            ),
           ),
-        ),
-        if (prepared != null) ...[
-          const SizedBox(height: 8),
-          row('User', _snapshotName(prepared) ?? workspace.userId),
-          row('Company', workspace.companyName),
-          row('Branch', workspace.branchName),
-          row(
-            'Expires',
-            '${formatManilaInstant(prepared.leaseExpiresAt)}, Philippine time',
-          ),
-          row('Revision', '${prepared.revision}'),
-        ],
-        const SizedBox(height: 24),
         FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
           onPressed: enabled
               ? () => ref.read(offlinePreparationProvider.notifier).prepare()
               : null,
@@ -258,28 +230,60 @@ class OfflinePreparationScreen extends ConsumerWidget {
                 : 'Prepare again',
           ),
         ),
-        if (disabledReason(availability) case final reason?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(reason, style: theme.textTheme.bodySmall),
+      ],
+      builder: (context, inline) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: [
+          if (!ready) ...[
+            ClipRRect(
+              borderRadius: AppRadii.tileRadius,
+              child: AppOfflineBanner(message: status),
             ),
-          ),
-        if (state.failure case final failure?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                failure.message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
+            const SizedBox(height: 16),
+          ],
+          Material(
+            color: theme.colorScheme.surfaceContainer,
+            borderRadius: AppRadii.cardRadius,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (ready) ...[
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(status, style: theme.textTheme.titleMedium),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Text(
+                    'Prepare while online to keep drafting invoices during '
+                    'an outage. Only drafts can be captured offline; nothing '
+                    'is issued on this phone. The preparation lasts 24 hours '
+                    'or until your session ends, whichever is earlier.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
               ),
             ),
           ),
-      ],
+          if (prepared != null) ...[
+            const SizedBox(height: 16),
+            OfflineFactsCard([
+              ('User', _snapshotName(prepared) ?? workspace.userId),
+              ('Company', workspace.companyName),
+              ('Branch', workspace.branchName),
+              (
+                'Expires',
+                '${formatManilaInstant(prepared.leaseExpiresAt)}, '
+                    'Philippine time',
+              ),
+              ('Revision', '${prepared.revision}'),
+            ]),
+          ],
+          ...inline,
+        ],
+      ),
     );
   }
 }

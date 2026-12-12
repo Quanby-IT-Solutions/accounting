@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
+import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
 
 /// The emailed sign-in code for an account with two-factor (ACC-1, M01, G02).
@@ -145,82 +146,68 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         ? 'Resend code in $_cooldownSeconds s'
         : 'Resend code';
 
-    return Scaffold(
+    return AuthShell(
       appBar: AppBar(title: const Text('Verify it’s you')),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Icon(
-                  Icons.mark_email_read_outlined,
-                  size: 56,
-                  color: theme.colorScheme.primary,
-                  semanticLabel: 'Email',
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  _sent
-                      ? 'We emailed a 6-digit code to ${email ?? 'your address'}. '
-                            'It expires in 5 minutes.'
-                      : 'Sending a 6-digit code to ${email ?? 'your address'}…',
-                  style: theme.textTheme.bodyLarge,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 32),
-                TextField(
-                  controller: _code,
-                  focusNode: _codeFocus,
-                  keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.done,
-                  autofillHints: const [AutofillHints.oneTimeCode],
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
-                  decoration: const InputDecoration(
-                    labelText: '6-digit code',
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _verify(),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _error!,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 24),
-                AppButton(
-                  onPressed: _code.text.length == 6 && !_verifying
-                      ? _verify
-                      : null,
-                  isLoading: _verifying,
-                  child: const Text('Verify'),
-                ),
-                const SizedBox(height: 12),
-                TextButton(
-                  onPressed: canResend ? _send : null,
-                  child: Text(resendLabel),
-                ),
-                TextButton(
-                  onPressed: _verifying ? null : _useAnotherAccount,
-                  child: const Text('Use a different account'),
-                ),
-              ],
-            ),
-          ),
+      children: [
+        Icon(
+          Icons.mark_email_read_outlined,
+          size: 56,
+          color: theme.colorScheme.primary,
+          semanticLabel: 'Email',
         ),
-      ),
+        const SizedBox(height: 16),
+        Text(
+          _sent
+              ? 'We emailed a 6-digit code to ${email ?? 'your address'}. '
+                    'It expires in 5 minutes.'
+              : 'Sending a 6-digit code to ${email ?? 'your address'}…',
+          style: theme.textTheme.bodyLarge,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 24),
+        AuthCard(
+          children: [
+            TextField(
+              controller: _code,
+              focusNode: _codeFocus,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.oneTimeCode],
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(6),
+              ],
+              decoration: const InputDecoration(
+                labelText: '6-digit code',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _verify(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              AuthError(_error!),
+            ],
+          ],
+        ),
+        const SizedBox(height: 16),
+        AppButton(
+          onPressed: _code.text.length == 6 && !_verifying ? _verify : null,
+          isLoading: _verifying,
+          child: const Text('Verify'),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          style: authLinkStyle,
+          onPressed: canResend ? _send : null,
+          child: Text(resendLabel),
+        ),
+        TextButton(
+          style: authLinkStyle,
+          onPressed: _verifying ? null : _useAnotherAccount,
+          child: const Text('Use a different account'),
+        ),
+      ],
     );
   }
 }

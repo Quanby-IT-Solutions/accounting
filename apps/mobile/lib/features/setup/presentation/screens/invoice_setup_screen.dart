@@ -9,15 +9,21 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart'
     show PdfPages;
 import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/providers/invoice_template_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// The page grant the server checks on a template save.
@@ -54,58 +60,60 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
       if (previous?.companyId != next?.companyId) _format = null;
     });
     final data = ref.watch(invoiceTemplateProvider(_format));
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text('Invoice Setup', style: theme.textTheme.headlineSmall),
-          ),
-          const SizedBox(height: 12),
-          _Overview(
-            workspace: workspace,
-            numberDigits: data.value?.template.numberDigits,
-          ),
-          const SizedBox(height: 12),
-          _SetupLinks(access: access),
-          const SizedBox(height: 24),
-          Semantics(
-            header: true,
-            child: Text('Invoice template', style: theme.textTheme.titleMedium),
-          ),
-          const SizedBox(height: 8),
-          switch (data) {
-            AsyncData(:final value) => _TemplateForm(
-              // A new workspace or layout is a new form: nothing typed for
-              // another one survives (RF-2, P03).
-              key: ValueKey((workspace, value.format)),
-              data: value,
-              onFormat: (format) => setState(() => _format = format),
-              onSaved: () => ref.invalidate(invoiceTemplateProvider(_format)),
-            ),
-            AsyncError(:final error) => SizedBox(
-              height: 320,
-              child: StateView(
-                viewStateForError(error),
-                onRetry: () => ref.invalidate(invoiceTemplateProvider(_format)),
-              ),
-            ),
-            _ => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 12),
-                  Text('Checking the seller and loading the template…'),
-                ],
-              ),
-            ),
-          },
-        ],
+    final header = <Widget>[
+      Semantics(
+        header: true,
+        child: Text('Invoice Setup', style: theme.textTheme.headlineSmall),
       ),
+      const SizedBox(height: AppSpacing.s16),
+      _Overview(
+        workspace: workspace,
+        numberDigits: data.value?.template.numberDigits,
+      ),
+      const SizedBox(height: AppSpacing.s16),
+    ];
+    final links = _SetupLinks(access: access);
+
+    Widget scroll(Widget state) => ListView(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      children: [
+        ...header,
+        FormSection(title: 'Invoice template', children: [state]),
+        const SizedBox(height: AppSpacing.s16),
+        links,
+      ],
     );
+
+    return switch (data) {
+      AsyncData(:final value) => _TemplateForm(
+        // A new workspace or layout is a new form: nothing typed for
+        // another one survives (RF-2, P03).
+        key: ValueKey((workspace, value.format)),
+        data: value,
+        header: header,
+        links: links,
+        onFormat: (format) => setState(() => _format = format),
+        onSaved: () => ref.invalidate(invoiceTemplateProvider(_format)),
+      ),
+      AsyncError(:final error) => scroll(
+        SizedBox(
+          height: 320,
+          child: StateView(
+            viewStateForError(error),
+            onRetry: () => ref.invalidate(invoiceTemplateProvider(_format)),
+          ),
+        ),
+      ),
+      _ => scroll(
+        const Column(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 12),
+            Text('Checking the seller and loading the template…'),
+          ],
+        ),
+      ),
+    };
   }
 }
 
@@ -169,11 +177,10 @@ class _Overview extends ConsumerWidget {
       ];
     }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
+    return FormSection(
+      title: 'Current numbering',
+      children: [
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Company', style: theme.textTheme.labelMedium),
@@ -200,7 +207,7 @@ class _Overview extends ConsumerWidget {
             },
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -223,15 +230,17 @@ class _SetupLinks extends StatelessWidget {
             destination.visible(access))
           destination,
     ];
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+    if (links.isEmpty) return const SizedBox.shrink();
+    return GroupedListCard(
+      title: 'Numbering and company setup',
+      dividerIndent: 72,
       children: [
         for (final destination in links)
-          OutlinedButton.icon(
-            onPressed: () => context.go(destination.path),
-            icon: Icon(destination.icon),
-            label: Text(destination.label),
+          EntityRowTile(
+            title: destination.label,
+            icon: destination.icon,
+            showChevron: true,
+            onTap: () => context.go(destination.path),
           ),
       ],
     );
@@ -242,11 +251,17 @@ class _TemplateForm extends ConsumerStatefulWidget {
   const _TemplateForm({
     super.key,
     required this.data,
+    required this.header,
+    required this.links,
     required this.onFormat,
     required this.onSaved,
   });
 
   final InvoiceTemplateData data;
+
+  /// What the screen shows above and below the template sections.
+  final List<Widget> header;
+  final Widget links;
   final ValueChanged<InvoiceFormat> onFormat;
   final VoidCallback onSaved;
 
@@ -280,6 +295,8 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
 
   /// Rebuilds the layout dropdown after a switch is cancelled.
   int _formatResets = 0;
+
+  final _scroll = ScrollController();
 
   InvoiceSeller get _seller => widget.data.seller;
 
@@ -361,6 +378,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     for (final controller in _controllers) {
       controller.dispose();
     }
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -406,6 +424,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         _brandError = 'Enter the company or brand name.';
         _banner = 'Not saved. Check the highlighted field.';
       });
+      _showBanner();
       return;
     }
     final ok = await _confirm(
@@ -458,6 +477,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
               : 'Not saved. Your entries are kept. Try again.';
         }
       });
+      _showBanner();
     } on MalformedInvoiceTemplate {
       if (_stillHere(workspace)) {
         setState(
@@ -469,6 +489,11 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// The error banner is at the top of the form.
+  void _showBanner() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _pickLogo() async {
@@ -588,171 +613,192 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
       required int max,
       int? lines = 1,
       String? error,
-    }) => Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: TextFormField(
-        controller: controller,
-        enabled: canEdit,
-        maxLines: lines,
-        inputFormatters: [LengthLimitingTextInputFormatter(max)],
-        decoration: decoration(label, error: error),
-      ),
+    }) => TextFormField(
+      controller: controller,
+      enabled: canEdit,
+      maxLines: lines,
+      inputFormatters: [LengthLimitingTextInputFormatter(max)],
+      decoration: decoration(label, error: error),
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            dirty
-                ? 'Unsaved changes'
-                : _justSaved
-                ? 'Saved'
-                : _loaded.id == null
-                ? 'Not saved yet'
-                : 'All changes saved',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: dirty ? theme.colorScheme.tertiary : null,
-            ),
-          ),
-        ),
-        if (availability != ActionAvailability.enabled || !templateGrant) ...[
-          const SizedBox(height: 8),
-          Text(
-            disabledReason(availability) ??
-                'Your account can view this template but not change it.',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-        if (formats.length > 1) ...[
-          const SizedBox(height: 12),
-          DropdownButtonFormField<InvoiceFormat>(
-            key: ValueKey('layout $_formatResets'),
-            initialValue: widget.data.format,
-            isExpanded: true,
-            decoration: decoration('Layout'),
-            items: [
-              for (final format in formats)
-                DropdownMenuItem(value: format, child: Text(format.label)),
-            ],
-            onChanged: _busy ? null : _pickFormat,
-          ),
-        ],
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('title $_title'),
-          initialValue: _title,
-          isExpanded: true,
-          decoration: decoration('Document title'),
-          items: [
-            for (final title in documentTitles)
-              DropdownMenuItem(value: title, child: Text(title)),
-          ],
-          onChanged: canEdit
-              ? (value) => _edit(() => _title = value ?? _title)
-              : null,
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<int>(
-          key: ValueKey('digits $_digits'),
-          initialValue: _digits,
-          isExpanded: true,
-          decoration: decoration(
-            'Invoice number digits',
-            helper: 'For new invoice numbers. Existing numbers stay the same.',
-          ),
-          items: [
-            for (
-              var digits = minInvoiceNumberDigits;
-              digits <= maxInvoiceNumberDigits;
-              digits++
-            )
-              DropdownMenuItem(value: digits, child: Text('$digits digits')),
-          ],
-          onChanged: canEdit
-              ? (value) => _edit(() => _digits = value ?? _digits)
-              : null,
-        ),
-        text(_brandName, 'Brand name', max: 80, error: _brandError),
-        const SizedBox(height: 12),
-        Text('Logo', style: theme.textTheme.labelMedium),
-        Text(_logoUrl.isEmpty ? 'No logo' : 'A logo is set'),
-        Wrap(
-          spacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: canEdit && !_uploading ? _pickLogo : null,
-              icon: const Icon(Icons.image_outlined),
-              label: Text(_uploading ? 'Uploading…' : 'Choose logo'),
-            ),
-            if (_logoUrl.isNotEmpty)
-              TextButton(
-                onPressed: canEdit && !_uploading
-                    ? () => _edit(() {
-                        _logoUrl = '';
-                        _logoAlt = '';
-                      })
-                    : null,
-                child: const Text('Remove logo'),
-              ),
-          ],
-        ),
-        if (_logoError case final error?)
-          Text(error, style: TextStyle(color: theme.colorScheme.error)),
-        const SizedBox(height: 16),
-        Text('Printed seller details', style: theme.textTheme.titleSmall),
-        text(_registeredName, 'Registered name', max: 120),
-        text(_tin, switch (registration) {
-          'non_vat' => 'NON-VAT REG TIN',
-          'vat' => 'VAT REG TIN',
-          _ => 'REG TIN',
-        }, max: 60),
-        text(_address, 'Registered address', max: 300, lines: null),
-        if (_banner case final banner?) ...[
-          const SizedBox(height: 12),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              banner,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 16),
-        if (availability != ActionAvailability.hidden &&
-            availability != ActionAvailability.readOnly &&
-            templateGrant) ...[
-          FilledButton(
+    final status = dirty
+        ? 'Unsaved changes'
+        : _justSaved
+        ? 'Saved'
+        : _loaded.id == null
+        ? 'Not saved yet'
+        : 'All changes saved';
+    final canChange =
+        availability != ActionAvailability.hidden &&
+        availability != ActionAvailability.readOnly &&
+        templateGrant;
+    return ActionFooterLayout(
+      actions: [
+        if (canChange)
+          SetupFooter(
+            status: status,
+            dirty: dirty,
+            primaryLabel: _busy ? 'Saving…' : 'Save Template',
             // A template that was never saved can be saved as shown.
-            onPressed: canEdit && !_uploading && (dirty || _loaded.id == null)
+            onPrimary: canEdit && !_uploading && (dirty || _loaded.id == null)
                 ? _save
                 : null,
-            child: Text(_busy ? 'Saving…' : 'Save Template'),
+            secondaryLabel: 'Discard',
+            onSecondary: canEdit && dirty ? _discard : null,
           ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: canEdit && dirty ? _discard : null,
-            child: const Text('Discard'),
-          ),
-          const SizedBox(height: 8),
-        ],
-        OutlinedButton.icon(
-          onPressed: previewBlocked == null ? _preview : null,
-          icon: const Icon(Icons.picture_as_pdf_outlined),
-          label: const Text('Preview PDF'),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          previewBlocked ??
-              'The preview is an example invoice with the saved seller details '
-                  'and logo. Save first to see changes to them.',
-          style: theme.textTheme.bodySmall,
-        ),
-        const SizedBox(height: 24),
       ],
+      builder: (context, inline) => ListView(
+        controller: _scroll,
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: [
+          ...widget.header,
+          if (!canChange) ...[
+            SetupStatusLine(status: status, dirty: dirty),
+            const SizedBox(height: AppSpacing.s8),
+          ],
+          if (availability != ActionAvailability.enabled || !templateGrant) ...[
+            Text(
+              disabledReason(availability) ??
+                  'Your account can view this template but not change it.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.s16),
+          ],
+          if (_banner case final banner?) ...[
+            FormErrorBanner(message: banner),
+            const SizedBox(height: AppSpacing.s16),
+          ],
+          FormSection(
+            title: 'Invoice template',
+            children: [
+              if (formats.length > 1)
+                DropdownButtonFormField<InvoiceFormat>(
+                  key: ValueKey('layout $_formatResets'),
+                  initialValue: widget.data.format,
+                  isExpanded: true,
+                  decoration: decoration('Layout'),
+                  items: [
+                    for (final format in formats)
+                      DropdownMenuItem(
+                        value: format,
+                        child: Text(format.label),
+                      ),
+                  ],
+                  onChanged: _busy ? null : _pickFormat,
+                ),
+              DropdownButtonFormField<String>(
+                key: ValueKey('title $_title'),
+                initialValue: _title,
+                isExpanded: true,
+                decoration: decoration('Document title'),
+                items: [
+                  for (final title in documentTitles)
+                    DropdownMenuItem(value: title, child: Text(title)),
+                ],
+                onChanged: canEdit
+                    ? (value) => _edit(() => _title = value ?? _title)
+                    : null,
+              ),
+              DropdownButtonFormField<int>(
+                key: ValueKey('digits $_digits'),
+                initialValue: _digits,
+                isExpanded: true,
+                decoration: decoration(
+                  'Invoice number digits',
+                  helper:
+                      'For new invoice numbers. Existing numbers stay the same.',
+                ),
+                items: [
+                  for (
+                    var digits = minInvoiceNumberDigits;
+                    digits <= maxInvoiceNumberDigits;
+                    digits++
+                  )
+                    DropdownMenuItem(
+                      value: digits,
+                      child: Text('$digits digits'),
+                    ),
+                ],
+                onChanged: canEdit
+                    ? (value) => _edit(() => _digits = value ?? _digits)
+                    : null,
+              ),
+              text(_brandName, 'Brand name', max: 80, error: _brandError),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Logo', style: theme.textTheme.labelMedium),
+                  Text(_logoUrl.isEmpty ? 'No logo' : 'A logo is set'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: canEdit && !_uploading ? _pickLogo : null,
+                        icon: const Icon(Icons.image_outlined),
+                        label: Text(_uploading ? 'Uploading…' : 'Choose logo'),
+                      ),
+                      if (_logoUrl.isNotEmpty)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                          ),
+                          onPressed: canEdit && !_uploading
+                              ? () => _edit(() {
+                                  _logoUrl = '';
+                                  _logoAlt = '';
+                                })
+                              : null,
+                          child: const Text('Remove logo'),
+                        ),
+                    ],
+                  ),
+                  if (_logoError case final error?)
+                    Text(
+                      error,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          FormSection(
+            title: 'Printed seller details',
+            children: [
+              text(_registeredName, 'Registered name', max: 120),
+              text(_tin, switch (registration) {
+                'non_vat' => 'NON-VAT REG TIN',
+                'vat' => 'VAT REG TIN',
+                _ => 'REG TIN',
+              }, max: 60),
+              text(_address, 'Registered address', max: 300, lines: null),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: previewBlocked == null ? _preview : null,
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: const Text('Preview PDF'),
+                  ),
+                  const SizedBox(height: AppSpacing.s4),
+                  Text(
+                    previewBlocked ??
+                        'The preview is an example invoice with the saved '
+                            'seller details and logo. Save first to see changes '
+                            'to them.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          widget.links,
+          ...inline,
+        ],
+      ),
     );
   }
 }

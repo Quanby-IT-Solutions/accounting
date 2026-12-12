@@ -8,11 +8,14 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart'
     show PdfPages;
 import 'package:mobile/features/offline/data/offline_reconciliation.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -110,22 +113,26 @@ class OfflineReconciliationScreen extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Offline numbers and reconciliation',
-              style: theme.textTheme.headlineSmall,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(_readOnlyNote, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 8),
-          Semantics(
-            container: true,
-            child: Text(
-              scope,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+          Material(
+            color: theme.colorScheme.surfaceContainer,
+            borderRadius: AppRadii.cardRadius,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(_readOnlyNote, style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 8),
+                  Semantics(
+                    container: true,
+                    child: Text(
+                      scope,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -139,7 +146,7 @@ class OfflineReconciliationScreen extends ConsumerWidget {
   List<Widget> _mappingSections(BuildContext context, WidgetRef ref) {
     final read = ref.watch(offlineReconciliationReadProvider);
     return [
-      const SizedBox(height: 16),
+      const SizedBox(height: AppSpacing.s28),
       ...read.when(
         skipLoadingOnRefresh: false,
         loading: () => [const StateView(ViewState.loading)],
@@ -155,15 +162,25 @@ class OfflineReconciliationScreen extends ConsumerWidget {
         data: (data) {
           if (data == null) return [const StateView(ViewState.loading)];
           return [
-            _SectionTitle('Offline invoice mappings', data.mappings.length),
+            OfflineSectionTitle(
+              'Offline invoice mappings (${data.mappings.length})',
+            ),
             if (data.mappings.isEmpty)
-              const _None('No offline invoices have synced in this scope.'),
-            for (final row in data.mappings) _MappingCard(row),
-            const SizedBox(height: 16),
-            _SectionTitle('Adjustment notices', data.notices.length),
+              const _None('No offline invoices have synced in this scope.')
+            else
+              OfflineChunkedCard<OfflineMapping>(
+                items: data.mappings,
+                rowBuilder: _MappingFacts.new,
+              ),
+            const SizedBox(height: AppSpacing.s28),
+            OfflineSectionTitle('Adjustment notices (${data.notices.length})'),
             if (data.notices.isEmpty)
-              const _None('No adjustment notices in this scope.'),
-            for (final notice in data.notices) _NoticeTile(notice),
+              const _None('No adjustment notices in this scope.')
+            else
+              OfflineChunkedCard<OfflineSyncNotice>(
+                items: data.notices,
+                rowBuilder: _NoticeTile.new,
+              ),
           ];
         },
       ),
@@ -173,8 +190,8 @@ class OfflineReconciliationScreen extends ConsumerWidget {
   List<Widget> _blockSection(BuildContext context, WidgetRef ref) {
     final read = ref.watch(offlineNumberBlocksProvider);
     return [
-      const SizedBox(height: 16),
-      _SectionTitleText('Historical reserved number blocks'),
+      const SizedBox(height: AppSpacing.s28),
+      const OfflineSectionTitle('Historical reserved number blocks'),
       const Text(
         'Retained as history. New reservations stay closed; the server '
         'assigns each official number when a draft syncs.',
@@ -194,36 +211,16 @@ class OfflineReconciliationScreen extends ConsumerWidget {
           if (blocks.isEmpty) {
             return [const _None('No reserved blocks are recorded.')];
           }
-          return [for (final block in blocks) _BlockCard(block)];
+          return [
+            OfflineChunkedCard<OfflineNumberBlock>(
+              items: blocks,
+              rowBuilder: _BlockFacts.new,
+            ),
+          ];
         },
       ),
     ];
   }
-}
-
-class _SectionTitleText extends StatelessWidget {
-  const _SectionTitleText(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Text(text, style: Theme.of(context).textTheme.titleMedium),
-    ),
-  );
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title, this.count);
-
-  final String title;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) => _SectionTitleText('$title ($count)');
 }
 
 class _None extends StatelessWidget {
@@ -232,68 +229,33 @@ class _None extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Text(text),
-  );
+  Widget build(BuildContext context) =>
+      AppEmptyState(kind: EmptyKind.noData, message: text);
 }
 
-/// A label and value read together by a screen reader.
-class _Fact extends StatelessWidget {
-  const _Fact(this.label, this.value);
-
-  final String label;
-  final String? value;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = this.value;
-    if (value == null || value.isEmpty) return const SizedBox.shrink();
-    return Semantics(
-      container: true,
-      label: '$label, $value',
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Text(label)),
-            const SizedBox(width: 12),
-            Flexible(child: Text(value, textAlign: TextAlign.end)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MappingCard extends StatelessWidget {
-  const _MappingCard(this.row);
+class _MappingFacts extends StatelessWidget {
+  const _MappingFacts(this.row);
 
   final OfflineMapping row;
 
   @override
   Widget build(BuildContext context) {
     final serial = row.finalNumber ?? row.invoiceNo;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Fact('Offline reference', row.provisionalNumber),
-            _Fact('Server serial', serial ?? 'Not assigned yet'),
-            _Fact('Status', row.status),
-            _Fact('Captured on device', _when(row.offlineCreatedAt)),
-            _Fact('Received by server', _when(row.syncedAt)),
-            _Fact('Device', row.deviceId),
-            if (row.renumberedAt != null)
-              _Fact('Serial changed', _when(row.renumberedAt)),
-            _Fact('Reason', row.reason),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OfflineFact('Offline reference', row.provisionalNumber),
+          OfflineFact('Server serial', serial ?? 'Not assigned yet'),
+          OfflineFact('Status', row.status),
+          OfflineFact('Captured on device', _when(row.offlineCreatedAt)),
+          OfflineFact('Received by server', _when(row.syncedAt)),
+          OfflineFact('Device', row.deviceId),
+          if (row.renumberedAt != null)
+            OfflineFact('Serial changed', _when(row.renumberedAt)),
+          OfflineFact('Reason', row.reason),
+        ],
       ),
     );
   }
@@ -305,43 +267,34 @@ class _NoticeTile extends StatelessWidget {
   final OfflineSyncNotice notice;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 8),
-    child: ListTile(
-      title: Text(notice.documentNo),
-      subtitle: Text(
-        '${notice.provisionalNumber} → ${notice.finalNumber ?? '—'}\n'
-        '${notice.outcome} · ${_when(notice.syncedAt)}',
-      ),
-      isThreeLine: true,
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go('$reconciliationPath/notices/${notice.id}'),
-    ),
+  Widget build(BuildContext context) => EntityRowTile(
+    title: notice.documentNo,
+    subtitle: '${notice.provisionalNumber} → ${notice.finalNumber ?? '—'}',
+    thirdLine: '${notice.outcome} · ${_when(notice.syncedAt)}',
+    showChevron: true,
+    onTap: () => context.go('$reconciliationPath/notices/${notice.id}'),
   );
 }
 
-class _BlockCard extends StatelessWidget {
-  const _BlockCard(this.block);
+class _BlockFacts extends StatelessWidget {
+  const _BlockFacts(this.block);
 
   final OfflineNumberBlock block;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 8),
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Fact('Block', '#${block.id}'),
-          _Fact('Reserved range', '${block.startNo}–${block.endNo}'),
-          _Fact('Recorded cursor', '${block.nextNo}'),
-          _Fact('Recorded unused', '${block.unused}'),
-          _Fact('Branch code', block.branchCode),
-          _Fact('Device', block.deviceId),
-          _Fact('Document type', block.documentType),
-        ],
-      ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(AppSpacing.s16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OfflineFact('Block', '#${block.id}'),
+        OfflineFact('Reserved range', '${block.startNo}–${block.endNo}'),
+        OfflineFact('Recorded cursor', '${block.nextNo}'),
+        OfflineFact('Recorded unused', '${block.unused}'),
+        OfflineFact('Branch code', block.branchCode),
+        OfflineFact('Device', block.deviceId),
+        OfflineFact('Document type', block.documentType),
+      ],
     ),
   );
 }
@@ -392,18 +345,14 @@ class OfflineNoticeScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          notice.documentName,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                      _Fact('Notice', notice.documentNo),
-                      _Fact('Offline reference', notice.provisionalNumber),
-                      _Fact('Server serial', notice.finalNumber),
-                      _Fact('Reason', notice.reason),
-                      _Fact('Outcome', notice.outcome),
+                      OfflineSectionTitle(notice.documentName),
+                      OfflineFactsCard([
+                        ('Notice', notice.documentNo),
+                        ('Offline reference', notice.provisionalNumber),
+                        ('Server serial', notice.finalNumber),
+                        ('Reason', notice.reason),
+                        ('Outcome', notice.outcome),
+                      ]),
                     ],
                   ),
                 ),

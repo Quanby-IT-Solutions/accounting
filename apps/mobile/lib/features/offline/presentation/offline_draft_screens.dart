@@ -8,14 +8,21 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -142,52 +149,60 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            widget.destination.label,
-            style: theme.textTheme.headlineSmall,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Drafts captured offline wait here. They are drafts only: nothing '
-          'is issued on this phone. Syncing sends each one once, in capture '
-          'order; each becomes a server draft to review and post online.',
-          style: theme.textTheme.bodyMedium,
-        ),
-        DestinationActions(widget.destination),
-        const SizedBox(height: 12),
-        FilledButton.tonalIcon(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed: sync.running || pending == 0 ? null : _sync,
-          icon: sync.running
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.sync),
-          label: Text(
-            sync.running
-                ? 'Syncing…'
-                : pending == 0
-                ? 'Nothing to sync'
-                : 'Sync now ($pending)',
-          ),
-        ),
-        if (sync.lastRun case final run? when run.sent > 0)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                'Last sync: ${run.synced} synced, ${run.failed} failed, '
-                '${run.unconfirmed} unconfirmed.',
-                style: theme.textTheme.bodyMedium,
-              ),
+        Material(
+          color: theme.colorScheme.surfaceContainer,
+          borderRadius: AppRadii.cardRadius,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.s16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Drafts captured offline wait here. They are drafts only: '
+                  'nothing is issued on this phone. Syncing sends each one '
+                  'once, in capture order; each becomes a server draft to '
+                  'review and post online.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                DestinationActions(widget.destination),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: sync.running || pending == 0 ? null : _sync,
+                  icon: sync.running
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.sync),
+                  label: Text(
+                    sync.running
+                        ? 'Syncing…'
+                        : pending == 0
+                        ? 'Nothing to sync'
+                        : 'Sync now ($pending)',
+                  ),
+                ),
+                if (sync.lastRun case final run? when run.sent > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        'Last sync: ${run.synced} synced, ${run.failed} '
+                        'failed, ${run.unconfirmed} unconfirmed.',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-        const SizedBox(height: 16),
+        ),
+        const SizedBox(height: AppSpacing.s28),
+        const OfflineSectionTitle('Offline drafts'),
         drafts.when(
           loading: () => const LinearProgressIndicator(),
           error: (_, _) => Text(
@@ -195,15 +210,14 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             style: theme.textTheme.bodyMedium,
           ),
           data: (list) => list.isEmpty
-              ? Text(
-                  'No offline drafts for this workspace.',
-                  style: theme.textTheme.bodyMedium,
+              ? const AppEmptyState(
+                  kind: EmptyKind.noData,
+                  icon: Icons.edit_note,
+                  message: 'No offline drafts for this workspace.',
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final draft in list) OfflineDraftTile(draft: draft),
-                  ],
+              : OfflineChunkedCard<OfflineDraft>(
+                  items: list,
+                  rowBuilder: (draft) => OfflineDraftTile(draft: draft),
                 ),
         ),
       ],
@@ -250,71 +264,98 @@ class OfflineDraftTile extends StatelessWidget {
         '$draftNotIssued. ${draft.offReference}. $state$mapping. Captured '
         '$captured (device time). $lines ${lines == 1 ? 'line' : 'lines'}.'
         '${error == null ? '' : ' $error'}';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              container: true,
-              label: summary,
-              excludeSemantics: true,
-              child: ListTile(
-                leading: Icon(switch (draft.status) {
-                  'synced' => Icons.cloud_done_outlined,
-                  'failed' => Icons.error_outline,
-                  'unconfirmed' => Icons.help_outline,
-                  _ => Icons.edit_note,
-                }),
-                title: const Text(draftNotIssued),
-                subtitle: Text(
-                  '${draft.offReference}\n$state$mapping\nCaptured '
-                  '$captured (device time) · $lines '
-                  '${lines == 1 ? 'line' : 'lines'}'
-                  '${error == null ? '' : '\n$error'}',
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const StatusPill(draftNotIssued, tone: StatusTone.neutral),
+        const SizedBox(height: AppSpacing.s8),
+        Text(
+          '${draft.offReference}\n$state$mapping\nCaptured '
+          '$captured (device time) · $lines '
+          '${lines == 1 ? 'line' : 'lines'}'
+          '${error == null ? '' : '\n$error'}',
+          style: AppTypography.helper(theme),
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            container: true,
+            label: summary,
+            excludeSemantics: true,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!stacked) ...[
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surface,
+                      borderRadius: AppRadii.tileRadius,
+                    ),
+                    child: Icon(
+                      switch (draft.status) {
+                        'synced' => Icons.cloud_done_outlined,
+                        'failed' => Icons.error_outline,
+                        'unconfirmed' => Icons.help_outline,
+                        _ => Icons.edit_note,
+                      },
+                      size: 20,
+                      color: draft.status == 'failed'
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.s16),
+                ],
+                Expanded(child: details),
+              ],
+            ),
+          ),
+          if (draft.status == 'synced' && draft.serverRecordId != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s8),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
                 ),
-                isThreeLine: true,
+                // The server draft's detail (INV-2, owner decision): its
+                // INV-8 entry says whether it can be edited and posted
+                // here; offline drafts are posted on the web for now.
+                onPressed: () =>
+                    context.push('/invoices/${draft.serverRecordId}'),
+                icon: const Icon(Icons.rate_review_outlined),
+                label: const Text('Review draft'),
               ),
             ),
-            if (draft.status == 'synced' && draft.serverRecordId != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                  ),
-                  // The server draft's detail (INV-2, owner decision): its
-                  // INV-8 entry says whether it can be edited and posted
-                  // here; offline drafts are posted on the web for now.
-                  onPressed: () =>
-                      context.push('/invoices/${draft.serverRecordId}'),
-                  icon: const Icon(Icons.rate_review_outlined),
-                  label: const Text('Review draft'),
+          if (draft.status == 'failed')
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s8),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
+                // A new operation (new UUID and reference); this one stays
+                // recorded as failed (AC5).
+                onPressed: () => context.push(
+                  '/more/offline-queue/new',
+                  extra: draft.payloadJson,
+                ),
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(
+                  'Edit as new draft',
+                  style: theme.textTheme.labelLarge,
                 ),
               ),
-            if (draft.status == 'failed')
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                  ),
-                  // A new operation (new UUID and reference); this one stays
-                  // recorded as failed (AC5).
-                  onPressed: () => context.push(
-                    '/more/offline-queue/new',
-                    extra: draft.payloadJson,
-                  ),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: Text(
-                    'Edit as new draft',
-                    style: theme.textTheme.labelLarge,
-                  ),
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -362,7 +403,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final payload = widget.prefill == null ? null : jsonDecode(widget.prefill!);
     if (payload is Map) {
       final customer = payload['customerId'];
-      if (customer is int) _customerId = customer;
+      if (customer is int) _customerId = _initialCustomer = customer;
       for (final line in payload['lineItems'] as List? ?? const []) {
         if (line is! Map) continue;
         final fields = _LineFields();
@@ -373,6 +414,37 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       }
     }
     if (_lines.isEmpty) _lines.add(_LineFields());
+    _initial = _entered;
+  }
+
+  /// What was on the form when it opened, to know whether leaving loses
+  /// input (U2).
+  late final String _initial;
+  int? _initialCustomer;
+  final _scroll = ScrollController();
+
+  String get _entered => jsonEncode([
+    for (final l in _lines)
+      [l.description.text, l.quantity.text, l.unitPrice.text],
+  ]);
+
+  bool get _dirty =>
+      _saved == null &&
+      (_entered != _initial || _customerId != _initialCustomer);
+
+  void _refuse(OfflineDraftProblem problem) {
+    setState(() {
+      _saving = false;
+      _problem = problem;
+    });
+    // The banner is at the top of the form.
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: AppMotion.of(context, AppMotion.durationStandard),
+        curve: AppMotion.enterCurve,
+      );
+    }
   }
 
   OfflineDraftProblem? _problem;
@@ -384,6 +456,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     for (final line in _lines) {
       line.dispose();
     }
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -397,17 +470,17 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         access == null ||
         !access.can(Capability.invoiceDraftWrite) ||
         !ref.read(offlineCaptureReadyProvider)) {
-      setState(() => _problem = OfflineDraftProblem.notReady);
+      _refuse(OfflineDraftProblem.notReady);
       return;
     }
     if (customers.isEmpty) {
-      setState(() => _problem = OfflineDraftProblem.noCustomers);
+      _refuse(OfflineDraftProblem.noCustomers);
       return;
     }
     final customer = _customerId ?? customers.first.id;
     final lines = [for (final l in _lines) l.line];
     if (lines.any((l) => !l.valid)) {
-      setState(() => _problem = OfflineDraftProblem.lines);
+      _refuse(OfflineDraftProblem.lines);
       return;
     }
     setState(() {
@@ -418,10 +491,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final store = ref.read(offlineDraftStoreProvider);
     try {
       if (await store.unsynced(context) >= maxUnsyncedDrafts) {
-        setState(() {
-          _saving = false;
-          _problem = OfflineDraftProblem.tooMany;
-        });
+        if (mounted) _refuse(OfflineDraftProblem.tooMany);
         return;
       }
       final capturedAt = DateTime.now().toUtc();
@@ -436,10 +506,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       );
       final json = canonicalJson(payload);
       if (utf8.encode(json).length > maxPayloadBytes) {
-        setState(() {
-          _saving = false;
-          _problem = OfflineDraftProblem.tooLarge;
-        });
+        if (mounted) _refuse(OfflineDraftProblem.tooLarge);
         return;
       }
       final saved = await store.capture(
@@ -457,10 +524,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _problem = OfflineDraftProblem.notReady;
-      });
+      _refuse(OfflineDraftProblem.notReady);
     }
   }
 
@@ -480,7 +544,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             child: Text('Saved offline', style: theme.textTheme.headlineSmall),
           ),
           const SizedBox(height: 12),
-          OfflineDraftTile(draft: saved),
+          GroupedListCard(children: [OfflineDraftTile(draft: saved)]),
           const SizedBox(height: 12),
           Text(
             'It is saved on this phone only. It will be sent when you sync '
@@ -510,126 +574,147 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       );
     }
     final selected = _customerId ?? customers.firstOrNull?.id;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'New offline draft',
-            style: theme.textTheme.headlineSmall,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          '$draftNotIssued. Saved on this phone without a connection; '
-          'prices and taxes are checked when it is reviewed online.',
-          style: theme.textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 16),
-        if (customers.isEmpty)
-          Text(
-            OfflineDraftProblem.noCustomers.message,
-            style: theme.textTheme.bodyMedium,
-          )
-        else
-          DropdownButtonFormField<int>(
-            isExpanded: true,
-            initialValue: selected,
-            decoration: const InputDecoration(
-              labelText: 'Customer',
-              border: OutlineInputBorder(),
-            ),
-            items: [
-              for (final c in customers)
-                DropdownMenuItem(
-                  value: c.id,
-                  child: Text(c.walkIn ? '${c.name} (walk-in)' : c.name),
-                ),
-            ],
-            onChanged: (id) => setState(() => _customerId = id),
-          ),
-        const SizedBox(height: 16),
-        for (final (index, fields) in _lines.indexed) ...[
+    final problem = _problem;
+    void edited(String _) => setState(() {});
+    final sections = <Widget>[
+      if (problem != null) FormErrorBanner(message: problem.message),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Semantics(
             header: true,
-            child: Text('Line ${index + 1}', style: theme.textTheme.titleSmall),
+            child: Text('New offline draft', style: theme.textTheme.titleLarge),
           ),
-          const SizedBox(height: 4),
-          TextField(
-            controller: fields.description,
-            decoration: InputDecoration(
-              labelText: 'Description, line ${index + 1}',
-              border: const OutlineInputBorder(),
-            ),
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            '$draftNotIssued. Saved on this phone without a connection; '
+            'prices and taxes are checked when it is reviewed online.',
+            style: AppTypography.helper(theme),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: fields.quantity,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Quantity, line ${index + 1}',
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: fields.unitPrice,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Unit price, line ${index + 1}',
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
         ],
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () => setState(() => _lines.add(_LineFields())),
-            icon: const Icon(Icons.add),
-            label: const Text('Add line'),
-          ),
-        ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed: _saving ? null : () => _save(customers),
-          icon: _saving
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.save_outlined),
-          label: Text(_saving ? 'Saving…' : 'Save offline draft'),
-        ),
-        if (_problem case final problem?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                problem.message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
+      ),
+      FormSection(
+        title: 'Customer',
+        children: [
+          if (customers.isEmpty)
+            Text(
+              OfflineDraftProblem.noCustomers.message,
+              style: theme.textTheme.bodyMedium,
+            )
+          else
+            DropdownButtonFormField<int>(
+              isExpanded: true,
+              initialValue: selected,
+              decoration: const InputDecoration(labelText: 'Customer'),
+              items: [
+                for (final c in customers)
+                  DropdownMenuItem(
+                    value: c.id,
+                    child: Text(c.walkIn ? '${c.name} (walk-in)' : c.name),
+                  ),
+              ],
+              onChanged: (id) => setState(() => _customerId = id),
+            ),
+        ],
+      ),
+      FormSection(
+        title: 'Lines',
+        children: [
+          for (final (index, fields) in _lines.indexed)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    'Line ${index + 1}',
+                    style: theme.textTheme.titleSmall,
+                  ),
                 ),
-              ),
+                const SizedBox(height: AppSpacing.s8),
+                TextField(
+                  controller: fields.description,
+                  onChanged: edited,
+                  decoration: InputDecoration(
+                    labelText: 'Description, line ${index + 1}',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.s12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: fields.quantity,
+                        onChanged: edited,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Quantity, line ${index + 1}',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: fields.unitPrice,
+                        onChanged: edited,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Unit price, line ${index + 1}',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => setState(() => _lines.add(_LineFields())),
+              icon: const Icon(Icons.add),
+              label: const Text('Add line'),
             ),
           ),
-      ],
+        ],
+      ),
+    ];
+    return UnsavedChangesGuard(
+      dirty: _dirty,
+      formName: 'offline draft',
+      child: ActionFooterLayout(
+        actions: [
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+            onPressed: _saving ? null : () => _save(customers),
+            icon: _saving
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.save_outlined),
+            label: Text(_saving ? 'Saving…' : 'Save offline draft'),
+          ),
+        ],
+        builder: (context, inline) => ListView(
+          controller: _scroll,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [
+            for (final (i, section) in sections.indexed) ...[
+              if (i > 0) const SizedBox(height: AppSpacing.s16),
+              section,
+            ],
+            ...inline,
+          ],
+        ),
+      ),
     );
   }
 }

@@ -5,12 +5,15 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/setup/data/branch_registry.dart';
 import 'package:mobile/features/setup/presentation/providers/branch_registry_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 /// The checks made before sending a branch. The server checks everything
 /// again, including a code that is taken or already in use; its answer wins.
@@ -90,6 +93,22 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// The intent's key, kept until the server answers (P08, P09).
   String? _key;
 
+  final formScroll = ScrollController();
+
+  /// The text fields as the form opened, to tell real edits apart (U2).
+  late final Map<String, String> _initial;
+
+  /// A choice outside the text fields differs from the saved one.
+  bool get choiceDirty => false;
+
+  bool get dirty =>
+      choiceDirty || text.entries.any((e) => e.value.text != _initial[e.key]);
+
+  /// The banner sits at the top of the form; Save is pinned at the bottom.
+  void showBanner() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (formScroll.hasClients) formScroll.jumpTo(0);
+  });
+
   void start(Map<String, String> initial) {
     for (final entry in initial.entries) {
       var last = entry.value;
@@ -102,6 +121,7 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       });
       text[entry.key] = controller;
     }
+    _initial = Map.of(initial);
     _workspace = ref.read(currentWorkspaceProvider);
   }
 
@@ -109,6 +129,7 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   @override
   void dispose() {
+    formScroll.dispose();
     for (final controller in text.values) {
       controller.dispose();
     }
@@ -132,6 +153,7 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           ? null
           : 'Not saved. Check the highlighted fields.';
     });
+    if (found.isNotEmpty) showBanner();
     return found.isEmpty;
   }
 
@@ -179,6 +201,7 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               : 'Not saved. Your entries are kept. Try again.';
         }
       });
+      showBanner();
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -190,19 +213,17 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     required bool enabled,
     TextInputType? keyboard,
     String? helper,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextFormField(
-      controller: text[key],
-      enabled: enabled,
-      keyboardType: keyboard,
-      decoration: InputDecoration(
-        labelText: label,
-        errorText: errors[key],
-        errorMaxLines: 3,
-        helperText: helper,
-        helperMaxLines: 3,
-      ),
+  }) => TextFormField(
+    controller: text[key],
+    enabled: enabled,
+    keyboardType: keyboard,
+    decoration: InputDecoration(
+      labelText: label,
+      errorText: errors[key],
+      errorMaxLines: 3,
+      helperText: helper,
+      helperMaxLines: 3,
+      border: const OutlineInputBorder(),
     ),
   );
 
@@ -210,9 +231,11 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// another company is kept or sent (P03).
   Widget page(
     String title,
-    List<Widget> Function(bool canEdit) fields,
-    VoidCallback onSave,
-  ) {
+    List<Widget> Function(bool canEdit) sections,
+    VoidCallback onSave, {
+    required String formName,
+    required bool editing,
+  }) {
     ref.listen(currentWorkspaceProvider, (_, next) {
       if (next != _workspace && mounted) Navigator.of(context).maybePop();
     });
@@ -227,35 +250,34 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           );
     final canEdit = availability == ActionAvailability.enabled && !busy;
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (banner != null) ...[
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                banner!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          ...fields(canEdit),
-          FilledButton(
-            onPressed: canEdit ? onSave : null,
-            child: Text(busy ? 'Saving…' : 'Save'),
-          ),
-          if (availability != ActionAvailability.enabled) ...[
-            const SizedBox(height: 8),
+      appBar: AppBar(
+        leading: UnsavedChangesGuard(
+          dirty: dirty,
+          formName: formName,
+          child: const BackButton(),
+        ),
+        title: Text(title),
+      ),
+      body: SectionedFormLayout(
+        controller: formScroll,
+        banner: banner == null ? null : FormErrorBanner(message: banner!),
+        footer: StickyFormFooter(
+          status: !editing
+              ? null
+              : dirty
+              ? 'Unsaved changes'
+              : 'All changes saved',
+          primaryLabel: busy ? 'Saving…' : 'Save',
+          onPrimary: canEdit ? onSave : null,
+        ),
+        sections: [
+          if (availability != ActionAvailability.enabled)
             Text(
               disabledReason(availability) ??
                   'Your account can view branches but not change them.',
               style: theme.textTheme.bodySmall,
             ),
-          ],
+          ...sections(canEdit),
         ],
       ),
     );
@@ -315,37 +337,47 @@ class _BranchFormScreenState extends ConsumerState<BranchFormScreen>
     return page(
       saved == null ? 'Add branch' : 'Edit branch',
       (canEdit) => [
-        if (saved != null) ...[
-          Text(
-            [
-              saved.isHeadOffice ? 'Head office' : 'Branch',
-              if (saved.isActive != null)
-                saved.isActive! ? 'Active' : 'Inactive',
-            ].join(' · '),
-          ),
-          const Text('Saving does not change issued numbers.'),
-          const SizedBox(height: 12),
-        ],
-        field(
-          'code',
-          'Series code',
-          enabled: canEdit,
-          keyboard: TextInputType.number,
-          helper:
-              'Three digits; $headOfficeSeriesCode is the head office. It '
-              'cannot change once the branch has a series.',
+        FormSection(
+          title: 'Branch',
+          description: saved == null
+              ? null
+              : [
+                  saved.isHeadOffice ? 'Head office' : 'Branch',
+                  if (saved.isActive != null)
+                    saved.isActive! ? 'Active' : 'Inactive',
+                ].join(' · '),
+          children: [
+            if (saved != null)
+              const Text('Saving does not change issued numbers.'),
+            field(
+              'code',
+              'Series code',
+              enabled: canEdit,
+              keyboard: TextInputType.number,
+              helper:
+                  'Three digits; $headOfficeSeriesCode is the head office. '
+                  'It cannot change once the branch has a series.',
+            ),
+            field('name', 'Branch name', enabled: canEdit),
+            field('address', 'Address', enabled: canEdit),
+          ],
         ),
-        field('name', 'Branch name', enabled: canEdit),
-        field('address', 'Address', enabled: canEdit),
-        field(
-          'tinBranchSuffix',
-          'TIN branch suffix',
-          enabled: canEdit,
-          keyboard: TextInputType.number,
-          helper: 'As registered with the BIR; not the series code.',
+        FormSection(
+          title: 'BIR registration',
+          children: [
+            field(
+              'tinBranchSuffix',
+              'Branch code (TIN suffix)',
+              enabled: canEdit,
+              keyboard: TextInputType.number,
+              helper: 'As registered with the BIR; not the series code.',
+            ),
+          ],
         ),
       ],
       _save,
+      formName: 'branch',
+      editing: saved != null,
     );
   }
 }
@@ -366,6 +398,9 @@ class SeriesFormScreen extends ConsumerStatefulWidget {
 class _SeriesFormScreenState extends ConsumerState<SeriesFormScreen>
     with _RegistryForm {
   late String? _type = widget.series?.documentType;
+
+  @override
+  bool get choiceDirty => _type != widget.series?.documentType;
 
   @override
   void initState() {
@@ -415,70 +450,79 @@ class _SeriesFormScreenState extends ConsumerState<SeriesFormScreen>
     return page(
       editing ? 'Edit series' : 'Add series',
       (canEdit) => [
-        Text('${widget.branch.name} · series code ${widget.branch.code}'),
-        const SizedBox(height: 12),
-        if (editing)
-          Text(widget.series!.label)
-        else
-          DropdownButtonFormField<String>(
-            initialValue: _type,
-            decoration: InputDecoration(
-              labelText: 'Document type',
-              errorText: errors['documentType'],
-            ),
-            items: [
-              // A type that has a series is edited from the list instead.
-              for (final entry in seriesDocumentTypes.entries)
-                if (!rows.any((row) => row.documentType == entry.key))
-                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-            ],
-            onChanged: canEdit
-                ? (value) {
-                    _type = value;
-                    changed();
-                  }
-                : null,
-          ),
-        const SizedBox(height: 12),
-        if (editing && current != null) ...[
-          Text(
-            'On the server now: next ${current.nextNo}, last issued '
-            '${current.lastIssued ?? 'none'}.',
-          ),
-          const SizedBox(height: 12),
-        ],
-        if (_type != null && serverSetsPrefix(_type!))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              'The server sets the prefix for this document type'
-              '${widget.series == null ? '' : ' (${widget.series!.prefix})'}.',
-            ),
-          )
-        else
-          field('prefix', 'Prefix (optional)', enabled: canEdit),
-        field(
-          'startNo',
-          'Range start',
-          enabled: canEdit,
-          keyboard: TextInputType.number,
+        FormSection(
+          title: 'Series',
+          description:
+              '${widget.branch.name} · series code ${widget.branch.code}',
+          children: [
+            if (editing)
+              Text(widget.series!.label)
+            else
+              DropdownButtonFormField<String>(
+                initialValue: _type,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: 'Document type',
+                  errorText: errors['documentType'],
+                  border: const OutlineInputBorder(),
+                ),
+                items: [
+                  // A type that has a series is edited from the list instead.
+                  for (final entry in seriesDocumentTypes.entries)
+                    if (!rows.any((row) => row.documentType == entry.key))
+                      DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      ),
+                ],
+                onChanged: canEdit
+                    ? (value) {
+                        _type = value;
+                        changed();
+                      }
+                    : null,
+              ),
+            if (editing && current != null)
+              Text(
+                'On the server now: next ${current.nextNo}, last issued '
+                '${current.lastIssued ?? 'none'}.',
+              ),
+            if (_type != null && serverSetsPrefix(_type!))
+              Text(
+                'The server sets the prefix for this document type'
+                '${widget.series == null ? '' : ' (${widget.series!.prefix})'}.',
+              )
+            else
+              field('prefix', 'Prefix (optional)', enabled: canEdit),
+          ],
         ),
-        field(
-          'nextNo',
-          'Next number',
-          enabled: canEdit,
-          keyboard: TextInputType.number,
+        FormSection(
+          title: 'Numbers',
+          children: [
+            for (final (key, label) in const [
+              ('startNo', 'Range start'),
+              ('nextNo', 'Next number'),
+              ('endNo', 'Range end'),
+            ])
+              field(
+                key,
+                label,
+                enabled: canEdit,
+                keyboard: TextInputType.number,
+              ),
+          ],
         ),
-        field(
-          'endNo',
-          'Range end',
-          enabled: canEdit,
-          keyboard: TextInputType.number,
+        FormSection(
+          title: 'BIR authority',
+          children: [
+            field('atpNo', 'ATP number (optional)', enabled: canEdit),
+            field('ptuNo', 'PTU number (optional)', enabled: canEdit),
+          ],
         ),
-        field('atpNo', 'ATP number (optional)', enabled: canEdit),
-        field('ptuNo', 'PTU number (optional)', enabled: canEdit),
       ],
       _save,
+      formName: 'series',
+      editing: editing,
     );
   }
 }
