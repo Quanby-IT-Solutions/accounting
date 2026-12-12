@@ -135,7 +135,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         ),
       ],
       builder: (context, inline) => SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

@@ -409,7 +409,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
           actions: footer,
           // Not lazy: a field scrolled away must keep its place.
           builder: (context, inline) => ListView(
-            padding: const EdgeInsets.all(16),
+            padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
               Column(

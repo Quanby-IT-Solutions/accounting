@@ -147,7 +147,10 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             .length ??
         0;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      ),
       children: [
         Material(
           color: theme.colorScheme.surfaceContainer,
@@ -537,7 +540,10 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final saved = _saved;
     if (saved != null) {
       return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Semantics(
             header: true,
@@ -704,7 +710,10 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         ],
         builder: (context, inline) => ListView(
           controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          ),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             for (final (i, section) in sections.indexed) ...[

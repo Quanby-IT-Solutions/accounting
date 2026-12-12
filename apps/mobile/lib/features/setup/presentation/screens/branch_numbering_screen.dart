@@ -13,6 +13,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// Branch & Numbering (SET-5, M19): the company's branches and each one's
 /// document series. Opening it only reads.
@@ -70,9 +71,10 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
     final registry = ref.watch(branchRegistryProvider);
     return switch (registry) {
       AsyncData(:final value) => RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(branchRegistryProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
           children: [
             Text(
               'The series code numbers a branch’s documents. The TIN branch '

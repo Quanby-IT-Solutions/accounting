@@ -23,9 +23,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _forest = Color(0xFF0B3C2F);
 const _verified = Color(0xFF0FAA68);
-const _mint = Color(0xFFEAFBF1);
-const _nearBlack = Color(0xFF0A1F19);
 const _signal = Color(0xFF3EDC99);
+const _sage = Color(0xFF5BAE8A);
 const _white = Color(0xFFFFFFFF);
 
 /// WCAG 2 relative luminance and contrast ratio, computed here.
@@ -81,7 +80,13 @@ Map<String, (Color, Color)> _textPairs(ColorScheme s) => {
   },
 };
 
-String _read(String path) => File(path).readAsStringSync();
+// Line endings and separators normalised, so a Windows checkout reads the same.
+String _read(String path) =>
+    File(path).readAsStringSync().replaceAll('\r\n', '\n');
+
+/// The one file allowed to name colour values.
+bool _isPalette(File file) =>
+    file.uri.path.endsWith('core/theme/brand_colors.dart');
 
 Iterable<File> _libSources() => Directory('lib')
     .listSync(recursive: true)
@@ -196,79 +201,163 @@ void main() {
       },
     );
 
-    test('light: the exact brand roles reach the theme', () {
+    /// The surface steps, hairline, input border and text of a scheme.
+    List<Color> neutrals(ColorScheme s) => [
+      ..._surfaces(s),
+      s.outline,
+      s.outlineVariant,
+      s.onSurface,
+      s.onSurfaceVariant,
+      s.inverseSurface,
+      s.onInverseSurface,
+    ];
+
+    test('light: the exact neutral values reach the theme', () {
       final s = light.colorScheme;
       expect(s, BrandColors.light);
       expect(s.brightness, Brightness.light);
+      expect(neutrals(s), const [
+        _white,
+        Color(0xFFE1E3E7),
+        _white,
+        _white,
+        Color(0xFFF9FAFB),
+        Color(0xFFF4F5F7),
+        Color(0xFFECEEF1),
+        Color(0xFFE5E7EB),
+        Color(0xFF6B7280),
+        Color(0xFFE5E7EB),
+        Color(0xFF111827),
+        Color(0xFF4B5563),
+        Color(0xFF1F2937),
+        Color(0xFFF3F4F6),
+      ]);
       expect(s.primary, _forest);
       expect(s.onPrimary, _white);
-      expect(s.primaryContainer, _mint);
-      expect(s.onPrimaryContainer, _forest);
-      expect(s.secondary, _verified);
-      expect(s.onSecondary, _nearBlack);
-      expect(s.secondaryContainer, _mint);
-      expect(s.onSecondaryContainer, _forest);
+      for (final (fill, on) in [
+        (s.primaryContainer, s.onPrimaryContainer),
+        (s.secondaryContainer, s.onSecondaryContainer),
+        (s.tertiaryContainer, s.onTertiaryContainer),
+      ]) {
+        expect(fill, const Color(0xFFE5E7EB));
+        expect(on, const Color(0xFF111827));
+      }
+      expect(s.secondary, const Color(0xFF374151));
       expect(s.tertiary, s.secondary);
-      expect(s.onTertiary, s.onSecondary);
-      expect(s.surface, _white);
-      expect(s.onSurface, _nearBlack);
-      expect(s.surfaceContainerHigh, _mint);
       expect(s.error, const Color(0xFFBA1A1A));
-      expect(s.onError, _white);
+      expect(s.surfaceTint.a, 0);
       expect(light.scaffoldBackgroundColor, _white);
       expect(light.appBarTheme.backgroundColor, _white);
     });
 
-    test('dark: the exact brand roles reach the theme', () {
+    test('dark: the exact neutral values reach the theme', () {
       final s = dark.colorScheme;
+      const canvas = Color(0xFF0F1115);
       expect(s, BrandColors.dark);
       expect(s.brightness, Brightness.dark);
-      expect(s.surface, _nearBlack);
-      expect(s.onSurface, _mint);
-      expect(s.primary, _signal);
-      expect(s.onPrimary, _nearBlack);
-      expect(s.primaryContainer, _forest);
-      expect(s.onPrimaryContainer, _mint);
-      expect(s.secondary, _signal);
-      expect(s.onSecondary, _nearBlack);
-      expect(s.secondaryContainer, _forest);
-      expect(s.onSecondaryContainer, _mint);
+      expect(neutrals(s), const [
+        canvas,
+        canvas,
+        Color(0xFF2A2F38),
+        Color(0xFF0B0D10),
+        Color(0xFF14171B),
+        Color(0xFF181B20),
+        Color(0xFF22262E),
+        Color(0xFF2A2F38),
+        Color(0xFF747B89),
+        Color(0xFF2C313A),
+        Color(0xFFF3F4F6),
+        Color(0xFF9CA3AF),
+        Color(0xFFE5E7EB),
+        Color(0xFF111827),
+      ]);
+      expect(s.primary, _sage);
+      expect(s.primary, isNot(_signal));
+      expect(s.onPrimary, canvas);
+      expect(_contrast(s.onPrimary, s.primary), greaterThanOrEqualTo(4.5));
+      expect(_contrast(s.primary, canvas), greaterThanOrEqualTo(4.5));
+      for (final (fill, on) in [
+        (s.primaryContainer, s.onPrimaryContainer),
+        (s.secondaryContainer, s.onSecondaryContainer),
+        (s.tertiaryContainer, s.onTertiaryContainer),
+      ]) {
+        expect(fill, const Color(0xFF2A2F38));
+        expect(on, const Color(0xFFF3F4F6));
+      }
+      expect(s.secondary, const Color(0xFFC4C9D0));
       expect(s.tertiary, s.secondary);
       expect(s.error, const Color(0xFFFFB4AB));
-      expect(s.onError, const Color(0xFF690005));
-      expect(dark.scaffoldBackgroundColor, _nearBlack);
-      expect(dark.appBarTheme.backgroundColor, _nearBlack);
+      expect(s.surfaceTint.a, 0);
+      expect(dark.scaffoldBackgroundColor, canvas);
+      expect(dark.appBarTheme.backgroundColor, canvas);
     });
 
-    test(
-      'surface containers are green tints (light) and forest steps (dark)',
-      () {
-        for (final s in [BrandColors.light, BrandColors.dark]) {
-          for (final c in [..._surfaces(s), s.onSurfaceVariant, s.outline]) {
-            // Green leads in every neutral: none is grey, blue or warm.
-            expect(c.g, greaterThanOrEqualTo(c.r), reason: '$c');
-            expect(c.g, greaterThanOrEqualTo(c.b), reason: '$c');
-          }
+    test('no neutral or container has a green bias', () {
+      for (final s in [BrandColors.light, BrandColors.dark]) {
+        for (final c in [
+          ...neutrals(s),
+          s.primaryContainer,
+          s.secondaryContainer,
+          s.tertiaryContainer,
+          s.secondary,
+          s.tertiary,
+        ]) {
+          expect(c.g, lessThanOrEqualTo(math.max(c.r, c.b)), reason: '$c');
         }
-        final d = BrandColors.dark;
-        final steps = [
-          d.surfaceContainerLowest,
-          d.surface,
-          d.surfaceContainerLow,
-          d.surfaceContainer,
-          d.surfaceContainerHigh,
-          d.surfaceContainerHighest,
-          d.surfaceBright,
-        ].map(_luminance).toList();
-        expect(steps, [...steps]..sort(), reason: 'each step is lighter');
-      },
-    );
+      }
+      final d = BrandColors.dark;
+      final steps = [
+        d.surfaceContainerLowest,
+        d.surface,
+        d.surfaceContainerLow,
+        d.surfaceContainer,
+        d.surfaceContainerHigh,
+        d.surfaceContainerHighest,
+        d.surfaceBright,
+      ].map(_luminance).toList();
+      expect(steps, [...steps]..sort(), reason: 'each step is lighter');
+    });
+
+    test('the tab indicator is a light tint and other accents are ink', () {
+      for (final theme in [light, dark]) {
+        final s = theme.colorScheme;
+        final indicator = theme.navigationBarTheme.indicatorColor!;
+        expect(indicator.a, inInclusiveRange(0.1, 0.2));
+        expect(indicator.withValues(alpha: 1), s.primary);
+        final icons = theme.navigationBarTheme.iconTheme!;
+        final selected = icons.resolve({WidgetState.selected})!.color!;
+        final inactive = icons.resolve({})!.color!;
+        expect(selected, s.primary);
+        expect(inactive, s.onSurfaceVariant);
+        final pill = Color.alphaBlend(indicator, s.surfaceContainer);
+        expect(_contrast(selected, pill), greaterThanOrEqualTo(3));
+        for (final style in [
+          theme.textButtonTheme.style!,
+          theme.outlinedButtonTheme.style!,
+        ]) {
+          expect(style.foregroundColor!.resolve({}), s.onSurface);
+        }
+        expect(theme.listTileTheme.selectedColor, s.onSurface);
+        expect(BrandColors.accentInk(s), s.onSurface);
+      }
+      // The other schemes keep their own accent.
+      final blue = FlexThemeConfig.light(AppColorScheme.blue).colorScheme;
+      expect(BrandColors.accentInk(blue), blue.primary);
+      expect(BrandColors.hero(blue), (blue.primary, blue.onPrimary));
+    });
+
+    test('the dark hero is the deep forest, with legible ink', () {
+      final (fill, ink) = BrandColors.hero(BrandColors.dark);
+      expect(fill, _forest);
+      expect(_contrast(ink, fill), greaterThanOrEqualTo(4.5));
+      expect(BrandColors.hero(BrandColors.light), (_forest, _white));
+    });
 
     test('no colour value is written in lib/ outside the palette file', () {
       final hex = RegExp(r'Color(\.fromARGB|\.fromRGBO)?\(\s*(0x|\d)');
       final named = RegExp(r'\bColors\.(?!transparent\b)[a-z]\w*');
       for (final file in _libSources()) {
-        if (file.path.endsWith('core/theme/brand_colors.dart')) continue;
+        if (_isPalette(file)) continue;
         final code = file.readAsStringSync();
         expect(hex.hasMatch(code), isFalse, reason: file.path);
         expect(named.hasMatch(code), isFalse, reason: file.path);
@@ -324,7 +413,7 @@ void main() {
       // today, so any use is a small-text use.
       final use = RegExp(r'\.(secondary|tertiary)\b(?!\s*:)');
       for (final file in _libSources()) {
-        if (file.path.endsWith('core/theme/brand_colors.dart')) continue;
+        if (_isPalette(file)) continue;
         expect(
           use.hasMatch(file.readAsStringSync()),
           isFalse,
@@ -426,7 +515,7 @@ void main() {
       // Nothing else in the folder ships by accident.
       final shipped = Directory(
         'assets/fonts',
-      ).listSync().map((f) => f.path.split('/').last).toSet();
+      ).listSync().map((f) => f.uri.pathSegments.last).toSet();
       expect(shipped, {...fonts.map((f) => f.$2.split('/').last), 'OFL.txt'});
     });
 
@@ -599,7 +688,7 @@ void main() {
         expect(xml, contains('@drawable/launch_icon'), reason: dir);
       }
       final night = _read('$res/drawable-night/launch_background.xml');
-      expect(night, contains('android:color="#0A1F19"'));
+      expect(night, contains('android:color="#0F1115"'));
       expect(night, contains('@drawable/launch_icon'));
       for (final style in ['values', 'values-night']) {
         expect(

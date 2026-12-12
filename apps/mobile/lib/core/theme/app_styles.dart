@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/brand_typography.dart';
 
@@ -97,6 +99,17 @@ class AppLayout {
   /// Bottom padding a scroll view needs so its last row clears the pill
   /// when the body runs under it.
   static const double navClearance = 118.0;
+
+  /// [base] plus what the floating pill covers. The shell's body runs under
+  /// the pill and reports that height as bottom padding; elsewhere it is 0.
+  static EdgeInsets scrollPadding(BuildContext context, EdgeInsets base) =>
+      base.copyWith(bottom: base.bottom + MediaQuery.paddingOf(context).bottom);
+
+  /// [navClearance], or more when the pill plus the safe area is taller.
+  static double clearance(BuildContext context) => math.max(
+    navClearance,
+    MediaQuery.paddingOf(context).bottom + AppSpacing.s16,
+  );
 
   /// The single switch for the frosted (blurred, translucent) pill. Off
   /// gives the opaque surfaceContainer fallback everywhere; high contrast

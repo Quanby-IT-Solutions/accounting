@@ -21,6 +21,7 @@ import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 part 'manual_invoice_history_screen.g.dart';
 
@@ -293,9 +294,13 @@ class _ManualInvoiceHistoryScreenState
     final periodText = '${period.from.label} – ${period.to.label}';
 
     return RefreshIndicator(
+      color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () => ref.refresh(manualInvoiceHistoryProvider.future),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Text(
             'Paper invoices recorded during downtime. Read-only: the paper '
@@ -486,7 +491,10 @@ class _RecordFacts extends StatelessWidget {
     final paper = record.kind == ManualRecordKind.paperRegister;
     String? money(String? value) => value == null ? null : formatMoney(value);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      ),
       children: [
         Semantics(
           header: true,

@@ -9,6 +9,8 @@ import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// Opens [StaffAccessScreen] from User Management; nothing without that page.
 class StaffAccessEntry extends ConsumerWidget {
@@ -80,9 +82,13 @@ class _StaffAccessScreenState extends ConsumerState<StaffAccessScreen> {
           ? const StateView(ViewState.denied)
           : switch (ref.watch(staffUsersProvider)) {
               AsyncData(:final value) => RefreshIndicator(
+                color: BrandColors.accentInk(Theme.of(context).colorScheme),
                 onRefresh: () => ref.refresh(staffUsersProvider.future),
                 child: ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: AppLayout.scrollPadding(
+                    context,
+                    const EdgeInsets.all(16),
+                  ),
                   children: _rows(value),
                 ),
               ),

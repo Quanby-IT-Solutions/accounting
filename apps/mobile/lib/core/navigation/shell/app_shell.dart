@@ -21,6 +21,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
 /// each tab shown only when its `*.view` key is granted.
@@ -193,8 +194,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     // accidental tab tap out of a half-filled form.
     final showNav = current != null && !formOpen && !hidesShellNav(location);
     return Scaffold(
-      // The phase 0 pill sits in the bottom slot (the body ends above it),
-      // so no existing screen needs the 118 dp clearance yet.
+      // The body runs under the pill, so only the pill is painted over the
+      // page. Scroll views clear it with AppLayout.scrollPadding.
+      extendBody: true,
       appBar: AppCompactHeader(
         toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
         tabRoot: tabRoot || location == '/',
@@ -209,6 +211,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 RevalidationPhase.checking,
       ),
       body: SafeArea(
+        bottom: !showNav,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -478,7 +481,7 @@ class DestinationPage extends ConsumerWidget {
     if (!destination.visible(access)) return const StateView(ViewState.denied);
     final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: AppLayout.scrollPadding(context, const EdgeInsets.all(24)),
       children: [
         Semantics(
           header: true,
@@ -586,15 +589,17 @@ class MoreScreen extends ConsumerWidget {
     return Material(
       type: MaterialType.transparency,
       child: RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(accessProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.s16),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.all(AppSpacing.s16),
+          ),
           children: [
             for (final section in _sections.entries)
               if (shellDestinations
-                      .where(
-                        (d) => d.group == section.key && d.visible(access),
-                      )
+                      .where((d) => d.group == section.key && d.visible(access))
                       .toList()
                   case final destinations when destinations.isNotEmpty) ...[
                 Padding(

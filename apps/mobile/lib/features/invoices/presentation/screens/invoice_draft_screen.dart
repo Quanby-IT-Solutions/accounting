@@ -373,7 +373,10 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
               ],
             ],
             builder: (context, inline) => ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              padding: AppLayout.scrollPadding(
+                context,
+                const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              ),
               children: [
                 // While a request is out or its outcome is unknown, the
                 // entries stay as sent (AC1, AC4).

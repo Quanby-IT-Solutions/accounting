@@ -47,6 +47,9 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
   final bool refreshing;
   final double toolbarHeight;
 
+  /// The breathing room between the status bar and the bar's content.
+  static const double topGap = 12;
+
   /// The bar grows with large text so the two-line pill never clips.
   static double toolbarHeightFor(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
@@ -55,12 +58,13 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
   }
 
   @override
-  Size get preferredSize => Size.fromHeight(toolbarHeight + 4);
+  Size get preferredSize => Size.fromHeight(topGap + toolbarHeight + 4);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AppBar(
+    final media = MediaQuery.of(context);
+    final bar = AppBar(
       toolbarHeight: toolbarHeight,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -86,6 +90,14 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
         preferredSize: const Size.fromHeight(4),
         child: RefreshingIndicator(active: refreshing),
       ),
+    );
+    // The AppBar insets its content by the top padding and paints behind
+    // it, so adding the gap there keeps one surface up to the screen edge.
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding.copyWith(top: media.padding.top + topGap),
+      ),
+      child: bar,
     );
   }
 }

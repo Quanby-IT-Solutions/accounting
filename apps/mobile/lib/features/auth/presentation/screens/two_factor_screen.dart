@@ -8,6 +8,7 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The emailed sign-in code for an account with two-factor (ACC-1, M01, G02).
 ///
@@ -152,7 +153,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         Icon(
           Icons.mark_email_read_outlined,
           size: 56,
-          color: theme.colorScheme.primary,
+          color: BrandColors.accentInk(theme.colorScheme),
           semanticLabel: 'Email',
         ),
         const SizedBox(height: 16),

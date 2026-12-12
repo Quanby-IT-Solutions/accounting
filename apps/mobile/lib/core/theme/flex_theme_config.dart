@@ -31,7 +31,7 @@ class FlexThemeConfig {
 
   /// Builds a light [ThemeData] for the given colour scheme.
   static ThemeData light(AppColorScheme scheme) {
-    return withComponentThemes(
+    final theme = withComponentThemes(
       _withBrandType(
         FlexThemeData.light(
           scheme: scheme == AppColorScheme.brand ? null : _toFlex(scheme),
@@ -45,11 +45,12 @@ class FlexThemeConfig {
         ),
       ),
     );
+    return scheme == AppColorScheme.brand ? _brandAccents(theme) : theme;
   }
 
   /// Builds a dark [ThemeData] for the given colour scheme.
   static ThemeData dark(AppColorScheme scheme) {
-    return withComponentThemes(
+    final theme = withComponentThemes(
       _withBrandType(
         FlexThemeData.dark(
           scheme: scheme == AppColorScheme.brand ? null : _toFlex(scheme),
@@ -62,6 +63,111 @@ class FlexThemeConfig {
           useMaterial3: true,
           appBarStyle: FlexAppBarStyle.surface,
           fontFamily: BrandFonts.body,
+        ),
+      ),
+    );
+    return scheme == AppColorScheme.brand ? _brandAccents(theme) : theme;
+  }
+
+  /// The brand keeps green for the hero, the primary (filled) buttons and
+  /// the active tab. Everything Material would paint with `primary` besides
+  /// those reads neutral ink here; the other schemes are untouched.
+  static ThemeData _brandAccents(ThemeData base) {
+    final colors = base.colorScheme;
+    final ink = colors.onSurface;
+    final muted = colors.onSurfaceVariant;
+    final dark = colors.brightness == Brightness.dark;
+    Color? selected(Set<WidgetState> states, Color color) =>
+        states.contains(WidgetState.selected) &&
+            !states.contains(WidgetState.disabled)
+        ? color
+        : null;
+    final toggleFill = WidgetStateProperty.resolveWith(
+      (states) => selected(states, ink),
+    );
+    final buttonInk = ButtonStyle(
+      foregroundColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.disabled) ? null : ink,
+      ),
+      iconColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.disabled) ? null : ink,
+      ),
+    );
+    final navigation = base.navigationBarTheme;
+    return base.copyWith(
+      textButtonTheme: TextButtonThemeData(style: buttonInk),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: buttonInk.merge(base.outlinedButtonTheme.style),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: buttonInk),
+      inputDecorationTheme: base.inputDecorationTheme.copyWith(
+        focusedBorder: OutlineInputBorder(
+          borderRadius: AppRadii.fieldRadius,
+          borderSide: BorderSide(color: ink, width: 2),
+        ),
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith(
+          (states) => TextStyle(
+            color: states.contains(WidgetState.error)
+                ? colors.error
+                : states.contains(WidgetState.focused)
+                ? ink
+                : muted,
+          ),
+        ),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: ink,
+        selectionColor: ink.withValues(alpha: 0.2),
+        selectionHandleColor: ink,
+      ),
+      listTileTheme: base.listTileTheme.copyWith(selectedColor: ink),
+      expansionTileTheme: base.expansionTileTheme.copyWith(
+        textColor: ink,
+        iconColor: ink,
+      ),
+      progressIndicatorTheme: base.progressIndicatorTheme.copyWith(
+        color: muted,
+        linearTrackColor: colors.surfaceContainerHigh,
+      ),
+      checkboxTheme: base.checkboxTheme.copyWith(
+        fillColor: toggleFill,
+        checkColor: WidgetStatePropertyAll(colors.surface),
+      ),
+      radioTheme: base.radioTheme.copyWith(fillColor: toggleFill),
+      switchTheme: base.switchTheme.copyWith(
+        trackColor: toggleFill,
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => selected(states, colors.surface),
+        ),
+      ),
+      datePickerTheme: base.datePickerTheme.copyWith(
+        dayBackgroundColor: toggleFill,
+        dayForegroundColor: WidgetStateProperty.resolveWith(
+          (states) => selected(states, colors.surface),
+        ),
+        yearBackgroundColor: toggleFill,
+        yearForegroundColor: WidgetStateProperty.resolveWith(
+          (states) => selected(states, colors.surface),
+        ),
+        todayBackgroundColor: WidgetStateProperty.resolveWith(
+          (states) => selected(states, ink) ?? Colors.transparent,
+        ),
+        todayForegroundColor: WidgetStateProperty.resolveWith(
+          (states) => selected(states, colors.surface) ?? ink,
+        ),
+        todayBorder: BorderSide(color: ink),
+        rangeSelectionBackgroundColor: colors.surfaceContainerHighest,
+      ),
+      navigationBarTheme: navigation.copyWith(
+        // A light tint of the accent: enough to mark the tab, never a wash.
+        indicatorColor: colors.primary.withValues(alpha: dark ? 0.18 : 0.14),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: 22,
+            color: states.contains(WidgetState.selected)
+                ? colors.primary
+                : muted,
+          ),
         ),
       ),
     );

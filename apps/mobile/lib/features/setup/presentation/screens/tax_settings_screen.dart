@@ -20,6 +20,7 @@ import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
@@ -106,9 +107,10 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     final taxes = ref.watch(taxSettingsProvider);
     return switch (taxes) {
       AsyncData(:final value) => RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(taxSettingsProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
           children: _content(value, availability, theme),
         ),
       ),

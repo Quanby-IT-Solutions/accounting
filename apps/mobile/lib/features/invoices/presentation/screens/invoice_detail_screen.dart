@@ -26,6 +26,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The label every draft preview carries (AC5).
 const draftNotIssued = 'DRAFT – NOT ISSUED';
@@ -91,12 +92,16 @@ class InvoiceDetailScreen extends ConsumerWidget {
         return ActionFooterLayout(
           actions: actions,
           builder: (context, inline) => RefreshIndicator(
+            color: BrandColors.accentInk(Theme.of(context).colorScheme),
             onRefresh: () async {
               ref.invalidate(invoiceDocumentsProvider(id));
               final _ = await ref.refresh(invoiceDetailProvider(id).future);
             },
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              padding: AppLayout.scrollPadding(
+                context,
+                const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              ),
               children: [
                 _Hero(invoice: invoice, buyerHint: buyerHint),
                 // INV-8: why a posted invoice can't be edited.
@@ -780,7 +785,7 @@ class _PdfPagesState extends ConsumerState<PdfPages> {
     return ColoredBox(
       color: theme.colorScheme.surfaceContainerLow,
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
         itemCount: _pages.length + (_done ? 0 : 1),
         itemBuilder: (context, index) {
           if (index == _pages.length) {

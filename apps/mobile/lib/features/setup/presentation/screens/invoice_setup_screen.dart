@@ -75,7 +75,10 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
     final links = _SetupLinks(access: access);
 
     Widget scroll(Widget state) => ListView(
-      padding: const EdgeInsets.all(AppSpacing.s16),
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.all(AppSpacing.s16),
+      ),
       children: [
         ...header,
         FormSection(title: 'Invoice template', children: [state]),
@@ -649,7 +652,10 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
       ],
       builder: (context, inline) => ListView(
         controller: _scroll,
-        padding: const EdgeInsets.all(AppSpacing.s16),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.all(AppSpacing.s16),
+        ),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           ...widget.header,

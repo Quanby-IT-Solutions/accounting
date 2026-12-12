@@ -730,7 +730,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         ],
         builder: (context, inline) => ListView(
           controller: _scroll,
-          padding: const EdgeInsets.all(AppSpacing.s16),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.all(AppSpacing.s16),
+          ),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             Semantics(

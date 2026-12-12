@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// How a [StatusPill] is coloured; the text always says the status, so it
 /// is never colour only (spec 2.5).
@@ -13,7 +14,7 @@ enum StatusTone {
   /// Paid: solid primary.
   strong,
 
-  /// Partially paid: primary outline and text.
+  /// Partially paid: accent-ink outline and text (neutral in the brand).
   outlined,
 
   /// Voided, Cancelled, Rejected: errorContainer.
@@ -54,7 +55,11 @@ class StatusPill extends StatelessWidget {
       StatusTone.neutral => (c.surfaceContainerHigh, c.onSurfaceVariant, null),
       StatusTone.info => (c.secondaryContainer, c.onSecondaryContainer, null),
       StatusTone.strong => (c.primary, c.onPrimary, null),
-      StatusTone.outlined => (Colors.transparent, c.primary, c.primary),
+      StatusTone.outlined => (
+        Colors.transparent,
+        BrandColors.accentInk(c),
+        BrandColors.accentInk(c),
+      ),
       StatusTone.danger => (c.errorContainer, c.onErrorContainer, null),
       StatusTone.accent => (c.tertiaryContainer, c.onTertiaryContainer, null),
       StatusTone.tag => (Colors.transparent, c.onSurfaceVariant, c.outline),
