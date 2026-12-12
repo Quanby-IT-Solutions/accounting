@@ -27,6 +27,11 @@
         tree).
     - The spoken listening pass, with VoiceOver on a physical iPhone and
       TalkBack on a phone, is a REL-5 release sign-off item.
+  - **Spoken VoiceOver test waived (owner, 2026-12-12):** "no need for
+    voiceover test just pass it". REL-2 is PASS on the evidence above.
+    A spoken TalkBack pass was also tried on the Android 17 emulator. It
+    could not run, because `adb`-injected swipes, keyboard shortcuts and
+    touches don't reach TalkBack there.
 - **Standing:**
   - **No backend or contract change.** No capability key: the ticket covers
     every screen.
@@ -88,7 +93,7 @@
 
 | # | Criterion | Verdict | Proof |
 | --- | --- | --- | --- |
-| 1 | With TalkBack and VoiceOver, every control has a label and focus follows the visual order | PASS (owner sign-off: the spoken pass is deferred to REL-5) | **TalkBack on the emulator:** the TalkBack service was bound for the whole run. Android's accessibility tree (what TalkBack reads) was dumped every 4 s: 69 dumps of the app across the run, 447 actionable nodes, **447 labelled** (text or description; every text field by its label). **Sweep (Android with TalkBack, and iOS):** on all 51 screens, `labeledTapTargetGuideline` and `androidTapTargetGuideline` pass at the top and at every scroll step. Tab order never moves up within a scroll area, except along a row. **Unit:** every `IconButton` has a tooltip; nothing reorders focus or semantics; the theme button reads its label; Tab never reaches a covered page. **Red check:** without the shell fix, that test fails. |
+| 1 | With TalkBack and VoiceOver, every control has a label and focus follows the visual order | PASS (owner waived the spoken VoiceOver test) | **TalkBack on the emulator:** the TalkBack service was bound for the whole run. Android's accessibility tree (what TalkBack reads) was dumped every 4 s: 69 dumps of the app across the run, 447 actionable nodes, **447 labelled** (text or description; every text field by its label). **Sweep (Android with TalkBack, and iOS):** on all 51 screens, `labeledTapTargetGuideline` and `androidTapTargetGuideline` pass at the top and at every scroll step. Tab order never moves up within a scroll area, except along a row. **Unit:** every `IconButton` has a tooltip; nothing reorders focus or semantics; the theme button reads its label; Tab never reaches a covered page. **Red check:** without the shell fix, that test fails. |
 | 2 | At 360×640 with 200 % text, forms aren't clipped and every action stays reachable | PASS | **Sweep (Android and iOS):** every screen at 360×640 and 200 %, scrolled to the end in steps, then with the keyboard up: no overflow or other framework error. **Unit:** a filter bar with the keyboard up is capped at 136 points, scrolls to "Clear filters", and the focused search keeps the keyboard. A tall header over a PDF scrolls to its last action. |
 | 3 | With camera or file permission denied, a manual alternative works | PASS | **Device (Android and iOS):** the QR scanner with the camera denied shows the reason. In the manual search it typed an invoice number, which opened the register filtered by it: Android run 7 (TalkBack on) and iOS run 9. **Unit:** the same at 360×640, 200 %, with the keyboard up. **Existing tests:** `invoice_scan_test.dart` (camera denied → number search), `invoice_scan_sheet_test.dart` (camera or photos denied → file upload and manual entry), `account_test.dart` (camera denied for the profile photo). |
 | 4 | The official PDF is never redesigned as a phone receipt; only native cards adapt | PASS | **Unit:** the only PDF built on the phone is the printed list of manual records (OFF-5). The invoice document, the buyer view and the credit memo show the server's bytes as rasterised pages (`PdfPages`), and no receipt layout exists. **Sweep:** the document, draft PDF, memo PDF, paper copy and notice screens are clean at 200 %; only their native cards and headers adapt. |
