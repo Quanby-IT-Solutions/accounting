@@ -96,6 +96,18 @@ describe("stable authenticated invoice QR", () => {
 		expect(copy.receipt).not.toBe(original.snapshot.receipt)
 		expect(copy.postingCosts).not.toBe(original.snapshot.postingCosts)
 	})
+	it("keeps private reporting facts on the original archive only", () => {
+		const original = source()
+		original.snapshot.eisSource = {
+			profile: "issued-invoice-sales-reporting-v1",
+			buyer: { email: "private@example.test" },
+		} as DocumentSnapshot["eisSource"]
+		const before = structuredClone(original)
+		const copy = buildInvoiceQrRendition(original, company, invoiceId, url, "paid")
+		expect(copy).not.toHaveProperty("eisSource")
+		expect(copy.qrRendition?.sourceSnapshotSha256).toBe(invoiceSnapshotHash(before.snapshot))
+		expect(original).toEqual(before)
+	})
 	it("hashes the same frozen JSON independently of object key order", () => {
 		expect(invoiceSnapshotHash(snapshot())).toBe(
 			invoiceSnapshotHash(
@@ -306,7 +318,8 @@ describe("append-only QR rendition save", () => {
 		"invoice-qr-rendition-v3",
 		"invoice-qr-rendition-v4",
 		"invoice-qr-rendition-v5",
-	] as const)("retains %s and saves the restored v6 layout once", async protocol => {
+		"invoice-qr-rendition-v6",
+	] as const)("retains %s and saves the corrected v7 layout once", async protocol => {
 		const f = fixture()
 		const previous = buildInvoiceQrRendition(source(), company, invoiceId, url, "paid")
 		previous.qrRendition!.protocol = protocol
@@ -329,7 +342,7 @@ describe("append-only QR rendition save", () => {
 		expect(updated.id).not.toBe(legacy.id)
 		expect(f.inserted).toHaveLength(2)
 		expect(f.inserted[0]).toEqual(original)
-		expect(f.inserted[1]!.snapshot.qrRendition!.protocol).toBe("invoice-qr-rendition-v6")
+		expect(f.inserted[1]!.snapshot.qrRendition!.protocol).toBe("invoice-qr-rendition-v7")
 		expect(f.inserted[1]!.snapshot.receipt).toEqual(previous.receipt)
 
 		const repeated = await f.service.refreshInvoiceQr(
@@ -342,7 +355,7 @@ describe("append-only QR rendition save", () => {
 		expect(f.inserted).toHaveLength(2)
 		expect(recordWorkspaceAudit).toHaveBeenCalledTimes(1)
 		const match = f.queries.find(query => query.sql.includes("SELECT id,status,document_number"))!
-		expect(match.params).toContain("invoice-qr-rendition-v6")
+		expect(match.params).toContain("invoice-qr-rendition-v7")
 	})
 	it("keeps ready retries read-only and reports successful processing after commit", async () => {
 		const f = fixture()

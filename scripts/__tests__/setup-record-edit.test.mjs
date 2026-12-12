@@ -51,6 +51,8 @@ function loadSource(path, modules, fetch, globals = {}) {
 					return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) }
 				if (name === "@repo/contracts/company-readiness")
 					return loadSource("packages/contracts/src/company-readiness.ts", {}, fetch)
+				if (name === "@repo/contracts/product-identity")
+					return loadSource("packages/contracts/src/product-identity.ts", {}, fetch)
 				if (name === "../components/setup-preset-panel")
 					return { SetupPresetPanel: "SetupPresetPanel" }
 				if (
@@ -62,6 +64,7 @@ function loadSource(path, modules, fetch, globals = {}) {
 						"./company-logo-upload",
 						"./company-registered-taxes",
 						"./setup-loading-skeleton",
+						"../components/setup-loading-skeleton",
 					].includes(name)
 				)
 					return new Proxy({}, { get: (_, key) => key })

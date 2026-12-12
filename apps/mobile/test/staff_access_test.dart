@@ -242,6 +242,12 @@ void main() {
         '/accounting/users-roles',
         '/accounting/company-profile',
         '/accounting/branch-setup',
+        // electronic-invoicing merge (2026-12-13): the server keeps these
+        // out of ACCOUNTANT_APP_ROUTE_PATHS too.
+        '/accounting/taxpayer-export',
+        '/accounting/operations-report',
+        '/accounting/incident-reports',
+        '/accounting/release-log',
       };
       final offered = [
         for (final (_, pages) in staffPageGroups)

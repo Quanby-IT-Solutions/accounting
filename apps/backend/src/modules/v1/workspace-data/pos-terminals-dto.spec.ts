@@ -10,6 +10,10 @@ import { GET, POST } from "./pos-terminals"
 import { WorkspaceDataController } from "./workspace-data.controller"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
+// electronic-invoicing merge (2026-12-13): these saves are audited now.
+jest.mock("@/common/audit/record-workspace-audit", () => ({
+	recordWorkspaceAudit: jest.fn(async () => 1),
+}))
 // The controller is only read for its metadata; these packages are ESM only.
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
 jest.mock("@repo/contracts", () => ({}))
@@ -76,6 +80,9 @@ function fixture(options: { currentBranchId?: number; duplicate?: string } = {})
 			return options.currentBranchId ? [{ branchId: options.currentBranchId }] : []
 		if (query.sql.includes("b.name = $2"))
 			return branches.filter(branch => branch.name === query.params[1])
+		// electronic-invoicing merge (2026-12-13): an edit locks the saved row first.
+		if (query.sql.includes("FROM pos_terminals") && query.sql.includes("FOR UPDATE"))
+			return [{ id: 7 }]
 		if (/INSERT INTO pos_terminals|UPDATE pos_terminals/.test(query.sql)) {
 			if (options.duplicate)
 				// As drizzle reports it: the constraint is only in the cause.

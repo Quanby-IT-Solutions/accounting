@@ -54,7 +54,7 @@ These tests already failed on `electronic-invoicing@4d83d028`, before any port. 
 | Test | Reason |
 |---|---|
 | 8 files in `scripts/__tests__` (listed in `.github/ci-quarantine.txt`) | 14 source-reading assertions no longer match the current code |
-| 18 backend Jest suites (listed in `.github/ci-quarantine.txt`) | The actor lookup calls `createDBClient()` without a mock, so these suites query a real database |
+| 16 backend Jest suites (listed in `.github/ci-quarantine.txt`) | The actor lookup calls `createDBClient()` without a mock, so these suites query a real database |
 | `invoice-credit-contract.test.mjs` (not quarantined) | Fails only when `scripts/__tests__` runs in parallel, so the job runs those tests serially |
 
 **Known gap (E2E-1):** package-level `pnpm --filter @repo/db push`, `fresh` and `drop` are not guarded, so that production paths and documented operations behave exactly as before (zero-impact rule). Only the four root commands are guarded.

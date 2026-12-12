@@ -1,10 +1,16 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+
 import { SetupController } from "./setup.controller"
 import { SetupService } from "./setup.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => {} }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
+const audit = jest.mocked(recordWorkspaceAudit)
+
+beforeEach(() => audit.mockReset().mockResolvedValue(1))
 
 type StoredRecord = Record<string, unknown> & {
 	id: number
@@ -42,7 +48,7 @@ function fixture(moduleKey = "tax", overrides: Partial<StoredRecord> = {}) {
 			return {
 				rows:
 					query.params[0] === record.id && query.params[1] === record.companyId
-						? [{ id: record.id, isSystemRequired: record.isSystemRequired }]
+						? [{ ...record }]
 						: [],
 			}
 		}
@@ -54,6 +60,7 @@ function fixture(moduleKey = "tax", overrides: Partial<StoredRecord> = {}) {
 			) {
 				record.isActive = query.params[0] as boolean
 				record.status = query.params[1]
+				return { rows: [{ ...record }] }
 			}
 			return { rows: [] }
 		}
@@ -101,7 +108,7 @@ describe("persisted setup record archive and restore", () => {
 				status: "archived",
 			})
 			const table = moduleKey === "accounts" ? "chart_of_accounts" : "tax_configurations"
-			expect(queries[0]!.sql).toContain(`FROM "${table}"`)
+			expect(queries[0]!.sql).toContain(`FROM ${table}`)
 			expect(queries[0]!.sql).toContain("FOR UPDATE")
 			expect(queries[0]!.params).toEqual([4, "own-company"])
 			expect(queries[1]!.sql).toContain(`UPDATE "${table}"`)
@@ -109,6 +116,17 @@ describe("persisted setup record archive and restore", () => {
 			expect(queries[1]!.sql).toMatch(/status = \$2/)
 			expect(queries[1]!.sql).toMatch(/WHERE id = \$3 AND company_id = \$4/)
 			expect(queries[1]!.params).toEqual([false, "archived", 4, "own-company"])
+			expect(audit).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					companyId: "own-company",
+					userId: "actor",
+					entityId: "4",
+					action: "update",
+					oldValues: expect.objectContaining({ isActive: true }),
+					newValues: expect.objectContaining({ isActive: false, status: "archived" }),
+				})
+			)
 		}
 	)
 

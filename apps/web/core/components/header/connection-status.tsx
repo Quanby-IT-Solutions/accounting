@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react"
 import type { Route } from "next"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -16,6 +17,7 @@ import {
 	getRealtimeConnectionState,
 	subscribeRealtimeConnectionState,
 } from "@/services/realtime/socket-client"
+import { OfflineDeviceQueue } from "@/features/offline/components/offline-device-queue"
 import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
 
 import styles from "./connection-status.module.css"
@@ -43,6 +45,7 @@ function getRealtimeServerSnapshot() {
 
 export function ConnectionStatus() {
 	const offline = useOfflineWorkspace()
+	const pathname = usePathname()
 	const realtime = useSyncExternalStore(
 		subscribeRealtimeConnectionState,
 		getRealtimeConnectionState,
@@ -95,7 +98,10 @@ export function ConnectionStatus() {
 					</span>
 				) : null}
 			</PopoverTrigger>
-			<PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] gap-4 p-4">
+			<PopoverContent
+				align="end"
+				className="max-h-[calc(100dvh-2rem)] w-80 max-w-[calc(100vw-2rem)] gap-4 overflow-y-auto p-4"
+			>
 				<div className="space-y-1">
 					<PopoverTitle>Network & saved workspace</PopoverTitle>
 					<PopoverDescription>
@@ -123,65 +129,21 @@ export function ConnectionStatus() {
 				) : null}
 				<p className="text-muted-foreground text-xs leading-relaxed">
 					Offline invoice drafts stay on this device until sync finishes. Official invoice numbers
-					are assigned by the server. Closing this tab warns you when any are unsynced.
+					are assigned by the server. Reopen this app while connected to sync saved drafts.
 				</p>
-				<Link
-					href={"/accounting/offline-reconciliation" satisfies Route}
-					className="text-xs underline"
-				>
-					Open offline reconciliation
-				</Link>
-				{offline?.drafts?.length ? (
-					<ul className="grid max-h-48 gap-2 overflow-auto">
-						{offline.drafts.map(draft => (
-							<li key={draft.id} className="border-border grid gap-1 border-b pb-2 text-xs">
-								<span className="font-medium">{draft.title}</span>
-								{draft.offlineReference ? (
-									<span className="text-muted-foreground">
-										Offline draft {draft.offlineReference}
-									</span>
-								) : null}
-								<span
-									className={
-										draft.status === "failed" ? "text-destructive" : "text-muted-foreground"
-									}
-								>
-									{draft.status === "failed"
-										? (draft.error ?? "This change needs review.")
-										: (draft.error ?? "Pending sync")}
-								</span>
-								<span className="flex gap-2">
-									<Button
-										size="sm"
-										variant="outline"
-										disabled={!online || working}
-										onClick={() => void offline.sync()}
-									>
-										Retry
-									</Button>
-									<Button
-										size="sm"
-										variant="outline"
-										disabled={working}
-										onClick={() => void offline.discard(draft.id)}
-									>
-										Discard
-									</Button>
-								</span>
-							</li>
-						))}
-					</ul>
-				) : null}
+				<div className="flex flex-wrap gap-x-4 gap-y-1 text-xs underline">
+					{offline?.ready && pathname === "/accounting/sales-invoice" ? (
+						<a href="/offline#draft-queue">Open saved workspace</a>
+					) : null}
+					{online ? (
+						<Link href={"/accounting/offline-reconciliation" satisfies Route}>
+							Open offline reconciliation
+						</Link>
+					) : null}
+				</div>
+				<OfflineDeviceQueue compact />
 				<div className="grid gap-2">
 					<div className="grid grid-cols-2 gap-2">
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={!offline || !online || working}
-							onClick={() => void offline?.sync()}
-						>
-							{offline?.state?.syncing ? "Syncing..." : "Sync now"}
-						</Button>
 						<Button
 							size="sm"
 							variant="outline"

@@ -18,6 +18,26 @@ function offlineWorkerBrowser() {
 	const prefix = "qacctg-public-offline-"
 	const cacheName = `${prefix}electronic-invoicing-v2`
 	const appMarker = "data-qacctg-workspace"
+	const captureShellUrl = new URL("/offline", worker.location.origin)
+	// Keep legacy URLs so already-saved workspace pages can still display their images.
+	const brandAssetPath =
+		/\/(?:brand\/invoices-ph-[a-z-]+\.svg|invoices-ph-icons\/(?:favicon\.svg|(?:apple-touch-icon-180|icon-192|icon-512)\.png)|quanby-e-invoicing-(?:mark\.(?:svg|png)|apple-touch-icon\.png)|favicon\.ico)/
+	const brandFontPaths = new Set([
+		"/brand/fonts/inter-variable.ttf",
+		"/brand/fonts/parkinsans-variable.ttf",
+	])
+	const assetReference = new RegExp(
+		[/\/_next\/static\/[^"'\\\s)]+/.source, brandAssetPath.source].join("|"),
+		"g"
+	)
+	const invoiceCapturePath = (pathname: string) =>
+		pathname === "/accounting/sales-invoice" ||
+		pathname === "/accounting/sales-invoice-official-receipt"
+	const isCaptureShell = (response: Response) =>
+		response.ok &&
+		response.headers.get("X-QAcctg-Offline-Shell") === "1" &&
+		response.headers.get("Content-Type")?.includes("text/html") &&
+		(!response.url || new URL(response.url).pathname === captureShellUrl.pathname)
 	const workspaceRoutes = new Set([
 		"/dashboard",
 		"/account",
@@ -69,11 +89,10 @@ function offlineWorkerBrowser() {
 	const cacheAssets = async (cache: Cache, source: string, signal: AbortSignal) => {
 		const assets = [
 			...new Set(
-				[
-					...source.matchAll(
-						/\/(?:_next\/static\/[^"'\\\s)]+|quanby-e-invoicing-(?:mark\.(?:svg|png)|apple-touch-icon\.png)|favicon\.ico)/g
-					),
-				].map(match => new URL(match[0], worker.location.origin).href)
+				Array.from(
+					source.matchAll(assetReference),
+					match => new URL(match[0], worker.location.origin).href
+				)
 			),
 		]
 		let next = 0
@@ -102,6 +121,31 @@ function offlineWorkerBrowser() {
 			const payload = await flight.text()
 			await cacheAssets(cache, payload, signal)
 			await cache.put(flightKey(url), new Response(payload, { headers: { "Content-Type": type } }))
+		})
+	const cacheCaptureShell = () =>
+		bounded(async signal => {
+			const response = await fetch(captureShellUrl.href, {
+				credentials: "omit",
+				cache: "reload",
+				redirect: "error",
+				signal,
+			})
+			if (!isCaptureShell(response)) throw new Error("The offline invoice form could not be saved.")
+			const cache = await caches.open(cacheName)
+			await cacheAssets(cache, await response.clone().text(), signal)
+			await cache.put(captureShellUrl.href, response)
+		})
+	const cacheBrandFonts = () =>
+		bounded(async signal => {
+			const cache = await caches.open(cacheName)
+			await Promise.all(
+				Array.from(brandFontPaths, async path => {
+					const url = new URL(path, worker.location.origin).href
+					if (await cache.match(url)) return
+					const response = await fetch(url, { signal })
+					if (response.ok) await cache.put(url, response)
+				})
+			)
 		})
 	const preparing = new Map<string, Promise<void>>()
 	const cachePage = (url: URL, background: (task: Promise<unknown>) => void) => {
@@ -167,20 +211,26 @@ function offlineWorkerBrowser() {
 				return []
 			}
 		})
+		const pages = urls.map(url => cachePage(url, task => event.waitUntil(task)))
+		if (urls.some(url => invoiceCapturePath(url.pathname))) pages.push(cacheCaptureShell())
+		if (urls.length) {
+			// System fallbacks keep invoicing usable while the brand fonts finish downloading.
+			event.waitUntil(cacheBrandFonts().catch(() => undefined))
+		}
 		event.waitUntil(
-			Promise.all(urls.map(url => cachePage(url, task => event.waitUntil(task)))).then(
+			Promise.all(pages).then(
 				() => event.ports[0]?.postMessage({ ok: urls.length > 0 }),
 				() => event.ports[0]?.postMessage({ ok: false })
 			)
 		)
 	})
-	const remember = async (request: Request, response: Response) => {
+	const remember = async (request: Request, response: Response, brandAsset: boolean) => {
 		if (!response.ok) return response
 		const type = response.headers.get("content-type") ?? ""
 		const html = type.includes("text/html")
 		const script = type.includes("javascript") || type.includes("text/css")
 		const flight = type.includes("text/x-component")
-		if (!html && !script && !flight) return response
+		if (!html && !script && !flight && !brandAsset) return response
 		if (html && !(await response.clone().text()).includes(appMarker)) return response
 		const cache = await caches.open(cacheName)
 		await cache.put(request.url, response.clone())
@@ -191,27 +241,40 @@ function offlineWorkerBrowser() {
 		const request = event.request
 		const url = new URL(request.url)
 		if (request.method !== "GET" || url.origin !== worker.location.origin) return
-		const asset =
-			url.pathname.startsWith("/_next/static/") ||
-			[
-				"/quanby-e-invoicing-mark.svg",
-				"/quanby-e-invoicing-mark.png",
-				"/quanby-e-invoicing-apple-touch-icon.png",
-				"/favicon.ico",
-			].includes(url.pathname)
+		const brandAsset =
+			brandFontPaths.has(url.pathname) || url.pathname.match(brandAssetPath)?.[0] === url.pathname
+		const asset = url.pathname.startsWith("/_next/static/") || brandAsset
 		const appData =
 			workspacePath(url.pathname) && (request.headers.has("RSC") || url.searchParams.has("_rsc"))
 		const page = request.mode === "navigate" && workspacePath(url.pathname)
-		if (!asset && !appData && !page) return
+		const capturePage = request.mode === "navigate" && url.pathname === captureShellUrl.pathname
+		if (!asset && !appData && !page && !capturePage) return
 		event.respondWith(
 			(async () => {
 				const cache = await caches.open(cacheName)
 				try {
-					// Slow page loads and HTTP errors are still live server responses.
-					// Only a rejected network request may use a previously opened page.
-					return await remember(request, await fetch(request))
+					// Only the bare invoice entry can show the capture form during a gateway outage.
+					// Authentication and deep link responses stay visible.
+					if (capturePage) {
+						const response = await fetch(request, { credentials: "omit" })
+						if (isCaptureShell(response))
+							await cache.put(captureShellUrl.href, response.clone()).catch(() => undefined)
+						return response
+					}
+					const response = await fetch(request)
+					if (
+						page &&
+						!appData &&
+						!url.search &&
+						invoiceCapturePath(url.pathname) &&
+						[502, 503, 504].includes(response.status)
+					) {
+						const captureShell = await cache.match(captureShellUrl.href)
+						if (captureShell) return captureShell
+					}
+					return await remember(request, response, brandAsset)
 				} catch {
-					const cached = await cache.match(request.url)
+					const cached = await cache.match(capturePage ? captureShellUrl.href : request.url)
 					if (
 						cached &&
 						(!appData || cached.headers.get("content-type")?.includes("text/x-component"))
@@ -223,9 +286,13 @@ function offlineWorkerBrowser() {
 					if (appData) {
 						const flight = await cache.match(flightKey(url))
 						if (flight) return flight
-					} else if (!invoiceDeepLink) {
+					} else if (page && !invoiceDeepLink) {
 						const page = await cache.match(new URL(url.pathname, worker.location.origin).href)
 						if (page) return page
+						if (invoiceCapturePath(url.pathname)) {
+							const captureShell = await cache.match(captureShellUrl.href)
+							if (captureShell) return captureShell
+						}
 						const dashboard = await cache.match(new URL("/dashboard", worker.location.origin).href)
 						if (dashboard) return dashboard
 					}

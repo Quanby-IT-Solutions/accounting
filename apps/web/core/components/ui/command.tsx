@@ -15,6 +15,8 @@ import {
 import { InputGroup, InputGroupAddon } from "@/core/components/ui/input-group"
 import { cn } from "@/core/lib/utils"
 
+import motionStyles from "./control-motion.module.css"
+
 function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {
 	return (
 		<CommandPrimitive
@@ -146,6 +148,7 @@ function CommandItem({
 			data-slot="command-item"
 			className={cn(
 				"data-selected:bg-muted data-selected:text-foreground data-selected:*:[svg]:text-foreground group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [[data-slot=dialog-content]_&]:rounded-lg!",
+				motionStyles.option,
 				className
 			)}
 			{...props}

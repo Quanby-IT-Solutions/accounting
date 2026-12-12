@@ -919,13 +919,6 @@ function tinWithBranch(tin: string, branchCode?: string) {
 	return cleanTin ? `${cleanTin}-${branch}` : branch
 }
 
-function printedSeriesBranchCode(branchCode?: string) {
-	const raw = branchCode?.trim() ?? ""
-	if (/^\d{5}$/.test(raw)) return raw.slice(-3)
-	if (/^\d{3}$/.test(raw)) return raw
-	return ""
-}
-
 function sellerRegistrationLine(mode: "vat" | "non_vat" | "plain" | "unspecified", tin: string) {
 	if (mode === "vat") return `VAT REG TIN ${tin}`
 	if (mode === "non_vat") return `NON-VAT REG TIN ${tin}`
@@ -1136,10 +1129,6 @@ export function buildReceiptDocumentMarkup(
 		receipt.sellerAddress || settings.sellerAddress || receipt.branchAddress || "-"
 	const tinBranch = fiveDigitTinBranch(receipt.sellerBranchCode)
 	const printedTin = tinWithBranch(sellerTin, tinBranch)
-	const branchCodeLabel = printedSeriesBranchCode(tinBranch)
-	const branchIdentityMarkup = receipt.branchName?.trim()
-		? `<div class="qb-receipt-muted">Branch ${escapeReceiptHtml(branchCodeLabel || "000")} · ${escapeReceiptHtml(receipt.branchName.trim())}${receipt.branchAddress?.trim() ? ` · ${escapeReceiptHtml(receipt.branchAddress.trim())}` : ""}</div><div class="qb-receipt-muted">TIN branch code: ${escapeReceiptHtml(tinBranch)}</div>`
-		: ""
 	const sellerRegistration = sellerRegistrationLine(
 		sellerRegistrationUnknown ? "plain" : sellerIsNonVat ? "non_vat" : "vat",
 		printedTin
@@ -1273,7 +1262,6 @@ export function buildReceiptDocumentMarkup(
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerVatRegistrationType === undefined ? sellerRegistrationLine("unspecified", printedTin) : sellerRegistration)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
-							${branchIdentityMarkup}
 						</div>
 					</div>
 					${exemptLegendMarkup}
@@ -1557,12 +1545,9 @@ export function buildReceiptDocumentMarkup(
 		typedBeneficiaryIdNo || receipt.oscaPwdIdNo?.trim() || soleGroupBeneficiary?.idNo?.trim()
 	const printedSignature =
 		receipt.cardholderSignature?.trim() || soleGroupBeneficiary?.signature?.trim() || ""
-	const beneficiaryIdLabel = typedBeneficiaryIdNo
-		? getBeneficiaryIdLabel(receipt.beneficiaryIdType)
-		: "OSCA/SC/PWD ID No."
-	const beneficiaryIdMarkup = beneficiaryIdNo
-		? `<div class="qb-receipt-beneficiary-id"><strong>${escapeReceiptHtml(beneficiaryIdLabel)}</strong><span>${escapeReceiptHtml(beneficiaryIdNo)}</span></div>`
-		: ""
+	const beneficiaryIdLabelMarkup = typedBeneficiaryIdNo
+		? escapeReceiptHtml(getBeneficiaryIdLabel(receipt.beneficiaryIdType))
+		: "SC/PWD/NAAC/MOV/<br />Solo Parent ID No.:"
 	const offlineProvenance = recordedOfflineProvenance(receipt)
 	const offlineProvenanceMarkup = offlineProvenance
 		? `<div class="qb-receipt-offline-provenance"><strong>Offline draft reference</strong><span class="qb-receipt-offline-reference">${escapeReceiptHtml(offlineProvenance.reference)}</span><strong>Captured on device</strong><span>${escapeReceiptHtml(offlineProvenance.displayTime)}</span></div>`
@@ -1581,7 +1566,6 @@ export function buildReceiptDocumentMarkup(
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(invoiceRegistration)}${taxTreatmentHeaderMarkup}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
-							${branchIdentityMarkup}
 						</div>
 					</div>
 					<div class="qb-receipt-title-block">
@@ -1612,8 +1596,6 @@ export function buildReceiptDocumentMarkup(
 					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
 					${receipt.businessStyle?.trim() ? `<div class="qb-receipt-buyer-row"><span>Business Style</span><strong>:</strong><em>${escapeReceiptHtml(receipt.businessStyle.trim())}</em></div>` : ""}
 					${receipt.customerAccountNo?.trim() ? `<div class="qb-receipt-buyer-row"><span>Account No.</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAccountNo.trim())}</em></div>` : ""}
-					${receipt.terms?.trim() ? `<div class="qb-receipt-buyer-row"><span>Terms</span><strong>:</strong><em>${escapeReceiptHtml(receipt.terms.trim())}</em></div>` : ""}
-					${beneficiaryIdMarkup}
 				</section>
 
 				<table class="qb-receipt-lines">
@@ -1646,7 +1628,7 @@ export function buildReceiptDocumentMarkup(
 							</tbody>
 						</table>
 						<div class="qb-receipt-signature-grid">
-							<div>SC/PWD/NAAC/MOV/<br />Solo Parent ID No.:</div>
+							<div class="qb-receipt-beneficiary-id-label">${beneficiaryIdLabelMarkup}</div>
 							<div class="qb-receipt-signature-boxes"><span>${escapeReceiptHtml(beneficiaryIdNo || "")}</span></div>
 							<div>SC/PWD/NAAC/MOV/<br />Solo Parent Signature:</div>
 							<div class="qb-receipt-signature-boxes"><span>${escapeReceiptHtml(printedSignature)}</span></div>
@@ -1935,22 +1917,6 @@ export const RECEIPT_DOCUMENT_CSS = `
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-	.qb-receipt-beneficiary-id {
-		align-items: start;
-		break-inside: avoid;
-		display: grid;
-		font-size: 9px;
-		gap: 12px;
-		grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-		line-height: 1.25;
-		padding: 6px 18px;
-	}
-	.qb-receipt-beneficiary-id strong,
-	.qb-receipt-beneficiary-id span {
-		min-width: 0;
-		overflow-wrap: anywhere;
-		white-space: pre-wrap;
 	}
 	.qb-receipt-lines {
 		border-collapse: collapse;

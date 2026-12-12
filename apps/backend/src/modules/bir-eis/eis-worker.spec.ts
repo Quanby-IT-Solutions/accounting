@@ -1,9 +1,17 @@
 import { eisPayloadHash } from "./eis-repository"
-import type { EisJob, EisRepository, EisTransport, EisTransportResult } from "./eis-types"
+import type {
+	EisDocumentUidPreparation,
+	EisJob,
+	EisRepository,
+	EisTransport,
+	EisTransportResult,
+} from "./eis-types"
 import { eisRetryDelay, EisWorker } from "./eis-worker"
 
 // Test-only module replacement exercises retained legacy mechanics, not standalone approval.
 jest.mock("./eis-standalone-policy", () => ({ isStandaloneEisAuthorized: () => true }))
+
+const documentUids = ["2026112820146IT40000000A", "2026112820146IT40000000B"]
 
 function fixture(
 	overrides: Partial<EisJob> = {},
@@ -37,11 +45,15 @@ function fixture(
 	}
 	const repository = {
 		claim: jest.fn(async () => job),
-		prepareSubmission: jest.fn(async (): Promise<boolean> => true),
+		prepareSubmission: jest.fn(async (): ReturnType<EisRepository["prepareSubmission"]> => true),
 		finish: jest.fn(async (): Promise<boolean> => true),
 	} satisfies EisRepository
 	const transport = {
 		createSubmitId: jest.fn(() => "20146IT4-20261128-aabbccddeeff"),
+		prepareDocumentUids: jest.fn((): EisDocumentUidPreparation => ({
+			kind: "ready",
+			documentUids: [...documentUids].reverse(),
+		})),
 		submit: jest.fn(async () => result),
 		inquire: jest.fn(async () => result),
 	} satisfies EisTransport
@@ -59,7 +71,8 @@ it("persists the stable submit ID and uncertainty fence before any invoice HTTP"
 	await expect(f.worker.process()).resolves.toBe(true)
 	expect(f.repository.prepareSubmission).toHaveBeenCalledWith(
 		f.job,
-		"20146IT4-20261128-aabbccddeeff"
+		"20146IT4-20261128-aabbccddeeff",
+		documentUids
 	)
 	expect(f.repository.prepareSubmission.mock.invocationCallOrder[0]).toBeLessThan(
 		f.transport.submit.mock.invocationCallOrder[0]!
@@ -67,6 +80,7 @@ it("persists the stable submit ID and uncertainty fence before any invoice HTTP"
 	expect(f.transport.submit).toHaveBeenCalledWith(
 		expect.objectContaining({
 			submitId: "20146IT4-20261128-aabbccddeeff",
+			documentUids,
 			reconcileRequired: true,
 		}),
 		expect.any(AbortSignal)
@@ -77,6 +91,55 @@ it("persists the stable submit ID and uncertainty fence before any invoice HTTP"
 			status: "awaiting_result",
 			reconcileRequired: true,
 			incrementRetry: false,
+		})
+	)
+})
+
+it.each([
+	["uid_conflict", "EIS_DOCUMENT_UID_ALREADY_RESERVED"],
+	["uid_mismatch", "EIS_DOCUMENT_UID_SET_MISMATCH"],
+] as const)(
+	"holds the submission for review when the UID fence reports %s",
+	async (failure, code) => {
+		const f = fixture()
+		f.repository.prepareSubmission.mockResolvedValueOnce(failure)
+		await expect(f.worker.process()).resolves.toBe(true)
+		expect(f.transport.submit).not.toHaveBeenCalled()
+		expect(f.repository.finish).toHaveBeenCalledWith(
+			f.job,
+			expect.objectContaining({ status: "needs_review", code, reconcileRequired: false })
+		)
+	}
+)
+
+it("retransmits using the same submit ID and identical document UID set", async () => {
+	const submitId = "20146IT4-20261128-aabbccddeeff"
+	const f = fixture({ submitId, documentUids })
+	await f.worker.process()
+	expect(f.transport.createSubmitId).not.toHaveBeenCalled()
+	expect(f.repository.prepareSubmission).toHaveBeenCalledWith(f.job, submitId, documentUids)
+	expect(f.transport.submit).toHaveBeenCalledWith(
+		expect.objectContaining({ submitId, documentUids }),
+		expect.any(AbortSignal)
+	)
+})
+
+it("rejects a purported acceptance without results for every reserved UID", async () => {
+	const f = fixture(
+		{},
+		{
+			kind: "accepted",
+			code: "EIS_ACCEPTED",
+			documentResults: [{ invoiceUid: documentUids[0]!, status: "accepted", code: "SUC001" }],
+		}
+	)
+	await f.worker.process()
+	expect(f.repository.finish).toHaveBeenCalledWith(
+		f.job,
+		expect.objectContaining({
+			status: "needs_review",
+			code: "EIS_DOCUMENT_UID_RESULT_MISMATCH",
+			reconcileRequired: true,
 		})
 	)
 })

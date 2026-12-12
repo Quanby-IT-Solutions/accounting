@@ -66,6 +66,22 @@ describe("sales invoice source-document contract", () => {
 			expect(result.success).toBe(false)
 		}
 	)
+	it("accepts exact withholding amounts for the supported invoice tax classes", () => {
+		const withholdingTaxAllocation = { vatable: "40.01", zero_rated: "0.00", vat_exempt: "9.99" }
+		expect(
+			CreateSalesInvoiceSchema.parse({ ...validInput, withholdingTaxAllocation })
+		).toMatchObject({
+			withholdingTaxAllocation,
+		})
+	})
+	it.each([{ vatable: "-0.01" }, { zero_rated: "0.001" }, { out_of_scope: "0.01" }])(
+		"rejects unsupported or inexact withholding allocation %j",
+		withholdingTaxAllocation => {
+			expect(
+				CreateSalesInvoiceSchema.safeParse({ ...validInput, withholdingTaxAllocation }).success
+			).toBe(false)
+		}
+	)
 
 	it("prints the applicable invoice and payment-receipt evidence from record data", () => {
 		const record: ReceiptPreviewData = {

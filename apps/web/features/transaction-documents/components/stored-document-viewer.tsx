@@ -52,6 +52,9 @@ interface ViewerError {
 }
 const requestTimeoutMs = 30_000
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+const readOnlyAuditCode = "DOCUMENT_AUDIT_READ_ONLY"
+const readOnlyAuditMessage =
+	"The server is in read-only mode and cannot record the audit required to open this PDF. Ask your administrator to restore write access for the application server."
 
 function record(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -78,14 +81,26 @@ function utcTime(value: string) {
 	return `${new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", dateStyle: "medium", timeStyle: "medium" }).format(new Date(value))} UTC`
 }
 
-function savedPdfFailureMessage(payload: unknown, label: string): string | undefined {
-	if (!record(payload)) return undefined
+async function savedDocumentFailureCodes(response: Response): Promise<unknown[]> {
+	let payload: unknown
+	try {
+		payload = await response.json()
+	} catch {
+		return []
+	}
+	if (!record(payload)) return []
 	// Nest's exception filter preserves the document code inside error.details;
 	// direct responses use the top-level code. Never display server body text.
 	const error = record(payload.error) ? payload.error : undefined
 	const details = error && record(error.details) ? error.details : undefined
-	for (const code of [payload.code, details?.code, error?.code]) {
+	return [payload.code, details?.code, error?.code]
+}
+
+function savedPdfFailureMessage(codes: unknown[], label: string): string | undefined {
+	for (const code of codes) {
 		switch (code) {
+			case readOnlyAuditCode:
+				return readOnlyAuditMessage
 			case "DOCUMENT_PDF_PENDING":
 				return `The saved ${label} PDF is still being prepared. Retry this saved PDF in a moment.`
 			case "DOCUMENT_PDF_UNAVAILABLE":
@@ -265,6 +280,14 @@ export function StoredDocumentViewer({
 					throw new Error(
 						"The original saved copy could not be loaded. Access to this company or branch archive is unavailable."
 					)
+				if (response.status === 503) {
+					const codes = await savedDocumentFailureCodes(response)
+					throw new Error(
+						codes.includes(readOnlyAuditCode)
+							? readOnlyAuditMessage
+							: "The saved document archive is temporarily unavailable. Try again shortly."
+					)
+				}
 				if (!response.ok) throw new Error("Unable to load saved documents. Try refreshing.")
 				const documents = readDocuments(await response.json(), payment)
 				if (controller.signal.aborted) return
@@ -324,13 +347,8 @@ export function StoredDocumentViewer({
 						throw new Error(`You do not have access to this saved ${label} PDF.`)
 					const unavailable = `The saved ${label} PDF is temporarily unavailable. Try refreshing.`
 					if (!response.ok) {
-						let payload: unknown
-						try {
-							if (typeof response.json === "function") payload = await response.json()
-						} catch {
-							// An unreadable error response is not permission to expose its contents.
-						}
-						throw new Error(savedPdfFailureMessage(payload, label) ?? unavailable)
+						const codes = await savedDocumentFailureCodes(response)
+						throw new Error(savedPdfFailureMessage(codes, label) ?? unavailable)
 					}
 					if (!response.headers.get("content-type")?.includes("application/pdf"))
 						throw new Error(unavailable)
@@ -443,6 +461,7 @@ export function StoredDocumentViewer({
 		}
 	}
 
+	const loading = connected && !error && !fileError && (!documents || selectedReady)
 	if (documentOnly) {
 		const message = !connected
 			? "Connect to the internet to load the saved invoice PDF."
@@ -458,6 +477,7 @@ export function StoredDocumentViewer({
 				{ready ? (
 					<iframe
 						title={`Saved ${label} PDF`}
+						data-saved-invoice-preview=""
 						src={`${ready.url}#toolbar=0&navpanes=0&scrollbar=0&view=Fit&zoom=page-fit`}
 						className="h-full min-h-0 w-full flex-1 border-0 bg-white"
 					/>
@@ -466,7 +486,8 @@ export function StoredDocumentViewer({
 						role={error || fileError ? "alert" : "status"}
 						className="text-muted-foreground flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm"
 					>
-						<p>{message}</p>
+						{loading ? <span aria-hidden="true" className="invoice-loading-icon" /> : null}
+						<p className={loading ? "sr-only" : undefined}>{message}</p>
 						{connected && (error || fileError || documents?.length === 0 || selected) ? (
 							<Button
 								type="button"
@@ -484,7 +505,7 @@ export function StoredDocumentViewer({
 	}
 
 	return (
-		<div className="min-w-0 max-w-full space-y-3">
+		<div className="max-w-full min-w-0 space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="text-sm font-medium">Saved {label} PDF</div>
 				<div className="flex items-center gap-2">
@@ -597,15 +618,17 @@ export function StoredDocumentViewer({
 			{ready ? (
 				<iframe
 					title={`Saved ${label} PDF`}
+					data-saved-invoice-preview=""
 					src={`${ready.url}#view=FitH&zoom=page-width`}
 					className="h-[60dvh] min-h-64 w-full rounded-lg border bg-white sm:min-h-[420px]"
 				/>
-			) : connected && !error && !fileError && (!documents || selectedReady) ? (
+			) : loading ? (
 				<div
 					role="status"
-					className="bg-muted flex min-h-64 items-center justify-center rounded-lg border text-sm"
+					className="flex min-h-64 items-center justify-center rounded-lg border bg-white"
 				>
-					Loading saved {label}…
+					<span aria-hidden="true" className="invoice-loading-icon" />
+					<span className="sr-only">Loading saved {label}…</span>
 				</div>
 			) : null}
 		</div>

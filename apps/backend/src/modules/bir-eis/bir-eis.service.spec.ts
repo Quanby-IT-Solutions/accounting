@@ -1,10 +1,12 @@
 import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common"
 
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { assertActionPageAccess } from "@/common/security/page-access"
 
 import { BirEisService } from "./bir-eis.service"
 import { loadEisCertificationConfig } from "./eis-config"
+import { loadInvoiceReconciliation } from "./eis-reconciliation"
 import { PgEisRepository } from "./eis-repository"
 import { STANDALONE_EIS_GATE_CONFIG, STANDALONE_EIS_GATE_REASONS } from "./eis-standalone-policy"
 import { EisWorker } from "./eis-worker"
@@ -15,6 +17,10 @@ jest.mock("@/common/security/actor-policy", () => ({
 	canWriteCompanyAccounting: jest.fn(),
 }))
 jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
+jest.mock("@/common/security/company-branch-scope", () => ({
+	requireCompanyBranchScope: jest.fn(),
+}))
+jest.mock("./eis-reconciliation", () => ({ loadInvoiceReconciliation: jest.fn() }))
 jest.mock("./eis-config", () => ({ loadEisCertificationConfig: jest.fn() }))
 jest.mock("./eis-repository", () => ({ PgEisRepository: jest.fn() }))
 jest.mock("./eis-worker", () => ({ EisWorker: jest.fn() }))
@@ -96,6 +102,29 @@ it("denies page access before listing any evidence", async () => {
 	await expect(service.list({}, "user-a")).rejects.toBeInstanceOf(ForbiddenException)
 	expect(repository.list).not.toHaveBeenCalled()
 })
+it("passes only verified branch authority to the read-only diagnostic loader", async () => {
+	const scope = { actor: { id: "user-a" }, companyId: "company-a", branchId: 3 }
+	jest.mocked(requireCompanyBranchScope).mockResolvedValue(scope as never)
+	jest
+		.mocked(loadInvoiceReconciliation)
+		.mockResolvedValue({ rows: [], integrationStatus: "gated" } as never)
+	await service.reconciliation({ limit: 25, afterInvoiceId: 7 }, "user-a")
+	expect(requireCompanyBranchScope).toHaveBeenCalledWith("user-a", {}, expect.any(Object))
+	expect(loadInvoiceReconciliation).toHaveBeenCalledWith(expect.any(Object), scope, {
+		limit: 25,
+		afterInvoiceId: 7,
+	})
+	expect(repository.retry).not.toHaveBeenCalled()
+	expect(repository.resumeConfigured).not.toHaveBeenCalled()
+})
+it("denies diagnostic data before branch/source reads when invoice-page authority is absent", async () => {
+	jest.mocked(assertActionPageAccess).mockRejectedValue(new ForbiddenException())
+	await expect(service.reconciliation({ limit: 25 }, "user-a")).rejects.toBeInstanceOf(
+		ForbiddenException
+	)
+	expect(requireCompanyBranchScope).not.toHaveBeenCalled()
+	expect(loadInvoiceReconciliation).not.toHaveBeenCalled()
+})
 it("exposes configuration names, not secrets or configured credential values", async () => {
 	const health = await service.health("user-a")
 	expect(health).toEqual({
@@ -169,7 +198,7 @@ it("does not start a timer, resume submissions or claim work on module startup",
 })
 it("pauses capture before touching the caller's transaction", async () => {
 	const tx = { execute: jest.fn() }
-	await expect(service.capture(tx, 25, [])).resolves.toBeNull()
+	await expect(service.capture(tx, 25, null)).resolves.toBeNull()
 	expect(tx.execute).not.toHaveBeenCalled()
 })
 it("keeps existing attempt evidence readable while all retry controls remain disabled", async () => {
@@ -182,4 +211,39 @@ it("keeps existing attempt evidence readable while all retry controls remain dis
 	})
 	expect((await service.list({}, "user-a"))[0]!.canRetry).toBe(false)
 	expect(repository.retry).not.toHaveBeenCalled()
+})
+
+it("returns scoped acknowledgment history and describes validation without provider descriptions", async () => {
+	const acknowledgmentId = "BIR-20261128150045-EXAMPLE"
+	const acknowledgedAt = "2026-11-28T07:00:46.000Z"
+	const providerRespondedAt = "2026-11-28T07:00:45.000Z"
+	const attempt = {
+		acknowledgmentId,
+		acknowledgedAt,
+		providerRespondedAt,
+		resultCode: "EIS_REJECTED_SYN004",
+		error: "EIS_REJECTED_SYN004",
+		documentResults: [
+			{
+				invoiceUid: "202611282098765400000015",
+				status: "rejected",
+				code: "SYN004",
+				description: "Untrusted provider text with a private identifier",
+			},
+		],
+	}
+	repository.detail.mockResolvedValue({ submission: row, attempts: [attempt] })
+	const detail = await service.get(id, "user-a")
+	expect(repository.detail).toHaveBeenCalledWith("company-a", id)
+	expect(detail.attempts[0]).toMatchObject({
+		acknowledgmentId,
+		acknowledgedAt,
+		providerRespondedAt,
+		resultCode: "EIS_REJECTED_SYN004",
+		rejectionMessage: "The document failed BIR schema validation.",
+		documentResults: [
+			{ status: "rejected", code: "SYN004", message: "The document failed BIR schema validation." },
+		],
+	})
+	expect(JSON.stringify(detail)).not.toContain("private identifier")
 })

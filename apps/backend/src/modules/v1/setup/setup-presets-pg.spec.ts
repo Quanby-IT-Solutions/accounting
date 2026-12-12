@@ -7,7 +7,7 @@ import { getTableConfig, type PgTable } from "drizzle-orm/pg-core"
 import { Pool } from "pg"
 
 import { createDBClient } from "@repo/db/client"
-import { chartOfAccounts, companies, taxConfigurations, users } from "@repo/db/schema"
+import { auditLogs, chartOfAccounts, companies, taxConfigurations, users } from "@repo/db/schema"
 
 import { SetupService } from "./setup.service"
 
@@ -16,7 +16,7 @@ jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
 // Explicit opt-in only. No env files, application URLs, HTTP requests or credentials.
 const postgresBin = process.env.SETUP_PRESETS_TEST_POSTGRES_BIN
 const integration = postgresBin ? describe : describe.skip
-const tables = [companies, users, chartOfAccounts, taxConfigurations]
+const tables = [companies, users, chartOfAccounts, taxConfigurations, auditLogs]
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`
 
 integration("setup presets persist through actual PostgreSQL transactions", () => {
@@ -102,7 +102,7 @@ integration("setup presets persist through actual PostgreSQL transactions", () =
 			const config = getTableConfig(table as PgTable)
 			// Real application column types, with actual required preset column constraints.
 			// Company/user fixtures supply only the fields this existing-workspace path reads.
-			const strict = table === chartOfAccounts || table === taxConfigurations
+			const strict = table === chartOfAccounts || table === taxConfigurations || table === auditLogs
 			await writer.query(
 				`CREATE TABLE ${quote(config.name)} (${config.columns.map(column => `${quote(column.name)} ${column.getSQLType()}${column.primary ? " PRIMARY KEY" : strict && column.notNull ? " NOT NULL" : ""}`).join(",")})`
 			)
@@ -127,7 +127,7 @@ integration("setup presets persist through actual PostgreSQL transactions", () =
 	}, 30_000)
 	beforeEach(async () => {
 		await writer.query(
-			"TRUNCATE tax_configurations,chart_of_accounts,users,companies RESTART IDENTITY"
+			"TRUNCATE audit_logs,tax_configurations,chart_of_accounts,users,companies RESTART IDENTITY"
 		)
 		await writer.query(
 			`INSERT INTO companies(id,business_tax_regime) VALUES ('company-vat','vat'),('company-nonvat','non_vat'),('company-unconfigured','unconfigured'),('company-other','vat')`
@@ -135,6 +135,42 @@ integration("setup presets persist through actual PostgreSQL transactions", () =
 		await writer.query(
 			`INSERT INTO users(id,company_id,"isAdmin",email) VALUES ('vat-actor','company-vat',true,'vat@example.test'),('nonvat-actor','company-nonvat',true,'nonvat@example.test'),('unconfigured-actor','company-unconfigured',true,'unconfigured@example.test'),('other-actor','company-other',true,'other@example.test')`
 		)
+	})
+
+	it("persists a tenant-scoped tax rule lifecycle in the audit log", async () => {
+		await service.initializeRecords("tax", "vat-actor")
+		const vat = (await readTaxes()).find(row => row.code === "VAT12")
+		await service.updateRecordStatus("tax", vat.id, "Archived", "vat-actor")
+		await service.deleteRecord("tax", vat.id, "vat-actor")
+		const { rows } = await observer.query(
+			`SELECT company_id, user_id, action, old_values, new_values, created_at FROM audit_logs
+			 WHERE entity_name = 'tax_configuration' AND entity_id = $1 ORDER BY id`,
+			[String(vat.id)]
+		)
+		expect(rows).toMatchObject([
+			{
+				company_id: "company-vat",
+				user_id: "vat-actor",
+				action: "create",
+				old_values: null,
+				new_values: { code: "VAT12", rate: "0.1200", status: "active" },
+				created_at: expect.any(Date),
+			},
+			{
+				company_id: "company-vat",
+				user_id: "vat-actor",
+				action: "update",
+				old_values: { code: "VAT12", isActive: true },
+				new_values: { code: "VAT12", isActive: false },
+			},
+			{
+				company_id: "company-vat",
+				user_id: "vat-actor",
+				action: "delete",
+				old_values: { code: "VAT12", status: "archived" },
+				new_values: null,
+			},
+		])
 	})
 
 	it.each(["vat", "nonvat"])(

@@ -3,15 +3,15 @@ import { z } from "zod"
 
 import {
 	CreateUserSchema,
-	UpdateUserSchema,
-	UserIdSchema,
-	UserSchema,
-	UserListQuerySchema,
-	ResetPasswordSchema,
 	ForgotPasswordRequestSchema,
 	ForgotPasswordResetSchema,
-	UserEsignSchema,
+	ResetPasswordSchema,
 	UpdateUserEsignSchema,
+	UpdateUserSchema,
+	UserEsignSchema,
+	UserIdSchema,
+	UserListQuerySchema,
+	UserSchema,
 } from "./users.schema.js"
 
 export const usersContract = {
@@ -108,12 +108,12 @@ export const usersContract = {
 			tags: ["Users"],
 		})
 		.input(ResetPasswordSchema)
-			.output(
-				z.object({
-					message: z.string(),
-					id: z.string(),
-				})
-			),
+		.output(
+			z.object({
+				message: z.string(),
+				id: z.string(),
+			})
+		),
 
 	/**
 	 * Request forgot-password reset email

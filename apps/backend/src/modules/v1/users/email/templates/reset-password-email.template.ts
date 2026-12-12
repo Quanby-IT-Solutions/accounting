@@ -1,3 +1,5 @@
+import { BRAND_NAME } from "@repo/contracts/product-identity"
+
 import { buildEmailLayout } from "../layout"
 
 type ResetPasswordEmailTemplateParams = {
@@ -16,7 +18,7 @@ export function buildResetPasswordEmailTemplate(params: ResetPasswordEmailTempla
 		: `Your password was reset by ${initiatedBy}.`
 
 	return buildEmailLayout({
-		title: "Quanby E-Invoicing Password Reset Notification",
+		title: `${BRAND_NAME} Password Reset Notification`,
 		subtitle: "Account security notice",
 		content: `
 				<p>Hello <strong>${name}</strong>,</p>

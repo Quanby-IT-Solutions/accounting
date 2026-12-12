@@ -1,3 +1,4 @@
+import type { WithholdingTaxAllocation } from "@repo/contracts"
 import type { ReceiptPreviewData, ReceiptTemplateSettings } from "@repo/contracts/receipt-template"
 
 import type { ArchiveRetentionMetadata } from "./archive-retention"
@@ -19,6 +20,55 @@ export type InvoicePostingCosts = {
 	journalEntryId: number
 	lines: Array<InvoicePostingCostLine & { invoiceLineId: number }>
 }
+export type ArchivedInvoiceEisLine = {
+	lineNo: number
+	eisItemName?: string
+	description: string
+	unit: string
+	quantity: string
+	taxType: string | null
+	revenueAmount: string
+	outputVatAmount: string
+	eisNetBase?: string | null
+	eisNetDiscount?: string | null
+	eisStatutoryDiscountAmount?: string
+	eisDiscountCategory?: string
+	eisTaxSales?: string
+}
+export type ArchivedInvoiceEisPostingFacts = {
+	netAmount: string
+	outputVatAmount: string
+	vatableAmount: string
+	vatExemptAmount: string
+	zeroRatedAmount: string
+	withholdingTax: string
+	withholdingTaxAllocation?: WithholdingTaxAllocation
+	lines: readonly ArchivedInvoiceEisLine[]
+}
+export type ArchivedInvoiceEisSource = {
+	version: 1
+	profile: "issued-invoice-sales-reporting-v1"
+	invoice: Omit<ArchivedInvoiceEisPostingFacts, "lines"> & {
+		id: number
+		companyId: string
+		documentNo: string
+		documentType: string
+		transactionDate: string
+		sellerVatRegistrationType: string
+	}
+	seller: {
+		tin: string
+		branchCode: string
+		registeredName: string
+		businessName: string
+		email: string
+		address: string
+		ptuNo: string
+		eInvoicePermitNo: string
+	}
+	buyer: { name: string; businessName: string; tin: string; email: string; address: string }
+	lines: ArchivedInvoiceEisLine[]
+}
 export interface DocumentSnapshot {
 	version: 1
 	/** Same-transaction source IDs on new captures only; legacy snapshots remain untouched. */
@@ -32,6 +82,8 @@ export interface DocumentSnapshot {
 	template: ReceiptTemplateSettings
 	/** Original posting facts, captured only during first issuance; never rebuilt from catalog costs. */
 	postingCosts?: InvoicePostingCosts
+	/** Exact, allowlisted reporting facts captured in the original electronic issuance transaction. */
+	eisSource?: ArchivedInvoiceEisSource
 	/** Added only to a new rendition; the referenced frozen source is never updated. */
 	qrRendition?: {
 		protocol:
@@ -41,6 +93,7 @@ export interface DocumentSnapshot {
 			| "invoice-qr-rendition-v4"
 			| "invoice-qr-rendition-v5"
 			| "invoice-qr-rendition-v6"
+			| "invoice-qr-rendition-v7"
 		sourceDocumentId: string
 		sourceSnapshotSha256: string
 		invoiceQrUrl: string

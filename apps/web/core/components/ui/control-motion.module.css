@@ -1,0 +1,47 @@
+@layer components {
+	@media (prefers-reduced-motion: no-preference) {
+		.control,
+		.option {
+			transition-property: background-color, border-color, color, box-shadow, opacity, scale;
+			transition-duration: var(--motion-interactive, 160ms);
+			transition-timing-function: var(--motion-ease, ease-out);
+		}
+
+		.option {
+			--control-hover-scale: 1.012;
+			--control-press-scale: 0.99;
+		}
+
+		@media (hover: hover) and (pointer: fine) {
+			:is(.control, .option):hover:not(
+					:disabled,
+					[aria-disabled="true"],
+					[data-disabled]:not([data-disabled="false"])
+				) {
+				scale: var(--control-hover-scale, 1.02);
+			}
+		}
+
+		:is(.control, .option):active:not(
+				:disabled,
+				[aria-disabled="true"],
+				[data-disabled]:not([data-disabled="false"])
+			) {
+			scale: var(--control-press-scale, 0.98);
+		}
+
+		.tableRow {
+			transition: background-color var(--motion-interactive, 160ms) var(--motion-ease, ease-out);
+		}
+
+		.switchThumb {
+			transition-property: translate, background-color;
+			transition-duration: var(--motion-interactive, 160ms);
+			transition-timing-function: var(--motion-ease, ease-out);
+		}
+
+		.tab::after {
+			transition: opacity var(--motion-interactive, 160ms) var(--motion-ease, ease-out);
+		}
+	}
+}

@@ -3,9 +3,15 @@ import { PgDialect } from "drizzle-orm/pg-core"
 import { createDBClient } from "@repo/db/client"
 import * as capabilities from "@repo/db/schema-capability"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+
 import { DELETE, PATCH, POST } from "./document-series"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
+const audit = jest.mocked(recordWorkspaceAudit)
+
+beforeEach(() => audit.mockReset().mockResolvedValue(1))
 
 const session = { user: { id: "client-admin" } }
 const range = { documentType: "sales_invoice", startNo: 1, nextNo: 3, endNo: 5 }
@@ -382,6 +388,29 @@ describe("client invoice numbering setup", () => {
 				status: "active",
 				isActive: true,
 			})
+			expect(audit).toHaveBeenNthCalledWith(
+				1,
+				expect.anything(),
+				expect.objectContaining({
+					companyId: "client-company",
+					userId: "client-admin",
+					entityId: "1",
+					action: "update",
+					oldValues: expect.objectContaining({ isActive: true }),
+					newValues: expect.objectContaining({ isActive: false, status: "exhausted" }),
+				})
+			)
+			expect(audit).toHaveBeenNthCalledWith(
+				2,
+				expect.anything(),
+				expect.objectContaining({
+					companyId: "client-company",
+					userId: "client-admin",
+					action: "create",
+					oldValues: null,
+					newValues: expect.objectContaining({ startNo: 6, nextNo: 6, endNo: 10 }),
+				})
+			)
 			expect(db.set.mock.invocationCallOrder[0]).toBeLessThan(
 				db.values.mock.invocationCallOrder[0]!
 			)
@@ -396,6 +425,15 @@ describe("client invoice numbering setup", () => {
 		).toBe(409)
 		expect(db.update).not.toHaveBeenCalled()
 		expect(db.insert).not.toHaveBeenCalled()
+		expect(db.state).toEqual([current])
+	})
+
+	it("rolls back company series replacement when its audit record fails", async () => {
+		const current = savedSeries()
+		const db = fixture([current])
+		audit.mockResolvedValueOnce(1).mockRejectedValueOnce(new Error("Audit unavailable"))
+		const response = await POST(session, request({ ...range, startNo: 6, nextNo: 6, endNo: 10 }))
+		expect(response.status).toBe(500)
 		expect(db.state).toEqual([current])
 	})
 
@@ -760,6 +798,17 @@ describe("owned invoice numbering mutations", () => {
 			"client-company",
 		])
 		expect(db.state).toEqual([foreign])
+		expect(audit).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				companyId: "client-company",
+				userId: "client-admin",
+				entityId: "1",
+				action: "delete",
+				oldValues: expect.objectContaining({ nextNo: 1 }),
+				newValues: null,
+			})
+		)
 	})
 
 	it("does not delete a series if an invoice consumed its first number before the row lock", async () => {

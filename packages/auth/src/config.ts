@@ -11,7 +11,7 @@ import nodemailer from "nodemailer"
 import { z } from "zod"
 
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@repo/contracts/password-policy"
-import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+import { BRAND_IDENTITY, BRAND_NAME, PRODUCT_NAME } from "@repo/contracts/product-identity"
 import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
@@ -209,12 +209,12 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		}
 
 		const candidates = [
-			resolve(process.cwd(), "dist/assets/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "src/assets/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "apps/backend/dist/assets/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "apps/backend/src/assets/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "apps/web/public/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "../../apps/web/public/quanby-e-invoicing-mark.png"),
+			resolve(process.cwd(), "dist/assets/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "src/assets/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "apps/backend/dist/assets/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "apps/backend/src/assets/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "apps/web/public/brand/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "public/brand/invoices-ph-horizontal-email.png"),
 		]
 
 		// ACC-1: null when no logo exists. Attaching a missing file made nodemailer
@@ -530,40 +530,40 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									: "Login Verification Code"
 						const description =
 							resolvedPurpose === "enable"
-								? `Use this code to enable 2 factor authentication to your ${PRODUCT_NAME} account.`
+								? `Use this code to enable 2 factor authentication to your ${BRAND_NAME} account.`
 								: resolvedPurpose === "disable"
-									? `Use this code to disable 2 factor authentication to your ${PRODUCT_NAME} account.`
-									: `Use this code to continue logging in to your ${PRODUCT_NAME} account.`
+									? `Use this code to disable 2 factor authentication to your ${BRAND_NAME} account.`
+									: `Use this code to continue logging in to your ${BRAND_NAME} account.`
 
 						if (!mail || !transporter) throw new Error(MAIL_UNAVAILABLE_MESSAGE)
 						const logoPath = resolveLogoPath()
 						await transporter.sendMail({
-							from: `"${PRODUCT_NAME}" <${mail.sender}>`,
+							from: `"${BRAND_NAME}" <${mail.sender}>`,
 							to: user.email,
-							subject: `${PRODUCT_NAME} - ${title}`,
+							subject: `${BRAND_NAME} - ${title}`,
 							html: `
-								<div style="background:#f7f8f8;padding:24px 12px;font-family:'Open Sans',Arial,sans-serif;color:#0f1419">
-									<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e1eaef;border-radius:12px;overflow:hidden">
-										<div style="height:4px;background:#d72f35"></div>
-										<div style="padding:24px;border-bottom:1px solid #e1eaef;text-align:center">
-											<img src="cid:quanby-e-invoicing-logo" alt="${PRODUCT_NAME} logo" style="width:56px;height:56px;border-radius:10px;display:block;margin:0 auto 12px" />
-											<h2 style="margin:0 0 6px;font-size:24px;line-height:1.2">${title}</h2>
-											<p style="margin:0;color:#0f1419;opacity:.8;font-size:14px">${PRODUCT_NAME} Security Verification</p>
+								<div style="background:#EAFBF1;padding:24px 12px;font-family:Inter,Arial,sans-serif;color:#0A1F19">
+									<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #D4E8DD;border-radius:12px;overflow:hidden">
+										<div style="height:4px;background:#0FAA68"></div>
+										<div style="padding:24px;border-bottom:1px solid #D4E8DD;text-align:center">
+											<img src="cid:invoices-ph-logo" alt="${BRAND_NAME}" width="160" height="49" style="width:160px;height:auto;display:block;margin:0 auto 22px" />
+											<h2 style="margin:0 0 6px;font-size:24px;line-height:1.2;color:#0B3C2F;font-family:Parkinsans,Inter,Arial,sans-serif">${title}</h2>
+											<p style="margin:0;color:#0A1F19;opacity:.8;font-size:14px">${BRAND_NAME} Security Verification</p>
 										</div>
 										<div style="padding:24px">
 											<p style="margin:0 0 12px">Hello <strong>${user.name ?? user.email}</strong>,</p>
 											<p style="margin:0 0 12px">${description}</p>
-											<div style="background:#f7f8f8;border:1px solid #e1eaef;border-radius:10px;padding:16px">
+											<div style="background:#EAFBF1;border:1px solid #D4E8DD;border-radius:10px;padding:16px">
 												<p style="margin:0 0 10px;font-weight:700">Verification Code</p>
-												<div style="display:inline-block;padding:10px 16px;border:1px solid #d1d5db;border-radius:8px;font-size:24px;font-weight:700;letter-spacing:4px;background:#fff">
+												<div style="display:inline-block;padding:10px 16px;border:1px solid #D4E8DD;border-radius:8px;font-size:24px;font-weight:700;letter-spacing:4px;background:#fff">
 													${otp}
 												</div>
-												<p style="margin:12px 0 0;color:#0f1419;opacity:.75;font-size:13px">This code expires in 5 minutes.</p>
+												<p style="margin:12px 0 0;color:#0A1F19;opacity:.75;font-size:13px">This code expires in 5 minutes.</p>
 											</div>
-											<p style="margin:12px 0 0;color:#0f1419;opacity:.75;font-size:13px;font-style:italic">For your safety, never share this code with anyone.</p>
+											<p style="margin:12px 0 0;color:#0A1F19;opacity:.75;font-size:13px;font-style:italic">For your safety, never share this code with anyone.</p>
 										</div>
-										<div style="padding:20px 24px;border-top:1px solid #e1eaef;font-size:12px;color:#0f1419;opacity:.8;text-align:center">
-											${PRODUCT_IDENTITY} • This is an automated message. Please do not reply.
+										<div style="padding:20px 24px;border-top:1px solid #D4E8DD;font-size:12px;color:#0A1F19;opacity:.8;text-align:center">
+											${BRAND_IDENTITY} • This is an automated message. Please do not reply.
 										</div>
 									</div>
 								</div>
@@ -572,9 +572,9 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 							attachments: logoPath
 								? [
 										{
-											filename: "quanby-e-invoicing-logo.png",
+											filename: "invoices-ph-logo.png",
 											path: logoPath,
-											cid: "quanby-e-invoicing-logo",
+											cid: "invoices-ph-logo",
 										},
 									]
 								: [],

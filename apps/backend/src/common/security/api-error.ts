@@ -139,6 +139,10 @@ function errorChain(error: unknown) {
 	return chain
 }
 
+export function isReadOnlyTransactionError(error: unknown) {
+	return errorChain(error).some(current => read(current, "code") === "25006")
+}
+
 function publicError(status: number, message: string): PublicApiError {
 	return { status, code: HttpStatus[status] ?? `HTTP_${status}`, message }
 }

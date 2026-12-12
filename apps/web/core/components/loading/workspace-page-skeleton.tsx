@@ -159,65 +159,6 @@ function FormPanel({
 	)
 }
 
-function ChartPanel({ tall = false }: { tall?: boolean }) {
-	return (
-		<section data-loading-layout="chart" className="bg-card min-w-0 rounded-xl border p-5 sm:p-6">
-			<PanelHeading action />
-			<div
-				className={`${tall ? "mt-10 h-[350px]" : "mt-8 h-56"} relative flex gap-3 border-b border-l px-4 pt-4 sm:gap-5`}
-			>
-				<div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
-					{Array.from({ length: 5 }, (_, index) => (
-						<div key={index} className="border-border/50 border-t" />
-					))}
-				</div>
-				{[45, 66, 53, 81, 63, 92, 75, 86].map((height, index) => (
-					<div key={index} className="relative flex min-w-0 flex-1 items-end">
-						<Skeleton
-							style={{ height: `${height}%` }}
-							className="min-h-3 w-full rounded-b-none rounded-t-md"
-						/>
-					</div>
-				))}
-			</div>
-			<div className="mt-4 flex justify-between gap-3">
-				{Array.from({ length: 6 }, (_, index) => (
-					<Skeleton key={index} className="h-3 w-9" />
-				))}
-			</div>
-		</section>
-	)
-}
-
-function CalendarPanel() {
-	return (
-		<section
-			data-loading-layout="calendar"
-			className="bg-card min-w-0 rounded-xl border p-5 sm:p-6"
-		>
-			<PanelHeading />
-			<div className="mt-8 flex items-center justify-between gap-2">
-				<Skeleton className="size-8 rounded-lg" />
-				<Skeleton className="h-4 w-24" />
-				<Skeleton className="size-8 rounded-lg" />
-			</div>
-			<div className="mt-5 grid grid-cols-7 gap-2">
-				{Array.from({ length: 42 }, (_, index) => (
-					<Skeleton key={index} className="mx-auto h-7 w-full max-w-8 rounded-md" />
-				))}
-			</div>
-			<div className="mt-7 space-y-4 border-t pt-5">
-				{Array.from({ length: 3 }, (_, index) => (
-					<div key={index} className="space-y-2">
-						<Skeleton className="h-3 w-4/5" />
-						<Skeleton className="h-3 w-1/2" />
-					</div>
-				))}
-			</div>
-		</section>
-	)
-}
-
 function SummaryList({ count = 4 }: { count?: number }) {
 	return (
 		<section data-loading-layout="summary-list" className="bg-card min-w-0 rounded-xl border p-5">
@@ -250,62 +191,111 @@ function Register({ spec }: { spec: WorkspaceLoadingSpec }) {
 	)
 }
 
-/** Body-only families also replace inline loading states without repeating page chrome. */
-export function WorkspaceSkeletonContent({ spec }: { spec: WorkspaceLoadingSpec }) {
-	switch (spec.family) {
-		case "dashboard":
-			return (
-				<div className="space-y-6">
-					<Metrics count={spec.metrics} large />
-					<div className="grid min-w-0 items-stretch gap-6 xl:grid-cols-3">
-						<div className="min-w-0 xl:col-span-2">
-							<ChartPanel tall />
-						</div>
-						<CalendarPanel />
+function InvoiceReviewSkeleton() {
+	return (
+		<div className="@container/review min-w-0">
+			<div className="grid min-w-0 items-start gap-4 @min-[62rem]/review:grid-cols-[minmax(0,1fr)_clamp(17rem,27%,22rem)]">
+				<section data-loading-layout="records" className="min-w-0 space-y-3">
+					<div data-loading-layout="filters" className="flex items-center gap-2">
+						<Skeleton className="h-9 min-w-0 flex-1" />
+						<Skeleton className="h-9 w-24 shrink-0" />
 					</div>
-					<div className="grid min-w-0 gap-5 md:grid-cols-2 xl:grid-cols-4">
-						{Array.from({ length: 4 }, (_, index) => (
-							<SummaryList key={index} count={3} />
-						))}
-					</div>
-				</div>
-			)
-		case "catalog":
-			return (
-				<div
-					data-loading-layout="module-catalog"
-					className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3"
-				>
-					{Array.from({ length: spec.cards ?? 6 }, (_, index) => (
-						<div key={index} className="bg-card min-w-0 space-y-4 rounded-xl border p-6">
-							<Skeleton className="size-11 rounded-xl" />
-							<Skeleton className="h-5 w-40 max-w-full" />
-							<Skeleton className="h-3 w-full" />
-							<Skeleton className="h-3 w-4/5" />
-							<Skeleton className="mt-5 h-4 w-20" />
+					<div className="bg-card overflow-x-auto rounded-lg border">
+						<div className="min-w-[40rem] divide-y">
+							{Array.from({ length: 8 }, (_, row) => (
+								<div
+									key={row}
+									className="grid h-11 grid-cols-[1.1fr_1.5fr_1fr_1fr_0.8fr_1.25fr_auto] items-center gap-3 px-3"
+								>
+									<Skeleton className="h-3 w-3/4" />
+									<Skeleton className="h-3 w-4/5" />
+									<Skeleton className="h-3 w-2/3" />
+									<Skeleton className="ml-auto h-3 w-3/4" />
+									<Skeleton className="h-3 w-2/3" />
+									<Skeleton className="h-3 w-3/4" />
+									<Skeleton className="size-4" />
+								</div>
+							))}
 						</div>
-					))}
-				</div>
-			)
-		case "settings":
-			return (
-				<div className="min-w-0 space-y-5">
-					<Metrics count={spec.metrics} />
-					<Tabs count={spec.tabs} />
-					{Array.from({ length: 2 }, (_, index) => (
-						<div
-							key={index}
-							data-loading-layout="settings-form-register"
-							className="grid min-w-0 items-start gap-5 xl:grid-cols-[360px_minmax(0,1fr)]"
-						>
-							<FormPanel fields={index ? 4 : 6} />
-							<div className="min-w-0 space-y-4">
-								<Filters count={spec.filters} />
-								<TablePanel columns={spec.columns} rows={5} />
+						<div className="flex items-center justify-between gap-3 border-t p-3">
+							<Skeleton className="h-3 w-20" />
+							<div className="flex gap-1.5">
+								<Skeleton className="size-8" />
+								<Skeleton className="size-8" />
 							</div>
 						</div>
-					))}
+					</div>
+				</section>
+				<div
+					data-loading-layout="invoice-details"
+					className="bg-card hidden rounded-lg border @min-[62rem]/review:block"
+				>
+					<div className="border-b p-4">
+						<Skeleton className="h-4 w-28" />
+					</div>
+					<div className="space-y-4 p-4">
+						<div className="space-y-2">
+							<Skeleton className="h-6 w-40" />
+							<Skeleton className="h-4 w-32" />
+						</div>
+						<div className="space-y-3 border-y py-4">
+							{Array.from({ length: 4 }, (_, row) => (
+								<div key={row} className="flex items-center justify-between gap-4">
+									<Skeleton className="h-3 w-14" />
+									<Skeleton className="h-3 w-20" />
+								</div>
+							))}
+						</div>
+						<Skeleton className="h-9 w-full" />
+					</div>
 				</div>
+			</div>
+		</div>
+	)
+}
+
+/** Inline skeletons reuse the destination layout. */
+function WorkspaceSkeletonContent({
+	spec,
+	contentOnly,
+}: {
+	spec: WorkspaceLoadingSpec
+	contentOnly: boolean
+}) {
+	switch (spec.family) {
+		case "invoice-review":
+			return <InvoiceReviewSkeleton />
+		case "dashboard":
+			return (
+				<div className="min-w-0 space-y-6">
+					<PanelHeading action />
+					<Metrics count={spec.metrics} large />
+					<Metrics count={5} plain />
+					<Filters count={spec.filters} />
+					<TablePanel columns={spec.columns} pagination={false} heading />
+				</div>
+			)
+		case "summary":
+			return (
+				<div className="min-w-0 space-y-5">
+					{contentOnly ? null : <Filters count={spec.filters} />}
+					<SummaryList count={spec.metrics} />
+				</div>
+			)
+		case "export":
+			return (
+				<section
+					data-loading-layout="export-options"
+					className="bg-card space-y-4 rounded-xl border p-5"
+				>
+					<Skeleton className="h-5 w-36" />
+					<Skeleton className="h-4 w-full" />
+					<Skeleton className="h-4 w-3/4" />
+					<div className="flex flex-wrap gap-2">
+						<Skeleton className="h-9 w-48 rounded-lg" />
+						<Skeleton className="h-9 w-44 rounded-lg" />
+					</div>
+				</section>
 			)
 		case "account":
 			return (
@@ -393,6 +383,7 @@ export function WorkspacePageSkeleton({
 	if (spec.family === "setup" && !contentOnly) {
 		return <SetupLoadingSkeleton variant={spec.setupVariant ?? "table"} />
 	}
+	const invoiceReview = spec.family === "invoice-review"
 	return (
 		<div
 			role="status"
@@ -409,16 +400,23 @@ export function WorkspacePageSkeleton({
 			{contentOnly ? null : (
 				<div
 					aria-hidden="true"
-					className="psms-page-header flex min-w-0 flex-col gap-5 border-b pb-6 xl:flex-row xl:items-center xl:justify-between"
+					className={
+						invoiceReview
+							? "psms-page-header flex min-w-0 flex-wrap items-center justify-between gap-3 border-b pb-4"
+							: "psms-page-header flex min-w-0 flex-col gap-5 border-b pb-6 xl:flex-row xl:items-center xl:justify-between"
+					}
 				>
 					<div className="min-w-0 flex-1 space-y-2">
-						<Skeleton className="h-8 w-72 max-w-full" />
-						<Skeleton className="h-4 w-[36rem] max-w-full" />
+						<Skeleton className={invoiceReview ? "h-7 w-28 max-w-full" : "h-8 w-72 max-w-full"} />
+						{invoiceReview ? null : <Skeleton className="h-4 w-[36rem] max-w-full" />}
 					</div>
 					{spec.actions > 0 ? (
 						<div className="flex shrink-0 flex-wrap gap-2">
 							{Array.from({ length: spec.actions }, (_, index) => (
-								<Skeleton key={index} className="h-10 w-28 rounded-lg" />
+								<Skeleton
+									key={index}
+									className={invoiceReview ? "h-9 w-28" : "h-10 w-28 rounded-lg"}
+								/>
 							))}
 						</div>
 					) : null}
@@ -432,7 +430,7 @@ export function WorkspacePageSkeleton({
 						: "psms-module-surface min-h-[calc(100vh-7.5rem)] min-w-0 flex-1 md:min-h-min"
 				}
 			>
-				<WorkspaceSkeletonContent spec={spec} />
+				<WorkspaceSkeletonContent spec={spec} contentOnly={contentOnly} />
 			</div>
 		</div>
 	)

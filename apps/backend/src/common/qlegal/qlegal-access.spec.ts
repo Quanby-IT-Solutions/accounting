@@ -11,7 +11,7 @@ jest.mock("@thallesp/nestjs-better-auth", () => ({
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@repo/db/schema", () => ({ users: { id: "id" } }))
 
-const key = "qlegal_" + "a".repeat(48)
+const key = `qlegal_${"a".repeat(48)}`
 const digest = createHash("sha256").update(key).digest("hex")
 function setup(
 	headers: Record<string, unknown> = {},
@@ -39,7 +39,7 @@ describe("QLegal direct API authentication", () => {
 		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
 		expect(s.request.qlegalActorId).toBe("user")
 	})
-	it.each([undefined, "", "wrong-key", [key, key], key + "x"])(
+	it.each([undefined, "", "wrong-key", [key, key], `${key}x`])(
 		"rejects missing or malformed credentials: %s",
 		async value => {
 			const s = setup(value === undefined ? {} : { "x-qlegal-api-key": value })

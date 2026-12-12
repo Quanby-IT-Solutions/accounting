@@ -1,3 +1,5 @@
+import { BRAND_NAME } from "@repo/contracts/product-identity"
+
 import { buildEmailLayout } from "../layout"
 
 type WelcomeEmailTemplateParams = {
@@ -11,11 +13,11 @@ export function buildWelcomeEmailTemplate(params: WelcomeEmailTemplateParams): s
 	const { name, email, temporaryPassword, frontendUrl } = params
 
 	return buildEmailLayout({
-		title: "Welcome to Quanby E-Invoicing",
+		title: `Welcome to ${BRAND_NAME}`,
 		subtitle: "Your account is ready",
 		content: `
 			<p>Hello <strong>${name}</strong>,</p>
-			<p>Welcome to Quanby E-Invoicing. Your account has been created successfully. Please use the following credentials to sign in:</p>
+			<p>Welcome to ${BRAND_NAME}. Your account has been created successfully. Please use the following credentials to sign in:</p>
 			<p class="italic-note">Please keep this message private and update your password after your first login.</p>
 
 			<div class="card">

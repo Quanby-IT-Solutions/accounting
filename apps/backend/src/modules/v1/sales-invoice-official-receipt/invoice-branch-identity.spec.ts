@@ -7,6 +7,9 @@ import { loadSystemProviderProfile } from "@/common/provider/system-provider-pro
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({
+	recordWorkspaceAudit: jest.fn(async () => 1),
+}))
 jest.mock("@/common/provider/system-provider-profile", () => ({
 	loadSystemProviderProfile: jest.fn(async () => ({})),
 }))
@@ -70,6 +73,7 @@ function fixture(
 		tin: "123456789",
 		businessAddress: "1 Head Office Road",
 		branchCode: "00000",
+		businessTaxRegime: "vat",
 	}))
 	const queries: string[] = []
 	service.db = {
@@ -85,7 +89,103 @@ function fixture(
 	return { service, invoice, branch, queries }
 }
 
+describe("raw draft PDF seller identity", () => {
+	it.each(["vat", "non_vat", "unconfigured"])(
+		"uses the effective company's %s tax registration",
+		async businessTaxRegime => {
+			const { service } = fixture()
+			service.assertDraftBranchAccess = jest.fn().mockResolvedValue(2)
+			service.getCompany.mockResolvedValue({ ...(await service.getCompany()), businessTaxRegime })
+			await expect(service.draftSellerIdentity("company", "2", "actor")).resolves.toMatchObject({
+				sellerVatRegistrationType: businessTaxRegime,
+			})
+		}
+	)
+
+	it.each(["876", "9876", "09876"])(
+		"resolves the authenticated company and registered branch suffix %s",
+		async suffix => {
+			const { service } = fixture({ tinBranchSuffix: suffix })
+			service.assertDraftBranchAccess = jest.fn().mockResolvedValue(2)
+			await expect(service.draftSellerIdentity("company", "2", "actor")).resolves.toEqual({
+				branchId: "2",
+				branchName: "Registered branch",
+				branchAddress: "22 Branch Street",
+				sellerRegisteredName: "Company Legal Name",
+				sellerTradeName: "Company",
+				sellerTin: `123-456-789-${suffix.padStart(5, "0")}`,
+				sellerVatRegistrationType: "vat",
+				sellerAddress: "22 Branch Street",
+				sellerBranchCode: suffix.padStart(5, "0"),
+			})
+			expect(service.assertDraftBranchAccess).toHaveBeenCalledWith("company", "2", "actor")
+			expect(service.getCompany).toHaveBeenCalledWith("company")
+			expect(service.get).not.toHaveBeenCalled()
+			const queries = service.db.execute.mock.calls.map(([statement]: [any]) =>
+				new PgDialect().sqlToQuery(statement)
+			)
+			expect(queries).toHaveLength(1)
+			expect(queries[0].params).toEqual(["company", 2])
+		}
+	)
+
+	it("uses the canonical workspace branch returned by authorization", async () => {
+		const { service } = fixture()
+		service.assertDraftBranchAccess = jest.fn().mockResolvedValue(2)
+		await expect(service.draftSellerIdentity("company", "", "actor")).resolves.toMatchObject({
+			branchId: "2",
+			sellerAddress: "22 Branch Street",
+		})
+	})
+
+	it("stops before reading seller identity when branch or company scope is denied", async () => {
+		const { service } = fixture()
+		service.assertDraftBranchAccess = jest.fn().mockRejectedValue(new Error("Scope denied"))
+		await expect(service.draftSellerIdentity("other-company", "2", "actor")).rejects.toThrow(
+			"Scope denied"
+		)
+		expect(service.getCompany).not.toHaveBeenCalled()
+		expect(service.db.execute).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ address: "" },
+		{ address: "  " },
+		{ tinBranchSuffix: null },
+		{ tinBranchSuffix: "002-" },
+	])("rejects incomplete non-head-office identity %j", async fields => {
+		const { service } = fixture(fields)
+		service.assertDraftBranchAccess = jest.fn().mockResolvedValue(2)
+		await expect(service.draftSellerIdentity("company", "2", "actor")).rejects.toThrow(
+			"Complete the issuing branch's registered address and TIN branch suffix"
+		)
+	})
+
+	it("retains the registered head-office suffix and company address fallback", async () => {
+		const { service } = fixture({
+			address: "",
+			isHeadOffice: true,
+			seriesCode: "000",
+			tinBranchSuffix: "12345",
+		})
+		service.assertDraftBranchAccess = jest.fn().mockResolvedValue(2)
+		await expect(service.draftSellerIdentity("company", "2", "actor")).resolves.toMatchObject({
+			sellerAddress: "1 Head Office Road",
+			sellerTin: "123-456-789-12345",
+			sellerBranchCode: "12345",
+		})
+	})
+})
+
 describe("live invoice issuing branch identity", () => {
+	it("preserves the invoice's recorded VAT registration when company settings change", async () => {
+		const { service } = fixture({}, { sellerVatRegistrationType: "non_vat" })
+		await expect(service.preview(5)).resolves.toMatchObject({
+			sellerVatRegistrationType: "non_vat",
+			registeredAddress: "22 Branch Street",
+		})
+	})
+
 	it.each(["876", "9876", "09876"])(
 		"uses the selected registered address and explicit suffix %s",
 		async suffix => {
@@ -233,7 +333,7 @@ describe("buyer invoice copies", () => {
 			expect(rendered.template).toEqual(f.template)
 			expect(f.service.preview).not.toHaveBeenCalled()
 			const sql = new PgDialect().sqlToQuery(f.service.db.execute.mock.calls[0][0])
-			expect(sql.sql).toContain("event = 'invoice_posted'")
+			expect(sql.sql).toContain("event IN ('invoice_posted', 'invoice_qr_updated')")
 			expect(sql.sql).toContain("company_id =")
 			expect(sql.params).toContain("company")
 			expect(sql.sql).not.toMatch(/UPDATE|INSERT/)

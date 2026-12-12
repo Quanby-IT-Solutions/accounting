@@ -1,6 +1,39 @@
+import type { V1Outputs } from "@/services/orpc/contract-types"
+
 export const INVOICE_QR_PATH = "/accounting/sales-invoice"
 export const INVOICE_SCAN_PREFIX = "/accounting/sales-invoice/scan/"
 export const BUYER_INVOICE_PREFIX = "/buyer-invoice/"
+
+type BuyerDeliveryHistory = V1Outputs["einvoiceFunctional"]["buyerDeliveryHistory"]
+type BuyerShare = V1Outputs["einvoiceFunctional"]["getBuyerShare"]
+
+export function findActiveBuyerQrShare(
+	history: BuyerDeliveryHistory,
+	reveal: (shareId: number) => Promise<BuyerShare>
+) {
+	return findActiveBuyerShare(history, "qr", reveal)
+}
+
+export async function findActiveBuyerShare(
+	history: BuyerDeliveryHistory,
+	channel: "link" | "qr",
+	reveal: (shareId: number) => Promise<BuyerShare>
+) {
+	for (const event of history) {
+		if (
+			event.channel !== channel ||
+			event.status !== "created" ||
+			!event.canReveal ||
+			!event.expiresAt ||
+			!(Date.parse(event.expiresAt) > Date.now())
+		)
+			continue
+		const share = await reveal(event.id)
+		const url = channel === "qr" ? share?.buyerQrUrl : share?.buyerUrl
+		if (share && url && Date.parse(share.expiresAt) > Date.now()) return share
+	}
+	return null
+}
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"])
 

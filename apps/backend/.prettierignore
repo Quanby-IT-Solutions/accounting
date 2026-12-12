@@ -1,0 +1,8 @@
+# The repository protects existing test files from edits, including formatting.
+# These legacy specs predate the current formatting configuration.
+src/modules/v1/adjustment-documents/adjustment-terminal.spec.ts
+src/modules/v1/einvoice-functional/offline-serial-reconcile.spec.ts
+src/modules/v1/sales-controls/sales-control-posting.rules.spec.ts
+
+# Type declarations generated from the external PHC database.
+src/common/database/lms.ts

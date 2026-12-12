@@ -130,6 +130,7 @@ function fixture({
 				}
 			},
 		},
+		"@/core/components/loading/workspace-page-skeleton": ui(["WorkspacePageSkeleton"]),
 		"@/core/components/ui/badge": ui(["Badge"]),
 		"@/core/components/ui/button": ui(["Button"]),
 		"@/core/components/ui/row-actions-menu": ui(["RowActionsMenu"]),
@@ -225,6 +226,21 @@ function fixture({
 		},
 	}
 }
+
+test("the client register shows a skeleton until the directory is loaded", () => {
+	const f = fixture()
+	f.context.isLoading = true
+	f.render()
+	const skeleton = elements(f.tree, node => node.type === "WorkspacePageSkeleton")[0]
+	assert.equal(skeleton?.props.pathname, "/accounting/client-workspaces")
+	assert.equal(skeleton?.props.contentOnly, true)
+	assert.equal(elements(f.tree, node => node.type === "table").length, 0)
+
+	f.context.isLoading = false
+	f.render()
+	assert.equal(elements(f.tree, node => node.type === "WorkspacePageSkeleton").length, 0)
+	assert.equal(elements(f.tree, node => node.type === "table").length, 1)
+})
 
 test("create requires explicit input, sends only the new client's details once and does not switch implicitly", async () => {
 	const f = fixture()

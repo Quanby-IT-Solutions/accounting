@@ -1,5 +1,1 @@
-import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
-
-export default function Loading() {
-	return <SetupLoadingSkeleton variant="tax" />
-}
+export { InvoiceLogoLoader as default } from "@/core/components/loading/invoice-logo-loader"

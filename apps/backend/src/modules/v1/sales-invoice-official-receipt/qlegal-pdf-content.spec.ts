@@ -28,7 +28,7 @@ jest.mock("./sales-invoice-official-receipt.service", () => ({
 	SalesInvoiceOfficialReceiptService: class {},
 }))
 
-const key = "qlegal_" + "synthetic-key-test-".repeat(3)
+const key = `qlegal_${"synthetic-key-test-".repeat(3)}`
 const bytes = Buffer.from("%PDF-1.7\nsame saved artifact")
 
 function setup(headers: Record<string, unknown>, session?: unknown, companyId = "company-a") {

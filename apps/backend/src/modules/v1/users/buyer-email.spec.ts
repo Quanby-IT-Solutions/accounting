@@ -1,6 +1,9 @@
-import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+import { existsSync } from "node:fs"
 
 import { EmailService } from "./email.service"
+
+const BRAND_NAME = "invoices.ph"
+const BRAND_IDENTITY = "invoices.ph — Version 1"
 
 const sendMail = jest.fn().mockResolvedValue({ messageId: "test" })
 
@@ -29,10 +32,10 @@ describe("buyer invoice email", () => {
 		})
 		expect(result).toEqual({ success: true, messageId: "test", errorCategory: null })
 		expect(sendMail).toHaveBeenCalledTimes(1)
-		expect(sendMail.mock.calls[0]![0].from).toBe(`"${PRODUCT_NAME}" <billing@example.com>`)
+		expect(sendMail.mock.calls[0]![0].from).toBe(`"${BRAND_NAME}" <billing@example.com>`)
 		expect(sendMail.mock.calls[0]![0].subject).toBe("Invoice 000001")
 		expect(sendMail.mock.calls[0]![0].html).toContain("<p>Invoice attached</p>")
-		expect(sendMail.mock.calls[0]![0].html).toContain(PRODUCT_IDENTITY)
+		expect(sendMail.mock.calls[0]![0].html).toContain(BRAND_IDENTITY)
 		const logged = error.mock.calls.flat().join(" ")
 		expect(logged).not.toContain("buyer@example.com")
 		error.mockRestore()
@@ -107,10 +110,18 @@ describe("current security email identity", () => {
 				purpose
 			)
 			const message = sendMail.mock.calls[0]![0]
-			expect(message.from).toBe(`"${PRODUCT_NAME}" <billing@example.com>`)
-			expect(message.subject.startsWith(`${PRODUCT_NAME} - `)).toBe(true)
-			expect(message.html).toContain(PRODUCT_IDENTITY)
-			expect(message.html.split(PRODUCT_IDENTITY)).toHaveLength(2)
+			expect(message.from).toBe(`"${BRAND_NAME}" <billing@example.com>`)
+			expect(message.subject.startsWith(`${BRAND_NAME} - `)).toBe(true)
+			expect(message.html.split(BRAND_IDENTITY)).toHaveLength(2)
+			expect(message.html).toContain('src="cid:invoices-ph-logo"')
+			expect(message.attachments).toEqual([
+				{
+					filename: "invoices-ph-logo.png",
+					path: expect.stringMatching(/invoices-ph-horizontal-email\.png$/),
+					cid: "invoices-ph-logo",
+				},
+			])
+			expect(existsSync(message.attachments[0].path)).toBe(true)
 		}
 	)
 
@@ -129,8 +140,8 @@ describe("current security email identity", () => {
 					new Date("2026-12-03T00:00:00Z")
 				)
 			const message = sendMail.mock.calls[0]![0]
-			expect(message.from).toBe(`"${PRODUCT_NAME}" <billing@example.com>`)
-			expect(message.html).toContain(PRODUCT_IDENTITY)
+			expect(message.from).toBe(`"${BRAND_NAME}" <billing@example.com>`)
+			expect(message.html).toContain(BRAND_IDENTITY)
 		}
 	)
 })

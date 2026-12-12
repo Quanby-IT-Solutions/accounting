@@ -90,6 +90,7 @@ function fixture() {
 		refetches: [],
 		jsonReads: 0,
 		directory: { data: { actorBranchId: null, branches: [] } },
+		register: { data: [{ id: 7, salesInvoiceId: 42, branchId: 2 }] },
 		list: { data: [invoice()] },
 		detail: { data: invoice() },
 		response: { ok: true, headers: new Headers(), body: [] },
@@ -101,6 +102,9 @@ function fixture() {
 		queryOptions: ({ input } = {}) => ({ kind, queryKey: [kind, { input }] }),
 	})
 	const imports = {
+		"@/core/components/loading/workspace-page-skeleton": {
+			WorkspacePageSkeleton: "WorkspacePageSkeleton",
+		},
 		"react": {
 			useSyncExternalStore: () => state.online,
 			useState(initial) {
@@ -133,6 +137,7 @@ function fixture() {
 		"@/services/orpc/client": {
 			orpc: {
 				einvoiceFunctional: { branchDirectory: options("directory") },
+				invoiceCredits: { listCreditMemos: options("register") },
 				salesInvoices: { list: options("list"), get: options("detail") },
 			},
 		},
@@ -142,6 +147,8 @@ function fixture() {
 		},
 		"@/core/lib/app-access": { extractAppRole: user => user?.role ?? null },
 		"@/core/lib/utils": { getApiUrl: () => "/api/v1" },
+		"./credit-memo-register": { CreditMemoRegister: "CreditMemoRegister" },
+		"./credit-memo-template-preview": { CreditMemoTemplatePreview: "CreditMemoTemplatePreview" },
 		"./invoice-credit-panel": {
 			InvoiceCreditPanel: "InvoiceCreditPanel",
 			isCreditEligibleInvoice: eligible,
@@ -204,12 +211,64 @@ function fixture() {
 		assert.ok(button, `${label} exists`)
 		return button
 	}
+	state.openPicker = (label = "New credit memo") => {
+		state.button(label).props.onClick()
+		state.render()
+	}
+	state.registerView = () => state.nodes().find(node => node.type === "CreditMemoRegister")
 	state.render()
 	return state
 }
 
+test("the register opens first, and an existing memo opens its source without loading the picker", () => {
+	const f = fixture()
+	assert.equal(f.query("register").enabled, true)
+	assert.equal(f.query("list").enabled, false)
+	assert.equal(f.query("detail").enabled, false)
+	assert.equal(f.registerView().props.memos, f.register.data)
+	f.registerView().props.onOpenInvoice(f.register.data[0])
+	f.render()
+	assert.equal(f.query("register").enabled, false)
+	assert.equal(f.query("list").enabled, false)
+	assert.equal(f.query("detail").enabled, true)
+	assert.equal(f.panel().props.invoice.id, 42)
+	f.button("Back to credit memos").props.onClick()
+	f.render()
+	assert.ok(f.registerView())
+	assert.equal(f.panel(), undefined)
+})
+
+test("register reads are restricted to the live authorized branch and reject offline fallback", async () => {
+	const f = fixture()
+	f.workspace.branchId = 2
+	f.directory.data.actorBranchId = 2
+	f.render()
+	const query = f.query("register")
+	const signal = new AbortController().signal
+	f.response.body = [...f.register.data, { id: 9, branchId: 3, salesInvoiceId: 49 }]
+	assert.deepEqual(await query.queryFn({ signal }), f.register.data)
+	assert.match(f.requests.at(-1).url, /invoice-credits\?branchId=2$/)
+	f.response.headers = new Headers({ "X-QAcctg-Offline-Data": "1" })
+	await assert.rejects(query.queryFn({ signal }), /verified online/)
+	assert.equal(f.jsonReads, 1)
+	for (const change of [
+		() => {
+			f.directory.isFetching = true
+		},
+		() => {
+			f.online = false
+		},
+	]) {
+		change()
+		f.render()
+		assert.equal(f.query("register").enabled, false)
+		assert.equal(f.registerView(), undefined)
+	}
+})
+
 test("selecting an issued invoice reuses the existing credit panel after a scoped detail read", () => {
 	const f = fixture()
+	f.openPicker()
 	assert.match(f.text(), /Credit Memo/)
 	assert.equal(f.nodes().filter(node => node.type === "h1").length, 1)
 	assert.equal(f.panel(), undefined)
@@ -231,6 +290,24 @@ test("selecting an issued invoice reuses the existing credit panel after a scope
 	}
 })
 
+test("the sample template is available before invoices load and follows the current workspace", () => {
+	const f = fixture()
+	f.directory.isPending = true
+	f.render()
+	const findPreview = () => f.nodes().find(node => node.type === "CreditMemoTemplatePreview")
+	const preview = findPreview()
+	assert.ok(preview)
+	assert.equal(preview.props.companyId, "company-a")
+	assert.equal(preview.props.userId, "user-a")
+	assert.equal(f.panel(), undefined)
+	f.workspace.branchId = 2
+	f.render()
+	assert.notEqual(findPreview()?.key, preview.key)
+	f.online = false
+	f.render()
+	assert.equal(findPreview(), undefined)
+})
+
 for (const [name, change] of [
 	["pending authentication", f => (f.auth.isPending = true)],
 	["expired session", f => (f.auth.data = null)],
@@ -244,6 +321,7 @@ for (const [name, change] of [
 ])
 	test(`${name} hides invoices and the selected credit workflow`, () => {
 		const f = fixture()
+		f.openPicker()
 		f.pick(42)
 		assert.ok(f.panel())
 		change(f)
@@ -253,7 +331,8 @@ for (const [name, change] of [
 			f.nodes().find(node => node.props.id === "credit-memo-invoice"),
 			undefined
 		)
-		for (const kind of ["directory", "list", "detail"]) assert.equal(f.query(kind).enabled, false)
+		for (const kind of ["directory", "register", "list", "detail"])
+			assert.equal(f.query(kind).enabled, false)
 	})
 
 for (const flags of [
@@ -266,6 +345,7 @@ for (const flags of [
 	for (const kind of ["directory", "list", "detail"])
 		test(`${kind} ${JSON.stringify(flags)} cannot expose stale credit details`, () => {
 			const f = fixture()
+			f.openPicker()
 			f.pick(42)
 			Object.assign(f[kind], flags)
 			f.render()
@@ -289,6 +369,8 @@ test("viewer and non-accountant access stays read-only while a company admin can
 	]) {
 		const f = fixture()
 		Object.assign(f.auth.data.user, fields)
+		f.render()
+		f.openPicker(readOnly ? "Find original invoice" : "New credit memo")
 		f.pick(42)
 		assert.equal(f.panel().props.readOnly, readOnly)
 	}
@@ -296,6 +378,7 @@ test("viewer and non-accountant access stays read-only while a company admin can
 
 test("picker excludes drafts, source records, unconfirmed invoices and other companies", () => {
 	const f = fixture()
+	f.openPicker()
 	f.list.data = [
 		invoice(),
 		invoice({ id: 43, status: "draft" }),
@@ -320,6 +403,7 @@ test("picker excludes drafts, source records, unconfirmed invoices and other com
 
 test("fresh branch restriction scopes list input, options and the selected invoice", async () => {
 	const f = fixture()
+	f.openPicker()
 	f.directory.data.actorBranchId = 2
 	f.list.data = [invoice(), invoice({ id: 43, branchId: 3 })]
 	f.render()
@@ -348,6 +432,7 @@ test("a detail response for the wrong invoice or company never mounts the panel"
 		{ paymentStatus: "unconfirmed" },
 	]) {
 		const f = fixture()
+		f.openPicker()
 		f.pick(42)
 		f.detail.data = invoice(fields)
 		f.render()
@@ -358,6 +443,7 @@ test("a detail response for the wrong invoice or company never mounts the panel"
 
 test("changing workspace identity scopes new reads and never reuses the former selection", () => {
 	const f = fixture()
+	f.openPicker()
 	f.pick(42)
 	f.props = { companyId: "company-b", userId: "user-b" }
 	f.auth.data.user.id = "user-b"
@@ -373,6 +459,7 @@ test("changing workspace identity scopes new reads and never reuses the former s
 
 test("live reads carry workspace headers and reject saved fallback before parsing any JSON", async () => {
 	const f = fixture()
+	f.openPicker()
 	f.pick(42)
 	for (const kind of ["directory", "list", "detail"]) {
 		const signal = new AbortController().signal
@@ -403,6 +490,7 @@ test("live reads carry workspace headers and reject saved fallback before parsin
 
 test("search is an explicit scoped read and clears the previous selection", async () => {
 	const f = fixture()
+	f.openPicker()
 	f.pick(42)
 	f.nodes()
 		.find(node => node.props.id === "credit-memo-search")
@@ -422,6 +510,7 @@ test("search is an explicit scoped read and clears the previous selection", asyn
 
 test("empty and failed reads offer explicit recovery without selecting or creating a record", async () => {
 	const f = fixture()
+	f.openPicker()
 	f.list.data = []
 	f.render()
 	assert.match(f.text(), /No confirmed issued invoices/)

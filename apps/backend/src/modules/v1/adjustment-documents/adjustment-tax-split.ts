@@ -24,8 +24,7 @@ export function taxSplitForReturnedLine(input: {
 	const total = Math.abs(Number(input.returnAmount) || 0)
 	const vat = Math.min(Math.abs(Number(input.outputVat) || 0), total)
 	const net = Math.max(total - vat, 0)
-	const taxType =
-		input.taxType ?? (Number(input.lineOutputVat ?? 0) > 0 ? "vatable" : "vat_exempt")
+	const taxType = input.taxType ?? (Number(input.lineOutputVat ?? 0) > 0 ? "vatable" : "vat_exempt")
 	if (taxType === "vatable") {
 		return {
 			vatable: money(net),

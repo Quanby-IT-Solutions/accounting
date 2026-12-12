@@ -1,5 +1,1 @@
-import { WorkspaceRouteSkeleton } from "@/core/components/loading/workspace-route-skeleton"
-
-export default function Loading() {
-	return <WorkspaceRouteSkeleton />
-}
+export { InvoiceLogoLoader as default } from "@/core/components/loading/invoice-logo-loader"

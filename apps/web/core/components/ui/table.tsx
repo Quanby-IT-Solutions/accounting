@@ -4,6 +4,7 @@ import * as React from "react"
 
 import { cn } from "@/core/lib/utils"
 
+import motionStyles from "./control-motion.module.css"
 import { RecordTableViewport } from "./record-table-viewport"
 
 function Table({
@@ -59,7 +60,8 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
 		<tr
 			data-slot="table-row"
 			className={cn(
-				"hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors",
+				"hover:bg-muted/50 data-[state=selected]:bg-muted border-b",
+				motionStyles.tableRow,
 				className
 			)}
 			{...props}

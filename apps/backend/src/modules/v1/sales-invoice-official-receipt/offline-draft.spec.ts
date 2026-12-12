@@ -6,7 +6,19 @@ import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-rec
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
 	DocumentArchiveService: class {},
 }))
-jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@repo/db/client", () => ({
+	createDBClient: () => ({
+		select: () => ({
+			from: () => ({
+				where: () => ({
+					limit: async () => [
+						{ id: "user", companyId: "company", branchId: 3, role: "accountant" },
+					],
+				}),
+			}),
+		}),
+	}),
+}))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
 	CanonicalPostingService: class {},
 }))
@@ -21,7 +33,14 @@ describe("offline sales drafts", () => {
 			{ captureInvoice: jest.fn() } as never
 		)
 		let inTransaction = false
-		const invoice = { id: 71, status: "draft", invoiceNo: "SI-100", createdAt: new Date() }
+		const invoice = {
+			id: 71,
+			companyId: "company",
+			branchId: 3,
+			status: "draft",
+			invoiceNo: "SI-100",
+			createdAt: new Date(),
+		}
 		const values = jest.fn(() => ({ returning: jest.fn().mockResolvedValue([invoice]) }))
 		const tx = {
 			execute: jest
@@ -32,6 +51,8 @@ describe("offline sales drafts", () => {
 		}
 		Object.defineProperty(service, "db", {
 			value: {
+				execute: async () => ({ rows: [{ id: 3 }] }),
+				insert: () => ({ values: () => ({ returning: async () => [{ id: 1 }] }) }),
 				transaction: async (operation: (value: typeof tx) => Promise<unknown>) => {
 					inTransaction = true
 					try {

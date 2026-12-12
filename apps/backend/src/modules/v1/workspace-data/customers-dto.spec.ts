@@ -168,7 +168,9 @@ describe("customer DTO (SET-7)", () => {
 		jest.mocked(createDBClient).mockReturnValue({ execute, insert: jest.fn() } as never)
 		const response = await POST(session, request(customersPageCreate))
 		expect(response.status).toBe(409)
-		expect((await response.json()).message).toContain("Customer number already exists")
+		expect(((await response.json()) as { message: string }).message).toContain(
+			"Customer number already exists"
+		)
 	})
 
 	describe("the protected walk-in record (AC2)", () => {
@@ -194,7 +196,7 @@ describe("customer DTO (SET-7)", () => {
 			const { writes } = fixture(saved)
 			const response = await POST(session, request({ ...walkInRecord, ...change }))
 			expect(response.status).toBe(409)
-			expect((await response.json()).field).toBe(field)
+			expect(((await response.json()) as { field: string }).field).toBe(field)
 			expect(writes()).toHaveLength(0)
 		})
 

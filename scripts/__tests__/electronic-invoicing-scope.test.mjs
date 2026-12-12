@@ -279,6 +279,7 @@ test("the rendered sidebar has the requested module links without an extra creat
 	const sidebar = load("apps/web/core/components/sidebar/app-sidebar.tsx", {
 		"next/link": { default: "Link" },
 		"@hugeicons/core-free-icons": names,
+		"@repo/contracts": routes,
 		"@repo/contracts/product-identity": { PRODUCT_IDENTITY: "Quanby E-Invoicing — Version 1" },
 		"@/core/components/brand/qaccounting-brand": { QAccountingBrand: "Brand" },
 		"@/core/components/ui/sidebar": names,
@@ -328,6 +329,24 @@ test("the rendered sidebar has the requested module links without an extra creat
 	assert.deepEqual(asJSON(find(restricted, "NavMain")[0].props.items.map(item => item.title)), [
 		"Dashboard",
 	])
+
+	for (const user of [
+		{ id: "platform-admin", isPlatformAdmin: true },
+		{ id: "company-admin", isAdmin: true, isPlatformAdmin: false },
+		{ id: "firm-admin", isFirmAdmin: true, isPlatformAdmin: false },
+		{ id: "accountant" },
+	]) {
+		const tree = sidebar({
+			session: { user },
+			allowedRoutes: ["/dashboard", routes.RELEASE_LOG_ROUTE],
+		})
+		const setup = find(tree, "NavMain")[0].props.items.find(item => item.title === "Setup")
+		assert.equal(
+			Boolean(setup?.items.some(item => item.url === routes.RELEASE_LOG_ROUTE)),
+			user.isPlatformAdmin === true,
+			user.id
+		)
+	}
 })
 
 test("a user without invoice access reaches an access notice without a redirect loop", async () => {

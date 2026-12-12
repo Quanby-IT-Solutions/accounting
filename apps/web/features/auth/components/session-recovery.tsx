@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 
-import { PRODUCT_IDENTITY } from "@repo/contracts/product-identity"
+import { BRAND_IDENTITY } from "@repo/contracts/product-identity"
 
 import { Button } from "@/core/components/ui/button"
 
@@ -183,18 +183,16 @@ export function SessionRecovery({ retryAfterMs = 0 }: { retryAfterMs?: number })
 		}
 	}, [router, retryAfterMs, cycle])
 
+	const isReconnecting = phase === "connecting" || phase === "waiting"
+
 	return (
 		<main className="bg-background text-foreground flex min-h-svh items-center justify-center px-6 py-16">
 			<div className="w-full max-w-md text-center">
 				<div
 					aria-hidden="true"
-					className="bg-primary/10 mx-auto mb-5 grid size-12 place-items-center rounded-full"
-				>
-					<span
-						className={`border-primary/25 border-t-primary size-6 rounded-full border-2 ${phase === "connecting" ? "animate-spin motion-reduce:animate-none" : ""}`}
-					/>
-				</div>
-				<p className="text-primary mb-3 text-sm font-semibold">{PRODUCT_IDENTITY}</p>
+					className={`invoice-logo-artwork mx-auto mb-5 ${isReconnecting ? "" : "invoice-logo-artwork-static"}`}
+				/>
+				<span className="sr-only">{BRAND_IDENTITY}</span>
 				<h1 className="text-xl font-semibold">Reconnecting to your workspace…</h1>
 				<p
 					className="text-muted-foreground mt-3 text-sm leading-relaxed"

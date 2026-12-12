@@ -288,6 +288,38 @@ describe("fresh session state guard", () => {
 		s.request.path = "/api/v1/client-workspaces/switch"
 		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
 	})
+	it("permits a viewer's personal notice acknowledgment only with a matching workspace binding", async () => {
+		const s = fixture(
+			{},
+			{
+				path: "/api/v1/service-notices/12/acknowledge",
+				headers: { "x-workspace-company-id": "client-a", "x-workspace-user-id": "a" },
+			}
+		)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+		jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		s.request.headers["x-workspace-company-id"] = "company-a"
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("Workspace changed")
+		s.request.headers = {}
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+	})
+	it.each([
+		{ method: "PATCH", path: "/api/v1/service-notices/12/acknowledge" },
+		{ method: "POST", path: "/api/v1/service-notices/0/acknowledge" },
+		{ method: "POST", path: "/api/v1/service-notices/12/withdraw" },
+		{ method: "POST", path: "/api/v1/service-notices" },
+	])("keeps other notice writes unavailable to viewers: %j", async request => {
+		const s = fixture(
+			{},
+			{
+				...request,
+				headers: { "x-workspace-company-id": "client-a", "x-workspace-user-id": "a" },
+			}
+		)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+	})
 	it.each(["/upload/single", "/upload/multiple"])(
 		"allows a client viewer's personal signature upload at %s with the selected workspace binding",
 		async path => {

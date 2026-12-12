@@ -57,7 +57,7 @@ const expectCode = (snapshot: Record<string, unknown>, code: string) => {
 	}
 }
 
-describe("EIS CAS snapshot mapping", () => {
+describe("legacy CAS snapshot mapping (not standalone approval)", () => {
 	it("sends a credit memo with negative amounts and the correction flag", () => {
 		const source = invoiceSnapshot()
 		source.invoice.netAmount = "-1120.00"
@@ -79,6 +79,25 @@ describe("EIS CAS snapshot mapping", () => {
 		const source = invoiceSnapshot()
 		source.invoice.netAmount = "-1120.00"
 		expectCode(source, "EIS_AMOUNT_INVALID")
+	})
+	it("preserves totals at the 1,000-line limit and rejects a 1,001st line", () => {
+		const source = invoiceSnapshot()
+		const unitLine = {
+			...source.lines[0]!,
+			revenueAmount: "1.00",
+			outputVatAmount: "0.12",
+			eisNetBase: "1.00",
+		}
+		source.lines = Array.from({ length: 1000 }, () => ({ ...unitLine }))
+		const [document] = build(source)
+		expect(document!.ItemList).toHaveLength(1000)
+		expect(document).toMatchObject({ VATAmt: 120, TotNetSalesAftDisct: 1000, NetAmtPay: 1120 })
+
+		source.lines.push({ ...unitLine })
+		source.invoice.netAmount = "1121.12"
+		source.invoice.vatableAmount = "1001.00"
+		source.invoice.outputVatAmount = "120.12"
+		expectCode(source, "EIS_LINES_INVALID")
 	})
 	it("maps the posted invoice with exact totals and stable documented 24-character IDs", () => {
 		const source = invoiceSnapshot(),
@@ -127,7 +146,27 @@ describe("EIS CAS snapshot mapping", () => {
 	it("uses Philippine issue date without replacing it with the send date", () => {
 		const source = invoiceSnapshot()
 		source.invoice.transactionDate = "2026-11-27T16:30:00.000Z"
-		expect(build(source)[0]!.IssueDtm).toBe("20261128")
+		expect(build(source)[0]).toMatchObject({
+			IssueDtm: "20261128",
+			EisUniqueId: "2026112820146IT40000002S",
+		})
+	})
+	it.each(["2026-02-29", "2026-02-30T14:00:00Z", "2026-11-28T07:30:45", "2026-11-27T24:00:00Z"])(
+		"rejects invalid or ambiguous issuance date %s",
+		transactionDate => {
+			const source = invoiceSnapshot()
+			source.invoice.transactionDate = transactionDate
+			expectCode(source, "EIS_ISSUE_DATE_INVALID")
+		}
+	)
+	it("preserves a valid date-only issuance field and the configured certification ID", () => {
+		const source = invoiceSnapshot()
+		source.invoice.transactionDate = "2024-02-29"
+		expect(buildEisDocuments(source, "Ab12Cd34")[0]).toMatchObject({
+			IssueDtm: "20240229",
+			EisUniqueId: "20240229Ab12Cd340000002S",
+		})
+		expect(() => buildEisDocuments(source, "Ab12Cd3")).toThrow("EIS_PROFILE_INVALID")
 	})
 	it("deducts CWT once", () => {
 		const source = invoiceSnapshot()

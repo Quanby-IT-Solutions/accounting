@@ -80,7 +80,7 @@ export class SalesInvoiceOfficialReceiptController {
 	@QlegalAccess()
 	async get(@QlegalActor() actorId: string) {
 		return implement(v1.salesInvoices.get).handler(async ({ input }) =>
-			this.service.getDetail(input.id, actorId)
+			this.service.getAuditedDetailView(input.id, actorId)
 		)
 	}
 
@@ -186,7 +186,7 @@ export class SalesInvoiceOfficialReceiptController {
 	@Implement(v1.salesInvoices.preview)
 	async preview(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.preview).handler(async ({ input }) =>
-			templateResponse(this.service.preview(input.id, session.user.id))
+			templateResponse(this.service.getAuditedPreview(input.id, session.user.id))
 		)
 	}
 

@@ -1,3 +1,5 @@
+import { BRAND_NAME } from "@repo/contracts/product-identity"
+
 import { buildEmailLayout } from "../layout"
 
 export type TwoFactorEmailPurpose = "login" | "enable" | "disable"
@@ -18,9 +20,9 @@ function getMessage(purpose: TwoFactorEmailPurpose): {
 } {
 	if (purpose === "enable") {
 		return {
-			title: "Quanby E-Invoicing Two-Factor Authentication Setup",
+			title: `${BRAND_NAME} Two-Factor Authentication Setup`,
 			subtitle: "Enable account protection",
-			body: "You requested to enable two-factor authentication on your Quanby E-Invoicing account.",
+			body: `You requested to enable two-factor authentication on your ${BRAND_NAME} account.`,
 			actionLabel: "Enable 2FA",
 			notice:
 				"If you did not request this action, do not share this code and update your account security immediately.",
@@ -29,9 +31,9 @@ function getMessage(purpose: TwoFactorEmailPurpose): {
 
 	if (purpose === "disable") {
 		return {
-			title: "Quanby E-Invoicing Two-Factor Authentication Update",
+			title: `${BRAND_NAME} Two-Factor Authentication Update`,
 			subtitle: "Disable account protection",
-			body: "You requested to disable two-factor authentication on your Quanby E-Invoicing account.",
+			body: `You requested to disable two-factor authentication on your ${BRAND_NAME} account.`,
 			actionLabel: "Disable 2FA",
 			notice:
 				"If you did not request this action, do not share this code and update your account security immediately.",
@@ -39,9 +41,9 @@ function getMessage(purpose: TwoFactorEmailPurpose): {
 	}
 
 	return {
-		title: "Quanby E-Invoicing Login Verification Code",
+		title: `${BRAND_NAME} Login Verification Code`,
 		subtitle: "Secure sign-in confirmation",
-		body: "Use this verification code to continue signing in to your Quanby E-Invoicing account.",
+		body: `Use this verification code to continue signing in to your ${BRAND_NAME} account.`,
 		actionLabel: "Sign in",
 		notice: "This code is valid for one sign-in attempt and should never be shared.",
 	}
@@ -57,7 +59,7 @@ export function buildTwoFactorCodeEmailTemplate(params: TwoFactorCodeEmailTempla
 		content: `
 			<p>Hello <strong>${name}</strong>,</p>
 			<p>${message.body}</p>
-			<p class="italic-note">For your protection, enter this code only on official Quanby E-Invoicing pages.</p>
+			<p class="italic-note">For your protection, enter this code only on official ${BRAND_NAME} pages.</p>
 			<div class="card">
 				<h3>Verification details</h3>
 				<div class="row"><span class="label">Action:</span><span class="value">${message.actionLabel}</span></div>

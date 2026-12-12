@@ -144,7 +144,14 @@ test("branch directory rejects cached, malformed or denied responses", async () 
 	assert.equal(requests[0].options.cache, "no-store")
 	assert.equal(requests[0].options.headers["x-workspace-branch-id"], "2")
 })
-async function mount({ data = directory, preference, online = true, fail = false, onLoad } = {}) {
+async function mount({
+	data = directory,
+	preference,
+	online = true,
+	fail = false,
+	onLoad,
+	path = "/accounting/sales-invoice",
+} = {}) {
 	let cursor = 0,
 		effectCursor = 0,
 		dirty = false,
@@ -158,6 +165,9 @@ async function mount({ data = directory, preference, online = true, fail = false
 		preferences = new Map()
 	let context
 	const navigator = { onLine: online }
+	const location = new URL(path, "https://app.test")
+	location.reload = () => events.push("reload")
+	const replacements = []
 	if (preference !== undefined)
 		preferences.set("qei:branch-workspace:user-a:company-a", JSON.stringify(preference))
 	const runtime = {
@@ -187,6 +197,7 @@ async function mount({ data = directory, preference, online = true, fail = false
 			if (!(i in slots)) slots[i] = { current: initial }
 			return slots[i]
 		},
+		useTransition: () => [false, action => action()],
 		useCallback: fn => fn,
 		useMemo(fn, next) {
 			const i = cursor++
@@ -212,9 +223,19 @@ async function mount({ data = directory, preference, online = true, fail = false
 	const imports = {
 		"react": hooks,
 		"react/jsx-runtime": { jsx, jsxs: jsx },
+		"@hugeicons/core-free-icons": {
+			Analytics01Icon: "Analytics01Icon",
+			Location01Icon: "Location01Icon",
+		},
+		"@hugeicons/react": { HugeiconsIcon: "HugeiconsIcon" },
 		"@tanstack/react-query": { QueryClientProvider: "QueryClientProvider" },
+		"@/core/components/loading/workspace-route-skeleton": {
+			WorkspaceRouteSkeleton: "WorkspaceRouteSkeleton",
+		},
 		"@/core/components/ui/button": { Button: "Button" },
 		"@/core/components/ui/alert-dialog": new Proxy({}, { get: (_, key) => key }),
+		"@/core/components/ui/select": new Proxy({}, { get: (_, key) => key }),
+		"./branch-workspace-switcher.module.css": { default: {} },
 		"@/services/tanstack-query/query-client": {
 			createQueryClient: scope => ({
 				scope,
@@ -242,9 +263,11 @@ async function mount({ data = directory, preference, online = true, fail = false
 			navigator,
 			window: {
 				qacctgOffline: runtime,
-				location: {
-					reload() {
-						events.push("reload")
+				location,
+				history: {
+					replaceState(_state, _unused, url) {
+						replacements.push(url)
+						location.href = new URL(url, location).href
 					},
 				},
 			},
@@ -276,6 +299,8 @@ async function mount({ data = directory, preference, online = true, fail = false
 		calls,
 		events,
 		navigator,
+		location,
+		replacements,
 		input,
 		preferences,
 		render,
@@ -304,25 +329,103 @@ test("administrators see only company branch choices and All branches is reporti
 	const f = await mount({ preference: null })
 	assert.equal(f.value.branchId, null)
 	assert.equal(f.value.isAdmin, true)
-	const options = nodes(f.switcher()).filter(n => n.type === "option")
+	const switcher = nodes(f.switcher())
+	const select = switcher.find(n => n.type === "Select")
+	const options = switcher.filter(n => n.type === "SelectItem")
 	assert.deepEqual(
 		options.map(n => n.props.value),
 		["all", 1, 2]
 	)
-	assert.match(text(options[0]), /reporting/)
-	f.value.switchTo(2)
+	assert.match(text(options[0]), /reporting only/i)
+	assert.equal(select.props.value, "all")
+	select.props.onValueChange(2)
 	await f.flush()
 	assert.equal(f.value.branchId, null)
 	assert.equal(f.events.length, 0)
 	await f.cancel()
 	assert.equal(f.events.length, 0)
-	f.value.switchTo(2)
+	nodes(f.switcher())
+		.find(n => n.type === "Select")
+		.props.onValueChange(2)
 	await f.flush()
 	await f.confirm()
 	assert.equal(f.value.branchId, 2)
 	assert.deepEqual(f.events, ["suspend", "cancel", "clear"])
 	assert.equal(f.calls.at(-1), 2)
 	assert.match(f.value.scopeKey, /company-a:branch:2/)
+	nodes(f.switcher())
+		.find(n => n.type === "Select")
+		.props.onValueChange("all")
+	await f.flush()
+	await f.confirm()
+	assert.equal(f.value.branchId, null)
+})
+test("directory refresh keeps the active workspace and discards a response superseded by a switch", async () => {
+	const updated = structuredClone(directory)
+	let delayed
+	const f = await mount({
+		preference: 1,
+		onLoad: selected =>
+			selected === undefined && delayed ? delayed.promise : structuredClone(updated),
+	})
+	updated.branches.push({ id: 3, name: "East", code: "003", isHeadOffice: false })
+	await f.value.refreshDirectory()
+	await f.flush()
+	assert.equal(f.value.branchId, 1)
+	assert.equal(f.value.branches.length, 3)
+	assert.deepEqual(f.events, [])
+	delayed = Promise.withResolvers()
+	const pending = f.value.refreshDirectory()
+	f.value.switchTo(2)
+	await f.flush()
+	await f.confirm()
+	delayed.resolve({ ...directory, companyId: "old-company" })
+	await pending
+	await f.flush()
+	assert.equal(f.value.branchId, 2)
+	assert.equal(f.value.isStale, false)
+	assert.equal(f.value.branches.length, 3)
+})
+test("directory refresh fails closed when a selected branch disappears", async () => {
+	const data = structuredClone(directory)
+	const f = await mount({ preference: 2, data })
+	data.branches.pop()
+	await assert.rejects(f.value.refreshDirectory(), /Branch access changed/)
+	await f.flush()
+	assert.equal(f.value.isStale, true)
+})
+test("only a successful branch switch resets the invoice link and search while keeping the page", async () => {
+	const pathname = "/accounting/sales-invoice"
+	const search = "?invoice=482&search=000027"
+	const hash = "#invoice-preview"
+	let verify = false
+	const f = await mount({
+		preference: 1,
+		path: `${pathname}${search}${hash}`,
+		onLoad: selected => {
+			if (selected === 2 && !verify) throw new Error("Access denied")
+			return structuredClone(directory)
+		},
+	})
+	assert.equal(f.location.search, search)
+	assert.equal(f.location.hash, hash)
+	f.value.switchTo(2)
+	await f.flush()
+	await f.cancel()
+	assert.deepEqual(f.replacements, [])
+	f.value.switchTo(2)
+	await f.flush()
+	await f.confirm()
+	assert.equal(f.value.branchId, 1)
+	assert.deepEqual(f.replacements, [])
+	verify = true
+	f.value.switchTo(2)
+	await f.flush()
+	await f.confirm()
+	assert.equal(f.value.branchId, 2)
+	assert.deepEqual(f.replacements, [pathname])
+	assert.equal(f.location.search, "")
+	assert.equal(f.location.hash, "")
 })
 test("staff have a fixed assigned branch and cannot open another branch or All branches", async () => {
 	const f = await mount({
@@ -331,7 +434,7 @@ test("staff have a fixed assigned branch and cannot open another branch or All b
 	})
 	assert.equal(f.value.branchId, 2)
 	assert.equal(
-		nodes(f.switcher()).some(n => n.type === "select"),
+		nodes(f.switcher()).some(n => n.type === "Select"),
 		false
 	)
 	f.value.switchTo(null)

@@ -1,6 +1,16 @@
+import { BadRequestException } from "@nestjs/common"
+import { createHash } from "node:crypto"
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { auditLogs, documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
+import {
+	auditLogs,
+	branches,
+	documentSeries,
+	salesInvoiceLines,
+	salesInvoices,
+} from "@repo/db/schema"
+
+import * as companyBranchScope from "@/common/security/company-branch-scope"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -9,6 +19,21 @@ jest.mock("@/modules/document-archive/document-archive.service", () => ({
 }))
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+
+function mockIssuingWorkspace() {
+	let authorizeScope: jest.SpyInstance
+	beforeEach(() => {
+		authorizeScope = jest.spyOn(companyBranchScope, "requireCompanyBranchScope").mockImplementation(
+			async (actorId, options) =>
+				({
+					companyId: "company-a",
+					branchId: options?.requireConcrete ? 3 : null,
+					actor: { id: actorId, companyId: "company-a", role: "accountant" },
+				}) as never
+		)
+	})
+	afterEach(() => authorizeScope.mockRestore())
+}
 
 function fixture() {
 	const state = {
@@ -45,6 +70,7 @@ function fixture() {
 		vatInclusive: false,
 	}
 	const locks: unknown[] = []
+	const storedLines = [line]
 	const tx = {
 		execute: jest.fn(),
 		select: () => {
@@ -60,7 +86,7 @@ function fixture() {
 					locks.push(table)
 					return [state.invoice]
 				},
-				orderBy: async () => (table === salesInvoiceLines ? [line] : []),
+				orderBy: async () => (table === salesInvoiceLines ? storedLines : []),
 			}
 			return query
 		},
@@ -119,16 +145,17 @@ function fixture() {
 			expect(client).toBe(tx)
 			expect(insideTransaction).toBe(true)
 			state.documents.push({ id, event, invoice: structuredClone(state.invoice) })
+			return "c4c1bd33-5fd6-456b-bfe1-4f2d532fb8b0"
 		}),
 	}
 	const eis = {
-		capture: jest.fn(async (client: unknown, invoiceId: number, lines: unknown[]) => {
+		capture: jest.fn(async (client: unknown, invoiceId: number, archiveDocumentId: string) => {
 			expect(client).toBe(tx)
 			expect(insideTransaction).toBe(true)
 			state.eisSubmissions.push({
 				invoiceId,
 				transactionDate: state.invoice.transactionDate,
-				lines: structuredClone(lines),
+				archiveDocumentId,
 			})
 			return "synthetic-eis-submission"
 		}),
@@ -139,7 +166,20 @@ function fixture() {
 		archive as never,
 		eis
 	)
-	Object.defineProperty(service, "db", { value: { transaction } })
+	const appendAudit = jest.fn(async (table: unknown, value: any) => {
+		expect(table).toBe(auditLogs)
+		expect(insideTransaction).toBe(false)
+		state.audits.push(value)
+		return [{ id: state.audits.length }]
+	})
+	Object.defineProperty(service, "db", {
+		value: {
+			transaction,
+			insert: (table: unknown) => ({
+				values: (value: unknown) => ({ returning: () => appendAudit(table, value) }),
+			}),
+		},
+	})
 	jest.spyOn(service as any, "getInvoiceRow").mockImplementation(async () => state.invoice)
 	jest.spyOn(service as any, "assertCompany").mockResolvedValue(undefined)
 	jest.spyOn(service, "assertInvoiceScope").mockResolvedValue(undefined)
@@ -153,6 +193,7 @@ function fixture() {
 				quantity: "1.0000",
 				lineNo: 1,
 				taxType: "non_vat",
+				revenueAmount: "100.00",
 				cogsAmount: "0.00",
 				inventoryReduction: "0.00",
 			},
@@ -170,7 +211,19 @@ function fixture() {
 		{ accountId: 4000, debit: "0.00", credit: "100.00" },
 	])
 	jest.spyOn(service, "get").mockImplementation(async () => ({ ...state.invoice }) as never)
-	return { service, payments, canonical, archive, eis, transaction, state, tx, locks }
+	return {
+		service,
+		payments,
+		canonical,
+		archive,
+		eis,
+		transaction,
+		state,
+		tx,
+		locks,
+		storedLines,
+		appendAudit,
+	}
 }
 
 function creationFixture() {
@@ -188,7 +241,8 @@ function creationFixture() {
 				return query
 			},
 			where: () => query,
-			limit: () => query,
+			limit: () =>
+				table === branches ? Promise.resolve([{ code: "000", isHeadOffice: true }]) : query,
 			for: async () => (state.invoice ? [state.invoice] : []),
 			orderBy: async () => (table === salesInvoiceLines ? state.lines : []),
 		}
@@ -241,7 +295,173 @@ function creationFixture() {
 	return { ...target, input, postWithinTransaction }
 }
 
+it("persists historical provenance with the captured invoice and its lines", async () => {
+	const { service, state, transaction, archive, postWithinTransaction } = creationFixture()
+	const authorizeScope = jest
+		.spyOn(companyBranchScope, "requireCompanyBranchScope")
+		.mockResolvedValue({
+			companyId: "company-a",
+			branchId: 3,
+		} as never)
+	jest.spyOn(service as any, "assertHistoricalActor").mockResolvedValue(undefined)
+	const sourceReference = "Original document cabinet A, folder 4"
+	const sourceCustomerName = "Private historical buyer"
+	try {
+		await service.create(
+			{
+				companyId: "company-a",
+				recordOrigin: "historical",
+				originalInvoiceNo: "SOURCE-001",
+				transactionDate: "2025-01-02",
+				documentType: "sales_invoice",
+				salesType: "cash",
+				sourceCustomerName,
+				sourceReference,
+				evidenceType: "original_invoice",
+				historicalSellerVatRegistrationType: "non_vat",
+				historicalFactsConfirmed: true,
+				lineItems: [
+					{
+						description: "Recorded service",
+						quantity: "1",
+						unitPrice: "100.00",
+						historicalTaxType: "non_vat",
+					},
+				],
+			},
+			{},
+			"historical-actor"
+		)
+		expect(transaction).toHaveBeenCalledTimes(1)
+		expect(state.lines).toHaveLength(1)
+		expect(state.audits).toHaveLength(1)
+		expect(state.audits[0]).toMatchObject({
+			companyId: "company-a",
+			branchId: 3,
+			entityId: "5",
+			userId: "historical-actor",
+			action: "create",
+			newValues: {
+				status: "draft",
+				recordOrigin: "historical",
+				originalInvoiceNo: "SOURCE-001",
+				originalDocumentDate: "2025-01-02",
+				evidenceType: "original_invoice",
+				historicalFactsConfirmed: true,
+				sourceReferenceSha256: createHash("sha256").update(sourceReference).digest("hex"),
+			},
+		})
+		expect(JSON.stringify(state.audits[0])).not.toContain(sourceReference)
+		expect(JSON.stringify(state.audits[0])).not.toContain(sourceCustomerName)
+		expect(postWithinTransaction).not.toHaveBeenCalled()
+		expect(archive.captureInvoice).not.toHaveBeenCalled()
+	} finally {
+		authorizeScope.mockRestore()
+	}
+})
+
 describe("creating and posting an invoice atomically", () => {
+	mockIssuingWorkspace()
+
+	it("keeps an authorized create validation failure without assigning an invoice ID", async () => {
+		const f = creationFixture()
+		jest
+			.spyOn(f.service as any, "assertCreateUpdatePreconditions")
+			.mockRejectedValueOnce(new BadRequestException("Private customer reference is invalid"))
+		await expect(f.service.create(f.input, {}, "actor")).rejects.toMatchObject({ status: 400 })
+		expect(f.transaction).not.toHaveBeenCalled()
+		expect(f.state.invoice).toBeNull()
+		expect(f.state.audits).toHaveLength(1)
+		expect(f.state.audits[0]).toMatchObject({
+			companyId: "company-a",
+			branchId: 3,
+			entityId: null,
+			userId: "actor",
+			newValues: {
+				validationScope: "local-invoice-create",
+				validationResult: "rejected",
+				invoiceOperation: "create",
+			},
+		})
+		expect(JSON.stringify(f.state.audits)).not.toContain("Private customer")
+	})
+
+	it("keeps an automatic posting validation failure after rolling back invoice creation", async () => {
+		const f = creationFixture()
+		jest
+			.spyOn(f.service as any, "assertPostingPreconditions")
+			.mockRejectedValueOnce(new BadRequestException("Private financial validation detail"))
+		await expect(f.service.create(f.input, {}, "actor")).rejects.toMatchObject({ status: 400 })
+		expect(f.transaction).toHaveBeenCalledTimes(1)
+		expect(f.state.invoice).toBeNull()
+		expect(f.state.lines).toEqual([])
+		expect(f.state.documents).toEqual([])
+		expect(f.state.audits).toHaveLength(1)
+		expect(f.state.audits[0]).toMatchObject({
+			entityId: null,
+			newValues: {
+				validationScope: "local-invoice-posting",
+				validationResult: "rejected",
+				validationReason: "posting_validation_failed",
+				invoiceOperation: "create",
+			},
+		})
+		expect(JSON.stringify(f.state.audits)).not.toContain("Private financial")
+	})
+
+	it("links a rejected draft update to the authorized saved invoice", async () => {
+		const f = fixture()
+		f.state.invoice.branchId = 3
+		await expect(
+			f.service.update(
+				{ id: 5, companyId: "company-a", recordOrigin: "historical" } as never,
+				"actor"
+			)
+		).rejects.toMatchObject({ status: 400 })
+		expect(f.transaction).not.toHaveBeenCalled()
+		expect(f.state.audits).toHaveLength(1)
+		expect(f.state.audits[0]).toMatchObject({
+			branchId: 3,
+			entityId: "5",
+			newValues: {
+				validationScope: "local-invoice-update",
+				validationResult: "rejected",
+				status: "draft",
+			},
+		})
+	})
+
+	it("persists the entered allocation and passes its exact amounts to the issued snapshot", async () => {
+		const { service, input, tx, state, archive } = creationFixture()
+		await expect(
+			service.create(
+				{ ...input, withholdingTax: "12.50", withholdingTaxAllocation: { non_vat: "12.5" } },
+				{},
+				"actor"
+			)
+		).resolves.toMatchObject({ withholdingTaxAllocation: { non_vat: "12.50" } })
+		expect(archive.captureInvoice).toHaveBeenNthCalledWith(
+			2,
+			tx,
+			5,
+			"invoice_posted",
+			"actor",
+			expect.any(Array),
+			expect.objectContaining({
+				withholdingTax: "12.50",
+				withholdingTaxAllocation: { non_vat: "12.50" },
+			})
+		)
+		expect(state.audits).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					action: "post",
+					newValues: expect.objectContaining({ withholdingTaxAllocation: { non_vat: "12.50" } }),
+				}),
+			])
+		)
+	})
+
 	it.each([
 		["credit", "posted", 0],
 		["cash", "paid", 1],
@@ -277,7 +497,8 @@ describe("creating and posting an invoice atomically", () => {
 				5,
 				"invoice_posted",
 				"actor",
-				expect.arrayContaining([expect.objectContaining({ lineNo: 1, costAmount: "0.00" })])
+				expect.arrayContaining([expect.objectContaining({ lineNo: 1, costAmount: "0.00" })]),
+				expect.objectContaining({ lines: expect.any(Array) })
 			)
 		}
 	)
@@ -372,10 +593,11 @@ describe("posting a saved BNPC discount", () => {
 })
 
 describe("invoice posting with durable EIS capture", () => {
-	it("captures a manually posted invoice inside the financial transaction before cash collection", async () => {
+	mockIssuingWorkspace()
+	it("captures an operator-posted electronic invoice before cash collection in the same transaction", async () => {
 		const { service, eis, state, tx, payments } = fixture()
 		await service.post(5, "actor")
-		expect(eis.capture).toHaveBeenCalledWith(tx, 5, expect.any(Array))
+		expect(eis.capture).toHaveBeenCalledWith(tx, 5, "c4c1bd33-5fd6-456b-bfe1-4f2d532fb8b0")
 		expect(eis.capture.mock.invocationCallOrder[0]).toBeLessThan(
 			payments.createWithinTransaction.mock.invocationCallOrder[0]!
 		)
@@ -448,6 +670,134 @@ describe("invoice to journal posting transaction", () => {
 				new PgDialect().sqlToQuery(statement).sql.includes("FROM document_series")
 			)
 		).toBe(false)
+	})
+
+	it("records successful local validation and exact issuance evidence in the posting transaction", async () => {
+		const { service, state, transaction, archive, tx } = fixture()
+		state.invoice.cashierId = "issuer"
+		await service.post(5)
+		await service.post(5)
+
+		expect(transaction).toHaveBeenCalledTimes(2)
+		expect(archive.captureInvoice).toHaveBeenCalledTimes(1)
+		expect(archive.captureInvoice).toHaveBeenCalledWith(
+			tx,
+			5,
+			"invoice_posted",
+			undefined,
+			expect.any(Array),
+			expect.objectContaining({
+				netAmount: "100.00",
+				vatExemptAmount: "100.00",
+				withholdingTax: "0.00",
+				lines: expect.arrayContaining([expect.objectContaining({ lineNo: 1, quantity: "1.0000" })]),
+			})
+		)
+		expect(state.audits).toHaveLength(1)
+		expect(state.audits[0]).toMatchObject({
+			companyId: "company-a",
+			userId: "issuer",
+			action: "post",
+			entityId: "5",
+			newValues: {
+				validationScope: "local-invoice-posting",
+				validationResult: "passed",
+				validatedLineCount: 1,
+				recordOrigin: "system_issued",
+				invoiceNo: "SI-5",
+				receiptNo: "SI-5",
+				documentDate: state.invoice.transactionDate.toISOString().slice(0, 10),
+				postedAt: state.invoice.postedAt.toISOString(),
+				canonicalJournalEntryId: 77,
+				archiveDocumentId: "c4c1bd33-5fd6-456b-bfe1-4f2d532fb8b0",
+			},
+		})
+	})
+
+	describe("authorized draft rejection audit", () => {
+		let authorize: jest.SpyInstance
+		beforeEach(() => {
+			authorize = jest.spyOn(companyBranchScope, "requireCompanyBranchScope").mockResolvedValue({
+				companyId: "company-a",
+				branchId: 2,
+				actor: { id: "issuer", companyId: "company-a", role: "accountant" },
+			} as never)
+		})
+		afterEach(() => authorize.mockRestore())
+
+		it("keeps a sanitized rejection event after the posting transaction rolls back", async () => {
+			const f = fixture()
+			f.state.invoice.branchId = 2
+			f.state.invoice.sourceCustomerName = "Private buyer fixture"
+			f.storedLines.length = 0
+
+			await expect(f.service.post(5, "issuer")).rejects.toMatchObject({
+				status: 400,
+				message: "Cannot post invoice without at least one line item.",
+			})
+			expect(f.state.invoice.status).toBe("draft")
+			expect(f.state.journals).toHaveLength(0)
+			expect(f.state.documents).toHaveLength(0)
+			expect(f.appendAudit).toHaveBeenCalledTimes(1)
+			expect(f.state.audits[0]).toMatchObject({
+				companyId: "company-a",
+				branchId: 2,
+				userId: "issuer",
+				action: "read",
+				module: "sales-invoice",
+				entityName: "sales_invoice",
+				entityId: "5",
+				newValues: {
+					validationScope: "local-invoice-posting",
+					validationResult: "rejected",
+					validationReason: "line_items_required",
+					status: "draft",
+				},
+			})
+			expect(JSON.stringify(f.state.audits)).not.toMatch(
+				/Private buyer fixture|Cannot post invoice/
+			)
+		})
+
+		it("omits the rejection audit for wrong-branch and infrastructure failures", async () => {
+			const f = fixture()
+			f.state.invoice.branchId = 3
+			await expect(f.service.post(5, "issuer")).rejects.toMatchObject({ status: 404 })
+			expect(f.transaction).not.toHaveBeenCalled()
+			f.state.invoice.branchId = 2
+			f.canonical.postWithinTransaction.mockRejectedValueOnce(new Error("Storage unavailable"))
+			await expect(f.service.post(5, "issuer")).rejects.toThrow("Storage unavailable")
+			expect(f.appendAudit).not.toHaveBeenCalled()
+		})
+
+		it("records excessive withholding without disclosing the rejected amount", async () => {
+			const f = fixture()
+			f.state.invoice.branchId = 2
+			f.state.invoice.withholdingTax = "601.25"
+			await expect(f.service.post(5, "issuer")).rejects.toMatchObject({
+				status: 400,
+				message: "Withholding tax cannot exceed the invoice amount net of VAT and discounts.",
+			})
+			expect(f.state.invoice.status).toBe("draft")
+			expect(f.state.audits).toHaveLength(1)
+			expect(f.state.audits[0]?.newValues).toMatchObject({
+				validationReason: "invalid_withholding",
+			})
+			expect(JSON.stringify(f.state.audits)).not.toContain("601.25")
+		})
+
+		it("returns a sanitized unavailable response if the audit append fails", async () => {
+			const f = fixture()
+			f.state.invoice.branchId = 2
+			f.storedLines.length = 0
+			f.appendAudit.mockRejectedValueOnce(new Error("Private database fixture"))
+			await expect(f.service.post(5, "issuer")).rejects.toMatchObject({
+				status: 503,
+				message: "The posting validation failed and its outcome could not be recorded. Try again.",
+			})
+			expect(f.state.invoice.status).toBe("draft")
+			expect(f.state.audits).toHaveLength(0)
+		})
 	})
 
 	it("uses the selected branch allocator for a blank-number legacy draft", async () => {
@@ -523,17 +873,24 @@ describe("invoice to journal posting transaction", () => {
 					}
 				: select()
 		await service.post(5, "actor")
-		expect(archive.captureInvoice).toHaveBeenCalledWith(tx, 5, "invoice_posted", "actor", [
-			{
-				lineNo: 1,
-				quantity: "2.0000",
-				costAmount: "25.00",
-				inventoryAccountId: 13,
-				cogsAccountId: 50,
-				inventoryAccountCode: "1305",
-				cogsAccountCode: "5005",
-			},
-		])
+		expect(archive.captureInvoice).toHaveBeenCalledWith(
+			tx,
+			5,
+			"invoice_posted",
+			"actor",
+			[
+				{
+					lineNo: 1,
+					quantity: "2.0000",
+					costAmount: "25.00",
+					inventoryAccountId: 13,
+					cogsAccountId: 50,
+					inventoryAccountCode: "1305",
+					cogsAccountCode: "5005",
+				},
+			],
+			expect.objectContaining({ lines: expect.any(Array) })
+		)
 	})
 
 	it("commits a cash invoice, sales book, and cash collection together", async () => {
@@ -545,7 +902,12 @@ describe("invoice to journal posting transaction", () => {
 			5,
 			"invoice_posted",
 			"actor",
-			expect.arrayContaining([expect.objectContaining({ lineNo: 1, costAmount: "0.00" })])
+			expect.arrayContaining([expect.objectContaining({ lineNo: 1, costAmount: "0.00" })]),
+			expect.objectContaining({
+				netAmount: "100.00",
+				withholdingTax: "0.00",
+				lines: expect.arrayContaining([expect.objectContaining({ lineNo: 1 })]),
+			})
 		)
 		expect(state.audits).toEqual([
 			expect.objectContaining({

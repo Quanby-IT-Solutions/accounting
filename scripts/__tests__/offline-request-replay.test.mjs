@@ -93,7 +93,12 @@ function fixture({ serialAcknowledgment, failRequest } = {}) {
 			if (!navigator.onLine) throw new TypeError("Failed to fetch")
 			const url = String(input instanceof Request ? input.url : input)
 			const body = typeof init?.body === "string" ? JSON.parse(init.body) : null
-			calls.push({ url, body, key: init?.headers?.["Idempotency-Key"] ?? null })
+			calls.push({
+				url,
+				body,
+				key: init?.headers?.["Idempotency-Key"] ?? null,
+				signal: init?.signal,
+			})
 			if (failRequest?.(url)) throw new TypeError("Response lost after sending")
 			if (url.endsWith("/api/v1/offline/context")) return Response.json(context)
 			if (url.includes("/payments"))
@@ -300,6 +305,34 @@ test("an offline invoice, post, and payment replay in order with server ids", as
 	assert.equal(remaining.filter(row => row.status !== "synced").length, 0)
 	assert.equal(remaining[0].result.referenceNo, "BR-000042")
 	assert.equal(JSON.stringify(remaining[0].payload), originalPayload)
+})
+
+test("invoice replay has a timeout and retains its original operation after an interrupted request", async () => {
+	let interrupted = true
+	const { runtime, context, navigator, calls } = fixture({
+		failRequest: url => interrupted && url.endsWith("/offline-serial-sync"),
+	})
+	await runtime.activate(context)
+	const saved = await runtime.enqueueRequest({
+		method: "POST",
+		url: "/api/v1/sales-invoice-official-receipt/invoices",
+		body: { customerId: 1 },
+		title: "Invoice draft",
+	})
+	navigator.onLine = true
+	await runtime.sync()
+	assert.equal((await runtime.listMutations())[0].status, "pending")
+	assert.equal((await runtime.getState()).syncing, false)
+	const replays = calls.filter(call => call.url.endsWith("/offline-serial-sync"))
+	assert.equal(replays.length, 1)
+	assert.ok(replays[0].signal instanceof AbortSignal)
+
+	interrupted = false
+	await runtime.sync()
+	const retry = calls.filter(call => call.url.endsWith("/offline-serial-sync")).at(-1)
+	assert.deepEqual(retry.body, replays[0].body)
+	assert.equal(retry.key, saved.id)
+	assert.equal((await runtime.listMutations())[0].status, "synced")
 })
 
 test("older queued numeric references display as drafts without rewriting their replay payload", async () => {
@@ -582,6 +615,48 @@ for (const path of [
 }
 
 for (const path of [
+	"/api/v1/einvoice/offline-reconciliation",
+	"/api/v1/bir-eis/reconciliation?limit=25",
+	"/api/v1/einvoice/offline-reconciliation/?scope=current",
+	"/api/v1/einvoice/offline-sync-notices/17/pdf",
+]) {
+	test(`reconciliation evidence ${path} never substitutes an old success or empty offline list`, async () => {
+		let fail = false
+		const { runtime, context, navigator, window, database } = fixture({
+			failRequest: url =>
+				fail && (url.includes("/einvoice/offline-") || url.includes("/bir-eis/reconciliation")),
+		})
+		await runtime.activate(context)
+		const url = `${origin}${path}`
+		await assert.rejects(window.fetch(url), /Failed to fetch/)
+		navigator.onLine = true
+		await window.fetch(url)
+		await new Promise(resolve => setImmediate(resolve))
+		assert.equal(
+			[...database.stores.get("snapshots").values()].some(row => row.url === path),
+			false
+		)
+		database.stores.get("snapshots").set(path, {
+			key: path,
+			scope: `${context.userId}:${context.companyId}`,
+			url: path,
+			data: { invoices: [{ id: 17, invoiceNo: "OLD-001" }], notices: [] },
+			savedAt: "2026-11-30T00:00:00.000Z",
+			label: "Old reconciliation",
+		})
+		fail = true
+		await assert.rejects(window.fetch(url), /Response lost/)
+		navigator.onLine = false
+		await assert.rejects(window.fetch(url), /Failed to fetch/)
+		assert.equal(
+			(await runtime.listSnapshots()).some(row => row.url === path),
+			false
+		)
+		assert.equal((await runtime.listMutations()).length, 0)
+	})
+}
+
+for (const path of [
 	"/api/v1/einvoice/branches",
 	"/api/v1/einvoice/branches/?scope=current",
 	"/api/v1/einvoice/branches/42",
@@ -714,18 +789,28 @@ test("authenticated paper copies require a live read and never fall back to a fa
 	assert.equal((await runtime.listMutations()).length, 0)
 })
 
-test("archive metadata and verified bytes require live reads without saved-data substitution", async () => {
-	let fail = false
+test("archive, invoice JSON, and operational report filings require live reads", async () => {
+	let failedUrl = null
 	const { runtime, context, navigator, window, database } = fixture({
-		failRequest: url => fail && url.includes("/accounting/documents"),
+		failRequest: url => url === failedUrl,
 	})
 	await runtime.activate(context)
 	navigator.onLine = true
 	for (const path of [
 		"/api/v1/accounting/documents?invoiceId=42",
 		"/api/v1/accounting/documents/5c348a32-b639-4e50-897a-ec515185dcf4/content",
+		"/api/v1/invoice-json/42",
+		"/api/v1/invoice-json/42/sales-data",
+		"/api/v1/invoice-json/42/eis-preview",
+		"/api/v1/invoice-json/42/eis-preview/files",
+		"/api/v1/invoice-json/schemas/sales-data-v1",
+		"/api/v1/operations-report/filings?companyId=company-a",
+		"/api/v1/operations-report/filings/5c348a32-b639-4e50-897a-ec515185dcf4/package",
+		"/api/v1/bir-monitoring/operational-filings?companyId=company-a&year=2026&page=1",
+		"/api/v1/bir-monitoring/operational-filing?companyId=company-a&id=5c348a32-b639-4e50-897a-ec515185dcf4",
 	]) {
-		await window.fetch(`${origin}${path}`)
+		const url = `${origin}${path}`
+		await window.fetch(url)
 		await new Promise(resolve => setImmediate(resolve))
 		assert.equal(
 			[...database.stores.get("snapshots").values()].some(row => row.url === path),
@@ -739,14 +824,55 @@ test("archive metadata and verified bytes require live reads without saved-data 
 			savedAt: "2026-11-30T00:00:00Z",
 			route: "/accounting/sales-invoice",
 		})
-		fail = true
-		await assert.rejects(window.fetch(`${origin}${path}`), /Response lost/)
+		failedUrl = url
+		await assert.rejects(window.fetch(url), /Response lost/)
 		navigator.onLine = false
-		await assert.rejects(window.fetch(`${origin}${path}`), /Failed to fetch/)
+		await assert.rejects(window.fetch(url), /Failed to fetch/)
+		assert.equal(
+			(await runtime.listSnapshots()).some(row => row.url === path),
+			false
+		)
 		navigator.onLine = true
-		fail = false
+		failedUrl = null
 	}
 })
+
+test("preparing, sharing and acknowledging operational report packages require a live connection", async () => {
+	const { runtime, context, navigator, window, database, calls } = fixture()
+	await runtime.activate(context)
+	const paths = [
+		"/api/v1/operations-report/filings",
+		"/api/v1/operations-report/filings/5c348a32-b639-4e50-897a-ec515185dcf4/receipt",
+		"/api/v1/operations-report/filings/5c348a32-b639-4e50-897a-ec515185dcf4/publish",
+		"/api/v1/bir-monitoring/operational-filing-acknowledgment",
+	]
+	for (const path of paths) {
+		await assert.rejects(
+			window.fetch(`${origin}${path}`, { method: "POST", body: "{}" }),
+			/Operational report filings require a live connection/
+		)
+		await assert.rejects(
+			runtime.enqueueRequest({ method: "POST", url: path, body: {}, title: "Filing" }),
+			/not queued or replayed/
+		)
+	}
+	assert.equal((await runtime.listMutations()).length, 0)
+	const mutation = await runtime.enqueueRequest({
+		method: "POST",
+		url: "/api/v1/payments",
+		body: { id: 42 },
+		title: "Old request",
+	})
+	database.stores.get("mutations").get(mutation.id).payload.url = paths.at(-1)
+	navigator.onLine = true
+	await runtime.sync(true)
+	assert.equal(database.stores.get("mutations").get(mutation.id).status, "failed")
+	assert.equal(
+		calls.some(call => paths.includes(new URL(call.url, origin).pathname)),
+		false
+	)
+})
+
 test("archive retries cannot queue or replay an old request", async () => {
 	const { runtime, context, navigator, window, database, calls } = fixture()
 	await runtime.activate(context)
@@ -785,16 +911,14 @@ test("branch workspace changes isolate saved snapshots and query caches while ke
 	f.context.branchId = 1
 	await f.runtime.activate(f.context)
 	const firstScope = `${f.context.userId}:${f.context.companyId}:branch:1`
-	f.database.stores
-		.get("snapshots")
-		.set(`${firstScope}:/api/v1/customers`, {
-			key: `${firstScope}:/api/v1/customers`,
-			scope: firstScope,
-			url: "/api/v1/customers",
-			label: "Customers",
-			data: [{ id: 1, name: "Branch one buyer" }],
-			savedAt: new Date().toISOString(),
-		})
+	f.database.stores.get("snapshots").set(`${firstScope}:/api/v1/customers`, {
+		key: `${firstScope}:/api/v1/customers`,
+		scope: firstScope,
+		url: "/api/v1/customers",
+		label: "Customers",
+		data: [{ id: 1, name: "Branch one buyer" }],
+		savedAt: new Date().toISOString(),
+	})
 	await f.runtime.writeQueryCache(`query:${firstScope}`, { branch: 1 })
 	const draft = await f.runtime.enqueue({
 		kind: "sales-draft",

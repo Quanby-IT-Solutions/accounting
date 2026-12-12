@@ -23,6 +23,7 @@ it.each([
 	{ search: "x".repeat(101) },
 	{ status: "other" },
 	{ deliveryStatus: "delivered" },
+	{ ownBillingOnly: "true" },
 ])("rejects unsupported direct-service filters %j", extra => {
 	expect(() =>
 		validateInvoiceReportInput({ from: "2026-12-01", to: "2026-12-02", ...extra } as never)

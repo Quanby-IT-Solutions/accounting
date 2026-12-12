@@ -3,9 +3,12 @@ import { oc, type EnhancedContractRouter } from "@orpc/contract"
 import { birEisContract } from "./bir-eis/bir-eis.contract.js"
 import { einvoiceFunctionalContract } from "./einvoice-functional/einvoice-functional.contract.js"
 import { healthContract } from "./health/health.contract.js"
+import { incidentReportsContract } from "./incident-reports/incident-reports.contract.js"
 import { invoiceCreditsContract } from "./invoice-credits/invoice-credits.contract.js"
 import { invoiceReportsContract } from "./invoice-reports/invoice-reports.contract.js"
 import { notificationsContract } from "./notifications/notifications.contract.js"
+import { operationsReportContract } from "./operations-report/operations-report.contract.js"
+import { releaseLogContract } from "./release-log/release-log.contract.js"
 import { salesInvoicesContract } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.contract.js"
 import { securityEventsContract } from "./security-events/security-events.contract.js"
 import { usersContract } from "./users/users.contract.js"
@@ -14,14 +17,17 @@ import { usersContract } from "./users/users.contract.js"
 // modules instead of expanding every endpoint schema into one oversized type.
 type V1FeatureContracts = {
 	notifications: typeof notificationsContract
+	operationsReport: typeof operationsReportContract
 	birEis: typeof birEisContract
 	health: typeof healthContract
+	incidentReports: typeof incidentReportsContract
 	users: typeof usersContract
 	securityEvents: typeof securityEventsContract
 	salesInvoices: typeof salesInvoicesContract
 	einvoiceFunctional: typeof einvoiceFunctionalContract
 	invoiceCredits: typeof invoiceCreditsContract
 	invoiceReports: typeof invoiceReportsContract
+	releaseLog: typeof releaseLogContract
 }
 
 export type V1Contract = EnhancedContractRouter<
@@ -32,13 +38,16 @@ export type V1Contract = EnhancedContractRouter<
 export const v1Contract: V1Contract = oc.prefix("/v1").router(
 	oc.router({
 		notifications: notificationsContract,
+		operationsReport: operationsReportContract,
 		birEis: birEisContract,
 		health: healthContract,
+		incidentReports: incidentReportsContract,
 		users: usersContract,
 		securityEvents: securityEventsContract,
 		salesInvoices: salesInvoicesContract,
 		einvoiceFunctional: einvoiceFunctionalContract,
 		invoiceCredits: invoiceCreditsContract,
 		invoiceReports: invoiceReportsContract,
+		releaseLog: releaseLogContract,
 	})
 )

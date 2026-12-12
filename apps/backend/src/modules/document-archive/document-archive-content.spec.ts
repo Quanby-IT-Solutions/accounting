@@ -92,6 +92,25 @@ describe("saved document content availability", () => {
 		expect(f.execute).toHaveBeenCalledTimes(1)
 	})
 
+	it("does not fetch renditions or rebuild a missing original in original-only mode", async () => {
+		const f = fixture()
+		f.row.invoice_status = "posted"
+		f.storage.getFile.mockRejectedValueOnce(
+			Object.assign(new Error("missing"), { name: "NoSuchKey" })
+		)
+		await expect(
+			f.service.getContent(company, id, undefined, { originalOnly: true })
+		).rejects.toMatchObject({
+			status: 503,
+			response: expect.objectContaining({ code: "DOCUMENT_PDF_UNAVAILABLE" }),
+		})
+		const queries = f.execute.mock.calls.map(([query]) => new PgDialect().sqlToQuery(query).sql)
+		expect(queries).toHaveLength(2)
+		expect(queries[1]).toContain("SELECT pdf_bytes")
+		expect(f.storage.uploadBuffer).not.toHaveBeenCalled()
+		expect(renderInvoicePdf).not.toHaveBeenCalled()
+	})
+
 	it("reprints a posted invoice without the draft watermark and keeps the snapshotted amounts", async () => {
 		const f = fixture()
 		f.row.invoice_status = "posted"

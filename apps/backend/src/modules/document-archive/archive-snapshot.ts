@@ -19,7 +19,13 @@ import {
 } from "@repo/contracts/receipt-template"
 
 import { paymentCode } from "../v1/payments/payment-code"
-import type { DocumentKind, DocumentSnapshot, InvoicePostingCostLine } from "./archive-types"
+import type {
+	ArchivedInvoiceEisPostingFacts,
+	ArchivedInvoiceEisSource,
+	DocumentKind,
+	DocumentSnapshot,
+	InvoicePostingCostLine,
+} from "./archive-types"
 
 type Row = Record<string, any>
 export interface SnapshotSource {
@@ -74,6 +80,77 @@ export function captureArchiveSourceIdentity(
 	return { companyId, invoiceId, branchId, paymentId }
 }
 const text = (value: unknown) => (typeof value === "string" ? value : "")
+
+/** Read once at issuance, keeping rendering defaults and numeric casts out of reporting totals. */
+export function buildArchivedInvoiceEisSource(
+	source: SnapshotSource,
+	snapshot: DocumentSnapshot,
+	posting: ArchivedInvoiceEisPostingFacts
+): ArchivedInvoiceEisSource | undefined {
+	const { sourceIdentity, receipt } = snapshot
+	if (!sourceIdentity || receipt.isElectronicInvoice !== true || receipt.isDraft !== false)
+		return undefined
+	const { invoice, company, branch, customer } = source
+	const branchPermit = text(branch?.permit_to_use_no).trim()
+	const ptuNo =
+		sourceIdentity.branchId !== null && branch?.is_head_office !== true
+			? branchPermit
+			: text(receipt.ptuNo).trim() || branchPermit
+	return {
+		version: 1,
+		profile: "issued-invoice-sales-reporting-v1",
+		invoice: {
+			id: sourceIdentity.invoiceId,
+			companyId: sourceIdentity.companyId,
+			documentNo: receipt.documentNo,
+			documentType: text(invoice.document_type),
+			transactionDate: receipt.transactionDate,
+			sellerVatRegistrationType: text(invoice.seller_vat_registration_type),
+			netAmount: posting.netAmount,
+			outputVatAmount: posting.outputVatAmount,
+			vatableAmount: posting.vatableAmount,
+			vatExemptAmount: posting.vatExemptAmount,
+			zeroRatedAmount: posting.zeroRatedAmount,
+			withholdingTax: posting.withholdingTax,
+			...(posting.withholdingTaxAllocation && {
+				withholdingTaxAllocation: { ...posting.withholdingTaxAllocation },
+			}),
+		},
+		seller: {
+			tin: text(receipt.sellerTin),
+			branchCode: text(receipt.sellerBranchCode),
+			registeredName: text(receipt.sellerRegisteredName),
+			businessName: text(receipt.sellerTradeName),
+			email: text(branch?.contact_email).trim() || text(company.registered_email).trim(),
+			address: text(receipt.sellerAddress),
+			ptuNo,
+			eInvoicePermitNo: text(company.e_invoice_permit_no),
+		},
+		buyer: {
+			name: receipt.customerName,
+			businessName: text(customer?.business_name).trim() || text(customer?.trade_name).trim(),
+			tin: text(receipt.customerTin),
+			email: text(invoice.buyer_email).trim() || text(customer?.email).trim(),
+			address: text(receipt.customerAddress),
+		},
+		lines: posting.lines.map(line => ({
+			lineNo: line.lineNo,
+			eisItemName: line.eisItemName,
+			description: line.description,
+			unit: line.unit,
+			quantity: line.quantity,
+			taxType: line.taxType,
+			revenueAmount: line.revenueAmount,
+			outputVatAmount: line.outputVatAmount,
+			eisNetBase: line.eisNetBase,
+			eisNetDiscount: line.eisNetDiscount,
+			eisStatutoryDiscountAmount: line.eisStatutoryDiscountAmount,
+			eisDiscountCategory: line.eisDiscountCategory,
+			eisTaxSales: line.eisTaxSales,
+		})),
+	}
+}
+
 function savedReceiptTitle(payment: Row | null | undefined, templateTitle: unknown) {
 	let stored: unknown
 	const raw = payment?.ewallet_provider

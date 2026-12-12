@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
 import { Button } from "@/core/components/ui/button"
 
@@ -42,6 +44,7 @@ export function useRecordPagination<T>(
 
 type RecordPaginationProps = {
 	itemLabel?: string
+	compact?: boolean
 	page: number
 	pageSize: number
 	setPage: (page: number) => void
@@ -52,6 +55,7 @@ type RecordPaginationProps = {
 
 export function RecordPagination({
 	itemLabel = "records",
+	compact = false,
 	page,
 	pageSize,
 	setPage,
@@ -73,11 +77,17 @@ export function RecordPagination({
 	return (
 		<div
 			aria-label="Table pagination"
-			className="mt-5 flex flex-col gap-3 border-t px-1 pt-4 text-sm md:flex-row md:items-center md:justify-between"
+			className={
+				compact
+					? "flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+					: "mt-5 flex flex-col gap-3 border-t px-1 pt-4 text-sm md:flex-row md:items-center md:justify-between"
+			}
 		>
 			<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
 				<div className="text-muted-foreground">
-					Showing {firstItem}-{lastItem} of {totalItems} {itemLabel}
+					{compact
+						? `${firstItem}–${lastItem} of ${totalItems}`
+						: `Showing ${firstItem}-${lastItem} of ${totalItems} ${itemLabel}`}
 				</div>
 				<label className="text-muted-foreground flex items-center gap-2">
 					<span>Rows per page</span>
@@ -85,7 +95,11 @@ export function RecordPagination({
 						value={pageSize}
 						onChange={event => handlePageSizeChange(event.target.value)}
 						aria-label="Rows per page"
-						className="bg-background border-input focus-visible:ring-ring/50 h-9 rounded-md border px-2.5 text-sm shadow-xs outline-none focus-visible:ring-2"
+						className={
+							compact
+								? "bg-background border-input focus-visible:ring-ring/50 h-8 rounded-md border px-1.5 outline-none focus-visible:ring-2"
+								: "bg-background border-input focus-visible:ring-ring/50 h-9 rounded-md border px-2.5 text-sm shadow-xs outline-none focus-visible:ring-2"
+						}
 					>
 						{[10, 20, 50, 100].map(option => (
 							<option key={option} value={option}>
@@ -99,32 +113,35 @@ export function RecordPagination({
 				<Button
 					type="button"
 					variant="outline"
-					size="sm"
+					size={compact ? "icon-sm" : "sm"}
+					aria-label={compact ? "Previous page" : undefined}
 					disabled={page <= 1}
 					onClick={() => setPage(Math.max(1, page - 1))}
 				>
-					Previous
+					{compact ? <HugeiconsIcon icon={ArrowLeft01Icon} aria-hidden="true" /> : "Previous"}
 				</Button>
-				{pages.map(pageNumber => (
-					<Button
-						key={pageNumber}
-						type="button"
-						variant={pageNumber === page ? "default" : "outline"}
-						size="sm"
-						className="min-w-9"
-						onClick={() => setPage(pageNumber)}
-					>
-						{pageNumber}
-					</Button>
-				))}
+				{!compact &&
+					pages.map(pageNumber => (
+						<Button
+							key={pageNumber}
+							type="button"
+							variant={pageNumber === page ? "default" : "outline"}
+							size="sm"
+							className="min-w-9"
+							onClick={() => setPage(pageNumber)}
+						>
+							{pageNumber}
+						</Button>
+					))}
 				<Button
 					type="button"
 					variant="outline"
-					size="sm"
+					size={compact ? "icon-sm" : "sm"}
+					aria-label={compact ? "Next page" : undefined}
 					disabled={page >= totalPages}
 					onClick={() => setPage(Math.min(totalPages, page + 1))}
 				>
-					Next
+					{compact ? <HugeiconsIcon icon={ArrowRight01Icon} aria-hidden="true" /> : "Next"}
 				</Button>
 			</div>
 		</div>

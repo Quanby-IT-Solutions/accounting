@@ -4,6 +4,6 @@ export interface EisInvoiceCapture {
 	capture(
 		tx: { execute(query: any): Promise<any> },
 		invoiceId: number,
-		lines: Record<string, unknown>[]
-	): Promise<string>
+		archiveDocumentId: string | null
+	): Promise<string | null>
 }

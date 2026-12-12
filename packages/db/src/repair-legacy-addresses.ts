@@ -58,10 +58,9 @@ function addressExpression(target: Target, alias: string) {
 }
 
 function matchPredicate(target: Target, alias: string) {
-	return (
-		`encode(sha256(convert_to(lower(btrim(${addressExpression(target, alias)})), 'UTF8')), 'hex') = $1${ 
-		"path" in target ? ` AND ${alias}.status = 'draft' AND ${alias}.filed_at IS NULL` : ""}`
-	)
+	return `encode(sha256(convert_to(lower(btrim(${addressExpression(target, alias)})), 'UTF8')), 'hex') = $1${
+		"path" in target ? ` AND ${alias}.status = 'draft' AND ${alias}.filed_at IS NULL` : ""
+	}`
 }
 
 function updateSql(target: Target) {

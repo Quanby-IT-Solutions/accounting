@@ -1,12 +1,20 @@
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+
 import { SetupService } from "./setup.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
+const audit = jest.mocked(recordWorkspaceAudit)
+
+beforeEach(() => audit.mockReset().mockResolvedValue(1))
 
 describe("setup record deletion", () => {
 	function fixture() {
 		const service = new SetupService()
 		const execute = jest.fn().mockResolvedValue({ rows: [{ id: 4 }] })
-		Object.defineProperty(service, "db", { value: { execute } })
+		const tx = { execute }
+		const transaction = async (work: (writer: typeof tx) => Promise<void>) => work(tx)
+		Object.defineProperty(service, "db", { value: { execute, transaction } })
 		jest.spyOn(service as any, "getUserCompanyId").mockResolvedValue("own-company")
 		return { service, execute }
 	}
@@ -14,6 +22,17 @@ describe("setup record deletion", () => {
 		const { service, execute } = fixture()
 		await expect(service.deleteRecord(moduleKey, 4, "actor")).resolves.toEqual({ ok: true })
 		expect(execute).toHaveBeenCalledTimes(1)
+		expect(audit).toHaveBeenCalledWith(
+			{ execute },
+			expect.objectContaining({
+				companyId: "own-company",
+				userId: "actor",
+				entityId: "4",
+				action: "delete",
+				oldValues: { id: 4 },
+				newValues: null,
+			})
+		)
 	})
 	it("rejects unknown modules and invalid IDs without a database write", async () => {
 		const { service, execute } = fixture()

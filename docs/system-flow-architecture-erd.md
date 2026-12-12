@@ -1,6 +1,6 @@
 # Quanby E-Invoicing: system flow, architecture and ERD
 
-Updated **4 December 2026** from the `electronic-invoicing` implementation, including firm portfolio selection, branch scope and original-account restoration. This describes the current application. Optional services are shown as supported components; the diagrams do not certify a particular production deployment.
+Updated **8 December 2026** from the `electronic-invoicing` implementation. This guide covers seller and branch workspaces, invoice setup and issuance, the Credit Memo register, offline drafting, and taxpayer exports.
 
 ## 1. Client accounts and branch workspaces
 
@@ -22,7 +22,9 @@ The original mapping applied on 4 December 2026 gives Keystar 253 invoices acros
 
 The current stored role labels are `super_administrator` and `accountant`, with a separate `isAdmin` flag. Client administration follows the verified admin flag; a role label alone does not confer platform access. Restored original accounts retain those original flags, password hashes/history and security restrictions.
 
-The sidebar contains only **Dashboard**, **Invoice**, and **Credit Memo**. Supporting company setup, branches and team controls remain available through account controls, search or authorized direct routes.
+The sidebar groups **Dashboard**, **Invoice** and **Credit Memo** alongside **Setup**. Setup links depend on the user’s access and cover Company Profile, Invoice Setup, Tax Settings, Branch & Numbering, Terminals, Customers, Products and Services, User Management, and Taxpayer Data Export.
+
+Initial onboarding covers Company, Tax and Invoice Template. A skipped step can still leave required issuing details incomplete. In **Invoice Setup**, users customize the invoice template and inspect its preview. Under **Branch & Numbering**, an administrator uses **Add branch** to register a branch, **Edit branch** to update its registration and **Manage series** to configure its numbering. Head office uses the company series.
 
 ## 2. System flow
 
@@ -36,12 +38,13 @@ flowchart TD
     Authorized --> Admin
     Access -->|Client administrator| Admin
     Access -->|Staff| Staff[One assigned active branch]
-    Admin --> Menu[Dashboard / Invoice / Credit Memo]
+    Admin --> Menu[Dashboard / Invoice / Credit Memo / Setup]
     Staff --> Menu
+    Menu --> Setup[Configure company, tax, invoice template and branch numbering]
     Menu --> Dashboard[Dashboard: scoped totals, filters and CSV]
-    Menu --> New[Invoice: create or upload and review]
-    New --> Branch[Select authorized issuing branch]
-    Branch --> Validate[Validate company, tax, customer, lines and branch identity]
+    Menu --> Branch[Select authorized issuing branch]
+    Branch --> New[Create invoice or upload and review]
+    New --> Validate[Validate company, tax, customer, lines and branch identity]
     Validate --> Issue[Lock numbering and post with server Philippine issue date]
     Issue --> Sale{Sales type}
     Sale -->|Cash| Paid[Record cash settlement and paid invoice]
@@ -53,10 +56,16 @@ flowchart TD
     View --> Download[Download / printed staff QR]
     Capture --> Share[Optional public buyer link or sharing QR]
     Capture --> Email[Optional tracked SMTP submission]
-    Menu --> Credit[Credit Memo: select original issued invoice]
-    Credit --> Review[Request, review and approve or reject]
-    Review --> Memo[Post separate linked credit evidence]
-    Memo --> Refund[Optional recorded tender refund]
+    Menu --> Register[Search and page through Credit Memo register]
+    Register -->|New credit memo| Picker[Select original issued invoice]
+    Register -->|Open invoice| Source[Source invoice credit workflow]
+    Picker --> Source
+    Source --> Request[Request a quantity return or price reduction]
+    Request --> Decision{Credit review}
+    Decision -->|Reject| Rejected[Retain rejected request]
+    Decision -->|Approve| Memo[Post separately numbered memo and retain its snapshot]
+    Memo --> MemoPdf[Download memo PDF]
+    Memo --> Refund[Optional linked refund request, approval and posting]
     Issue -.-> Gate[BIR submission gated]
 ```
 
@@ -67,7 +76,9 @@ flowchart TD
 3. **Create and post:** normal online creation auto-posts. Numbering, invoice facts, internal journal/book evidence, cash settlement when applicable, and issued snapshot capture share the financial transaction. Final electronic issue dates are server-controlled Philippine dates; a retry must not allocate another final number or repost the sale.
 4. **Prepare the document:** the archive worker renders the saved snapshot to PDF and records storage/integrity evidence. Document preparation can be pending independently of a successfully posted invoice.
 5. **Retrieve or share:** existing-record **View** displays the saved invoice PDF and close control, without the old detail panels. Downloads, buyer sharing and SMTP submission are separate actions.
-6. **Adjust:** a credit references the original issued invoice. The request/review/post workflow creates separate adjustment evidence. An optional recorded refund is bounded by the posted credit and refundable balance; it does not send a bank transfer.
+6. Open **Credit Memo** to search the register by memo reference, original invoice number, or customer. The table shows 10 records per page by default within the authorized company and branch scope. **New credit memo** opens the issued-invoice picker. **Open invoice** in a row opens the credit workflow for that memo’s original invoice.
+7. Select the original line, enter the returned quantity or agreed price reduction, and give a reason. Pending requests reserve eligible amounts. An authorized user approves or rejects the request. Posting rechecks the remaining credit and original tax allocation, then saves a separately numbered memo and its snapshot. **Download credit memo PDF** renders that snapshot. The current workflow permits the same authorized writer to request, approve and post.
+8. **Record a refund when applicable:** request a refund against the posted credit, approve or reject it, then post the approved refund against recorded refundable tender. Posting records the repayment without initiating an external transfer or reversing sales and VAT twice.
 
 Cash sales are recorded as paid on posting. Charge sales retain a receivable. A general charge-collection screen is **not currently mounted**: internal payment providers remain, but the standalone Payments controller and the direct invoice `recordPayment` path are unavailable. Existing payment facts still contribute to balances and reports.
 
@@ -75,18 +86,22 @@ Cash sales are recorded as paid on posting. Charge sales retain a receivable. A 
 
 | Item                                          | Current behavior                                                                                                      |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| QR printed at the bottom right of the invoice | Opens the authenticated invoice lookup; staff must sign in and pass company/branch authorization                      |
+| QR printed on the issued invoice              | Opens the authenticated invoice lookup; staff must sign in and pass company/branch authorization                      |
 | Buyer sharing QR/link                         | Separate bearer link, normally valid for seven days; no buyer staff account required; only the token hash is stored   |
 | Invoice payment status                        | Financial state such as unpaid, partially paid or paid; independent of email and PDF preparation                      |
 | Saved PDF state                               | `pending`, `processing` or `ready`; saved integrity metadata and retry state are durable                              |
 | Email tracking                                | Pending / SMTP accepted / failed submission; acceptance does not establish inbox delivery, opening or bounce handling |
 | Repaired or QR-refreshed saved copy           | Separate retained rendition/provenance; original invoice facts and original archived evidence are preserved           |
 
+### Exports
+
+Dashboard CSV uses the selected reporting scope. For a company-wide handoff, a company administrator selects **All branches** and opens **Taxpayer Data Export**. **Download invoice records (JSON)** includes invoice data and document metadata. **Download with archived PDFs** also includes the archived document bytes and requires all expected originals to be available. The browser checks the downloaded bytes against the package digest. The export audit records the operator, scope and digest.
+
 ### Offline and downtime flows
 
 ```mermaid
 flowchart LR
-    Device[Offline device capture] --> Draft[Local OFF draft]
+    Device[Prepare device online for the user, company and branch] --> Draft[Local OFF draft]
     Draft --> Online[Reconnect and validate current user, company and branch]
     Online --> Sync[Idempotent synchronization as server draft]
     Sync --> Review[Review and explicitly issue online]
@@ -95,7 +110,7 @@ flowchart LR
     Copy --> Original[Paper original remains authoritative]
 ```
 
-Offline capture is drafting, not final disconnected issuance. An uncertain response from a live create requires reviewing saved records before creating another invoice. Paper recovery creates no replacement sale, official electronic number, payment or journal. The paper register currently lacks reliable branch attribution, so its source-copy retrieval requires a company administrator in **All branches**. Official offline-number allocation and financial replacement of paper invoices remain gated.
+Offline synchronization saves the draft and its provisional reference. Final posting, credits, refunds, buyer delivery and archived PDF retrieval require connectivity. An uncertain response from a live create requires reviewing saved records before creating another invoice. Paper recovery creates no replacement sale, official electronic number, payment or journal. The paper register currently lacks reliable branch attribution, so its source-copy retrieval requires a company administrator in **All branches**. Official offline-number allocation and financial replacement of paper invoices remain gated.
 
 ## 3. System architecture
 

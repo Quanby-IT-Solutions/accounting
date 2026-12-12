@@ -279,7 +279,7 @@ describe("manual and scanned invoice lines", () => {
 			],
 		})
 	})
-	it("posts mixed manual lines while saving all tax buckets and balanced ledger amounts", async () => {
+	it("posts mixed manual lines with an exact withholding allocation and balanced ledger amounts", async () => {
 		const { service, tx, savedLine, savedLines, updatedRows } = postingFixture(
 			"sales_invoice",
 			{},
@@ -296,6 +296,11 @@ describe("manual and scanned invoice lines", () => {
 			{ ...savedLine, description: "Exempt sale", unitPrice: "500.00", taxConfigId: 8 },
 			{ ...savedLine, description: "Zero-rated sale", unitPrice: "200.00", taxConfigId: 9 }
 		)
+		const withholdingTaxAllocation = { vatable: "9.79", vat_exempt: "2.00", zero_rated: "0.21" }
+		Object.assign(await service.getInvoiceRow(5), {
+			withholdingTax: "12.00",
+			withholdingTaxAllocation,
+		})
 		await expect(service.post(5)).resolves.toMatchObject({
 			status: "posted",
 			vatableAmount: "1000.00",
@@ -305,6 +310,14 @@ describe("manual and scanned invoice lines", () => {
 			netAmount: "1820.00",
 			balanceDue: "1820.00",
 		})
+		expect(service.documentArchive.captureInvoice).toHaveBeenCalledWith(
+			tx,
+			5,
+			"invoice_posted",
+			undefined,
+			expect.any(Array),
+			expect.objectContaining({ withholdingTax: "12.00", withholdingTaxAllocation })
+		)
 		expect(
 			updatedRows.filter(row => row.table === salesInvoiceLines).map(row => row.value)
 		).toEqual([
@@ -338,6 +351,25 @@ describe("manual and scanned invoice lines", () => {
 			})
 		)
 	})
+	it.each([
+		[{ vatable: "9.99" }, "10.00", "must add up to the total"],
+		[{ vat_exempt: "10.00" }, "10.00", "tax classes on this invoice"],
+		[{ zero_rated: "10.01" }, "10.01", "each class's sale amount net of VAT and discounts"],
+	])(
+		"keeps an invoice in draft when its saved allocation is invalid: %j",
+		async (allocation, withholdingTax, error) => {
+			const { service, tx, savedLine, savedLines } = postingFixture("sales_invoice", {}, [], {
+				additionalTaxes: [{ ...activeVat, id: 9, taxType: "zero_rated", rate: "0" }],
+			})
+			savedLines.push({ ...savedLine, quantity: "1", unitPrice: "10.00", taxConfigId: 9 })
+			const row = await service.getInvoiceRow(5)
+			Object.assign(row, { invoiceNo: "", withholdingTax, withholdingTaxAllocation: allocation })
+			const update = jest.spyOn(tx, "update")
+			await expect(service.post(5)).rejects.toThrow(error)
+			expect(update).not.toHaveBeenCalled()
+			expect(service.documentArchive.captureInvoice).not.toHaveBeenCalled()
+		}
+	)
 	it.each(["NaN", "1,771,113", "Infinity", "two"])(
 		"rejects malformed scanned unit price %s",
 		async unitPrice => {

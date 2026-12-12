@@ -2,7 +2,7 @@ import type { SQL } from "drizzle-orm"
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { DEFAULT_RECEIPT_TEMPLATE } from "@repo/contracts/receipt-template"
-import { companies, salesInvoices } from "@repo/db/schema"
+import { auditLogs, companies, salesInvoices } from "@repo/db/schema"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -100,6 +100,7 @@ function templateFixture(initialDigits = 6) {
 	const templateWrites = jest.fn((values: Record<string, unknown>) => ({
 		returning: async () => [{ id: 1, ...values }],
 	}))
+	const auditWrites = jest.fn(async (_values: Record<string, unknown>) => undefined)
 	const companyWrites = jest.fn((values: Partial<typeof company>) => ({
 		where: async () => {
 			Object.assign(company, values)
@@ -111,7 +112,7 @@ function templateFixture(initialDigits = 6) {
 			expect(table).toBe(companies)
 			return { set: companyWrites }
 		},
-		insert: () => ({ values: templateWrites }),
+		insert: (table: unknown) => ({ values: table === auditLogs ? auditWrites : templateWrites }),
 	}
 	const transaction = jest.fn(async (operation: (client: typeof tx) => Promise<unknown>) => {
 		const before = { ...company }
@@ -129,7 +130,7 @@ function templateFixture(initialDigits = 6) {
 		brandName: "Company",
 		invoiceNumberDigits: 12,
 	}
-	return { service, company, input, companyWrites, templateWrites, transaction }
+	return { service, company, input, companyWrites, templateWrites, auditWrites, transaction }
 }
 
 describe("template invoice length persistence", () => {
@@ -165,6 +166,27 @@ describe("template invoice length persistence", () => {
 		expect(fixture.companyWrites).not.toHaveBeenCalled()
 	})
 
+	it("audits effective before and after invoice numbering controls without storing template contents", async () => {
+		const fixture = templateFixture()
+		await fixture.service.updateTemplate({
+			...fixture.input,
+			footerHtml: "Private footer",
+			logoUrl: "https://example.invalid/token",
+		})
+		expect(fixture.auditWrites).toHaveBeenCalledWith(
+			expect.objectContaining({
+				module: "receipt-template",
+				oldValues: expect.objectContaining({ invoiceNumberDigits: 6, templateType: "vat_invoice" }),
+				newValues: expect.objectContaining({
+					invoiceNumberDigits: 12,
+					templateType: "vat_invoice",
+				}),
+			})
+		)
+		const evidence = JSON.stringify(fixture.auditWrites.mock.calls[0]?.[0])
+		expect(evidence).not.toMatch(/Private footer|example\.invalid|sellerTin|sellerAddress/)
+	})
+
 	it.each([5, 13, 6.5, "8", null, true])(
 		"rejects invalid length %j before saving",
 		async digits => {
@@ -185,6 +207,16 @@ describe("template invoice length persistence", () => {
 		await expect(fixture.service.updateTemplate(fixture.input)).rejects.toThrow(
 			"template write failed"
 		)
+		expect(fixture.company.invoiceNumberDigits).toBe(6)
+	})
+
+	it("rolls back the company number length if writing the template audit fails", async () => {
+		const fixture = templateFixture()
+		fixture.auditWrites.mockRejectedValueOnce(new Error("audit write failed"))
+		await expect(fixture.service.updateTemplate(fixture.input)).rejects.toThrow(
+			"audit write failed"
+		)
+		expect(fixture.templateWrites).toHaveBeenCalledTimes(1)
 		expect(fixture.company.invoiceNumberDigits).toBe(6)
 	})
 })

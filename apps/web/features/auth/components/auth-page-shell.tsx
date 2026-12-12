@@ -1,10 +1,9 @@
-import Image from "next/image"
 import Link from "next/link"
 
-import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+import { BRAND_IDENTITY, BRAND_NAME } from "@repo/contracts/product-identity"
 
+import { BrandArtwork, QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { cn } from "@/core/lib/utils"
-import { QasHero } from "@/features/landing/components/qas-hero"
 
 import styles from "./auth-page-shell.module.css"
 import { AuthThemeControls } from "./auth-theme-controls"
@@ -73,14 +72,8 @@ export function AuthPageShell({
 			<section className={styles.frame} aria-label={label} data-mode={mode}>
 				<div className={styles.formPane}>
 					<div className={styles.headerRow}>
-						<Link href="/" aria-label={`${PRODUCT_NAME} home`} className={styles.brand}>
-							<span className={styles.brandIcon}>
-								<Image src="/quanby-e-invoicing-mark.svg" alt="" width={44} height={44} priority />
-							</span>
-							<span className={styles.brandCopy}>
-								<strong>{PRODUCT_NAME}</strong>
-								<span className={styles.poweredBy}>powered by Quanby Solutions Inc</span>
-							</span>
+						<Link href="/" aria-label={`${BRAND_NAME} home`} className={styles.brand}>
+							<QAccountingBrand showVersion={false} priority />
 						</Link>
 						<AuthThemeControls />
 					</div>
@@ -89,19 +82,27 @@ export function AuthPageShell({
 
 					<footer className={styles.footer}>
 						<span>
-							{PRODUCT_IDENTITY} · © {new Date().getFullYear()} Quanby Solutions Inc
+							{BRAND_IDENTITY} · © {new Date().getFullYear()} Quanby Solutions Inc
 						</span>
 						<Link href="/">Back to home</Link>
 					</footer>
 				</div>
 
-				<aside className={styles.visualPane} aria-label={`${PRODUCT_NAME} by Quanby Solutions Inc`}>
+				<aside className={styles.visualPane} aria-label={`${BRAND_NAME} by Quanby Solutions Inc`}>
 					<div className={styles.visualTopline}>
 						<span className={styles.visualDot} aria-hidden="true" />
 						Made for your business
 					</div>
 					<div className={styles.heroCanvas}>
-						{artwork ?? <QasHero className={styles.heroStage} />}
+						{artwork ?? (
+							<BrandArtwork
+								variant="stacked"
+								className={styles.heroArtwork}
+								darkSurface
+								decorative
+								priority
+							/>
+						)}
 					</div>
 					<div className={styles.visualCaption}>
 						<span className={styles.captionLine} aria-hidden="true" />

@@ -20,6 +20,7 @@ jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest
 
 const input = { from: "2026-12-01", to: "2026-12-31" }
 const actor = { id: "actor", companyId: "company-a", isAdmin: false, branchId: 999 }
+const previousOwnBillingCompany = process.env.ESP_OWN_BILLING_COMPANY_ID
 function reportRow(overrides: Record<string, unknown> = {}) {
 	return {
 		id: 1,
@@ -72,10 +73,100 @@ function fixture() {
 }
 
 beforeEach(() => {
+	delete process.env.ESP_OWN_BILLING_COMPANY_ID
 	jest.mocked(isPlatformAdministrator).mockReturnValue(false)
 	jest.clearAllMocks()
 	jest.mocked(requireCompanyActor).mockResolvedValue(actor as never)
 	jest.mocked(assertActionPageAccess).mockResolvedValue(undefined)
+})
+afterEach(() => {
+	if (previousOwnBillingCompany === undefined) delete process.env.ESP_OWN_BILLING_COMPANY_ID
+	else process.env.ESP_OWN_BILLING_COMPANY_ID = previousOwnBillingCompany
+})
+
+it("offers own-billing reporting only for the configured company's fresh home administrator", async () => {
+	const f = fixture()
+	f.home.isAdmin = true
+	jest
+		.mocked(requireCompanyActor)
+		.mockResolvedValue({ ...actor, isAdmin: true, homeCompanyId: "company-a" } as never)
+	process.env.ESP_OWN_BILLING_COMPANY_ID = "company-a"
+	await expect(f.service.overview(input, "actor")).resolves.toMatchObject({
+		ownBillingAvailable: true,
+	})
+	expect(f.queries.at(-1)!.sql).not.toContain("i.own_billing")
+})
+
+it.each([undefined, "", "company-b", "*", " company-a "])(
+	"does not enable own-billing reporting from missing, wrong or malformed identity %s",
+	async company => {
+		const f = fixture()
+		f.home.isAdmin = true
+		jest.mocked(requireCompanyActor).mockResolvedValue({ ...actor, isAdmin: true } as never)
+		if (company !== undefined) process.env.ESP_OWN_BILLING_COMPANY_ID = company
+		await expect(f.service.overview(input, "actor")).resolves.toMatchObject({
+			ownBillingAvailable: false,
+		})
+		await expect(
+			f.service.overview({ ...input, ownBillingOnly: true } as never, "actor")
+		).rejects.toMatchObject({ status: 403 })
+	}
+)
+
+it.each(["staff", "client-workspace", "different-home"])(
+	"rejects forged own-billing selection from %s",
+	async kind => {
+		const f = fixture()
+		process.env.ESP_OWN_BILLING_COMPANY_ID = "company-a"
+		f.home.isAdmin = kind !== "staff"
+		jest.mocked(requireCompanyActor).mockResolvedValue({
+			...actor,
+			isAdmin: kind !== "staff",
+			homeCompanyId: kind === "different-home" ? "company-b" : "company-a",
+			isClientWorkspace: kind === "client-workspace",
+		} as never)
+		await expect(
+			f.service.overview({ ...input, ownBillingOnly: true } as never, "actor")
+		).rejects.toMatchObject({ status: 403 })
+		expect(f.queries.some(query => query.sql.includes("WITH source AS MATERIALIZED"))).toBe(false)
+	}
+)
+
+it("does not retain own-billing authority from a stale admin snapshot after home access is revoked", async () => {
+	const f = fixture()
+	process.env.ESP_OWN_BILLING_COMPANY_ID = "company-a"
+	jest.mocked(requireCompanyActor).mockResolvedValue({ ...actor, isAdmin: true } as never)
+	await expect(f.service.overview(input, "actor")).resolves.toMatchObject({
+		ownBillingAvailable: false,
+	})
+	await expect(
+		f.service.exportCsv({ ...input, ownBillingOnly: true } as never, "actor")
+	).rejects.toMatchObject({ status: 403 })
+})
+
+it("uses the same issued own-billing company/branch/date predicates for overview and CSV", async () => {
+	const f = fixture()
+	process.env.ESP_OWN_BILLING_COMPANY_ID = "company-a"
+	f.home.isAdmin = true
+	jest.mocked(requireCompanyActor).mockResolvedValue({
+		...actor,
+		isAdmin: true,
+		branchId: 2,
+		workspaceBranchId: 2,
+		homeCompanyId: "company-a",
+	} as never)
+	const filters = { ...input, ownBillingOnly: true } as never
+	await f.service.overview(filters, "actor")
+	const csv = await f.service.exportCsv(filters, "actor")
+	const queries = f.queries.filter(query => query.sql.includes("WITH source AS MATERIALIZED"))
+	expect(queries[0]!.sql).toBe(queries[1]!.sql)
+	expect(queries[0]!.params.slice(0, -1)).toEqual(queries[1]!.params.slice(0, -1))
+	expect(queries[0]!.sql).toContain("i.own_billing=true")
+	expect(queries[0]!.sql).toContain("i.status::text <> 'draft'")
+	expect(queries[0]!.sql).toContain("i.record_origin='system_issued'")
+	expect(queries[0]!.sql).toContain("coalesce(to_jsonb(i)->>'manual_serial','')=''")
+	expect(queries[0]!.params).toEqual(expect.arrayContaining(["company-a", 2, input.from, input.to]))
+	expect(csv.fileName).toBe("invoice-report-own-billing-2026-12-01-to-2026-12-31.csv")
 })
 
 it("binds fresh company and assigned branch even when the actor snapshot claims another branch", async () => {

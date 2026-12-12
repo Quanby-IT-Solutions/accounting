@@ -14,6 +14,15 @@ const base = {
 	returnAmount: 112,
 	requestId,
 }
+test("credit memo register accepts cross-invoice filters and preserves invoice-specific reads", () => {
+	assert.equal(parse("listCreditMemos", {}).success, true)
+	assert.equal(
+		parse("listCreditMemos", { search: "Cebu", postingStatus: "posted", branchId: 2 }).success,
+		true
+	)
+	assert.equal(parse("listCreditMemos", { salesInvoiceId: 7 }).success, true)
+	assert.equal(parse("listCreditMemos", { salesInvoiceId: 0 }).success, false)
+})
 test("amount reduction explicitly has no physical quantity or inventory", () => {
 	assert.equal(
 		parse("requestCreditMemo", {

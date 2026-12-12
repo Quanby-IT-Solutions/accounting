@@ -1,5 +1,5 @@
-import { createAuthClient } from "better-auth/react"
 import { twoFactorClient } from "better-auth/client/plugins"
+import { createAuthClient } from "better-auth/react"
 
 import { getAppUrl } from "@/core/lib/utils"
 
@@ -17,7 +17,5 @@ function getAuthBaseUrl() {
  */
 export const authClient = createAuthClient({
 	baseURL: getAuthBaseUrl(),
-	plugins: [
-		twoFactorClient(),
-	],
+	plugins: [twoFactorClient()],
 })

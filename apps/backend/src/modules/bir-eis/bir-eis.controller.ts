@@ -1,4 +1,4 @@
-import { Controller } from "@nestjs/common"
+import { Controller, Header } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -13,6 +13,13 @@ import { BirEisService } from "./bir-eis.service"
 @RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 export class BirEisController {
 	constructor(private readonly service: BirEisService) {}
+	@Implement(v1.birEis.reconciliation)
+	@Header("Cache-Control", "private, no-store")
+	reconciliation(@Session() session: UserSession) {
+		return implement(v1.birEis.reconciliation).handler(({ input }) =>
+			withHttpErrors(() => this.service.reconciliation(input, session.user.id))
+		)
+	}
 	@Implement(v1.birEis.health)
 	health(@Session() session: UserSession) {
 		return implement(v1.birEis.health).handler(() =>

@@ -46,7 +46,9 @@ export class DocumentArchiveController {
 		if (!invoiceId && !paymentId)
 			throw new BadRequestException("Select an invoice or payment to view its saved documents.")
 		const scope = await this.access.authorizeList(session?.user?.id, { invoiceId, paymentId })
-		return { documents: await this.documents.list(scope.companyId, { invoiceId, paymentId }) }
+		const documents = await this.documents.list(scope.companyId, { invoiceId, paymentId })
+		await this.access.recordArchiveLookup(scope, documents.length)
+		return { documents }
 	}
 
 	@Get(":id/content")
@@ -58,6 +60,7 @@ export class DocumentArchiveController {
 	) {
 		const scope = await this.access.authorizeDocument(session?.user?.id, id)
 		const file = await this.documents.getContent(scope.companyId, id, scope.actor.id)
+		await this.access.recordDocumentDelivery(scope, "pdf", file.bytes)
 		const filename = file.filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180)
 		return new StreamableFile(file.bytes, {
 			type: "application/pdf",

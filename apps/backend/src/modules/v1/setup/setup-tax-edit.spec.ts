@@ -1,8 +1,14 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+
 import { SetupService } from "./setup.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
+const audit = jest.mocked(recordWorkspaceAudit)
+
+beforeEach(() => audit.mockReset().mockResolvedValue(1))
 
 const storedColumns: Record<string, string> = {
 	id: "id",
@@ -95,20 +101,13 @@ function fixture(overrides: Record<string, unknown> = {}, businessTaxRegime = "v
 				if (key && query.params[Number(match[2]) - 1])
 					record[key] = query.params[Number(match[3]) - 1]
 			}
-			return { rows: query.sql.includes("RETURNING") ? [{ id: record.id }] : [] }
+			return { rows: query.sql.includes("RETURNING") ? [{ ...record }] : [] }
 		}
 		if (query.sql.includes("FOR UPDATE")) {
 			return {
 				rows:
 					query.params[0] === record.id && query.params[1] === record.companyId
-						? [
-								{
-									id: record.id,
-									isSystemRequired: false,
-									taxType: record.taxType,
-									rate: record.rate,
-								},
-							]
+						? [{ ...record, isSystemRequired: false }]
 						: [],
 			}
 		}
@@ -126,7 +125,7 @@ function fixture(overrides: Record<string, unknown> = {}, businessTaxRegime = "v
 				if (retention && query.params[Number(retention[1]) - 1] === true) return
 				if (key && parameter) record[key] = query.params[Number(parameter[1]) - 1]
 			})
-			return { rows: [{ id: record.id }] }
+			return { rows: [{ ...record }] }
 		}
 		const account = accounts.find(
 			item => item.id === record.outputVatAccountId && item.companyId === record.companyId
@@ -137,15 +136,46 @@ function fixture(overrides: Record<string, unknown> = {}, businessTaxRegime = "v
 				: [],
 		}
 	})
-	const transaction = jest.fn(async (work: (tx: { execute: typeof execute }) => Promise<void>) =>
-		work({ execute })
-	)
+	const transaction = jest.fn(async (work: (tx: { execute: typeof execute }) => Promise<void>) => {
+		const previous = { ...record }
+		try {
+			return await work({ execute })
+		} catch (error) {
+			Object.assign(record, previous)
+			throw error
+		}
+	})
 	Object.defineProperty(service, "db", { value: { execute, transaction } })
 	const getCompany = jest.spyOn(service as any, "getUserCompanyId").mockResolvedValue("own-company")
 	return { service, record, execute, queries, getCompany }
 }
 
 describe("persisted tax configuration edits", () => {
+	it("records the actor and before and after tax rules as part of the tax update", async () => {
+		const { service, execute } = fixture()
+		await service.updateRecord("tax", 4, { ...editedDraft, status: "Active" }, "actor")
+		expect(audit).toHaveBeenCalledWith(
+			{ execute },
+			expect.objectContaining({
+				companyId: "own-company",
+				userId: "actor",
+				entityId: "4",
+				action: "update",
+				oldValues: expect.objectContaining({ code: "ORIGINAL", rate: "0.1200" }),
+				newValues: expect.objectContaining({ code: "UPDATED-TAX", rate: "0.0050" }),
+			})
+		)
+	})
+
+	it("rolls back the tax update when its audit record cannot be appended", async () => {
+		const { service, record } = fixture()
+		audit.mockRejectedValueOnce(new Error("Audit storage unavailable"))
+		await expect(
+			service.updateRecord("tax", 4, { ...editedDraft, status: "Active" }, "actor")
+		).rejects.toThrow("Audit storage unavailable")
+		expect(record).toMatchObject({ code: "ORIGINAL", rate: "0.1200" })
+	})
+
 	it("preserves custom output VAT and payment mappings when the invoice settings omit hidden fields", async () => {
 		const mappings = {
 			outputVatAccountId: 25,
@@ -299,7 +329,7 @@ describe("persisted tax configuration edits", () => {
 			birPaymentAtc: editedDraft.birPaymentAtc,
 		})
 		const updateQuery = queries.find(query => query.sql.includes("UPDATE tax_configurations"))!
-		expect(updateQuery.sql).toMatch(/WHERE id = \$\d+ AND company_id = \$\d+ RETURNING id/)
+		expect(updateQuery.sql).toMatch(/WHERE id = \$\d+ AND company_id = \$\d+ RETURNING\s+id\b/)
 		expect(updateQuery.sql).not.toContain("ON CONFLICT")
 		expect((await service.listModuleRecords("actor", "tax-configuration")).records).toEqual([
 			expect.objectContaining({ id: "4", ...editedDraft, rate: "0.5000", status }),

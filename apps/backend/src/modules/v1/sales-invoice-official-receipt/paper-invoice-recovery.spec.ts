@@ -18,6 +18,9 @@ jest.mock("@repo/db/client", () => ({
 jest.mock("@repo/db/schema-capability", () => ({
 	schemaCapability: jest.fn(async () => ({ birFunctional: true })),
 }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({
+	recordWorkspaceAudit: jest.fn(async () => 1),
+}))
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
 	DocumentArchiveService: class {},
 }))

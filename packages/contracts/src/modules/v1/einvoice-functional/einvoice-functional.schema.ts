@@ -143,8 +143,13 @@ export const SendBuyerInvoiceSchema = z.object({
 
 export const BuyerShareLinkSchema = z.object({
 	buyerUrl: z.url(),
+	buyerQrUrl: z.url().optional(),
 	expiresAt: z.string(),
 	invoiceNo: z.string(),
+})
+
+export const GetBuyerShareSchema = SendBuyerInvoiceSchema.extend({
+	shareId: z.number().int().positive(),
 })
 
 export const BuyerDeliveryResultSchema = z.object({
@@ -152,14 +157,32 @@ export const BuyerDeliveryResultSchema = z.object({
 	expiresAt: z.string().nullable(),
 })
 
+const textWithoutBuyerAccess = (maximumLength: number) =>
+	z
+		.string()
+		.min(1)
+		.max(maximumLength)
+		.refine(value => !/\/buyer-invoice\/[\w-]{20,}/i.test(value))
+
+export const BuyerEmailMessageSchema = z.object({
+	subject: textWithoutBuyerAccess(240),
+	body: textWithoutBuyerAccess(1500),
+	attachmentName: textWithoutBuyerAccess(255),
+})
+
 export const BuyerDeliveryEventSchema = z.object({
 	id: z.number().int().positive(),
-	status: z.enum(["pending", "sent", "failed", "unknown"]),
+	status: z.enum(["pending", "sent", "failed", "unknown", "accessed", "created"]),
 	occurredAt: z.string(),
 	attemptId: z.number().int().positive().nullable(),
-	channel: z.enum(["smtp", "unknown"]),
+	channel: z.enum(["smtp", "unknown", "email-link", "link", "qr", "link-or-qr"]),
+	format: z.enum(["html", "pdf"]).optional(),
+	firstOpenedAt: z.string().nullable().optional(),
+	expiresAt: z.iso.datetime().optional(),
+	canReveal: z.boolean().optional(),
 	recipient: z.string().nullable(),
 	messageId: z.string().nullable(),
+	emailMessage: BuyerEmailMessageSchema.optional(),
 	errorCategory: z
 		.enum(["validation", "configuration", "preparation", "render", "transport", "unknown"])
 		.nullable(),
@@ -215,6 +238,7 @@ export const OfflineReconciliationSchema = z.object({
 			id: z.number().int(),
 			invoiceNo: z.string().nullable(),
 			provisionalNumber: z.string().nullable(),
+			offlineReference: z.string().nullable().optional(),
 			finalNumber: z.string().nullable(),
 			offlineCreatedAt: z.string().nullable(),
 			syncedAt: z.string().nullable(),
@@ -222,6 +246,7 @@ export const OfflineReconciliationSchema = z.object({
 			status: z.string(),
 			renumberedAt: z.string().nullable(),
 			reason: z.string().nullable(),
+			reviewReasons: z.array(z.string()).optional(),
 		})
 	),
 	notices: z.array(

@@ -15,6 +15,7 @@ function fixture() {
 		"rejectCreditMemo",
 		"postCreditMemo",
 		"creditMemoPdf",
+		"creditMemoJson",
 		"listRefunds",
 		"requestRefund",
 		"approveRefund",
@@ -25,6 +26,8 @@ function fixture() {
 		methods.map(method => [method, jest.fn(async () => ({ id: 1 }))])
 	)
 	const module = { exports: {} as Record<string, any> }
+	const samplePdf = Buffer.from("%PDF-sample")
+	const renderCreditMemoTemplatePreview = jest.fn(async () => samplePdf)
 	const noDecorator = () => () => undefined
 	class TransportError extends Error {
 		constructor(
@@ -49,6 +52,8 @@ function fixture() {
 			console,
 			require(name: string) {
 				if (name === "@nestjs/common") return nest
+				if (name === "../adjustment-documents/credit-memo-template-preview")
+					return { renderCreditMemoTemplatePreview }
 				if (name === "@orpc/nest") return { Implement: noDecorator }
 				if (name === "@orpc/server")
 					return {
@@ -66,7 +71,7 @@ function fixture() {
 		}
 	)
 	const controller = new module.exports.InvoiceCreditsController(service, service, service)
-	return { controller, service }
+	return { controller, service, renderCreditMemoTemplatePreview }
 }
 
 describe("invoice credit transport", () => {
@@ -93,6 +98,41 @@ describe("invoice credit transport", () => {
 		const { controller } = fixture()
 		expect(Reflect.getMetadata(REQUIRED_PAGE_ACCESS, controller.constructor)).toEqual({
 			routes: ["/accounting/sales-invoice"],
+		})
+	})
+	it("requires a session and renders the sample without touching issued records", async () => {
+		const { controller, service, renderCreditMemoTemplatePreview } = fixture()
+		await expect(controller.creditMemoTemplatePreview(undefined)).rejects.toBeInstanceOf(
+			nest.UnauthorizedException
+		)
+		expect(renderCreditMemoTemplatePreview).not.toHaveBeenCalled()
+		const response = await controller.creditMemoTemplatePreview({ user: { id: "actor" } })
+		expect(response.getHeaders()).toMatchObject({
+			type: "application/pdf",
+			disposition: 'inline; filename="credit-memo-template.pdf"',
+		})
+		expect(renderCreditMemoTemplatePreview).toHaveBeenCalledTimes(1)
+		expect(service.creditMemoPdf).not.toHaveBeenCalled()
+	})
+	it("serves posted credit memo JSON as an authenticated attachment", async () => {
+		const { controller, service } = fixture()
+		await expect(controller.creditMemoJson(7, undefined)).rejects.toBeInstanceOf(
+			nest.UnauthorizedException
+		)
+		await expect(controller.creditMemoJson(0, { user: { id: "actor" } })).rejects.toBeInstanceOf(
+			nest.BadRequestException
+		)
+		expect(service.creditMemoJson).not.toHaveBeenCalled()
+		service.creditMemoJson!.mockImplementationOnce(async () => ({
+			id: 7,
+			bytes: Buffer.from("{}"),
+			fileName: "credit-memo-CM-1.json",
+		}))
+		const response = await controller.creditMemoJson(7, { user: { id: "actor" } })
+		expect(service.creditMemoJson).toHaveBeenCalledWith(7, "actor")
+		expect(response.getHeaders()).toMatchObject({
+			type: "application/json; charset=utf-8",
+			disposition: 'attachment; filename="credit-memo-CM-1.json"',
 		})
 	})
 	it("preserves actionable conflict status", async () => {

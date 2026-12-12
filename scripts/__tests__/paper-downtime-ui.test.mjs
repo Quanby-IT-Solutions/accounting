@@ -363,6 +363,26 @@ async function fixture({
 	}
 }
 
+test("initial paper and reserved number reads show table skeletons while filters remain accessible", async () => {
+	for (const { page, query, columnCount, readyControl } of [
+		{ page: "manual", query: "schemaStatus", columnCount: 8, readyControl: "Filter" },
+		{ page: "manual", query: "manualInvoices", columnCount: 8, readyControl: "Filter" },
+		{ page: "blocks", query: "offlineBlocks", columnCount: 7, readyControl: "Refresh history" },
+		{ page: "report", query: "downtimeInvoices", columnCount: 16, readyControl: "Apply" },
+	]) {
+		const view = await fixture({
+			page,
+			queryState: { [query]: { data: undefined, isLoading: true, isPending: true } },
+		})
+		const skeleton = view.nodes().find(node => node.type === "DataTableSkeleton")
+		assert.equal(skeleton?.props.columnCount, columnCount)
+		assert.equal(skeleton?.props.showPagination, false)
+		assert.ok(
+			view.nodes().some(node => node.type === "Button" && text(node).trim() === readyControl)
+		)
+	}
+})
+
 test("manual invoice posting is gated while existing serials, dates and history remain readable", async () => {
 	const page = await fixture({ page: "manual" })
 	assert.match(page.text(), /Paper invoice posting is gated/)

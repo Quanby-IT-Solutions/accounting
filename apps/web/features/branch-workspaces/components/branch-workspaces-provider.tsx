@@ -8,10 +8,14 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useTransition,
 	type ReactNode,
 } from "react"
+import { Analytics01Icon, Location01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 
+import { WorkspaceRouteSkeleton } from "@/core/components/loading/workspace-route-skeleton"
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -23,6 +27,14 @@ import {
 	AlertDialogTitle,
 } from "@/core/components/ui/alert-dialog"
 import { Button } from "@/core/components/ui/button"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectSeparator,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { createQueryClient } from "@/services/tanstack-query/query-client"
 import type { WorkspaceIdentity } from "@/features/client-workspaces/lib/workspace-session"
 import { startOfflineRuntime } from "@/features/offline/lib/offline-runtime"
@@ -34,6 +46,7 @@ import {
 	installBranchWorkspaceGuard,
 	type BranchSelection,
 } from "../lib/branch-workspace-session"
+import styles from "./branch-workspace-switcher.module.css"
 
 type BranchWorkspaceContext = {
 	identity: WorkspaceIdentity
@@ -47,7 +60,8 @@ type BranchWorkspaceContext = {
 	error: string | null
 	scopeKey: string
 	reload: () => void
-	switchTo: (branchId: BranchSelection) => void
+	refreshDirectory: () => Promise<void>
+	switchTo: (branchId: BranchSelection, trigger?: HTMLElement | null) => void
 }
 const Context = createContext<BranchWorkspaceContext | null>(null)
 export function useOptionalBranchWorkspaces() {
@@ -73,22 +87,60 @@ export function BranchWorkspacesProvider({
 	const [loaded, setLoaded] = useState(!identity.companyId)
 	const [error, setError] = useState<string | null>(null)
 	const [isStale, setStale] = useState(false)
-	const [isSwitching, setSwitching] = useState(false)
+	const [isVerifyingSwitch, setVerifyingSwitch] = useState(false)
+	const [isApplyingBranch, applyBranch] = useTransition()
+	const isSwitching = isVerifyingSwitch || isApplyingBranch
 	const [confirmation, setConfirmation] = useState<{ branchId: BranchSelection } | null>(null)
 	const [attempt, setAttempt] = useState(0)
 	const selection = useRef<BranchSelection | undefined>(undefined)
+	const switchTrigger = useRef<HTMLElement | null>(null)
 	const switching = useRef(false)
 	const preferenceKey = `qei:branch-workspace:${identity.userId}:${identity.companyId ?? "none"}`
 	const scopeKey = branchWorkspaceKey(identity, branchId)
 	const client = useMemo(() => createQueryClient(scopeKey), [scopeKey])
+	const refreshScope = useMemo(
+		() => ({ active: false, revision: 0 }),
+		[scopeKey, identity.sessionId, attempt]
+	)
+	useLayoutEffect(() => {
+		refreshScope.active = true
+		return () => {
+			refreshScope.active = false
+			refreshScope.revision++
+		}
+	}, [refreshScope])
+	async function refreshDirectory() {
+		if (!loaded || isStale || isSwitching || switching.current || !refreshScope.active) return
+		const revision = ++refreshScope.revision
+		const selected = selection.current
+		const result = await loadBranchWorkspaces()
+		if (
+			!refreshScope.active ||
+			refreshScope.revision !== revision ||
+			selected !== selection.current
+		)
+			return
+		if (
+			result.companyId !== identity.companyId ||
+			(typeof selected === "number" && !result.branches.some(branch => branch.id === selected)) ||
+			(!result.isAdmin && (typeof selected !== "number" || result.assignedBranchId !== selected))
+		) {
+			setStale(true)
+			throw new Error("Branch access changed. Reload your workspace.")
+		}
+		setDirectory(result)
+	}
 	useLayoutEffect(() => {
 		return installBranchWorkspaceGuard(
 			window,
 			identity,
 			() => selection.current,
-			() => setStale(true)
+			() => {
+				refreshScope.revision++
+				setStale(true)
+			}
 		)
-	}, [identity.userId, identity.sessionId, identity.companyId])
+	}, [identity.userId, identity.sessionId, identity.companyId, refreshScope])
 	useLayoutEffect(() => {
 		if (!identity.companyId) return
 		let cancelled = false
@@ -158,18 +210,28 @@ export function BranchWorkspacesProvider({
 		}
 	}, [identity.userId, identity.companyId, preferenceKey, attempt])
 	const switchTo = useCallback(
-		(next: BranchSelection) => {
-			if (!directory?.isAdmin || isStale || switching.current || next === selection.current) return
+		(next: BranchSelection, trigger?: HTMLElement | null) => {
+			if (
+				!directory?.isAdmin ||
+				isStale ||
+				isSwitching ||
+				switching.current ||
+				next === selection.current
+			)
+				return
 			if (next !== null && !directory.branches.some(branch => branch.id === next)) return
+			switchTrigger.current = trigger ?? null
 			setConfirmation({ branchId: next })
 		},
-		[directory, isStale]
+		[directory, isStale, isSwitching]
 	)
 	async function confirmSwitch() {
 		if (!confirmation || switching.current) return
 		const next = confirmation.branchId
+		switchTrigger.current = null
 		switching.current = true
-		setSwitching(true)
+		refreshScope.revision++
+		setVerifyingSwitch(true)
 		setConfirmation(null)
 		setError(null)
 		let suspended = false
@@ -191,9 +253,14 @@ export function BranchWorkspacesProvider({
 			suspended = true
 			await client.cancelQueries()
 			client.clear()
-			selection.current = next
-			setDirectory(verified)
-			setBranchId(next)
+			// Update Next's search params in the same transition as the workspace remount.
+			applyBranch(() => {
+				const { pathname, search, hash } = window.location
+				if (search || hash) window.history.replaceState(null, "", pathname)
+				selection.current = next
+				setDirectory(verified)
+				setBranchId(next)
+			})
 			try {
 				sessionStorage.setItem(preferenceKey, JSON.stringify(next))
 			} catch {
@@ -205,7 +272,7 @@ export function BranchWorkspacesProvider({
 			setError(cause instanceof Error ? cause.message : "The branch could not be opened.")
 		} finally {
 			switching.current = false
-			setSwitching(false)
+			setVerifyingSwitch(false)
 		}
 	}
 	const value: BranchWorkspaceContext = {
@@ -220,6 +287,7 @@ export function BranchWorkspacesProvider({
 		error,
 		scopeKey,
 		reload: () => setAttempt(value => value + 1),
+		refreshDirectory,
 		switchTo,
 	}
 	return (
@@ -230,17 +298,14 @@ export function BranchWorkspacesProvider({
 						{children}
 					</div>
 				</QueryClientProvider>
+			) : !error && !isStale ? (
+				<WorkspaceRouteSkeleton fullScreen />
 			) : (
 				<div
 					role={error ? "alert" : "status"}
 					className="text-muted-foreground space-y-3 p-6 text-sm"
 				>
-					<p>
-						{error ??
-							(isStale
-								? "Your company access changed. Reload before continuing."
-								: "Verifying your branch workspace…")}
-					</p>
+					<p>{error ?? "Your company access changed. Reload before continuing."}</p>
 					{canSelectClients && (error || isStale) ? (
 						<a className="block underline" href="/accounting/client-workspaces">
 							Choose a client workspace
@@ -264,7 +329,7 @@ export function BranchWorkspacesProvider({
 					if (!open) setConfirmation(null)
 				}}
 			>
-				<AlertDialogContent>
+				<AlertDialogContent finalFocus={switchTrigger}>
 					<AlertDialogHeader>
 						<AlertDialogTitle>Change branch workspace?</AlertDialogTitle>
 						<AlertDialogDescription>
@@ -284,42 +349,80 @@ export function BranchWorkspacesProvider({
 	)
 }
 
-export function BranchWorkspaceSwitcher({ compact = false }: { compact?: boolean }) {
+export function BranchWorkspaceSwitcher({
+	placement = "header",
+}: {
+	placement?: "header" | "onboarding"
+}) {
 	const workspace = useBranchWorkspaces()
+	const trigger = useRef<HTMLButtonElement>(null)
 	if (!workspace.identity.companyId)
 		return <span className="text-muted-foreground text-xs">Company setup</span>
+	const inHeader = placement === "header"
 	const current = workspace.branches.find(branch => branch.id === workspace.branchId)
+	const reporting = workspace.isAdmin && workspace.branchId === null
+	const currentName = reporting ? "All branches" : (current?.name ?? "Assigned branch")
+	const summary = (
+		<>
+			<span className={styles.icon} aria-hidden="true">
+				<HugeiconsIcon icon={reporting ? Analytics01Icon : Location01Icon} className="size-4" />
+			</span>
+			<span className={styles.summary}>
+				{inHeader ? null : <span className={styles.caption}>Branch workspace</span>}
+				<span className={styles.current}>{currentName}</span>
+			</span>
+		</>
+	)
 	return (
-		<div className={compact ? "min-w-0" : "px-1 py-2 group-data-[collapsible=icon]:hidden"}>
-			<label
-				className="text-muted-foreground mb-1 block text-xs"
-				htmlFor={compact ? "branch-workspace-compact" : "branch-workspace"}
-			>
-				Branch workspace
-			</label>
+		<div className={inHeader ? styles.header : styles.onboarding}>
 			{workspace.isAdmin ? (
-				<select
-					id={compact ? "branch-workspace-compact" : "branch-workspace"}
-					aria-label="Branch workspace"
-					className="bg-background w-full rounded-lg border px-3 py-2 text-sm"
+				<Select<number | "all">
+					modal={false}
 					value={workspace.branchId ?? "all"}
 					disabled={workspace.isSwitching || workspace.isStale}
-					onChange={event =>
-						workspace.switchTo(event.target.value === "all" ? null : Number(event.target.value))
-					}
+					onValueChange={value => {
+						if (value !== null) workspace.switchTo(value === "all" ? null : value, trigger.current)
+					}}
 				>
-					<option value="all">All branches · reporting</option>
-					{workspace.branches.map(branch => (
-						<option key={branch.id} value={branch.id}>
-							{branch.code ? `${branch.code} · ` : ""}
-							{branch.name}
-						</option>
-					))}
-				</select>
+					<SelectTrigger
+						ref={trigger}
+						className={styles.control}
+						aria-label={`Branch workspace, ${currentName}`}
+						title={currentName}
+					>
+						<SelectValue className={styles.value}>{summary}</SelectValue>
+					</SelectTrigger>
+					<SelectContent className={styles.popup} align={inHeader ? "end" : "start"} sideOffset={6}>
+						<SelectItem value="all" label="All branches" className={styles.option}>
+							<span className={styles.optionIcon} aria-hidden="true">
+								<HugeiconsIcon icon={Analytics01Icon} className="size-4" />
+							</span>
+							<span className={styles.optionCopy}>
+								<span className={styles.optionName}>All branches</span>
+								<span className={styles.caption}>Reporting only</span>
+							</span>
+						</SelectItem>
+						{workspace.branches.length > 0 && <SelectSeparator className={styles.separator} />}
+						{workspace.branches.map(branch => (
+							<SelectItem
+								key={branch.id}
+								value={branch.id}
+								label={branch.name}
+								className={styles.option}
+							>
+								<span className={styles.optionIcon} aria-hidden="true">
+									<HugeiconsIcon icon={Location01Icon} className="size-4" />
+								</span>
+								<span className={styles.optionCopy}>
+									<span className={styles.optionName}>{branch.name}</span>
+									{branch.code && <span className={styles.caption}>{branch.code}</span>}
+								</span>
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 			) : (
-				<p className="bg-muted/30 rounded-lg border px-3 py-2 text-sm font-medium">
-					{current?.name ?? "Assigned branch"}
-				</p>
+				<div className={styles.control}>{summary}</div>
 			)}
 		</div>
 	)

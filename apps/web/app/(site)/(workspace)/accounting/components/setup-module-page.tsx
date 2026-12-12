@@ -14,6 +14,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import type { AppCapability } from "@repo/contracts"
+import { BRAND_NAME } from "@repo/contracts/product-identity"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -419,7 +420,7 @@ export function SetupModulePage({
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby E-Invoicing", href: "/accounting" },
+		{ label: BRAND_NAME, href: "/accounting" },
 		{ label: category, href: categoryHref(category) },
 		{ label: shortTitle },
 	]

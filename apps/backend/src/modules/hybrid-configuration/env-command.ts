@@ -116,13 +116,10 @@ export function buildHybridEnvironment(
 			result.HYBRID_SMTP_SECURE = "true"
 		}
 	}
-	return (
-		"# Private generated hybrid settings. Do not commit or paste credentials into chat.\n# Existing authentication secret, AWS credentials and email credentials stay in apps/backend/.env.\n" +
-		Object.entries(result)
-			.map(([key, value]) => `${key}=${quote(value)}`)
-			.join("\n") +
-		"\n"
-	)
+	const settings = Object.entries(result)
+		.map(([key, value]) => `${key}=${quote(value)}`)
+		.join("\n")
+	return `# Private generated hybrid settings. Do not commit or paste credentials into chat.\n# Existing authentication secret, AWS credentials and email credentials stay in apps/backend/.env.\n${settings}\n`
 }
 const ROOT_BLOCK_START = "# BEGIN QCAS HYBRID SETTINGS"
 const ROOT_BLOCK_END = "# END QCAS HYBRID SETTINGS"
@@ -160,17 +157,11 @@ export function mergeRootEnvironment(contents: string, updates: Record<string, s
 		index = last
 	}
 	const original = retained.join("\n").trimEnd()
-	return (
-		(original ? original + "\n\n" : "") +
-		ROOT_BLOCK_START +
-		"\n" +
-		Object.entries(updates)
-			.map(([key, value]) => `${key}=${quote(value)}`)
-			.join("\n") +
-		"\n" +
-		ROOT_BLOCK_END +
-		"\n"
-	)
+	const settings = Object.entries(updates)
+		.map(([key, value]) => `${key}=${quote(value)}`)
+		.join("\n")
+	const prefix = original ? `${original}\n\n` : ""
+	return `${prefix}${ROOT_BLOCK_START}\n${settings}\n${ROOT_BLOCK_END}\n`
 }
 
 function readPrivateEnvironment(filename: string): Environment {

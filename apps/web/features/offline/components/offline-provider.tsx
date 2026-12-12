@@ -17,6 +17,8 @@ type OfflineWorkspace = {
 	error: string | null
 	busy: boolean
 	drafts: OfflineMutation[]
+	/** Recent durable acknowledgments, separate from pending intents. */
+	syncedDrafts: OfflineMutation[]
 	sync: () => Promise<void>
 	refresh: () => Promise<void>
 	discard: (id: string) => Promise<void>
@@ -76,6 +78,7 @@ export function OfflineProvider({
 				const saved = dehydrate(client, {
 					shouldDehydrateQuery: query =>
 						query.state.status === "success" &&
+						query.meta?.storeOffline !== false &&
 						!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
 				})
 				void runtime.writeQueryCache(key, saved).catch(() => undefined)
@@ -94,9 +97,7 @@ export function OfflineProvider({
 		let previousPending = -1
 		const update = async () => {
 			const next = await runtime.getState()
-			const queued = matches(next)
-				? (await runtime.listMutations()).filter(row => row.status !== "synced")
-				: []
+			const queued = matches(next) ? await runtime.listMutations() : []
 			if (cancelled) return
 			setState(matches(next) ? next : null)
 			setDrafts(queued)
@@ -198,7 +199,7 @@ export function OfflineProvider({
 			try {
 				await runtime.discard(id)
 				setState(await runtime.getState())
-				setDrafts((await runtime.listMutations()).filter(row => row.status !== "synced"))
+				setDrafts(await runtime.listMutations())
 				await queryClient.invalidateQueries({
 					predicate: query =>
 						!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
@@ -234,7 +235,12 @@ export function OfflineProvider({
 		}
 	}, [])
 	const activeState =
-		state?.context?.userId === userId && state.context.companyId === companyId ? state : null
+		state?.context?.userId === userId &&
+		state.context.companyId === companyId &&
+		(!hasBranchScope ||
+			(Object.hasOwn(state.context, "branchId") && state.context.branchId === branchId))
+			? state
+			: null
 	const unsyncedCount = (activeState?.pending ?? 0) + (activeState?.failed ?? 0)
 	useEffect(() => {
 		if (!unsyncedCount) return
@@ -253,7 +259,13 @@ export function OfflineProvider({
 				ready: Boolean(activeState?.ready && shellReady),
 				error: error ?? state?.error ?? null,
 				busy,
-				drafts: activeState ? drafts : [],
+				drafts: activeState ? drafts.filter(row => row.status !== "synced") : [],
+				syncedDrafts: activeState
+					? drafts
+							.filter(row => row.status === "synced")
+							.slice(-20)
+							.reverse()
+					: [],
 				sync: () => perform("sync"),
 				refresh: () => perform("refresh"),
 				discard,

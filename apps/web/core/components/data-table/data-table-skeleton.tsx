@@ -23,7 +23,7 @@ export function DataTableSkeleton({
 }: DataTableSkeletonProps) {
 	return (
 		<div
-			className="min-w-0 max-w-full space-y-4"
+			className="max-w-full min-w-0 space-y-4"
 			role={announce ? "status" : undefined}
 			aria-label={announce ? "Loading table records" : undefined}
 			aria-busy={announce || undefined}

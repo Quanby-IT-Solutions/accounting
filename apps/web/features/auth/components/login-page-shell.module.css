@@ -1,24 +1,13 @@
 .page {
-	--auth-foreground: #163361;
-	--auth-label: #344767;
-	--auth-muted: #6d7b90;
-	--auth-surface: #fff;
-	--auth-surface-muted: #f5f7fa;
-	--auth-border: #dce2ec;
-	--auth-primary: #214984;
-	--auth-primary-hover: #163361;
-	--auth-primary-soft: #2457a1;
-	--auth-focus: #2457a1;
-	--login-card: #fff;
-	--login-grid-line: rgb(33 73 132 / 7%);
-	--login-grid-major: rgb(33 73 132 / 3%);
+	--login-grid-line: color-mix(in srgb, var(--brand-forest) 9%, transparent);
+	--login-grid-major: color-mix(in srgb, var(--brand-forest) 4%, transparent);
 	position: relative;
 	isolation: isolate;
 	display: flex;
 	min-height: 100svh;
 	flex-direction: column;
 	padding: 24px 32px 18px;
-	background: #fff;
+	background: var(--auth-background);
 	color: var(--auth-foreground);
 }
 .page::before {
@@ -53,7 +42,7 @@
 	align-items: center;
 	gap: 7px;
 	padding: 7px 0;
-	border-radius: 4px;
+	border-radius: var(--radius-control);
 	color: var(--auth-label);
 	font-size: 13px;
 	text-decoration: none;
@@ -119,10 +108,10 @@
 	padding: 36px;
 	border: 1px solid var(--auth-border-subtle);
 	border-top: 3px solid var(--auth-primary);
-	border-radius: 18px;
-	background: var(--login-card);
+	border-radius: var(--radius-panel);
+	background: var(--auth-surface);
 	color: var(--auth-foreground);
-	box-shadow: 0 16px 48px #1633610a;
+	box-shadow: 0 16px 48px color-mix(in srgb, var(--brand-ink) 6%, transparent);
 }
 .brand {
 	display: inline-flex;
@@ -131,38 +120,9 @@
 	align-self: flex-start;
 	gap: 11px;
 	margin-bottom: 34px;
-	border-radius: 8px;
+	border-radius: var(--radius-control);
 	color: var(--auth-foreground);
 	text-decoration: none;
-}
-.logo {
-	display: grid;
-	width: 46px;
-	height: 46px;
-	flex-shrink: 0;
-	place-items: center;
-	overflow: hidden;
-	border-radius: 12px;
-	background: #fff;
-}
-.logo img {
-	width: 100%;
-	height: 100%;
-	object-fit: contain;
-}
-.brand strong {
-	display: block;
-	font-size: 23px;
-	font-weight: 700;
-	letter-spacing: -0.05em;
-	line-height: 1.1;
-}
-.productName {
-	display: block;
-	margin-top: 4px;
-	color: var(--auth-muted);
-	font-size: 10px;
-	line-height: 1.4;
 }
 .brand:focus-visible {
 	outline: 2px solid var(--auth-focus);
@@ -195,12 +155,12 @@
 	height: 6px;
 	flex-shrink: 0;
 	border-radius: 50%;
-	background: #ffcf56;
+	background: var(--brand-verified);
 }
 .marketing h2 {
 	margin: 0;
 	font-size: clamp(38px, 3.5vw, 49px);
-	font-weight: 600;
+	font-weight: 700;
 	letter-spacing: -0.045em;
 	line-height: 1.12;
 }
@@ -258,7 +218,7 @@
 .features h3 {
 	margin: 0 0 5px;
 	font-size: 14px;
-	font-weight: 550;
+	font-weight: 700;
 	letter-spacing: -0.015em;
 	line-height: 1.5;
 }
@@ -287,24 +247,11 @@
 	content: "";
 }
 :global(.dark) .page {
-	--auth-foreground: #f4f4f5;
-	--auth-label: #d0d0d3;
-	--auth-muted: #a5a5ad;
-	--auth-surface: #111;
-	--auth-surface-muted: #1b1b1d;
-	--auth-border: #353538;
-	--auth-primary: #275595;
-	--auth-primary-hover: #3269b2;
-	--auth-primary-soft: #9dc1f2;
-	--auth-focus: #9dc1f2;
-	--login-card: #101011;
-	--login-grid-line: rgb(255 255 255 / 6%);
-	--login-grid-major: rgb(255 255 255 / 2%);
-	background: #000;
+	--login-grid-line: color-mix(in srgb, var(--brand-mint) 10%, transparent);
+	--login-grid-major: color-mix(in srgb, var(--brand-mint) 4%, transparent);
 }
 :global(.dark) .card {
-	border-color: #333337;
-	border-top-color: #93b9eb;
+	border-top-color: var(--brand-verified);
 	box-shadow: none;
 }
 @media (max-width: 1000px) {
@@ -368,7 +315,6 @@
 		grid-column: 1;
 		max-width: none;
 		padding: 30px;
-		border-radius: 18px;
 	}
 	.brand {
 		margin-bottom: 30px;

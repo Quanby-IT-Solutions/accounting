@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation"
 import {
 	BadgeCheck,
+	HelpCircleIcon,
 	LogoutIcon,
 	Moon02Icon,
 	Settings01Icon,
@@ -13,6 +14,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTheme } from "next-themes"
 
 import type { AuthSession } from "@repo/auth"
+import { SERVICE_NOTICES_ROUTE, SUPPORT_TICKETS_ROUTE } from "@repo/contracts"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/core/components/ui/avatar"
 import {
@@ -84,9 +86,9 @@ export function NavUser({
 							/>
 						}
 					>
-						<Avatar className="size-9 shrink-0 rounded-xl">
+						<Avatar className="size-8 shrink-0">
 							<AvatarImage src={avatarUrl} alt={displayName} />
-							<AvatarFallback className="bg-primary/10 text-primary rounded-xl text-xs font-semibold">
+							<AvatarFallback className="text-sidebar-foreground bg-(--sidebar-accent) text-xs font-semibold">
 								{getInitials(session.user?.name ?? "") || "CN"}
 							</AvatarFallback>
 						</Avatar>
@@ -94,11 +96,16 @@ export function NavUser({
 							<span className={styles.userName}>{session.user?.name ?? ""}</span>
 							<span className={styles.userEmail}>{session.user?.email ?? ""}</span>
 						</div>
-						<HugeiconsIcon icon={UnfoldMoreIcon} className="ml-auto size-4" strokeWidth={2} />
+						<HugeiconsIcon
+							icon={UnfoldMoreIcon}
+							aria-hidden="true"
+							className="text-muted-foreground ml-auto size-3.5"
+							strokeWidth={1.8}
+						/>
 					</DropdownMenuTrigger>
 
 					<DropdownMenuContent
-						className="border-border/70 w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-xl"
+						className={styles.accountMenu}
 						side={isMobile ? "bottom" : "right"}
 						align="end"
 						sideOffset={4}
@@ -124,6 +131,14 @@ export function NavUser({
 							<DropdownMenuItem onClick={() => router.push("/account")}>
 								<HugeiconsIcon icon={BadgeCheck} strokeWidth={2} />
 								Account
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => router.push(SUPPORT_TICKETS_ROUTE)}>
+								<HugeiconsIcon icon={HelpCircleIcon} strokeWidth={2} />
+								Support
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => router.push(SERVICE_NOTICES_ROUTE)}>
+								<HugeiconsIcon icon={HelpCircleIcon} strokeWidth={2} />
+								Service Notices
 							</DropdownMenuItem>
 							{canViewInvoiceSetup ? (
 								<DropdownMenuItem onClick={() => router.push("/accounting/invoice-setup")}>

@@ -215,8 +215,8 @@ export function CurrentInvoicePdfPreview({
 		<div
 			className={
 				fitDraft
-					? "flex h-full max-h-full min-h-0 min-w-0 max-w-full flex-col gap-2 overflow-hidden"
-					: "min-w-0 max-w-full space-y-3"
+					? "flex h-full max-h-full min-h-0 max-w-full min-w-0 flex-col gap-2 overflow-hidden"
+					: "max-w-full min-w-0 space-y-3"
 			}
 		>
 			<div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">

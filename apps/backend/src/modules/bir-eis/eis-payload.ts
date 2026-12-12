@@ -1,3 +1,7 @@
+import { philippineDateOnly } from "@/common/dates/philippine-business-date"
+
+import { EIS_MAX_LINE_ITEMS_PER_DOCUMENT } from "./eis-payload-limits"
+
 /** BIR's public CAS v2.1 format. Source facts are captured at posting, never read again at send time. */
 export class EisPayloadError extends Error {
 	constructor(readonly code: string) {
@@ -63,19 +67,34 @@ function tin(value: unknown, required: boolean) {
 }
 function issueDay(value: unknown) {
 	const source = text(value, "EIS_ISSUE_DATE_INVALID")
+	const date =
+		/^((?!0000)\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(
+			source
+		)?.[1]
+	if (!date) throw new EisPayloadError("EIS_ISSUE_DATE_INVALID")
+	const calendarDay = new Date(`${date}T00:00:00.000Z`)
+	if (!Number.isFinite(calendarDay.getTime()) || calendarDay.toISOString().slice(0, 10) !== date)
+		throw new EisPayloadError("EIS_ISSUE_DATE_INVALID")
+	if (source === date) return date.replace(/-/g, "")
 	const instant = new Date(source)
 	if (!Number.isFinite(instant.getTime())) throw new EisPayloadError("EIS_ISSUE_DATE_INVALID")
-	return new Date(instant.getTime() + 8 * 60 * 60 * 1000)
-		.toISOString()
-		.slice(0, 10)
-		.replace(/-/g, "")
+	const localDay = philippineDateOnly(instant)
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(localDay) || localDay.startsWith("0000"))
+		throw new EisPayloadError("EIS_ISSUE_DATE_INVALID")
+	return localDay.replace(/-/g, "")
 }
 
 export function buildEisDocuments(
 	raw: Record<string, unknown>,
 	accreditationId: string
 ): Record<string, unknown>[] {
-	if (raw.version !== 1 || raw.profile !== "cas-v2.1" || !/^[A-Z0-9]{8}$/i.test(accreditationId))
+	if (
+		raw.version !== 1 ||
+		raw.profile !== "cas-v2.1" ||
+		typeof accreditationId !== "string" ||
+		accreditationId.length !== 8 ||
+		!/^[A-Za-z0-9]{8}$/.test(accreditationId)
+	)
 		throw new EisPayloadError("EIS_PROFILE_INVALID")
 	const invoice = object(raw.invoice),
 		seller = object(raw.seller),
@@ -83,7 +102,11 @@ export function buildEisDocuments(
 	const invoiceId = invoice.id
 	if (typeof invoiceId !== "number" || !Number.isSafeInteger(invoiceId) || invoiceId <= 0)
 		throw new EisPayloadError("EIS_SOURCE_INVALID")
-	if (!Array.isArray(raw.lines) || !raw.lines.length || raw.lines.length > 1000)
+	if (
+		!Array.isArray(raw.lines) ||
+		!raw.lines.length ||
+		raw.lines.length > EIS_MAX_LINE_ITEMS_PER_DOCUMENT
+	)
 		throw new EisPayloadError("EIS_LINES_INVALID")
 	const creditMemo =
 		raw.documentKind === "credit_memo" ||
@@ -239,16 +262,17 @@ export function buildEisDocuments(
 	return (["vatable", "zero_rated", "vat_exempt"] as const).flatMap((type, index) => {
 		const group = groups.get(type)
 		if (!group) return []
-		const suffix = (BigInt(invoiceId) * 4n + BigInt(index))
+		// Keep the control value stable for this immutable invoice and tax class across attempts.
+		const control = (BigInt(invoiceId) * 4n + BigInt(index))
 			.toString(36)
 			.toUpperCase()
 			.padStart(8, "0")
-		if (suffix.length !== 8) throw new EisPayloadError("EIS_INVOICE_ID_RANGE")
+		if (control.length !== 8) throw new EisPayloadError("EIS_INVOICE_ID_RANGE")
 		return [
 			{
 				CompInvoiceId: docNo,
 				IssueDtm: day,
-				EisUniqueId: `${day}${accreditationId}${suffix}`,
+				EisUniqueId: `${day}${accreditationId}${control}`,
 				DocType: "01",
 				TransClass: String(index + 1).padStart(2, "0"),
 				CorrYN: creditMemo ? "Y" : "N",

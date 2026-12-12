@@ -4,6 +4,10 @@ import { PgDialect } from "drizzle-orm/pg-core"
 import { SetupService } from "./setup.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+// electronic-invoicing merge (2026-12-13): these saves are audited now.
+jest.mock("@/common/audit/record-workspace-audit", () => ({
+	recordWorkspaceAudit: jest.fn(async () => 1),
+}))
 
 // SET-4 (M18): tax configuration saves name the refused field, keep one
 // active default per company, and never touch issued invoices.
@@ -40,6 +44,8 @@ function fixture(
 		if (query.sql.includes("FOR UPDATE"))
 			return { rows: [{ id: 4, taxType: "vatable", rate: "0.1200" }] }
 		if (/UPDATE tax_configurations SET/.test(query.sql)) return { rows: [{ id: 4 }] }
+		// electronic-invoicing merge (2026-12-13): a status change returns the saved row.
+		if (/UPDATE "tax_configurations" SET/.test(query.sql)) return { rows: [{ id: 4 }] }
 		if (/INSERT INTO "tax_configurations"/.test(query.sql)) return { rows: [{ id: 9 }] }
 		return { rows: [] }
 	})
@@ -50,7 +56,9 @@ function fixture(
 	jest.spyOn(service as any, "getUserCompanyId").mockResolvedValue("own-company")
 	jest.spyOn(service as any, "ensureCompanyForUser").mockResolvedValue("own-company")
 	jest.spyOn(service as any, "markSavedSetupStep").mockResolvedValue(undefined)
-	const writes = () => queries.filter(query => /\b(UPDATE|INSERT|DELETE)\b/.test(query.sql))
+	// A locked read (SELECT ... FOR UPDATE) is not a write.
+	const writes = () =>
+		queries.filter(query => /\b(UPDATE|INSERT|DELETE)\b/.test(query.sql.replace(/FOR UPDATE/g, "")))
 	return { service, queries, writes }
 }
 

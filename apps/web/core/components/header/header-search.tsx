@@ -316,7 +316,7 @@ export function HeaderSearch({
 			<button
 				type="button"
 				onClick={() => setOpen(true)}
-				className="border-border bg-card text-muted-foreground hover:bg-muted hover:text-primary focus-visible:ring-ring inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] border outline-none focus-visible:ring-2 xl:hidden"
+				className="border-border bg-card text-muted-foreground hover:bg-muted hover:text-primary focus-visible:ring-ring inline-flex size-9 shrink-0 items-center justify-center rounded-full border outline-none focus-visible:ring-2 xl:hidden"
 				aria-label="Search invoices and setup"
 			>
 				<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4" />

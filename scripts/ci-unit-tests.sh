@@ -21,11 +21,7 @@ pnpm turbo run test --filter='!@repo/backend' --continue || status=1
 echo "::endgroup::"
 
 echo "::group::backend jest"
-ignore=(--testPathIgnorePatterns "/node_modules/")
-while IFS= read -r spec; do
-	[ -n "$spec" ] && ignore+=("--testPathIgnorePatterns" "${spec#apps/backend/}")
-done < <(listed apps/backend/)
-pnpm --filter @repo/backend exec jest --ci "${ignore[@]}" || status=1
+pnpm --filter @repo/backend test --ci || status=1
 echo "::endgroup::"
 
 echo "::group::scripts/__tests__"

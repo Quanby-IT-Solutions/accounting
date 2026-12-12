@@ -1,9 +1,9 @@
 import type { Metadata } from "next"
 
-import { PRODUCT_IDENTITY } from "@repo/contracts/product-identity"
+import { BRAND_IDENTITY } from "@repo/contracts/product-identity"
 
 export const metadata: Metadata = {
-	title: `Invoice | ${PRODUCT_IDENTITY}`,
+	title: `Invoice | ${BRAND_IDENTITY}`,
 	robots: { index: false, follow: false, noarchive: true },
 	referrer: "no-referrer",
 }

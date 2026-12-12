@@ -5,7 +5,7 @@ import type { DocumentSnapshot } from "./archive-types"
 
 export const INVOICE_QR_RENDITION_EVENT = "invoice_qr_updated" as const
 // Rendering changes require a new append-only copy of saved PDFs.
-export const INVOICE_QR_RENDITION_VERSION = "invoice-qr-rendition-v6" as const
+export const INVOICE_QR_RENDITION_VERSION = "invoice-qr-rendition-v7" as const
 export const INVOICE_QR_ISSUED_STATUSES = [
 	"posted",
 	"paid",
@@ -58,7 +58,7 @@ function canonical(value: unknown): string {
 			.join(",")}}`
 	return JSON.stringify(value) ?? "null"
 }
-export function invoiceSnapshotHash(snapshot: DocumentSnapshot) {
+export function invoiceSnapshotHash(snapshot: unknown) {
 	return createHash("sha256").update(canonical(snapshot)).digest("hex")
 }
 
@@ -121,6 +121,7 @@ export function buildInvoiceQrRendition(
 	)
 		throw new InvoiceQrSourceReviewError()
 	const copy = JSON.parse(JSON.stringify(snapshot)) as DocumentSnapshot
+	delete copy.eisSource
 	if (snapshot.receipt.isDraft === true) {
 		copy.receipt.isDraft = false
 		copy.receipt.documentStatus = issuedStatus

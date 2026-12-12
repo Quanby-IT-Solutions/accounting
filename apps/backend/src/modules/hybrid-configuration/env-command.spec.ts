@@ -108,7 +108,7 @@ describe("private hybrid configuration", () => {
 			"HYBRID_CONFIG_REMOTE_TLS_REQUIRED"
 		)
 		expect(() =>
-			buildHybridEnvironment("aws", backend, { PADDLEOCR_TOKEN: "o".repeat(64) + "\nSECRET" })
+			buildHybridEnvironment("aws", backend, { PADDLEOCR_TOKEN: `${"o".repeat(64)}\nSECRET` })
 		).toThrow("HYBRID_CONFIG_UNSAFE_VALUE")
 	})
 
@@ -190,9 +190,7 @@ describe("root env deployment settings", () => {
 			const filename = path.join(root, ".env")
 			writeFileSync(
 				filename,
-				'# existing root configuration\nUNRELATED_SECRET="keep-me$private"\nPADDLEOCR_TOKEN=' +
-					"o".repeat(64) +
-					"\nNEXT_PUBLIC_API_BASE_URL=https://old.example.test/api\n"
+				`# existing root configuration\nUNRELATED_SECRET="keep-me$private"\nPADDLEOCR_TOKEN=${"o".repeat(64)}\nNEXT_PUBLIC_API_BASE_URL=https://old.example.test/api\n`
 			)
 			const args = ["--target", "laptop", "--root", root]
 			expect(runHybridConfigurationCommand(args).status).toBe("updated")

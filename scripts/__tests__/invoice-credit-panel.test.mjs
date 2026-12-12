@@ -251,6 +251,14 @@ async function fixture({
 			Uint8Array,
 			Blob,
 			atob,
+			fetch: async (url, init) => {
+				reads.push({ action: "creditMemoJson", url, init })
+				return {
+					ok: true,
+					headers: new Headers({ "content-type": "application/json; charset=utf-8" }),
+					blob: async () => new Blob(["{}"], { type: "application/json" }),
+				}
+			},
 			URL: { createObjectURL: () => "blob:credit-memo", revokeObjectURL() {} },
 			document: {
 				createElement() {
@@ -667,5 +675,27 @@ test("posted memo PDF downloads the issued memo without a financial mutation", a
 	assert.deepEqual(page.downloads, [{ href: "blob:credit-memo", name: "CM-000007.pdf" }])
 	assert.equal(page.reads[0].action, "creditMemoPdf")
 	assert.equal(page.reads[0].input.id, 7)
+	assert.equal(page.writes.length, 0)
+})
+
+test("only posted memos offer JSON and download the scoped document without a financial mutation", async () => {
+	const page = await fixture({
+		memos: [
+			memo({
+				approvalStatus: "posted",
+				postingStatus: "posted",
+				adjustmentDocumentNo: "CM-000007",
+			}),
+			memo({ id: 8 }),
+		],
+	})
+	const pending = page.row("credit-memo-8")
+	assert.doesNotMatch(text(pending), /Download credit memo JSON/)
+	await page.click("Download credit memo JSON", page.row("credit-memo-7"))
+	assert.deepEqual(page.downloads, [
+		{ href: "blob:credit-memo", name: "credit-memo-CM-000007.json" },
+	])
+	assert.equal(page.reads[0].url, "/api/v1/invoice-credits/7/json")
+	assert.equal(page.reads[0].init.cache, "no-store")
 	assert.equal(page.writes.length, 0)
 })

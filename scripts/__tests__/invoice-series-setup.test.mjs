@@ -232,8 +232,9 @@ function fixture(
 	return result
 }
 
-function branchFixture(component, saveFailure) {
+function branchFixture(component, saveFailure, directory = { branches: [], series: [] }) {
 	const writes = []
+	let directoryRefreshes = 0
 	const states = []
 	let index = 0
 	let tree
@@ -262,18 +263,33 @@ function branchFixture(component, saveFailure) {
 			require(name) {
 				if (name === "react")
 					return {
+						useRef(initial) {
+							const slot = index++
+							if (!Object.hasOwn(states, slot)) states[slot] = { current: initial }
+							return states[slot]
+						},
 						useState(initial) {
 							const slot = index++
 							if (!Object.hasOwn(states, slot)) states[slot] = initial
 							return [
 								states[slot],
 								value => {
-									states[slot] = value
+									states[slot] = typeof value === "function" ? value(states[slot]) : value
 								},
 							]
 						},
 					}
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
+				if (name.startsWith("@hugeicons/")) return new Proxy({}, { get: (_, key) => String(key) })
+				if (name === "./branch-table") return { BranchTable: "BranchTable" }
+				if (name === "@/features/branch-workspaces/components/branch-workspaces-provider")
+					return {
+						useOptionalBranchWorkspaces: () => ({
+							refreshDirectory: async () => {
+								directoryRefreshes++
+							},
+						}),
+					}
 				if (name === "@tanstack/react-query")
 					return {
 						useQuery: ({ key }) => ({
@@ -281,7 +297,7 @@ function branchFixture(component, saveFailure) {
 								key === "schemaStatus"
 									? { birFunctional: true }
 									: key === "branchDirectory"
-										? { ready: true, canWrite: true, branches: [], series: [] }
+										? { ready: true, canWrite: true, ...directory }
 										: [],
 							refetch: async () => {},
 						}),
@@ -298,6 +314,8 @@ function branchFixture(component, saveFailure) {
 					return { getApiErrorMessage: (value, fallback) => value?.message ?? fallback }
 				if (name === "@/services/orpc/client") return { orpc: { einvoiceFunctional: functions } }
 				if (name.endsWith("/lib/invoice-numbering")) return numberingModule.exports
+				if (name === "@/core/components/loading/workspace-page-skeleton")
+					return { WorkspacePageSkeleton: "WorkspacePageSkeleton" }
 				throw new Error(`Unexpected branch fixture import: ${name}`)
 			},
 		}
@@ -312,8 +330,24 @@ function branchFixture(component, saveFailure) {
 	render()
 	return {
 		writes,
+		get directoryRefreshes() {
+			return directoryRefreshes
+		},
 		input: id => nodes(tree).find(node => node.type === "Input" && node.props.id === id),
+		modal: () => nodes(tree).find(node => node.type === "Dialog" && node.props.open),
 		text: () => text(tree),
+		click(label) {
+			const button = nodes(tree).find(node => node.type === "Button" && text(node).trim() === label)
+			assert.ok(button, `${label} is available`)
+			button.props.onClick()
+			render()
+		},
+		openEditor(action, branchId, documentType) {
+			const table = nodes(tree).find(node => node.type === "BranchTable")
+			assert.ok(table, "The branch table is available")
+			table.props[action](branchId, documentType)
+			render()
+		},
 		set(id, value) {
 			nodes(tree)
 				.find(node => node.type === "Input" && node.props.id === id)
@@ -335,21 +369,226 @@ function branchFixture(component, saveFailure) {
 	}
 }
 
+test("branch pagination keeps every series for a branch together", () => {
+	const states = []
+	let stateIndex = 0
+	const react = {
+		useState(initial) {
+			const slot = stateIndex++
+			if (!Object.hasOwn(states, slot)) states[slot] = initial
+			return [
+				states[slot],
+				value => {
+					states[slot] = typeof value === "function" ? value(states[slot]) : value
+				},
+			]
+		},
+		useEffect() {},
+		useMemo: callback => callback(),
+	}
+	function load(path, imports = {}) {
+		const module = { exports: {} }
+		vm.runInNewContext(
+			ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+				compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+			}).outputText,
+			{
+				module,
+				exports: module.exports,
+				require(name) {
+					if (name === "react") return react
+					if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+					if (name.startsWith("@/core/components/ui/") || name.startsWith("@hugeicons/"))
+						return new Proxy({}, { get: (_, key) => String(key) })
+					assert.ok(Object.hasOwn(imports, name), `Unexpected import: ${name}`)
+					return imports[name]
+				},
+			}
+		)
+		return module.exports
+	}
+	const pager = load("apps/web/app/(site)/(workspace)/accounting/components/record-pagination.tsx")
+	const { BranchTable } = load(
+		"apps/web/app/(site)/(workspace)/settings/branches/branch-table.tsx",
+		{
+			"../../accounting/components/record-pagination": pager,
+		}
+	)
+	const branches = Array.from({ length: 11 }, (_, index) => ({
+		id: index + 1,
+		code: String(index).padStart(3, "0"),
+		name: `Branch ${index + 1}`,
+		address: "Registered address",
+		tinBranchSuffix: String(index).padStart(5, "0"),
+		isHeadOffice: index === 0,
+	}))
+	const series = ["sales_invoice", "service_invoice"].map((documentType, index) => ({
+		id: index + 1,
+		branchCode: branches[9].code,
+		branchName: branches[9].name,
+		documentType,
+		prefix: "B09-",
+		startNo: 100,
+		nextNo: 110,
+		endNo: 200,
+		lastIssued: 109,
+		atpNo: null,
+		ptuNo: null,
+		source: "branch",
+	}))
+	function render() {
+		stateIndex = 0
+		const tree = BranchTable({
+			branches,
+			series,
+			canWrite: true,
+			onEditBranch() {},
+			onManageSeries() {},
+		})
+		const table = nodes(tree).find(node => node.type === "Table")
+		const pagerNode = nodes(tree).find(node => node.type === pager.RecordPagination)
+		assert.ok(pagerNode, "the table renders the shared pagination controls")
+		const controls = pager.RecordPagination(pagerNode.props)
+		return {
+			table,
+			groups: nodes(table).filter(node => node.type === "TableBody"),
+			controls,
+			button: label => nodes(controls).find(node => node.type === "Button" && text(node) === label),
+		}
+	}
+
+	let page = render()
+	assert.ok(page.table.props.stackOnSmallScreens)
+	assert.notEqual(page.table.props.sizing, "natural")
+	const firstPageIds = branches.slice(0, 10).map(branch => branch.id)
+	assert.deepEqual(
+		page.groups.map(group => group.key),
+		firstPageIds
+	)
+	const branchTen = page.groups.at(-1)
+	assert.equal(nodes(branchTen).filter(node => node.type === "TableRow").length, 2)
+	assert.match(text(branchTen), /sales invoice.*service invoice/)
+	const actionMenus = nodes(branchTen).filter(node => node.type === "RowActionsMenu")
+	assert.equal(actionMenus.length, 1)
+	assert.equal(actionMenus[0].props.label, "Actions for Branch 10")
+	assert.equal(
+		nodes(actionMenus[0]).filter(node => node.props["aria-label"] === "Manage series for Branch 10")
+			.length,
+		1
+	)
+	assert.match(text(page.controls), /Showing 1-10 of 11 branches/)
+	assert.equal(page.button("Previous").props.disabled, true)
+	page.button("Next").props.onClick()
+
+	page = render()
+	assert.deepEqual(
+		page.groups.map(group => group.key),
+		[11]
+	)
+	assert.match(text(page.controls), /Showing 11-11 of 11 branches/)
+	assert.equal(page.button("Next").props.disabled, true)
+	page.button("Previous").props.onClick()
+	assert.deepEqual(
+		render().groups.map(group => group.key),
+		firstPageIds
+	)
+})
+
+test("adding a branch opens a clean modal and saves registration without allocating numbers", async () => {
+	const f = branchFixture("settings", null, { actorBranchId: 8, branches: [], series: [] })
+	assert.equal(f.input("branch-code"), undefined, "the form starts closed")
+	f.click("Add branch")
+	assert.ok(f.modal())
+	f.set("branch-name", "Discarded name")
+	f.click("Cancel")
+	assert.equal(f.modal(), undefined)
+	f.click("Add branch")
+	assert.equal(f.input("branch-name").props.value, "")
+	f.set("branch-code", "009")
+	f.set("branch-name", "West")
+	f.set("branch-address", "West Road")
+	await f.submit()
+	assert.deepEqual(
+		f.writes.map(write => write.kind),
+		["saveBranch"]
+	)
+	assert.equal(f.writes[0].payload.code, "009")
+	assert.equal(f.modal(), undefined)
+	assert.equal(f.directoryRefreshes, 1)
+})
+
+test("branch settings use the selected registration and preserve the active serial cursor", async () => {
+	const f = branchFixture("settings", null, {
+		actorBranchId: 8,
+		branches: [
+			{ id: 8, code: "008", name: "East", address: "East Road", tinBranchSuffix: "10208" },
+		],
+		series: [
+			{
+				branchCode: "008",
+				source: "branch",
+				documentType: "service_invoice",
+				prefix: "E",
+				startNo: 10,
+				nextNo: 23,
+				endNo: 99,
+				ptuNo: "East permit",
+			},
+		],
+	})
+	f.openEditor("onEditBranch", 8)
+	assert.equal(f.input("branch-code").props.value, "008")
+	assert.equal(f.input("branch-code").props.readOnly, true)
+	assert.equal(f.input("tin-suffix").props.value, "10208")
+	assert.equal(f.input("ptu-no"), undefined)
+	f.set("branch-address", "New East Road")
+	await f.submit()
+	assert.deepEqual(
+		f.writes.map(write => write.kind),
+		["saveBranch"]
+	)
+	f.openEditor("onManageSeries", 8, "service_invoice")
+	assert.equal(f.input("ptu-no").props.value, "East permit")
+	f.set("range-end", "150")
+	await f.submit()
+	const saved = f.writes.at(-1).payload
+	assert.equal(saved.documentType, "service_invoice")
+	assert.equal(saved.nextNo, 23)
+	assert.equal(saved.prefix, "E")
+	assert.equal(saved.ptuNo, undefined)
+	assert.deepEqual(
+		f.writes.map(write => write.kind),
+		["saveBranch", "saveBranchSeries"]
+	)
+})
+
 for (const component of ["settings", "embedded"]) {
 	const ids =
 		component === "settings"
 			? { code: "branch-code", start: "range-start", end: "range-end" }
 			: { code: "branch-series-code", start: "branch-series-start", end: "branch-series-end" }
 	function fillBranch(fixture) {
-		fixture.set(ids.code, component === "settings" ? "001" : "00001")
 		if (component === "settings") {
-			fixture.set("branch-name", "Test branch")
-			fixture.set("branch-address", "Test address")
+			fixture.openEditor("onManageSeries", 1, "sales_invoice")
 			fixture.set("series-prefix", "BR1-")
 			fixture.set("ptu-no", "PTU-TEST")
-		}
+		} else fixture.set(ids.code, "00001")
 		fixture.set(ids.start, "000101")
 		fixture.set(ids.end, "000200")
+	}
+	function rangeFixture(message) {
+		return branchFixture(component, message, {
+			branches: [
+				{
+					id: 1,
+					code: "001",
+					name: "Test branch",
+					address: "Test address",
+					tinBranchSuffix: "00001",
+				},
+			],
+			series: [],
+		})
 	}
 
 	test(`${component} branch ranges reject invalid and reversed serials before either RPC`, async () => {
@@ -363,7 +602,7 @@ for (const component of ["settings", "embedded"]) {
 			[ids.end, "9007199254740992"],
 			[ids.end, "000100"],
 		]) {
-			const f = branchFixture(component)
+			const f = rangeFixture()
 			fillBranch(f)
 			f.set(field, value)
 			await f.submit()
@@ -381,21 +620,18 @@ for (const component of ["settings", "embedded"]) {
 			"This series changed while you were editing. Reload its current range.",
 			"This range would duplicate an existing invoice number. Choose a distinct prefix or range.",
 		]) {
-			const f = branchFixture(component, message)
+			const f = rangeFixture(message)
 			fillBranch(f)
 			await f.submit()
 			assert.ok(f.text().includes(message))
 			assert.match(f.text(), /Your entries are kept.*next unused number before retrying/)
-			assert.equal(f.input(ids.code).props.value, component === "settings" ? "001" : "00001")
+			if (component === "embedded") assert.equal(f.input(ids.code).props.value, "00001")
 			assert.equal(f.input(ids.start).props.value, "000101")
 			assert.equal(f.input(ids.end).props.value, "000200")
 			if (component === "settings") {
 				for (const [id, value] of Object.entries({
-					"branch-name": "Test branch",
-					"branch-address": "Test address",
 					"series-prefix": "BR1-",
 					"ptu-no": "PTU-TEST",
-					"tin-suffix": "00001",
 				}))
 					assert.equal(f.input(id).props.value, value)
 			}
@@ -405,7 +641,7 @@ for (const component of ["settings", "embedded"]) {
 	})
 
 	test(`${component} branch ranges accept the exact twelve-digit maximum without truncation`, async () => {
-		const f = branchFixture(component)
+		const f = rangeFixture()
 		fillBranch(f)
 		f.set(ids.start, "999999999999")
 		f.set(ids.end, "999999999999")
@@ -613,6 +849,24 @@ test("existing footer fields can be cleared explicitly without touching cursor o
 		looseLeafPermitValidUntil: "",
 	})
 	assert.equal(f.seriesChanges.at(-1).looseLeafPermitNo, "")
+})
+
+test("a resolved branch series cannot be edited by the company footer form", async () => {
+	const f = fixture(
+		async () =>
+			successResponse({ source: "branch", branchId: 22, prefix: "BR2-", ptuNo: "PTU-002" }),
+		undefined,
+		"InvoiceFooterSettings"
+	)
+	await settle()
+	f.render()
+	assert.equal(f.input("looseLeafPermitNo"), undefined)
+	assert.ok(nodes(f.tree).some(node => node.props?.href === "/settings/branches"))
+	assert.equal(f.seriesChanges.at(-1).branchId, 22)
+	assert.deepEqual(
+		f.requests.map(request => request.method),
+		["GET"]
+	)
 })
 
 test("numbering is blank and never saved automatically; non-admins see a useful instruction", () => {

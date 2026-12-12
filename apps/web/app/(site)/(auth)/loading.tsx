@@ -1,5 +1,1 @@
-import { AuthRouteSkeleton } from "@/features/auth/components/auth-route-skeleton"
-
-export default function Loading() {
-	return <AuthRouteSkeleton />
-}
+export { InvoiceLogoLoader as default } from "@/core/components/loading/invoice-logo-loader"

@@ -43,11 +43,13 @@
 		},
 		"test": {
 			"dependsOn": ["^build", "^test"],
+			"passThroughEnv": ["TMPDIR"],
 			"cache": true,
 			"outputs": ["coverage/**", "dist/**"]
 		},
 		"test:cov": {
 			"dependsOn": ["^build", "^test:cov"],
+			"passThroughEnv": ["TMPDIR"],
 			"cache": true,
 			"outputs": ["coverage/**"]
 		},

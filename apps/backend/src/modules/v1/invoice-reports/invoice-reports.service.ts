@@ -29,15 +29,21 @@ import {
 } from "./invoice-report-policy"
 import { invoiceReportQuery } from "./invoice-report-query"
 
-type ReportRow = V1Outputs["invoiceReports"]["overview"]["rows"][number]
-type Totals = V1Outputs["invoiceReports"]["overview"]["totals"]
+type Overview = V1Outputs["invoiceReports"]["overview"]
+type ReportRow = Overview["rows"][number]
+type Totals = Overview["totals"]
 type RawRow = Omit<
 	ReportRow,
 	"creditAmount" | "netAmount" | "outstanding" | "tenderRefunds" | "includedInTotals"
 > &
 	InvoiceReportAmountFacts
 type RawTotals = { [K in keyof Totals]: string }
-type QueryResult = { totals: RawTotals; rows: RawRow[]; invalid: boolean }
+type QueryResult = {
+	totals: RawTotals
+	rows: RawRow[]
+	analytics: Overview["analytics"]
+	invalid: boolean
+}
 type WorkspaceUser = Pick<CurrentActor, "isAdmin" | "role"> & { branchId: number | null }
 const resultRows = <T>(value: unknown): T[] =>
 	Array.isArray(value) ? value : ((value as { rows?: T[] } | null)?.rows ?? [])
@@ -57,10 +63,11 @@ export class InvoiceReportsService {
 
 	private async workspace(actorId: string, requestedBranch?: number) {
 		const actor = await requireCompanyActor(actorId)
+		const homeCompanyId = homeCompanyForWorkspace(actor.id, actor.companyId)
 		const [home] = resultRows<WorkspaceUser>(
 			await this.db.execute(sql`
 			SELECT branch_id AS "branchId", ${users.isAdmin} AS "isAdmin", role FROM users
-			WHERE id=${actor.id} AND company_id=${homeCompanyForWorkspace(actor.id, actor.companyId)}
+			WHERE id=${actor.id} AND company_id=${homeCompanyId}
 			AND is_suspended=false AND locked_at IS NULL AND must_change_password=false LIMIT 1
 		`)
 		)
@@ -85,7 +92,17 @@ export class InvoiceReportsService {
 			if (!branch)
 				throw new ForbiddenException("The requested branch is unavailable in this workspace.")
 		}
-		return { companyId: actor.companyId, branchId }
+		const configuredCompany = process.env.ESP_OWN_BILLING_COMPANY_ID
+		const ownBillingAvailable = Boolean(
+			configuredCompany &&
+			/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(configuredCompany) &&
+			configuredCompany === actor.companyId &&
+			homeCompanyId === actor.companyId &&
+			!actor.isClientWorkspace &&
+			actor.workspaceRole !== "viewer" &&
+			home?.isAdmin === true
+		)
+		return { companyId: actor.companyId, branchId, ownBillingAvailable }
 	}
 
 	private row(row: RawRow): ReportRow {
@@ -111,6 +128,10 @@ export class InvoiceReportsService {
 	private async query(input: InvoiceReportInput, actorId: string, limit: number) {
 		const filters = validateInvoiceReportInput(input)
 		const workspace = await this.workspace(actorId, filters.branchId)
+		if (filters.ownBillingOnly && !workspace.ownBillingAvailable)
+			throw new ForbiddenException(
+				"ESP own-billing reporting is unavailable for this company workspace."
+			)
 		const [report] = resultRows<QueryResult>(
 			await this.db.execute(
 				invoiceReportQuery(workspace.companyId, workspace.branchId, filters, limit)
@@ -138,20 +159,25 @@ export class InvoiceReportsService {
 				outstanding: aggregate.outstandingAmount,
 				tenderRefunds: aggregate.tenderRefundAmount,
 			}
-			return { filters, totals, rows: report.rows.map(row => this.row(row)) }
+			return {
+				filters,
+				totals,
+				analytics: report.analytics,
+				rows: report.rows.map(row => this.row(row)),
+				ownBillingAvailable: workspace.ownBillingAvailable,
+			}
 		} catch {
 			throw new ConflictException(REVIEW_MESSAGE)
 		}
 	}
 
-	async overview(
-		input: InvoiceReportInput,
-		actorId: string
-	): Promise<V1Outputs["invoiceReports"]["overview"]> {
+	async overview(input: InvoiceReportInput, actorId: string): Promise<Overview> {
 		const report = await this.query(input, actorId, INVOICE_REPORT_PREVIEW_LIMIT)
 		return {
+			ownBillingAvailable: report.ownBillingAvailable,
 			generatedAt: new Date().toISOString(),
 			totals: report.totals,
+			analytics: report.analytics,
 			rows: report.rows,
 			rowLimit: INVOICE_REPORT_PREVIEW_LIMIT,
 			truncated: report.totals.recordCount > report.rows.length,
@@ -202,7 +228,7 @@ export class InvoiceReportsService {
 			])
 		)
 		return {
-			fileName: `invoice-report-${report.filters.from}-to-${report.filters.to}.csv`,
+			fileName: `invoice-report${report.filters.ownBillingOnly ? "-own-billing" : ""}-${report.filters.from}-to-${report.filters.to}.csv`,
 			mimeType: "text/csv",
 			bodyBase64: Buffer.from(body, "utf8").toString("base64"),
 			rowCount: report.rows.length,

@@ -5,10 +5,12 @@ import type { StatutoryLineBenefit } from "@repo/contracts/statutory-benefits"
 
 import {
 	addMoney,
+	buildArchivedInvoiceEisSource,
 	buildDocumentSnapshot,
 	captureArchiveSourceIdentity,
 	type SnapshotSource,
 } from "./archive-snapshot"
+import { buildInvoiceSalesData } from "./invoice-sales-data"
 
 function source(): SnapshotSource {
 	return {
@@ -63,6 +65,29 @@ describe("new archive source identity provenance", () => {
 		row.payment!.sales_invoice_id = 1
 		return row
 	}
+	it("freezes the posted withholding allocation independently from the draft facts", () => {
+		const row = complete()
+		row.invoice.record_origin = "system_issued"
+		row.branch!.is_head_office = true
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		snapshot.sourceIdentity = captureArchiveSourceIdentity(row, "invoice")
+		const withholdingTaxAllocation = { vatable: "10.00", vat_exempt: "3.00" }
+		const source = buildArchivedInvoiceEisSource(row, snapshot, {
+			netAmount: "1000.00",
+			outputVatAmount: "12.00",
+			vatableAmount: "100.00",
+			vatExemptAmount: "888.00",
+			zeroRatedAmount: "0.00",
+			withholdingTax: "13.00",
+			withholdingTaxAllocation,
+			lines: [],
+		})
+		withholdingTaxAllocation.vat_exempt = "20.00"
+		expect(source?.invoice).toMatchObject({
+			withholdingTax: "13.00",
+			withholdingTaxAllocation: { vatable: "10.00", vat_exempt: "3.00" },
+		})
+	})
 	it("captures internal source IDs from transaction facts rather than branch display/TIN codes", () => {
 		const row = complete()
 		row.branch!.code = "99999"
@@ -970,6 +995,25 @@ describe("recorded item-level policy proof replay", () => {
 			vatExemptSales: 800,
 			vatZeroRatedSales: 200,
 			taxTreatment: "mixed",
+		})
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		const exported = JSON.parse(
+			buildInvoiceSalesData(snapshot, {
+				companyId: snapshot.receipt.companyId,
+				documentNumber: snapshot.receipt.documentNo,
+				documentId: "fa621c2b-4383-4d52-9898-5eb5d55a9e32",
+			}).toString("utf8")
+		)
+		expect(exported).toMatchObject({
+			invoice: { taxTreatment: "mixed" },
+			totals: {
+				netAmount: "2120.00",
+				outputVat: "120.00",
+				vatableSales: "1000.00",
+				vatExemptSales: "800.00",
+				zeroRatedSales: "200.00",
+				statutoryDiscountAmount: "200.00",
+			},
 		})
 	})
 	it("rejects replay of contradictory saved policy facts while preserving recorded financial totals", () => {

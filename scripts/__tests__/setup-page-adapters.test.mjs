@@ -87,6 +87,8 @@ function page(path, exportName, fetch, user = {}, componentProps = {}) {
 						useEffect() {},
 						useState: initial => [initial, () => undefined],
 					}
+				if (name.endsWith("/setup-loading-skeleton"))
+					return { SetupLoadingSkeleton: "SetupLoadingSkeleton" }
 				if (name.endsWith("/setup-module-page")) return { SetupModulePage: "SetupModulePage" }
 				if (name.endsWith("/setup-preset-panel")) return { SetupPresetPanel: "SetupPresetPanel" }
 				if (name === "@/features/company-profile/api/use-company-tax-registration")

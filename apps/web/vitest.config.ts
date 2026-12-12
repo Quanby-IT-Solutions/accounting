@@ -6,7 +6,7 @@ const rootDir = fileURLToPath(new URL(".", import.meta.url))
 const fromRoot = (relativePath: string) => fileURLToPath(new URL(relativePath, import.meta.url))
 
 export default defineConfig({
-	esbuild: { jsx: "automatic" },
+	oxc: { jsx: { runtime: "automatic" } },
 	test: {
 		environment: "jsdom",
 		// Node 25+ defines its own globalThis.localStorage, which hides jsdom's

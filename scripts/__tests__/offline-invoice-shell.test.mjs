@@ -70,6 +70,8 @@ function fixture({
 	runtime = true,
 	now,
 	branchId,
+	online = false,
+	mutations = [],
 } = {}) {
 	const nodes = new Map()
 	const node = id => {
@@ -99,14 +101,15 @@ function fixture({
 								name: "Invoice company",
 								allowedRoutes: allowedRoutes ?? ["/accounting/sales-invoice"],
 							},
-							online: false,
+							online,
 							ready: true,
 							pending: 0,
 							failed: 0,
 						}),
 						listSnapshots: async () => snapshots,
-						listMutations: async () => [],
+						listMutations: async () => mutations,
 						onChange() {},
+						async sync() {},
 						enqueue: async input => {
 							enqueued.push(input)
 							return { ...input, offlineReference: "OFF-001" }
@@ -114,7 +117,7 @@ function fixture({
 					}
 				: undefined,
 		},
-		navigator: { onLine: false },
+		navigator: { onLine: online },
 		document: {
 			getElementById: node,
 			createElement: tag => new Node(tag),
@@ -267,6 +270,43 @@ test("offline markup offers invoice forms and contains no removed planning help"
 		html,
 		/schedule-fields|backup-plan-fields|Accounting schedule|Backup plan|installOfflineTour/
 	)
+})
+
+test("the saved workspace opens draft entry and the queue from touch navigation", async () => {
+	const f = fixture()
+	const html = f.offlineShellHtml()
+	assert.match(html, /<a id="new-draft-link" [^>]*href="#new-draft-section"/)
+	assert.match(html, /<a [^>]*href="#draft-queue"/)
+	assert.match(html, /<section id="draft-queue"/)
+	await f.offlineShellBrowser()
+	assert.equal(f.node("new-draft-link").hidden, false)
+	const unavailable = fixture({ allowedRoutes: ["/dashboard"] })
+	await unavailable.offlineShellBrowser()
+	assert.equal(unavailable.node("new-draft-link").hidden, true)
+})
+
+test("an acknowledged draft can be found in the live register for review while connected", async () => {
+	const mutation = {
+		id: "queued-draft",
+		kind: "sales-draft",
+		title: "Saved offline draft",
+		createdAt: "2026-12-02T00:00:00Z",
+		status: "synced",
+		payload: {},
+		result: { recordId: "51", referenceNo: "BR/A 000051" },
+	}
+	for (const online of [false, true]) {
+		const f = fixture({ online, mutations: [mutation] })
+		await f.offlineShellBrowser()
+		const links = f
+			.node("queue-content")
+			.descendants()
+			.filter(node => node.tag === "a")
+		assert.deepEqual(
+			links.map(node => node.href),
+			online ? ["/accounting/sales-invoice?search=BR%2FA%20000051"] : []
+		)
+	}
 })
 
 for (const [now, expected] of [

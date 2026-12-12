@@ -1,6 +1,7 @@
 import { BadRequestException } from "@nestjs/common"
 import { sql } from "drizzle-orm"
 
+import { normalizeInvoiceNumberDigits } from "@repo/contracts/receipt-template"
 import {
 	adjustmentSerialCollidesWithInvoice,
 	adjustmentSeriesFor,
@@ -8,7 +9,6 @@ import {
 	nextAdjustmentSerial,
 	type AdjustmentDocumentKind,
 } from "@repo/contracts/src/adjustment-series"
-import { normalizeInvoiceNumberDigits } from "@repo/contracts/receipt-template"
 import { DATABASE_UPDATE_MESSAGE } from "@repo/db/schema-capability"
 
 const HEAD_OFFICE = "00000"
@@ -33,7 +33,10 @@ function pgCode(error: unknown) {
 	return codes
 }
 
-async function relationExists(tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> }, name: string) {
+async function relationExists(
+	tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> },
+	name: string
+) {
 	const [row] = rowsOf<{ rel: unknown }>(
 		await tx.execute(sql`SELECT to_regclass(${`public.${name}`}) AS rel`)
 	)
@@ -106,8 +109,7 @@ export async function allocateAdjustmentSerial(
 	let configuredNext = 1
 	let endNo = 999_999_999_999
 	let seriesRow: { id: number; table: "document_series" | "branch_document_series" } | null = null
-	const useBranch =
-		scope !== "" && (await relationExists(tx, "branch_document_series"))
+	const useBranch = scope !== "" && (await relationExists(tx, "branch_document_series"))
 	if (useBranch) {
 		const [branchSeries] = rowsOf<{ id: number; nextNo: number | string; endNo: number | string }>(
 			await tx.execute(sql`
@@ -157,7 +159,9 @@ export async function allocateAdjustmentSerial(
 	try {
 		documentNo = formatAdjustmentSerial(series.prefix, serial, digits)
 	} catch (error) {
-		throw new BadRequestException(error instanceof Error ? error.message : "Invalid adjustment serial.")
+		throw new BadRequestException(
+			error instanceof Error ? error.message : "Invalid adjustment serial."
+		)
 	}
 	if (adjustmentSerialCollidesWithInvoice(documentNo, input.invoiceNumbers))
 		throw new BadRequestException("Adjustment serial number reuses an invoice serial.")

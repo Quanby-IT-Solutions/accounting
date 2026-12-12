@@ -1,17 +1,18 @@
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createContext, runInContext } from "node:vm"
 import ts from "typescript"
 
-import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+import { PRODUCT_NAME } from "@repo/contracts/product-identity"
 
 import * as deployment from "../../../../../packages/auth/src/deployment"
 
 /** Evaluate the actual shared options with mail, database and Better Auth replaced by inert adapters. */
 function options(
 	environment: Record<string, string> = {},
-	actor: unknown = { isSuspended: false, lockedAt: null }
+	actor: unknown = { isSuspended: false, lockedAt: null },
+	cwd = "/tmp"
 ) {
 	const exports: Record<string, any> = {}
 	let captured: any
@@ -92,7 +93,7 @@ function options(
 	const context = createContext({
 		module: { exports },
 		exports,
-		process: { env: environment, cwd: () => "/tmp" },
+		process: { env: environment, cwd: () => cwd },
 		require: (name: string) => (name in modules ? modules[name] : require(name)),
 	})
 	const source = readFileSync(
@@ -133,11 +134,13 @@ function loginContext(returned: unknown) {
 }
 
 describe("shared authentication containment", () => {
-	it("uses the canonical app name and unchanged TOTP issuer with the Version 1 email footer", async () => {
-		const { captured, mailMessages } = options({
-			EMAIL_USER: "security@example.test",
-			EMAIL_PASS: "synthetic-test-only",
-		})
+	it("keeps the app name and TOTP issuer while branding security email as invoices.ph", async () => {
+		const webDirectory = resolve(__dirname, "../../../../../apps/web")
+		const { captured, mailMessages } = options(
+			{ EMAIL_USER: "security@example.test", EMAIL_PASS: "synthetic-test-only" },
+			undefined,
+			webDirectory
+		)
 		expect(captured.appName).toBe(PRODUCT_NAME)
 		const plugin = captured.plugins.find((value: any) => value.name === "two-factor")
 		expect(plugin.options.issuer).toBe(PRODUCT_NAME)
@@ -147,11 +150,19 @@ describe("shared authentication containment", () => {
 		)
 		expect(mailMessages).toHaveLength(1)
 		expect(mailMessages[0]).toMatchObject({
-			from: `"${PRODUCT_NAME}" <security@example.test>`,
-			subject: `${PRODUCT_NAME} - Login Verification Code`,
+			from: '"invoices.ph" <security@example.test>',
+			subject: "invoices.ph - Login Verification Code",
+			attachments: [
+				{
+					filename: "invoices-ph-logo.png",
+					cid: "invoices-ph-logo",
+					path: resolve(webDirectory, "public/brand/invoices-ph-horizontal-email.png"),
+				},
+			],
 		})
-		expect(mailMessages[0]!.html).toContain(PRODUCT_IDENTITY)
-		expect(mailMessages[0]!.html.split(PRODUCT_IDENTITY)).toHaveLength(2)
+		expect(existsSync(mailMessages[0]!.attachments[0].path)).toBe(true)
+		expect(mailMessages[0]!.html.split("invoices.ph — Version 1")).toHaveLength(2)
+		expect(mailMessages[0]!.html).toContain('src="cid:invoices-ph-logo"')
 		expect(captured.advanced.cookiePrefix).toBe("quanby-accounting")
 	})
 

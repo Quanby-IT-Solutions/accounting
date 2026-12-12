@@ -1,4 +1,9 @@
-import { eisPayloadHash, sanitizedEisCode, sanitizedEisDocumentResults } from "./eis-repository"
+import {
+	canonicalEisDocumentUids,
+	eisPayloadHash,
+	sanitizedEisCode,
+	sanitizedEisDocumentResults,
+} from "./eis-repository"
 import { isStandaloneEisAuthorized } from "./eis-standalone-policy"
 import type {
 	EisCompletion,
@@ -105,9 +110,33 @@ export class EisWorker {
 					})
 				if (!/^[A-Za-z0-9]{8}-\d{8}-[a-f0-9]{12}$/.test(submitId))
 					return await this.repository.finish(job, this.review(job, "EIS_SUBMIT_ID_INVALID"))
+				const ids = this.transport.prepareDocumentUids(job, submitId)
+				if (ids.kind !== "ready")
+					return await this.repository.finish(job, {
+						...this.review(job, sanitizedEisCode(ids.code)),
+						status: ids.kind,
+					})
+				const documentUids = canonicalEisDocumentUids(ids.documentUids)
+				if (!documentUids)
+					return await this.repository.finish(
+						job,
+						this.review(job, "EIS_DOCUMENT_IDENTITIES_INVALID")
+					)
 				// A failed/expired fence must never proceed to the remote POST.
-				if (!(await this.repository.prepareSubmission(job, submitId))) return false
+				const prepared = await this.repository.prepareSubmission(job, submitId, documentUids)
+				if (prepared === false) return false
+				if (prepared !== true)
+					return await this.repository.finish(
+						job,
+						this.review(
+							job,
+							prepared === "uid_conflict"
+								? "EIS_DOCUMENT_UID_ALREADY_RESERVED"
+								: "EIS_DOCUMENT_UID_SET_MISMATCH"
+						)
+					)
 				job.submitId = submitId
+				job.documentUids = documentUids
 				job.submittedAt ??= new Date(this.options.now()).toISOString()
 				job.reconciliationStartedAt ??= new Date(this.options.now()).toISOString()
 				job.reconcileRequired = true
@@ -156,6 +185,15 @@ export class EisWorker {
 	private completion(job: EisJob, result: EisTransportResult, dispatched: boolean): EisCompletion {
 		const documentResults = sanitizedEisDocumentResults(result.documentResults)
 		if (!documentResults) return this.review(job, "EIS_DOCUMENT_RESULT_INVALID")
+		const assigned = job.documentUids
+		if (
+			assigned &&
+			(documentResults.some(row => !assigned.includes(row.invoiceUid)) ||
+				(result.kind === "accepted" &&
+					(documentResults.length !== assigned.length ||
+						documentResults.some(row => row.status !== "accepted"))))
+		)
+			return this.review(job, "EIS_DOCUMENT_UID_RESULT_MISMATCH")
 		const retryAfter = result.retryAfterMs ?? 0
 		if (!Number.isFinite(retryAfter) || retryAfter < 0 || retryAfter > 86_400_000)
 			return this.review(job, "EIS_RETRY_AFTER_REVIEW_REQUIRED")
@@ -163,6 +201,7 @@ export class EisWorker {
 			code: sanitizedEisCode(result.code),
 			httpStatus: result.httpStatus,
 			remoteReference: result.remoteReference,
+			providerRespondedAt: result.providerRespondedAt,
 			delayMs: null,
 			reconcileRequired: dispatched,
 			incrementRetry: false,

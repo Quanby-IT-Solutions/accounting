@@ -729,144 +729,137 @@ export class PaymentsService {
 	async reverseWithinTransaction(tx: any, input: ReversePaymentInput, actorId: string) {
 		const source = await this.getPaymentRow(input.id, tx, true)
 		const invoice = await this.getInvoice(source.salesInvoiceId, tx, true)
-			await this.assertCompany(invoice.companyId, actorId, tx)
-			const original = await this.getPaymentRow(input.id, tx, true)
-			const metadata = decodeMeta(original.ewalletProvider)
-			const cashCents = optionalMoneyCents(
-				toMoney(Math.abs(toNumber(original.amount))),
-				"Payment amount"
+		await this.assertCompany(invoice.companyId, actorId, tx)
+		const original = await this.getPaymentRow(input.id, tx, true)
+		const metadata = decodeMeta(original.ewalletProvider)
+		const cashCents = optionalMoneyCents(
+			toMoney(Math.abs(toNumber(original.amount))),
+			"Payment amount"
+		)
+		const withholdingCents = optionalMoneyCents(metadata.withholdingApplied, "Withholding applied")
+		const settledCents = cashCents + withholdingCents
+		if (original.status === "refund" || toNumber(original.amount) < -0.009 || settledCents <= 0n) {
+			throw new BadRequestException("Payment is already a refund entry.")
+		}
+		const [existingRefund] = await tx
+			.select()
+			.from(salesPayments)
+			.where(
+				and(
+					eq(salesPayments.salesInvoiceId, original.salesInvoiceId),
+					eq(salesPayments.referenceNo, `RF-${original.id}`),
+					eq(salesPayments.status, "refund")
+				)
 			)
-			const withholdingCents = optionalMoneyCents(
-				metadata.withholdingApplied,
-				"Withholding applied"
+			.limit(1)
+		if (existingRefund) return existingRefund
+		if (original.reversalJournalEntryId) {
+			throw new ConflictException(
+				"This payment already has a journal reversal. Review its source before retrying."
 			)
-			const settledCents = cashCents + withholdingCents
-			if (
-				original.status === "refund" ||
-				toNumber(original.amount) < -0.009 ||
-				settledCents <= 0n
-			) {
-				throw new BadRequestException("Payment is already a refund entry.")
-			}
-			const [existingRefund] = await tx
-				.select()
-				.from(salesPayments)
-				.where(
-					and(
-						eq(salesPayments.salesInvoiceId, original.salesInvoiceId),
-						eq(salesPayments.referenceNo, `RF-${original.id}`),
-						eq(salesPayments.status, "refund")
-					)
-				)
-				.limit(1)
-			if (existingRefund) return existingRefund
-			if (original.reversalJournalEntryId) {
-				throw new ConflictException(
-					"This payment already has a journal reversal. Review its source before retrying."
-				)
-			}
-			if (["voided", "refunded", "cancelled"].includes(invoice.status)) {
-				throw new BadRequestException(
-					"Cannot refund a payment for a voided/refunded/cancelled document."
-				)
-			}
-			const paidCents = optionalMoneyCents(invoice.amountPaid, "Amount paid")
-			if (settledCents > paidCents) {
-				throw new BadRequestException(
-					"The payment cannot be reversed beyond the invoice's recorded collections."
-				)
-			}
-			const now = new Date()
-			const [refund] = await tx
-				.insert(salesPayments)
-				.values({
-					salesInvoiceId: original.salesInvoiceId,
-					paymentMethod: original.paymentMethod,
-					amount: formatMoneyCents(-cashCents),
-					referenceNo: `RF-${input.id}`,
-					bankName: original.bankName,
-					cardType: original.cardType,
-					ewalletProvider: encodeMeta({
-						tenderType: metadata.tenderType ?? paymentMethodToTenderType(original.paymentMethod),
-						...(metadata.receiptType ? { receiptType: metadata.receiptType } : {}),
-						amountTendered: toMoney(-(toNumber(metadata.amountTendered) || moneyNumber(cashCents))),
-						...(withholdingCents > 0n
-							? { withholdingApplied: formatMoneyCents(withholdingCents) }
-							: {}),
-						notes: input.reason,
-					}),
-					status: "refund",
-					receivedById: input.reversedById?.trim() || actorId,
-					receivedAt: now,
-					createdAt: now,
-				})
-				.returning()
-			if (!refund) throw new BadRequestException("Failed to create refund payment record.")
-
-			const balanceDueAfter = await this.applyPaymentToInvoice(tx, {
-				invoiceId: invoice.id,
-				amountDelta: -moneyNumber(settledCents),
-			})
-			const canonical = await this.createPaymentJournal(tx, {
-				companyId: invoice.companyId,
-				branchId: invoice.branchId,
-				customerId: invoice.customerId,
-				invoiceId: invoice.id,
-				paymentId: refund.id,
-				cashApplied: -moneyNumber(cashCents),
-				withholdingApplied: -moneyNumber(withholdingCents),
+		}
+		if (["voided", "refunded", "cancelled"].includes(invoice.status)) {
+			throw new BadRequestException(
+				"Cannot refund a payment for a voided/refunded/cancelled document."
+			)
+		}
+		const paidCents = optionalMoneyCents(invoice.amountPaid, "Amount paid")
+		if (settledCents > paidCents) {
+			throw new BadRequestException(
+				"The payment cannot be reversed beyond the invoice's recorded collections."
+			)
+		}
+		const now = new Date()
+		const [refund] = await tx
+			.insert(salesPayments)
+			.values({
+				salesInvoiceId: original.salesInvoiceId,
 				paymentMethod: original.paymentMethod,
-				memo: `Refund ${paymentCode(input.id, original.receivedAt)}`,
-				entryDate: now,
-				postedById: refund.receivedById,
-				reversesJournalEntryId: original.canonicalJournalEntryId,
+				amount: formatMoneyCents(-cashCents),
+				referenceNo: `RF-${input.id}`,
+				bankName: original.bankName,
+				cardType: original.cardType,
+				ewalletProvider: encodeMeta({
+					tenderType: metadata.tenderType ?? paymentMethodToTenderType(original.paymentMethod),
+					...(metadata.receiptType ? { receiptType: metadata.receiptType } : {}),
+					amountTendered: toMoney(-(toNumber(metadata.amountTendered) || moneyNumber(cashCents))),
+					...(withholdingCents > 0n
+						? { withholdingApplied: formatMoneyCents(withholdingCents) }
+						: {}),
+					notes: input.reason,
+				}),
+				status: "refund",
+				receivedById: input.reversedById?.trim() || actorId,
+				receivedAt: now,
+				createdAt: now,
 			})
-			await tx
-				.update(salesPayments)
-				.set({
-					canonicalJournalEntryId: canonical.journalEntryId,
-					reversalJournalEntryId: original.canonicalJournalEntryId,
-					ewalletProvider: encodeMeta({ ...decodeMeta(refund.ewalletProvider), balanceDueAfter }),
-				})
-				.where(eq(salesPayments.id, refund.id))
+			.returning()
+		if (!refund) throw new BadRequestException("Failed to create refund payment record.")
 
-			const [originalBook] = await tx
-				.select({ id: looseleafSourceDocuments.id })
-				.from(looseleafSourceDocuments)
-				.where(
-					and(
-						eq(looseleafSourceDocuments.companyId, invoice.companyId),
-						eq(looseleafSourceDocuments.journalKind, "cash_receipts"),
-						eq(looseleafSourceDocuments.sourceModule, "payments"),
-						eq(looseleafSourceDocuments.sourceRecordId, String(original.id))
-					)
-				)
-				.limit(1)
-			await this.createCashReceiptRecord(tx, {
-				invoice,
-				paymentId: refund.id,
-				amountApplied: -moneyNumber(cashCents),
-				createdById: refund.receivedById,
+		const balanceDueAfter = await this.applyPaymentToInvoice(tx, {
+			invoiceId: invoice.id,
+			amountDelta: -moneyNumber(settledCents),
+		})
+		const canonical = await this.createPaymentJournal(tx, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			customerId: invoice.customerId,
+			invoiceId: invoice.id,
+			paymentId: refund.id,
+			cashApplied: -moneyNumber(cashCents),
+			withholdingApplied: -moneyNumber(withholdingCents),
+			paymentMethod: original.paymentMethod,
+			memo: `Refund ${paymentCode(input.id, original.receivedAt)}`,
+			entryDate: now,
+			postedById: refund.receivedById,
+			reversesJournalEntryId: original.canonicalJournalEntryId,
+		})
+		await tx
+			.update(salesPayments)
+			.set({
 				canonicalJournalEntryId: canonical.journalEntryId,
-				reversalOfId: originalBook?.id ?? null,
-				entryDate: now,
+				reversalJournalEntryId: original.canonicalJournalEntryId,
+				ewalletProvider: encodeMeta({ ...decodeMeta(refund.ewalletProvider), balanceDueAfter }),
 			})
-			await this.writeAudit(tx, {
-				companyId: invoice.companyId,
-				branchId: invoice.branchId,
-				userId: input.reversedById?.trim() || actorId,
-				action: "void",
-				entityId: String(refund.id),
-				activity: `Refunded payment ${paymentCode(input.id, original.receivedAt)} -> ${paymentCode(refund.id, refund.receivedAt)}`,
-				note: input.reason,
-			})
-			await tx
-				.update(salesPayments)
-				.set({ reversalJournalEntryId: canonical.journalEntryId })
-				.where(eq(salesPayments.id, original.id))
-			await this.documentArchive.captureInvoice(tx, invoice.id, "payment_reversed", actorId)
-			await this.documentArchive.capturePayment(tx, refund.id, "payment_reversed", actorId)
-			return refund
+			.where(eq(salesPayments.id, refund.id))
+
+		const [originalBook] = await tx
+			.select({ id: looseleafSourceDocuments.id })
+			.from(looseleafSourceDocuments)
+			.where(
+				and(
+					eq(looseleafSourceDocuments.companyId, invoice.companyId),
+					eq(looseleafSourceDocuments.journalKind, "cash_receipts"),
+					eq(looseleafSourceDocuments.sourceModule, "payments"),
+					eq(looseleafSourceDocuments.sourceRecordId, String(original.id))
+				)
+			)
+			.limit(1)
+		await this.createCashReceiptRecord(tx, {
+			invoice,
+			paymentId: refund.id,
+			amountApplied: -moneyNumber(cashCents),
+			createdById: refund.receivedById,
+			canonicalJournalEntryId: canonical.journalEntryId,
+			reversalOfId: originalBook?.id ?? null,
+			entryDate: now,
+		})
+		await this.writeAudit(tx, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			userId: input.reversedById?.trim() || actorId,
+			action: "void",
+			entityId: String(refund.id),
+			activity: `Refunded payment ${paymentCode(input.id, original.receivedAt)} -> ${paymentCode(refund.id, refund.receivedAt)}`,
+			note: input.reason,
+		})
+		await tx
+			.update(salesPayments)
+			.set({ reversalJournalEntryId: canonical.journalEntryId })
+			.where(eq(salesPayments.id, original.id))
+		await this.documentArchive.captureInvoice(tx, invoice.id, "payment_reversed", actorId)
+		await this.documentArchive.capturePayment(tx, refund.id, "payment_reversed", actorId)
+		return refund
 	}
 
 	private async hydrate(

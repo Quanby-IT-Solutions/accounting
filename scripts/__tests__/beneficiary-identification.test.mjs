@@ -49,7 +49,11 @@ const receipt = {
 	totalAmountDue: 1100,
 }
 const idSection = html =>
-	html.match(/<div class="qb-receipt-beneficiary-id">([\s\S]*?)<\/div>/)?.[1]
+	html.match(
+		/<div class="qb-receipt-beneficiary-id-label">([\s\S]*?)<\/div>\s*<div class="qb-receipt-signature-boxes"><span>([\s\S]*?)<\/span><\/div>/
+	)
+const soldToSection = html =>
+	html.match(/<section class="qb-receipt-sold-to">([\s\S]*?)<\/section>/)?.[1]
 
 test("the supported identity categories cover all six beneficiary card types", () => {
 	assert.deepEqual(
@@ -85,9 +89,11 @@ for (const [beneficiaryIdType, label] of categories) {
 							{ ...invoice, documentLabel },
 							{ ...DEFAULT_RECEIPT_TEMPLATE, templateType }
 						)
-						assert.equal(idSection(html), `<strong>${label}</strong><span>000001 / A-B</span>`)
+						assert.equal(idSection(html)?.[1], label)
+						assert.equal(idSection(html)?.[2], "000001 / A-B")
+						assert.doesNotMatch(soldToSection(html), /000001 \/ A-B|Identification Card|ID No\./)
 						assert.ok(
-							html.indexOf('class="qb-receipt-beneficiary-id"') <
+							html.indexOf('class="qb-receipt-beneficiary-id-label"') >
 								html.indexOf('class="qb-receipt-lines"')
 						)
 						assert.ok(html.includes("TOTAL AMOUNT DUE</th><td>1,100.00</td>"))
@@ -125,7 +131,8 @@ test("an untyped legacy ID is printed without inferring its category from its pr
 			{ ...receipt, oscaPwdIdNo: legacy },
 			DEFAULT_RECEIPT_TEMPLATE
 		)
-		assert.equal(idSection(html), `<strong>OSCA/SC/PWD ID No.</strong><span>${legacy}</span>`)
+		assert.equal(idSection(html)?.[2], legacy)
+		assert.doesNotMatch(soldToSection(html), /PWD-0001|PNSTM-0001|MOV-0001/)
 	}
 })
 
@@ -148,7 +155,8 @@ test("unknown category metadata and manual discounts retain a generic identity l
 		},
 		DEFAULT_RECEIPT_TEMPLATE
 	)
-	assert.equal(idSection(html), "<strong>Beneficiary ID No.</strong><span>PWD-0001</span>")
+	assert.equal(idSection(html)?.[1], "Beneficiary ID No.")
+	assert.equal(idSection(html)?.[2], "PWD-0001")
 	assert.ok(html.includes("Beneficiary ID No.: MOV-0001"))
 	assert.ok(!html.includes("MOV ID No."))
 })
@@ -159,17 +167,17 @@ test("the recorded ID preserves leading zeroes and escapes HTML without truncati
 		{ ...receipt, beneficiaryIdType: "pwd", beneficiaryIdNo: id },
 		DEFAULT_RECEIPT_TEMPLATE
 	)
-	assert.ok(idSection(html).includes("0000-" + "A".repeat(105)))
-	assert.ok(idSection(html).includes("&lt;&amp;&gt;&quot;&#039;12345"))
-	assert.ok(!idSection(html).includes("<&>"))
+	assert.ok(idSection(html)[2].includes("0000-" + "A".repeat(105)))
+	assert.ok(idSection(html)[2].includes("&lt;&amp;&gt;&quot;&#039;12345"))
+	assert.ok(!idSection(html)[2].includes("<&>"))
 })
 
 test("ordinary invoices do not fabricate a beneficiary number", () => {
-	assert.equal(idSection(buildReceiptDocumentMarkup(receipt, DEFAULT_RECEIPT_TEMPLATE)), undefined)
+	assert.equal(idSection(buildReceiptDocumentMarkup(receipt, DEFAULT_RECEIPT_TEMPLATE))?.[2], "")
 	assert.equal(
 		idSection(
 			buildReceiptDocumentMarkup({ ...receipt, beneficiaryIdType: "pwd" }, DEFAULT_RECEIPT_TEMPLATE)
-		),
-		undefined
+		)?.[2],
+		""
 	)
 })

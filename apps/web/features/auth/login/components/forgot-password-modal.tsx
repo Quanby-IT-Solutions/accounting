@@ -3,6 +3,8 @@
 import { useMemo, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { BRAND_NAME } from "@repo/contracts/product-identity"
+
 import { Button } from "@/core/components/ui/button"
 import {
 	Dialog,
@@ -103,8 +105,7 @@ export function ForgotPasswordModal({
 					<DialogHeader>
 						<DialogTitle>Forgot Password</DialogTitle>
 						<DialogDescription>
-							Enter your email address. If it exists in Quanby E-Invoicing, we will send a reset
-							link.
+							Enter your email address. If it exists in {BRAND_NAME}, we will send a reset link.
 						</DialogDescription>
 					</DialogHeader>
 
