@@ -221,7 +221,12 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.downtimeReconciliationView:
         f.grant(GrantRoutes.salesInvoice) ||
         f.grant(GrantRoutes.offlineReconciliation),
-    Capability.downtimeReportView: f.grant(GrantRoutes.downtimeReport),
+    // OFF-7: the server's rule for the downtime report and its export
+    // (`REPORT_PAGES`): the report, invoice or manual-invoices grant.
+    Capability.downtimeReportView:
+        f.grant(GrantRoutes.downtimeReport) ||
+        f.grant(GrantRoutes.salesInvoice) ||
+        f.grant(GrantRoutes.manualInvoices),
     Capability.downtimePaperRecord: f.write(GrantRoutes.downtimeReport),
     Capability.collectionPaymentRecord: false,
   };

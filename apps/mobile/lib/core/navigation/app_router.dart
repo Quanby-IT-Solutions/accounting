@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/offline/presentation/downtime_report_screen.dart';
 import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
@@ -567,6 +568,8 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'downtime-records' => const ManualInvoiceHistoryScreen(),
   // Offline numbers and reconciliation (OFF-6).
   'reconciliation' => const OfflineReconciliationScreen(),
+  // The downtime report and its export (OFF-7).
+  'downtime-report' => const DowntimeReportScreen(),
   // Own profile, avatar and signature (ACC-6). Gated by the
   // screen: without the grant it opens read-only.
   'account' => const AccountScreen(),

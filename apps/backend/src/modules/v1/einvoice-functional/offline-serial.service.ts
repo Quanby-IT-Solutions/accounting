@@ -526,8 +526,14 @@ export class OfflineSerialService {
 
 	async downtimeReport(input: ReportInput, actorId: string) {
 		const actor = await requireCompanyActor(actorId)
+		// OFF-7 (G04): assigned-branch staff read their branch only. Administrators,
+		// and accounts with no branch assignment, keep today's company-wide result.
+		const branchId =
+			actor.isAdmin !== true && typeof actor.branchId === "number" && actor.branchId > 0
+				? await this.reconciliationBranch(actor)
+				: null
 		const company = await this.companyHeader(actor.companyId)
-		const source = (await this.ready()) ? await this.downtimeRows(actor.companyId) : []
+		const source = (await this.ready()) ? await this.downtimeRows(actor.companyId, branchId) : []
 		let rows: DowntimeInvoiceRow[]
 		try {
 			rows = filterDowntimeInvoices(source, input)
@@ -588,7 +594,16 @@ export class OfflineSerialService {
 		return found[0]?.id ?? null
 	}
 
-	private async downtimeRows(companyId: string): Promise<DowntimeInvoiceRow[]> {
+	/**
+	 * Null branch = company-wide (administrators). With a branch, only invoices
+	 * of that branch; the paper register has no branch column, so none of its
+	 * rows are attributed to a branch (OFF-7).
+	 */
+	private async downtimeRows(
+		companyId: string,
+		branchId: number | null = null
+	): Promise<DowntimeInvoiceRow[]> {
+		const invoiceBranch = branchId === null ? sql`` : sql`AND i.branch_id = ${branchId}`
 		const offline = rowsOf<Record<string, unknown>>(
 			await this.db.execute(sql`
 				SELECT i.id::text AS id, i.offline_provisional_number AS provisional,
@@ -607,10 +622,14 @@ export class OfflineSerialService {
 				LEFT JOIN users u ON u.id = i.cashier_id
 				LEFT JOIN customers c ON c.id = i.customer_id
 				WHERE i.company_id = ${companyId} AND i.offline_provisional_number IS NOT NULL
+					${invoiceBranch}
 			`)
 		).flatMap(row => toDowntimeRow(row, "offline"))
-		const paper = rowsOf<Record<string, unknown>>(
-			await this.db.execute(sql`
+		const paper = (
+			branchId !== null
+				? []
+				: rowsOf<Record<string, unknown>>(
+						await this.db.execute(sql`
 				SELECT id::text AS id, booklet_serial AS provisional, NULL AS final, issued_at AS created,
 					created_at AS synced, device_id AS device, user_name AS "issuedBy", user_id AS "userId",
 					customer_name AS customer, customer_tin AS tin, vatable_amount AS vatable,
@@ -619,6 +638,7 @@ export class OfflineSerialService {
 				FROM downtime_paper_invoices
 				WHERE company_id = ${companyId}
 			`)
+					)
 		).flatMap(row => toDowntimeRow(row, "paper"))
 		let manual: DowntimeInvoiceRow[] = []
 		try {
@@ -636,6 +656,7 @@ export class OfflineSerialService {
 					WHERE i.company_id = ${companyId}
 						AND i.manual_serial IS NOT NULL
 						AND i.offline_provisional_number IS NULL
+						${invoiceBranch}
 				`)
 			).flatMap(row => toDowntimeRow(row, "paper"))
 		} catch (error) {

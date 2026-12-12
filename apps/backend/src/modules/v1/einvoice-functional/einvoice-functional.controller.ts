@@ -45,6 +45,11 @@ const downtimeReportAudit: PageDenialAudit = {
 	entityName: "Downtime invoice report",
 }
 
+// OFF-7: the downtime report export audits its page-grant refusals.
+const downtimeExportAudit: PageDenialAudit = {
+	module: "manual-invoices",
+	entityName: "Downtime report export",
+}
 // OFF-6: the offline number history, the reconciliation and its notices audit
 // their page-grant refusals.
 const offlineNumbersAudit: PageDenialAudit = {
@@ -239,6 +244,7 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.downtimeInvoiceExport)
 	@RequireAnyPage(...REPORT_PAGES)
+	@SetMetadata(AUDIT_PAGE_DENIAL, downtimeExportAudit)
 	async downtimeInvoiceExport(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.downtimeInvoiceExport).handler(async ({ input }) =>
 			this.offlineSerial.downtimeExport(input, session.user.id)
