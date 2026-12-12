@@ -18,6 +18,11 @@ import 'package:mobile/features/invoices/presentation/providers/document_retry_p
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
+import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// The label every draft preview carries (AC5).
@@ -55,52 +60,77 @@ class InvoiceDetailScreen extends ConsumerWidget {
     }
     final detail = ref.watch(invoiceDetailProvider(id));
     return detail.when(
-      loading: () => const StateView(ViewState.loading),
+      loading: () => const SingleChildScrollView(
+        child: AppLoadingSkeleton(layout: SkeletonLayout.form),
+      ),
       error: (error, _) => isRefusal(error)
           ? const StateView(ViewState.denied, message: _refusedMessage)
           : StateView(
               viewStateForError(error),
               onRetry: () => ref.invalidate(invoiceDetailProvider(id)),
             ),
-      data: (invoice) => RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(invoiceDocumentsProvider(id));
-          final _ = await ref.refresh(invoiceDetailProvider(id).future);
-        },
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-          children: [
-            _Facts(invoice: invoice, buyerHint: buyerHint),
-            // INV-8: Edit draft, or why a posted invoice can't be edited.
-            InvoiceEditEntry(invoice: invoice),
-            // DLV-1: only an issued electronic invoice can be shared.
-            if (canShareWithBuyer(invoice)) ...[
-              const SizedBox(height: 16),
-              BuyerLinkButton(invoiceId: invoice.id),
-            ],
-            const SizedBox(height: 24),
-            if (invoice.isDraft)
-              _DraftPreview(invoice: invoice)
-            else
-              _Versions(invoiceId: invoice.id),
-            // DLV-2: email to the buyer, and what happened. After the saved
-            // PDFs, so they stay in reach.
-            if (canShareWithBuyer(invoice)) ...[
-              const SizedBox(height: 16),
-              BuyerEmailSection(invoiceId: invoice.id),
-            ],
-            const SizedBox(height: 24),
-            // Last: a long invoice's lines never push its PDFs out of reach.
-            _Lines(invoice: invoice),
-          ],
-        ),
-      ),
+      data: (invoice) {
+        final shareable = canShareWithBuyer(invoice);
+        // The screen's one primary action sits in the footer: a draft's
+        // edit, or an issued invoice's buyer link (DLV-1).
+        final actions = <Widget>[
+          if (canEditDraft(invoice, access)) InvoiceEditEntry(invoice: invoice),
+          if (shareable &&
+              actionAvailability(access, Capability.invoiceDeliverySend) !=
+                  ActionAvailability.hidden)
+            BuyerLinkButton(invoiceId: invoice.id),
+        ];
+        return ActionFooterLayout(
+          actions: actions,
+          builder: (context, inline) => RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(invoiceDocumentsProvider(id));
+              final _ = await ref.refresh(invoiceDetailProvider(id).future);
+            },
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              children: [
+                _Hero(invoice: invoice, buyerHint: buyerHint),
+                // INV-8: why a posted invoice can't be edited.
+                if (!invoice.isDraft) InvoiceEditEntry(invoice: invoice),
+                const SizedBox(height: 16),
+                // The PDFs stay on the first screen, above the facts.
+                if (invoice.isDraft)
+                  _DraftPreview(invoice: invoice)
+                else
+                  _Versions(invoiceId: invoice.id),
+                const SizedBox(height: 16),
+                _Facts(invoice: invoice),
+                // DLV-2: email to the buyer, and what happened. After the
+                // saved PDFs, so they stay in reach.
+                if (shareable) ...[
+                  const SizedBox(height: 16),
+                  Material(
+                    color: Theme.of(context).colorScheme.surfaceContainer,
+                    borderRadius: AppRadii.cardRadius,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: BuyerEmailSection(invoiceId: invoice.id),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                // Last: a long invoice's lines never push its PDFs out of
+                // reach.
+                _Lines(invoice: invoice),
+                ...inline,
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
-class _Facts extends StatelessWidget {
-  const _Facts({required this.invoice, required this.buyerHint});
+/// The soft card at the top: number, status, what is due and to whom.
+class _Hero extends StatelessWidget {
+  const _Hero({required this.invoice, required this.buyerHint});
 
   final InvoiceDetail invoice;
   final String? buyerHint;
@@ -109,48 +139,80 @@ class _Facts extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final status = ReportStatusLabel.of(invoice.status);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Invoice ${invoice.number}',
-            style: theme.textTheme.headlineSmall,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
+    return Material(
+      color: theme.colorScheme.surfaceContainer,
+      borderRadius: AppRadii.cardRadius,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (invoice.documentLabel != 'Invoice') _Tag(invoice.documentLabel),
-            _Tag(invoice.source.label),
-            _Tag('Invoice: $status', semantics: 'Invoice status, $status'),
+            Semantics(
+              header: true,
+              child: Text(
+                'Invoice ${invoice.number}',
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (invoice.documentLabel != 'Invoice')
+                  StatusPill(invoice.documentLabel, tone: StatusTone.tag),
+                StatusPill(invoice.source.label, tone: StatusTone.tag),
+                Semantics(
+                  label: 'Invoice status, $status',
+                  excludeSemantics: true,
+                  child: StatusPill(
+                    'Invoice: $status',
+                    tone: statusToneFor(status),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _Row('Total due', formatMoney(invoice.totalDue), strong: true),
+            _Row('Balance', formatMoney(invoice.balance), strong: true),
+            _Row('Date', invoice.date?.label ?? 'No date'),
+            _Row('Buyer', invoice.buyer ?? buyerHint ?? 'Not recorded'),
           ],
         ),
-        const SizedBox(height: 12),
-        _Row('Date', invoice.date?.label ?? 'No date'),
-        if (invoice.dueDate != null) _Row('Due date', invoice.dueDate!.label),
-        // INV-7: a charge sale says so, with its terms.
-        if (invoice.isCharge) const _Row('Sale', 'Charge sale'),
-        if (invoice.isCharge && invoice.terms.isNotEmpty)
-          _Row('Terms', invoice.terms),
-        _Row('Buyer', invoice.buyer ?? buyerHint ?? 'Not recorded'),
-        _Row('Payment', _paymentLabel(invoice.paymentStatus)),
-        const Divider(height: 24),
-        _Row('Gross', formatMoney(invoice.gross)),
-        _Row('Discount', formatMoney(invoice.discount)),
-        _Row('VAT', formatMoney(invoice.vat)),
-        _Row('Net', formatMoney(invoice.net)),
-        if (invoice.withholding != '0.00')
-          _Row('Withholding tax', formatMoney(invoice.withholding)),
-        _Row('Total due', formatMoney(invoice.totalDue), strong: true),
-        _Row('Paid', formatMoney(invoice.paidShown)),
-        _Row('Balance', formatMoney(invoice.balance), strong: true),
-      ],
+      ),
     );
   }
+}
+
+class _Facts extends StatelessWidget {
+  const _Facts({required this.invoice});
+
+  final InvoiceDetail invoice;
+
+  @override
+  Widget build(BuildContext context) => GroupedListCard(
+    children: [
+      for (final (label, value) in [
+        if (invoice.dueDate != null) ('Due date', invoice.dueDate!.label),
+        // INV-7: a charge sale says so, with its terms.
+        if (invoice.isCharge) ('Sale', 'Charge sale'),
+        if (invoice.isCharge && invoice.terms.isNotEmpty)
+          ('Terms', invoice.terms),
+        ('Payment', _paymentLabel(invoice.paymentStatus)),
+        ('Gross', formatMoney(invoice.gross)),
+        ('Discount', formatMoney(invoice.discount)),
+        ('VAT', formatMoney(invoice.vat)),
+        ('Net', formatMoney(invoice.net)),
+        if (invoice.withholding != '0.00')
+          ('Withholding tax', formatMoney(invoice.withholding)),
+        ('Paid', formatMoney(invoice.paidShown)),
+      ])
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: _Row(label, value),
+        ),
+    ],
+  );
 
   static String _paymentLabel(String status) => switch (status) {
     'paid' => 'Paid',
@@ -166,28 +228,26 @@ class _Lines extends StatelessWidget {
   final InvoiceDetail invoice;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Lines (${invoice.lines.length})',
-            style: theme.textTheme.titleMedium,
-          ),
-        ),
-        for (final line in invoice.lines)
-          _Row(
-            '${line.lineNo}. ${line.description.isEmpty ? 'Item' : line.description}'
+  Widget build(BuildContext context) => GroupedListCard(
+    title: 'Lines (${invoice.lines.length})',
+    children: [
+      for (final line in invoice.lines)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: _Row(
+            '${line.lineNo}. '
+            '${line.description.isEmpty ? 'Item' : line.description}'
             ' (${line.quantity} × ${formatMoney(line.unitPrice)})',
             formatMoney(line.netAmount),
           ),
-        if (invoice.lines.isEmpty) const _Row('No lines saved', ''),
-      ],
-    );
-  }
+        ),
+      if (invoice.lines.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: _Row('No lines saved', ''),
+        ),
+    ],
+  );
 }
 
 /// Status labels shared with the register (`ReportStatus`).
@@ -237,13 +297,25 @@ class _Versions extends ConsumerWidget {
                   message: 'No PDF has been saved for this invoice yet.',
                 )
               : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final (index, version) in versions.indexed)
-                      _VersionTile(
-                        invoiceId: invoiceId,
-                        version: version,
-                        original: index == 0,
-                      ),
+                    // One notice for every version still being prepared.
+                    if (versions.any(
+                      (v) => v.status == DocumentStatus.pending,
+                    )) ...[
+                      const _Preparing(),
+                      const SizedBox(height: 8),
+                    ],
+                    GroupedListCard(
+                      children: [
+                        for (final (index, version) in versions.indexed)
+                          _VersionTile(
+                            invoiceId: invoiceId,
+                            version: version,
+                            original: index == 0,
+                          ),
+                      ],
+                    ),
                   ],
                 ),
         ),
@@ -301,81 +373,86 @@ class _VersionTile extends ConsumerWidget {
         availability == ActionAvailability.offline;
     final busy = retry.busy.contains(version.id);
     final notice = retry.notices[version.id];
-    return Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            container: true,
-            button: ready,
-            label: '$title, $saved, document status ${status.label}. $note',
-            excludeSemantics: true,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          container: true,
+          button: ready,
+          label: '$title, $saved, document status ${status.label}. $note',
+          excludeSemantics: true,
+          onTap: ready ? () => _open(context) : null,
+          child: ListTile(
+            enabled: true,
             onTap: ready ? () => _open(context) : null,
-            child: ListTile(
-              enabled: true,
-              onTap: ready ? () => _open(context) : null,
-              leading: Icon(
-                ready
-                    ? Icons.picture_as_pdf_outlined
-                    : status == DocumentStatus.failed
-                    ? Icons.error_outline
-                    : Icons.hourglass_empty,
-              ),
-              title: Text(title),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('$saved\n$note'),
-                  const SizedBox(height: 6),
-                  _Tag('Document: ${status.label}'),
-                ],
-              ),
-              isThreeLine: true,
+            leading: Icon(
+              ready
+                  ? Icons.picture_as_pdf_outlined
+                  : status == DocumentStatus.failed
+                  ? Icons.error_outline
+                  : Icons.hourglass_empty,
+            ),
+            title: Text(title),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$saved\n$note'),
+                const SizedBox(height: 6),
+                StatusPill(
+                  'Document: ${status.label}',
+                  tone: ready
+                      ? StatusTone.info
+                      : status == DocumentStatus.failed
+                      ? StatusTone.danger
+                      : StatusTone.neutral,
+                ),
+              ],
+            ),
+            isThreeLine: true,
+          ),
+        ),
+        if (canRetry || notice != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (canRetry)
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed:
+                        busy || availability != ActionAvailability.enabled
+                        ? null
+                        : () => ref
+                              .read(documentRetryProvider(invoiceId).notifier)
+                              .retry(version.id),
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh),
+                    label: Text(busy ? 'Retrying…' : 'Retry PDF preparation'),
+                  ),
+                if (canRetry && availability != ActionAvailability.enabled)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(disabledReason(availability) ?? ''),
+                  ),
+                if (notice != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(notice.message),
+                    ),
+                  ),
+              ],
             ),
           ),
-          if (canRetry || notice != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (canRetry)
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed:
-                          busy || availability != ActionAvailability.enabled
-                          ? null
-                          : () => ref
-                                .read(documentRetryProvider(invoiceId).notifier)
-                                .retry(version.id),
-                      icon: busy
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.refresh),
-                      label: Text(busy ? 'Retrying…' : 'Retry PDF preparation'),
-                    ),
-                  if (canRetry && availability != ActionAvailability.enabled)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(disabledReason(availability) ?? ''),
-                    ),
-                  if (notice != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(notice.message),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -454,26 +531,39 @@ class _Row extends StatelessWidget {
   }
 }
 
-class _Tag extends StatelessWidget {
-  const _Tag(this.label, {this.semantics});
-
-  final String label;
-  final String? semantics;
+/// The one "still being prepared" notice over the versions.
+class _Preparing extends StatelessWidget {
+  const _Preparing();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Semantics(
-      label: semantics ?? label,
-      excludeSemantics: true,
+      container: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border.all(color: theme.colorScheme.outline),
-          borderRadius: BorderRadius.circular(8),
+          color: theme.colorScheme.surfaceContainerHigh,
+          borderRadius: AppRadii.mediumRadius,
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          child: Text(label, style: theme.textTheme.labelMedium),
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              ExcludeSemantics(
+                child: Icon(
+                  Icons.hourglass_empty,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'PDFs are being prepared. Pull down to check again.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -673,40 +763,64 @@ class _PdfPagesState extends ConsumerState<PdfPages> {
     }
     if (_pages.isEmpty && !_done) return const StateView(ViewState.loading);
     final total = _done ? _pages.length : null;
-    return ListView.builder(
-      padding: const EdgeInsets.all(8),
-      itemCount: _pages.length + (_done ? 0 : 1),
-      itemBuilder: (context, index) {
-        if (index == _pages.length) {
-          return const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(
-              child: CircularProgressIndicator(semanticsLabel: 'Loading pages'),
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.surfaceContainerLow,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _pages.length + (_done ? 0 : 1),
+        itemBuilder: (context, index) {
+          if (index == _pages.length) {
+            return const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(
+                child: CircularProgressIndicator(
+                  semanticsLabel: 'Loading pages',
+                ),
+              ),
+            );
+          }
+          final page = _pages[index];
+          final label = total == null
+              ? 'Page ${index + 1}'
+              : 'Page ${index + 1} of $total';
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  container: true,
+                  image: true,
+                  label: label,
+                  child: ClipRRect(
+                    borderRadius: AppRadii.mediumRadius,
+                    child: AspectRatio(
+                      aspectRatio: page.width / page.height,
+                      child: ColoredBox(
+                        // Paper: the server's page as it prints.
+                        color: Colors.white,
+                        child: RawImage(image: page.image, fit: BoxFit.contain),
+                      ),
+                    ),
+                  ),
+                ),
+                if (total != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        '${index + 1} of $total',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.helper(theme),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           );
-        }
-        final page = _pages[index];
-        final label = total == null
-            ? 'Page ${index + 1}'
-            : 'Page ${index + 1} of $total';
-        return Semantics(
-          image: true,
-          label: label,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: AspectRatio(
-              aspectRatio: page.width / page.height,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: Colors.black26),
-                ),
-                child: RawImage(image: page.image, fit: BoxFit.contain),
-              ),
-            ),
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }

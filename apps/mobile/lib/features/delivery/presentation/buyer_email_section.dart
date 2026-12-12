@@ -428,13 +428,13 @@ class BuyerEmailSection extends ConsumerWidget {
                   'Your account can’t see this invoice’s email history.',
                   style: theme.textTheme.bodyMedium,
                 )
-              : Row(
+              : Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'The email history could not be loaded.',
-                        style: theme.textTheme.bodyMedium,
-                      ),
+                    Text(
+                      'The email history could not be loaded.',
+                      style: theme.textTheme.bodyMedium,
                     ),
                     TextButton(
                       onPressed: () => ref.invalidate(

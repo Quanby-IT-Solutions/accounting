@@ -12,6 +12,15 @@ String editInvoiceRoute(int id) => '/invoices/$id/edit';
 
 const editDraftLabel = 'Edit draft';
 
+/// Whether [access] may open the edit screen for [invoice]: a system-issued
+/// draft, with both draft and post authority.
+bool canEditDraft(InvoiceDetail invoice, Access? access) =>
+    invoice.isDraft &&
+    invoice.source == InvoiceSource.draft &&
+    access != null &&
+    access.can(Capability.invoiceDraftWrite) &&
+    access.can(Capability.invoicePostWrite);
+
 /// INV-8 on the invoice detail: Edit draft for a system-issued draft (the
 /// edit screen checks the rest), and for a posted invoice the reason it
 /// can't be edited, pointing to credit memos (AC4, P10).
@@ -43,22 +52,15 @@ class InvoiceEditEntry extends ConsumerWidget {
         ),
       );
     }
-    final access = ref.watch(accessProvider).value;
-    if (!invoice.isDraft ||
-        invoice.source != InvoiceSource.draft ||
-        access == null ||
-        !access.can(Capability.invoiceDraftWrite) ||
-        !access.can(Capability.invoicePostWrite)) {
+    if (!canEditDraft(invoice, ref.watch(accessProvider).value)) {
       return const SizedBox.shrink();
     }
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: OutlinedButton.icon(
-        key: const ValueKey('invoice-edit-draft'),
-        onPressed: () => context.push(editInvoiceRoute(invoice.id)),
-        icon: const Icon(Icons.edit_outlined),
-        label: const Text(editDraftLabel),
-      ),
+    return OutlinedButton.icon(
+      key: const ValueKey('invoice-edit-draft'),
+      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+      onPressed: () => context.push(editInvoiceRoute(invoice.id)),
+      icon: const Icon(Icons.edit_outlined),
+      label: const Text(editDraftLabel),
     );
   }
 }
