@@ -121,6 +121,13 @@ enum WriteOperation {
   /// and an unconfirmed draft is sent again on the next sync.
   offlineSync('offline.sync', replaySafe: true),
 
+  /// OFF-8: records one paper original in the downtime register
+  /// (`POST /einvoice/downtime-paper-invoices`). Replay-safe: the same key
+  /// and body return the same record and one row exists, and a changed body
+  /// with that key is a 409 (`downtime-paper-record.e2e-spec.ts`). Under a
+  /// new key the server's facts hash keeps it single too.
+  downtimePaperRecord('downtime.paperRecord', replaySafe: true),
+
   /// CRD-6: approves one pending linked refund with a reason
   /// (`POST /invoice-credits/refunds/{id}/approve`, `{id, notes}`).
   /// Replay-safe: the same key and body return the stored answer, and a

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/offline/presentation/downtime_paper_record_screen.dart';
 import 'package:mobile/features/offline/presentation/downtime_report_screen.dart';
 import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
@@ -501,6 +502,13 @@ GoRouter appRouter(Ref ref) {
                               },
                             ),
                           ],
+                        ),
+                      // The paper register form (OFF-8).
+                      if (destination.path == downtimeReportPath)
+                        GoRoute(
+                          path: 'record',
+                          builder: (context, state) =>
+                              const DowntimePaperRecordScreen(),
                         ),
                       // An adjustment notice and its PDF (OFF-6).
                       if (destination.path == reconciliationPath)

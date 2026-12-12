@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
@@ -264,8 +265,8 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Read-only. Rows and totals come from the server; dates recorded '
-            'without a time stay date-only.',
+            'Rows and totals come from the server; dates recorded without a '
+            'time stay date-only.',
             style: theme.textTheme.bodyMedium,
           ),
           const SizedBox(height: 8),
@@ -340,6 +341,13 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
                 icon: const Icon(Icons.picture_as_pdf_outlined),
                 label: const Text('Export PDF'),
               ),
+              // OFF-8: record a paper original (report-only evidence).
+              if (access.can(Capability.downtimePaperRecord))
+                FilledButton.icon(
+                  onPressed: () => context.go('$downtimeReportPath/record'),
+                  icon: const Icon(Icons.post_add_outlined),
+                  label: const Text('Record paper invoice'),
+                ),
             ],
           ),
           if (_exportMessage != null) ...[

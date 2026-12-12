@@ -50,6 +50,13 @@ const downtimeExportAudit: PageDenialAudit = {
 	module: "manual-invoices",
 	entityName: "Downtime report export",
 }
+
+// OFF-8: recording a paper original audits its page-grant and read-only
+// refusals; the 403 is unchanged.
+const downtimePaperRecordAudit: PageDenialAudit = {
+	module: "manual-invoices",
+	entityName: "Downtime paper record",
+}
 // OFF-6: the offline number history, the reconciliation and its notices audit
 // their page-grant refusals.
 const offlineNumbersAudit: PageDenialAudit = {
@@ -253,6 +260,7 @@ export class EinvoiceFunctionalController {
 
 	@Implement(v1.einvoiceFunctional.recordDowntimePaperInvoice)
 	@RequireAnyPage(...REPORT_PAGES)
+	@SetMetadata(AUDIT_PAGE_DENIAL, downtimePaperRecordAudit)
 	async recordDowntimePaperInvoice(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.recordDowntimePaperInvoice).handler(async ({ input }) =>
 			this.offlineSerial.recordPaper(input, session.user.id)

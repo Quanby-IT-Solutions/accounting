@@ -227,7 +227,13 @@ Set<String> computeCapabilities(AccessFacts facts) {
         f.grant(GrantRoutes.downtimeReport) ||
         f.grant(GrantRoutes.salesInvoice) ||
         f.grant(GrantRoutes.manualInvoices),
-    Capability.downtimePaperRecord: f.write(GrantRoutes.downtimeReport),
+    // OFF-8: the server's rule for recording a paper original: write
+    // authority and any `REPORT_PAGES` grant (report, invoice or
+    // manual-invoices). No branch needed: the register has no branch.
+    Capability.downtimePaperRecord:
+        f.write(GrantRoutes.downtimeReport) ||
+        f.write(GrantRoutes.salesInvoice) ||
+        f.write(GrantRoutes.manualInvoices),
     Capability.collectionPaymentRecord: false,
   };
   return {
