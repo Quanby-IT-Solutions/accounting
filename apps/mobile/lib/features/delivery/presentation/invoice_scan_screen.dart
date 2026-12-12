@@ -46,6 +46,8 @@ const scanUnsupportedMessage =
 const scanUnavailableMessage =
     'This invoice can’t be opened in your current company and branch.';
 const scanDeniedMessage = 'Your account can’t open invoices in this workspace.';
+const scanHintText = 'Point the camera at the QR code on a printed invoice.';
+const enterNumberLabel = 'Enter number instead';
 const cameraDeniedMessage =
     'The camera is not available. Search for the invoice by its number '
     'instead.';
@@ -70,9 +72,11 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
   _Phase _phase = _Phase.scanning;
   bool _cameraDenied = false;
   final _number = TextEditingController();
+  final _numberFocus = FocusNode();
 
   @override
   void dispose() {
+    _numberFocus.dispose();
     _number.dispose();
     super.dispose();
   }
@@ -136,6 +140,7 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
           Expanded(
             child: TextField(
               controller: _number,
+              focusNode: _numberFocus,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _searchByNumber(),
               decoration: const InputDecoration(
@@ -166,9 +171,19 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
           child: Text(cameraDeniedMessage, style: theme.textTheme.bodyLarge),
         ),
       ),
-      _Phase.scanning => Semantics(
-        label: 'Camera view. Point it at the QR code on a printed invoice.',
-        child: camera(context, _onCode, _onCameraDenied),
+      _Phase.scanning => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(22),
+          child: ColoredBox(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: Semantics(
+              label:
+                  'Camera view. Point it at the QR code on a printed invoice.',
+              child: camera(context, _onCode, _onCameraDenied),
+            ),
+          ),
+        ),
       ),
       _Phase.checking => const StateView(ViewState.loading),
       _Phase.denied => result(ViewState.denied, scanDeniedMessage),
@@ -194,15 +209,36 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
     // open) and the camera when the layout switches.
     final keptBody = KeyedSubtree(key: _bodyKey, child: body);
     final keptSearch = KeyedSubtree(key: _searchKey, child: search);
+    final framed = _phase == _Phase.scanning && !_cameraDenied;
+    final hint = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Text(
+        scanHintText,
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodyMedium,
+      ),
+    );
+    final enterNumber = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: TextButton(
+        onPressed: _numberFocus.requestFocus,
+        child: const Text(enterNumberLabel),
+      ),
+    );
+    // Larger text needs more height before the fixed layout fits.
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final compact = compactScanHeight * (scale > 1 ? scale : 1);
     return LayoutBuilder(
-      builder: (context, box) => box.maxHeight < compactScanHeight
+      builder: (context, box) => box.maxHeight < compact
           ? SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   title,
                   SizedBox(height: box.maxHeight * 0.6, child: keptBody),
+                  if (framed) hint,
                   keptSearch,
+                  if (framed) enterNumber,
                 ],
               ),
             )
@@ -211,7 +247,9 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
               children: [
                 title,
                 Expanded(child: keptBody),
+                if (framed) hint,
                 keptSearch,
+                if (framed) enterNumber,
               ],
             ),
     );
