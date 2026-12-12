@@ -4,16 +4,37 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/branch_registry.dart';
 import 'package:mobile/features/setup/presentation/providers/branch_registry_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_forms.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// Branch & Numbering (SET-5, M19): the company's branches and each one's
 /// document series. Opening it only reads.
-class BranchNumberingScreen extends ConsumerWidget {
+class BranchNumberingScreen extends ConsumerStatefulWidget {
   const BranchNumberingScreen({super.key});
+
+  @override
+  ConsumerState<BranchNumberingScreen> createState() =>
+      _BranchNumberingScreenState();
+}
+
+/// Above this many branches the list gets a search field.
+const _searchAbove = 8;
+
+class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<void> _open(BuildContext context, Widget form) async {
     final saved = await Navigator.of(
@@ -27,7 +48,7 @@ class BranchNumberingScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
     final workspace = ref.watch(currentWorkspaceProvider);
@@ -53,18 +74,10 @@ class BranchNumberingScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Branch & Numbering',
-                style: theme.textTheme.headlineSmall,
-              ),
-            ),
-            const SizedBox(height: 8),
             Text(
               'The series code numbers a branch’s documents. The TIN branch '
               'suffix is the one registered with the BIR.',
-              style: theme.textTheme.bodySmall,
+              style: AppTypography.helper(theme),
             ),
             if (value.actorBranchId != null) ...[
               const SizedBox(height: 8),
@@ -99,9 +112,19 @@ class BranchNumberingScreen extends ConsumerWidget {
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly;
     final enabled = offered && availability == ActionAvailability.enabled;
+    final searchable = registry.branches.length > _searchAbove;
+    final query = searchable ? _search.text.trim().toLowerCase() : '';
+    final shown = [
+      for (final branch in registry.branches)
+        if (query.isEmpty ||
+            branch.name.toLowerCase().contains(query) ||
+            branch.code.contains(query))
+          branch,
+    ];
     return [
       if (offered)
         FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: enabled
               ? () => _open(context, const BranchFormScreen())
               : null,
@@ -119,30 +142,45 @@ class BranchNumberingScreen extends ConsumerWidget {
           style: small,
         ),
       ],
-      const SizedBox(height: 8),
-      if (registry.branches.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('No branches yet.', textAlign: TextAlign.center),
+      if (searchable) ...[
+        const SizedBox(height: 12),
+        ListSearchField(
+          controller: _search,
+          labelText: 'Search branches',
+          onChanged: (_) => setState(() {}),
         ),
-      for (final branch in registry.branches)
-        _BranchCard(
-          branch: branch,
-          series: registry.seriesFor(branch.code),
-          onEdit: enabled
-              ? () => _open(context, BranchFormScreen(branch: branch))
-              : null,
-          // The head office keeps the company series, which the server
-          // never creates or resets from here.
-          onAddSeries: enabled && branch.code != headOfficeSeriesCode
-              ? () => _open(context, SeriesFormScreen(branch: branch))
-              : null,
-          onEditSeries: enabled
-              ? (row) => _open(
-                  context,
-                  SeriesFormScreen(branch: branch, series: row),
-                )
-              : null,
+      ],
+      const SizedBox(height: 16),
+      if (registry.branches.isEmpty)
+        const AppEmptyState(kind: EmptyKind.noData, message: 'No branches yet.')
+      else if (shown.isEmpty)
+        AppEmptyState(
+          kind: EmptyKind.noMatch,
+          message: 'No branches match.',
+          onClearFilters: () => setState(_search.clear),
+        ),
+      for (final branch in shown)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: _BranchCard(
+            key: ValueKey('branch-${branch.id}'),
+            branch: branch,
+            series: registry.seriesFor(branch.code),
+            onEdit: enabled
+                ? () => _open(context, BranchFormScreen(branch: branch))
+                : null,
+            // The head office keeps the company series, which the server
+            // never creates or resets from here.
+            onAddSeries: enabled && branch.code != headOfficeSeriesCode
+                ? () => _open(context, SeriesFormScreen(branch: branch))
+                : null,
+            onEditSeries: enabled
+                ? (row) => _open(
+                    context,
+                    SeriesFormScreen(branch: branch, series: row),
+                  )
+                : null,
+          ),
         ),
     ];
   }
@@ -150,6 +188,7 @@ class BranchNumberingScreen extends ConsumerWidget {
 
 class _BranchCard extends StatelessWidget {
   const _BranchCard({
+    super.key,
     required this.branch,
     required this.series,
     required this.onEdit,
@@ -163,6 +202,8 @@ class _BranchCard extends StatelessWidget {
   final VoidCallback? onAddSeries;
   final void Function(RegistrySeries row)? onEditSeries;
 
+  static const _pad = EdgeInsets.symmetric(horizontal: 16, vertical: 12);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -170,60 +211,71 @@ class _BranchCard extends StatelessWidget {
       if (branch.isHeadOffice) 'Head office',
       if (branch.isActive != null) branch.isActive! ? 'Active' : 'Inactive',
     ];
-    return Card(
-      key: ValueKey('branch-${branch.id}'),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(branch.name, style: theme.textTheme.titleMedium),
-            if (facts.isNotEmpty) Text(facts.join(' · ')),
-            const SizedBox(height: 4),
-            Text('Series code: ${branch.code}'),
-            Text(
-              'TIN branch suffix: '
-              '${branch.tinBranchSuffix.isEmpty ? '—' : branch.tinBranchSuffix}',
-            ),
-            Text(branch.address, style: theme.textTheme.bodySmall),
-            const Divider(),
-            if (series.isEmpty) const Text('No document series yet.'),
-            for (final row in series)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                onTap: row.isCompanySeries || onEditSeries == null
-                    ? null
-                    : () => onEditSeries!(row),
-                trailing: row.isCompanySeries || onEditSeries == null
-                    ? null
-                    : const Icon(Icons.edit),
-                title: Text(row.label),
-                subtitle: Text(_describe(row)),
-              ),
-            if (branch.code == headOfficeSeriesCode && series.isNotEmpty)
+    return GroupedListCard(
+      title: branch.name,
+      trailing: StatusPill('${series.length} series', tone: StatusTone.tag),
+      children: [
+        Padding(
+          padding: _pad,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (facts.isNotEmpty) Text(facts.join(' · ')),
+              const SizedBox(height: 4),
+              Text('Series code: ${branch.code}'),
               Text(
-                'The head office uses the company series. It is not changed '
-                'here.',
-                style: theme.textTheme.bodySmall,
+                'TIN branch suffix: '
+                '${branch.tinBranchSuffix.isEmpty ? '—' : branch.tinBranchSuffix}',
               ),
-            if (onEdit != null)
-              Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: onEdit,
-                    child: const Text('Edit branch'),
-                  ),
-                  if (onAddSeries != null)
-                    TextButton(
-                      onPressed: onAddSeries,
-                      child: const Text('Add series'),
-                    ),
-                ],
-              ),
-          ],
+              Text(branch.address, style: AppTypography.helper(theme)),
+            ],
+          ),
         ),
-      ),
+        if (series.isEmpty)
+          const Padding(padding: _pad, child: Text('No document series yet.')),
+        for (final row in series)
+          ListTile(
+            onTap: row.isCompanySeries || onEditSeries == null
+                ? null
+                : () => onEditSeries!(row),
+            trailing: row.isCompanySeries || onEditSeries == null
+                ? null
+                : const Icon(Icons.edit),
+            title: Text(row.label, style: AppTypography.rowTitle(theme)),
+            subtitle: Text(_describe(row), style: AppTypography.helper(theme)),
+          ),
+        if (branch.code == headOfficeSeriesCode && series.isNotEmpty)
+          Padding(
+            padding: _pad,
+            child: Text(
+              'The head office uses the company series. It is not changed '
+              'here.',
+              style: AppTypography.helper(theme),
+            ),
+          ),
+        if (onEdit != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: onEdit,
+                  child: const Text('Edit branch'),
+                ),
+                if (onAddSeries != null)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: onAddSeries,
+                    child: const Text('Add series'),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
