@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
 
 /// The pinned bar above a long list (list UX spec, section 3.1): the
 /// search field first, then optional extra rows (tabs, switches), a
@@ -48,38 +49,55 @@ class ListFilterBar extends StatelessWidget {
           child: const Text('Clear filters'),
         ),
     ];
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final row in top) ...[row, const SizedBox(height: 8)],
+          search,
+          ...below,
+          if (chips.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: chips),
+            ),
+          ],
+          if (countText != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Semantics(
+                liveRegion: true,
+                container: true,
+                child: Text(countText!, style: theme.textTheme.bodySmall),
+              ),
+            ),
+        ],
+      ),
+    );
+    // REL-2: on a short screen (large text, or the keyboard up) the bar
+    // takes at most 40 % of the height left and scrolls inside it, so the
+    // list and every filter stay reachable. Taller screens keep it as is.
     return Material(
       color: theme.colorScheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final row in top) ...[row, const SizedBox(height: 8)],
-            search,
-            ...below,
-            if (chips.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: chips),
-              ),
-            ],
-            if (countText != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Semantics(
-                  liveRegion: true,
-                  container: true,
-                  child: Text(countText!, style: theme.textTheme.bodySmall),
+      child: ViewHeightBuilder(
+        child: content,
+        builder: (context, available, content) => available >= compactHeight
+            ? content
+            : ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: (available * 0.4).clamp(0, double.infinity),
                 ),
+                child: SingleChildScrollView(child: content),
               ),
-          ],
-        ),
       ),
     );
   }
+
+  /// Below this height (logical pixels, keyboard excluded) the bar scrolls.
+  static const compactHeight = 480.0;
 }
 
 /// A filter chip for [ListFilterBar]. Unset it shows just its [label]

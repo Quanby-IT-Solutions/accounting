@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -633,64 +634,66 @@ class PaperSourceCopyScreen extends ConsumerWidget {
         }
         return StateView(viewStateForError(error), onRetry: retry);
       },
-      data: (bytes) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            container: true,
-            label:
-                'Copy, not an original scan. Generated from the saved paper '
-                'facts; the paper original stays authoritative.',
-            excludeSemantics: true,
-            child: Material(
-              color: Theme.of(context).colorScheme.tertiaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      paperCopyLabel,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+      data: (bytes) => CappedHeader(
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              container: true,
+              label:
+                  'Copy, not an original scan. Generated from the saved paper '
+                  'facts; the paper original stays authoritative.',
+              excludeSemantics: true,
+              child: Material(
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        paperCopyLabel,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const Text(
-                      'Generated from the saved paper facts. The paper '
-                      'original stays authoritative.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+                      const Text(
+                        'Generated from the saved paper facts. The paper '
+                        'original stays authoritative.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              children: [
-                TextButton.icon(
-                  onPressed: () =>
-                      ref.read(pdfPlatformProvider).share(bytes, filename),
-                  icon: const Icon(Icons.ios_share),
-                  label: const Text('Share or save'),
-                ),
-                TextButton.icon(
-                  onPressed: () =>
-                      ref.read(pdfPlatformProvider).print(bytes, filename),
-                  icon: const Icon(Icons.print_outlined),
-                  label: const Text('Print'),
-                ),
-              ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    onPressed: () =>
+                        ref.read(pdfPlatformProvider).share(bytes, filename),
+                    icon: const Icon(Icons.ios_share),
+                    label: const Text('Share or save'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        ref.read(pdfPlatformProvider).print(bytes, filename),
+                    icon: const Icon(Icons.print_outlined),
+                    label: const Text('Print'),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Expanded(child: PdfPages(bytes: bytes)),
-        ],
+          ],
+        ),
+        body: PdfPages(bytes: bytes),
       ),
     );
   }

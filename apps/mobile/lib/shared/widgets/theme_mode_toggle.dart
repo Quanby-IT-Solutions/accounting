@@ -99,21 +99,18 @@ class ThemeModeIconButton extends ConsumerWidget {
         nextMode = ThemeMode.system;
     }
 
+    // REL-2: the label sits on the button's own semantics node (TalkBack and
+    // VoiceOver read it); a wrapping Tooltip widget does not label it.
+    final label = 'Theme: $displayName. Tap to change';
     final button = IconButton(
       icon: Icon(icon, size: size),
+      tooltip: showTooltip ? label : null,
       onPressed: () {
         ref.read(themeControllerProvider.notifier).setThemeMode(nextMode);
       },
     );
 
-    if (showTooltip) {
-      return Tooltip(
-        message: 'Theme: $displayName\nTap to change',
-        child: button,
-      );
-    }
-
-    return button;
+    return showTooltip ? button : Semantics(label: label, child: button);
   }
 }
 

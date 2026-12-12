@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -381,53 +382,55 @@ class OfflineNoticeScreen extends ConsumerWidget {
       },
       data: (bytes) {
         final filename = '${notice?.documentNo ?? 'notice-$noticeId'}.pdf';
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (notice != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        notice.documentName,
-                        style: Theme.of(context).textTheme.titleMedium,
+        return CappedHeader(
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (notice != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          notice.documentName,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
+                      _Fact('Notice', notice.documentNo),
+                      _Fact('Offline reference', notice.provisionalNumber),
+                      _Fact('Server serial', notice.finalNumber),
+                      _Fact('Reason', notice.reason),
+                      _Fact('Outcome', notice.outcome),
+                    ],
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () =>
+                          ref.read(pdfPlatformProvider).share(bytes, filename),
+                      icon: const Icon(Icons.ios_share),
+                      label: const Text('Share or save'),
                     ),
-                    _Fact('Notice', notice.documentNo),
-                    _Fact('Offline reference', notice.provisionalNumber),
-                    _Fact('Server serial', notice.finalNumber),
-                    _Fact('Reason', notice.reason),
-                    _Fact('Outcome', notice.outcome),
+                    TextButton.icon(
+                      onPressed: () =>
+                          ref.read(pdfPlatformProvider).print(bytes, filename),
+                      icon: const Icon(Icons.print_outlined),
+                      label: const Text('Print'),
+                    ),
                   ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                children: [
-                  TextButton.icon(
-                    onPressed: () =>
-                        ref.read(pdfPlatformProvider).share(bytes, filename),
-                    icon: const Icon(Icons.ios_share),
-                    label: const Text('Share or save'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () =>
-                        ref.read(pdfPlatformProvider).print(bytes, filename),
-                    icon: const Icon(Icons.print_outlined),
-                    label: const Text('Print'),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(child: PdfPages(bytes: bytes)),
-          ],
+            ],
+          ),
+          body: PdfPages(bytes: bytes),
         );
       },
     );

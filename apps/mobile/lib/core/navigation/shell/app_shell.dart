@@ -361,8 +361,14 @@ class _ShellTraversal extends Action<Intent> {
   Object? invoke(Intent intent) {
     final nodes = ReadingOrderTraversalPolicy()
         .sortDescendants(
+          // REL-2: only the pages on view. A route covered by another (a
+          // detail over its list) is not laid out; its fields are hidden
+          // and must never take focus.
           root.traversalDescendants.where(
-            (node) => node is! FocusScopeNode && node.context != null,
+            (node) =>
+                node is! FocusScopeNode &&
+                node.context != null &&
+                (ModalRoute.isCurrentOf(node.context!) ?? true),
           ),
           root,
         )
