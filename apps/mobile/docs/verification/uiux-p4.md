@@ -67,20 +67,20 @@ computed on the phone that was not before.
 
 ## Decisions
 
-| Decision                                                                                                                                                                                                                                        | Kind                  |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| Browse public inspiration pages; no sign-in, sign-up or purchase; pictures stay out of the repo                                                                                                                                                 | Asked: approved       |
-| Packages `flutter_animate`, `animations`, and `fl_chart` only with a server series                                                                                                                                                              | Asked: approved       |
-| Microcopy for clarity (one change: the empty Offline Queue's title)                                                                                                                                                                             | Asked: approved       |
-| Console check: logcat and the device tests' network log                                                                                                                                                                                         | Standing              |
-| Branch: pushed to `mobile-app`, no PR                                                                                                                                                                                                           | Standing              |
-| **`flutter_animate` not added.** Its widget starts a timer when it is built, which fails every test that shows a screen for one frame (found on `navigation_shell_test`). The one entrance uses a built-in tween instead                        | Mine                  |
-| **`fl_chart` not added.** The dashboard report has totals only, no series                                                                                                                                                                       | Mine (goal)           |
-| **Transitions paint no fill.** The package's default filled a box in a non-brand colour between a screen's rows and the shell's surface, which also hid their ink (caught on the device, then pinned by a test with a red check)                | Mine                  |
-| **Rows change layout only when the title would be cut,** so the standard two-line row keeps its 76 px (an existing test)                                                                                                                        | Mine                  |
-| **Research ran through a reader, not a browser tab.** m3.material.io, Apple's HIG and the screenshot libraries could not be read; the limits are stated in `docs/design-inspiration.md`                                                         | Mine                  |
-| **A capture tool was added** (`integration_test/screen_capture_test.dart`): every screen, light and dark, 360x640 and the device's size, sent to a receiver on the developer's machine. It asserts nothing and is skipped without `CAPTURE_URL` | Mine                  |
-| **`.ruler/mobile-rules.md` gained a rule bullet** (layout, status and motion), so `ruler apply` was run                                                                                                                                         | Mine (a rule changed) |
+| Decision                                                                                                                                                                                                                                                                                           | Kind                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Browse public inspiration pages; no sign-in, sign-up or purchase; pictures stay out of the repo                                                                                                                                                                                                    | Asked: approved       |
+| Packages `flutter_animate`, `animations`, and `fl_chart` only with a server series                                                                                                                                                                                                                 | Asked: approved       |
+| Microcopy for clarity (one change: the empty Offline Queue's title)                                                                                                                                                                                                                                | Asked: approved       |
+| Console check: logcat and the device tests' network log                                                                                                                                                                                                                                            | Standing              |
+| Branch: pushed to `mobile-app`, no PR                                                                                                                                                                                                                                                              | Standing              |
+| **`flutter_animate` not added.** Its widget starts a timer when it is built, which fails every test that shows a screen for one frame (found on `navigation_shell_test`). The one entrance uses a built-in tween instead                                                                           | Mine                  |
+| **`fl_chart` not added.** The dashboard report has totals only, no series                                                                                                                                                                                                                          | Mine (goal)           |
+| **Transitions paint no fill.** The package's default filled a box in a non-brand colour between a screen's rows and the shell's surface, which also hid their ink (caught on the device, then pinned by a test with a red check)                                                                   | Mine                  |
+| **Rows change layout only when the title would be cut,** so the standard two-line row keeps its 76 px (an existing test)                                                                                                                                                                           | Mine                  |
+| **Research ran through a page reader, not a browser tab** (the Chrome extension was not connected), in two passes. Every area has three or more shipped products; pages that need JavaScript and the screenshot libraries could not be read. The limits are stated in `docs/design-inspiration.md` | Mine                  |
+| **A capture tool was added** (`integration_test/screen_capture_test.dart`): every screen, light and dark, 360x640 and the device's size, sent to a receiver on the developer's machine. It asserts nothing and is skipped without `CAPTURE_URL`                                                    | Mine                  |
+| **`.ruler/mobile-rules.md` gained a rule bullet** (layout, status and motion), so `ruler apply` was run                                                                                                                                                                                            | Mine (a rule changed) |
 
 ### Packages
 
@@ -199,13 +199,12 @@ Downtime Report)
     Report keeps its four buttons (18): moving them changes screens that
     several tests walk; left for a ticket that may update those tests.
   - No dashboard trend (17): needs a series from the server.
-- **Inspiration:** the references were read through a page reader, not in a
-  browser tab, and several sources could not be read at all (m3.material.io,
-  Apple's HIG, Mobbin, Page Flows, Refero, and most of the named finance
-  apps). Five areas have fewer than three shipped-app references. The limits
-  are listed in `docs/design-inspiration.md`. Next action: an owner or
-  designer with a Mobbin account can check the Philippine apps (GCash, Maya)
-  for patterns worth a follow-up.
+- **Inspiration:** every area has three or more shipped-product references,
+  but they are the vendors' own pages read through a page reader, not
+  screens seen in a browser tab: the Chrome extension was not connected.
+  m3.material.io, Apple's HIG, Mobbin, Page Flows, Refero, GCash and Maya
+  were not read. Next action: with the extension connected (or a Mobbin
+  account), look at the Philippine apps for patterns worth a follow-up.
 - **Motion on a real phone:** the transitions were seen only through the
   tests and the emulator; nobody judged their feel on a device in the hand.
 - **VoiceOver on a physical iPhone:** not attempted (goal). It stays with
