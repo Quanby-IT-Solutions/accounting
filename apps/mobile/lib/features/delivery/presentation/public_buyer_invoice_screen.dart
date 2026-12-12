@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/delivery/data/public_buyer_invoice.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -50,7 +52,6 @@ class PublicBuyerInvoiceScreen extends ConsumerWidget {
         ? ref.watch(publicBuyerPdfProvider(token))
         : null;
     final ready = pdf?.value;
-    final theme = Theme.of(context);
     final expired =
         invoice.error is BuyerLinkExpired || pdf?.error is BuyerLinkExpired;
 
@@ -59,29 +60,7 @@ class PublicBuyerInvoiceScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         leading: CloseButton(onPressed: close),
-        title: Text(
-          expired || invoice.value == null
-              ? 'Invoice'
-              : 'Invoice ${invoice.value!.invoiceNo}',
-        ),
-        actions: [
-          if (ready != null && !expired) ...[
-            IconButton(
-              tooltip: 'Share or save',
-              icon: const Icon(Icons.ios_share),
-              onPressed: () => ref
-                  .read(pdfPlatformProvider)
-                  .share(ready.bytes, ready.fileName),
-            ),
-            IconButton(
-              tooltip: 'Print',
-              icon: const Icon(Icons.print_outlined),
-              onPressed: () => ref
-                  .read(pdfPlatformProvider)
-                  .print(ready.bytes, ready.fileName),
-            ),
-          ],
-        ],
+        title: const Text('Invoice'),
       ),
       body: SafeArea(
         child: expired
@@ -93,35 +72,118 @@ class PublicBuyerInvoiceScreen extends ConsumerWidget {
                   onRetry: () =>
                       ref.invalidate(publicBuyerInvoiceProvider(token)),
                 ),
-                data: (bound) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          'This link expires '
-                          '${formatManilaInstant(bound.expiresAt)}, '
-                          'Philippine time. It shows only this invoice.',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
+                data: (bound) => CappedHeader(
+                  header: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: _Summary(
+                      invoice: bound,
+                      onShare: ready == null
+                          ? null
+                          : () => ref
+                                .read(pdfPlatformProvider)
+                                .share(ready.bytes, ready.fileName),
+                      onPrint: ready == null
+                          ? null
+                          : () => ref
+                                .read(pdfPlatformProvider)
+                                .print(ready.bytes, ready.fileName),
                     ),
-                    Expanded(
-                      child: pdf!.when(
-                        loading: () => const StateView(ViewState.loading),
-                        error: (error, _) => StateView(
-                          viewStateForError(error),
-                          onRetry: () =>
-                              ref.invalidate(publicBuyerPdfProvider(token)),
-                        ),
-                        data: (file) => PdfPages(bytes: file.bytes),
-                      ),
+                  ),
+                  body: pdf!.when(
+                    loading: () => const StateView(ViewState.loading),
+                    error: (error, _) => StateView(
+                      viewStateForError(error),
+                      onRetry: () =>
+                          ref.invalidate(publicBuyerPdfProvider(token)),
                     ),
-                  ],
+                    data: (file) => PdfPages(bytes: file.bytes),
+                  ),
                 ),
               ),
+      ),
+    );
+  }
+}
+
+/// The invoice number, the one information line about the link, and Share
+/// and Print once the PDF is here. Nothing for staff.
+class _Summary extends StatelessWidget {
+  const _Summary({
+    required this.invoice,
+    required this.onShare,
+    required this.onPrint,
+  });
+
+  final PublicBuyerInvoice invoice;
+  final VoidCallback? onShare;
+  final VoidCallback? onPrint;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget action(
+      String label,
+      IconData icon,
+      VoidCallback onPressed, {
+      required bool filled,
+    }) => Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: (filled ? FilledButton.icon : OutlinedButton.icon)(
+        onPressed: onPressed,
+        icon: Icon(icon),
+        label: Text(label),
+      ),
+    );
+    return Material(
+      color: theme.colorScheme.surfaceContainer,
+      borderRadius: AppRadii.cardRadius,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Invoice ${invoice.invoiceNo}',
+                style: AppTypography.rowTitle(theme),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s4),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'This link expires '
+                '${formatManilaInstant(invoice.expiresAt)}, '
+                'Philippine time. It shows only this invoice.',
+                style: AppTypography.helper(theme),
+              ),
+            ),
+            if (onShare != null && onPrint != null) ...[
+              const SizedBox(height: AppSpacing.s12),
+              Wrap(
+                spacing: AppSpacing.s8,
+                runSpacing: AppSpacing.s8,
+                children: [
+                  action(
+                    'Share or save',
+                    Icons.ios_share,
+                    onShare!,
+                    filled: true,
+                  ),
+                  action(
+                    'Print',
+                    Icons.print_outlined,
+                    onPrint!,
+                    filled: false,
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
