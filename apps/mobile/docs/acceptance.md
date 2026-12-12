@@ -176,7 +176,7 @@ fix is merged and the row is run again.
 | Access | Assigned staff | PASS | PASS | `navigation_shell_test` (staff can invoice, not manage users or branches), `workspace_switch_test` AC3+AC5 (no switcher; a forced switch is refused) | — |
 | Access | Read-only | PASS | PASS | `navigation_shell_test` (a read-only workspace keeps views and loses every write) | — |
 | Access | Revoked assignment | PASS | PASS | `release_matrix_test`: the admin moves the staff member's branch; the old branch is refused (403), the session ends, and signing in again lands in the new branch | Found and fixed in REL-4: BUG-REL4-1 |
-| Access | Foreign company/branch IDs | PASS | PASS | `workspace_switch_test` (a forced seller switch is refused), `invoice_register_test` AC4 (another branch's invoice by an old link is refused, denied state) | — |
+| Access | Foreign company/branch IDs | PASS | PASS | `workspace_switch_test` (a forced seller switch is refused), `invoice_register_test` AC4 (another branch's invoice by an old link is refused, denied state; the whole file passes on Android and iOS) | — |
 | Access | Deep link without a page grant | PASS | PASS | `dashboard_test` AC5 (deep link without the grants shows denied; the server refuses with 403, audited) | — |
 | Access | Stale permission refresh | PASS | PASS | `navigation_shell_test` (a grant removed on the server ends that session on the next refresh; the next session no longer has it), `resume_revalidation_test` (grants re-read on resume) | — |
 | Session | Bad password | PASS | PASS | `release_matrix_test`: fixed "Incorrect email or password" message; no session; `failed_login` security events | — |
