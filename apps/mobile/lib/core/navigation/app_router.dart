@@ -208,9 +208,12 @@ String? appRedirect({
     return isOnStartup ? null : AppRoutes.startup;
   }
 
-  // 2. Leaving startup → wherever the session says.
+  // 2. Leaving startup → wherever the session says. A scan destination held
+  //    through a cold start is still remembered at sign-in (DLV-4).
   if (isOnStartup) {
-    return authenticated ? signedInHome : AppRoutes.login;
+    if (authenticated) return signedInHome;
+    final scan = target != null && isScanLinkPath(Uri.parse(target).path);
+    return _withReturnTo(AppRoutes.login, scan ? target : null);
   }
 
   // 3. Not authenticated → the code screen while a code is pending, else
@@ -298,6 +301,11 @@ GoRouter appRouter(Ref ref) {
         : const Allow(),
     redirect: (context, state) {
       String? rules(Uri uri, String location) {
+        // DLV-4: a scan link that launches the app waits on startup with its
+        // destination in `from`, so the session's answer can return to it.
+        if (!sessionChecked && isScanLinkPath(location)) {
+          return _withReturnTo(AppRoutes.startup, location);
+        }
         final authState = ref.read(authStateProvider);
         return appRedirect(
           location: location,
