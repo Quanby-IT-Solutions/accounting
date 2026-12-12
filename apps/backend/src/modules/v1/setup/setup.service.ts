@@ -394,8 +394,9 @@ export class SetupService {
 		})
 
 		if (step === "tax") {
+			const before = await this.savedTaxCodeBeforeStep(companyId, draft)
 			await this.ensureTaxConfigurations(companyId, draft)
-			await this.auditCreatedTaxCode(companyId, userId, draft)
+			await this.auditSavedTaxCode(companyId, userId, draft, before)
 		}
 
 		await this.markSavedSetupStep(companyId, userId, step)
@@ -1669,18 +1670,35 @@ export class SetupService {
 		}
 	}
 
-	private async auditCreatedTaxCode(companyId: string, userId: string, draft: SetupDraft = {}) {
+	/** The tax code a setup tax step is about to upsert, if it already exists. */
+	private async savedTaxCodeBeforeStep(companyId: string, draft: SetupDraft = {}) {
+		const code = stringValue(draft, "code", "")
+		const name = stringValue(draft, "name", "")
+		if (!code || !name) return null
+		return this.taxCodeSnapshot(companyId, { code }).catch(() => null)
+	}
+
+	/**
+	 * A setup tax step upserts: re-saving an existing code is an edit and is
+	 * audited with its values before and after; a new code is a create.
+	 */
+	private async auditSavedTaxCode(
+		companyId: string,
+		userId: string,
+		draft: SetupDraft = {},
+		before: QueryRow | null = null
+	) {
 		const code = stringValue(draft, "code", "")
 		const name = stringValue(draft, "name", "")
 		if (!code || !name) return
-		const created = await this.taxCodeSnapshot(companyId, { code }).catch(() => null)
+		const saved = await this.taxCodeSnapshot(companyId, { code }).catch(() => null)
 		await this.auditTaxCode(
 			companyId,
 			userId,
-			"Created",
-			Number(created?.id) || code,
-			null,
-			created ?? { code, name }
+			before ? "Edited" : "Created",
+			Number(saved?.id) || code,
+			before,
+			saved ?? { code, name }
 		)
 	}
 

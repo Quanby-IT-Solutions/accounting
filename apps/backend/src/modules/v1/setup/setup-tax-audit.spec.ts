@@ -11,9 +11,11 @@ jest.mock("@/common/security/workspace-context", () => ({
 }))
 
 // M1 (SET-4): every successful tax code change writes one audit row.
-function fixture() {
+function fixture({ existing = true }: { existing?: boolean } = {}) {
 	const service = new SetupService()
-	let record: Record<string, unknown> | null = {
+	let record: Record<string, unknown> | null = !existing
+		? null
+		: {
 		id: 3,
 		code: "VAT12",
 		name: "VAT 12%",
@@ -39,7 +41,17 @@ function fixture() {
 			record = null
 			return { rows: deleted ? [deleted] : [] }
 		}
-		if (sql.includes('INSERT INTO "tax_configurations"')) return { rows: [{ id: 3 }] }
+		if (sql.includes('INSERT INTO "tax_configurations"')) {
+			record = {
+				id: 3,
+				code: "VAT12",
+				name: "Renamed",
+				taxType: "vatable",
+				rate: "0.12",
+				status: "active",
+			}
+			return { rows: [{ id: 3 }] }
+		}
 		if (sql.includes("FOR UPDATE")) return { rows: record ? [{ ...record }] : [] }
 		return { rows: [] }
 	})
@@ -105,13 +117,27 @@ describe("tax code audit trail", () => {
 		])
 	})
 
-	it("records a create", async () => {
-		await fixture().saveStep({ step: "tax", draft }, "owner")
+	it("records a create when the setup tax step inserts a new code", async () => {
+		await fixture({ existing: false }).saveStep({ step: "tax", draft }, "owner")
 		expect(audits()).toEqual([
 			expect.objectContaining({
 				action: "create",
+				activity: "Created tax code VAT12",
 				oldValues: null,
 				newValues: expect.objectContaining({ code: "VAT12" }),
+			}),
+		])
+	})
+
+	it("records an edit when the setup tax step re-saves an existing code", async () => {
+		await fixture().saveStep({ step: "tax", draft }, "owner")
+		expect(audits()).toEqual([
+			expect.objectContaining({
+				action: "update",
+				activity: "Edited tax code VAT12",
+				entityId: "3",
+				oldValues: expect.objectContaining({ code: "VAT12", name: "VAT 12%" }),
+				newValues: expect.objectContaining({ code: "VAT12", name: "Renamed" }),
 			}),
 		])
 	})
