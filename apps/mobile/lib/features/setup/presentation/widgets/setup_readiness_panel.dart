@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -169,6 +170,18 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
           Text(readOnlyReason, style: theme.textTheme.bodySmall),
         ],
         const SizedBox(height: 12),
+        // Each step's status is also said in words below.
+        ExcludeSemantics(
+          child: LinearProgressIndicator(
+            value:
+                OnboardingStep.values
+                    .where((s) => readiness.steps[s] == StepStatus.saved)
+                    .length /
+                OnboardingStep.values.length,
+            borderRadius: AppRadii.smallRadius,
+          ),
+        ),
+        const SizedBox(height: 8),
         for (final step in OnboardingStep.values)
           _StepRow(
             step: step,
@@ -228,7 +241,13 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
         children: [
           Semantics(
             header: true,
-            child: Text(title, style: theme.textTheme.titleMedium),
+            child: Text(
+              title,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
           const SizedBox(height: 8),
           ...children,

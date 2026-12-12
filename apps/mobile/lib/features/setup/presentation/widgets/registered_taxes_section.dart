@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/registered_tax.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 
@@ -50,82 +51,86 @@ class RegisteredTaxesSection extends StatelessWidget {
           const Text('No registered taxes'),
         ],
         for (final (index, row) in rows.indexed)
-          Card(
+          Padding(
             key: ValueKey(row.id),
-            margin: const EdgeInsets.only(top: 12),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Registered tax ${index + 1}',
-                          style: theme.textTheme.titleSmall,
+            padding: const EdgeInsets.only(top: 12),
+            child: Material(
+              color: theme.colorScheme.surface,
+              borderRadius: AppRadii.tileRadius,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Registered tax ${index + 1}',
+                            style: theme.textTheme.titleSmall,
+                          ),
                         ),
-                      ),
-                      if (canChange)
-                        IconButton(
-                          tooltip: 'Remove registered tax ${index + 1}',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: enabled
-                              ? () => onChanged([
-                                  for (final other in rows)
-                                    if (other.id != row.id) other,
-                                ])
-                              : null,
-                        ),
-                    ],
-                  ),
-                  if (errors['registeredTaxTypes.$index'] ??
-                          errors['registeredTaxTypes.$index.id']
-                      case final text?)
-                    Text(text, style: error),
-                  for (final (key, label, maxLength) in registeredTaxColumns)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: key == 'filingStartDate'
-                          ? CalendarDateField(
-                              key: ValueKey('${row.id}.$key'),
-                              label: label,
-                              initialValue: row[key],
-                              enabled: enabled,
-                              maxLength: maxLength,
-                              helperText: 'YYYY-MM-DD',
-                              errorText:
-                                  errors['registeredTaxTypes.$index.$key'],
-                              errorMaxLines: 3,
-                              clearable: true,
-                              onChanged: (value) => onChanged([
-                                for (final other in rows)
-                                  other.id == row.id
-                                      ? other.set(key, value)
-                                      : other,
-                              ]),
-                            )
-                          : TextFormField(
-                              key: ValueKey('${row.id}.$key'),
-                              initialValue: row[key],
-                              enabled: enabled,
-                              maxLength: maxLength,
-                              decoration: InputDecoration(
-                                labelText: label,
-                                counterText: '',
+                        if (canChange)
+                          IconButton(
+                            tooltip: 'Remove registered tax ${index + 1}',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: enabled
+                                ? () => onChanged([
+                                    for (final other in rows)
+                                      if (other.id != row.id) other,
+                                  ])
+                                : null,
+                          ),
+                      ],
+                    ),
+                    if (errors['registeredTaxTypes.$index'] ??
+                            errors['registeredTaxTypes.$index.id']
+                        case final text?)
+                      Text(text, style: error),
+                    for (final (key, label, maxLength) in registeredTaxColumns)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: key == 'filingStartDate'
+                            ? CalendarDateField(
+                                key: ValueKey('${row.id}.$key'),
+                                label: label,
+                                initialValue: row[key],
+                                enabled: enabled,
+                                maxLength: maxLength,
+                                helperText: 'YYYY-MM-DD',
                                 errorText:
                                     errors['registeredTaxTypes.$index.$key'],
                                 errorMaxLines: 3,
-                                border: const OutlineInputBorder(),
+                                clearable: true,
+                                onChanged: (value) => onChanged([
+                                  for (final other in rows)
+                                    other.id == row.id
+                                        ? other.set(key, value)
+                                        : other,
+                                ]),
+                              )
+                            : TextFormField(
+                                key: ValueKey('${row.id}.$key'),
+                                initialValue: row[key],
+                                enabled: enabled,
+                                maxLength: maxLength,
+                                decoration: InputDecoration(
+                                  labelText: label,
+                                  counterText: '',
+                                  errorText:
+                                      errors['registeredTaxTypes.$index.$key'],
+                                  errorMaxLines: 3,
+                                  border: const OutlineInputBorder(),
+                                ),
+                                onChanged: (value) => onChanged([
+                                  for (final other in rows)
+                                    other.id == row.id
+                                        ? other.set(key, value)
+                                        : other,
+                                ]),
                               ),
-                              onChanged: (value) => onChanged([
-                                for (final other in rows)
-                                  other.id == row.id
-                                      ? other.set(key, value)
-                                      : other,
-                              ]),
-                            ),
-                    ),
-                ],
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
