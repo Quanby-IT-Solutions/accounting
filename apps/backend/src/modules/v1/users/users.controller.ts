@@ -109,6 +109,8 @@ export class UsersController {
 		})
 	}
 
+	@RequireUserAdministration()
+	@AuditPageDenial(STAFF_ACCOUNT_AUDIT)
 	@Implement(v1.users.delete)
 	async deleteUser(@Session() session: UserSession) {
 		return implement(v1.users.delete).handler(async ({ input }) => {
