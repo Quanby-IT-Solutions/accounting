@@ -186,6 +186,12 @@ class _LineTaxState extends State<_LineTax> {
     final notAllowed = line.taxConfigId != null && selected == null;
     final vatable = selected == null || selected.taxType == 'vatable';
     final discountErrors = controller.lineFieldErrors(index, 'discountAmount');
+    // R2-F5: the server's reason shows on the treatment it is about.
+    final taxErrors = [
+      if (notAllowed)
+        'This treatment isn’t allowed for this seller. Pick one.',
+      ...controller.lineFieldErrors(index, 'taxConfigId'),
+    ];
     final server = widget.server;
     return Card(
       child: Padding(
@@ -205,10 +211,7 @@ class _LineTaxState extends State<_LineTax> {
               decoration: InputDecoration(
                 labelText: 'Tax treatment',
                 border: const OutlineInputBorder(),
-                errorText: notAllowed
-                    ? 'This treatment isn\u2019t allowed for this seller. '
-                          'Pick one.'
-                    : null,
+                errorText: taxErrors.isEmpty ? null : taxErrors.join(' '),
                 errorMaxLines: 3,
               ),
               items: [

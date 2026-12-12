@@ -163,7 +163,7 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
               title: Text(customer.name),
               subtitle: Text(
                 isWalkIn(customer)
-                    ? '${customer.customerNo} · Walk-in · Protected, '
+                    ? '${customer.customerNo} · Walk-in · Cash Only · Protected,'
                           'can\u2019t be edited'
                     : '${customer.customerNo} · ${customer.type}'
                           '${customer.text('tin').isEmpty ? '' : ' · TIN ${customer.text('tin')}'}',

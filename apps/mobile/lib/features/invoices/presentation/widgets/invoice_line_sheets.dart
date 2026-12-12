@@ -4,6 +4,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/invoices/data/inline_item.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -20,8 +21,16 @@ Future<LinePick?> addFreeTextLine(BuildContext context, WidgetRef ref) =>
 
 /// Opens the inline item sheet. Returns the saved item, once, or `null`
 /// when nothing was saved, it was dismissed, or the workspace changed.
-Future<CatalogItem?> createItemInline(BuildContext context, WidgetRef ref) =>
-    _open(context, ref, const InlineItemSheet());
+/// The returned item carries the picked treatment as `taxConfigId`.
+Future<CatalogItem?> createItemInline(
+  BuildContext context,
+  WidgetRef ref, {
+  String sellerVatRegistrationType = '',
+}) => _open(
+  context,
+  ref,
+  InlineItemSheet(sellerVatRegistrationType: sellerVatRegistrationType),
+);
 
 /// Whether the inline item is offered: `setup.catalog.manage` (AC3).
 bool canCreateItemInline(Access? access) =>
@@ -154,7 +163,10 @@ class _FreeTextLineSheetState extends ConsumerState<FreeTextLineSheet> {
 /// only the fields filled. Offered with `setup.catalog.manage` only; a
 /// forced open without it shows the denied state and sends nothing (AC3).
 class InlineItemSheet extends ConsumerStatefulWidget {
-  const InlineItemSheet({super.key});
+  const InlineItemSheet({super.key, this.sellerVatRegistrationType = ''});
+
+  /// The seller's registration; it limits the tax treatments offered.
+  final String sellerVatRegistrationType;
 
   @override
   ConsumerState<InlineItemSheet> createState() => _InlineItemSheetState();
@@ -176,6 +188,7 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
     },
   );
   String? _type;
+  String? _taxId;
 
   @override
   void dispose() {
@@ -186,8 +199,9 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
     super.dispose();
   }
 
-  Map<String, Object?> _body(String type) => quickCreateBody(
+  Map<String, Object?> _body(String type, String? taxId) => quickCreateBody(
     type: type,
+    taxConfigId: taxId,
     name: _text['name']!.text,
     unitPrice: _text['unitPrice']!.text,
     unit: _text['unit']!.text,
@@ -210,6 +224,12 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
         ? newItemTypes
         : scopeTypes;
     final type = types.contains(_type) ? _type! : types.first;
+    final taxes = ref.watch(invoiceTaxOptionsProvider);
+    final seller = widget.sellerVatRegistrationType;
+    final allowed = allowedTaxOptions(taxes.value ?? const [], seller);
+    final taxId = allowed.any((tax) => tax.id == _taxId)
+        ? _taxId
+        : defaultTaxOption(allowed, seller)?.id;
     final theme = Theme.of(context);
     return ListenableBuilder(
       listenable: _controller,
@@ -267,6 +287,42 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
             ),
             field('unit', 'Unit (optional)'),
             field('sku', 'SKU (optional)'),
+            if (allowed.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: DropdownButtonFormField<String>(
+                  key: const ValueKey('inline-item-tax'),
+                  initialValue: taxId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Tax treatment',
+                    border: const OutlineInputBorder(),
+                    errorText: c.fieldError('taxConfigId'),
+                    errorMaxLines: 3,
+                  ),
+                  items: [
+                    for (final tax in allowed)
+                      DropdownMenuItem(
+                        value: tax.id,
+                        child: Text(
+                          taxOptionLabel(tax, nonVatSeller: seller == 'non_vat'),
+                        ),
+                      ),
+                  ],
+                  onChanged: locked
+                      ? null
+                      : (id) => setState(() => _taxId = id),
+                ),
+              )
+            else if (taxes.hasError)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'The tax treatments could not be loaded. Pick one on the '
+                  'invoice line.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
             if (c.message != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -295,7 +351,10 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
               ),
             ] else
               FilledButton(
-                onPressed: () => c.save(_body(type)),
+                // The treatment is part of the item: wait for the list.
+                onPressed: taxes.isLoading && !taxes.hasValue
+                    ? null
+                    : () => c.save(_body(type, taxId)),
                 child: Text(
                   c.phase == InlineItemPhase.lost ? 'Save again' : 'Save item',
                 ),
