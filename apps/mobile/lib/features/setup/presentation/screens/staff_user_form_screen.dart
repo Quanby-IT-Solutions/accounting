@@ -7,12 +7,16 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/domain/password_policy.dart';
 import 'package:mobile/features/setup/data/staff_users.dart';
 import 'package:mobile/features/setup/presentation/providers/staff_users_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 final _emailShape = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
@@ -43,6 +47,8 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
   String? _banner;
   bool _busy = false;
   Object? _workspace;
+  final _anchors = <String, GlobalKey>{};
+  final _bannerAnchor = GlobalKey();
 
   /// The intent's key and the body it stands for, kept until the server
   /// answers (P08, P09). The temporary password is never part of that copy;
@@ -75,7 +81,46 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     _position = TextEditingController(text: user?.position);
     _role = user == null ? accountantRole : _savedRole;
     _workspace = ref.read(currentWorkspaceProvider);
+    // The footer status and the discard guard follow the typed text.
+    for (final controller in [
+      _email,
+      _name,
+      _fullname,
+      _username,
+      _position,
+      _password,
+    ]) {
+      controller.addListener(() => setState(() {}));
+    }
   }
+
+  bool get _dirty {
+    final user = _saved;
+    return _email.text != (user?.email ?? '') ||
+        _name.text != (user?.name ?? '') ||
+        _fullname.text != (user?.fullname ?? '') ||
+        _username.text != (user?.username ?? '') ||
+        _position.text != (user?.position ?? '') ||
+        _password.text.isNotEmpty ||
+        _branchId != null ||
+        _role != (user == null ? accountantRole : _savedRole);
+  }
+
+  GlobalKey _anchor(String key) => _anchors.putIfAbsent(key, GlobalKey.new);
+
+  /// Brings the first field in error, else the banner, into view.
+  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    var target = _bannerAnchor.currentContext;
+    for (final key in ['email', 'name', 'password', 'branchId']) {
+      final field = _anchors[key]?.currentContext;
+      if (_errors.containsKey(key) && field != null) {
+        target = field;
+        break;
+      }
+    }
+    if (target != null) revealFirstError(target);
+  });
 
   @override
   void dispose() {
@@ -117,7 +162,10 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
           ? null
           : 'Not saved. Check the highlighted fields.';
     });
-    if (errors.isNotEmpty) return;
+    if (errors.isNotEmpty) {
+      _reveal();
+      return;
+    }
     final optional = {
       'fullname': (_fullname.text.trim(), user?.fullname),
       'username': (_username.text.trim(), user?.username),
@@ -219,6 +267,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
               : 'Not saved. Your entries are kept. Try again.';
         }
       });
+      _reveal();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -229,7 +278,12 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     // A switch closes the form: nothing typed for another company is kept
     // or sent (P03).
     ref.listen(currentWorkspaceProvider, (_, next) {
-      if (next != _workspace && mounted) Navigator.of(context).maybePop();
+      if (next == _workspace || !mounted) return;
+      // Anything open above the form (a menu, the confirmation) closes too.
+      final route = ModalRoute.of(context);
+      Navigator.of(context)
+        ..popUntil((r) => r == route)
+        ..pop();
     });
     final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
@@ -250,126 +304,169 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly &&
         !platformOnly;
-    return Scaffold(
-      appBar: AppBar(title: Text(user == null ? 'Add user' : 'User')),
-      // Not a lazy list: a field scrolled away must keep its place.
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (availability != ActionAvailability.enabled)
-              _note(
-                disabledReason(availability) ??
-                    'Only a company Admin can manage users.',
-              ),
-            if (platformOnly)
-              _note('Platform administrator accounts are managed elsewhere.'),
-            if (user != null && user.isSuspended)
-              _note('This user is deactivated and can not sign in.'),
-            _field(_email, 'email', 'Email', canEdit, email: true),
-            if (self) _note('Changing your own email signs you out.'),
-            _field(_name, 'name', 'Display name', canEdit),
-            _field(_fullname, 'fullname', 'Full name', canEdit),
-            _field(_username, 'username', 'Username', canEdit),
-            _field(_position, 'position', 'Position', canEdit),
-            if (user == null) ...[
-              TextFormField(
-                key: const ValueKey('password'),
-                controller: _password,
-                enabled: canEdit,
-                obscureText: !_showPassword,
-                autocorrect: false,
-                enableSuggestions: false,
-                // Not the signed-in Admin's password: no autofill or saving.
-                keyboardType: TextInputType.visiblePassword,
-                autofillHints: const [],
-                enableIMEPersonalizedLearning: false,
-                // The server's receipt ignores the password, so a changed one
-                // must not reuse the key.
-                onChanged: (_) => _keyBody = null,
-                decoration: InputDecoration(
-                  labelText: 'Temporary password',
-                  helperText:
-                      '12 to 128 characters with upper and lower case, a '
-                      'number and a symbol. Changed at first sign-in.',
-                  helperMaxLines: 3,
-                  errorText: _errors['password'],
-                  errorMaxLines: 3,
-                  border: const OutlineInputBorder(),
-                  suffixIcon: IconButton(
-                    tooltip: _showPassword ? 'Hide password' : 'Show password',
-                    onPressed: () =>
-                        setState(() => _showPassword = !_showPassword),
-                    icon: Icon(
-                      _showPassword ? Icons.visibility_off : Icons.visibility,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            DropdownButtonFormField<String>(
-              key: const ValueKey('role'),
-              initialValue: _role,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: 'Role',
-                helperText: self ? 'You can not change your own role.' : null,
-                border: const OutlineInputBorder(),
-              ),
-              items: const [
-                DropdownMenuItem(value: adminRole, child: Text('Admin')),
-                DropdownMenuItem(
-                  value: accountantRole,
-                  child: Text('Accountant'),
-                ),
-              ],
-              onChanged: canEdit && !self
-                  ? (value) => setState(() => _role = value)
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            ..._branch(canEdit),
-            if (user == null && _role == accountantRole)
-              _note(
-                'A new Accountant starts with the standard Accountant pages.',
-              ),
-            if (_banner case final banner?)
+    final banner = _banner;
+    final deactivate = shown && user != null && !self && !user.isSuspended;
+    final footer = shown
+        ? <Widget>[
+            if (user != null || _dirty) ...[
               Semantics(
                 liveRegion: true,
+                container: true,
                 child: Text(
-                  banner,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
+                  _dirty ? 'Unsaved changes' : 'All changes saved',
+                  style: AppTypography.helper(theme),
                 ),
               ),
-            const SizedBox(height: 12),
-            if (shown) ...[
-              FilledButton(
-                onPressed: canEdit ? _save : null,
-                child: Text(
-                  _busy
-                      ? 'Saving…'
-                      : user == null
-                      ? 'Create user'
-                      : 'Save user',
-                ),
-              ),
-              if (user != null && !self && !user.isSuspended) ...[
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: canEdit ? _deactivate : null,
-                  child: const Text('Deactivate user'),
-                ),
-              ],
+              const SizedBox(height: 8),
             ],
+            FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: canEdit ? _save : null,
+              child: Text(
+                _busy
+                    ? 'Saving…'
+                    : user == null
+                    ? 'Create user'
+                    : 'Save user',
+              ),
+            ),
+          ]
+        : const <Widget>[];
+    final sections = <Widget>[
+      if (banner != null) FormErrorBanner(key: _bannerAnchor, message: banner),
+      if (availability != ActionAvailability.enabled)
+        _note(
+          disabledReason(availability) ??
+              'Only a company Admin can manage users.',
+        ),
+      if (platformOnly)
+        _note('Platform administrator accounts are managed elsewhere.'),
+      FormSection(
+        title: 'Account',
+        children: [
+          _field(_email, 'email', 'Email', canEdit, email: true),
+          if (self) _note('Changing your own email signs you out.'),
+          _field(_name, 'name', 'Display name', canEdit),
+          _field(_fullname, 'fullname', 'Full name', canEdit),
+          _field(_username, 'username', 'Username', canEdit),
+          _field(_position, 'position', 'Position', canEdit),
+          DropdownButtonFormField<String>(
+            key: const ValueKey('role'),
+            initialValue: _role,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'Role',
+              helperText: self ? 'You can not change your own role.' : null,
+              helperMaxLines: 3,
+            ),
+            items: const [
+              DropdownMenuItem(value: adminRole, child: Text('Admin')),
+              DropdownMenuItem(
+                value: accountantRole,
+                child: Text('Accountant'),
+              ),
+            ],
+            onChanged: canEdit && !self
+                ? (value) => setState(() => _role = value)
+                : null,
+          ),
+          ..._branch(canEdit),
+          if (user == null && _role == accountantRole)
+            _note(
+              'A new Accountant starts with the standard Accountant pages.',
+            ),
+        ],
+      ),
+      if (user == null)
+        FormSection(
+          title: 'Password',
+          children: [_passwordField(theme, canEdit)],
+        ),
+      if (user != null && (user.isSuspended || deactivate))
+        FormSection(
+          title: 'Status',
+          children: [
+            if (user.isSuspended)
+              _note('This user is deactivated and can not sign in.'),
+            if (deactivate)
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                ),
+                onPressed: canEdit ? _deactivate : null,
+                child: const Text('Deactivate user'),
+              ),
           ],
+        ),
+    ];
+    return UnsavedChangesGuard(
+      dirty: canEdit && _dirty,
+      child: Scaffold(
+        appBar: AppBar(title: Text(user == null ? 'Add user' : 'User')),
+        body: ActionFooterLayout(
+          actions: footer,
+          // Not lazy: a field scrolled away must keep its place.
+          builder: (context, inline) => ListView(
+            padding: const EdgeInsets.all(16),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < sections.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 16),
+                    sections[i],
+                  ],
+                  ...inline,
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+
+  Widget _passwordField(ThemeData theme, bool canEdit) => Column(
+    key: _anchor('password'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextFormField(
+        key: const ValueKey('password'),
+        controller: _password,
+        enabled: canEdit,
+        obscureText: !_showPassword,
+        autocorrect: false,
+        enableSuggestions: false,
+        // Not the signed-in Admin's password: no autofill or saving.
+        keyboardType: TextInputType.visiblePassword,
+        autofillHints: const [],
+        enableIMEPersonalizedLearning: false,
+        // The server's receipt ignores the password, so a changed one
+        // must not reuse the key.
+        onChanged: (_) => _keyBody = null,
+        decoration: InputDecoration(
+          labelText: 'Temporary password',
+          errorText: _errors['password'],
+          errorMaxLines: 3,
+          suffixIcon: IconButton(
+            tooltip: _showPassword ? 'Hide password' : 'Show password',
+            onPressed: () => setState(() => _showPassword = !_showPassword),
+            icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+          ),
+        ),
+      ),
+      // Stays in view beside an error (UIUX P6).
+      const SizedBox(height: 4),
+      Text(
+        '12 to 128 characters with upper and lower case, a number and a '
+        'symbol. Changed at first sign-in.',
+        style: AppTypography.helper(theme),
+      ),
+    ],
+  );
 
   List<Widget> _branch(bool canEdit) {
     if (_role == adminRole) {
@@ -389,22 +486,24 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     }
     return switch (branches) {
       AsyncData(:final value) => [
-        DropdownButtonFormField<int>(
-          key: const ValueKey('branch'),
-          initialValue: _branchId,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: 'Branch',
-            errorText: _errors['branchId'],
-            border: const OutlineInputBorder(),
+        KeyedSubtree(
+          key: _anchor('branchId'),
+          child: DropdownButtonFormField<int>(
+            key: const ValueKey('branch'),
+            initialValue: _branchId,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'Branch',
+              errorText: _errors['branchId'],
+              errorMaxLines: 3,
+            ),
+            items: [
+              for (final branch in value)
+                DropdownMenuItem(value: branch.id, child: Text(branch.label)),
+            ],
+            onChanged: canEdit ? (id) => setState(() => _branchId = id) : null,
           ),
-          items: [
-            for (final branch in value)
-              DropdownMenuItem(value: branch.id, child: Text(branch.label)),
-          ],
-          onChanged: canEdit ? (id) => setState(() => _branchId = id) : null,
         ),
-        const SizedBox(height: 12),
       ],
       AsyncError() => [
         _note('Branches could not be loaded.'),
@@ -413,14 +512,12 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
           child: const Text('Retry'),
         ),
       ],
-      _ => const [LinearProgressIndicator(), SizedBox(height: 12)],
+      _ => const [LinearProgressIndicator()],
     };
   }
 
-  Widget _note(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Text(text, style: Theme.of(context).textTheme.bodySmall),
-  );
+  Widget _note(String text) =>
+      Text(text, style: AppTypography.helper(Theme.of(context)));
 
   Widget _field(
     TextEditingController controller,
@@ -428,8 +525,8 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     String label,
     bool enabled, {
     bool email = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
+  }) => KeyedSubtree(
+    key: _anchor(key),
     child: TextFormField(
       key: ValueKey(key),
       controller: controller,
@@ -439,7 +536,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
       decoration: InputDecoration(
         labelText: label,
         errorText: _errors[key],
-        border: const OutlineInputBorder(),
+        errorMaxLines: 3,
       ),
     ),
   );
