@@ -111,3 +111,41 @@ tree.
 - **TalkBack on an Android phone:** the same screens and the same checks.
 - **Recording:** the person, the device, the OS version, the app build, and
   "all good" or the issues found, in the REL-5 sign-off record.
+
+## Upgrade, reinstall and device migration rehearsal (REL-3)
+
+Run before each release (guide §11). How it works:
+[`install-upgrade.md`](install-upgrade.md). The device tests are
+`integration_test/install_rehearsal_capture_test.dart` (build N) and
+`integration_test/install_rehearsal_test.dart` (`REL3_PHASE=upgrade` or
+`reinstall`, build N+1).
+
+1. **Capture (build N):** check out the released commit (for example in a
+   git worktree), copy the capture test into it, and run it with
+   `--no-uninstall`, so the app and its data stay on the device. It signs
+   in as branch staff, caches the register and captures one offline draft.
+   Note the printed `draft`, `env` and `user`.
+2. **Upgrade (build N+1):** run `install_rehearsal_test.dart` with
+   `--no-uninstall`, `REL3_PHASE=upgrade`, `REL3_DRAFT`, `REL3_ENV` and
+   `REL3_USER`.
+   - The install guard must say `upgraded`.
+   - The draft must be intact (`captured`) and the cache rows present.
+   - The file must still be SQLCipher, with no plaintext.
+   - The app must start signed in.
+3. **Reinstall:** on iOS, first run `REL3_PHASE=seed-keychain` (or a real
+   sign-in), so the Keychain holds a session. Then uninstall the app (`adb uninstall`, or `xcrun simctl
+   uninstall` on iOS), then run `REL3_PHASE=reinstall`.
+   - The guard must say `fresh` and leave no secure storage and no local
+     database.
+   - Sign-in must show the server's register, with no drafts.
+   - No terminal, branch or series write may appear in the network log.
+
+`flutter test` uninstalls the app after an integration run by default; pass
+`--no-uninstall` in steps 1 and 2, or the upgrade finds an empty install.
+
+### Rehearsal record
+
+| Date | Device | Build N → N+1 | Upgrade | Reinstall / new phone | By |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | Android emulator (Pixel 8 Pro, Android 17) | `12c907e8` → REL-3 | PASS: guard `upgraded`; draft `OFF-REL3-mxk33vh5` intact (`captured`), schema 4, SQLCipher, no plaintext; started signed in | PASS: guard `fresh`, 0 leftover keys; sign-in showed the register (`0000770001`), 0 drafts; only GETs plus the sign-in, all 2xx; 0 Flutter errors | Claude (REL-3) |
+| 2026-12-12 | iPhone 17 simulator (iOS) | REL-3 | — | PASS: seeded Keychain (3 keys), `simctl uninstall` (confirmed gone), reinstall: the Keychain still held 3 keys; guard `fresh` wiped them; no local database | Claude (REL-3) |

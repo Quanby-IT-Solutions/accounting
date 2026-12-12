@@ -7,6 +7,7 @@ import 'package:mobile/services/analytics/analytics_service.dart';
 import 'package:mobile/services/observability/sentry_scrub.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/services/storage/install_guard.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -49,6 +50,13 @@ Future<void> _bootstrap() async {
 
   final sharedPreferences = await SharedPreferences.getInstance();
   final storage = SecureStorageService();
+  // REL-3: before anything reads the session or a database key, wipe what
+  // an uninstalled copy left in the Keychain (iOS). Upgrades keep all.
+  await InstallGuard(
+    preferences: sharedPreferences,
+    clearSecureStorage: storage.clearAll,
+    cacheRoot: appCacheRoot,
+  ).run();
   final apiClient = await createApiClient(storage);
 
   // Encrypted workspace cache (WSP-2). A purge an earlier run left

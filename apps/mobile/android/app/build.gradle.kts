@@ -22,6 +22,10 @@ val appLinkHosts: List<String> =
         .orEmpty()
 
 android {
+    // REL-3: the backup and device-transfer rules live in their own resource
+    // folder, so main/res/xml stays empty (no network security config there,
+    // privacy_manifest_test).
+    sourceSets["main"].res.srcDirs("src/main/res", "src/main/res-backup")
     // Kept in step with applicationId below; see the warning there.
     namespace = "com.quanby.einvoicing.dev"
     compileSdk = flutter.compileSdkVersion
