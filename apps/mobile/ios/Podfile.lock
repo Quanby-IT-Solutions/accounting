@@ -1,33 +1,29 @@
 PODS:
-  - Flutter (1.0.0)
-  - SQLCipher (4.10.0):
-    - SQLCipher/standard (= 4.10.0)
-  - SQLCipher/common (4.10.0)
-  - SQLCipher/standard (4.10.0):
-    - SQLCipher/common
-  - sqlcipher_flutter_libs (0.0.1):
+  - awesome_notifications (0.11.0):
     - Flutter
-    - SQLCipher (~> 4.10.0)
+    - IosAwnCore (~> 0.11.0)
+  - Flutter (1.0.0)
+  - IosAwnCore (0.11.0)
 
 DEPENDENCIES:
+  - awesome_notifications (from `.symlinks/plugins/awesome_notifications/ios`)
   - Flutter (from `Flutter`)
-  - sqlcipher_flutter_libs (from `.symlinks/plugins/sqlcipher_flutter_libs/ios`)
 
 SPEC REPOS:
   trunk:
-    - SQLCipher
+    - IosAwnCore
 
 EXTERNAL SOURCES:
+  awesome_notifications:
+    :path: ".symlinks/plugins/awesome_notifications/ios"
   Flutter:
     :path: Flutter
-  sqlcipher_flutter_libs:
-    :path: ".symlinks/plugins/sqlcipher_flutter_libs/ios"
 
 SPEC CHECKSUMS:
-  Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
-  SQLCipher: eb79c64049cb002b4e9fcb30edb7979bf4706dfc
-  sqlcipher_flutter_libs: ae224763b087bffb3a5955fe295a1c460d458cb1
+  awesome_notifications: 8291dd4082db761556cd8bf7977567f5c960c87e
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+  IosAwnCore: 32019505f4a4909fa9079ee401b2c82aeeab78a8
 
-PODFILE CHECKSUM: 9c413188b36d359fcbe545ff091b84a4a69dda75
+PODFILE CHECKSUM: 68307bbcb29e8d1981bc08bba594149f295af1f1
 
 COCOAPODS: 1.17.0
