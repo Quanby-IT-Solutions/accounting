@@ -187,10 +187,14 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
         icon: walkIn ? Icons.lock_outline : Icons.person_outline,
         title: customer.name,
         subtitle: walkIn
-            ? '${customer.customerNo} · Walk-in · Cash Only'
+            ? customer.customerNo
             : '${customer.customerNo} · ${customer.type}'
                   '${tin.isEmpty ? '' : ' · TIN $tin'}',
-        thirdLine: walkIn ? 'Protected, can\u2019t be edited' : null,
+        // Under the row, where it wraps instead of being cut off.
+        footer: [
+          if (walkIn)
+            const Text('Walk-in · Cash Only · Protected, can\u2019t be edited'),
+        ],
         status: customer.arStatus == 'Blocked' ? 'Blocked' : null,
       );
     });
