@@ -256,12 +256,17 @@ class ActionFooterLayout extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: builder(context, [
-              if (!pinned && actions.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                column,
-              ],
-            ]),
+            // Its own semantics node: without it Flutter's semantics pass
+            // can fail while the screen above pops.
+            child: Semantics(
+              container: true,
+              child: builder(context, [
+                if (!pinned && actions.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  column,
+                ],
+              ]),
+            ),
           ),
           if (pinned && actions.isNotEmpty) StickyActionBar(child: column),
         ],

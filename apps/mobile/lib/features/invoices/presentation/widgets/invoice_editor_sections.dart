@@ -301,6 +301,7 @@ class _LineCardState extends State<_LineCard> {
     final index = widget.index;
     const keyboard = TextInputType.numberWithOptions(decimal: true);
     return Card(
+      color: Theme.of(context).colorScheme.surface,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Column(

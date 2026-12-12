@@ -23,6 +23,10 @@ const outcomeUnknownText =
     'Try again sends the same request, which the server posts only once.';
 const tryAgainLabel = 'Try again';
 
+/// Which part of a submit section to build: everything, the actions pinned
+/// in the screen's footer, or what stays in the scrolling form.
+enum SubmitPart { all, footer, body }
+
 /// The editor's last section: the Create & Post button and what happened.
 class InvoiceSubmitSection extends StatelessWidget {
   const InvoiceSubmitSection({
@@ -30,8 +34,10 @@ class InvoiceSubmitSection extends StatelessWidget {
     required this.controller,
     required this.canPost,
     this.onOpenRegister,
+    this.part = SubmitPart.all,
   });
 
+  final SubmitPart part;
   final InvoiceDraftController controller;
 
   /// Whether the account holds `invoice.post.write`.
@@ -44,16 +50,33 @@ class InvoiceSubmitSection extends StatelessWidget {
     final phase = controller.submitPhase;
     final sending = phase == SubmitPhase.sending;
     final enabled = canPost && controller.canCreateAndPost;
+    final actions = part != SubmitPart.body;
+    final messages = part != SubmitPart.footer;
+    // Nothing to say: no empty live region (it breaks the semantics pass
+    // while a route above the form pops).
+    if (!actions &&
+        phase != SubmitPhase.unknown &&
+        phase != SubmitPhase.refused &&
+        phase != SubmitPhase.denied) {
+      return const SizedBox.shrink();
+    }
     return Semantics(
       container: true,
       liveRegion: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (phase == SubmitPhase.unknown)
-            _UnknownCard(controller: controller, onOpenRegister: onOpenRegister)
-          else
+          if (phase == SubmitPhase.unknown) ...[
+            if (messages)
+              _UnknownCard(
+                controller: controller,
+                onOpenRegister: onOpenRegister,
+              ),
+          ] else if (actions)
             FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
               key: const ValueKey('invoice-create-post'),
               onPressed: enabled ? controller.createAndPost : null,
               child: sending
@@ -70,12 +93,16 @@ class InvoiceSubmitSection extends StatelessWidget {
                     )
                   : const Text(createAndPostLabel),
             ),
-          const SizedBox(height: 8),
-          if (!canPost)
-            Text(postNotGrantedReason, style: theme.textTheme.bodySmall)
-          else if (phase == SubmitPhase.editing && !controller.canCreateAndPost)
+          if (actions && !canPost) ...[
+            const SizedBox(height: 8),
+            Text(postNotGrantedReason, style: theme.textTheme.bodySmall),
+          ] else if (actions &&
+              phase == SubmitPhase.editing &&
+              !controller.canCreateAndPost) ...[
+            const SizedBox(height: 8),
             Text(postNeedsPreviewText, style: theme.textTheme.bodySmall),
-          if (phase == SubmitPhase.refused) ...[
+          ],
+          if (messages && phase == SubmitPhase.refused) ...[
             Text(
               controller.submitErrors.contains(recordSaveFailedText)
                   ? recordSaveFailedText
@@ -90,7 +117,7 @@ class InvoiceSubmitSection extends StatelessWidget {
                   ),
                 ),
           ],
-          if (phase == SubmitPhase.denied) Text(createDeniedText),
+          if (messages && phase == SubmitPhase.denied) Text(createDeniedText),
         ],
       ),
     );

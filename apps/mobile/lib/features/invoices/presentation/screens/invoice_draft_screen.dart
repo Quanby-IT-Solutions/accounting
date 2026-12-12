@@ -28,6 +28,9 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_sec
 import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// Shown on a forced open without `invoice.draft.write` (INV-4 AC5).
@@ -330,116 +333,162 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
           );
         }
         final locked = _draft.locked;
+        final unknown = _draft.submitPhase == SubmitPhase.unknown;
+        final editing = _draft.recordId != null;
+        final due = _draft.preview == null || _draft.previewStale
+            ? null
+            : [
+                for (final (label, value) in _draft.preview!.totals)
+                  if (label == 'Amount due') value,
+              ].firstOrNull;
+        Widget submit(SubmitPart part) => editing
+            // INV-8: a saved record (opened for edit, or a create the server
+            // saved without posting) gets Save & Post, never Create.
+            ? InvoiceDraftEditSection(
+                part: part,
+                controller: _draft,
+                canPost: canPost,
+                onOpenRegister: () => context.go('/invoices'),
+              )
+            : InvoiceSubmitSection(
+                part: part,
+                controller: _draft,
+                canPost: canPost,
+                onOpenRegister: () => context.go('/invoices'),
+              );
         // P7-2: Back and ← ask before entries (typed, picked or applied from
         // a scan) are thrown away. An untouched editor leaves silently, and
         // a saved or posted one is no longer dirty.
         return UnsavedChangesGuard(
           dirty: _draft.dirty,
           formName: 'invoice',
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-            children: [
-              // While a request is out or its outcome is unknown, the entries
-              // stay as sent (AC1, AC4).
-              IgnorePointer(
-                ignoring: locked,
-                child: Opacity(
-                  opacity: locked ? 0.6 : 1,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      InvoiceHeaderSection(
-                        workspace: workspace,
-                        template:
-                            template != null &&
-                                template.companyId == workspace.companyId
-                            ? template
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                      InvoiceScanSection(
-                        onScan: _scan,
-                        lastScan: _lastScan,
-                        autoApplied: _autoApplied,
-                        appliedFields: _appliedFields,
-                        onReview: _review,
-                      ),
-                      const Divider(height: 32),
-                      InvoiceBuyerSection(
-                        controller: _draft,
-                        nameController: _buyerName,
-                        onPickCustomer: _pickCustomer,
-                      ),
-                      const Divider(height: 32),
-                      InvoiceSaleSection(
-                        controller: _draft,
-                        termsController: _terms,
-                        onPickDueDate: _pickDueDate,
-                      ),
-                      const Divider(height: 32),
-                      InvoiceLinesSection(
-                        controller: _draft,
-                        onAddItem: _pickItem,
-                        onAddFreeText: _addFreeText,
-                        // AC3: hidden without `setup.catalog.manage`.
-                        onCreateItem: canCreateItemInline(access)
-                            ? _createItem
-                            : null,
-                      ),
-                      const Divider(height: 32),
-                      InvoiceTaxReviewSection(
-                        controller: _draft,
-                        withholdingController: _withholding,
-                        taxOptions: taxes.value,
-                        sellerVatRegistrationType: _sellerType,
-                        loading: taxes.isLoading && !taxes.hasValue,
-                        failed: taxes.hasError && !taxes.hasValue,
-                        onRetry: () =>
-                            ref.invalidate(invoiceTaxOptionsProvider),
-                      ),
-                      const Divider(height: 32),
-                      InvoiceBenefitSection(controller: _draft),
-                      const Divider(height: 32),
-                      InvoiceNotesSection(
-                        controller: _draft,
-                        notesController: _notes,
-                      ),
-                      const Divider(height: 32),
-                      InvoicePreviewSection(controller: _draft),
-                    ],
-                  ),
-                ),
-              ),
-              const Divider(height: 32),
-              // INV-8: a saved record (opened for edit, or a create the
-              // server saved without posting) gets Save & Post, never Create.
-              if (_draft.recordId != null)
-                InvoiceDraftEditSection(
-                  controller: _draft,
-                  canPost: canPost,
-                  onOpenRegister: () => context.go('/invoices'),
-                )
-              else
-                InvoiceSubmitSection(
-                  controller: _draft,
-                  canPost: canPost,
-                  onOpenRegister: () => context.go('/invoices'),
-                ),
-              // INV-14: the editor's historical mode, for evidence of a past
-              // sale. Pushed, so this form stays as it is underneath.
-              if (!locked && _draft.recordId == null) ...[
-                const SizedBox(height: 16),
-                TextButton.icon(
-                  key: const ValueKey('invoice-record-historical'),
-                  onPressed: () => context.push(historicalRecordRoute),
-                  icon: const Icon(Icons.history),
-                  label: const Text(recordHistoricalLinkLabel),
-                ),
+          child: ActionFooterLayout(
+            actions: [
+              if (!unknown) ...[
+                if (due != null) ...[
+                  AmountText(due, prefix: 'Amount due '),
+                  const SizedBox(height: 8),
+                ],
+                submit(SubmitPart.footer),
               ],
             ],
+            builder: (context, inline) => ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              children: [
+                // While a request is out or its outcome is unknown, the
+                // entries stay as sent (AC1, AC4).
+                IgnorePointer(
+                  ignoring: locked,
+                  child: Opacity(
+                    opacity: locked ? 0.6 : 1,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        InvoiceHeaderSection(
+                          workspace: workspace,
+                          template:
+                              template != null &&
+                                  template.companyId == workspace.companyId
+                              ? template
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        InvoiceScanSection(
+                          onScan: _scan,
+                          lastScan: _lastScan,
+                          autoApplied: _autoApplied,
+                          appliedFields: _appliedFields,
+                          onReview: _review,
+                        ),
+                        _SectionCard(
+                          child: InvoiceBuyerSection(
+                            controller: _draft,
+                            nameController: _buyerName,
+                            onPickCustomer: _pickCustomer,
+                          ),
+                        ),
+                        _SectionCard(
+                          child: InvoiceSaleSection(
+                            controller: _draft,
+                            termsController: _terms,
+                            onPickDueDate: _pickDueDate,
+                          ),
+                        ),
+                        _SectionCard(
+                          child: InvoiceLinesSection(
+                            controller: _draft,
+                            onAddItem: _pickItem,
+                            onAddFreeText: _addFreeText,
+                            // AC3: hidden without `setup.catalog.manage`.
+                            onCreateItem: canCreateItemInline(access)
+                                ? _createItem
+                                : null,
+                          ),
+                        ),
+                        _SectionCard(
+                          child: InvoiceTaxReviewSection(
+                            controller: _draft,
+                            withholdingController: _withholding,
+                            taxOptions: taxes.value,
+                            sellerVatRegistrationType: _sellerType,
+                            loading: taxes.isLoading && !taxes.hasValue,
+                            failed: taxes.hasError && !taxes.hasValue,
+                            onRetry: () =>
+                                ref.invalidate(invoiceTaxOptionsProvider),
+                          ),
+                        ),
+                        _SectionCard(
+                          child: InvoiceBenefitSection(controller: _draft),
+                        ),
+                        _SectionCard(
+                          child: InvoiceNotesSection(
+                            controller: _draft,
+                            notesController: _notes,
+                          ),
+                        ),
+                        _SectionCard(
+                          child: InvoicePreviewSection(controller: _draft),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                submit(SubmitPart.body),
+                // INV-14: the editor's historical mode, for evidence of a
+                // past sale. Pushed, so this form stays as it is underneath.
+                if (!locked && _draft.recordId == null) ...[
+                  const SizedBox(height: 16),
+                  TextButton.icon(
+                    key: const ValueKey('invoice-record-historical'),
+                    onPressed: () => context.push(historicalRecordRoute),
+                    icon: const Icon(Icons.history),
+                    label: const Text(recordHistoricalLinkLabel),
+                  ),
+                ],
+                ...inline,
+              ],
+            ),
           ),
         );
       },
     );
   }
+}
+
+/// One section of the editor, as a soft card (spec 2.7).
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      borderRadius: AppRadii.cardRadius,
+      child: Padding(padding: const EdgeInsets.all(16), child: child),
+    ),
+  );
 }

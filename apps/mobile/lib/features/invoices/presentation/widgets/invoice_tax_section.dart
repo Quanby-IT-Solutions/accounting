@@ -188,12 +188,12 @@ class _LineTaxState extends State<_LineTax> {
     final discountErrors = controller.lineFieldErrors(index, 'discountAmount');
     // R2-F5: the server's reason shows on the treatment it is about.
     final taxErrors = [
-      if (notAllowed)
-        'This treatment isn’t allowed for this seller. Pick one.',
+      if (notAllowed) 'This treatment isn’t allowed for this seller. Pick one.',
       ...controller.lineFieldErrors(index, 'taxConfigId'),
     ];
     final server = widget.server;
     return Card(
+      color: theme.colorScheme.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Column(
