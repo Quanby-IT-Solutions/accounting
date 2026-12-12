@@ -183,6 +183,7 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 				return { id: 7, ...input, paymentStatus: "for_payment" }
 			}),
 		useCreateApVoucherMutation: () => mutation(),
+		useApproveApVoucherMutation: () => mutation(),
 		useReverseApVoucherMutation: () => mutation(),
 		useCreateApSupplierInvoiceMutation: () =>
 			mutation(async input => {
