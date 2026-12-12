@@ -19,7 +19,7 @@ class App extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'Quanby E-Invoicing',
+      title: 'invoices.ph',
       debugShowCheckedModeBanner: false,
       themeMode: mode,
       theme: light,

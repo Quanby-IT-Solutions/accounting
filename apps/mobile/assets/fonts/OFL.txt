@@ -1,0 +1,12 @@
+Inter
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+Parkinsans
+Copyright 2024 The Parkinsans Project Authors (https://github.com/redstonedesign/parkinsans)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is available with a FAQ at: https://openfontlicense.org
+
+The font files in this folder are static instances (fixed weights) made from
+the variable fonts with fontTools. They are Modified Versions under the same
+license and keep the original font names' copyright notices.

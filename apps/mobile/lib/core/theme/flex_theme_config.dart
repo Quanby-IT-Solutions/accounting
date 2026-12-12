@@ -1,9 +1,12 @@
 import 'package:flex_color_scheme/flex_color_scheme.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/brand_typography.dart';
 
 /// Available color scheme choices for the app theme.
-enum AppColorScheme { blue, green, purple, red, orange, indigo }
+/// [brand] is the invoices.ph palette (BRAND-1) and the default.
+enum AppColorScheme { brand, blue, green, purple, red, orange, indigo }
 
 /// Helper that maps [AppColorScheme] to [FlexScheme] values and builds
 /// [ThemeData] instances via `flex_color_scheme`.
@@ -11,10 +14,12 @@ class FlexThemeConfig {
   FlexThemeConfig._();
 
   static const ThemeMode defaultThemeMode = ThemeMode.system;
-  static const AppColorScheme defaultColorScheme = AppColorScheme.blue;
+  static const AppColorScheme defaultColorScheme = AppColorScheme.brand;
 
   static FlexScheme _toFlex(AppColorScheme scheme) {
     return switch (scheme) {
+      // Never asked for: brand passes its own ColorScheme.
+      AppColorScheme.brand => FlexScheme.green,
       AppColorScheme.blue => FlexScheme.blue,
       AppColorScheme.green => FlexScheme.green,
       AppColorScheme.purple => FlexScheme.purpleBrown,
@@ -27,10 +32,17 @@ class FlexThemeConfig {
   /// Builds a light [ThemeData] for the given colour scheme.
   static ThemeData light(AppColorScheme scheme) {
     return withComponentThemes(
-      FlexThemeData.light(
-        scheme: _toFlex(scheme),
-        useMaterial3: true,
-        appBarStyle: FlexAppBarStyle.surface,
+      _withBrandType(
+        FlexThemeData.light(
+          scheme: scheme == AppColorScheme.brand ? null : _toFlex(scheme),
+          // Explicit, so no flex blending shifts a brand value.
+          colorScheme: scheme == AppColorScheme.brand
+              ? BrandColors.light
+              : null,
+          useMaterial3: true,
+          appBarStyle: FlexAppBarStyle.surface,
+          fontFamily: BrandFonts.body,
+        ),
       ),
     );
   }
@@ -38,13 +50,28 @@ class FlexThemeConfig {
   /// Builds a dark [ThemeData] for the given colour scheme.
   static ThemeData dark(AppColorScheme scheme) {
     return withComponentThemes(
-      FlexThemeData.dark(
-        scheme: _toFlex(scheme),
-        useMaterial3: true,
-        appBarStyle: FlexAppBarStyle.surface,
+      _withBrandType(
+        FlexThemeData.dark(
+          scheme: scheme == AppColorScheme.brand ? null : _toFlex(scheme),
+          colorScheme: scheme == AppColorScheme.brand ? BrandColors.dark : null,
+          // Flex's dark scaffold is surfaceContainerLowest; the brand's is
+          // its surface (near-black).
+          scaffoldBackground: scheme == AppColorScheme.brand
+              ? BrandColors.dark.surface
+              : null,
+          useMaterial3: true,
+          appBarStyle: FlexAppBarStyle.surface,
+          fontFamily: BrandFonts.body,
+        ),
       ),
     );
   }
+
+  /// Inter everywhere, Parkinsans Bold headings, on the brand scale.
+  static ThemeData _withBrandType(ThemeData base) => base.copyWith(
+    textTheme: BrandFonts.textTheme(base.textTheme),
+    primaryTextTheme: BrandFonts.textTheme(base.primaryTextTheme),
+  );
 
   /// The shared component look (UI/UX spec 1.3) on top of [base]. Colours
   /// are untouched: everything reads [ThemeData.colorScheme] roles, so the

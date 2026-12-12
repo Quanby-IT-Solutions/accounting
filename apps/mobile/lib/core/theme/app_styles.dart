@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/brand_typography.dart';
 
 /// The 8-point spacing scale (UI/UX spec 1.3, 1.5). 12 and 20 are half
 /// steps for tile padding only.
@@ -110,32 +111,28 @@ class AppTypography {
 
   static const _tabular = [FontFeature.tabularFigures()];
 
-  /// One per tab root: 28 / 400, tight tracking.
+  /// One per tab root: 28, Parkinsans Bold, sentence case (BRAND-1).
   static TextStyle screenTitle(ThemeData theme) =>
-      (theme.textTheme.headlineMedium ?? const TextStyle()).copyWith(
+      BrandFonts.headingStyle(theme.textTheme.headlineMedium).copyWith(
         fontSize: 28,
-        fontWeight: FontWeight.w400,
         letterSpacing: -0.56,
         height: 1.15,
         color: theme.colorScheme.onSurface,
       );
 
-  /// The emphasised word of a screen title ("Invoice **dashboard**").
+  /// Kept for callers: the whole title is bold since BRAND-1, so the
+  /// emphasised word no longer differs.
   static const FontWeight screenTitleEmphasis = FontWeight.w700;
 
-  /// The app bar title on sub-screens: 20 / 600.
-  static TextStyle subScreenTitle(ThemeData theme) =>
-      (theme.textTheme.titleLarge ?? const TextStyle()).copyWith(
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
-      );
+  /// The app bar title on sub-screens: 20, Parkinsans Bold (Heading 3).
+  static TextStyle subScreenTitle(ThemeData theme) => BrandFonts.headingStyle(
+    theme.textTheme.titleLarge,
+  ).copyWith(fontSize: 20);
 
-  /// Above a card group: 19 / 700.
-  static TextStyle sectionTitle(ThemeData theme) =>
-      (theme.textTheme.titleLarge ?? const TextStyle()).copyWith(
-        fontSize: 19,
-        fontWeight: FontWeight.w700,
-      );
+  /// Above a card group: 19, Parkinsans Bold.
+  static TextStyle sectionTitle(ThemeData theme) => BrandFonts.headingStyle(
+    theme.textTheme.titleLarge,
+  ).copyWith(fontSize: 19);
 
   /// List row titles: 16 / 600.
   static TextStyle rowTitle(ThemeData theme) =>
@@ -160,13 +157,16 @@ class AppTypography {
         color: theme.colorScheme.onSurfaceVariant,
       );
 
-  /// Money: hero 38 / 700, KPI 22 / 700, row 16 / 700, all tabular.
+  /// Money: hero 38 / 700, KPI 22 / 700, row 16 / 700, all Inter with
+  /// tabular figures (never the heading face).
   static TextStyle moneyHero(ThemeData theme) => _money(theme, 38);
   static TextStyle moneyKpi(ThemeData theme) => _money(theme, 22);
   static TextStyle moneyRow(ThemeData theme) => _money(theme, 16);
 
   static TextStyle _money(ThemeData theme, double size) =>
       (theme.textTheme.titleLarge ?? const TextStyle()).copyWith(
+        fontFamily: BrandFonts.body,
+        fontFamilyFallback: const [],
         fontSize: size,
         fontWeight: FontWeight.w700,
         fontFeatures: _tabular,

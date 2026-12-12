@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/constants/posthog_constants.dart';
 import 'package:mobile/core/constants/sentry_constants.dart';
+import 'package:mobile/core/theme/brand_typography.dart';
 import 'package:mobile/services/analytics/analytics_service.dart';
 import 'package:mobile/services/observability/sentry_scrub.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -47,6 +48,8 @@ Future<void> main() async {
 
 Future<void> _bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // BRAND-1: Inter and Parkinsans are under the SIL Open Font License.
+  BrandFonts.registerLicence();
 
   final sharedPreferences = await SharedPreferences.getInstance();
   final storage = SecureStorageService();

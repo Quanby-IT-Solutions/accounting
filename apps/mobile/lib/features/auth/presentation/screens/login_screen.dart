@@ -11,6 +11,7 @@ import 'package:mobile/features/registration/presentation/providers/registration
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/brand_logo.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -109,24 +110,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       key: _formKey,
       child: AuthShell(
         children: [
-          ExcludeSemantics(
-            child: Icon(
-              Icons.receipt_long_rounded,
-              size: 56,
-              color: theme.colorScheme.primary,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s16),
-          Semantics(
-            header: true,
-            child: Text(
-              'Quanby E-Invoicing',
-              style: AppTypography.screenTitle(
-                theme,
-              ).copyWith(fontWeight: AppTypography.screenTitleEmphasis),
-              textAlign: TextAlign.center,
-            ),
-          ),
+          // BRAND-1: the logo is the heading. Its own clear space keeps the
+          // subtitle and any error away from it.
+          const Center(child: BrandLogo(header: true)),
           const SizedBox(height: AppSpacing.s8),
           Text(
             'Sign in with your accounting account',
