@@ -200,11 +200,18 @@ Downtime Report)
     several tests walk; left for a ticket that may update those tests.
   - No dashboard trend (17): needs a series from the server.
 - **Inspiration:** every area has three or more shipped-product
-  references, and real screens were looked at in Chrome (Mobbin's public
-  galleries). Without an account Mobbin shows only the first rows of each
-  gallery and Page Flows only thumbnails, and no GCash or Maya app screen
-  was studied (their sites are marketing pages). Next action: with a Mobbin
-  account, look at the Philippine wallets and at invoicing apps in depth.
+  references, and real screens were looked at in Chrome: Mobbin's public
+  galleries, and the Google Play listing screenshots of GCash, Maya, Xero,
+  QuickBooks and Zoho Invoice. Those are the screens each vendor chose to
+  show, not whole flows; Mobbin shows only its first rows without an
+  account.
+- **Ideas seen and not taken** (each is a new feature or needs the server,
+  so outside this pass):
+  - Outstanding invoices as a second large figure on the dashboard (Xero,
+    QuickBooks, Zoho Invoice all lead with it), with a current and overdue
+    split.
+  - The register grouped by status (Xero).
+  - A "needs attention" card on the dashboard (QuickBooks).
 - **Motion on a real phone:** the transitions were seen only through the
   tests and the emulator; nobody judged their feel on a device in the hand.
 - **VoiceOver on a physical iPhone:** not attempted (goal). It stays with
