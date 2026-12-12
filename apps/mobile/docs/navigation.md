@@ -67,3 +67,11 @@ Company and branch selection stay reachable from the context banner under the ap
 - **Refresh**: grants are re-read for every new workspace, on app resume (after more than 60 s away, as part of the full session and workspace check in [resume-revalidation.md](resume-revalidation.md)), on a tab tap, and on pull-to-refresh in More. While a refresh runs, the earlier screen stays with a progress bar (refreshing). If the new grants take away the destination on screen, the shell goes to the first allowed tab and says "You no longer have access to …". A server change to a user's grants also ends their sessions (`users.update`), so in practice the next request signs them out and the next session carries the new grants; the shell handles both.
 - **Failures** map to P11 states by status and type only: 403 is denied, timeouts and lost connections are offline (never a sign-out, P01), anything else is failed, with Retry.
 - `setup.branch.manage` checks write on `/accounting/company-profile`, the grant the server checks when branches are saved (DOMAIN-MODEL table).
+
+## Transitions (UIUX-P4)
+
+- A sub-screen opens along the shared axis (Android; iOS keeps its push and
+  the swipe back). A tab replaces a tab with a fade through.
+- With reduced motion there is no transition.
+- Forms hide the navigation pill; the collection form now does too.
+- The rules and tokens are in `docs/brand.md`, "Layout, status and motion".

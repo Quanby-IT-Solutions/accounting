@@ -63,3 +63,11 @@ Android's share plugin copies the file into its own `cache/share_plus` folder fo
 | On a device against the sandbox: totals and filters, an invalid period is not sent, All branches and one branch, a staff member without the invoice grants refused with 403 | `integration_test/dashboard_test.dart`                                                                              |
 | Backend: allowed 200 with decimal totals and no audit; refused 403 with one audit row; unmarked endpoints write none                                                        | `apps/backend/test/invoice-report-denial.e2e-spec.ts`, `apps/backend/src/common/security/audit-page-denial.spec.ts` |
 | DSH-2: preview parser and screen (one request, 100-row cap, tender refunds apart, 320 px at 200 %); CSV check; export flow (limit, query parity, exact bytes, temp file, every failure) | `test/dashboard_preview_test.dart`, `test/csv_safety_test.dart`, `test/dashboard_export_test.dart` |
+
+## Layout (UIUX-P4)
+
+- Net invoiced is the loudest thing on the screen. Export CSV is a quiet
+  action on the hero card (a wash of the card's own colour); what it does is
+  unchanged.
+- No trend chart: the report returns totals only. A chart needs a series
+  from the server.
