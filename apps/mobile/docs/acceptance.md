@@ -94,3 +94,20 @@ Check a new screen against it, and add its route to the device sweep
 - The QR scan page (`compactScanHeight`, 420 points) and the startup screen
   scroll when large text or the keyboard leaves little height. Keyed
   subtrees keep the focused field when the layout switches.
+
+## Carried to the REL-5 release sign-off
+
+Owner decision, 2026-12-12 (REL-2): the spoken screen-reader pass is a
+release sign-off item. REL-2 passed on the semantics sweep (Android with
+TalkBack running, and the iOS simulator) and on TalkBack's accessibility
+tree.
+
+- **VoiceOver on a physical iPhone, with larger text at maximum:** sign-in,
+  the invoice list, an invoice and its PDF, a credit memo and its PDF, and
+  More → Downtime Report.
+  - Swipe through every element.
+  - Each is read with a clear name, in top-to-bottom order.
+  - Double-tap works.
+- **TalkBack on an Android phone:** the same screens and the same checks.
+- **Recording:** the person, the device, the OS version, the app build, and
+  "all good" or the issues found, in the REL-5 sign-off record.
