@@ -5,6 +5,7 @@ import { fiveDigitBranchCode, seriesBranchCode } from "@repo/contracts/bir-funct
 import { createDBClient } from "@repo/db/client"
 import { schemaCapability } from "@repo/db/schema-capability"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
@@ -249,8 +250,24 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			}
 		}
 
-		if (mode === "edit" && id) {
-			const updated = await db.execute(sql`
+		return await db.transaction(async tx => {
+			const registration = sql`id, code, name, is_head_office AS "isHeadOffice",
+				rdo_code AS "rdoCode", permit_to_use_no AS "permitToUseNo", status::text AS status
+				${ready.branchSeries ? sql`, series_code AS "seriesCode", tin_branch_suffix AS "tinBranchSuffix"` : sql``}`
+			const [before] =
+				mode === "edit" && id
+					? rows<{ id: number }>(
+							await tx.execute(sql`
+					SELECT ${registration} FROM branches WHERE id = ${Number(id)} AND company_id = ${companyId} FOR UPDATE
+				`)
+						)
+					: []
+			if (mode === "edit" && !before)
+				return Response.json({ message: "Record not found in your company." }, { status: 404 })
+			const [saved] = rows<{ id: number }>(
+				await tx.execute(
+					before
+						? sql`
 				UPDATE branches
 				SET
 					code             = ${branchCode},
@@ -266,26 +283,17 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					is_active        = ${status === "active"},
 					status           = ${status}::branch_status,
 					updated_at       = ${now}
-				WHERE id = ${Number(id)} AND company_id = ${companyId}
-				RETURNING id
-			`)
-			if (rows(updated).length === 0) {
-				return Response.json({ message: "Record not found in your company." }, { status: 404 })
-			}
-			if (ready.branchSeries) {
-				await db.execute(sql`
-					UPDATE branches
-					SET series_code = ${seriesCodeValue}, tin_branch_suffix = ${tinSuffix}
-					WHERE id = ${Number(id)} AND company_id = ${companyId}
-				`)
-			}
-		} else {
-			await db.execute(sql`
+					${ready.branchSeries ? sql`, series_code = ${seriesCodeValue}, tin_branch_suffix = ${tinSuffix}` : sql``}
+				WHERE id = ${before.id} AND company_id = ${companyId}
+				RETURNING ${registration}
+			`
+						: sql`
 				INSERT INTO branches (
 					company_id, code, name, branch_type, is_head_office,
 					rdo_code, permit_to_use_no, address,
 					contact_email, contact_phone, notes,
 					is_active, status, created_at, updated_at
+					${ready.branchSeries ? sql`, series_code, tin_branch_suffix` : sql``}
 				)
 				VALUES (
 					${companyId},
@@ -303,18 +311,27 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${status}::branch_status,
 					${now},
 					${now}
+					${ready.branchSeries ? sql`, ${seriesCodeValue}, ${tinSuffix}` : sql``}
 				)
-			`)
-			if (ready.branchSeries) {
-				await db.execute(sql`
-					UPDATE branches
-					SET series_code = ${seriesCodeValue}, tin_branch_suffix = ${tinSuffix}
-					WHERE company_id = ${companyId} AND code = ${branchCode}
-				`)
-			}
-		}
-
-		return Response.json({ ok: true })
+				RETURNING ${registration}
+			`
+				)
+			)
+			if (!saved) throw new Error("The branch was not saved.")
+			await recordWorkspaceAudit(tx, {
+				companyId,
+				branchId: saved.id,
+				userId: session.user.id,
+				action: before ? "update" : "create",
+				module: "invoice-series",
+				entityName: "branches",
+				entityId: String(saved.id),
+				activity: `${before ? "Updated" : "Created"} invoicing branch ${branchCode}`,
+				oldValues: before ?? null,
+				newValues: saved,
+			})
+			return Response.json({ ok: true })
+		})
 	} catch (error) {
 		const msg = error instanceof Error ? error.message : ""
 		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {

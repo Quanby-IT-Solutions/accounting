@@ -25,6 +25,7 @@ import {
 	type PageDenialAudit,
 	type PageDenialReason,
 } from "./audit-page-denial"
+import { isBirMonitoringOfficerId, requireBirMonitoringAccess } from "./bir-monitoring-access"
 import { parseWorkspaceBranchHeader, resolveCompanyBranchScope } from "./company-branch-scope"
 import { assertActionPageAccess, requirementApplies } from "./page-access"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
@@ -32,6 +33,15 @@ import { isSelfProfileChange } from "./self-profile"
 import { bindWorkspaceActor } from "./workspace-context"
 
 const WORKSPACE_CHANGED_MESSAGE = "Workspace changed. Reload before continuing."
+const OFFICER_READ_PATHS = new Set([
+	"/bir-monitoring/companies",
+	"/bir-monitoring/records",
+	"/bir-monitoring/export",
+	"/bir-monitoring/credit-memo-pdf",
+	"/bir-monitoring/issued-invoice",
+	"/bir-monitoring/operational-filings",
+	"/bir-monitoring/operational-filing",
+])
 
 function isWorkspaceIdentity(value: unknown): value is string {
 	return (
@@ -72,9 +82,16 @@ export class FreshActorGuard implements CanActivate {
 
 	async canActivate(context: ExecutionContext) {
 		if (context.getType() !== "http") return true
-		if (this.reflector.getAllAndOverride("PUBLIC", [context.getHandler(), context.getClass()]))
-			return true
 		const request = context.switchToHttp().getRequest()
+		const pathname = String(request.path ?? request.url ?? "")
+			.split("?")[0]
+			?.replace(/^\/api\/v[1-9]\d*/, "")
+		const isBirMonitoring = /^\/bir-monitoring(?:\/|$)/.test(pathname ?? "")
+		if (
+			!isBirMonitoring &&
+			this.reflector.getAllAndOverride("PUBLIC", [context.getHandler(), context.getClass()])
+		)
+			return true
 		const expectedCompanyId = request.headers?.["x-workspace-company-id"]
 		const expectedUserId = request.headers?.["x-workspace-user-id"]
 		const hasWorkspaceBinding = expectedCompanyId !== undefined || expectedUserId !== undefined
@@ -82,11 +99,14 @@ export class FreshActorGuard implements CanActivate {
 			request.session === undefined ? await readSession(request.headers) : request.session
 		// Authentication and explicit integration guards decide anonymous/optional access.
 		if (!session?.user?.id) {
+			if (isBirMonitoring)
+				throw new UnauthorizedException("An authenticated officer account is required.")
 			if (hasWorkspaceBinding) throw new ForbiddenException(WORKSPACE_CHANGED_MESSAGE)
 			return true
 		}
 		// No request actor has been bound yet: this is the fresh account/home identity.
 		const homeActor = await requireHomeActor(session.user.id, { allowPasswordChangeRequired: true })
+		if (!session.session?.id) throw new UnauthorizedException("Your session has expired")
 		const [activeSession] = await createDBClient()
 			.select({ id: sessions.id, activeCompanyId: sessions.activeCompanyId })
 			.from(sessions)
@@ -99,9 +119,6 @@ export class FreshActorGuard implements CanActivate {
 			)
 			.limit(1)
 		if (!activeSession) throw new UnauthorizedException("Your session has expired")
-		const pathname = String(request.path ?? request.url ?? "")
-			.split("?")[0]
-			?.replace(/^\/api\/v[1-9]\d*/, "")
 		const isWorkspaceManagement = /^\/client-workspaces(?:\/|$)/.test(pathname ?? "")
 		const ownPath = `/users/${encodeURIComponent(homeActor.id)}`
 		const isPasswordChange = request.method === "POST" && pathname === `${ownPath}/reset-password`
@@ -116,30 +133,64 @@ export class FreshActorGuard implements CanActivate {
 			(request.method === "PATCH" && pathname === ownPath) ||
 			(request.method === "POST" && pathname === `${ownPath}/esign`) ||
 			isOwnSignatureUpload
+		const isNoticeAcknowledgement =
+			hasWorkspaceBinding &&
+			request.method === "POST" &&
+			/^\/service-notices\/[1-9]\d{0,18}\/acknowledge$/.test(pathname ?? "")
+		if (isBirMonitoring) {
+			const isOfficerRead = request.method === "GET" && OFFICER_READ_PATHS.has(pathname ?? "")
+			const contentType: unknown = request.headers?.["content-type"]
+			const isFilingAcknowledgment =
+				request.method === "POST" &&
+				pathname === "/bir-monitoring/operational-filing-acknowledgment" &&
+				typeof contentType === "string" &&
+				contentType.split(";", 1)[0]?.trim().toLowerCase() === "application/json"
+			if (!isOfficerRead && !isFilingAcknowledgment)
+				throw new ForbiddenException("This BIR monitoring action is not available.")
+			if (
+				hasWorkspaceBinding ||
+				request.headers?.["x-workspace-branch-id"] !== undefined ||
+				activeSession.activeCompanyId !== null
+			)
+				throw new ForbiddenException(
+					"Use the dedicated officer session without a taxpayer workspace selection."
+				)
+			const { actor: officer } = await requireBirMonitoringAccess(homeActor.id)
+			request.session = { ...session, user: { ...session.user, ...officer } }
+			request.user = request.session.user
+			request.currentActor = officer
+			bindWorkspaceActor(officer, officer, activeSession.id)
+			return true
+		}
+		const isDedicatedOfficer = isBirMonitoringOfficerId(homeActor.id)
+		if (isDedicatedOfficer && !isOwnProfileRead && !isOwnAccountChange)
+			throw new ForbiddenException("Dedicated officer accounts cannot enter taxpayer workspaces.")
 		let actor = homeActor
 		let resolvedWorkspace = false
-		try {
-			const access = await resolveWorkspaceAccess(createDBClient(), {
-				userId: homeActor.id,
-				sessionId: activeSession.id,
-				homeCompanyId: homeActor.companyId,
-				homeRole: homeActor.role,
-				homeIsAdmin: homeActor.isAdmin,
-			})
-			actor = {
-				...homeActor,
-				...access,
-				branchId: access.isClientWorkspace ? null : homeActor.branchId,
+		if (!isDedicatedOfficer) {
+			try {
+				const access = await resolveWorkspaceAccess(createDBClient(), {
+					userId: homeActor.id,
+					sessionId: activeSession.id,
+					homeCompanyId: homeActor.companyId,
+					homeRole: homeActor.role,
+					homeIsAdmin: homeActor.isAdmin,
+				})
+				actor = {
+					...homeActor,
+					...access,
+					branchId: access.isClientWorkspace ? null : homeActor.branchId,
+				}
+				resolvedWorkspace = true
+			} catch (error) {
+				if (!(error instanceof WorkspaceAccessError)) throw error
+				actor = { ...homeActor, isFirmAdmin: error.isFirmAdmin }
+				if (error.statusCode === 401) throw new UnauthorizedException("Your session has expired")
+				if (!isWorkspaceManagement && !isOwnProfileRead && !isOwnAccountChange)
+					throw new ForbiddenException(
+						"This workspace is no longer available. Choose an authorized workspace."
+					)
 			}
-			resolvedWorkspace = true
-		} catch (error) {
-			if (!(error instanceof WorkspaceAccessError)) throw error
-			actor = { ...homeActor, isFirmAdmin: error.isFirmAdmin }
-			if (error.statusCode === 401) throw new UnauthorizedException("Your session has expired")
-			if (!isWorkspaceManagement && !isOwnProfileRead && !isOwnAccountChange)
-				throw new ForbiddenException(
-					"This workspace is no longer available. Choose an authorized workspace."
-				)
 		}
 		const workspaceBranchId = parseWorkspaceBranchHeader(request.headers?.["x-workspace-branch-id"])
 		if (workspaceBranchId !== undefined) {
@@ -200,6 +251,7 @@ export class FreshActorGuard implements CanActivate {
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			// SET-9: a viewer's own-account exemption covers profile fields only.
 			(!isOwnAccountChange || (isOwnUserPatch && !isOwnProfileEdit)) &&
+			!isNoticeAcknowledgement &&
 			!isWorkspaceManagement
 		) {
 			await auditRefusal("read_only_workspace")
@@ -211,6 +263,7 @@ export class FreshActorGuard implements CanActivate {
 			!canWriteCompanyAccounting(actor) &&
 			!isPlatformAdministrator(actor.id) &&
 			!isOwnAccountChange &&
+			!isNoticeAcknowledgement &&
 			!isWorkspaceManagement
 		) {
 			await auditRefusal("read_only_company_access")

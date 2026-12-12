@@ -6,7 +6,8 @@ import test from "node:test"
 import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../..")
-const workspace = resolve(root, "apps/web/app/(site)/(workspace)")
+const app = resolve(root, "apps/web/app")
+const workspace = resolve(app, "(site)/(workspace)")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
 const jsx = (type, props) => ({ type, props })
 
@@ -33,10 +34,10 @@ function load(path, imports = {}) {
 	return module.exports
 }
 
-function pages(directory) {
+function routeFiles(directory, name) {
 	return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
 		const path = join(directory, entry.name)
-		return entry.isDirectory() ? pages(path) : entry.name === "page.tsx" ? [path] : []
+		return entry.isDirectory() ? routeFiles(path, name) : entry.name === name ? [path] : []
 	})
 }
 
@@ -69,8 +70,8 @@ const setupRoutes = new Set([
 	"/accounting/invoice-setup",
 ])
 
-test("every destination-specific loading boundary covers a workspace page and selects its own catalog entry", () => {
-	const routes = pages(workspace).map(
+test("workspace pages retain loading boundaries and inline skeleton presets", () => {
+	const routes = routeFiles(workspace, "page.tsx").map(
 		page =>
 			"/" +
 			relative(workspace, page)
@@ -80,24 +81,29 @@ test("every destination-specific loading boundary covers a workspace page and se
 	for (const path of Object.keys(WORKSPACE_LOADING_ROUTES)) assert.ok(routes.includes(path), path)
 	for (const route of routes) {
 		const path = join(workspace, route.slice(1), "loading.tsx")
-		if (!existsSync(path)) {
-			assert.ok(existsSync(join(workspace, "loading.tsx")), "Workspace fallback boundary")
-			continue
-		}
 		assert.ok(WORKSPACE_LOADING_ROUTES[route], route)
-		if (setupRoutes.has(route)) continue
-		const boundary = load(path, {
-			"@/core/components/loading/workspace-page-skeleton": {
-				WorkspacePageSkeleton: "WorkspacePageSkeleton",
-			},
-		}).default()
-		assert.equal(boundary.type, "WorkspacePageSkeleton", route)
-		assert.equal(
-			boundary.props.pathname,
-			route,
-			`Boundary must select the destination before usePathname changes: ${route}`
-		)
+		assert.ok(existsSync(path), route)
 	}
+})
+
+test("every page navigation fallback renders only the accessible invoices.ph loader", () => {
+	const { InvoiceLogoLoader } = load("apps/web/core/components/loading/invoice-logo-loader.tsx", {
+		"@repo/contracts/product-identity": { BRAND_NAME: "invoices.ph" },
+	})
+	for (const path of routeFiles(app, "loading.tsx")) {
+		const boundary = load(path, {
+			"@/core/components/loading/invoice-logo-loader": { InvoiceLogoLoader },
+		}).default
+		assert.equal(boundary, InvoiceLogoLoader, relative(app, path))
+	}
+	const [status, logo, message] = expand(InvoiceLogoLoader())
+	assert.equal(status.props.role, "status")
+	assert.equal(status.props.className, "invoice-loading-screen")
+	assert.equal(logo.props["aria-hidden"], "true")
+	assert.equal(logo.props.className, "invoice-logo-artwork")
+	assert.equal(message.props.className, "sr-only")
+	assert.equal(message.props.children.join(""), "Loading invoices.ph…")
+	assert.equal(status.props.children.length, 2)
 })
 
 test("resolver handles direct navigation, search parameters and redirect aliases", () => {
@@ -111,9 +117,13 @@ test("resolver handles direct navigation, search parameters and redirect aliases
 		"/accounting/user-management"
 	)
 	assert.equal(getWorkspaceLoadingSpec("/future-workspace-route").family, "information")
+	assert.equal(
+		getWorkspaceLoadingSpec("/accounting/sales-invoice/scan/123?view=pdf"),
+		WORKSPACE_LOADING_ROUTES["/accounting/sales-invoice/scan/[id]"]
+	)
 })
 
-test("invoice, dashboard, account and branch settings loaders reserve their own containers", () => {
+test("register, report, account and export loaders reserve their own containers", () => {
 	const layouts = pathname =>
 		expand(WorkspacePageSkeleton({ pathname }))
 			.map(node => node.props["data-loading-layout"])
@@ -122,12 +132,11 @@ test("invoice, dashboard, account and branch settings loaders reserve their own 
 	assert.ok(invoice.includes("records"))
 	assert.ok(!invoice.includes("form"), "Invoice creation is a dialog, not the initial page")
 	const dashboard = layouts("/dashboard")
-	assert.ok(dashboard.includes("chart") && dashboard.includes("calendar"))
-	assert.ok(!dashboard.includes("records"))
-	assert.equal(
-		layouts("/settings/branches").filter(layout => layout === "settings-form-register").length,
-		2
-	)
+	assert.ok(dashboard.includes("metrics") && dashboard.includes("filters"))
+	assert.ok(dashboard.includes("records"))
+	assert.ok(layouts("/settings/branches").includes("records"))
+	assert.ok(layouts("/accounting/credit-memo").includes("records"))
+	assert.ok(layouts("/accounting/taxpayer-export").includes("export-options"))
 	assert.ok(layouts("/account").includes("signature-pad"))
 })
 

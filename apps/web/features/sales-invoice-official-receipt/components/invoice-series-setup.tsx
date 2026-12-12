@@ -171,6 +171,7 @@ export function InvoiceFooterSettings({
 	const [saving, setSaving] = useState(false)
 	const [saved, setSaved] = useState(false)
 	const [missingSeries, setMissingSeries] = useState(false)
+	const [branchSeries, setBranchSeries] = useState(false)
 	const [error, setError] = useState<{ field?: Field["key"]; message: string } | null>(null)
 	const saveRequest = useRef<AbortController | null>(null)
 	const mounted = useRef(false)
@@ -189,6 +190,7 @@ export function InvoiceFooterSettings({
 		setLoading(true)
 		setError(null)
 		setMissingSeries(false)
+		setBranchSeries(false)
 		setCurrent(null)
 		onSeriesChange(null)
 		fetch(`/api/setup/document-series/resolve?documentType=${documentType}`, {
@@ -198,18 +200,26 @@ export function InvoiceFooterSettings({
 			.then(async response => {
 				const payload: unknown = await response.json().catch(() => null)
 				if (cancelled) return
+				const result = payload as {
+					source?: string
+					series?: { id?: unknown; source?: string }
+				} | null
+				const raw = result?.series
+				const branch = result?.source === "branch" || raw?.source === "branch"
+				setBranchSeries(branch)
 				if (response.status === 404 || response.status === 409) {
 					setMissingSeries(true)
 					return
 				}
 				if (!response.ok)
 					throw new Error(getApiErrorMessage(payload, "Unable to load invoice footer details."))
-				const raw = (payload as { series?: { id?: unknown } } | null)?.series
 				const series = normalizeInvoiceNumbering(raw, companyId, documentType)
 				if (!series || typeof raw?.id !== "number" || !Number.isSafeInteger(raw.id) || raw.id < 1)
 					throw new Error("The invoice series could not be verified. Please retry.")
-				setCurrent({ id: raw.id, series })
-				setFields(footerFieldsForSeries(series))
+				if (!branch) {
+					setCurrent({ id: raw.id, series })
+					setFields(footerFieldsForSeries(series))
+				}
 				onSeriesChange(series)
 			})
 			.catch(failure => {
@@ -229,7 +239,7 @@ export function InvoiceFooterSettings({
 	}, [companyId, documentType, loadAttempt, onSeriesChange])
 
 	async function saveFooter() {
-		if (!current || !canConfigure || saveRequest.current) return
+		if (branchSeries || !current || !canConfigure || saveRequest.current) return
 		const invalid = footerReferenceError(fields)
 		if (invalid) {
 			setError(invalid)
@@ -286,8 +296,9 @@ export function InvoiceFooterSettings({
 					Invoice footer details
 				</h2>
 				<p className="text-muted-foreground text-xs leading-relaxed">
-					Enter the loose-leaf permit for this invoice series, if applicable. The approved series
-					comes from the saved numbering range.
+					{branchSeries
+						? "The branch’s saved invoice series supplies its permit and numbering range."
+						: "Enter the loose-leaf permit for this invoice series, if applicable. The approved series comes from the saved numbering range."}
 				</p>
 			</div>
 			{loading ? (
@@ -295,7 +306,11 @@ export function InvoiceFooterSettings({
 					Loading footer details…
 				</p>
 			) : null}
-			{missingSeries ? (
+			{branchSeries ? (
+				<a className="text-primary text-sm underline" href="/settings/branches">
+					Manage this branch’s invoice series and permit
+				</a>
+			) : missingSeries ? (
 				<InvoiceSeriesSetup
 					companyId={companyId}
 					documentType={documentType}

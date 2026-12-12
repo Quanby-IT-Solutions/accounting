@@ -1,8 +1,10 @@
 # Credit memos
 
-Open **Credit Memo** in the sidebar and select an issued invoice from the current company and branch workspace. This page supports sales returns and agreed price reductions after issuance. It retains the original invoice and records a separately numbered adjustment with its own reason, approval, posting and captured document.
+Open **Credit Memo** in the sidebar to see the register for the current company and branch workspace. Search by memo reference, original invoice number, or customer. Use **Open invoice** on a row to review that invoice’s credits and refunds. To start an adjustment, choose **New credit memo**, select the original issued invoice, and select **Request credit memo**. Posting saves a separately numbered adjustment linked to the original invoice and makes its PDF available for download.
 
 For example, on an unpaid PHP 1,120 invoice containing PHP 1,000 sales and PHP 120 VAT, a PHP 112 sales credit reverses PHP 100 sales and PHP 12 VAT. With no other credits, settlements or withholding, the remaining collectible amount is PHP 1,008. The original invoice number and issued copy stay unchanged.
+
+From the posted memo, select **Download credit memo JSON**. The Quanby file includes the original invoice number and expresses credits as exact decimal strings. The example exports `totalCredit` as `"-112.00"` and `vatReversal` as `"-12.00"`. Zero-valued components use `"0.00"`. Downloads require a saved audit entry that identifies the memo and records the file checksum. BIR EIS reporting is subject to the [standalone integration gate](bir-standalone-integration-gate.md).
 
 ## Supported actions
 

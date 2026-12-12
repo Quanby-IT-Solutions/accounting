@@ -1,16 +1,24 @@
 import { EventEmitter } from "node:events"
 
-import { DEFAULT_RECEIPT_TEMPLATE } from "@repo/contracts/receipt-template"
+import {
+	DEFAULT_RECEIPT_TEMPLATE,
+	type SellerVatRegistrationType,
+} from "@repo/contracts/receipt-template"
 
 import { INVOICE_PDF_TIMEOUT_MESSAGE, INVOICE_PDF_TIMEOUT_MS } from "./invoice-pdf-job"
 import { InvoicePdfController } from "./invoice-pdf.controller"
 import { qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
 
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
+jest.mock("@/modules/document-archive/archive-access.service", () => ({
+	ArchiveAccessService: class {},
+}))
 jest.mock("./qlegal-invoice-pdf", () => ({
 	renderInvoicePdf: jest.fn(),
 	qlegalReceiptPreview: jest.fn(),
 }))
+
+const access = { recordRenderedInvoicePdf: jest.fn().mockResolvedValue(undefined) }
 
 const draftReceipt = {
 	companyId: "client-company",
@@ -31,16 +39,77 @@ const draftReceipt = {
 	netAmount: 100,
 }
 
+const registeredDraftIdentity = (sellerVatRegistrationType: SellerVatRegistrationType = "vat") => ({
+	branchId: "1",
+	branchName: "Head Office",
+	branchAddress: DEFAULT_RECEIPT_TEMPLATE.sellerAddress,
+	sellerRegisteredName: DEFAULT_RECEIPT_TEMPLATE.sellerRegisteredName,
+	sellerTradeName: DEFAULT_RECEIPT_TEMPLATE.brandName,
+	sellerTin: DEFAULT_RECEIPT_TEMPLATE.sellerTin,
+	sellerVatRegistrationType,
+	sellerAddress: DEFAULT_RECEIPT_TEMPLATE.sellerAddress,
+	sellerBranchCode: "00000",
+})
+
+it("renders a raw draft with the authorized branch's registered seller identity", async () => {
+	const identity = {
+		branchId: "2",
+		branchName: "Registered branch",
+		branchAddress: "22 Branch Street",
+		sellerRegisteredName: "Company Legal Name",
+		sellerTradeName: "Company",
+		sellerTin: "123-456-789-09876",
+		sellerVatRegistrationType: "vat",
+		sellerAddress: "22 Branch Street",
+		sellerBranchCode: "09876",
+	}
+	const service = {
+		getTemplate: jest.fn().mockResolvedValue({
+			...DEFAULT_RECEIPT_TEMPLATE,
+			sellerAddress: "1 Head Office Road",
+			sellerVatRegistrationType: "vat",
+		}),
+		draftSellerIdentity: jest.fn().mockResolvedValue(identity),
+		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
+	}
+	jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
+	await new InvoicePdfController(service as never, access as never).pdf(
+		{
+			receipt: {
+				...draftReceipt,
+				branchId: "2",
+				branchName: "Forged branch",
+				branchAddress: "Forged branch address",
+				sellerRegisteredName: "Forged seller",
+				sellerTradeName: "Forged trade name",
+				sellerTin: "000-000-000-00000",
+				sellerVatRegistrationType: "non_vat",
+				sellerAddress: "Forged seller address",
+				sellerBranchCode: "00000",
+			},
+		},
+		{ user: { id: "client-admin" } } as never
+	)
+	expect(service.draftSellerIdentity).toHaveBeenCalledWith("client-company", "2", "client-admin")
+	expect(renderInvoicePdf).toHaveBeenLastCalledWith(
+		expect.objectContaining(identity),
+		expect.anything(),
+		expect.any(AbortSignal)
+	)
+})
+
 it.each(["vat", "non_vat", "unconfigured"] as const)(
 	"overrides draft seller registration with the company's saved %s status before rendering the PDF",
 	async sellerVatRegistrationType => {
 		const template = { ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType }
 		const service = {
 			getTemplate: jest.fn().mockResolvedValue(template),
-			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+			draftSellerIdentity: jest
+				.fn()
+				.mockResolvedValue(registeredDraftIdentity(sellerVatRegistrationType)),
 			assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 		}
-		const controller = new InvoicePdfController(service as never)
+		const controller = new InvoicePdfController(service as never, access as never)
 		jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
 		await controller.pdf(
 			{
@@ -76,11 +145,11 @@ it("uses the mixed non-VAT layout when a non-VAT seller has SSPT and exempt line
 			templateType,
 			sellerVatRegistrationType: "non_vat",
 		})),
-		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+		draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity("non_vat")),
 		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 	}
 	jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
-	await new InvoicePdfController(service as never).pdf(
+	await new InvoicePdfController(service as never, access as never).pdf(
 		{
 			receipt: {
 				...draftReceipt,
@@ -131,11 +200,11 @@ it("keeps a VAT seller on the VAT invoice layout", async () => {
 			...DEFAULT_RECEIPT_TEMPLATE,
 			sellerVatRegistrationType: "vat",
 		}),
-		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+		draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 	}
 	jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
-	await new InvoicePdfController(service as never).pdf(
+	await new InvoicePdfController(service as never, access as never).pdf(
 		{
 			receipt: {
 				...draftReceipt,
@@ -179,11 +248,11 @@ it.each(["vatable", "non_vat", "vat_exempt", "zero_rated", "out_of_scope", "mixe
 			getTemplate: jest
 				.fn()
 				.mockResolvedValue({ ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType: "vat" }),
-			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+			draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 			assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 		}
 		jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
-		await new InvoicePdfController(service as never).pdf(
+		await new InvoicePdfController(service as never, access as never).pdf(
 			{ receipt: { ...draftReceipt, taxTreatment } },
 			{ user: { id: "actor-a" } } as never
 		)
@@ -200,12 +269,12 @@ it.each(["not-a-tax-treatment", "constructor", 12, null])(
 	async taxTreatment => {
 		const service = {
 			getTemplate: jest.fn(),
-			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+			draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 			assertInvoiceScope: jest.fn(),
 		}
 		const renderCount = jest.mocked(renderInvoicePdf).mock.calls.length
 		await expect(
-			new InvoicePdfController(service as never).pdf(
+			new InvoicePdfController(service as never, access as never).pdf(
 				{ receipt: { ...draftReceipt, taxTreatment } },
 				{ user: { id: "actor-a" } } as never
 			)
@@ -270,14 +339,14 @@ describe("draft invoice tax classifications and statutory proof", () => {
 			...DEFAULT_RECEIPT_TEMPLATE,
 			sellerVatRegistrationType: "vat",
 		}),
-		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+		draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 	})
 
 	it("keeps mixed line classifications and nullable promotional-rate proof in the forced draft PDF", async () => {
 		const service = authorizedService()
 		jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
-		await new InvoicePdfController(service as never).pdf(
+		await new InvoicePdfController(service as never, access as never).pdf(
 			{ receipt: { ...receipt, isDraft: false, paymentRecorded: true, sellerTin: "caller-value" } },
 			{ user: { id: "actor" } } as never
 		)
@@ -300,7 +369,7 @@ describe("draft invoice tax classifications and statutory proof", () => {
 		"preserves the explicit or unknown draft line classification %j",
 		async taxType => {
 			jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
-			await new InvoicePdfController(authorizedService() as never).pdf(
+			await new InvoicePdfController(authorizedService() as never, access as never).pdf(
 				{ receipt: { ...draftReceipt, lineItems: [{ ...receipt.lineItems[0], taxType }] } },
 				{ user: { id: "actor" } } as never
 			)
@@ -316,7 +385,7 @@ describe("draft invoice tax classifications and statutory proof", () => {
 		"accepts absent statutory proof %j",
 		async statutoryDiscountBreakdown => {
 			jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
-			await new InvoicePdfController(authorizedService() as never).pdf(
+			await new InvoicePdfController(authorizedService() as never, access as never).pdf(
 				{ receipt: { ...receipt, statutoryDiscountBreakdown } },
 				{ user: { id: "actor" } } as never
 			)
@@ -341,9 +410,12 @@ describe("draft invoice tax classifications and statutory proof", () => {
 			const service = authorizedService()
 			const renderCount = jest.mocked(renderInvoicePdf).mock.calls.length
 			await expect(
-				new InvoicePdfController(service as never).pdf({ receipt: { ...receipt, ...invalid } }, {
-					user: { id: "actor" },
-				} as never)
+				new InvoicePdfController(service as never, access as never).pdf(
+					{ receipt: { ...receipt, ...invalid } },
+					{
+						user: { id: "actor" },
+					} as never
+				)
 			).rejects.toThrow("Invalid invoice PDF request.")
 			expect(service.getTemplate).not.toHaveBeenCalled()
 			expect(service.assertInvoiceScope).not.toHaveBeenCalled()
@@ -353,7 +425,7 @@ describe("draft invoice tax classifications and statutory proof", () => {
 
 	it("requires authentication and company authorization before rendering new draft details", async () => {
 		const service = authorizedService()
-		const controller = new InvoicePdfController(service as never)
+		const controller = new InvoicePdfController(service as never, access as never)
 		const renderCount = jest.mocked(renderInvoicePdf).mock.calls.length
 		await expect(controller.pdf({ receipt }, {} as never)).rejects.toThrow(
 			"Authentication required."
@@ -363,6 +435,7 @@ describe("draft invoice tax classifications and statutory proof", () => {
 		await expect(
 			controller.pdf({ receipt }, { user: { id: "other-tenant" } } as never)
 		).rejects.toThrow("Company access denied")
+		expect(service.draftSellerIdentity).not.toHaveBeenCalled()
 		expect(service.assertInvoiceScope).not.toHaveBeenCalled()
 		expect(renderInvoicePdf).toHaveBeenCalledTimes(renderCount)
 	})
@@ -384,11 +457,16 @@ it.each(["draft", "posted", "paid"])(
 			isDraft: status === "draft",
 		} as never)
 		jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
-		await new InvoicePdfController(service as never).pdf({ id: 3 }, {
+		await new InvoicePdfController(service as never, access as never).pdf({ id: 3 }, {
 			user: { id: "actor-a" },
 		} as never)
 		expect(service.get).toHaveBeenCalledWith(3, "actor-a")
 		expect(service.preview).toHaveBeenCalledWith(3, "actor-a")
+		expect(access.recordRenderedInvoicePdf).toHaveBeenLastCalledWith(
+			"actor-a",
+			invoice,
+			Buffer.from("test-pdf")
+		)
 		expect(renderInvoicePdf).toHaveBeenLastCalledWith(
 			expect.objectContaining({ isDraft: status === "draft" }),
 			expect.anything(),
@@ -396,6 +474,24 @@ it.each(["draft", "posted", "paid"])(
 		)
 	}
 )
+
+it("does not serve a rendered saved invoice PDF if its audit is unavailable", async () => {
+	const service = {
+		get: jest.fn().mockResolvedValue({ id: 3, companyId: "client-company", status: "posted" }),
+		preview: jest.fn().mockResolvedValue({}),
+		getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+	}
+	jest
+		.mocked(qlegalReceiptPreview)
+		.mockReturnValue({ companyId: "client-company", documentNo: "000003" } as never)
+	jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
+	access.recordRenderedInvoicePdf.mockRejectedValueOnce(new Error("audit unavailable"))
+	await expect(
+		new InvoicePdfController(service as never, access as never).pdf({ id: 3 }, {
+			user: { id: "actor-a" },
+		} as never)
+	).rejects.toThrow("audit unavailable")
+})
 
 it.each([
 	{ taxTreatment: "vatable" },
@@ -407,12 +503,12 @@ it.each([
 		getTemplate: jest
 			.fn()
 			.mockResolvedValue({ ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType: "non_vat" }),
-		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+		draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity("non_vat")),
 		assertInvoiceScope: jest.fn(),
 	}
 	jest.mocked(renderInvoicePdf).mockClear()
 	await expect(
-		new InvoicePdfController(service as never).pdf(
+		new InvoicePdfController(service as never, access as never).pdf(
 			{ receipt: { ...draftReceipt, ...invalidTax } },
 			{ user: { id: "actor" } } as never
 		)
@@ -423,10 +519,10 @@ it.each([
 it("preserves the shared computed summary through PDF validation and refuses incomplete OCR drafts", async () => {
 	const service = {
 		getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
-		assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+		draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 	}
-	const controller = new InvoicePdfController(service as never)
+	const controller = new InvoicePdfController(service as never, access as never)
 	const receipt = {
 		...draftReceipt,
 		calculationComplete: true,
@@ -483,7 +579,7 @@ describe("invoice PDF request lifetime", () => {
 		jest.useFakeTimers()
 		const service = {
 			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
-			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+			draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 			assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
 		}
 		let signal: AbortSignal | undefined
@@ -493,9 +589,12 @@ describe("invoice PDF request lifetime", () => {
 				jobSignal!.addEventListener("abort", () => reject(jobSignal!.reason), { once: true })
 			)
 		})
-		const pending = new InvoicePdfController(service as never).pdf({ receipt: draftReceipt }, {
-			user: { id: "actor" },
-		} as never)
+		const pending = new InvoicePdfController(service as never, access as never).pdf(
+			{ receipt: draftReceipt },
+			{
+				user: { id: "actor" },
+			} as never
+		)
 		const rejected = expect(pending).rejects.toMatchObject({
 			status: 504,
 			message: INVOICE_PDF_TIMEOUT_MESSAGE,
@@ -515,13 +614,16 @@ describe("invoice PDF request lifetime", () => {
 						finish = resolve
 					})
 			),
-			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+			draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 			assertInvoiceScope: jest.fn(),
 		}
 		jest.mocked(renderInvoicePdf).mockClear()
-		const pending = new InvoicePdfController(service as never).pdf({ receipt: draftReceipt }, {
-			user: { id: "actor" },
-		} as never)
+		const pending = new InvoicePdfController(service as never, access as never).pdf(
+			{ receipt: draftReceipt },
+			{
+				user: { id: "actor" },
+			} as never
+		)
 		const rejected = expect(pending).rejects.toMatchObject({ status: 504 })
 		await jest.advanceTimersByTimeAsync(INVOICE_PDF_TIMEOUT_MS)
 		await rejected
@@ -537,7 +639,7 @@ describe("invoice PDF request lifetime", () => {
 		const response = Object.assign(new EventEmitter(), { writableEnded: false })
 		const service = {
 			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
-			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+			draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 			assertInvoiceScope: jest.fn(),
 		}
 		let signal: AbortSignal | undefined
@@ -548,7 +650,7 @@ describe("invoice PDF request lifetime", () => {
 				finish = resolve
 			})
 		})
-		const pending = new InvoicePdfController(service as never).pdf(
+		const pending = new InvoicePdfController(service as never, access as never).pdf(
 			{ receipt: draftReceipt },
 			{ user: { id: "actor" } } as never,
 			request as never,
@@ -568,7 +670,7 @@ describe("invoice PDF request lifetime", () => {
 		const response = Object.assign(new EventEmitter(), { writableEnded: false })
 		const service = {
 			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
-			assertDraftBranchAccess: jest.fn().mockResolvedValue(1),
+			draftSellerIdentity: jest.fn().mockResolvedValue(registeredDraftIdentity()),
 			assertInvoiceScope: jest.fn(),
 		}
 		let signal: AbortSignal | undefined
@@ -578,7 +680,7 @@ describe("invoice PDF request lifetime", () => {
 				jobSignal!.addEventListener("abort", () => reject(jobSignal!.reason), { once: true })
 			)
 		})
-		const pending = new InvoicePdfController(service as never).pdf(
+		const pending = new InvoicePdfController(service as never, access as never).pdf(
 			{ receipt: draftReceipt },
 			{ user: { id: "actor" } } as never,
 			request as never,

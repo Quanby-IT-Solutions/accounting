@@ -59,6 +59,13 @@ function load(
 const progress = load("apps/web/core/lib/setup-progress.ts")
 const apiError = load("apps/web/core/lib/api-error.ts")
 const receiptTemplate = load("packages/contracts/src/receipt-template.ts")
+const appRoutes = loadContractModule("app-routes.ts")
+const platformDirectoryRoutes = [
+	"/accounting/client-workspaces",
+	appRoutes.RELEASE_LOG_ROUTE,
+	appRoutes.INCIDENT_REPORTS_ROUTE,
+	appRoutes.OPERATIONS_REPORT_ROUTE,
+]
 function nodes(value) {
 	if (Array.isArray(value)) return value.flatMap(nodes)
 	if (!value || typeof value !== "object") return []
@@ -309,6 +316,7 @@ async function templateFixture(
 			: undefined,
 		refetch: async () => undefined,
 	}
+	const access = { data: { canWrite: false }, isError: false, isFetching: false }
 	const companyScope = scopedCompanyId ?? (storedTemplate ? query.data.companyId : null)
 	const typedQueries = Object.fromEntries(
 		Object.entries(templateResponsesByType).map(([type, value]) => [
@@ -404,8 +412,12 @@ async function templateFixture(
 			"@/features/sales-invoice-official-receipt/components/receipt-template-editor": {
 				ReceiptTemplateEditor,
 			},
-			"@/features/invoice-setup/components/invoice-setup-overview": {
-				InvoiceSetupOverview: "InvoiceSetupOverview",
+			"@/features/branch-workspaces/components/branch-workspaces-provider": {
+				useOptionalBranchWorkspaces: () => ({ identity: { companyId: companyScope } }),
+			},
+			"@tanstack/react-query": { useQuery: () => access },
+			"@/services/orpc/client": {
+				orpc: { einvoiceFunctional: { branchDirectory: { queryOptions: () => ({}) } } },
 			},
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": {
 				...receiptTemplate,
@@ -455,7 +467,7 @@ async function templateFixture(
 		routed,
 		refreshes,
 		editor: () => nodes(runtime.render(Page)).find(node => node.type === ReceiptTemplateEditor),
-		overview: () => nodes(tree).find(node => node.type === "InvoiceSetupOverview"),
+		access,
 		async reloadType(type, patch) {
 			Object.assign(typedQueries[type], patch)
 			if (patch.data)
@@ -511,7 +523,7 @@ test("Invoice Setup starts read-only and reuses the existing editor without comp
 		nodes(tree).find(node => node.type === "PsmsModulePage").props.title,
 		"Invoice Setup"
 	)
-	assert.ok(fixture.overview())
+	assert.doesNotMatch(text(tree), /Current workspace|Set up your invoices/i)
 	assert.equal(
 		nodes(tree).some(node => node.type === "InvoiceFooterSettings"),
 		false
@@ -543,18 +555,16 @@ test("verified Invoice Setup write access uses the existing save path and can be
 		},
 		{ pathname: "/accounting/invoice-setup", onboarding: false }
 	)
-	fixture.overview().props.onWriteAccessChange(true)
+	fixture.access.data.canWrite = true
 	fixture.render()
 	assert.equal(fixture.editor().props.readOnly, false)
-	assert.equal(fixture.overview().props.invoiceNumberDigits, 8)
-	assert.equal(fixture.overview().props.documentType, "sales_invoice")
 	fixture.editor().props.onTemplateChange({ brandName: "Edited business" })
 	fixture.render()
 	await fixture.editor().props.onSave()
 	assert.equal(fixture.mutations.length, 1)
 	assert.equal(fixture.mutations[0].companyId, "company-a")
 	assert.equal(fixture.mutations[0].brandName, "Edited business")
-	fixture.overview().props.onWriteAccessChange(false)
+	fixture.access.data.canWrite = false
 	fixture.render()
 	assert.equal(fixture.editor().props.readOnly, true)
 	fixture.editor().props.onTemplateChange({ brandName: "Blocked later" })
@@ -562,6 +572,12 @@ test("verified Invoice Setup write access uses the existing save path and can be
 	assert.equal(fixture.mutations.length, 1)
 	assert.equal(fixture.editor().props.template.brandName, "Edited business")
 	assert.deepEqual(fixture.skipped, [])
+	fixture.access.data.canWrite = true
+	fixture.access.isFetching = true
+	assert.equal(fixture.editor().props.readOnly, true)
+	fixture.access.isFetching = false
+	fixture.access.isError = true
+	assert.equal(fixture.editor().props.readOnly, true)
 })
 
 for (const readOnlyWorkspace of [false, true]) {
@@ -579,9 +595,8 @@ for (const readOnlyWorkspace of [false, true]) {
 				role: "accountant",
 			}
 		)
-		fixture.overview().props.onWriteAccessChange(readOnlyWorkspace)
+		fixture.access.data.canWrite = readOnlyWorkspace
 		fixture.render()
-		assert.equal(fixture.overview().props.readOnly, readOnlyWorkspace)
 		assert.equal(fixture.editor().props.readOnly, true)
 		await fixture.editor().props.onSave()
 		assert.deepEqual(fixture.mutations, [])
@@ -623,7 +638,7 @@ test("Invoice Setup resolves the company's Non-VAT format before showing any leg
 	assert.equal(preview.props.receipt.exemptSales, 0)
 	assert.equal(preview.props.receipt.branchName, "")
 	assert.equal(preview.props.receipt.sellerBranchCode, "")
-	fixture.overview().props.onWriteAccessChange(true)
+	fixture.access.data.canWrite = true
 	fixture.render()
 	fixture.editor().props.onTemplateTypeChange("non_vat_mixed_invoice")
 	await fixture.reloadType("non_vat_mixed_invoice", {})
@@ -649,7 +664,6 @@ test("Invoice Setup waits for its correct typed template rather than hydrating s
 		}
 	)
 	assert.equal(fixture.editor(), undefined)
-	assert.equal(fixture.overview(), undefined)
 	await fixture.reloadType("non_vat_invoice", {
 		isFetching: false,
 		data: { brandName: "Keystar", sellerVatRegistrationType: "non_vat" },
@@ -1119,7 +1133,7 @@ async function workspaceFixture({
 			},
 		},
 		"@repo/contracts": {
-			USER_MANAGEMENT_ROUTE: "/accounting/user-management",
+			...appRoutes,
 			isRouteAllowedByUser: (path, grants) => grants.includes(path),
 		},
 		"@/core/lib/return-path": load("apps/web/core/lib/return-path.ts"),
@@ -1373,7 +1387,9 @@ test("the client directory keeps recovery navigation without reading an unavaila
 		assert.equal(tree.props.identity.sessionId, "session-1")
 		const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
 		assert.ok(sidebar)
-		assert.deepEqual(clone(sidebar.props.allowedRoutes), ["/accounting/client-workspaces"])
+		assert.equal(sidebar.props.workspaceSwitcher.type, "ClientWorkspaceSwitcher")
+		assert.ok(!nodes(tree).some(node => node.type === "BranchWorkspaceSwitcher"))
+		assert.deepEqual(clone(sidebar.props.allowedRoutes), platformDirectoryRoutes)
 		assert.ok(nodes(tree).some(node => node.type === "SidebarTrigger"))
 		assert.ok(nodes(tree).some(node => node.type === "PageContent"))
 		assert.equal(nodes(tree).filter(node => node.type === "SessionActivity").length, 1)
@@ -1400,10 +1416,7 @@ test("a selected client's restricted page grants do not hide its account-level d
 	const tree = await fixture.render()
 	assert.equal(tree.props.identity.companyId, "client-b")
 	const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
-	assert.deepEqual(clone(sidebar.props.allowedRoutes), [
-		"/accounting/client-workspaces",
-		"/dashboard",
-	])
+	assert.deepEqual(clone(sidebar.props.allowedRoutes), [...platformDirectoryRoutes, "/dashboard"])
 	assert.equal(
 		nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active,
 		false
@@ -1423,7 +1436,7 @@ test("the directory shows company navigation without forcing an administrator in
 	const tree = await fixture.render()
 	const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
 	assert.deepEqual(clone(sidebar.props.allowedRoutes), [
-		"/accounting/client-workspaces",
+		...platformDirectoryRoutes,
 		"/accounting/company-profile",
 		"/accounting/sales-invoice",
 	])
@@ -1446,7 +1459,7 @@ test("a directory setup identity mismatch retains recovery navigation without a 
 	assert.ok(nodes(tree).some(node => node.type === "PageContent"))
 	assert.deepEqual(
 		clone(nodes(tree).find(node => node.type === "AppSidebar").props.allowedRoutes),
-		["/accounting/client-workspaces"]
+		platformDirectoryRoutes
 	)
 	assert.ok(!nodes(tree).some(node => node.type === "SetupOnboardingProvider"))
 })
@@ -1526,10 +1539,16 @@ test("a verified firm administrator can recover through the client directory", a
 	})
 	const tree = await fixture.render()
 	assert.equal(tree.type, "ClientWorkspacesProvider")
+	const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
+	assert.deepEqual(clone(sidebar.props.allowedRoutes), ["/accounting/client-workspaces"])
 	assert.deepEqual(fixture.calls, [])
 })
 
-test("seller selection precedes branch selection in the workspace and during setup", async () => {
+test("branch selection is in the workspace header and follows seller selection during setup", async () => {
+	const selectorTypes = subtree =>
+		nodes(subtree)
+			.map(node => node.type)
+			.filter(type => ["ClientWorkspaceSwitcher", "BranchWorkspaceSwitcher"].includes(type))
 	for (const onboarding of [false, true]) {
 		for (const isFirmAdmin of [false, true]) {
 			const fixture = await workspaceFixture({
@@ -1543,15 +1562,24 @@ test("seller selection precedes branch selection in the workspace and during set
 			assert.equal(tree.type, "ClientWorkspacesProvider")
 			assert.equal(tree.props.canSelectClients, isFirmAdmin)
 			const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
-			const selectors = nodes(onboarding ? tree : sidebar.props.workspaceSwitcher)
-				.map(node => node.type)
-				.filter(type => ["ClientWorkspaceSwitcher", "BranchWorkspaceSwitcher"].includes(type))
-			assert.deepEqual(
-				selectors,
-				isFirmAdmin
-					? ["ClientWorkspaceSwitcher", "BranchWorkspaceSwitcher"]
-					: ["BranchWorkspaceSwitcher"]
-			)
+			const header = nodes(tree).find(node => node.type === "header")
+			assert.ok(header)
+			if (onboarding) {
+				assert.equal(sidebar, undefined)
+				assert.deepEqual(
+					selectorTypes(header),
+					isFirmAdmin
+						? ["ClientWorkspaceSwitcher", "BranchWorkspaceSwitcher"]
+						: ["BranchWorkspaceSwitcher"]
+				)
+			} else {
+				assert.ok(sidebar)
+				assert.deepEqual(selectorTypes(header), ["BranchWorkspaceSwitcher"])
+				assert.deepEqual(
+					selectorTypes(sidebar.props.workspaceSwitcher),
+					isFirmAdmin ? ["ClientWorkspaceSwitcher"] : []
+				)
+			}
 		}
 	}
 })

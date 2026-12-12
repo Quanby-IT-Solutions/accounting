@@ -10,6 +10,10 @@ import {
 const period = { from: "2024-01-01", to: "2024-12-31" }
 test("report filters use real bounded civil dates and reject caller-authored tenant scope", () => {
 	assert.equal(InvoiceReportInputSchema.safeParse(period).success, true)
+	assert.equal(
+		InvoiceReportInputSchema.safeParse({ ...period, ownBillingOnly: true }).success,
+		true
+	)
 	for (const change of [
 		{ from: "2024-02-30" },
 		{ from: "0000-01-01", to: "0000-01-31" },
@@ -20,6 +24,8 @@ test("report filters use real bounded civil dates and reject caller-authored ten
 		{ branchId: 0 },
 		{ status: "submitted" },
 		{ deliveryStatus: "delivered" },
+		{ ownBillingOnly: "true" },
+		{ ownBillingAvailable: true },
 	])
 		assert.equal(InvoiceReportInputSchema.safeParse({ ...period, ...change }).success, false)
 	assert.equal(
@@ -56,6 +62,10 @@ test("report output retains exact decimal strings and bounded preview/export cou
 	assert.equal(
 		InvoiceReportOverviewSchema.parse(report).totals.originalInvoiced,
 		"99999999999999.99"
+	)
+	assert.equal(
+		InvoiceReportOverviewSchema.parse({ ...report, ownBillingAvailable: true }).ownBillingAvailable,
+		true
 	)
 	assert.equal(InvoiceReportOverviewSchema.safeParse({ ...report, rowLimit: 101 }).success, false)
 	assert.equal(

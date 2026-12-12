@@ -117,6 +117,11 @@ Proof:
   picker stays hidden; error, pending, placeholder or paused still disable it;
   a new branch scope gives a new key. On the old code the refresh test fails.
   The 65 existing credit-memo and credit-panel tests pass unmodified.
+- **Superseded (2026-12-13):** the `electronic-invoicing` merge replaced the
+  credit-memo workspace with upstream's redesign (a register first; the
+  invoice list loads inside the workflow). The web fix above and its test
+  were dropped with it; upstream's `credit-memo-workspace.test.mjs` covers
+  the new screen.
 - **Real browser (Playwright Chromium, the project's suite):**
   `packages/e2e-web/tests/credit-memo-list.spec.ts` loads the credit-memo
   page three times. It fails on any aborted or failed invoice-list request,

@@ -126,7 +126,7 @@ describe("continuing account and tax setup without a new record", () => {
 		await expect(f.service.saveStep({ step: "tax", draft }, "accountant")).resolves.toMatchObject({
 			ok: true,
 		})
-		expect(f.saveTax).toHaveBeenCalledWith("selected-client", draft)
+		expect(f.saveTax).toHaveBeenCalledWith("selected-client", draft, "accountant")
 		expect(draft.status).toBe("Draft")
 		expect(f.markSaved).toHaveBeenCalledWith("selected-client", "accountant", "tax")
 	})

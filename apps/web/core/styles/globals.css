@@ -2,37 +2,190 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.invoice-loading-screen {
+	@apply fixed inset-0 z-[10000] grid place-items-center bg-black px-6;
+}
+
+.invoice-logo-artwork {
+	@apply block w-full max-w-72;
+	aspect-ratio: 248 / 80;
+	background: url("/brand/invoices-ph-loader.svg") center / contain no-repeat;
+}
+
+.invoice-logo-artwork-static {
+	background-image: url("/brand/invoices-ph-horizontal-full.svg");
+	background-size: calc(100% - 2.5rem) auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.invoice-logo-artwork {
+		background-image: url("/brand/invoices-ph-horizontal-full.svg");
+		background-size: calc(100% - 2.5rem) auto;
+	}
+}
+
+.invoice-loading-screen .invoice-logo-artwork,
+.invoice-loading-icon {
+	position: relative;
+	display: block;
+	inline-size: 4.75rem;
+	aspect-ratio: 90.84 / 118.24;
+	background: none;
+
+	&::before {
+		position: absolute;
+		inset: 0;
+		background: url("/brand/invoices-ph-icon-full.svg") center / contain no-repeat;
+		content: "";
+	}
+}
+
+.invoice-loading-screen .invoice-logo-artwork {
+	inline-size: clamp(4.75rem, 10vmin, 6rem);
+
+	&::before {
+		background-image: url("/brand/invoices-ph-icon-reversed.svg");
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:is(.invoice-loading-screen .invoice-logo-artwork, .invoice-loading-icon)::before {
+		animation: invoice-icon-pulse 1.45s ease-in-out infinite;
+	}
+
+	[data-saved-invoice-preview] {
+		animation: page-shell-enter var(--motion-panel) var(--motion-ease);
+	}
+}
+
+@keyframes invoice-icon-pulse {
+	0%,
+	100% {
+		opacity: 0.78;
+		translate: 0 0;
+	}
+	50% {
+		opacity: 1;
+		translate: 0 -0.25rem;
+	}
+}
+
+.buyer-qr-scan {
+	position: relative;
+	display: grid;
+	inline-size: min(100%, 8rem);
+	aspect-ratio: 1;
+	place-items: center;
+	overflow: hidden;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+	background: color-mix(in srgb, var(--muted) 66%, var(--popover));
+	color: color-mix(in srgb, var(--muted-foreground) 56%, transparent);
+}
+
+.buyer-qr-scan::before {
+	--corner-color: color-mix(in srgb, var(--brand-verified) 64%, var(--muted-foreground));
+	--corner-stroke: linear-gradient(var(--corner-color), var(--corner-color));
+	position: absolute;
+	inset: 0.75rem;
+	border-radius: 0.4rem;
+	background:
+		var(--corner-stroke) top left / 1rem 2px,
+		var(--corner-stroke) top left / 2px 1rem,
+		var(--corner-stroke) top right / 1rem 2px,
+		var(--corner-stroke) top right / 2px 1rem,
+		var(--corner-stroke) bottom left / 1rem 2px,
+		var(--corner-stroke) bottom left / 2px 1rem,
+		var(--corner-stroke) bottom right / 1rem 2px,
+		var(--corner-stroke) bottom right / 2px 1rem;
+	background-repeat: no-repeat;
+	content: "";
+}
+
+.buyer-qr-scan > svg {
+	inline-size: 2.75rem;
+	block-size: 2.75rem;
+}
+
+.buyer-qr-scan-line {
+	position: absolute;
+	inset: 0.75rem;
+	background: linear-gradient(90deg, transparent, var(--brand-verified) 22% 78%, transparent)
+		center / 100% 2px no-repeat;
+	filter: drop-shadow(0 0 0.25rem color-mix(in srgb, var(--brand-verified) 60%, transparent));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.buyer-qr-scan-line {
+		animation: buyer-qr-scan-sweep 1.35s ease-in-out infinite alternate;
+	}
+}
+
+@keyframes buyer-qr-scan-sweep {
+	from {
+		translate: 0 -44%;
+	}
+	to {
+		translate: 0 44%;
+	}
+}
+
+@keyframes popup-enter {
+	from {
+		opacity: 0.55;
+		scale: 0.98;
+	}
+	to {
+		opacity: 1;
+		scale: 1;
+	}
+}
+
+@keyframes backdrop-enter {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
 @font-face {
-	font-family: "Workspace Inter";
-	src: url("/fonts/landing/inter-variable.woff2") format("woff2");
+	font-family: "Inter";
+	src: url("/brand/fonts/inter-variable.ttf") format("truetype");
 	font-style: normal;
 	font-weight: 100 900;
 	font-display: swap;
 }
 
-.psms-module-page {
-	font-family:
-		"Workspace Inter",
-		-apple-system,
-		BlinkMacSystemFont,
-		"Segoe UI",
-		sans-serif;
+@font-face {
+	font-family: "Parkinsans";
+	src: url("/brand/fonts/parkinsans-variable.ttf") format("truetype");
+	font-style: normal;
+	font-weight: 300 800;
+	font-display: swap;
 }
 
 :root {
 	color-scheme: light;
-	/* Dominant blue for the Quanby E-Invoicing palette. */
-	--brand-navy: #214984;
-	--brand-red: #ff4040;
-	--brand-gold: #ffc038;
-	/* White surfaces mirror dark mode's neutral black palette. */
-	--workspace-background: #ffffff;
+	--brand-forest: #0b3c2f;
+	--brand-verified: #0faa68;
+	--brand-mint: #eafbf1;
+	--brand-ink: #0a1f19;
+	--brand-gold: #a16207;
+	--brand-body-font: "Inter", system-ui, sans-serif;
+	--brand-heading-font: "Parkinsans", "Inter", Arial, sans-serif;
+	--motion-interactive: 160ms;
+	--motion-panel: 280ms;
+	--motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--workspace-background: #fafafa;
 	--workspace-surface: #ffffff;
-	--workspace-header: #ffffff;
-	--workspace-card-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 3px 10px rgb(0 0 0 / 2%);
-	--workspace-sidebar: #ffffff;
-	--workspace-muted: #f7f7f7;
-	--workspace-border: #e5e5e5;
+	--workspace-header: var(--workspace-surface);
+	--workspace-sidebar: #fafafa;
+	--workspace-control: var(--workspace-surface);
+	--workspace-card-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+	--workspace-muted: #f5f5f5;
+	--workspace-border: #e6e6e6;
 	--workspace-input: #d4d4d4;
 	--type-2xs: 0.625rem;
 	--type-xs: 0.6875rem;
@@ -56,29 +209,33 @@
 	--landing-shot-shadow: 0 28px 64px -24px var(--shadow-ink);
 	--shadow-ink: rgb(0 0 0 / 10%);
 	--shadow-raise-sm: 0 3px 8px var(--shadow-ink);
-	--marker-ring: inset 0 0 0 1px var(--brand-gold);
+	--marker-ring: inset 0 0 0 1px var(--brand-verified);
 	--dashboard-collections: var(--chart-2);
 	--status-online: var(--chart-2);
 	--status-offline: var(--brand-gold);
 	--status-checking: var(--muted-foreground);
-	--notification-dot: var(--brand-red);
-	--setup-marker: var(--brand-gold);
-	--setup-marker-foreground: color-mix(in srgb, var(--brand-gold) 38%, var(--foreground));
-	--landing-navy-band: var(--brand-navy);
-	--landing-navy-foreground: var(--auth-rail-foreground);
-	--landing-navy-muted: color-mix(in srgb, var(--auth-rail-foreground) 74%, transparent);
-	--landing-navy-card: color-mix(in srgb, var(--auth-rail-foreground) 8%, transparent);
-	--landing-navy-line: color-mix(in srgb, var(--auth-rail-foreground) 24%, transparent);
+	--notification-dot: var(--brand-verified);
+	--setup-marker: var(--brand-verified);
+	--setup-marker-foreground: color-mix(in srgb, var(--brand-verified) 38%, var(--foreground));
+	--landing-forest-band: var(--brand-forest);
+	--landing-forest-foreground: var(--auth-rail-foreground);
+	--landing-forest-muted: color-mix(in srgb, var(--auth-rail-foreground) 74%, transparent);
+	--landing-forest-card: color-mix(in srgb, var(--auth-rail-foreground) 8%, transparent);
+	--landing-forest-line: color-mix(in srgb, var(--auth-rail-foreground) 24%, transparent);
 	--landing-cta-background: linear-gradient(100deg, #fafafa 0%, #ffffff 100%);
 	--landing-cta-foreground: var(--foreground);
-	--landing-sample-highlight: color-mix(in srgb, var(--brand-gold) 42%, var(--workspace-surface));
+	--landing-sample-highlight: color-mix(
+		in srgb,
+		var(--brand-verified) 42%,
+		var(--workspace-surface)
+	);
 	--landing-dots: radial-gradient(
 		circle,
 		color-mix(in srgb, var(--foreground) 16%, transparent) 1px,
 		transparent 1.15px
 	);
 	--landing-canvas: color-mix(in srgb, var(--muted) 42%, var(--background));
-	--landing-gold-foreground: var(--brand-navy);
+	--landing-highlight-foreground: var(--brand-forest);
 	--landing-rhythm: 1.5rem;
 	--landing-paper: repeating-linear-gradient(
 		to bottom,
@@ -89,12 +246,12 @@
 	);
 	/* Login surface tokens. Keep the login visual language in the global theme. */
 	--auth-background: #ffffff;
-	--auth-foreground: #171717;
-	--auth-command-background: #171717;
-	--auth-command-preview: rgb(23 23 23 / 84%);
-	--auth-command-strip: rgb(38 38 38 / 78%);
+	--auth-foreground: var(--brand-ink);
+	--auth-command-background: var(--brand-ink);
+	--auth-command-preview: color-mix(in srgb, var(--brand-ink) 84%, transparent);
+	--auth-command-strip: color-mix(in srgb, var(--brand-forest) 78%, transparent);
 	--auth-rail-foreground: #ffffff;
-	--auth-rail: var(--brand-navy);
+	--auth-rail: var(--brand-forest);
 	--auth-rail-muted: rgba(255, 255, 255, 0.72);
 	--auth-rail-card: rgba(255, 255, 255, 0.1);
 	--auth-rail-border: rgba(255, 255, 255, 0.2);
@@ -107,49 +264,49 @@
 	--auth-muted: #666666;
 	--auth-soft: #737373;
 	--auth-label: #525252;
-	--auth-primary: var(--brand-navy);
+	--auth-primary: var(--brand-forest);
 	--auth-primary-foreground: #ffffff;
-	--auth-primary-hover: #163361;
-	--auth-primary-soft: var(--brand-navy);
-	--auth-badge-background: #fff1f0;
-	--auth-badge-border: rgba(255, 64, 64, 0.3);
-	--auth-success: var(--brand-gold);
-	--auth-focus: var(--brand-navy);
+	--auth-primary-hover: var(--brand-ink);
+	--auth-primary-soft: var(--brand-forest);
+	--auth-badge-background: var(--brand-mint);
+	--auth-badge-border: color-mix(in srgb, var(--brand-forest) 20%, transparent);
+	--auth-success: var(--brand-forest);
+	--auth-focus: var(--brand-forest);
 	--auth-error-background: #fff1f0;
 	--auth-error-foreground: #a3262b;
 	--auth-glow: rgb(0 0 0 / 4%);
-	--auth-glow-subtle: rgba(255, 64, 64, 0.08);
+	--auth-glow-subtle: color-mix(in srgb, var(--brand-verified) 8%, transparent);
 	--auth-card-shadow: 0 24px 70px rgb(0 0 0 / 12%);
 	--auth-primary-shadow: 0 14px 30px rgb(0 0 0 / 16%);
 	--auth-overlay: rgb(255 255 255 / 95%);
 	--auth-dot: rgba(255, 255, 255, 0.2);
-	--auth-badge-foreground: var(--brand-red);
-	--auth-badge-dot: var(--brand-red);
-	--auth-badge-dot-shadow: 0 0 0 4px rgba(255, 64, 64, 0.14);
-	--auth-title-accent: var(--brand-red);
+	--auth-badge-foreground: var(--brand-forest);
+	--auth-badge-dot: var(--brand-verified);
+	--auth-badge-dot-shadow: 0 0 0 4px color-mix(in srgb, var(--brand-verified) 14%, transparent);
+	--auth-title-accent: var(--brand-forest);
 	--auth-tab-border: #d4d4d4;
 	--auth-tab-shadow: 0 0 0 1px rgb(0 0 0 / 16%);
 	--auth-error-border: #e6a4a6;
 	--auth-placeholder: #737373;
 	--auth-google-foreground: #404040;
-	--auth-hover-border: var(--brand-navy);
+	--auth-hover-border: var(--brand-forest);
 	--auth-hover-surface: #f5f5f5;
 	--auth-dialog-shadow: 0 32px 90px rgb(0 0 0 / 16%);
 	--auth-spinner-shadow: 0 12px 34px rgb(0 0 0 / 18%);
 	--background: oklch(1 0 0);
 	--setup-background: linear-gradient(135deg, #ffffff 0%, #fafafa 100%);
-	--foreground: #171717;
+	--foreground: var(--brand-ink);
 	--card: #ffffff;
-	--card-foreground: #171717;
+	--card-foreground: var(--brand-ink);
 	--popover: oklch(1 0 0);
-	--popover-foreground: #171717;
-	--primary: var(--brand-navy);
+	--popover-foreground: var(--brand-ink);
+	--primary: var(--brand-forest);
 	--primary-foreground: oklch(1 0 0);
 	--secondary: #f5f5f5;
-	--secondary-foreground: #171717;
+	--secondary-foreground: var(--brand-ink);
 	--muted: #f7f7f7;
 	--muted-foreground: #666666;
-	--accent: color-mix(in srgb, var(--brand-navy) 8%, var(--background));
+	--accent: var(--brand-mint);
 	--accent-foreground: var(--primary);
 	--destructive: oklch(0.6188 0.2376 25.7658);
 	--destructive-foreground: oklch(1 0 0);
@@ -157,22 +314,24 @@
 	--input: #d4d4d4;
 	--ring: var(--primary);
 	--chart-1: var(--primary);
-	--chart-2: oklch(0.6907 0.1554 160.3454);
+	--chart-2: var(--brand-verified);
 	--chart-3: oklch(0.8214 0.16 82.5337);
 	--chart-4: oklch(0.7064 0.1822 151.7125);
 	--chart-5: oklch(0.5919 0.2186 10.5826);
 	--sidebar: #ffffff;
-	--sidebar-foreground: #171717;
+	--sidebar-foreground: var(--brand-ink);
 	--sidebar-primary: var(--primary);
 	--sidebar-primary-foreground: oklch(1 0 0);
-	--sidebar-accent: color-mix(in srgb, var(--brand-navy) 8%, var(--sidebar));
+	--sidebar-accent: var(--brand-mint);
 	--sidebar-accent-foreground: var(--primary);
 	--sidebar-border: #e5e5e5;
 	--sidebar-ring: var(--ring);
-	--font-sans: Open Sans, sans-serif;
 	--font-serif: Georgia, serif;
 	--font-mono: Menlo, monospace;
-	--radius: 1.3rem;
+	--radius: 1.5rem;
+	--radius-control: calc(var(--radius) - 0.375rem);
+	--radius-panel: calc(var(--radius) + 0.5rem);
+	--radius-feature: calc(var(--radius) + 1.5rem);
 	--shadow-x: 0px;
 	--shadow-y: 2px;
 	--shadow-blur: 0px;
@@ -202,7 +361,7 @@
 }
 
 .auth-command-shade {
-	background: rgba(0, 16, 37, 0.28);
+	background: color-mix(in srgb, var(--brand-ink) 28%, transparent);
 }
 
 /* Printed document canvases keep their paper palette in either workspace theme. */
@@ -222,19 +381,21 @@
 
 .dark {
 	color-scheme: dark;
-	/* Neutral black surfaces keep dark mode free of the light theme's navy tint. */
-	--workspace-background: #000000;
-	--workspace-surface: #111111;
-	--workspace-header: #0a0a0a;
-	--workspace-sidebar: #0a0a0a;
-	--workspace-card-shadow: 0 1px 2px rgb(0 0 0 / 15%), 0 3px 10px rgb(0 0 0 / 8%);
-	--workspace-muted: #1c1c1c;
-	--workspace-border: #2e2e2e;
-	--workspace-input: #404040;
+	--brand-gold: #fcd34d;
+	--status-offline: var(--brand-gold);
+	--workspace-background: #141414;
+	--workspace-surface: #101010;
+	--workspace-header: var(--workspace-surface);
+	--workspace-sidebar: #141414;
+	--workspace-control: var(--workspace-surface);
+	--workspace-card-shadow: 0 1px 2px rgb(0 0 0 / 15%);
+	--workspace-muted: #232323;
+	--workspace-border: #2b2b2b;
+	--workspace-input: #444444;
 	--landing-hero-background:
 		radial-gradient(
 			ellipse 70% 56% at 0% 0%,
-			color-mix(in srgb, var(--brand-gold) 14%, transparent),
+			color-mix(in srgb, var(--brand-verified) 14%, transparent),
 			transparent 62%
 		),
 		radial-gradient(
@@ -244,7 +405,7 @@
 		),
 		radial-gradient(
 			ellipse 38% 28% at 72% 36%,
-			color-mix(in srgb, var(--brand-red) 16%, transparent),
+			color-mix(in srgb, var(--brand-verified) 16%, transparent),
 			transparent 70%
 		),
 		linear-gradient(
@@ -253,23 +414,23 @@
 			var(--background) 84%
 		);
 	--shadow-ink: rgb(0 0 0 / 72%);
-	--setup-marker-foreground: var(--brand-gold);
-	--landing-navy-band: var(--workspace-surface);
+	--setup-marker-foreground: var(--brand-verified);
+	--landing-forest-band: var(--auth-surface);
 	--landing-cta-background: linear-gradient(
 		100deg,
-		color-mix(in srgb, var(--brand-gold) 24%, var(--background)) 0%,
+		color-mix(in srgb, var(--brand-verified) 24%, var(--background)) 0%,
 		color-mix(in srgb, var(--muted) 48%, var(--background)) 100%
 	);
 	--landing-cta-foreground: var(--foreground);
-	--landing-gold-foreground: #102744;
-	--landing-sample-highlight: color-mix(in srgb, var(--brand-gold) 28%, var(--workspace-surface));
-	--auth-background: #000000;
-	--auth-foreground: #ededed;
+	--landing-highlight-foreground: var(--brand-ink);
+	--landing-sample-highlight: color-mix(in srgb, var(--brand-verified) 28%, var(--auth-surface));
+	--auth-background: var(--brand-ink);
+	--auth-foreground: var(--brand-mint);
 	--auth-command-background: #0a0a0a;
 	--auth-command-preview: rgb(17 17 17 / 84%);
 	--auth-command-strip: rgb(28 28 28 / 78%);
-	--auth-rail: #111111;
-	--auth-surface: #111111;
+	--auth-rail: var(--brand-forest);
+	--auth-surface: #112820;
 	--auth-surface-muted: #1c1c1c;
 	--auth-surface-subtle: #262626;
 	--auth-border: #404040;
@@ -277,40 +438,45 @@
 	--auth-muted: #b3b3b3;
 	--auth-soft: #a3a3a3;
 	--auth-label: #d4d4d4;
-	--auth-primary: var(--brand-navy);
-	--auth-primary-hover: #2d5c9e;
-	--auth-primary-soft: #93b9eb;
-	--auth-focus: #93b9eb;
+	--auth-primary: var(--brand-forest);
+	--auth-primary-hover: color-mix(in srgb, var(--brand-forest) 80%, var(--brand-verified));
+	--auth-primary-soft: var(--brand-mint);
+	--auth-focus: var(--brand-verified);
+	--auth-success: var(--brand-mint);
 	--auth-glow: rgb(255 255 255 / 6%);
 	--auth-card-shadow: 0 24px 70px rgb(0 0 0 / 40%);
 	--auth-primary-shadow: 0 14px 30px rgb(0 0 0 / 30%);
 	--auth-dialog-shadow: 0 32px 90px rgb(0 0 0 / 50%);
 	--auth-spinner-shadow: 0 12px 34px rgb(0 0 0 / 35%);
-	--auth-badge-background: #3a202c;
-	--auth-badge-border: #93414b;
-	--auth-badge-foreground: #ff989b;
-	--auth-badge-dot: #ff989b;
-	--auth-title-accent: #ff989b;
+	--auth-badge-background: var(--brand-forest);
+	--auth-badge-border: var(--brand-verified);
+	--auth-badge-foreground: var(--brand-mint);
+	--auth-badge-dot: var(--brand-verified);
+	--auth-title-accent: var(--brand-mint);
 	--auth-error-background: #3a202c;
 	--auth-error-foreground: #ffc1c3;
 	--auth-error-border: #93414b;
 	--auth-placeholder: #a3a3a3;
 	--auth-google-foreground: #e5e5e5;
-	--auth-hover-border: #93b9eb;
+	--auth-hover-border: var(--brand-verified);
 	--auth-hover-surface: #262626;
 	--auth-tab-border: #404040;
 	--auth-tab-shadow: 0 0 0 1px rgb(212 212 212 / 40%);
 	--auth-overlay: rgb(0 0 0 / 96%);
-	--setup-background: linear-gradient(135deg, var(--background) 0%, var(--card) 62%, #42232f 180%);
-	--background: oklch(0 0 0);
+	--setup-background: linear-gradient(
+		135deg,
+		var(--background) 0%,
+		var(--card) 62%,
+		var(--brand-forest) 180%
+	);
+	--background: var(--brand-ink);
 	--foreground: #ededed;
-	--card: #111111;
+	--card: var(--auth-surface);
 	--card-foreground: #ededed;
 	--popover: #171717;
 	--popover-foreground: #ededed;
-	/* Logo-blue accents stay distinct from the neutral black surfaces. */
-	--primary: #93b9eb;
-	--primary-foreground: #102744;
+	--primary: var(--brand-mint);
+	--primary-foreground: var(--brand-ink);
 	--secondary: #262626;
 	--secondary-foreground: #ededed;
 	--muted: #1c1c1c;
@@ -323,11 +489,11 @@
 	--input: #404040;
 	--ring: var(--primary);
 	--chart-1: var(--primary);
-	--chart-2: oklch(0.6907 0.1554 160.3454);
+	--chart-2: var(--brand-verified);
 	--chart-3: oklch(0.8214 0.16 82.5337);
 	--chart-4: oklch(0.7064 0.1822 151.7125);
 	--chart-5: oklch(0.5919 0.2186 10.5826);
-	--sidebar: #0a0a0a;
+	--sidebar: var(--brand-ink);
 	--sidebar-foreground: #ededed;
 	--sidebar-primary: var(--primary);
 	--sidebar-primary-foreground: var(--primary-foreground);
@@ -335,10 +501,8 @@
 	--sidebar-accent-foreground: var(--primary);
 	--sidebar-border: #2e2e2e;
 	--sidebar-ring: var(--ring);
-	--font-sans: Open Sans, sans-serif;
 	--font-serif: Georgia, serif;
 	--font-mono: Menlo, monospace;
-	--radius: 1.3rem;
 	--shadow-x: 0px;
 	--shadow-y: 2px;
 	--shadow-blur: 0px;
@@ -399,14 +563,17 @@
 	--color-sidebar-border: var(--sidebar-border);
 	--color-sidebar-ring: var(--sidebar-ring);
 
-	--font-sans: var(--font-sans);
+	--font-sans: var(--brand-body-font);
 	--font-mono: var(--font-mono);
 	--font-serif: var(--font-serif);
 
-	--radius-sm: calc(var(--radius) - 4px);
-	--radius-md: calc(var(--radius) - 2px);
+	--radius-sm: var(--radius-control);
+	--radius-md: calc(var(--radius) - 0.125rem);
 	--radius-lg: var(--radius);
-	--radius-xl: calc(var(--radius) + 4px);
+	--radius-xl: calc(var(--radius) + 0.25rem);
+	--radius-2xl: var(--radius-panel);
+	--radius-3xl: calc(var(--radius) + 1rem);
+	--radius-4xl: var(--radius-feature);
 
 	--shadow-2xs: var(--shadow-2xs);
 	--shadow-xs: var(--shadow-xs);
@@ -431,7 +598,12 @@
 	}
 	body {
 		@apply bg-background text-foreground;
+		font-family: var(--brand-body-font);
 		letter-spacing: var(--tracking-normal);
+	}
+	:where(h1, h2, h3, h4, h5, h6) {
+		font-family: var(--brand-heading-font);
+		font-weight: 700;
 	}
 	/* Long names and unbroken references must contribute a wrappable minimum
 	   width in both shared tables and native report/document tables. */
@@ -452,27 +624,57 @@
 	[data-slot="input-group"] {
 		@apply border-input bg-background;
 	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		:where(
+			button,
+			input:is([type="button"], [type="submit"], [type="reset"]),
+			a[href]:not([role="tab"]),
+			summary,
+			[role="button"]
+		):not(:where(:disabled, [aria-disabled="true"], [data-disabled]:not([data-disabled="false"]))) {
+			transition: scale var(--motion-interactive) var(--motion-ease);
+
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					scale: 1.018;
+				}
+			}
+
+			&:active {
+				scale: 0.98;
+			}
+		}
+
+		:where(
+			[data-slot="dialog-content"],
+			[data-slot="alert-dialog-content"],
+			[data-slot="popover-content"],
+			[data-slot="select-content"],
+			[data-slot="dropdown-menu-content"],
+			[data-slot="dropdown-menu-sub-content"]
+		)[data-open] {
+			animation: popup-enter var(--motion-interactive) var(--motion-ease);
+		}
+
+		:where([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"])[data-open] {
+			animation: backdrop-enter var(--motion-interactive) var(--motion-ease);
+		}
+	}
 }
 
 @layer utilities {
-	[data-page-enter-shell] {
-		animation: page-shell-enter 160ms ease-out both;
-	}
+	@media (prefers-reduced-motion: no-preference) {
+		/* Let each destination and its streamed fallback enter once. The nested
+		   template wrappers keep their normal layout and stacking behavior. */
+		[data-page-enter-shell]
+			> :where(:not([data-page-enter], .invoice-loading-screen, :has(.invoice-loading-screen))) {
+			animation: page-shell-enter var(--motion-panel) var(--motion-ease);
+		}
 
-	[data-page-enter-mode="stagger"] [data-page-enter-item] {
-		animation: page-item-enter 160ms ease-out both;
-	}
-
-	[data-page-enter-mode="stagger"] [data-page-enter-item]:nth-of-type(2) {
-		animation-delay: 0ms;
-	}
-
-	[data-page-enter-mode="stagger"] [data-page-enter-item]:nth-of-type(3) {
-		animation-delay: 0ms;
-	}
-
-	.dashboard-login-enter {
-		animation: page-shell-enter 220ms ease-out both;
+		.dashboard-login-enter {
+			animation: page-shell-enter 220ms ease-out;
+		}
 	}
 
 	.dashboard-login-card {
@@ -482,19 +684,110 @@
 
 @keyframes page-shell-enter {
 	from {
-		opacity: 0;
+		opacity: 0.82;
 	}
 	to {
 		opacity: 1;
 	}
 }
 
-@keyframes page-item-enter {
+/* The register and details share the same animated grid tracks. The panel's
+   content keeps its readable width while the outer track reveals it. */
+[data-invoice-review-layout] {
+	gap: 0;
+}
+
+[data-invoice-review-panel] {
+	display: grid;
+	grid-row: 1;
+	grid-template-rows: 0fr;
+	overflow: clip;
+	visibility: hidden;
+	opacity: 0;
+	translate: 0 -0.4rem;
+}
+
+[data-invoice-review-clip] {
+	min-block-size: 0;
+}
+
+[data-invoice-review-layout][data-review-open="true"][data-review-explicit="true"] {
+	row-gap: 1rem;
+
+	& > [data-invoice-review-panel] {
+		grid-template-rows: 1fr;
+		visibility: visible;
+		opacity: 1;
+		translate: none;
+	}
+}
+
+@container review (min-width: 62rem) {
+	[data-invoice-review-layout] {
+		--invoice-review-width: clamp(17rem, 27cqw, 22rem);
+		grid-template-columns: minmax(0, 1fr) 0px;
+
+		& > [data-invoice-review-panel] {
+			grid-row: auto;
+			grid-template-rows: 1fr;
+			translate: 0.65rem 0;
+		}
+
+		&[data-review-open="true"] {
+			grid-template-columns: minmax(0, 1fr) var(--invoice-review-width);
+			gap: 0 1rem;
+
+			& > [data-invoice-review-panel] {
+				visibility: visible;
+				opacity: 1;
+				translate: none;
+			}
+		}
+	}
+
+	[data-invoice-review-clip] {
+		inline-size: var(--invoice-review-width);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-invoice-review-layout] {
+		transition:
+			grid-template-columns var(--motion-panel) var(--motion-ease),
+			gap var(--motion-panel) var(--motion-ease);
+	}
+
+	[data-invoice-review-panel] {
+		transition:
+			grid-template-rows var(--motion-panel) var(--motion-ease),
+			opacity var(--motion-panel) var(--motion-ease),
+			translate var(--motion-panel) var(--motion-ease),
+			visibility 0s var(--motion-panel);
+
+		[data-review-open="true"] > & {
+			transition-delay: 0s;
+		}
+	}
+
+	[data-invoice-review-content] {
+		animation: invoice-review-content-enter var(--motion-panel) var(--motion-ease);
+	}
+
+	@media (hover: hover) {
+		[data-reviewable="true"]:hover :where([data-invoice-review-trigger]:not(:active)) {
+			scale: 1.025;
+		}
+	}
+}
+
+@keyframes invoice-review-content-enter {
 	from {
-		opacity: 0;
+		opacity: 0.45;
+		translate: 0 0.25rem;
 	}
 	to {
 		opacity: 1;
+		translate: none;
 	}
 }
 
@@ -509,15 +802,6 @@
 	) {
 	translate: none;
 	scale: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	[data-page-enter-shell],
-	[data-page-enter-mode="stagger"] [data-page-enter-item],
-	.dashboard-login-enter,
-	.dashboard-login-card {
-		animation: none;
-	}
 }
 
 /* Keep row separators visible in every application table, including the final

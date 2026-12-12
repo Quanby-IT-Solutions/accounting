@@ -2,6 +2,8 @@
 
 import { cn } from "@/core/lib/utils"
 
+import motionStyles from "./control-motion.module.css"
+
 export type StepperTabItem = {
 	value: string
 	label: string
@@ -36,8 +38,9 @@ export function StepperTabs({ items, value, onValueChange, className }: StepperT
 							disabled={item.disabled}
 							onClick={() => onValueChange(item.value)}
 							className={cn(
-								"inline-flex h-8 items-center gap-2 rounded-sm px-3 text-sm font-medium transition-colors",
-								"focus-visible:ring-primary/35 focus-visible:outline-none focus-visible:ring-2",
+								"inline-flex h-8 items-center gap-2 rounded-sm px-3 text-sm font-medium",
+								motionStyles.control,
+								"focus-visible:ring-primary/35 focus-visible:ring-2 focus-visible:outline-none",
 								"disabled:cursor-not-allowed disabled:opacity-50",
 								isActive
 									? "bg-background text-foreground shadow-xs"

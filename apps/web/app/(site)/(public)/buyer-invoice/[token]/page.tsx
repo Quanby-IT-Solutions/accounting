@@ -6,6 +6,8 @@ import { useQuery } from "@tanstack/react-query"
 import { Button } from "@/core/components/ui/button"
 import { orpc } from "@/services/orpc/client"
 
+import { BuyerInvoiceSkeleton } from "./buyer-invoice-skeleton"
+
 export default function BuyerInvoicePage({ params }: { params: Promise<{ token: string }> }) {
 	const { token } = use(params)
 	const invoice = useQuery(orpc.einvoiceFunctional.publicInvoice.queryOptions({ input: { token } }))
@@ -35,9 +37,7 @@ export default function BuyerInvoicePage({ params }: { params: Promise<{ token: 
 		<main className="mx-auto max-w-4xl space-y-4 p-4">
 			<h1 className="text-xl font-semibold">Your invoice</h1>
 			{invoice.isLoading ? (
-				<p role="status" className="text-muted-foreground text-sm">
-					Loading invoice…
-				</p>
+				<BuyerInvoiceSkeleton />
 			) : invoice.isError || !invoice.data ? (
 				<p role="alert" className="text-destructive text-sm">
 					This invoice link is invalid or has expired.

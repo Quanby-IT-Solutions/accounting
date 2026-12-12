@@ -125,6 +125,15 @@ for (const migration of [
 	"20261201120000_bir_technical_checklist.sql",
 	"20261203180000_invoicing_product_defaults.sql",
 	"20261203223000_invoicing_seed_imports.sql",
+	"20261207103000_incident_review.sql",
+	"20261207104000_release_log_material_review.sql",
+	"20261207105000_company_service_notices.sql",
+	"20261207110000_operations_samples.sql",
+	"20261209110000_invoice_withholding_allocation.sql",
+	"20261209120000_eis_document_identity.sql",
+	"20261209130000_invoice_audit_dispatch.sql",
+	"20261209140000_operations_report_filings.sql",
+	"20261209150000_operations_report_filing_deliveries.sql",
 ]) {
 	await db.execute(
 		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

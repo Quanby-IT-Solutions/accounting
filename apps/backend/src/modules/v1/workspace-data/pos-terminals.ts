@@ -4,6 +4,7 @@ import { MAX_INVOICE_SERIAL, normalizeInvoiceNumberDigits } from "@repo/contract
 import { posTerminalSaveIssue, PosTerminalSaveSchema } from "@repo/contracts/src/pos-terminal-dto"
 import { createDBClient, type DBClient } from "@repo/db/client"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import type { DataSession } from "./types"
@@ -382,8 +383,26 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			const seriesAtpNo = body.seriesAtpNo ? String(body.seriesAtpNo) : null
 			const seriesPtuNo = body.seriesPtuNo ? String(body.seriesPtuNo) : null
 
-			if (mode === "edit" && id) {
-				const updated = await db.execute(sql`
+			const terminalFields = sql`id, branch_id AS "branchId", terminal_code AS "terminalCode",
+				machine_identification_no AS "machineIdentificationNo", serial_no AS "serialNo",
+				permit_to_use_no AS "permitToUseNo", accreditation_no AS "accreditationNo", software_version AS "softwareVersion",
+				is_online AS "isOnline", is_training_mode_disabled AS "isTrainingModeDisabled", status::text AS status,
+				sequence_prefix AS "sequencePrefix", sequence_start AS "sequenceStart", sequence_next AS "sequenceNext", sequence_end AS "sequenceEnd"`
+			const [before] =
+				mode === "edit" && id
+					? rows<{ id: number }>(
+							await db.execute(sql`
+					SELECT ${terminalFields} FROM pos_terminals WHERE id = ${Number(id)}
+					AND branch_id IN (SELECT id FROM branches WHERE company_id = ${companyId}) FOR UPDATE
+				`)
+						)
+					: []
+			if (mode === "edit" && !before)
+				return Response.json({ message: "Record not found in your company." }, { status: 404 })
+			const [saved] = rows<{ id: number }>(
+				await db.execute(
+					before
+						? sql`
 				UPDATE pos_terminals
 				SET
 					branch_id                  = ${branchId},
@@ -404,15 +423,11 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					status                     = ${status}::pos_terminal_status,
 					notes                      = ${draft.notes || null},
 					updated_at                 = ${now}
-				WHERE id = ${Number(id)}
+				WHERE id = ${before.id}
 				  AND branch_id IN (SELECT id FROM branches WHERE company_id = ${companyId})
-				RETURNING id
-			`)
-				if (rows(updated).length === 0) {
-					return Response.json({ message: "Record not found in your company." }, { status: 404 })
-				}
-			} else {
-				await db.execute(sql`
+				RETURNING ${terminalFields}
+			`
+						: sql`
 				INSERT INTO pos_terminals (
 					branch_id, terminal_code, machine_identification_no,
 					serial_no, model, permit_to_use_no, accreditation_no,
@@ -441,22 +456,29 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${now},
 					${now}
 				)
-			`)
-			}
+				RETURNING ${terminalFields}
+			`
+				)
+			)
+			if (!saved) throw new Error("The terminal was not saved.")
+			const terminalId = saved.id
+			let oldSeries: QueryRow[] | undefined
+			let newSeries: QueryRow[] | undefined
 
 			// The canonical series has a company-level primary index, not a
 			// (terminal_id, document_type) unique index. Serialize company series
 			// changes and upsert this terminal's series without replacing its primary.
 			if (seqPrefix && seqStart && seqEnd && seqNext) {
 				await db.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`)
-				const terminalId =
-					mode === "edit" && id
-						? Number(id)
-						: rows<{ id: number }>(
-								await db.execute(sql`SELECT id FROM pos_terminals
-					WHERE terminal_code = ${draft.terminalCode} AND branch_id = ${branchId} LIMIT 1`)
-							)[0]?.id
-				if (terminalId) {
+				const seriesFields = sql`id, prefix, start_no AS "startNo", next_no AS "nextNo", end_no AS "endNo",
+					atp_no AS "atpNo", ptu_no AS "ptuNo", is_primary AS "isPrimary"`
+				oldSeries = rows<QueryRow>(
+					await db.execute(sql`
+					SELECT ${seriesFields} FROM document_series WHERE company_id = ${companyId} AND terminal_id = ${terminalId}
+					AND document_type = 'sales_invoice' AND is_active = true ORDER BY id FOR UPDATE
+				`)
+				)
+				newSeries = rows<QueryRow>(
 					await db.execute(sql`
 					WITH updated AS (
 						UPDATE document_series SET
@@ -466,8 +488,8 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 							ptu_no = COALESCE(${seriesPtuNo}, ptu_no), updated_at = ${now}
 						WHERE company_id = ${companyId} AND terminal_id = ${terminalId}
 							AND document_type = 'sales_invoice' AND is_active = true
-						RETURNING id
-					)
+						RETURNING ${seriesFields}
+					), inserted AS (
 					INSERT INTO document_series (
 						company_id, branch_id, terminal_id, document_type, document_title,
 						prefix, start_no, next_no, end_no, atp_no, ptu_no,
@@ -480,9 +502,25 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 							AND document_type = 'sales_invoice' AND is_primary = true AND is_active = true
 						), 'active', true, ${now}, ${now}
 					WHERE NOT EXISTS (SELECT 1 FROM updated)
+					RETURNING ${seriesFields}
+					)
+					SELECT * FROM updated UNION ALL SELECT * FROM inserted ORDER BY id
 				`)
-				}
+				)
 			}
+			await recordWorkspaceAudit(db, {
+				companyId,
+				branchId,
+				terminalId,
+				userId: session.user.id,
+				action: before ? "update" : "create",
+				module: "invoice-series",
+				entityName: "pos_terminals",
+				entityId: String(terminalId),
+				activity: `${before ? "Updated" : "Created"} invoicing terminal ${terminalId}`,
+				oldValues: before ? { ...before, salesInvoiceSeries: oldSeries } : null,
+				newValues: { ...saved, salesInvoiceSeries: newSeries },
+			})
 
 			return Response.json({ ok: true })
 		})

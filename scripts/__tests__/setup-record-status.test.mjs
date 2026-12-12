@@ -50,6 +50,7 @@ function loadSource(path, modules, fetch) {
 						"./company-logo-upload",
 						"./company-registered-taxes",
 						"./setup-loading-skeleton",
+						"../components/setup-loading-skeleton",
 					].includes(name)
 				)
 					return new Proxy({}, { get: (_, key) => key })
@@ -60,6 +61,8 @@ function loadSource(path, modules, fetch) {
 	)
 	return module.exports
 }
+
+const productIdentity = loadSource("packages/contracts/src/product-identity.ts", {})
 
 function serverFixture(status = "Active") {
 	let rows = [
@@ -172,6 +175,7 @@ async function mount(server, overrides = {}) {
 				usePathname: () => "/accounting/tax-configuration",
 				useRouter: () => ({ push() {}, refresh() {} }),
 			},
+			"@repo/contracts/product-identity": productIdentity,
 			"@/core/lib/app-access": {
 				canAccessAnyCapability: () => true,
 				extractAppRoleOrDefault: () => "company_admin",

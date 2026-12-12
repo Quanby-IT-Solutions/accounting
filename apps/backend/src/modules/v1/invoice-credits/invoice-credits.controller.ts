@@ -1,4 +1,16 @@
-import { Controller, HttpException, SetMetadata } from "@nestjs/common"
+import {
+	BadRequestException,
+	Controller,
+	Get,
+	Header,
+	HttpException,
+	Param,
+	ParseIntPipe,
+	SetMetadata,
+	StreamableFile,
+	UnauthorizedException,
+	Version,
+} from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -7,6 +19,7 @@ import { AUDIT_PAGE_DENIAL, type PageDenialAudit } from "@/common/security/audit
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import { renderCreditMemoTemplatePreview } from "../adjustment-documents/credit-memo-template-preview"
 import { RefundTransactionsService } from "../refund-transactions/refund-transactions.service"
 import { SalesReturnsService } from "../sales-returns/sales-returns.service"
 import { InvoiceCreditsService } from "./invoice-credits.service"
@@ -112,6 +125,35 @@ export class InvoiceCreditsController {
 		return implement(v1.invoiceCredits.creditMemoPdf).handler(async ({ input }) =>
 			this.run(() => this.documents.creditMemoPdf(input.id, session.user.id))
 		)
+	}
+
+	@Get("invoice-credits/:id/json")
+	@Version("1")
+	@Header("Cache-Control", "private, no-store")
+	@Header("X-Content-Type-Options", "nosniff")
+	async creditMemoJson(
+		@Param("id", ParseIntPipe) id: number,
+		@Session() session: UserSession | undefined
+	) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		if (!Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647)
+			throw new BadRequestException("Enter a valid credit memo ID.")
+		const { bytes, fileName } = await this.documents.creditMemoJson(id, session.user.id)
+		return new StreamableFile(bytes, {
+			type: "application/json; charset=utf-8",
+			disposition: `attachment; filename="${fileName}"`,
+		})
+	}
+
+	@Get("adjustment-documents/credit-memo-template.pdf")
+	@Version("1")
+	@Header("Cache-Control", "private, no-store")
+	async creditMemoTemplatePreview(@Session() session: UserSession | undefined) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return new StreamableFile(await renderCreditMemoTemplatePreview(), {
+			type: "application/pdf",
+			disposition: 'inline; filename="credit-memo-template.pdf"',
+		})
 	}
 
 	@auditCreditRead

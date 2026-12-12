@@ -49,11 +49,14 @@ export async function resolveInvoicePostingTaxLines<Line extends PostingTaxLine>
 	invoice: InvoiceTaxSnapshot,
 	lines: Line[]
 ): Promise<Line[]> {
-	if (lines.every(line => line.taxConfigId != null)) return lines
+	if (lines.every(line => line.taxConfigId !== null && line.taxConfigId !== undefined)) return lines
 
 	const legacyTreatment = legacyExemptTreatment(invoice)
 	const treatments = lines.map(line => {
-		if (line.taxConfigId != null || parseInvoiceMoneyCents(line.outputVatAmount) !== 0n)
+		if (
+			(line.taxConfigId !== null && line.taxConfigId !== undefined) ||
+			parseInvoiceMoneyCents(line.outputVatAmount) !== 0n
+		)
 			return undefined
 		if (line.taxType) {
 			return ZERO_RATE_TREATMENTS.has(line.taxType) ? line.taxType : undefined

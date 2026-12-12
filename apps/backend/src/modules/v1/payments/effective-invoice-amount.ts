@@ -32,7 +32,8 @@ function posted(row: RecordedPosting, date: Date | null) {
 	return (
 		date !== null &&
 		date.getTime() > 0 &&
-		row.reversalJournalEntryId != null &&
+		row.reversalJournalEntryId !== null &&
+		row.reversalJournalEntryId !== undefined &&
 		!row.reason?.trim().toUpperCase().startsWith("[REJECTED]")
 	)
 }

@@ -67,6 +67,9 @@ function fixture() {
 			},
 		},
 		"@/core/components/ui/button": { Button: "Button" },
+		"@/core/components/loading/invoice-logo-loader": {
+			InvoiceLogoLoader: "InvoiceLogoLoader",
+		},
 		"@/services/better-auth/auth-client": { authClient: { useSession: () => state.auth } },
 		"@/services/orpc/client": {
 			orpc: {
@@ -122,6 +125,7 @@ test("the dedicated dashboard mounts the report with the verified identity and s
 	assert.equal(panel.props.userId, "user-a")
 	assert.equal(panel.props.branchesReady, true)
 	assert.equal(panel.props.branches.length, 2)
+	assert.equal(panel.props.initialLoadingFallback.type, "InvoiceLogoLoader")
 	assert.equal(f.queries[0].enabled, true)
 	assert.match(JSON.stringify(f.queries[0].queryKey), /company-a.*user-a/)
 	assert.equal(f.queries[0].retry, false)
@@ -149,9 +153,39 @@ for (const [label, change] of [
 		const tree = f.render()
 		assert.equal(f.panel(tree), undefined)
 		assert.equal(f.queries.at(-1).enabled, false)
-		assert.ok(nodes(tree).some(node => node.props.role === "status"))
+		assert.ok(
+			nodes(tree).some(node => node.props.role === "status" || node.type === "InvoiceLogoLoader")
+		)
 	})
 }
+
+for (const [label, change] of [
+	["pending authentication", f => (f.auth.isPending = true)],
+	["initial connection check", f => (f.online = null)],
+]) {
+	test(`${label} shows only the branded loader before rendering the dashboard`, () => {
+		const f = fixture()
+		change(f)
+		const tree = f.render()
+		assert.equal(tree.type, "InvoiceLogoLoader")
+		assert.equal(f.panel(tree), undefined)
+		assert.equal(f.queries.at(-1).enabled, false)
+	})
+}
+
+test("background branch refresh and offline reports do not cover the dashboard", () => {
+	for (const online of [true, false]) {
+		const f = fixture()
+		f.online = online
+		f.directory.isFetching = true
+		const tree = f.render()
+		assert.ok(f.panel(tree))
+		assert.equal(
+			nodes(tree).some(node => node.type === "InvoiceLogoLoader"),
+			false
+		)
+	}
+})
 
 test("branch options respect the fresh directory's actor restriction", () => {
 	const f = fixture()

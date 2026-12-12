@@ -255,6 +255,8 @@ test("the registration service's real password hash works with installed Better 
 		"@repo/db/client": { createDBClient: () => ({}) },
 		"@repo/db/schema": tables,
 		"@/common/security/actor-policy": {},
+		// mobile-app merge: the users service also reads the SET-9 self-profile rule.
+		"@/common/security/self-profile": { isSelfProfileChange: () => false },
 		"../../upload/upload-policy": {},
 		"../security-events/security-events.service": {},
 		"./dto": {},

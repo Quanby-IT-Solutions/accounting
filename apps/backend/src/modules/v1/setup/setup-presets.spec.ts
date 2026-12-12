@@ -1,8 +1,14 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+
 import { SetupService } from "./setup.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
+const audit = jest.mocked(recordWorkspaceAudit)
+
+beforeEach(() => audit.mockReset().mockResolvedValue(1))
 
 type StoredRow = Record<string, unknown>
 
@@ -89,6 +95,22 @@ function fixture(businessTaxRegime = "vat") {
 }
 
 describe("explicit company setup presets", () => {
+	it("records each newly configured tax rule once under the initiating actor", async () => {
+		const { service, execute } = fixture("non_vat")
+		await expect(service.initializeRecords("tax", "a")).resolves.toMatchObject({ added: 3 })
+		await expect(service.initializeRecords("tax", "a")).resolves.toMatchObject({ added: 0 })
+		expect(audit).toHaveBeenCalledTimes(3)
+		for (const [tx, event] of audit.mock.calls) {
+			expect(tx).toEqual({ execute })
+			expect(event).toMatchObject({
+				companyId: "a-company",
+				userId: "a",
+				action: "create",
+				entityName: "tax_configuration",
+			})
+		}
+	})
+
 	it.each(["tax"])("requires explicit tax registration before applying %s preset", async module => {
 		const { service, accounts, taxes } = fixture("unconfigured")
 		await expect(service.initializeRecords(module, "a")).rejects.toThrow(

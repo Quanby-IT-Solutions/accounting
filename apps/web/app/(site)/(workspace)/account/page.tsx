@@ -1,10 +1,10 @@
 "use client"
 
 import { useState } from "react"
-import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
+import { BrandArtwork } from "@/core/components/brand/qaccounting-brand"
 import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { PageHeader } from "@/core/components/page-header"
 import { Avatar, AvatarFallback, AvatarImage } from "@/core/components/ui/avatar"
@@ -273,17 +273,8 @@ export default function AccountPage() {
 						<CardDescription>Your core profile details are read-only.</CardDescription>
 					</CardHeader>
 					<CardContent className="grid gap-4">
-						<div className="border-border from-muted/40 via-muted/10 relative overflow-hidden rounded-2xl border bg-linear-to-r to-transparent p-5">
-							<div className="absolute inset-0 opacity-35">
-								<Image
-									src="/quanby-e-invoicing-mark.svg"
-									alt=""
-									fill
-									className="object-contain object-right"
-								/>
-							</div>
-							<div className="bg-primary/15 absolute -right-12 -bottom-12 h-36 w-36 rounded-full blur-2xl" />
-							<div className="relative flex items-center gap-4">
+						<div className="border-border bg-accent flex items-center justify-between gap-6 rounded-2xl border p-5">
+							<div className="flex min-w-0 items-center gap-4">
 								<button
 									type="button"
 									className="group rounded-full"
@@ -317,6 +308,7 @@ export default function AccountPage() {
 									</p>
 								</div>
 							</div>
+							<BrandArtwork variant="icon" className="hidden w-14 shrink-0 md:block" decorative />
 						</div>
 
 						<div className="grid gap-3 md:grid-cols-2">

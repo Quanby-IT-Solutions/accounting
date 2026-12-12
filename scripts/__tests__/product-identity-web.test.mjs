@@ -33,7 +33,8 @@ function load(path) {
 				if (name === "./login-page-shell")
 					return load("apps/web/features/auth/components/login-page-shell.tsx")
 				if (name === "./auth-theme-controls") return { AuthThemeControls: "AuthThemeControls" }
-				if (name === "@/features/landing/components/qas-hero") return { QasHero: "QasHero" }
+				if (name === "@/core/components/brand/qaccounting-brand")
+					return load("apps/web/core/components/brand/qaccounting-brand.tsx")
 				if (name === "./offline-runtime") return { offlineRuntimeSource: () => "" }
 				if (name.endsWith(".module.css")) return { default: names }
 				throw new Error(`Unexpected product identity import: ${name}`)
@@ -53,6 +54,7 @@ function text(node) {
 function nodes(node) {
 	if (Array.isArray(node)) return node.flatMap(nodes)
 	if (!node || typeof node !== "object") return []
+	if (typeof node.type === "function") return nodes(node.type(node.props))
 	return [node, ...nodes(node.props?.children)]
 }
 function metadata(path) {
@@ -75,27 +77,39 @@ function metadata(path) {
 }
 
 test("the active workspace brand presents the exact product name and one Version 1 label", () => {
+	assert.equal(identity.BRAND_NAME, "invoices.ph")
+	assert.equal(identity.PRODUCT_IDENTITY, "Quanby E-Invoicing — Version 1")
 	const { QAccountingBrand } = load("apps/web/core/components/brand/qaccounting-brand.tsx")
 	const brand = QAccountingBrand({})
-	assert.ok(text(brand).includes(identity.PRODUCT_NAME))
 	assert.equal(text(brand).split(identity.PRODUCT_VERSION_LABEL).length - 1, 1)
 	assert.ok(text(brand).includes("powered by Quanby Solutions Inc"))
-	assert.equal(
-		nodes(brand).find(node => node.type === "Image").props.src,
-		"/quanby-e-invoicing-mark.svg"
+	const logos = nodes(brand).filter(node => node.type === "Image")
+	assert.deepEqual(
+		logos.map(node => node.props.src),
+		["/brand/invoices-ph-horizontal-full.svg", "/brand/invoices-ph-horizontal-reversed.svg"]
 	)
+	assert.ok(logos.every(node => node.props.alt === identity.BRAND_NAME))
+	for (const node of logos) {
+		assert.match(readFileSync(resolve(root, `apps/web/public${node.props.src}`), "utf8"), /^<svg /)
+	}
 	const compact = QAccountingBrand({ compact: true })
 	assert.equal(
-		nodes(compact).find(node => node.type === "Image").props.alt,
-		identity.PRODUCT_IDENTITY
+		nodes(compact).find(node => node.type === "Image").props.src,
+		"/brand/invoices-ph-icon-full.svg"
 	)
 })
 
 for (const mode of ["login", "register"]) {
 	test(`the active ${mode} screen identifies Version 1 once without CAS marketing claims`, () => {
 		const { AuthPageShell } = load("apps/web/features/auth/components/auth-page-shell.tsx")
-		const visible = text(AuthPageShell({ mode, label: "Authentication", children: "Account form" }))
-		assert.ok(visible.includes(identity.PRODUCT_IDENTITY))
+		const screen = AuthPageShell({ mode, label: "Authentication", children: "Account form" })
+		const visible = text(screen)
+		assert.ok(visible.includes(identity.BRAND_IDENTITY))
+		assert.ok(
+			nodes(screen).some(
+				node => node.type === "Image" && node.props.src === "/brand/invoices-ph-horizontal-full.svg"
+			)
+		)
 		assert.equal(visible.split(identity.PRODUCT_VERSION_LABEL).length - 1, 1)
 		assert.ok(visible.includes("Quanby Solutions Inc"))
 		assert.doesNotMatch(visible, /\bCAS\b|Computerized Accounting|books of accounts|purchases/i)
@@ -106,25 +120,45 @@ for (const mode of ["login", "register"]) {
 	})
 }
 
-test("browser and public buyer metadata use the same current product release identity", () => {
+test("browser and public buyer metadata use the current brand and release", () => {
 	const app = metadata("apps/web/app/layout.tsx")
 	const buyer = metadata("apps/web/app/(site)/(public)/buyer-invoice/layout.tsx")
-	assert.equal(app.title, identity.PRODUCT_IDENTITY)
-	assert.equal(app.applicationName, identity.PRODUCT_IDENTITY)
-	assert.ok(app.description.startsWith(identity.PRODUCT_IDENTITY))
-	assert.equal(buyer.title, `Invoice | ${identity.PRODUCT_IDENTITY}`)
+	assert.equal(app.title, identity.BRAND_IDENTITY)
+	assert.equal(app.applicationName, identity.BRAND_NAME)
+	assert.ok(app.description.startsWith(identity.BRAND_IDENTITY))
+	assert.ok(app.icons.icon.some(icon => icon.url === "/invoices-ph-icons/favicon.svg"))
+	assert.equal(app.icons.apple.url, "/invoices-ph-icons/apple-touch-icon-180.png")
+	assert.equal(buyer.title, `Invoice | ${identity.BRAND_IDENTITY}`)
 	assert.equal(buyer.robots.index, false)
 })
 
-test("the standalone offline shell shows the release without changing its browser protocol or product mark", () => {
+test("the installable app uses the brand color and correctly sized icon files", () => {
+	const { default: manifest } = load("apps/web/app/manifest.ts")
+	const app = manifest()
+	assert.equal(app.name, identity.BRAND_NAME)
+	assert.equal(app.short_name, identity.BRAND_NAME)
+	assert.equal(app.theme_color, "#0B3C2F")
+	assert.equal(app.id, "/")
+	assert.equal(app.start_url, "/accounting/sales-invoice")
+	assert.equal(app.icons.length, 2)
+	for (const icon of app.icons) {
+		const png = readFileSync(resolve(root, `apps/web/public${icon.src}`))
+		const dimensions = `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`
+		assert.equal(dimensions, icon.sizes)
+	}
+})
+
+test("the standalone offline shell shows the current brand and release", () => {
 	const { offlineShellHtml } = load("apps/web/features/offline/lib/offline-shell.ts")
 	const html = offlineShellHtml()
-	assert.ok(html.includes(`<title>Saved workspace · ${identity.PRODUCT_IDENTITY}</title>`))
+	assert.ok(html.includes(`<title>Saved workspace · ${identity.BRAND_IDENTITY}</title>`))
+	assert.ok(html.includes(`aria-label="${identity.BRAND_IDENTITY}"`))
 	assert.ok(
 		html.includes(
-			`<strong>${identity.PRODUCT_NAME}</strong><small>${identity.PRODUCT_VERSION_LABEL} · powered by Quanby Solutions Inc</small>`
+			`<small>${identity.PRODUCT_VERSION_LABEL} · powered by Quanby Solutions Inc</small>`
 		)
 	)
-	assert.ok(html.includes('src="/quanby-e-invoicing-mark.svg"'))
+	assert.ok(html.includes('src="/brand/invoices-ph-horizontal-full.svg"'))
+	assert.ok(html.includes('src="/brand/invoices-ph-horizontal-reversed.svg"'))
 	assert.ok(html.includes('id="back-to-app"'))
 })

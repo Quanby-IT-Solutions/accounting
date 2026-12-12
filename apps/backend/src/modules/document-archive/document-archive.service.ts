@@ -20,11 +20,13 @@ import { S3Service } from "../s3/s3.service"
 import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
 import { archiveRetentionMetadata, selectArchiveHistory } from "./archive-retention"
 import {
+	buildArchivedInvoiceEisSource,
 	buildDocumentSnapshot,
 	captureArchiveSourceIdentity,
 	type SnapshotSource,
 } from "./archive-snapshot"
 import type {
+	ArchivedInvoiceEisPostingFacts,
 	ArchiveJob,
 	ArchiveRepository,
 	DocumentKind,
@@ -266,9 +268,19 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		invoiceId: number,
 		event: string,
 		actorId?: string,
-		postingCostLines?: InvoicePostingCostLine[]
+		postingCostLines?: InvoicePostingCostLine[],
+		eisPostingFacts?: ArchivedInvoiceEisPostingFacts
 	) {
-		return this.capture(tx, invoiceId, null, "invoice", event, actorId, postingCostLines)
+		return this.capture(
+			tx,
+			invoiceId,
+			null,
+			"invoice",
+			event,
+			actorId,
+			postingCostLines,
+			eisPostingFacts
+		)
 	}
 	async capturePayment(
 		tx: Transaction,
@@ -298,7 +310,8 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		kind: DocumentKind,
 		event: string,
 		actorId?: string,
-		postingCostLines?: InvoicePostingCostLine[]
+		postingCostLines?: InvoicePostingCostLine[],
+		eisPostingFacts?: ArchivedInvoiceEisPostingFacts
 	) {
 		if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 || !event || event.length > 100)
 			throw new Error("DOCUMENT_SOURCE_INVALID")
@@ -332,6 +345,10 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			kind
 		)
 		snapshot.sourceIdentity = sourceIdentity
+		if (kind === "invoice" && event === "invoice_posted" && eisPostingFacts) {
+			const eisSource = buildArchivedInvoiceEisSource(source, snapshot, eisPostingFacts)
+			if (eisSource) snapshot.eisSource = eisSource
+		}
 		if (
 			kind === "invoice" &&
 			snapshot.receipt.isDraft !== true &&
@@ -515,7 +532,8 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 	async getContent(
 		companyId: string,
 		id: string,
-		actorId?: string
+		actorId?: string,
+		options: { originalOnly?: boolean } = {}
 	): Promise<{ bytes: Buffer; filename: string }> {
 		if (!UUID.test(id)) throw new NotFoundException("Document not found")
 		const row = rows(
@@ -532,7 +550,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 				message:
 					"The document is saved. Its PDF is still being prepared. Retry the saved PDF, not the invoice or payment.",
 			})
-		if (row.invoice_status && row.invoice_status !== "draft") {
+		if (!options.originalOnly && row.invoice_status && row.invoice_status !== "draft") {
 			const clean = await this.issuedCopyWithoutDraftWatermark(
 				companyId,
 				id,
@@ -573,7 +591,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 				// A fallback database error is not permission to expose different bytes.
 			}
 		}
-		if (!bytes && failure === "STORAGE_NOT_FOUND")
+		if (!options.originalOnly && !bytes && failure === "STORAGE_NOT_FOUND")
 			bytes = await this.restoreMissingPdf(companyId, id, row, actorId)
 		if (!bytes)
 			throw new ServiceUnavailableException({

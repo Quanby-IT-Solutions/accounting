@@ -226,7 +226,7 @@ async function assess(source: Session, target: Session, options: Options) {
 	const actualTables = publication.map(row => `${row.schemaname}.${row.tablename}`).sort()
 	if (
 		JSON.stringify(expectedTables) !== JSON.stringify(actualTables) ||
-		publication.some(row => row.rowfilter != null)
+		publication.some(row => row.rowfilter !== null && row.rowfilter !== undefined)
 	)
 		findings.push("FULL_UNFILTERED_PUBLICATION_REQUIRED")
 	// A publication column list must include all live columns, not just a subset.
@@ -283,7 +283,7 @@ export function plannedSequenceState(
 		BigInt(maximum ?? sequence.minimum),
 	]
 	const value = candidates.reduce((a, b) => (a > b ? a : b))
-	const called = source.is_called || target.is_called || maximum != null
+	const called = source.is_called || target.is_called || (maximum !== null && maximum !== undefined)
 	if (value > BigInt(sequence.maximum) || (called && value + increment > BigInt(sequence.maximum)))
 		throw new PlannedSwitchoverError("SWITCHOVER_SEQUENCE_EXHAUSTED")
 	return { value: value.toString(), called }

@@ -1,6 +1,8 @@
-# Quanby E-Invoicing
+# invoices.ph
 
-Current product release: **Quanby E-Invoicing — Version 1** (`1.0.0`). Product identity is separate from API versions and BIR payload profile versions; existing issued archive identities remain captured facts. Releases are cut by pushing a `v1.<minor>.<patch>` tag on `electronic-invoicing`; see [Releases and release notes](docs/RELEASE-AND-CHANGELOG.md).
+The customer-facing app is **invoices.ph — Version 1** (`1.0.0`), powered by Quanby Solutions Inc. **Quanby E-Invoicing — Version 1** remains the registered software identity on tax documents. The rebrand does not change API versions, BIR payload profiles, or identities captured on issued documents.
+
+Cut a release by pushing a `v1.<minor>.<patch>` tag on `electronic-invoicing`. See [Releases and release notes](docs/RELEASE-AND-CHANGELOG.md).
 
 The `electronic-invoicing` branch runs the invoice workspace against the existing shared database.
 
@@ -90,13 +92,13 @@ Until an admin applies these settings, the checks are advisory, so run them befo
 
 **Pre-push hook (CI-4).** `pnpm install` installs a Husky `pre-push` hook (`.husky/pre-push`) that runs `pnpm typecheck` and `bash scripts/ci-unit-tests.sh`, the same commands as CI's `Typecheck` and `Unit tests` jobs, and blocks the push if either fails. It reads no `.env` file and contacts no database. In an emergency, `git push --no-verify` skips it; CI still runs. The `prepare` script is `husky || true`, so it does nothing in Docker builds or anywhere without `.git`. To turn the hook off in your clone: `git config --unset core.hooksPath`.
 
-**Coverage thresholds are a floor.** `pnpm --filter @repo/backend test:cov` fails if backend coverage drops below the floor in `apps/backend/package.json` (`jest.coverageThreshold`: statements 58, branches 61, functions 53, lines 59). The floor was measured on this branch with the CI test selection (quarantined specs left out) and rounded down. Raise it when you add tests; never lower it. Measure the way CI selects tests: the quarantined specs in `.github/ci-quarantine.txt` already fail, so a plain `test:cov` fails on them before the floor is checked.
+**Coverage thresholds are a floor.** `pnpm --filter @repo/backend test:cov` fails if backend coverage drops below the floor in `apps/backend/package.json` (`jest.coverageThreshold`: statements 58, branches 61, functions 53, lines 59). The floor was measured on this branch with the CI test selection and rounded down. Raise it when you add tests and keep the existing thresholds as the minimum. Coverage uses the same quarantine list as CI.
 
 **Web type errors in builds.** `apps/web/next.config.ts` still sets `typescript: { ignoreBuildErrors: true }`. CI-6 removes it only after `pnpm --filter @repo/web typecheck` has passed in CI for a week, and the team is told first, because a web image build will then fail on any type error.
 
 ## Unit tests
 
-`pnpm test` runs every package's tests through Turborepo (web unit tests use Vitest: `pnpm --filter @repo/web test`, files named `*.test.ts(x)`), and `pnpm test:cov` adds coverage. `bash scripts/ci-unit-tests.sh` runs exactly what the CI `Unit tests` job runs: package tests, backend Jest and `scripts/__tests__`, with no database connection and with the tests listed in `.github/ci-quarantine.txt` skipped.
+`pnpm test` runs package tests through Turborepo. `pnpm test:cov` adds coverage. Backend Jest uses the existing `.github/ci-quarantine.txt` selection and an unreachable test database URL in both local and CI runs. `pnpm --filter @repo/backend test --runInBand --runTestsByPath src/<path>.spec.ts` runs a focused backend test. `bash scripts/ci-unit-tests.sh` also runs `scripts/__tests__`, matching the CI unit-test job.
 
 ## AI agent rules
 

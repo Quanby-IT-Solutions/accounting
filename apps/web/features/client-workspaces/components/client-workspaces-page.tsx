@@ -4,6 +4,7 @@ import { useRef, useState } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 
+import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
@@ -143,9 +144,7 @@ export function ClientWorkspacesPage() {
 				</p>
 			) : null}
 			{isLoading ? (
-				<p role="status" className="text-muted-foreground text-sm">
-					Loading your client workspaces…
-				</p>
+				<WorkspacePageSkeleton pathname="/accounting/client-workspaces" contentOnly />
 			) : directory && !directory.workspaces.length ? (
 				<section className="bg-card space-y-3 rounded-xl border p-6">
 					<h2 className="font-semibold">Add your first client workspace</h2>

@@ -1,7 +1,13 @@
 import { createHash, randomBytes } from "node:crypto"
+import { setTimeout as waitFor } from "node:timers/promises"
 
 import {
+	BirCasPreviewError,
+	buildBirCasTransmissionDocuments,
+} from "../document-archive/bir-cas-sales-data"
+import {
 	EIS_CERTIFICATION_ORIGIN,
+	EIS_SCHEMA_PROFILE,
 	loadEisCertificationConfig,
 	type EisCertificationConfiguration,
 	type EisCertificationSettings,
@@ -15,8 +21,20 @@ import {
 	eisSignDocument,
 } from "./eis-crypto"
 import { buildEisDocuments } from "./eis-payload"
+import {
+	EIS_MAX_DOCUMENTS_PER_TRANSMISSION,
+	EIS_MAX_LINE_ITEMS_PER_DOCUMENT,
+} from "./eis-payload-limits"
+import { isEisSubmissionInReportingScope } from "./eis-reporting-scope"
+import { eisPayloadHash } from "./eis-repository"
 import { isStandaloneEisAuthorized } from "./eis-standalone-policy"
-import type { EisDocumentResult, EisJob, EisTransport, EisTransportResult } from "./eis-types"
+import type {
+	EisDocumentResult,
+	EisDocumentUidPreparation,
+	EisJob,
+	EisTransport,
+	EisTransportResult,
+} from "./eis-types"
 
 type Json = Record<string, unknown>
 type Session = { token: string; key: string; expiry: number; fingerprint: string }
@@ -25,8 +43,10 @@ type Options = {
 	configuration?: () => EisCertificationConfiguration
 	fetch?: typeof fetch
 	now?: () => Date
+	wait?: (delayMs: number, signal: AbortSignal) => Promise<void>
 }
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+const SANDBOX_REQUEST_INTERVAL_MS = 10_000
 const ERROR_CODES = new Set([
 	"E01",
 	"E02",
@@ -44,6 +64,7 @@ const ERROR_CODES = new Set([
 	"E16",
 	"E17",
 	"E18",
+	"E19",
 	"E21",
 	"E22",
 	"E23",
@@ -66,7 +87,15 @@ const CONFIGURATION_ERRORS = new Set([
 ])
 const object = (value: unknown): value is Json =>
 	Boolean(value && typeof value === "object" && !Array.isArray(value))
-const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0
+
+function providerDatetime(value: unknown): string | undefined {
+	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value))
+		return undefined
+	const date = new Date(`${value}+08:00`)
+	return Number.isFinite(date.getTime()) && eisManilaDatetime(date) === value.replace(/[-T:]/g, "")
+		? date.toISOString()
+		: undefined
+}
 
 class TransportFailure extends Error {
 	constructor(readonly result: EisTransportResult) {
@@ -79,27 +108,38 @@ export class CertificationEisTransport implements EisTransport {
 	private readonly configuration: () => EisCertificationConfiguration
 	private readonly fetcher: typeof fetch
 	private readonly now: () => Date
+	private readonly wait: NonNullable<Options["wait"]>
+	private nextSandboxRequestAt = 0
 	private session: Session | null = null
+	private refreshSession = false
 	constructor(options: Options = {}) {
 		this.configuration = options.configuration ?? loadEisCertificationConfig
 		this.fetcher = options.fetch ?? fetch
 		this.now = options.now ?? (() => new Date())
+		this.wait = options.wait ?? ((delayMs, signal) => waitFor(delayMs, undefined, { signal }))
 	}
 
 	createSubmitId(job: EisJob): string | null {
-		if (!isStandaloneEisAuthorized()) return null
-		const configuration = this.configuration()
-		const settings = configuration.settings
-		if (
-			!configuration.enabled ||
-			configuration.environment !== "certification" ||
-			!configuration.ready ||
-			!settings ||
-			settings.companyId !== job.companyId ||
-			job.environment !== "certification"
-		)
-			return null
-		return `${settings.accreditationId}-${eisManilaDatetime(this.now()).slice(0, 8)}-${randomBytes(6).toString("hex")}`
+		try {
+			const settings = this.settingsForJob(job)
+			return `${settings.accreditationId}-${eisManilaDatetime(this.now()).slice(0, 8)}-${randomBytes(6).toString("hex")}`
+		} catch (error) {
+			if (error instanceof TransportFailure) return null
+			throw error
+		}
+	}
+
+	prepareDocumentUids(job: EisJob, submitId: string): EisDocumentUidPreparation {
+		try {
+			const { documentUids } = this.payloadForJob(job, submitId)
+			return { kind: "ready", documentUids }
+		} catch (error) {
+			if (error instanceof TransportFailure) {
+				const { kind, code } = error.result
+				if (kind === "configuration_required" || kind === "needs_review") return { kind, code }
+			}
+			throw error
+		}
 	}
 
 	async submit(job: EisJob, signal: AbortSignal): Promise<EisTransportResult> {
@@ -114,70 +154,31 @@ export class CertificationEisTransport implements EisTransport {
 		signal: AbortSignal,
 		action: "submit" | "inquiry"
 	): Promise<EisTransportResult> {
-		if (!isStandaloneEisAuthorized())
-			return {
-				kind: "configuration_required",
-				code: "EIS_STANDALONE_APPROVAL_REQUIRED",
-				ambiguous: false,
-			}
 		let invoiceRequestStarted = false
 		try {
-			const configuration = this.configuration()
-			const settings = configuration.settings
+			const { settings, documents, documentUids, submitId } = this.payloadForJob(job, job.submitId)
+			const assignedUids = [...(job.documentUids ?? [])].sort()
 			if (
-				!configuration.enabled ||
-				configuration.environment !== "certification" ||
-				!configuration.ready ||
-				!settings
-			)
+				(assignedUids.length > 0 ||
+					(action === "submit" && settings.schemaProfile === EIS_SCHEMA_PROFILE)) &&
+				(assignedUids.length !== documentUids.length ||
+					assignedUids.some((uid, index) => uid !== documentUids[index]))
+			) {
 				return {
-					kind: "configuration_required",
-					code: "EIS_CONFIGURATION_REQUIRED",
+					kind: "needs_review",
+					code: "EIS_DOCUMENT_UID_ASSIGNMENT_MISMATCH",
 					ambiguous: false,
 				}
-			if (job.companyId !== settings.companyId || job.environment !== "certification")
-				return {
-					kind: "configuration_required",
-					code: "EIS_COMPANY_ENVIRONMENT_MISMATCH",
-					ambiguous: false,
-				}
-			if (!job.submitId || !/^[A-Za-z0-9]{8}-\d{8}-[a-f0-9]{12}$/.test(job.submitId))
-				return { kind: "needs_review", code: "EIS_SUBMIT_ID_INVALID", ambiguous: false }
-			if (job.submitId.slice(0, 8) !== settings.accreditationId)
-				return {
-					kind: "configuration_required",
-					code: "EIS_ACCREDITATION_CHANGED",
-					ambiguous: false,
-				}
-			let documents: Json[]
-			try {
-				documents = buildEisDocuments(job.snapshot, settings.accreditationId)
-			} catch (error) {
-				const code =
-					object(error) &&
-					typeof error.code === "string" &&
-					/^EIS_[A-Z0-9_]{1,100}$/.test(error.code)
-						? error.code
-						: "EIS_PAYLOAD_REVIEW_REQUIRED"
-				return { kind: "needs_review", code, ambiguous: false }
 			}
-			const uids = documents.map(document => document.EisUniqueId)
-			if (
-				!documents.length ||
-				documents.length > 100 ||
-				!uids.every(nonempty) ||
-				new Set(uids).size !== uids.length
-			)
-				return { kind: "needs_review", code: "EIS_DOCUMENT_IDENTITIES_INVALID", ambiguous: false }
 			const session = await this.authenticate(settings, signal)
 			const path =
 				action === "submit"
 					? settings.submitPath
-					: settings.inquiryPath.replace("{submitId}", job.submitId)
+					: settings.inquiryPath.replace("{submitId}", submitId)
 			const body =
 				action === "submit"
 					? {
-							submitId: job.submitId,
+							submitId,
 							data: eisEncrypt(
 								documents
 									.map(document =>
@@ -200,7 +201,10 @@ export class CertificationEisTransport implements EisTransport {
 			)
 			const error = this.responseError(response, action)
 			if (error) {
-				if (error.code === "EIS_REMOTE_E03") this.session = null
+				if (error.code === "EIS_REMOTE_E03") {
+					this.session = null
+					this.refreshSession = true
+				}
 				return error
 			}
 			if (action === "submit") {
@@ -212,20 +216,21 @@ export class CertificationEisTransport implements EisTransport {
 				} catch {
 					return { kind: "retry", code: "EIS_RECEIPT_INVALID", ambiguous: true }
 				}
-				if (!this.validIdentity(receipt, settings, job.submitId))
+				if (!this.validIdentity(receipt, settings, submitId))
 					return { kind: "needs_review", code: "EIS_RECEIPT_IDENTITY_MISMATCH", ambiguous: true }
 				return {
 					kind: "pending",
 					code: "EIS_RECEIVED_AWAITING_PROCESSING",
 					remoteReference: receipt.ackId,
+					providerRespondedAt: providerDatetime(receipt.responseDtm),
 					httpStatus: response.status,
 				}
 			}
 			return this.inquiryResult(
 				response.body?.data,
 				settings,
-				job.submitId,
-				uids as string[],
+				submitId,
+				documentUids,
 				response.status
 			)
 		} catch (error) {
@@ -236,6 +241,127 @@ export class CertificationEisTransport implements EisTransport {
 				ambiguous: invoiceRequestStarted || action === "inquiry",
 			}
 		}
+	}
+
+	private settingsForJob(job: EisJob): EisCertificationSettings {
+		if (!isStandaloneEisAuthorized())
+			throw new TransportFailure({
+				kind: "configuration_required",
+				code: "EIS_STANDALONE_APPROVAL_REQUIRED",
+				ambiguous: false,
+			})
+		const { enabled, environment, ready, settings } = this.configuration()
+		if (!enabled || environment !== "certification" || !ready || !settings)
+			throw new TransportFailure({
+				kind: "configuration_required",
+				code: "EIS_CONFIGURATION_REQUIRED",
+				ambiguous: false,
+			})
+		if (job.companyId !== settings.companyId || job.environment !== "certification")
+			throw new TransportFailure({
+				kind: "configuration_required",
+				code: "EIS_COMPANY_ENVIRONMENT_MISMATCH",
+				ambiguous: false,
+			})
+		if (!isEisSubmissionInReportingScope(settings.reportingScope, job.companyId, job.snapshot))
+			throw new TransportFailure({
+				kind: "needs_review",
+				code: "EIS_REPORTING_SCOPE_MISMATCH",
+				ambiguous: false,
+			})
+		return settings
+	}
+
+	private payloadForJob(job: EisJob, submitId: string | null) {
+		const settings = this.settingsForJob(job)
+		const review = (code: string): never => {
+			throw new TransportFailure({ kind: "needs_review", code, ambiguous: false })
+		}
+		if (!submitId || !/^[A-Za-z0-9]{8}-\d{8}-[a-f0-9]{12}$/.test(submitId))
+			return review("EIS_SUBMIT_ID_INVALID")
+		if (submitId.slice(0, 8) !== settings.accreditationId)
+			throw new TransportFailure({
+				kind: "configuration_required",
+				code: "EIS_ACCREDITATION_CHANGED",
+				ambiguous: false,
+			})
+		let documents: Json[]
+		try {
+			documents = this.documentsForJob(job, settings)
+		} catch (error) {
+			if (error instanceof TransportFailure) throw error
+			if (error instanceof BirCasPreviewError) return review(`EIS_${error.code}`)
+			if (
+				object(error) &&
+				typeof error.code === "string" &&
+				/^EIS_[A-Z0-9_]{1,100}$/.test(error.code)
+			)
+				return review(error.code)
+			return review("EIS_PAYLOAD_REVIEW_REQUIRED")
+		}
+		if (!documents.length || documents.length > EIS_MAX_DOCUMENTS_PER_TRANSMISSION)
+			return review("EIS_DOCUMENT_COUNT_INVALID")
+		const documentUids = documents.map(({ ItemList, EisUniqueId, IssueDtm }) => {
+			if (
+				!Array.isArray(ItemList) ||
+				ItemList.length < 1 ||
+				ItemList.length > EIS_MAX_LINE_ITEMS_PER_DOCUMENT
+			)
+				return review("EIS_ITEM_COUNT_INVALID")
+			if (
+				typeof IssueDtm !== "string" ||
+				!/^\d{8}$/.test(IssueDtm) ||
+				typeof EisUniqueId !== "string" ||
+				!/^\d{8}[A-Za-z0-9]{16}$/.test(EisUniqueId) ||
+				!EisUniqueId.startsWith(`${IssueDtm}${settings.accreditationId}`)
+			)
+				return review("EIS_DOCUMENT_IDENTITIES_INVALID")
+			return EisUniqueId
+		})
+		if (new Set(documentUids).size !== documentUids.length)
+			return review("EIS_DOCUMENT_IDENTITIES_INVALID")
+		return { settings, documents, documentUids: documentUids.sort(), submitId }
+	}
+
+	private documentsForJob(job: EisJob, settings: EisCertificationSettings): Json[] {
+		const { snapshot } = job
+		if (snapshot.profile !== settings.schemaProfile)
+			throw new TransportFailure({
+				kind: "needs_review",
+				code: "EIS_PROFILE_INVALID",
+				ambiguous: false,
+			})
+		if (settings.schemaProfile === "cas-v2.1")
+			return buildEisDocuments(snapshot, settings.accreditationId)
+
+		const { archive, archiveDocumentId } = snapshot
+		if (
+			snapshot.version !== 2 ||
+			!object(archive) ||
+			typeof archiveDocumentId !== "string" ||
+			!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(archiveDocumentId)
+		)
+			throw new TransportFailure({
+				kind: "needs_review",
+				code: "EIS_ARCHIVE_SCOPE_INVALID",
+				ambiguous: false,
+			})
+		if (eisPayloadHash(snapshot) !== job.payloadHash)
+			throw new TransportFailure({
+				kind: "needs_review",
+				code: "EIS_PAYLOAD_HASH_MISMATCH",
+				ambiguous: false,
+			})
+		return buildBirCasTransmissionDocuments(
+			archive,
+			{
+				companyId: job.companyId,
+				invoiceId: job.invoiceId,
+				documentNumber: job.documentNo,
+				documentId: archiveDocumentId,
+			},
+			settings.accreditationId
+		)
 	}
 
 	private validIdentity(
@@ -267,7 +393,11 @@ export class CertificationEisTransport implements EisTransport {
 				httpStatus: status,
 				ambiguous: true,
 			}
-		const common = { remoteReference: data.ackId, httpStatus: status }
+		const common = {
+			remoteReference: data.ackId,
+			providerRespondedAt: providerDatetime(data.responseDtm),
+			httpStatus: status,
+		}
 		if (data.processStatusCode === "02")
 			return { ...common, kind: "pending", code: "EIS_PROCESSING" }
 		if (data.processStatusCode === "03") {
@@ -285,8 +415,8 @@ export class CertificationEisTransport implements EisTransport {
 		}
 		if (data.processStatusCode !== "01")
 			return { ...common, kind: "needs_review", code: "EIS_RESULT_STATUS_UNKNOWN", ambiguous: true }
-		// The guide's example uses processedDocuments; its field table has a spelling error.
-		const records = data.processedDocuments ?? data.proccessdDocuments
+		// The BIR guide uses different spellings in its field table and examples.
+		const records = data.processedDocuments ?? data.proccessdDocuments ?? data.processDocuments
 		if (
 			!Array.isArray(records) ||
 			records.length !== expected.length ||
@@ -378,7 +508,7 @@ export class CertificationEisTransport implements EisTransport {
 			settings.authPath,
 			settings.applicationKey,
 			signal,
-			{ data: encrypted, forceRefreshToken: false }
+			{ data: encrypted, forceRefreshToken: this.refreshSession }
 		)
 		const error = this.responseError(response, "authentication")
 		if (error) throw new TransportFailure(error)
@@ -417,6 +547,7 @@ export class CertificationEisTransport implements EisTransport {
 				ambiguous: false,
 			})
 		this.session = { token: decrypted.authToken, key: decrypted.sessionKey, expiry, fingerprint }
+		this.refreshSession = false
 		return this.session
 	}
 
@@ -442,6 +573,14 @@ export class CertificationEisTransport implements EisTransport {
 				return { ...common, kind: "pending", code: "EIS_RESULT_NOT_AVAILABLE", ambiguous: true }
 			if (code === "E03")
 				return { ...common, kind: "retry", code: "EIS_REMOTE_E03", ambiguous: false }
+			if (code === "E19")
+				return {
+					...common,
+					kind: "retry",
+					code: "EIS_REMOTE_E19",
+					retryAfterMs: Math.max(SANDBOX_REQUEST_INTERVAL_MS, retryAfterMs ?? 0),
+					ambiguous: action === "submit",
+				}
 			if (CONFIGURATION_ERRORS.has(code))
 				return {
 					...common,
@@ -484,6 +623,18 @@ export class CertificationEisTransport implements EisTransport {
 		body?: Json,
 		token?: string
 	): Promise<WireResponse> {
+		if (settings.schemaProfile === EIS_SCHEMA_PROFILE) {
+			const now = this.now().getTime()
+			const requestAt = Math.max(now, this.nextSandboxRequestAt)
+			const delay = requestAt - now
+			this.nextSandboxRequestAt = requestAt + SANDBOX_REQUEST_INTERVAL_MS
+			if (delay > 0) await this.wait(delay, signal)
+			signal.throwIfAborted()
+			this.nextSandboxRequestAt = Math.max(
+				this.nextSandboxRequestAt,
+				this.now().getTime() + SANDBOX_REQUEST_INTERVAL_MS
+			)
+		}
 		const datetime = eisManilaDatetime(this.now())
 		const response = await this.fetcher(EIS_CERTIFICATION_ORIGIN + path, {
 			method,

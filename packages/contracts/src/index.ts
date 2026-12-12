@@ -11,6 +11,14 @@ export * from "./ocr-upload.js"
 export * from "./invoice-calculation.js"
 export * from "./bir-functional.js"
 export * from "./product-identity.js"
+export {
+	WithholdingTaxAllocationSchema,
+	type WithholdingTaxAllocation,
+} from "./modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema.js"
+export {
+	materialChangeImpactLabels,
+	type MaterialChangeImpact,
+} from "./modules/v1/release-log/release-log.contract.js"
 
 // Re-export useful types from @orpc packages for convenience
 export type { ContractRouter } from "@orpc/contract"

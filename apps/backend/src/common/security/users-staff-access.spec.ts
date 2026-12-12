@@ -1,7 +1,11 @@
 // SET-10: staff page grants and branch assignment (M23).
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { ACCOUNTANT_APP_ROUTE_PATHS, APP_ROUTE_PATHS } from "@repo/contracts"
+import {
+	ACCOUNTANT_APP_ROUTE_PATHS,
+	APP_ROUTE_PATHS,
+	COMPANY_ADMIN_APP_ROUTE_PATHS,
+} from "@repo/contracts"
 import { branches, sessions } from "@repo/db/schema"
 
 import { requireCurrentActor, requireHomeActor } from "@/common/security/actor-policy"
@@ -109,11 +113,24 @@ describe("SET-10 page grants", () => {
 		expect(service.replacePageAccess).not.toHaveBeenCalled()
 	})
 
-	it.each(adminOnly)("rejects granting %s to a legacy non-Admin account", async route => {
+	// electronic-invoicing merge (2026-12-13): the platform-only pages are
+	// refused before this rule, as pages no company may grant.
+	const companyAdminOnly = adminOnly.filter(route => COMPANY_ADMIN_APP_ROUTE_PATHS.includes(route))
+	const platformOnly = adminOnly.filter(route => !COMPANY_ADMIN_APP_ROUTE_PATHS.includes(route))
+
+	it.each(companyAdminOnly)("rejects granting %s to a legacy non-Admin account", async route => {
 		const { service, updates } = fixture(legacy)
 		await expect(
 			service.update(staff.id, { allowedRoutes: [...staff.allowedRoutes, route] }, admin.id)
 		).rejects.toThrow("administrator-only")
+		expect(updates).toHaveLength(0)
+	})
+
+	it.each(platformOnly)("rejects granting the platform page %s to anyone", async route => {
+		const { service, updates } = fixture(legacy)
+		await expect(
+			service.update(staff.id, { allowedRoutes: [...staff.allowedRoutes, route] }, admin.id)
+		).rejects.toMatchObject({ status: 403 })
 		expect(updates).toHaveLength(0)
 	})
 

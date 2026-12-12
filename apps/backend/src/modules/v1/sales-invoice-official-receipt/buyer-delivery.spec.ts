@@ -3,7 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 
 import { auditLogs } from "@repo/db/schema"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { requireCompanyActor, type CurrentActor } from "@/common/security/actor-policy"
 import type { BuyerDocumentSendResult } from "@/modules/v1/users/email.service"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
@@ -16,7 +16,10 @@ jest.mock("@repo/db/client", () => ({
 jest.mock("@repo/db/schema-capability", () => ({
 	schemaCapability: jest.fn(async () => ({ birFunctional: true })),
 }))
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	...jest.requireActual("@/common/security/actor-policy"),
+	requireCompanyActor: jest.fn(),
+}))
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
 	DocumentArchiveService: class {},
 }))
@@ -26,6 +29,24 @@ jest.mock("./qlegal-invoice-pdf.js", () => ({ renderInvoicePdf: () => renderPdf(
 })
 
 type Row = Record<string, any>
+const deliveryActor = {
+	id: "actor-a",
+	companyId: "company-a",
+	branchId: 2,
+	name: "Invoice Accountant",
+	email: "accountant@example.test",
+	role: "accountant",
+	isAdmin: false,
+	isSuspended: false,
+	lockedAt: null,
+	mustChangePassword: false,
+} satisfies CurrentActor & { companyId: string }
+const otherActor = { ...deliveryActor, id: "other-actor", companyId: "company-b", branchId: 3 }
+const activeBranches = [deliveryActor, otherActor].map(({ branchId, companyId }) => ({
+	id: branchId,
+	companyId,
+}))
+
 function fixture() {
 	const invoice: Row = {
 		id: 5,
@@ -53,6 +74,14 @@ function fixture() {
 	const execute = jest.fn(async (statement: any) => {
 		const query = new PgDialect().sqlToQuery(statement)
 		queries.push(query)
+		if (query.sql.includes("SELECT id FROM branches WHERE")) {
+			const [id, companyId] = query.params
+			return {
+				rows: activeBranches
+					.filter(branch => branch.id === id && branch.companyId === companyId)
+					.map(branch => ({ id: branch.id })),
+			}
+		}
 		if (query.sql.includes("FROM sales_invoice WHERE") && query.sql.includes("FOR UPDATE"))
 			return { rows: [invoice] }
 		if (query.sql.includes("INSERT INTO invoice_delivery_events")) {
@@ -99,6 +128,7 @@ function fixture() {
 					})),
 			}
 		}
+		if (query.sql.includes("WITH buyer_audits AS")) return { rows: [] }
 		if (query.sql.includes('buyer_delivery_status AS "buyerDeliveryStatus"'))
 			return {
 				rows: [
@@ -169,7 +199,7 @@ function fixture() {
 		document: { receipt: { documentNo: 'BR002-000005<&"' }, template: {} },
 	}))
 	service.documentArchive = { ensurePostedInvoicePdf: jest.fn() }
-	jest.mocked(requireCompanyActor).mockResolvedValue({ companyId: "company-a" } as never)
+	jest.mocked(requireCompanyActor).mockResolvedValue(deliveryActor)
 	return { service, invoice, state, queries, send, db }
 }
 
@@ -294,7 +324,7 @@ describe("durable SMTP invoice delivery attempts", () => {
 
 	it("does not record a delivery attempt for unauthorized or unissued invoices", async () => {
 		const f = fixture()
-		jest.mocked(requireCompanyActor).mockResolvedValueOnce({ companyId: "company-b" } as never)
+		jest.mocked(requireCompanyActor).mockResolvedValueOnce(otherActor)
 		await expect(f.service.deliverBuyerCopy(5, "other-actor")).rejects.toThrow("not found")
 		f.invoice.status = "draft"
 		await expect(f.service.deliverBuyerCopy(5, "actor-a")).rejects.toThrow("Only issued")
@@ -318,6 +348,7 @@ describe("durable SMTP invoice delivery attempts", () => {
 		const f = fixture()
 		f.invoice.canonicalJournalEntryId = 77
 		const tx = {
+			execute: f.db.execute,
 			select: () => ({
 				from: () => ({ where: () => ({ limit: () => ({ for: async () => [f.invoice] }) }) }),
 			}),
@@ -354,7 +385,7 @@ describe("scoped invoice delivery history", () => {
 		})
 		const history = await f.service.buyerDeliveryHistory(5, "actor-a")
 		expect(history).toHaveLength(3)
-		expect(history[0]).toMatchObject({
+		expect(history.find((event: Row) => event.id === 90)).toMatchObject({
 			id: 90,
 			status: "sent",
 			occurredAt: "2026-12-01T12:00:00.000Z",
@@ -364,15 +395,20 @@ describe("scoped invoice delivery history", () => {
 			messageId: null,
 			errorCategory: null,
 		})
-		expect(history[1]).toMatchObject({
+		expect(
+			history.find((event: Row) => event.channel === "smtp" && event.status === "sent")
+		).toMatchObject({
 			channel: "smtp",
 			attemptId: 1,
 			recipient: "buyer@example.test",
 			messageId: "<smtp-accepted@example.test>",
 		})
-		expect(f.queries.at(-1)!.sql).toContain("AT TIME ZONE 'UTC'")
-		expect(f.queries.at(-1)!.params).toEqual(["company-a", 5])
-		jest.mocked(requireCompanyActor).mockResolvedValueOnce({ companyId: "company-b" } as never)
+		const query = f.queries.find(query =>
+			query.sql.includes("FROM invoice_delivery_events e LEFT JOIN")
+		)
+		expect(query?.sql).toContain("AT TIME ZONE 'UTC'")
+		expect(query?.params).toEqual(["company-a", 5])
+		jest.mocked(requireCompanyActor).mockResolvedValueOnce(otherActor)
 		await expect(f.service.buyerDeliveryHistory(5, "other-actor")).rejects.toThrow("not found")
 	})
 

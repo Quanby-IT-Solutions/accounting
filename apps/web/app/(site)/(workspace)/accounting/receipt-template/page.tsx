@@ -1,9 +1,14 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
+import { useQuery } from "@tanstack/react-query"
 
-import { PRODUCT_IDENTITY, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
+import {
+	BRAND_NAME,
+	PRODUCT_IDENTITY,
+	PRODUCT_VERSION_LABEL,
+} from "@repo/contracts/product-identity"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
@@ -17,9 +22,10 @@ import {
 } from "@/core/lib/bir-document-labels"
 import { companyDraftTemplateDefaults } from "@/core/lib/setup-progress"
 import { authClient } from "@/services/better-auth/auth-client"
+import { orpc } from "@/services/orpc/client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
+import { useOptionalBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 import { uploadCompanyLogo } from "@/features/company-profile/api/upload-company-logo"
-import { InvoiceSetupOverview } from "@/features/invoice-setup/components/invoice-setup-overview"
 import {
 	useReceiptTemplateQuery,
 	useUpdateReceiptTemplateMutation,
@@ -215,7 +221,6 @@ export default function ReceiptTemplatePage() {
 	const [footerSeries, setFooterSeries] = useState<InvoiceNumbering | null>(null)
 	const [templateType, setTemplateType] = useState<ReceiptTemplateType>("vat_invoice")
 	const [defaultFormatCompanyId, setDefaultFormatCompanyId] = useState("")
-	const [writeAccess, setWriteAccess] = useState({ companyId: "", canWrite: false })
 	const [issuingScope, setIssuingScope] = useState(DEFAULT_ISSUING_SCOPE)
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
@@ -230,13 +235,20 @@ export default function ReceiptTemplatePage() {
 		"isReadOnlyWorkspace" in session.user &&
 		session.user.isReadOnlyWorkspace === true
 	)
+	const workspace = useOptionalBranchWorkspaces()
+	const matchesWorkspace = Boolean(companyId) && workspace?.identity.companyId === companyId
+	const access = useQuery({
+		...orpc.einvoiceFunctional.branchDirectory.queryOptions(),
+		enabled: isInvoiceSetupView && matchesWorkspace && !readOnlySession,
+		staleTime: 0,
+	})
 	const templateReadOnly =
 		isInvoiceSetupView &&
-		(readOnlySession || writeAccess.companyId !== companyId || !writeAccess.canWrite)
-	const handleWriteAccessChange = useCallback(
-		(canWrite: boolean) => setWriteAccess({ companyId, canWrite }),
-		[companyId]
-	)
+		(readOnlySession ||
+			!matchesWorkspace ||
+			access.isError ||
+			access.isFetching ||
+			!access.data?.canWrite)
 	const templateQuery = useReceiptTemplateQuery(
 		companyId,
 		!isPending && !companyLoading && canAccessPage,
@@ -422,11 +434,11 @@ export default function ReceiptTemplatePage() {
 
 	const pageTitle = isInvoiceSetupView ? "Invoice Setup" : birTemplateTitleForScope(documentTitle)
 	const pageDescription = isInvoiceSetupView
-		? "Review company details, branch numbering, taxes, and the invoice document in one place."
+		? "Customize the invoice template and preview how it will print."
 		: `Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby E-Invoicing", href: "/accounting" },
+		{ label: BRAND_NAME, href: "/accounting" },
 		...(!isInvoiceSetupView ? [{ label: "Setup", href: "/accounting?category=setup" }] : []),
 		{ label: pageTitle },
 	]
@@ -633,21 +645,13 @@ export default function ReceiptTemplatePage() {
 
 	const templateBody = (
 		<>
-			{isInvoiceSetupView ? (
-				<InvoiceSetupOverview
-					companyId={companyId}
-					companyName={companyName}
-					readOnly={readOnlySession}
-					documentType={
-						activeDocumentTitle === "Service Invoice"
-							? "service_invoice"
-							: activeDocumentTitle === "Commercial Invoice"
-								? "commercial_invoice"
-								: "sales_invoice"
-					}
-					invoiceNumberDigits={template.invoiceNumberDigits}
-					onWriteAccessChange={handleWriteAccessChange}
-				/>
+			{isInvoiceSetupView && matchesWorkspace && !readOnlySession && access.isError ? (
+				<p role="alert" className="mb-4 text-sm">
+					Template edit access could not be verified.{" "}
+					<button type="button" className="underline" onClick={() => void access.refetch()}>
+						Try again
+					</button>
+				</p>
 			) : null}
 			{!hasSavedTemplate ? (
 				<p className="bg-muted/50 mb-4 rounded-lg border p-3 text-sm">

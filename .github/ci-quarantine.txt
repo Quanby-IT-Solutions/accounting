@@ -19,8 +19,6 @@ scripts/__tests__/supplementary-document-notice.test.mjs
 apps/backend/src/common/security/fresh-branch-actor.guard.spec.ts
 apps/backend/src/common/security/legacy-controller-boundaries.spec.ts
 apps/backend/src/modules/document-archive/archive-snapshot.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/buyer-delivery.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/buyer-sharing.spec.ts
 apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-beneficiary-identity.spec.ts
 apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-branch-identity.spec.ts
 apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-document-capture.spec.ts

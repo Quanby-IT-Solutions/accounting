@@ -33,6 +33,7 @@ function load(path, imports = {}) {
 }
 const routes = load("packages/contracts/src/app-routes.ts")
 const roles = load("packages/contracts/src/app-roles.ts")
+const productIdentity = load("packages/contracts/src/product-identity.ts")
 const navigation = load("apps/web/core/components/sidebar/invoice-navigation.ts")
 const access = load("apps/web/core/lib/route-access.ts", {
 	"@repo/contracts": { ...routes, ...roles },
@@ -49,7 +50,8 @@ function sidebarItems(role, allowedRoutes) {
 	const { AppSidebar } = load("apps/web/core/components/sidebar/app-sidebar.tsx", {
 		"next/link": { default: "Link" },
 		"@hugeicons/core-free-icons": names,
-		"@repo/contracts/product-identity": { PRODUCT_IDENTITY: "Quanby E-Invoicing" },
+		"@repo/contracts": routes,
+		"@repo/contracts/product-identity": productIdentity,
 		"@/core/components/brand/qaccounting-brand": { QAccountingBrand: "Brand" },
 		"@/core/components/ui/sidebar": names,
 		"@/core/lib/app-access": { extractAppRoleOrDefault: () => role },

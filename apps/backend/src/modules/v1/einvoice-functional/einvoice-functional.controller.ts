@@ -1,4 +1,4 @@
-import { Controller, Req, SetMetadata } from "@nestjs/common"
+import { Controller, Header, Req, SetMetadata } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { AllowAnonymous, Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -183,6 +183,7 @@ export class EinvoiceFunctionalController {
 	}
 
 	@Implement(v1.einvoiceFunctional.createBuyerLink)
+	@Header("Cache-Control", "private, no-store")
 	@RequireAnyPage("/accounting/sales-invoice")
 	// DLV-1 (P15): a refused buyer link (no page grant, or a read-only
 	// workspace) is audited; same 403. Exactly `@AuditPageDenial(...)`, applied
@@ -191,6 +192,15 @@ export class EinvoiceFunctionalController {
 	async createBuyerLink(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.createBuyerLink).handler(async ({ input }) =>
 			this.service.createBuyerLink(input.id, session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.getBuyerShare)
+	@Header("Cache-Control", "private, no-store")
+	@RequireAnyPage("/accounting/sales-invoice")
+	async getBuyerShare(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.getBuyerShare).handler(async ({ input }) =>
+			this.service.getBuyerShare(input.id, input.shareId, session.user.id)
 		)
 	}
 

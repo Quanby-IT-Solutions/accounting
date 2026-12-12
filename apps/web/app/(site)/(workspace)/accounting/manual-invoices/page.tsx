@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { philippineDay } from "@repo/contracts/downtime-invoice-report"
 
+import { DataTableSkeleton } from "@/core/components/data-table/data-table-skeleton"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
@@ -83,10 +84,8 @@ export default function ManualInvoicesPage() {
 					Print
 				</Button>
 			</form>
-			{schema.isPending ? (
-				<p role="status" className="text-muted-foreground text-sm">
-					Loading paper invoice history availability…
-				</p>
+			{schema.isPending || (!schema.isError && schema.data?.birFunctional && report.isLoading) ? (
+				<DataTableSkeleton columnCount={8} rowCount={5} showPagination={false} />
 			) : schema.isError ? (
 				<p role="alert" className="text-destructive text-sm">
 					Paper invoice history availability could not be checked.
@@ -94,10 +93,6 @@ export default function ManualInvoicesPage() {
 			) : schema.data && !schema.data.birFunctional ? (
 				<p role="status" className="rounded-md border p-4 text-sm">
 					Paper invoice history is unavailable for this database. Existing records are preserved.
-				</p>
-			) : report.isLoading ? (
-				<p role="status" className="text-muted-foreground text-sm">
-					Loading manual invoices…
 				</p>
 			) : report.isError ? (
 				<p role="alert" className="text-destructive text-sm">

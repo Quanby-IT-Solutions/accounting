@@ -1,4 +1,4 @@
-import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+import { BRAND_IDENTITY, BRAND_NAME } from "@repo/contracts/product-identity"
 
 import { EMAIL_THEME } from "./theme"
 import type { EmailLayoutParams } from "./types"
@@ -57,7 +57,7 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 				}
 				.top-accent {
 					height: 4px;
-					background: ${EMAIL_THEME.primary};
+					background: ${EMAIL_THEME.accent};
 				}
 				.header {
 					padding: 24px;
@@ -65,15 +65,16 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 					text-align: center;
 				}
 				.logo {
-					width: 56px;
-					height: 56px;
-					border-radius: 10px;
-					margin-bottom: 12px;
+					display: block;
+					width: 160px;
+					height: auto;
+					margin: 0 auto 22px;
 				}
 				.title {
+					font-family: ${EMAIL_THEME.headingFont};
 					font-size: 24px;
 					font-weight: 700;
-					color: ${EMAIL_THEME.foreground};
+					color: ${EMAIL_THEME.primary};
 					margin-bottom: 6px;
 				}
 				.subtitle {
@@ -92,9 +93,10 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 					margin: 16px 0;
 				}
 				.card h3 {
+					font-family: ${EMAIL_THEME.headingFont};
 					font-size: 15px;
 					margin-bottom: 10px;
-					color: ${EMAIL_THEME.foreground};
+					color: ${EMAIL_THEME.primary};
 				}
 				.row {
 					display: flex;
@@ -184,7 +186,7 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 			<div class="wrapper">
 				<div class="top-accent"></div>
 				<div class="header">
-					<img src="cid:quanby-e-invoicing-logo" alt="${PRODUCT_NAME} logo" class="logo" />
+					<img src="cid:invoices-ph-logo" alt="${BRAND_NAME}" width="160" height="49" class="logo" />
 					<div class="title">${title}</div>
 					<div class="subtitle">${subtitle}</div>
 				</div>
@@ -194,8 +196,8 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 					${actions}
 				</div>
 				<div class="footer">
-					${PRODUCT_IDENTITY} • This is an automated message. Please do not reply.<br>
-					&copy; ${new Date().getFullYear()} ${PRODUCT_NAME}. All rights reserved.
+					${BRAND_IDENTITY} • This is an automated message. Please do not reply.<br>
+					&copy; ${new Date().getFullYear()} Quanby Solutions Inc. All rights reserved.
 				</div>
 			</div>
 		</body>

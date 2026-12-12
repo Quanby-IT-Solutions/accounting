@@ -1,5 +1,1 @@
-import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
-
-export default function Loading() {
-	return <WorkspacePageSkeleton pathname="/settings/branches" />
-}
+export { InvoiceLogoLoader as default } from "@/core/components/loading/invoice-logo-loader"

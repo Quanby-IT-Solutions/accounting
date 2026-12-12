@@ -145,6 +145,7 @@ These columns are taken from `packages/db/src/schema.ts` at `1047cb56`, and `?` 
 | `PLATFORM_ADMIN_USER_IDS` | backend (existing) | unchanged; mobile never shows platform tools | FND-4 |
 | `APP_LINK_ANDROID_PACKAGE`, `APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS` | web server env (runtime) | unset = `/.well-known/assetlinks.json` answers 404 (today) | DLV-4 |
 | `APP_LINK_IOS_APP_IDS` | web server env (runtime) | unset = `/.well-known/apple-app-site-association` answers 404 (today) | DLV-4 |
+| `BUYER_SHARE_SIGNING_SECRET` | backend, same secret on all instances | unset uses a strong `BETTER_AUTH_SECRET` | Buyer QR recovery |
 
 The app-link association files are served by env-gated web routes (DLV-4, owner decision): `apps/web/app/.well-known/assetlinks.json/route.ts` (Android package, e.g. `com.quanby.einvoicing`, and its signing certificate SHA-256 fingerprints) and `apps/web/app/.well-known/apple-app-site-association/route.ts` (team ID + bundle ID). Both list only `/reset-password`, `/buyer-invoice/*` and `/accounting/sales-invoice/scan/*`, hold public values only, and answer 404 until their keys are set.
 

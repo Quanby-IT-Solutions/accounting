@@ -36,6 +36,7 @@ export function validateInvoiceReportInput(input: InvoiceReportInput): InvoiceRe
 			(!Number.isSafeInteger(input.branchId) || input.branchId <= 0)) ||
 		(input.status !== undefined && !REPORT_STATUSES.includes(input.status)) ||
 		(input.deliveryStatus !== undefined && !DELIVERY_STATUSES.includes(input.deliveryStatus)) ||
+		(input.ownBillingOnly !== undefined && typeof input.ownBillingOnly !== "boolean") ||
 		(input.search !== undefined &&
 			(typeof input.search !== "string" || input.search.trim().length > 100))
 	)
@@ -47,6 +48,7 @@ export function validateInvoiceReportInput(input: InvoiceReportInput): InvoiceRe
 		status: input.status,
 		deliveryStatus: input.deliveryStatus,
 		search: input.search?.trim() || undefined,
+		ownBillingOnly: input.ownBillingOnly,
 	}
 }
 

@@ -19,6 +19,7 @@ import os from "node:os"
 import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
+import { PGlite } from "@electric-sql/pglite"
 
 import {
 	backupCapture,
@@ -536,16 +537,68 @@ test("CLI accepts the manifest-sha256 flag while rejecting duplicate, unknown an
 	}
 })
 
-test("actual Restic local encrypted fixture roundtrip is file-only and never inherits a production repository", async t => {
+test("encrypted local Restic recovery restores a synthetic database, audit events and matching documents", async t => {
 	if (!RESTIC) {
 		t.skip("Set EINVOICE_TEST_RESTIC_BIN explicitly to opt into the isolated local Restic drill")
 		return
 	}
 	assert.equal(path.isAbsolute(RESTIC), true)
 	await lstat(RESTIC)
-	const f = await fixture(t, { rootBase: "/private/tmp" })
-	f.options.capturedAt = new Date(Date.now() - 60_000).toISOString()
-	f.capture = await prepareCapture(f.options, { env: f.env })
+	const f = await fixture(t)
+	const documents = [
+		{
+			invoiceNo: "000001",
+			path: "original-pdfs/invoice.pdf",
+			fixture: "renderer-01-mixed-vat-items.pdf",
+		},
+		{
+			invoiceNo: "000002",
+			path: "repaired-pdfs/invoice.pdf",
+			fixture: "renderer-02-vat-exempt-sale.pdf",
+		},
+	]
+	const invoiceRows = []
+	const source = new PGlite()
+	try {
+		await source.exec(`
+			CREATE TABLE fixture_invoice (
+				invoice_no text PRIMARY KEY,
+				document_path text NOT NULL,
+				document_sha256 text NOT NULL
+			);
+			CREATE TABLE fixture_audit (
+				invoice_no text REFERENCES fixture_invoice,
+				action text NOT NULL
+			);
+		`)
+		for (const document of documents) {
+			const pdf = await readFile(
+				new URL(
+					`../../docs/demo-evidence-2026-11-29/screenshots/${document.fixture}`,
+					import.meta.url
+				)
+			)
+			const role = path.dirname(document.path)
+			await unlink(path.join(f.root, role, `${role}.txt`))
+			await writeFile(path.join(f.root, document.path), pdf, { mode: 0o600 })
+			const row = {
+				invoice_no: document.invoiceNo,
+				document_path: document.path,
+				document_sha256: sha256(pdf),
+			}
+			await source.query("INSERT INTO fixture_invoice VALUES ($1, $2, $3)", Object.values(row))
+			await source.query("INSERT INTO fixture_audit VALUES ($1, 'fixture-saved')", [
+				document.invoiceNo,
+			])
+			invoiceRows.push(row)
+		}
+		const dataDir = await source.dumpDataDir("gzip")
+		await writeFile(f.sources[0].path, Buffer.from(await dataDir.arrayBuffer()))
+		f.options.capturedAt = new Date().toISOString()
+	} finally {
+		await source.close()
+	}
+	const capture = await prepareCapture(f.options, { env: f.env })
 	const env = { ...f.env, EINVOICE_RESTIC_BIN: RESTIC }
 	assert.equal(path.isAbsolute(f.repository), true)
 	assert.equal(f.repository.startsWith(`${f.root}${path.sep}`), true)
@@ -554,13 +607,15 @@ test("actual Restic local encrypted fixture roundtrip is file-only and never inh
 	const script = fileURLToPath(new URL("../einvoice-backup.mjs", import.meta.url))
 	const backedUp = await spawnRestic(
 		process.execPath,
-		[script, "backup", "--capture", f.capture.capture],
+		[script, "backup", "--capture", capture.capture],
 		{ env }
 	)
 	assert.equal(backedUp.code, 0)
 	const backup = JSON.parse(backedUp.stdout.toString("utf8"))
 	assert.match(backup.snapshotId, /^[a-f0-9]{64}$/)
 	const target = path.join(f.root, "actual-restored")
+	const recoveryDecisionAt = new Date()
+	const recoveryStarted = performance.now()
 	const recovered = await spawnRestic(
 		process.execPath,
 		[
@@ -581,18 +636,42 @@ test("actual Restic local encrypted fixture roundtrip is file-only and never inh
 	const verified = JSON.parse(recovered.stdout.toString("utf8"))
 	assert.equal(verified.status, "files_verified")
 	assert.equal(verified.databaseRestoreVerified, false)
-	assert.deepEqual(
-		await readFile(path.join(target, "database/prepared.dump")),
-		await readFile(f.sources[0].path)
-	)
+	const restoredDump = await readFile(path.join(target, "database/prepared.dump"))
+	const database = new PGlite({ loadDataDir: new Blob([restoredDump]) })
+	try {
+		const invoices = await database.query("SELECT * FROM fixture_invoice ORDER BY invoice_no")
+		assert.deepEqual(invoices.rows, invoiceRows)
+		const audit = await database.query("SELECT * FROM fixture_audit ORDER BY invoice_no")
+		assert.deepEqual(
+			audit.rows,
+			invoiceRows.map(({ invoice_no }) => ({ invoice_no, action: "fixture-saved" }))
+		)
+		for (const row of invoices.rows) {
+			const pdf = await readFile(path.join(target, row.document_path))
+			assert.equal(sha256(pdf), row.document_sha256)
+		}
+		assert.equal(
+			await readFile(path.join(target, "attachments/attachments.txt"), "utf8"),
+			"synthetic attachments"
+		)
+	} finally {
+		await database.close()
+	}
 	t.diagnostic(
 		JSON.stringify({
-			drill: "synthetic-file-only",
+			drill: "isolated-synthetic-postgresql-and-document-recovery",
 			snapshotId: backup.snapshotId,
 			manifestSha256: backup.manifestSha256,
 			fileCount: backup.fileCount,
 			totalBytes: backup.totalBytes,
-			databaseRestoreVerified: false,
+			invoiceRowsVerified: invoiceRows.length,
+			auditRowsVerified: invoiceRows.length,
+			pdfHashesVerified: documents.length,
+			attachmentsVerified: 1,
+			captureAgeAtRecoveryMilliseconds: recoveryDecisionAt - Date.parse(f.options.capturedAt),
+			fixtureRecoveryMilliseconds: Math.ceil(performance.now() - recoveryStarted),
+			databaseRestoreVerified: true,
+			productionRecoveryVerified: false,
 		})
 	)
 })

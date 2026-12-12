@@ -39,11 +39,53 @@ export type SaveSetupStepInput = {
 }
 
 type QueryRow = Record<string, unknown>
+type TaxAuditRecord = QueryRow & { id: number; code?: string; taxType?: string; rate?: string }
+type CompanyPermitSettings = {
+	eInvoicePermitNo: string | null
+	eInvoicePermitIssuedAt: string | null
+	eInvoicePermitValidUntil: string | null
+	statutoryDiscountAccountId: number | null
+}
+const TAX_AUDIT_FIELDS = sql`
+	id, code, name, tax_type::text AS "taxType", rate::text AS rate,
+	output_vat_account_id AS "outputVatAccountId", is_default AS "isDefault",
+	is_active AS "isActive", status, effective_from::text AS "effectiveFrom",
+	effective_to::text AS "effectiveTo", discount_vat_rule AS "discountVatRule",
+	bir_payment_tax_type_code AS "birPaymentTaxTypeCode", bir_payment_atc AS "birPaymentAtc"
+`
 
-/** A tax code's audited values. */
-const TAX_CODE_COLUMNS = sql`id, code, name, tax_type::text AS "taxType", rate,
-	is_default AS "isDefault", status, effective_from AS "effectiveFrom",
-	effective_to AS "effectiveTo", output_vat_account_id AS "outputVatAccountId"`
+async function lockTaxConfiguration(db: Pick<DBClient, "execute">, companyId: string, id: number) {
+	const [row] = rowsFromExecuteResult<TaxAuditRecord>(
+		await db.execute(sql`SELECT ${TAX_AUDIT_FIELDS}
+			FROM tax_configurations WHERE id = ${id} AND company_id = ${companyId} FOR UPDATE`)
+	)
+	if (!row) throw new NotFoundException("Record not found in your company.")
+	return row
+}
+
+async function auditTaxConfiguration(
+	db: Parameters<typeof recordWorkspaceAudit>[0],
+	companyId: string,
+	userId: string | undefined,
+	action: "create" | "update" | "delete",
+	before: TaxAuditRecord | null,
+	after: TaxAuditRecord | null
+) {
+	const record = after ?? before
+	if (!record) throw new BadRequestException("Tax configuration evidence is unavailable.")
+	const verb = { create: "Created", update: "Updated", delete: "Deleted" }[action]
+	await recordWorkspaceAudit(db, {
+		companyId,
+		userId,
+		action,
+		module: "tax-configuration",
+		entityName: "tax_configuration",
+		entityId: String(record.id),
+		activity: `${verb} tax configuration ${record.code ?? record.id}`,
+		oldValues: before,
+		newValues: after,
+	})
+}
 
 const REQUIREMENT_LABELS: Record<SetupRequirementKey, string> = {
 	companyProfile: "Company Profile",
@@ -394,9 +436,7 @@ export class SetupService {
 		})
 
 		if (step === "tax") {
-			const before = await this.savedTaxCodeBeforeStep(companyId, draft)
-			await this.ensureTaxConfigurations(companyId, draft)
-			await this.auditSavedTaxCode(companyId, userId, draft, before)
+			await this.ensureTaxConfigurations(companyId, draft, userId)
 		}
 
 		await this.markSavedSetupStep(companyId, userId, step)
@@ -408,54 +448,6 @@ export class SetupService {
 			)
 
 		return { ok: true, companyId, step }
-	}
-
-	/**
-	 * SET-4: one audit row per tax code change, with its values before and
-	 * after. Archive and restore are updates of the saved status.
-	 */
-	private async auditTaxCode(
-		companyId: string,
-		userId: string,
-		change: "Created" | "Edited" | "Archived" | "Restored" | "Deleted",
-		id: number | string,
-		oldValues: QueryRow | null,
-		newValues: QueryRow | null
-	) {
-		const code = String(newValues?.code ?? oldValues?.code ?? id)
-		// Written after the change is committed: a failed audit write is logged,
-		// never reported to the user as a failed save.
-		try {
-			await recordWorkspaceAudit(this.db, {
-				companyId,
-				userId,
-				action: change === "Created" ? "create" : change === "Deleted" ? "delete" : "update",
-				module: "setup",
-				entityName: "Tax configuration",
-				entityId: String(id),
-				activity: `${change} tax code ${code}`,
-				reference: code,
-				oldValues,
-				newValues,
-			})
-		} catch (error) {
-			console.error("[tax audit]", error)
-		}
-	}
-
-	/** A tax code's saved values, by ID or by its code, for the audit trail. */
-	private async taxCodeSnapshot(
-		companyId: string,
-		key: { id: number } | { code: string }
-	): Promise<QueryRow | null> {
-		const [row] = rowsFromExecuteResult<QueryRow>(
-			await this.db.execute(sql`
-				SELECT ${TAX_CODE_COLUMNS}
-				FROM tax_configurations WHERE company_id = ${companyId}
-				AND ${"id" in key ? sql`id = ${key.id}` : sql`code = ${key.code}`} LIMIT 1
-			`)
-		)
-		return row ?? null
 	}
 
 	async initializeRecords(moduleKey: string, userId: string) {
@@ -488,19 +480,20 @@ export class SetupService {
 				: []
 			if (accountCode && !account)
 				throw new BadRequestException("Choose an Output VAT account in your company.")
-			const before = await this.taxCodeSnapshot(companyId, { id })
-			const result = await this.db.execute(sql`UPDATE tax_configurations SET
+			await this.db.transaction(async tx => {
+				const before = await lockTaxConfiguration(tx, companyId, id)
+				const result = await tx.execute(sql`UPDATE tax_configurations SET
      code = ${code}, name = ${name}, tax_type = ${values.type}::tax_type, rate = ${values.rate},
      output_vat_account_id = CASE WHEN ${Object.prototype.hasOwnProperty.call(draft, "outputVatAccount")} THEN ${account?.id ?? null} ELSE output_vat_account_id END, is_default = ${values.isDefault}, is_active = ${values.status === "active"}, status = ${values.status},
      effective_from = ${values.effectiveFrom}, effective_to = ${values.effectiveTo},
      discount_vat_rule = ${nullableStringValue(draft, "discountVatRule")}, tax_notes = ${nullableStringValue(draft, "taxNotes")},
      bir_payment_tax_type_code = CASE WHEN ${Object.prototype.hasOwnProperty.call(draft, "birPaymentTaxTypeCode")} THEN ${nullableStringValue(draft, "birPaymentTaxTypeCode")} ELSE bir_payment_tax_type_code END,
      bir_payment_atc = CASE WHEN ${Object.prototype.hasOwnProperty.call(draft, "birPaymentAtc")} THEN ${nullableStringValue(draft, "birPaymentAtc")} ELSE bir_payment_atc END, updated_at = now()
-     WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
-			if (!rowsFromExecuteResult(result).length)
-				throw new NotFoundException("Record not found in your company.")
-			const after = await this.taxCodeSnapshot(companyId, { id }).catch(() => null)
-			await this.auditTaxCode(companyId, userId, "Edited", id, before, after)
+     WHERE id = ${id} AND company_id = ${companyId} RETURNING ${TAX_AUDIT_FIELDS}`)
+				const [after] = rowsFromExecuteResult<TaxAuditRecord>(result)
+				if (!after) throw new NotFoundException("Record not found in your company.")
+				await auditTaxConfiguration(tx, companyId, userId, "update", before, after)
+			})
 		} catch (error) {
 			const pg = error as { code?: string; cause?: { code?: string } }
 			if (pg.code === "23505" || pg.cause?.code === "23505")
@@ -520,35 +513,22 @@ export class SetupService {
 			throw new BadRequestException("Choose Active or Archived status.")
 		const companyId = await this.getUserCompanyId(userId)
 		if (!companyId) throw new BadRequestException("Save Company Profile first.")
-		const before = await this.db.transaction(async tx => {
-			const [record] = rowsFromExecuteResult<
-				QueryRow & { id: number; taxType?: string; rate?: string }
-			>(
-				await tx.execute(sql`
-					SELECT ${TAX_CODE_COLUMNS}
-					FROM "tax_configurations" WHERE id = ${id} AND company_id = ${companyId} FOR UPDATE
-				`)
-			)
-			if (!record) throw new NotFoundException("Record not found in your company.")
+		await this.db.transaction(async tx => {
+			const record = await lockTaxConfiguration(tx, companyId, id)
 			if (status === "Active")
 				await this.validateTaxRegistration(companyId, record.taxType ?? "", record.rate ?? "0", tx)
 			// Status changes must not overwrite fields from a potentially stale browser snapshot.
-			await tx.execute(sql`
+			const [after] = rowsFromExecuteResult<TaxAuditRecord>(
+				await tx.execute(sql`
 				UPDATE "tax_configurations" SET is_active = ${status === "Active"},
 				status = ${status.toLowerCase()},
 				updated_at = now()
-				WHERE id = ${id} AND company_id = ${companyId}
+				WHERE id = ${id} AND company_id = ${companyId} RETURNING ${TAX_AUDIT_FIELDS}
 			`)
-			return record
+			)
+			if (!after) throw new NotFoundException("Record not found in your company.")
+			await auditTaxConfiguration(tx, companyId, userId, "update", record, after)
 		})
-		await this.auditTaxCode(
-			companyId,
-			userId,
-			status === "Active" ? "Restored" : "Archived",
-			id,
-			before,
-			{ ...before, status: status.toLowerCase(), isActive: status === "Active" }
-		)
 		return { ok: true }
 	}
 
@@ -558,13 +538,14 @@ export class SetupService {
 		const companyId = await this.getUserCompanyId(userId)
 		if (!companyId) throw new BadRequestException("Save Company Profile first.")
 		try {
-			const deleted = rowsFromExecuteResult<QueryRow>(
-				await this.db.execute(
-					sql`DELETE FROM "tax_configurations" WHERE id = ${id} AND company_id = ${companyId} RETURNING ${TAX_CODE_COLUMNS}`
+			await this.db.transaction(async tx => {
+				const [deleted] = rowsFromExecuteResult<TaxAuditRecord>(
+					await tx.execute(sql`DELETE FROM "tax_configurations"
+						WHERE id = ${id} AND company_id = ${companyId} RETURNING ${TAX_AUDIT_FIELDS}`)
 				)
-			)
-			if (!deleted.length) throw new NotFoundException("Record not found in your company.")
-			await this.auditTaxCode(companyId, userId, "Deleted", id, deleted[0] ?? null, null)
+				if (!deleted) throw new NotFoundException("Record not found in your company.")
+				await auditTaxConfiguration(tx, companyId, userId, "delete", deleted, null)
+			})
 		} catch (error) {
 			const pg = error as {
 				code?: string
@@ -589,8 +570,7 @@ export class SetupService {
 		effectiveFrom = new Date(),
 		userId?: string
 	) {
-		const created: { id: number; values: QueryRow }[] = []
-		const total = await this.db.transaction(async tx => {
+		return this.db.transaction(async tx => {
 			// Serialize explicit presets for this company without touching another tenant's data.
 			const [company] = rowsFromExecuteResult<{ id: string; businessTaxRegime?: string }>(
 				await tx.execute(
@@ -637,40 +617,26 @@ export class SetupService {
 			for (const [code, name, type, rate, isDefault] of nonVat
 				? NON_VAT_TAX_CODES
 				: DEFAULT_TAX_CODES) {
-				const inserted = rowsFromExecuteResult(
+				const [inserted] = rowsFromExecuteResult<TaxAuditRecord>(
 					await tx.execute(sql`
 						INSERT INTO tax_configurations
 							(company_id, code, name, tax_type, rate, output_vat_account_id,
 							 is_default, is_active, status, effective_from, created_at, updated_at)
 						VALUES (${companyId}, ${code}, ${name}, ${type}::tax_type, ${rate}, ${nonVat ? null : account!.id},
 							${isDefault && !existingDefault}, true, 'active', ${effectiveFrom}, now(), now())
-						ON CONFLICT (company_id, code) DO NOTHING RETURNING id
+						ON CONFLICT (company_id, code) DO NOTHING RETURNING ${TAX_AUDIT_FIELDS}
 					`)
 				)
-				added += inserted.length
-				const [row] = inserted as { id?: number }[]
-				if (row?.id !== undefined)
-					created.push({
-						id: row.id,
-						values: {
-							code,
-							name,
-							taxType: type,
-							rate,
-							isDefault: isDefault && !existingDefault,
-							status: "active",
-						},
-					})
+				if (inserted) {
+					await auditTaxConfiguration(tx, companyId, userId, "create", null, inserted)
+					added++
+				}
 			}
 			await tx.execute(
 				sql`UPDATE companies SET tax_codes_initialized_at = COALESCE(tax_codes_initialized_at, now()) WHERE id = ${companyId}`
 			)
 			return added
 		})
-		if (userId)
-			for (const row of created)
-				await this.auditTaxCode(companyId, userId, "Created", row.id, null, row.values)
-		return total
 	}
 
 	async complete(userId: string) {
@@ -1318,15 +1284,21 @@ export class SetupService {
 					"updated_at" = ${now}
 				WHERE "id" = ${existingCompanyId}
 			`)
+			const permitSettings = await this.persistBirCompanyFields(
+				db,
+				existingCompanyId,
+				draft,
+				previousProfile
+			)
 			await this.recordCompanySettings(
 				db,
 				userId,
 				existingCompanyId,
 				"update",
 				company,
-				previousProfile
+				previousProfile,
+				permitSettings
 			)
-			await this.persistBirCompanyFields(db, existingCompanyId, draft, previousProfile)
 			return existingCompanyId
 		}
 
@@ -1454,8 +1426,16 @@ export class SetupService {
 			WHERE "id" = ${userId}
 		`)
 
-		await this.recordCompanySettings(db, userId, inserted.id, "create", company, null)
-		await this.persistBirCompanyFields(db, inserted.id, draft, null)
+		const permitSettings = await this.persistBirCompanyFields(db, inserted.id, draft, null)
+		await this.recordCompanySettings(
+			db,
+			userId,
+			inserted.id,
+			"create",
+			company,
+			null,
+			permitSettings
+		)
 		return inserted.id
 	}
 
@@ -1464,18 +1444,29 @@ export class SetupService {
 		companyId: string,
 		draft: SetupDraft,
 		previousProfile: Record<string, unknown> | null
-	) {
+	): Promise<CompanyPermitSettings | undefined> {
 		const ready = await schemaCapability(db)
 		if (!ready.birFunctional) return
-		const accountId = await statutoryDiscountAccountId(db, companyId, draft, previousProfile)
+		const permitSettings = {
+			eInvoicePermitNo: nullableStringValue(draft, "eInvoicePermitNo"),
+			eInvoicePermitIssuedAt: nullableStringValue(draft, "eInvoicePermitIssuedAt"),
+			eInvoicePermitValidUntil: nullableStringValue(draft, "eInvoicePermitValidUntil"),
+			statutoryDiscountAccountId: await statutoryDiscountAccountId(
+				db,
+				companyId,
+				draft,
+				previousProfile
+			),
+		}
 		await db.execute(sql`
 			UPDATE companies
-			SET e_invoice_permit_no = ${nullableStringValue(draft, "eInvoicePermitNo")},
-				e_invoice_permit_issued_at = ${nullableStringValue(draft, "eInvoicePermitIssuedAt")}::date,
-				e_invoice_permit_valid_until = ${nullableStringValue(draft, "eInvoicePermitValidUntil")}::date,
-				statutory_discount_account_id = ${accountId}
+			SET e_invoice_permit_no = ${permitSettings.eInvoicePermitNo},
+				e_invoice_permit_issued_at = ${permitSettings.eInvoicePermitIssuedAt}::date,
+				e_invoice_permit_valid_until = ${permitSettings.eInvoicePermitValidUntil}::date,
+				statutory_discount_account_id = ${permitSettings.statutoryDiscountAccountId}
 			WHERE id = ${companyId}
 		`)
+		return permitSettings
 	}
 
 	private async recordCompanySettings(
@@ -1488,12 +1479,22 @@ export class SetupService {
 			tradeName: string
 			status: string
 			issuingScope: string
+			businessTaxRegime: string
+			invoiceStrategy: string
+			branchCode: string
+			rdoCode: string
+			defaultGoodsInvoiceTitle: string
+			defaultServicesInvoiceTitle: string
+			vatTaxpayerClassification: string
+			birCertificateOfRegistrationNo: string
+			ptuAccreditationNo: string
 			tin: string
 			registeredEmail: string
 			registeredPhone: string
 			businessAddress: string
 		},
-		before: Record<string, unknown> | null
+		before: Record<string, unknown> | null,
+		permitSettings: CompanyPermitSettings | undefined
 	) {
 		await recordWorkspaceAudit(db, {
 			companyId,
@@ -1508,10 +1509,26 @@ export class SetupService {
 						legalName: before.legal_name ?? null,
 						tradeName: before.trade_name ?? null,
 						status: before.status ?? null,
+						issuingScope: before.issuing_scope ?? null,
+						businessTaxRegime: before.business_tax_regime ?? null,
+						invoiceStrategy: before.invoice_strategy ?? null,
+						branchCode: before.branch_code ?? null,
+						rdoCode: before.rdo_code ?? null,
+						defaultGoodsInvoiceTitle: before.default_goods_invoice_title ?? null,
+						defaultServicesInvoiceTitle: before.default_services_invoice_title ?? null,
+						vatTaxpayerClassification: before.vat_taxpayer_classification ?? null,
+						birCertificateOfRegistrationNo: before.bir_certificate_of_registration_no ?? null,
+						ptuAccreditationNo: before.ptu_accreditation_no ?? null,
 						tin: before.tin ?? null,
 						registeredEmail: before.registered_email ?? null,
 						registeredPhone: before.registered_phone ?? null,
 						businessAddress: before.business_address ?? null,
+						...(permitSettings && {
+							eInvoicePermitNo: before.e_invoice_permit_no ?? null,
+							eInvoicePermitIssuedAt: before.e_invoice_permit_issued_at ?? null,
+							eInvoicePermitValidUntil: before.e_invoice_permit_valid_until ?? null,
+							statutoryDiscountAccountId: before.statutory_discount_account_id ?? null,
+						}),
 					}
 				: null,
 			newValues: {
@@ -1519,10 +1536,20 @@ export class SetupService {
 				tradeName: company.tradeName,
 				status: company.status,
 				issuingScope: company.issuingScope,
+				businessTaxRegime: company.businessTaxRegime,
+				invoiceStrategy: company.invoiceStrategy,
+				branchCode: company.branchCode,
+				rdoCode: company.rdoCode,
+				defaultGoodsInvoiceTitle: company.defaultGoodsInvoiceTitle || null,
+				defaultServicesInvoiceTitle: company.defaultServicesInvoiceTitle || null,
+				vatTaxpayerClassification: company.vatTaxpayerClassification,
+				birCertificateOfRegistrationNo: company.birCertificateOfRegistrationNo,
+				ptuAccreditationNo: company.ptuAccreditationNo,
 				tin: company.tin,
 				registeredEmail: company.registeredEmail,
 				registeredPhone: company.registeredPhone,
 				businessAddress: company.businessAddress,
+				...permitSettings,
 			},
 		})
 	}
@@ -1614,18 +1641,21 @@ export class SetupService {
 				"updated_at" = EXCLUDED."updated_at"
 			`
 			}
-			${insertOnly ? sql`RETURNING id` : sql``}
+			${insertOnly ? sql`RETURNING ${TAX_AUDIT_FIELDS}` : sql``}
 		`)
-		if (insertOnly && !rowsFromExecuteResult(result).length)
+		const [saved] = rowsFromExecuteResult<TaxAuditRecord>(result)
+		if (insertOnly && !saved)
 			throw new ConflictException({
 				message: "This code already exists in your company.",
 				field: "code",
 			})
+		return saved
 	}
 
 	private async ensureTaxConfigurations(
 		companyId: string,
-		draft: SetupDraft = {}
+		draft: SetupDraft = {},
+		userId?: string
 	) {
 		const draftCode = stringValue(draft, "code", "")
 		const draftName = stringValue(draft, "name", "")
@@ -1648,58 +1678,30 @@ export class SetupService {
 			const outputVatAccountId = Object.prototype.hasOwnProperty.call(draft, "outputVatAccount")
 				? (outputAccount?.id ?? null)
 				: undefined
-			await this.upsertTaxCode(
-				companyId,
-				outputVatAccountId,
-				draftCode,
-				draftName,
-				values.type,
-				values.rate,
-				values.isDefault,
-				effectiveFrom,
-				Object.prototype.hasOwnProperty.call(draft, "birPaymentTaxTypeCode")
-					? nullableStringValue(draft, "birPaymentTaxTypeCode")
-					: undefined,
-				Object.prototype.hasOwnProperty.call(draft, "birPaymentAtc")
-					? nullableStringValue(draft, "birPaymentAtc")
-					: undefined,
-				this.db,
-				draft,
-				true
-			)
+			await this.db.transaction(async tx => {
+				const saved = await this.upsertTaxCode(
+					companyId,
+					outputVatAccountId,
+					draftCode,
+					draftName,
+					values.type,
+					values.rate,
+					values.isDefault,
+					effectiveFrom,
+					Object.prototype.hasOwnProperty.call(draft, "birPaymentTaxTypeCode")
+						? nullableStringValue(draft, "birPaymentTaxTypeCode")
+						: undefined,
+					Object.prototype.hasOwnProperty.call(draft, "birPaymentAtc")
+						? nullableStringValue(draft, "birPaymentAtc")
+						: undefined,
+					tx,
+					draft,
+					true
+				)
+				if (!saved) throw new BadRequestException("The tax configuration was not saved.")
+				await auditTaxConfiguration(tx, companyId, userId, "create", null, saved)
+			})
 		}
-	}
-
-	/** The tax code a setup tax step is about to upsert, if it already exists. */
-	private async savedTaxCodeBeforeStep(companyId: string, draft: SetupDraft = {}) {
-		const code = stringValue(draft, "code", "")
-		const name = stringValue(draft, "name", "")
-		if (!code || !name) return null
-		return this.taxCodeSnapshot(companyId, { code }).catch(() => null)
-	}
-
-	/**
-	 * A setup tax step upserts: re-saving an existing code is an edit and is
-	 * audited with its values before and after; a new code is a create.
-	 */
-	private async auditSavedTaxCode(
-		companyId: string,
-		userId: string,
-		draft: SetupDraft = {},
-		before: QueryRow | null = null
-	) {
-		const code = stringValue(draft, "code", "")
-		const name = stringValue(draft, "name", "")
-		if (!code || !name) return
-		const saved = await this.taxCodeSnapshot(companyId, { code }).catch(() => null)
-		await this.auditTaxCode(
-			companyId,
-			userId,
-			before ? "Edited" : "Created",
-			Number(saved?.id) || code,
-			before,
-			saved ?? { code, name }
-		)
 	}
 
 	private async validateTaxRegistration(

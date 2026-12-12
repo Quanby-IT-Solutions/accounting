@@ -1,6 +1,8 @@
 import type { Route } from "next"
 import { redirect } from "next/navigation"
 
+import { BRAND_NAME } from "@repo/contracts/product-identity"
+
 import { safeReturnPath } from "@/core/lib/return-path"
 import { getSession } from "@/services/better-auth/auth-server"
 import { AuthPageShell } from "@/features/auth/components/auth-page-shell"
@@ -17,7 +19,7 @@ export default async function LoginPage({
 	const registered = params.registered === "1"
 
 	return (
-		<AuthPageShell label="Sign in to Quanby E-Invoicing">
+		<AuthPageShell label={`Sign in to ${BRAND_NAME}`}>
 			<LoginForm registered={registered} />
 		</AuthPageShell>
 	)

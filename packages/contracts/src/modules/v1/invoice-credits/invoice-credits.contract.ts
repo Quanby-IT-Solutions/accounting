@@ -38,7 +38,7 @@ const requestCredit = RequestSalesReturnSchema.extend({
 export const invoiceCreditsContract = {
 	listCreditMemos: oc
 		.route({ method: "GET", path: "/invoice-credits", tags: tag })
-		.input(ListSalesReturnsSchema.extend({ salesInvoiceId: z.number().int().positive() }))
+		.input(ListSalesReturnsSchema)
 		.output(z.array(SalesReturnSchema)),
 	requestCreditMemo: oc
 		.route({ method: "POST", path: "/invoice-credits", tags: tag })

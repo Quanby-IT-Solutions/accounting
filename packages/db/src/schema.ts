@@ -2,6 +2,7 @@ import { defineRelations, sql } from "drizzle-orm"
 import {
 	check,
 	customType,
+	foreignKey,
 	index,
 	pgEnum,
 	primaryKey,
@@ -9,6 +10,7 @@ import {
 	type AnyPgColumn,
 } from "drizzle-orm/pg-core"
 
+import type { WithholdingTaxAllocation } from "@repo/contracts"
 import type { CompanyBiDefinition } from "@repo/contracts/company-bi"
 import type {
 	BeneficiaryIdType,
@@ -1269,6 +1271,9 @@ export const salesInvoices = createTable(
 			.numeric("withholding_tax", { precision: 16, scale: 2 })
 			.notNull()
 			.default("0"),
+		withholdingTaxAllocation: t
+			.jsonb("withholding_tax_allocation")
+			.$type<WithholdingTaxAllocation>(),
 		additionalVat: t.numeric("additional_vat", { precision: 16, scale: 2 }).notNull().default("0"),
 		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
 		balanceDue: t.numeric("balance_due", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1331,6 +1336,10 @@ export const salesInvoices = createTable(
 		check(
 			"sales_invoice_statutory_verification_object",
 			sql`${t.statutoryBenefitVerification} IS NULL OR jsonb_typeof(${t.statutoryBenefitVerification}) = 'object'`
+		),
+		check(
+			"sales_invoice_withholding_allocation_object",
+			sql`${t.withholdingTaxAllocation} IS NULL OR jsonb_typeof(${t.withholdingTaxAllocation}) = 'object'`
 		),
 	]
 )
@@ -1399,6 +1408,7 @@ export const eisSubmissions = createTable(
 		environment: t.text("environment").notNull().default("certification"),
 		snapshot: t.jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
 		payloadHash: t.text("payload_hash").notNull(),
+		documentUids: t.jsonb("document_uids").$type<string[]>(),
 		status: t.text("status").notNull().default("queued"),
 		attemptCount: t.integer("attempt_count").notNull().default(0),
 		retryCount: t.integer("retry_count").notNull().default(0),
@@ -1441,6 +1451,10 @@ export const eisSubmissions = createTable(
 		check("eis_submissions_snapshot_check", sql`jsonb_typeof(${t.snapshot}) = 'object'`),
 		check("eis_submissions_payload_hash_check", sql`${t.payloadHash} ~ '^[a-f0-9]{64}$'`),
 		check(
+			"eis_submissions_document_uids_check",
+			sql`${t.documentUids} IS NULL OR (jsonb_typeof(${t.documentUids})='array' AND jsonb_array_length(${t.documentUids}) BETWEEN 1 AND 100)`
+		),
+		check(
 			"eis_submissions_status_check",
 			sql`${t.status} IN ('queued','configuration_required','sending','awaiting_result','retry','accepted','rejected','needs_review')`
 		),
@@ -1469,6 +1483,25 @@ export const eisSubmissions = createTable(
 	]
 )
 
+export const eisDocumentUids = createTable(
+	"eis_document_uids",
+	t => ({
+		invoiceUid: t.text("invoice_uid").primaryKey(),
+		// An unowned reservation represents conflicting legacy evidence.
+		submissionId: t
+			.uuid("submission_id")
+			.references(() => eisSubmissions.id, { onDelete: "restrict" }),
+		assignedAt: t
+			.timestamp("assigned_at", { withTimezone: true, mode: "date" })
+			.notNull()
+			.defaultNow(),
+	}),
+	t => [
+		index("eis_document_uids_submission_idx").on(t.submissionId),
+		check("eis_document_uid_format", sql`${t.invoiceUid} ~ '^[0-9]{8}[A-Za-z0-9]{16}$'`),
+	]
+)
+
 export const eisSubmissionAttempts = createTable(
 	"eis_submission_attempts",
 	t => ({
@@ -1486,6 +1519,10 @@ export const eisSubmissionAttempts = createTable(
 		status: t.text("status").notNull(),
 		httpStatus: t.integer("http_status"),
 		code: t.text("code"),
+		acknowledgmentId: t.text("acknowledgment_id"),
+		acknowledgedAt: t.timestamp("acknowledged_at", { withTimezone: true, mode: "date" }),
+		providerRespondedAt: t.timestamp("provider_responded_at", { withTimezone: true, mode: "date" }),
+		rejectionMessage: t.text("rejection_message"),
 		documentResults: t
 			.jsonb("document_results")
 			.$type<Array<{ invoiceUid: string; status: "accepted" | "rejected"; code: string }>>()
@@ -1521,8 +1558,154 @@ export const eisSubmissionAttempts = createTable(
 			"eis_attempts_document_results_array",
 			sql`jsonb_typeof(${t.documentResults})='array' AND jsonb_array_length(${t.documentResults})<=100`
 		),
+		check(
+			"eis_attempts_acknowledgment_check",
+			sql`(${t.acknowledgmentId} IS NULL AND ${t.acknowledgedAt} IS NULL) OR
+				(${t.acknowledgmentId} ~ '^BIR-[A-Za-z0-9-]{1,120}$' AND ${t.acknowledgmentId} IS NOT NULL AND ${t.acknowledgedAt} IS NOT NULL)`
+		),
 	]
 )
+
+export const eisDispatchEvents = createTable("eis_dispatch_events", t => ({
+	attemptId: t
+		.uuid("attempt_id")
+		.primaryKey()
+		.references(() => eisSubmissionAttempts.id, { onDelete: "restrict" }),
+	isRetransmission: t.boolean("is_retransmission").notNull(),
+	preparedAt: t.timestamp("prepared_at", { withTimezone: true, mode: "date" }).notNull(),
+}))
+
+export const operationsReportFilings = createTable(
+	"operations_report_filings",
+	t => ({
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "restrict" }),
+		id: t.uuid("id").notNull(),
+		requestId: t.uuid("request_id").notNull(),
+		periodFrom: t.date("period_from").notNull(),
+		periodTo: t.date("period_to").notNull(),
+		generatedAt: t.timestamp("generated_at", { withTimezone: true }).notNull(),
+		generatedBy: t.text("generated_by").notNull(),
+		payload: t.text("payload").notNull(),
+		sha256: t.text("sha256").notNull(),
+		financialSustainabilityReference: t.text("financial_sustainability_reference"),
+	}),
+	t => [
+		primaryKey({ columns: [t.companyId, t.id], name: "operations_report_filings_pk" }),
+		uniqueIndex("operations_report_filing_request_idx").on(t.companyId, t.requestId),
+		index("operations_report_filing_period_idx").on(
+			t.companyId,
+			t.periodFrom,
+			t.periodTo,
+			t.generatedAt,
+			t.id
+		),
+		check(
+			"operations_report_filing_period_check",
+			sql`${t.periodTo} - ${t.periodFrom} BETWEEN 0 AND 365`
+		),
+		check(
+			"operations_report_filing_payload_check",
+			sql`octet_length(${t.payload}) BETWEEN 1 AND 262144`
+		),
+		check("operations_report_filing_sha256_check", sql`${t.sha256} ~ '^[a-f0-9]{64}$'`),
+		check(
+			"operations_report_filing_supporting_ref_check",
+			sql`${t.financialSustainabilityReference} IS NULL OR ${t.financialSustainabilityReference} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'`
+		),
+	]
+).enableRLS()
+
+export const operationsReportFilingReceipts = createTable(
+	"operations_report_filing_receipts",
+	t => ({
+		companyId: t.text("company_id").notNull(),
+		filingId: t.uuid("filing_id").notNull(),
+		channel: t.text("channel").notNull(),
+		receiptReference: t.text("receipt_reference").notNull(),
+		evidenceReference: t.text("evidence_reference").notNull(),
+		submittedAt: t.timestamp("submitted_at", { withTimezone: true }).notNull(),
+		recordedAt: t.timestamp("recorded_at", { withTimezone: true }).notNull(),
+		recordedBy: t.text("recorded_by").notNull(),
+	}),
+	t => [
+		primaryKey({
+			columns: [t.companyId, t.filingId],
+			name: "operations_report_filing_receipts_pk",
+		}),
+		foreignKey({
+			name: "operations_report_filing_receipt_filing_fk",
+			columns: [t.companyId, t.filingId],
+			foreignColumns: [operationsReportFilings.companyId, operationsReportFilings.id],
+		}).onDelete("restrict"),
+		check(
+			"operations_report_receipt_channel_check",
+			sql`char_length(btrim(${t.channel})) BETWEEN 1 AND 80`
+		),
+		check(
+			"operations_report_receipt_reference_check",
+			sql`char_length(${t.receiptReference}) <= 128 AND ${t.receiptReference} ~ '^[A-Za-z0-9][A-Za-z0-9 ._:/-]*$'`
+		),
+		check(
+			"operations_report_receipt_evidence_check",
+			sql`${t.evidenceReference} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'`
+		),
+		check("operations_report_receipt_chronology_check", sql`${t.submittedAt} <= ${t.recordedAt}`),
+	]
+).enableRLS()
+
+export const operationsReportFilingDeliveries = createTable(
+	"operations_report_filing_deliveries",
+	t => ({
+		companyId: t.text("company_id").notNull(),
+		filingId: t.uuid("filing_id").notNull(),
+		publishedAt: t
+			.timestamp("published_at", { withTimezone: true })
+			.notNull()
+			.default(sql`clock_timestamp()`),
+		publishedBy: t.text("published_by").notNull(),
+	}),
+	t => [
+		primaryKey({
+			columns: [t.companyId, t.filingId],
+			name: "operations_report_filing_deliveries_pk",
+		}),
+		foreignKey({
+			name: "operations_report_delivery_filing_fk",
+			columns: [t.companyId, t.filingId],
+			foreignColumns: [operationsReportFilings.companyId, operationsReportFilings.id],
+		}).onDelete("restrict"),
+	]
+).enableRLS()
+
+export const operationsReportFilingAcknowledgments = createTable(
+	"operations_report_filing_acknowledgments",
+	t => ({
+		companyId: t.text("company_id").notNull(),
+		filingId: t.uuid("filing_id").notNull(),
+		officerId: t.text("officer_id").notNull(),
+		acknowledgedAt: t
+			.timestamp("acknowledged_at", { withTimezone: true })
+			.notNull()
+			.default(sql`clock_timestamp()`),
+	}),
+	t => [
+		primaryKey({
+			columns: [t.companyId, t.filingId, t.officerId],
+			name: "operations_report_filing_acknowledgments_pk",
+		}),
+		foreignKey({
+			name: "operations_report_acknowledgment_delivery_fk",
+			columns: [t.companyId, t.filingId],
+			foreignColumns: [
+				operationsReportFilingDeliveries.companyId,
+				operationsReportFilingDeliveries.filingId,
+			],
+		}).onDelete("restrict"),
+	]
+).enableRLS()
 
 export const salesDiscounts = createTable(
 	"sales_discounts",
@@ -4036,7 +4219,13 @@ export const relations = defineRelations(
 		salesPayments,
 		transactionDocuments,
 		eisSubmissions,
+		eisDocumentUids,
 		eisSubmissionAttempts,
+		eisDispatchEvents,
+		operationsReportFilings,
+		operationsReportFilingReceipts,
+		operationsReportFilingDeliveries,
+		operationsReportFilingAcknowledgments,
 		billingRecords,
 		billingRecordLines,
 		billingCollections,
@@ -4519,7 +4708,13 @@ type DatabaseSchema = {
 	salesPayments: typeof salesPayments
 	transactionDocuments: typeof transactionDocuments
 	eisSubmissions: typeof eisSubmissions
+	eisDocumentUids: typeof eisDocumentUids
 	eisSubmissionAttempts: typeof eisSubmissionAttempts
+	eisDispatchEvents: typeof eisDispatchEvents
+	operationsReportFilings: typeof operationsReportFilings
+	operationsReportFilingReceipts: typeof operationsReportFilingReceipts
+	operationsReportFilingDeliveries: typeof operationsReportFilingDeliveries
+	operationsReportFilingAcknowledgments: typeof operationsReportFilingAcknowledgments
 	voidTransactions: typeof voidTransactions
 	refundTransactions: typeof refundTransactions
 	salesReturns: typeof salesReturns
@@ -4661,7 +4856,13 @@ export const schema: DatabaseSchema = Object.assign(
 		salesPayments,
 		transactionDocuments,
 		eisSubmissions,
+		eisDocumentUids,
 		eisSubmissionAttempts,
+		eisDispatchEvents,
+		operationsReportFilings,
+		operationsReportFilingReceipts,
+		operationsReportFilingDeliveries,
+		operationsReportFilingAcknowledgments,
 		voidTransactions,
 		refundTransactions,
 		salesReturns,

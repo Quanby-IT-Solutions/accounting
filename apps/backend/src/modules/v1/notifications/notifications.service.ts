@@ -211,9 +211,8 @@ export class NotificationsService {
 		const now = await this.db.transaction(async tx => {
 			// All company notifications share one legacy JSON row. Lock its key
 			// before the read, including when that row has not been created yet.
-			await tx.execute(
-				sql`SELECT pg_advisory_xact_lock(hashtextextended(${MODULE_KEY + ":" + COLLECTION_KEY}, 0))`
-			)
+			const lockKey = `${MODULE_KEY}:${COLLECTION_KEY}`
+			await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`)
 			const rows = await this.loadCollection(tx)
 			const updatedAt = new Date()
 			await this.saveCollection(update(rows), tx, updatedAt)

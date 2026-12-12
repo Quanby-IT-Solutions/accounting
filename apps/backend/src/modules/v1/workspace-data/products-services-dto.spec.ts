@@ -191,7 +191,9 @@ describe("product/service DTO (SET-8)", () => {
 				})
 			)
 			expect(response.status).toBe(400)
-			expect((await response.json()).field).toBe("statutoryDiscountClassification")
+			expect(((await response.json()) as { field: string }).field).toBe(
+				"statutoryDiscountClassification"
+			)
 			expect(writes()).toHaveLength(0)
 		})
 

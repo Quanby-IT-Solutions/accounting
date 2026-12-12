@@ -99,8 +99,10 @@ function fixture({ database = memoryIndexedDb(), uuids = [...ids], embedded = fa
 	let respond = body =>
 		Response.json({
 			mutationId: body.mutationId,
+			kind: body.kind,
 			recordId: "42",
 			referenceNo: "SI-000042",
+			syncedAt: capturedAt,
 			...(body.offlineReference
 				? { offlineReference: body.offlineReference, offlineCreatedAt: body.createdAt }
 				: {}),
@@ -192,6 +194,40 @@ test("the same offline draft is not queued twice", async () => {
 	assert.equal((await f.runtime.getState()).pending, 1)
 })
 
+test("reconnecting after the saved offline lease expires renews access before replaying the draft", async () => {
+	const original = fixture()
+	original.context.expiresAt = "2026-11-29T07:30:45.123Z"
+	const saved = await save(original)
+	const reopened = fixture({ database: original.database })
+	reopened.clock.value = "2026-11-30T10:00:00.000Z"
+	assert.equal((await reopened.runtime.getState()).context, null)
+	assert.equal((await reopened.runtime.getState()).pending, 1)
+	assert.equal((await reopened.runtime.listMutations()).length, 0)
+
+	reopened.navigator.onLine = true
+	await reopened.runtime.sync()
+	assert.equal(reopened.requests.length, 1)
+	const [confirmed] = await reopened.runtime.listMutations()
+	assert.equal(confirmed.status, "synced")
+	assert.equal(confirmed.id, saved.id)
+	assert.equal(confirmed.result.offlineReference, saved.offlineReference)
+	assert.equal(confirmed.result.offlineCreatedAt, saved.createdAt)
+})
+
+test("an expired offline queue stays private when a different signed-in workspace reconnects", async () => {
+	const original = fixture()
+	original.context.expiresAt = "2026-11-29T07:30:45.123Z"
+	const saved = await save(original)
+	const reopened = fixture({ database: original.database })
+	reopened.context.companyId = "different-company"
+	reopened.clock.value = "2026-11-30T10:00:00.000Z"
+	reopened.navigator.onLine = true
+	await reopened.runtime.sync()
+	assert.equal(reopened.requests.length, 0)
+	assert.equal((await reopened.runtime.listMutations()).length, 0)
+	assert.equal(original.database.stores.get("mutations").get(saved.id).status, "pending")
+})
+
 test("reload and interrupted retry retain the exact reference, capture time and request envelope", async () => {
 	const original = fixture()
 	const saved = await save(original)
@@ -207,8 +243,10 @@ test("reload and interrupted retry retain the exact reference, capture time and 
 	f.respond(body =>
 		Response.json({
 			mutationId: body.mutationId,
+			kind: body.kind,
 			recordId: "42",
 			referenceNo: "SI-000042",
+			syncedAt: capturedAt,
 			offlineReference: body.offlineReference,
 			offlineCreatedAt: body.createdAt,
 		})
@@ -275,6 +313,43 @@ test("legacy queued drafts retry without adding provenance to the existing reque
 	assert.equal(result.offlineReference, undefined)
 	assert.equal(result.createdAt, capturedAt)
 })
+
+for (const [label, altered] of [
+	["empty server ID", { recordId: "" }],
+	["nonpositive server ID", { recordId: "0" }],
+	["unsafe server ID", { recordId: "9007199254740993" }],
+	["empty official reference", { referenceNo: " " }],
+	["wrong result kind", { kind: "schedule" }],
+	["missing server timestamp", { syncedAt: undefined }],
+	["invalid calendar timestamp", { syncedAt: "2026-02-30T00:00:00.000Z" }],
+]) {
+	test(`a ${label} ACK retains the durable sales draft for safe retry`, async () => {
+		const f = fixture()
+		const saved = await save(f)
+		const original = JSON.stringify(saved.payload)
+		f.navigator.onLine = true
+		f.respond(body =>
+			Response.json({
+				mutationId: body.mutationId,
+				kind: body.kind,
+				recordId: "42",
+				referenceNo: "SI-000042",
+				syncedAt: capturedAt,
+				offlineReference: body.offlineReference,
+				offlineCreatedAt: body.createdAt,
+				...altered,
+			})
+		)
+		await f.runtime.sync(true)
+		const retained = (await f.runtime.listMutations())[0]
+		assert.equal(retained.status, "pending")
+		assert.equal(retained.result, undefined)
+		assert.equal(retained.id, saved.id)
+		assert.equal(retained.offlineReference, saved.offlineReference)
+		assert.equal(JSON.stringify(retained.payload), original)
+		assert.match((await f.runtime.getState()).error, /could not be confirmed/)
+	})
+}
 
 test("same-time sales drafts have distinct references and deterministic UUID order during sync", async () => {
 	const f = fixture()

@@ -4,12 +4,13 @@ import { resolve } from "node:path"
 import nodemailer from "nodemailer"
 
 import { getMailDeliveryConfiguration, MAIL_UNAVAILABLE_MESSAGE } from "@repo/auth/deployment"
-import { PRODUCT_IDENTITY, PRODUCT_NAME } from "@repo/contracts/product-identity"
+import { BRAND_IDENTITY, BRAND_NAME } from "@repo/contracts/product-identity"
 
 import {
 	buildForgotPasswordLinkEmailTemplate,
 	buildResetPasswordEmailTemplate,
 	buildTwoFactorCodeEmailTemplate,
+	EMAIL_THEME,
 	type TwoFactorEmailPurpose,
 } from "./email"
 
@@ -37,18 +38,15 @@ export class EmailService {
 		}
 
 		const candidates = [
-			resolve(process.cwd(), "dist/assets/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "src/assets/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "apps/backend/dist/assets/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "apps/backend/src/assets/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "apps/web/public/quanby-e-invoicing-mark.png"),
-			resolve(process.cwd(), "../../apps/web/public/quanby-e-invoicing-mark.png"),
+			resolve(process.cwd(), "dist/assets/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "src/assets/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "apps/backend/dist/assets/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "apps/backend/src/assets/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "apps/web/public/brand/invoices-ph-horizontal-email.png"),
+			resolve(process.cwd(), "public/brand/invoices-ph-horizontal-email.png"),
 		]
 
-		return (
-			candidates.find(candidate => existsSync(candidate)) ??
-			resolve(process.cwd(), "apps/web/public/quanby-e-invoicing-mark.png")
-		)
+		return candidates.find(candidate => existsSync(candidate)) ?? candidates[0]!
 	}
 
 	private async sendMail(params: {
@@ -64,15 +62,15 @@ export class EmailService {
 		}
 
 		const mailOptions = {
-			from: `"${PRODUCT_NAME}" <${this.mail.sender}>`,
+			from: `"${BRAND_NAME}" <${this.mail.sender}>`,
 			to,
 			subject,
 			html,
 			attachments: [
 				{
-					filename: "quanby-e-invoicing-logo.png",
+					filename: "invoices-ph-logo.png",
 					path: this.getLogoPath(),
-					cid: "quanby-e-invoicing-logo",
+					cid: "invoices-ph-logo",
 				},
 			],
 		}
@@ -102,7 +100,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: `${PRODUCT_NAME} - Password Reset Notification`,
+			subject: `${BRAND_NAME} - Password Reset Notification`,
 			html,
 			errorMessage: "Failed to send password reset email:",
 		})
@@ -117,7 +115,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: `${PRODUCT_NAME} - Reset Password Link`,
+			subject: `${BRAND_NAME} - Reset Password Link`,
 			html,
 			errorMessage: "Failed to send forgot password email:",
 		})
@@ -133,10 +131,10 @@ export class EmailService {
 			return { success: false, messageId: null, errorCategory: "configuration" }
 		try {
 			const info = await this.transporter.sendMail({
-				from: `"${PRODUCT_NAME}" <${this.mail.sender}>`,
+				from: `"${BRAND_NAME}" <${this.mail.sender}>`,
 				to: params.to,
 				subject: params.subject,
-				html: `${params.html}<div style="margin-top:24px;padding-top:16px;border-top:1px solid #e1eaef;color:#536471;font-size:12px">${PRODUCT_IDENTITY}</div>`,
+				html: `${params.html}<div style="margin-top:24px;padding-top:16px;border-top:1px solid ${EMAIL_THEME.border};color:${EMAIL_THEME.mutedForeground};font:12px ${EMAIL_THEME.font}">${BRAND_IDENTITY}</div>`,
 				attachments: params.attachments.map(file => ({
 					filename: file.filename,
 					content: file.content,
@@ -169,9 +167,9 @@ export class EmailService {
 		})
 
 		const subjectMap: Record<TwoFactorEmailPurpose, string> = {
-			login: `${PRODUCT_NAME} - Login Verification Code`,
-			enable: `${PRODUCT_NAME} - Enable Two-Factor Authentication`,
-			disable: `${PRODUCT_NAME} - Disable Two-Factor Authentication`,
+			login: `${BRAND_NAME} - Login Verification Code`,
+			enable: `${BRAND_NAME} - Enable Two-Factor Authentication`,
+			disable: `${BRAND_NAME} - Disable Two-Factor Authentication`,
 		}
 
 		return this.sendMail({

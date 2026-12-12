@@ -1,14 +1,39 @@
 .workspace {
 	display: grid;
 	width: 100%;
-	max-width: 96rem;
+	max-width: var(--workspace-content-width, 90rem);
 	min-width: 0;
+	align-content: start;
 	gap: 1.5rem;
 	margin-inline: auto;
-	padding: 1.75rem 1.5rem 2.5rem;
+	padding: 1.75rem var(--workspace-content-gutter, 2rem) 2.5rem;
+}
+.header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem 1.5rem;
+	padding: 0.375rem 0 1.5rem;
+	border-bottom: 1px solid var(--workspace-border);
+}
+.headerCopy {
+	flex: 1 1 25rem;
+	min-width: 0;
+}
+.headerActions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+.headerActions > button {
+	min-height: 2.25rem;
+	border-radius: var(--radius-control);
+	padding-inline: 0.875rem;
 }
 .eyebrow {
-	margin-bottom: 0.4rem;
+	margin-bottom: 0.35rem;
 	color: var(--muted-foreground);
 	font-size: var(--type-xs);
 	font-weight: 600;
@@ -16,29 +41,117 @@
 	text-transform: uppercase;
 }
 .title {
-	font-size: clamp(1.5rem, 2.5vw, 2rem);
-	font-weight: 650;
+	font-size: clamp(1.625rem, 1.65vw + 0.5rem, 2rem);
+	font-weight: 700;
 	line-height: 1.2;
-	letter-spacing: -0.035em;
+	letter-spacing: -0.045em;
 }
 .description,
 .hint {
 	color: var(--muted-foreground);
 	font-size: var(--type-base);
-	line-height: 1.7;
+	line-height: 1.55;
 }
 .description {
-	margin-top: 0.6rem;
+	margin-top: 0.5rem;
 }
 .hint {
 	font-size: var(--type-sm);
+}
+.headerCopy > .hint {
+	max-width: 76ch;
+	margin-top: 0.375rem;
+}
+.register {
+	display: grid;
+	min-width: 0;
+	gap: 0.75rem;
+}
+.registerHeading {
+	font-size: var(--type-lg);
+	font-weight: 600;
+	line-height: 1.5;
+	letter-spacing: -0.02em;
+}
+.registerToolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 0.75rem;
+	margin-bottom: 0.75rem;
+}
+.registerSearch {
+	position: relative;
+	flex: 1 1 15rem;
+	max-width: 24rem;
+}
+.registerSearch > svg {
+	position: absolute;
+	top: 50%;
+	left: 0.75rem;
+	width: 0.875rem;
+	height: 0.875rem;
+	transform: translateY(-50%);
+	color: var(--muted-foreground);
+	pointer-events: none;
+}
+.registerSearch > input,
+.registerAction {
+	min-height: 2.25rem;
+	border-radius: var(--radius-control);
+}
+.registerSearch > input {
+	padding-inline-start: 2rem;
+}
+.registerViewport {
+	--record-table-row-height: 2.75rem;
+	--record-table-header-height: 2.5rem;
+	--table-row-border: var(--workspace-border);
+	border-radius: var(--radius);
+	background: var(--workspace-surface);
+}
+.registerViewport > .registerTable {
+	--table-row-border: var(--workspace-border);
+}
+.registerViewport > .registerTable > thead > tr > th {
+	color: var(--muted-foreground);
+	font-size: var(--type-sm);
+	font-weight: 600;
+}
+@container (min-width: 860px) {
+	.registerTable > tbody > tr > td[data-label] {
+		padding-block: 0.5rem;
+	}
+}
+.status {
+	display: inline-flex;
+	max-width: 100%;
+	align-items: baseline;
+	gap: 0.4rem;
+	font-size: var(--type-md);
+}
+.status::before {
+	width: 0.375rem;
+	height: 0.375rem;
+	flex: none;
+	align-self: center;
+	border-radius: 50%;
+	background: var(--muted-foreground);
+	content: "";
+}
+.status:is([data-status="approved"], [data-status="posted"])::before {
+	background: var(--brand-verified);
+}
+.status[data-status="rejected"]::before {
+	background: var(--destructive);
 }
 .picker,
 .selected,
 .notice {
 	min-width: 0;
 	border: 1px solid var(--workspace-border);
-	border-radius: 14px;
+	border-radius: var(--radius-panel);
 	background: var(--workspace-surface);
 	padding: 1.25rem;
 }
@@ -62,7 +175,7 @@
 	overflow-wrap: anywhere;
 }
 .selectedHeading > span {
-	border-radius: 5px;
+	border-radius: var(--radius-control);
 	background: var(--workspace-muted);
 	padding: 0.25rem 0.5rem;
 	font-size: var(--type-sm);
@@ -88,7 +201,7 @@
 	min-width: 0;
 	height: 2.5rem;
 	border: 1px solid var(--input);
-	border-radius: 6px;
+	border-radius: var(--radius-control);
 	background: var(--workspace-surface);
 	padding-inline: 0.75rem;
 	font-size: var(--type-base);
@@ -108,7 +221,6 @@
 @media (max-width: 640px) {
 	.workspace {
 		padding: 1.25rem 1rem 2rem;
-		gap: 1.25rem;
 	}
 	.picker,
 	.selected,
@@ -119,6 +231,17 @@
 	.pickerHeading {
 		align-items: stretch;
 		flex-direction: column;
+	}
+	.header {
+		align-items: flex-start;
+		flex-direction: column;
+		padding-block: 0.125rem 1.25rem;
+	}
+	.headerCopy {
+		flex-basis: auto;
+	}
+	.title {
+		font-size: 1.5rem;
 	}
 	.selectedHeading {
 		align-items: flex-start;

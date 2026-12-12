@@ -1,13 +1,22 @@
 import { createPrivateKey, createPublicKey, type KeyObject } from "node:crypto"
 import { readFileSync } from "node:fs"
 
+import { BIR_CAS_CERTIFICATION_ID_PATTERN } from "../document-archive/bir-cas-sales-data.schema"
+import {
+	isReportingCompanyId,
+	loadEisReportingScope,
+	loadEspOwnBillingCompanyId,
+	type EisReportingScope,
+} from "./eis-reporting-scope"
 import { isStandaloneEisAuthorized, STANDALONE_EIS_GATE_CONFIG } from "./eis-standalone-policy"
 
 export const EIS_CERTIFICATION_ORIGIN = "https://eis-cert.bir.gov.ph"
-export const EIS_SCHEMA_PROFILE = "cas-v2.1"
+export const EIS_SCHEMA_PROFILE = "cas-v2.2"
 
 export interface EisCertificationSettings {
+	schemaProfile: typeof EIS_SCHEMA_PROFILE | "cas-v2.1"
 	companyId: string
+	reportingScope: EisReportingScope
 	accreditationId: string
 	applicationId: string
 	applicationKey: string
@@ -71,9 +80,11 @@ export function loadEisCertificationConfig(
 		missingConfig.push("BIR_EIS_CERTIFICATION_DATA_CONFIRMED")
 	if (env.BIR_EIS_SCHEMA_PROFILE !== EIS_SCHEMA_PROFILE)
 		missingConfig.push("BIR_EIS_SCHEMA_PROFILE")
-	const companyId = required("BIR_EIS_COMPANY_ID")
+	const companyId = required("BIR_EIS_COMPANY_ID", isReportingCompanyId)
+	if (!loadEspOwnBillingCompanyId(env)) missingConfig.push("ESP_OWN_BILLING_COMPANY_ID")
+	const reportingScope = loadEisReportingScope(env)
 	const accreditationId = required("BIR_EIS_ACCREDITATION_ID", value =>
-		/^[A-Za-z0-9]{8}$/.test(value)
+		BIR_CAS_CERTIFICATION_ID_PATTERN.test(value)
 	)
 	const applicationId = required("BIR_EIS_APPLICATION_ID", value =>
 		/^[A-Za-z0-9_-]{1,128}$/.test(value)
@@ -89,12 +100,14 @@ export function loadEisCertificationConfig(
 	const authPath = env.BIR_EIS_AUTH_PATH ?? "/api/authentication"
 	const submitPath = env.BIR_EIS_SUBMIT_PATH ?? "/v2/invoices"
 	const inquiryPath = env.BIR_EIS_INQUIRY_PATH ?? "/invoice_result/{submitId}"
-	if (authPath !== "/api/authentication") missingConfig.push("BIR_EIS_AUTH_PATH")
-	if (!["/api/invoices", "/v2/invoices"].includes(submitPath))
+	if (!["/api/authentication", "/api/v2/authentication"].includes(authPath))
+		missingConfig.push("BIR_EIS_AUTH_PATH")
+	if (!["/api/invoices", "/v2/invoices", "/api/v2/invoices"].includes(submitPath))
 		missingConfig.push("BIR_EIS_SUBMIT_PATH")
 	if (
 		![
 			"/api/invoice_result/{submitId}",
+			"/api/v2/invoice_result/{submitId}",
 			"/v2/invoice_result/{submitId}",
 			"/invoice_result/{submitId}",
 		].includes(inquiryPath)
@@ -139,7 +152,8 @@ export function loadEisCertificationConfig(
 			missingConfig.push("BIR_EIS_SIGNING_PRIVATE_KEY_FILE")
 		}
 	}
-	const ready = missingConfig.length === 0 && Boolean(eisPublicKey && signingPrivateKey)
+	const ready =
+		missingConfig.length === 0 && Boolean(eisPublicKey && signingPrivateKey && reportingScope)
 	return {
 		environment: "certification",
 		enabled,
@@ -148,7 +162,9 @@ export function loadEisCertificationConfig(
 		companyId: companyId || null,
 		settings: ready
 			? {
+					schemaProfile: EIS_SCHEMA_PROFILE,
 					companyId,
+					reportingScope: reportingScope!,
 					accreditationId,
 					applicationId,
 					applicationKey,

@@ -1,36 +1,98 @@
 .sidebar {
-	--card: var(--workspace-surface);
 	--sidebar: var(--workspace-sidebar);
 	--muted: var(--workspace-muted);
-	--border: var(--workspace-border);
-	--input: var(--workspace-input);
+	--sidebar-accent: color-mix(in srgb, var(--primary) 8%, var(--workspace-surface));
+	--sidebar-accent-foreground: var(--primary);
+	--sidebar-item-foreground: color-mix(
+		in srgb,
+		var(--sidebar-foreground) 75%,
+		var(--muted-foreground)
+	);
+	--sidebar-item-hover: color-mix(in srgb, var(--sidebar-foreground) 4%, var(--workspace-surface));
 	--sidebar-border: var(--workspace-border);
-	border-right: 1px solid var(--sidebar-border);
+	border-color: var(--sidebar-border);
+}
+
+.sidebar[data-mobile="true"] {
+	background: var(--sidebar);
 }
 
 .sidebar [data-slot="sidebar-inner"] {
-	background: var(--sidebar);
+	border-radius: var(--radius-panel);
+	background: var(--workspace-surface);
+}
+
+@supports (backdrop-filter: blur(14px)) {
+	.sidebar [data-slot="sidebar-inner"] {
+		background: color-mix(in srgb, var(--workspace-surface) 92%, transparent);
+		backdrop-filter: blur(14px);
+	}
 }
 
 .header {
 	gap: 0;
-	padding: 20px 16px 18px;
+	padding: 0;
+}
+
+.brandRow {
+	/* Include the border above the workspace header so the dividers line up. */
+	min-block-size: calc(var(--workspace-header-height, 3.5rem) + 1px);
+	justify-content: center;
+	padding-inline: 12px;
+	border-block-end: 1px solid var(--sidebar-border);
 }
 
 .brandLink {
-	min-height: 56px;
-	height: auto;
-	padding: 4px;
-	border-radius: 12px;
+	height: 44px;
+	padding: 0 8px;
+	border-radius: var(--radius-control);
 	background: transparent;
 }
 
-.brandLink > [data-slot="qaccounting-brand"] {
-	white-space: normal;
+.brandLink [data-slot="qaccounting-brand"] {
+	display: grid;
+	width: 124px;
+}
+
+.brandLink [data-slot="qaccounting-brand"] > span {
+	/* Keep both artwork variants in the same grid cell during the crossfade. */
+	display: block;
+	grid-area: 1 / 1;
+	align-self: center;
+}
+
+.brandLink [data-slot="qaccounting-brand"] > span:not([data-slot="brand-copy"]) {
+	visibility: hidden;
+	opacity: 0;
+}
+
+.brandLink [data-slot="brand-copy"] {
+	padding: 0;
+}
+
+.brandLink [data-slot="brand-copy"] > span:first-child {
+	width: 124px;
+}
+
+.brandLink [data-slot="brand-tagline"] {
+	display: none;
 }
 
 .brandLink:hover {
-	background: var(--sidebar-accent);
+	background: var(--sidebar-item-hover);
+}
+
+.switchers {
+	display: grid;
+	min-width: 0;
+	gap: 2px;
+	margin-inline: 12px;
+	padding-block: 8px 10px;
+	border-block-end: 1px solid var(--sidebar-border);
+}
+
+.switchers:empty {
+	display: none;
 }
 
 .quickActionMenu {
@@ -42,7 +104,7 @@
 	padding: 10px 12px;
 	gap: 9px;
 	border: 1px solid color-mix(in srgb, var(--primary) 82%, var(--primary-foreground));
-	border-radius: 0.7rem;
+	border-radius: var(--radius);
 	background: var(--primary);
 	color: var(--primary-foreground);
 	transition: background 180ms ease;
@@ -60,7 +122,7 @@
 }
 
 .sourcePurchaseIcon {
-	background: color-mix(in srgb, var(--brand-gold) 20%, var(--card));
+	background: color-mix(in srgb, var(--brand-verified) 20%, var(--card));
 	color: var(--setup-marker-foreground);
 }
 
@@ -77,103 +139,85 @@
 }
 
 .navigation {
-	padding: 2px 12px 20px;
+	padding: 10px 12px 16px;
 }
 
 .workspaceLabel {
-	height: auto;
-	margin-bottom: 10px;
-	padding: 0 11px;
+	height: 20px;
+	margin-top: 0;
+	margin-bottom: 5px;
+	overflow: hidden;
+	padding: 0 8px;
 	color: var(--muted-foreground);
-	font-size: var(--type-2xs);
-	font-weight: 600;
-	line-height: 18px;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
+	font-size: var(--type-xs);
+	font-weight: 500;
+	line-height: 20px;
+	white-space: nowrap;
 }
 
 .menu {
-	gap: 5px;
+	gap: 3px;
 }
 
 .mainLink {
-	position: relative;
 	min-height: 38px;
 	height: auto;
-	padding: 9px 11px;
-	gap: 9px;
-	border-radius: 9px;
-	color: var(--sidebar-foreground);
-	transition:
-		background 160ms ease,
-		color 160ms ease;
+	padding: 8px 10px;
+	gap: 10px;
+	border-radius: var(--radius-control);
 }
 
-.sidebar .mainLink[data-active] {
+.mainLink,
+.subLink {
+	color: var(--sidebar-item-foreground);
+}
+
+.sidebar :is(.mainLink, .subLink):not([data-active]):hover,
+.sidebar .mainLink.groupLink:is([aria-expanded="true"], [data-active]) {
+	background: var(--sidebar-item-hover);
+	color: var(--sidebar-foreground);
+}
+
+.sidebar :is(.mainLink:not(.groupLink), .subLink)[data-active] {
 	background: var(--sidebar-accent);
 	color: var(--sidebar-accent-foreground);
 	box-shadow: none;
 }
 
-.sidebar .mainLink.groupLink[data-active] {
-	background: transparent;
-	color: var(--sidebar-foreground);
-}
-
-.sidebar .currentPage[data-active] {
-	background: var(--sidebar-accent);
-	color: var(--sidebar-accent-foreground);
-}
-
-.sidebar .currentPage[data-active]::before {
-	position: absolute;
-	top: 0.45rem;
-	bottom: 0.45rem;
-	left: 0;
-	width: 0.18rem;
-	border-radius: var(--radius);
-	background: var(--primary);
-	content: "";
-}
-
 .mainLink .linkLabel {
 	min-width: 0;
 	flex: 1;
-	overflow: visible;
+	overflow: hidden;
 	font-size: var(--type-md);
+	font-weight: 500;
+	line-height: 18px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.mainLink[data-active] .linkLabel {
 	font-weight: 600;
-	line-height: 19px;
-	white-space: normal;
-	text-overflow: clip;
+}
+
+.mainLink > svg:first-child {
+	color: var(--muted-foreground);
+}
+
+.currentPage[data-active] > svg:first-child {
+	color: var(--sidebar-accent-foreground);
 }
 
 .groupCount {
-	display: inline-flex;
-	min-width: 1.2rem;
-	align-items: center;
-	justify-content: center;
-	border-radius: var(--radius);
-	background: var(--muted);
 	color: var(--muted-foreground);
-	padding-inline: 0.3rem;
 	font-size: var(--type-2xs);
-	font-weight: 650;
+	font-weight: 500;
 	font-variant-numeric: tabular-nums;
-}
-
-.groupLink .linkLabel {
-	color: var(--muted-foreground);
-	font-size: var(--type-2xs);
-	font-weight: 650;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
 }
 
 .mainLink .chevron {
 	width: 13px;
 	height: 13px;
 	color: var(--muted-foreground);
-	transition: transform 180ms ease;
 }
 
 .chevronClosed {
@@ -201,9 +245,6 @@
 	display: grid;
 	grid-template-rows: 0fr;
 	opacity: 0;
-	transition:
-		grid-template-rows 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
-		opacity 180ms ease;
 }
 
 .submenuPanel[data-open="true"] {
@@ -217,41 +258,27 @@
 }
 
 .submenu {
-	margin: 3px 0 9px 19px;
-	padding: 0 0 0 12px;
-	gap: 2px;
+	/* The panel clips its children while it closes, including on sidebar collapse. */
+	display: flex;
+	margin: 3px 0 7px 16px;
+	padding: 0 0 0 8px;
+	gap: 1px;
 	border-color: var(--sidebar-border);
 }
 
 .subLink {
-	min-height: 33px;
+	display: flex;
+	min-height: 32px;
 	height: auto;
-	padding: 7px 9px;
+	padding: 6px 8px;
 	gap: 6px;
-	border-radius: 7px;
+	border-radius: var(--radius-control);
 	font-size: var(--type-md);
 	line-height: 19px;
-	transition:
-		background 160ms ease,
-		color 160ms ease;
 }
 
 .sidebar .subLink[data-active] {
-	position: relative;
-	background: var(--sidebar-accent);
-	color: var(--sidebar-accent-foreground);
 	font-weight: 600;
-}
-
-.sidebar .subLink[data-active]::before {
-	position: absolute;
-	top: 0.4rem;
-	bottom: 0.4rem;
-	left: 0;
-	width: 0.15rem;
-	border-radius: var(--radius);
-	background: var(--primary);
-	content: "";
 }
 
 .subLink .subLinkCopy {
@@ -293,23 +320,21 @@
 }
 
 .footer {
-	padding: 10px 12px;
+	padding: 8px 12px;
 	border-top: 1px solid var(--sidebar-border);
 }
 
 .userButton {
-	min-height: 58px;
 	height: auto;
-	padding: 9px;
-	gap: 10px;
-	border: 1px solid var(--sidebar-border);
-	border-radius: 0.7rem;
-	background: color-mix(in srgb, var(--sidebar-accent) 65%, transparent);
+	min-height: 44px;
+	padding: 6px 7px;
+	gap: 8px;
+	border-radius: var(--radius-control);
+	background: transparent;
 }
 
 .userButton:hover,
 .userButton[data-popup-open] {
-	border-color: var(--sidebar-border);
 	background: var(--sidebar-accent);
 }
 
@@ -317,7 +342,7 @@
 	display: grid;
 	min-width: 0;
 	flex: 1;
-	gap: 3px;
+	gap: 1px;
 	text-align: left;
 }
 
@@ -328,6 +353,21 @@
 	line-height: 17px;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+.accountMenu {
+	--accent: var(--workspace-muted);
+	min-width: 13.75rem;
+	border: 1px solid var(--workspace-border);
+	border-radius: var(--radius);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 10%);
+}
+
+@supports (backdrop-filter: blur(16px)) {
+	.accountMenu {
+		background: color-mix(in srgb, var(--popover) 94%, transparent);
+		backdrop-filter: blur(16px);
+	}
 }
 
 .userEmail {
@@ -353,26 +393,65 @@
 	box-shadow: none;
 }
 
-.sidebar[data-mobile="true"] .header {
-	padding-right: 48px;
+.sidebar[data-mobile="true"] .brandLink {
+	width: calc(100% - 40px);
 }
 
-:global([data-collapsible="icon"]) .currentPage[data-active]::before,
-:global([data-collapsible="icon"]) .subLink[data-active]::before {
-	display: none;
+.sidebar[data-mobile="true"] :is(.mainLink, .subLink) {
+	min-height: 40px;
 }
 
-:global([data-collapsible="icon"]) .header {
-	padding: 16px 11px 14px;
+:global([data-collapsible="icon"]) .brandRow {
+	padding-inline: 11px;
 }
 
 :global([data-collapsible="icon"]) .brandLink {
-	min-height: 0;
+	justify-content: center;
+	margin-inline: auto;
+}
+
+:global([data-collapsible="icon"]) .brandLink [data-slot="qaccounting-brand"] {
+	width: 1.5rem;
+}
+
+:global([data-collapsible="icon"]) .brandLink [data-slot="qaccounting-brand"] > span {
+	visibility: visible;
+	opacity: 1;
+}
+
+:global([data-collapsible="icon"])
+	.brandLink
+	[data-slot="qaccounting-brand"]
+	> [data-slot="brand-copy"] {
+	visibility: hidden;
+	opacity: 0;
+}
+
+:global([data-collapsible="icon"]) .switchers {
+	padding-block: 4px 8px;
 }
 
 :global([data-collapsible="icon"]) .navigation {
 	padding-right: 11px;
 	padding-left: 11px;
+}
+
+:global([data-collapsible="icon"]) .workspaceLabel {
+	height: 0;
+	margin: 0;
+	opacity: 0;
+}
+
+:global([data-collapsible="icon"]) .mainLink {
+	gap: 0;
+}
+
+:global([data-collapsible="icon"])
+	.mainLink
+	> :is(.linkLabel, .groupCount, .chevron, .setupDot, .reminderDot) {
+	max-width: 0;
+	overflow: hidden;
+	opacity: 0;
 }
 
 :global([data-collapsible="icon"]) .footer {
@@ -384,17 +463,108 @@
 	display: none;
 }
 
+:global([data-collapsible="icon"]) .userButton {
+	min-height: 0;
+	justify-content: center;
+}
+
 :global([data-collapsible="icon"]) .userButton > :global([data-slot="avatar"]) {
 	width: 30px;
 	height: 30px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+	.sidebar {
+		--sidebar-color-transition: var(--motion-interactive, 160ms) ease-out;
+		--sidebar-panel-transition: var(--motion-panel, 280ms) var(--motion-ease, ease-out);
+	}
+
+	.sidebar[data-mobile="true"] {
+		animation-duration: var(--motion-panel, 280ms);
+		animation-timing-function: var(--motion-ease, ease-out);
+	}
+
+	.brandRow,
+	.switchers,
+	.navigation,
+	.footer {
+		transition: padding var(--sidebar-panel-transition);
+	}
+
+	.brandLink [data-slot="qaccounting-brand"] {
+		transition: width var(--sidebar-panel-transition);
+	}
+
+	.brandLink [data-slot="qaccounting-brand"] > span {
+		transition:
+			visibility var(--sidebar-color-transition),
+			opacity var(--sidebar-color-transition);
+	}
+
+	.workspaceLabel {
+		transition:
+			height var(--sidebar-panel-transition),
+			margin-bottom var(--sidebar-panel-transition),
+			opacity var(--sidebar-color-transition);
+	}
+
+	.brandLink,
+	.userButton,
+	.mainLink,
+	.subLink {
+		transition:
+			background-color var(--sidebar-color-transition),
+			color var(--sidebar-color-transition),
+			scale var(--motion-interactive, 160ms) var(--motion-ease, ease-out),
+			width var(--sidebar-panel-transition),
+			gap var(--sidebar-panel-transition),
+			padding var(--sidebar-panel-transition);
+	}
+
+	.mainLink > :is(.linkLabel, .groupCount, .setupDot, .reminderDot, svg) {
+		transition:
+			color var(--sidebar-color-transition),
+			opacity var(--sidebar-color-transition);
+	}
+
+	.mainLink .chevron {
+		transition:
+			transform var(--sidebar-panel-transition),
+			opacity var(--sidebar-color-transition);
+	}
+
+	.submenuPanel {
+		transition:
+			grid-template-rows var(--sidebar-panel-transition),
+			opacity var(--sidebar-color-transition);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+	:is(.brandLink, .userButton, .mainLink, .subLink):hover:not(
+			:disabled,
+			[aria-disabled="true"],
+			[data-disabled]
+		) {
+		scale: 1.02;
+	}
+
+	:is(.brandLink, .userButton, .mainLink, .subLink):active:not(
+			:disabled,
+			[aria-disabled="true"],
+			[data-disabled]
+		) {
+		scale: 0.98;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.quickAction,
+	.workspaceLabel,
+	.brandLink,
+	.userButton,
 	.mainLink,
-	.subLink,
-	.submenuPanel,
-	.mainLink .chevron {
+	.subLink {
 		transition: none;
 	}
 }

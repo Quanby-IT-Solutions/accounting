@@ -52,6 +52,8 @@ function source(path, imports, fetch) {
 	return module.exports
 }
 
+const productIdentity = source("packages/contracts/src/product-identity.ts", {})
+
 function panel(
 	fetch,
 	{
@@ -296,21 +298,10 @@ test("tax previews preserve the curated source order", () => {
 test("tax setup offers presets while loading only company records", async () => {
 	for (const [page, module, count] of [["tax-configuration", "tax", 5]]) {
 		const requests = []
-		const loaded = source(
-			`${accounting}/${page}/page.tsx`,
-			{
-				"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
-				"../components/setup-preset-panel": { SetupPresetPanel: "SetupPresetPanel" },
-				"@/features/company-profile/api/use-company-tax-registration": {
-					useCompanyTaxRegistration: () => ({ regime: "vat", error: null }),
-				},
-			},
-			async url => {
-				requests.push(url)
-				return { ok: true, json: async () => ({ records: [] }) }
-			}
-		)
-		const props = loaded.default().props
+		const props = registrationPage(page, "vat", async url => {
+			requests.push(url)
+			return { ok: true, json: async () => ({ records: [] }) }
+		}).props
 		assert.equal(props.records.length, 0)
 		const before = props.beforeContent({ records: [], refreshRecords: async () => [] })
 		const preset = flatten(before).find(node => node.type === "SetupPresetPanel")
@@ -330,6 +321,7 @@ function registrationPage(
 	return source(
 		`${accounting}/${page}/page.tsx`,
 		{
+			"../components/setup-loading-skeleton": { SetupLoadingSkeleton: "SetupLoadingSkeleton" },
 			"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
 			"../components/setup-preset-panel": { SetupPresetPanel: "SetupPresetPanel" },
 			"@/features/company-profile/api/use-company-tax-registration": {
@@ -414,7 +406,9 @@ test("NON-VAT lists label exempt sales and retain existing company rows", async 
 
 test("presets wait for company registration and ask for configuration when it is missing", () => {
 	for (const page of ["tax-configuration"]) {
-		assert.equal(registrationPage(page, "loading").type, "p")
+		const loading = registrationPage(page, "loading")
+		assert.equal(loading.type, "SetupLoadingSkeleton")
+		assert.equal(loading.props.variant, "tax")
 		const tree = registrationPage(page, "unconfigured")
 		const before = tree.props.beforeContent({ records: [], refreshRecords: async () => [] })
 		assert.equal(before.type, "p")
@@ -679,6 +673,7 @@ async function modulePage(initialLoad) {
 			useRouter: () => ({ push() {}, refresh() {} }),
 		},
 		"sonner": { toast: { success() {}, error() {} } },
+		"@repo/contracts/product-identity": productIdentity,
 		"@/core/lib/app-access": {
 			canAccessAnyCapability: () => true,
 			extractAppRoleOrDefault: () => "company_admin",

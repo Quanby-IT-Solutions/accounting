@@ -2,6 +2,8 @@ import { PgDialect } from "drizzle-orm/pg-core"
 
 import { createDBClient } from "@repo/db/client"
 
+import { buildBirCasSalesDataPreview, formatBirCasJsonFiles } from "./bir-cas-sales-data"
+import { birCasSalesInvoiceSchema } from "./bir-cas-sales-data.schema"
 import { DocumentArchiveService } from "./document-archive.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
@@ -251,4 +253,171 @@ it("rejects a missing joined branch on a fresh capture before writing archive pr
 	expect(execute).toHaveBeenCalledTimes(1)
 	const query = new PgDialect().sqlToQuery(execute.mock.calls[0][0])
 	expect(query.sql).not.toMatch(/INSERT|UPDATE|DELETE/)
+})
+
+it("freezes exact BIR preview facts without rebuilding them from the display amounts or current profiles", async () => {
+	const source = {
+		invoice: {
+			id: 45,
+			company_id: "company-a",
+			branch_id: 7,
+			invoice_no: "BR-000045",
+			document_type: "sales_invoice",
+			status: "posted",
+			record_origin: "system_issued",
+			transaction_date: "2026-12-02T00:00:00Z",
+			net_amount: "112.00",
+			gross_amount: "112.00",
+			output_vat_amount: "12.00",
+			vatable_amount: "100.00",
+			withholding_tax: "2.00",
+			seller_vat_registration_type: "vat",
+			buyer_email: "saved-invoice@example.test",
+		},
+		company: {
+			id: "company-a",
+			legal_name: "Frozen Seller",
+			tin: "123456789",
+			business_address: "Head office address",
+			registered_email: "head-office@example.test",
+			ptu_accreditation_no: "HQ-AC-001",
+			e_invoice_permit_no: "PTI-001",
+		},
+		branch: {
+			id: 7,
+			company_id: "company-a",
+			code: "007",
+			tin_branch_suffix: "00008",
+			address: "Frozen branch address",
+			contact_email: "branch@example.test",
+			permit_to_use_no: "BRANCH-AC-007",
+		},
+		customer: {
+			name: "Frozen Buyer",
+			tin: "000456789",
+			business_name: "Frozen Trade Name",
+			address: "Frozen buyer address",
+			email: "customer-profile@example.test",
+		},
+		lines: [
+			{
+				line_no: 1,
+				description: "Frozen item description",
+				quantity: "1.0000",
+				unit: "unit",
+				unit_price: "112.00",
+				net_amount: "112.00",
+				discount_amount: "0.00",
+				output_vat_amount: "12.00",
+				vat_inclusive: true,
+				tax_type: "vatable",
+			},
+		],
+	}
+	const posting = {
+		netAmount: "112.00",
+		outputVatAmount: "12.00",
+		vatableAmount: "100.00",
+		vatExemptAmount: "0.00",
+		zeroRatedAmount: "0.00",
+		withholdingTax: "2.00",
+		lines: [
+			{
+				lineNo: 1,
+				eisItemName: "Frozen item name",
+				description: "Frozen item description",
+				unit: "unit",
+				quantity: "1.0000",
+				taxType: "vatable",
+				revenueAmount: "100.00",
+				outputVatAmount: "12.00",
+				eisNetBase: "100.00",
+				eisNetDiscount: "0.00",
+				eisStatutoryDiscountAmount: "0.00",
+				eisDiscountCategory: "regular",
+				eisTaxSales: "100.00",
+				inventoryAccountId: 5,
+				cogsAmount: "77.77",
+			},
+		],
+	}
+	const execute = jest
+		.fn()
+		.mockResolvedValueOnce([source])
+		.mockResolvedValueOnce([{ id: "issued-document" }])
+	const service = new DocumentArchiveService({} as never, { execute } as never)
+	await expect(
+		service.captureInvoice({ execute }, 45, "invoice_posted", "actor", undefined, posting)
+	).resolves.toBe("issued-document")
+	const insert = new PgDialect().sqlToQuery(execute.mock.calls[1][0])
+	const raw = insert.params.find(
+		value => typeof value === "string" && value.startsWith('{"version":1')
+	) as string
+	const archived = JSON.parse(raw)
+	expect(archived.eisSource).toMatchObject({
+		version: 1,
+		profile: "issued-invoice-sales-reporting-v1",
+		invoice: {
+			companyId: "company-a",
+			id: 45,
+			documentNo: "BR-000045",
+			sellerVatRegistrationType: "vat",
+			netAmount: "112.00",
+			vatableAmount: "100.00",
+			withholdingTax: "2.00",
+		},
+		seller: {
+			registeredName: "Frozen Seller",
+			tin: "123-456-789-00008",
+			branchCode: "00008",
+			address: "Frozen branch address",
+			email: "branch@example.test",
+			ptuNo: "BRANCH-AC-007",
+			eInvoicePermitNo: "PTI-001",
+		},
+		buyer: {
+			businessName: "Frozen Trade Name",
+			email: "saved-invoice@example.test",
+		},
+		lines: [
+			{
+				eisItemName: "Frozen item name",
+				quantity: "1.0000",
+				eisNetBase: "100.00",
+				eisStatutoryDiscountAmount: "0.00",
+			},
+		],
+	})
+	expect(archived.eisSource.lines[0]).not.toHaveProperty("inventoryAccountId")
+	expect(archived.eisSource.lines[0]).not.toHaveProperty("cogsAmount")
+	expect(execute).toHaveBeenCalledTimes(2)
+
+	const preview = buildBirCasSalesDataPreview(archived, {
+		companyId: "company-a",
+		invoiceId: 45,
+		documentNumber: "BR-000045",
+		documentId: "issued-document",
+	})
+	const attachment = formatBirCasJsonFiles(preview, "BR-000045")
+	expect(attachment.filename).toBe("bir-cas-preview-BR-000045.json")
+	expect(
+		birCasSalesInvoiceSchema.parse(JSON.parse(attachment.bytes.toString("utf8")))
+	).toMatchObject({
+		CompInvoiceId: "BR-000045",
+		SellerInfo: { Tin: "123456789", BranchCd: "00008", RegAddr: "Frozen branch address" },
+		BuyerInfo: { Tin: "000456789", RegNm: "Frozen Buyer" },
+		ItemList: [
+			{
+				Nm: "Frozen item name",
+				Desc: "Frozen item description",
+				Qty: 1,
+				UnitCost: 100,
+				SalesAmt: 100,
+			},
+		],
+		PtuNum: "BRANCH-AC-007",
+		VATAmt: 12,
+		WithholdIncome: 2,
+		NetAmtPay: 110,
+	})
 })

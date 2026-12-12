@@ -1,67 +1,93 @@
 import { sql } from "drizzle-orm"
 
-import { enqueueEisSubmission } from "./eis-repository"
+import type { DocumentSnapshot } from "@/modules/document-archive/archive-types"
+
+import { isEisSubmissionInReportingScope, loadEisReportingScope } from "./eis-reporting-scope"
+import { enqueueEisSubmission, type EisExecutor } from "./eis-repository"
 import { isStandaloneEisAuthorized } from "./eis-standalone-policy"
 
-type Transaction = { execute(query: any): Promise<any> }
-const rows = (result: any): any[] => (Array.isArray(result) ? result : (result?.rows ?? []))
+type IssuedCapture = {
+	companyId: string
+	branchId: number | null
+	documentNo: string
+	ownBilling: boolean
+	version: DocumentSnapshot["version"]
+	identity: DocumentSnapshot["sourceIdentity"]
+	receipt: Pick<
+		DocumentSnapshot["receipt"],
+		"companyId" | "documentNo" | "isDraft" | "isElectronicInvoice"
+	>
+	hasGroupDiscount: boolean
+	eisSource: DocumentSnapshot["eisSource"]
+}
 
-/** Legacy CAS capture is paused; the independent immutable invoice archive retains source facts. */
+/** Reuse the immutable issuance facts rather than fetching current buyer, seller or tax settings. */
 export async function capturePostedInvoiceForEis(
-	tx: Transaction,
+	tx: EisExecutor,
 	invoiceId: number,
-	lines: Record<string, unknown>[]
+	archiveDocumentId: string | null
 ) {
 	if (!isStandaloneEisAuthorized()) return null
-	const source = rows(
-		await tx.execute(sql`
-		SELECT jsonb_build_object('id',i.id,'companyId',i.company_id,'documentNo',i.invoice_no,
-		 'transactionDate',to_char(i.transaction_date,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'sellerVatRegistrationType',i.seller_vat_registration_type,
-		 'netAmount',i.net_amount::text,'outputVatAmount',i.output_vat_amount::text,
-		 'vatableAmount',i.vatable_amount::text,'vatExemptAmount',i.vat_exempt_amount::text,
-		 'zeroRatedAmount',i.zero_rated_amount::text,'withholdingTax',i.withholding_tax::text) AS invoice,
-		 jsonb_build_object('tin',c.tin,'branchCode',CASE WHEN b.is_head_office OR i.branch_id IS NULL THEN c.branch_code ELSE b.code END,
-		 'registeredName',c.legal_name,'businessName',c.trade_name,'email',coalesce(b.contact_email,c.registered_email),
-		 'address',coalesce(b.address,c.business_address),'ptuNo',coalesce(
-		 (SELECT ds.ptu_no FROM document_series ds WHERE ds.company_id=i.company_id AND ds.document_type IN(i.document_type,'invoice')
-		 AND ds.is_primary AND ds.is_active AND ds.status='active' ORDER BY (ds.document_type=i.document_type) DESC,ds.id LIMIT 1),b.permit_to_use_no,'')) AS seller,
-		 jsonb_build_object('name',coalesce(u.name,''),'tin',coalesce(u.tin,''),'email',coalesce(u.email,''),'address',coalesce(u.address,'')) AS buyer
-		FROM sales_invoice i JOIN companies c ON c.id=i.company_id
-		LEFT JOIN branches b ON b.id=i.branch_id AND b.company_id=i.company_id
-		LEFT JOIN customers u ON u.id=i.customer_id AND u.company_id=i.company_id
-		WHERE i.id=${invoiceId} AND i.record_origin='system_issued' AND i.status IN('posted','paid','partially_paid')
-	`)
-	)[0]
-	if (!source) throw new Error("EIS_POSTED_SOURCE_MISSING")
-	const capturedLines = lines.map(line =>
-		Object.fromEntries(
-			[
-				"lineNo",
-				"description",
-				"unit",
-				"quantity",
-				"taxType",
-				"revenueAmount",
-				"outputVatAmount",
-				"eisNetBase",
-				"eisNetDiscount",
-				"eisDiscountCategory",
-				"eisTaxSales",
-			].map(key => [key, line[key] ?? null])
-		)
+	const reportingScope = loadEisReportingScope()
+	if (!reportingScope) return null
+	if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 || !archiveDocumentId)
+		throw new Error("EIS_POSTED_SOURCE_MISSING")
+	const result = (await tx.execute(sql`
+		SELECT d.company_id AS "companyId", i.branch_id AS "branchId", d.document_number AS "documentNo",
+			i.own_billing AS "ownBilling",
+			d.snapshot->'version' AS version, d.snapshot->'sourceIdentity' AS identity,
+			jsonb_build_object('companyId',d.snapshot->'receipt'->'companyId',
+				'documentNo',d.snapshot->'receipt'->'documentNo','isDraft',d.snapshot->'receipt'->'isDraft',
+				'isElectronicInvoice',d.snapshot->'receipt'->'isElectronicInvoice') AS receipt,
+			COALESCE(d.snapshot->'receipt'->'groupDiscountAllocation'<>'null'::jsonb,false) AS "hasGroupDiscount",
+			d.snapshot->'eisSource' AS "eisSource"
+		FROM transaction_documents d
+		JOIN sales_invoice i ON i.id=d.invoice_id AND i.company_id=d.company_id AND i.invoice_no=d.document_number
+		WHERE d.id=${archiveDocumentId}::uuid AND i.id=${invoiceId} AND d.kind='invoice' AND d.event='invoice_posted'
+			AND d.payment_id IS NULL AND i.record_origin='system_issued' AND i.status IN('posted','paid','partially_paid')
+	`)) as IssuedCapture[] | { rows?: IssuedCapture[] } | null
+	const issued = (Array.isArray(result) ? result : result?.rows)?.[0]
+	if (!issued) throw new Error("EIS_POSTED_SOURCE_MISSING")
+	if (!isEisSubmissionInReportingScope(reportingScope, issued.companyId, issued)) return null
+	const { companyId, documentNo, identity, receipt, eisSource } = issued
+	if (
+		issued.version !== 1 ||
+		identity?.companyId !== companyId ||
+		identity.invoiceId !== invoiceId ||
+		identity.branchId !== issued.branchId ||
+		identity.paymentId !== null ||
+		receipt?.companyId !== companyId ||
+		receipt.documentNo !== documentNo ||
+		receipt.isDraft !== false ||
+		receipt.isElectronicInvoice !== true ||
+		eisSource?.version !== 1 ||
+		eisSource.profile !== "issued-invoice-sales-reporting-v1" ||
+		eisSource.invoice?.id !== invoiceId ||
+		eisSource.invoice.companyId !== companyId ||
+		eisSource.invoice.documentNo !== documentNo
 	)
-	const snapshot = {
-		version: 1,
-		profile: "cas-v2.1",
-		invoice: source.invoice,
-		seller: source.seller,
-		buyer: source.buyer,
-		lines: capturedLines,
-	}
+		throw new Error("EIS_POSTED_SOURCE_MISMATCH")
 	return enqueueEisSubmission(tx, {
-		companyId: source.invoice.companyId,
+		companyId,
 		invoiceId,
-		documentNo: source.invoice.documentNo,
-		snapshot,
+		documentNo,
+		snapshot: {
+			version: 2,
+			profile: "cas-v2.2",
+			archiveDocumentId,
+			ownBilling: issued.ownBilling === true,
+			archive: {
+				version: 1,
+				receipt: {
+					companyId,
+					documentNo,
+					isDraft: false,
+					isElectronicInvoice: true,
+					// The mapper needs the restriction, never the beneficiaries' details.
+					...(issued.hasGroupDiscount ? { groupDiscountAllocation: true } : {}),
+				},
+				eisSource,
+			},
+		},
 	})
 }

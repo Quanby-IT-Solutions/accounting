@@ -99,12 +99,20 @@ test("attempt history has explicit operation and HTTP outcome without raw reques
 				startedAt: time,
 				completedAt: time,
 				error: null,
+				resultCode: "EIS_RECEIVED_AWAITING_PROCESSING",
+				acknowledgmentId: "BIR-20261128153045-LOCAL",
+				acknowledgedAt: time,
+				providerRespondedAt: time,
 				requestBody: { password: "test-private-value" },
 			},
 		],
 	})
 	assert.equal(detail.attempts[0].action, "inquiry")
 	assert.equal(detail.attempts[0].requestBody, undefined)
+	assert.equal(detail.attempts[0].resultCode, "EIS_RECEIVED_AWAITING_PROCESSING")
+	assert.equal(detail.attempts[0].acknowledgmentId, "BIR-20261128153045-LOCAL")
+	assert.equal(detail.attempts[0].acknowledgedAt, time)
+	assert.equal(detail.attempts[0].providerRespondedAt, time)
 	assert.deepEqual(detail.attempts[0].documentResults, [])
 	assert.equal(
 		detail.status,

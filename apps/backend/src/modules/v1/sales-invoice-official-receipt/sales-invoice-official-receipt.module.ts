@@ -8,6 +8,8 @@ import { AccountingEngineModule } from "@/modules/v1/accounting-engine/accountin
 import { PaymentsModule } from "@/modules/v1/payments/payments.module"
 import { UsersModule } from "@/modules/v1/users/users.module"
 
+import { InvoiceAuditExportController } from "./invoice-audit-export.controller"
+import { InvoiceAuditExportService } from "./invoice-audit-export.service"
 import { InvoicePdfController } from "./invoice-pdf.controller"
 import { QlegalServiceInvoicesService } from "./qlegal-service-invoices.service"
 import { SalesInvoiceOfficialReceiptController } from "./sales-invoice-official-receipt.controller"
@@ -23,8 +25,16 @@ import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-rec
 		S3Module,
 		UsersModule,
 	],
-	controllers: [SalesInvoiceOfficialReceiptController, InvoicePdfController],
-	providers: [SalesInvoiceOfficialReceiptService, QlegalServiceInvoicesService],
+	controllers: [
+		SalesInvoiceOfficialReceiptController,
+		InvoicePdfController,
+		InvoiceAuditExportController,
+	],
+	providers: [
+		SalesInvoiceOfficialReceiptService,
+		QlegalServiceInvoicesService,
+		InvoiceAuditExportService,
+	],
 	exports: [SalesInvoiceOfficialReceiptService],
 })
 export class SalesInvoiceOfficialReceiptModule {}

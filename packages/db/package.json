@@ -66,6 +66,7 @@
 	"scripts": {
 		"build": "tsc",
 		"bootstrap:onprem": "tsx src/bootstrap-onprem.ts",
+		"provision:bir-officer": "tsx src/provision-bir-officer.ts",
 		"dev": "tsc --watch",
 		"format": "prettier --check \"src/**/*.ts\"",
 		"format:fix": "prettier --write \"src/**/*.ts\"",

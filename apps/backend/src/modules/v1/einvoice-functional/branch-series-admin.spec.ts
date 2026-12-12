@@ -2,6 +2,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 
 import { branchDocumentSeries, offlineNumberBlocks, offlineNumberUsage } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 
 import { EinvoiceFunctionalService } from "./einvoice-functional.service"
@@ -15,6 +16,10 @@ jest.mock("@repo/db/schema-capability", () => ({
 	DATABASE_UPDATE_MESSAGE: "Database update required",
 	schemaCapability: jest.fn(async () => ({ birFunctional: true, branchSeries: true })),
 }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
+const audit = jest.mocked(recordWorkspaceAudit)
+
+beforeEach(() => audit.mockReset().mockResolvedValue(1))
 jest.mock("@/common/security/actor-policy", () => ({
 	requireCompanyActor: jest.fn(),
 	canWriteCompanyAccounting: jest.fn(),
@@ -102,7 +107,9 @@ function fixture() {
 						query.sql.includes("FOR UPDATE")
 					) {
 						await beforeSeriesRead?.()
-						return { rows: structuredClone(state.series) }
+						return {
+							rows: state.series.map(row => ({ ...row, atpNo: state.atpNo, ptuNo: state.ptuNo })),
+						}
 					}
 					if (query.sql.includes("AS issued"))
 						return { rows: [{ issued: state.issued, reserved: state.reserved }] }
@@ -216,9 +223,14 @@ it("lets a company admin change only a branch owned by that company", async () =
 	jest
 		.mocked(requireCompanyActor)
 		.mockResolvedValue({ id: "admin", companyId: "company-a", isAdmin: true } as never)
-	const execute = jest.fn().mockResolvedValue([{ id: 7 }])
+	const execute = jest
+		.fn()
+		.mockResolvedValueOnce([{ id: 7, name: "Previous branch name" }])
+		.mockResolvedValueOnce([{ id: 7, name: "Own branch" }])
 	const service = Object.create(EinvoiceFunctionalService.prototype) as EinvoiceFunctionalService
-	Object.defineProperty(service, "db", { value: { execute } })
+	const tx = { execute }
+	const transaction = async (work: (writer: typeof tx) => Promise<number>) => work(tx)
+	Object.defineProperty(service, "db", { value: { transaction } })
 	jest
 		.spyOn(service as any, "branchNames")
 		.mockResolvedValue([{ id: 7, code: "001", name: "Own branch" }])
@@ -228,10 +240,22 @@ it("lets a company admin change only a branch owned by that company", async () =
 			"admin"
 		)
 	).resolves.toMatchObject({ id: 7 })
-	const update = new PgDialect().sqlToQuery(execute.mock.calls[0][0])
+	const update = new PgDialect().sqlToQuery(execute.mock.calls[1][0])
 	expect(update.sql).toContain("WHERE id =")
 	expect(update.sql).toContain("AND company_id =")
 	expect(update.params).toContain("company-a")
+	expect(audit).toHaveBeenCalledWith(
+		tx,
+		expect.objectContaining({
+			companyId: "company-a",
+			branchId: 7,
+			userId: "admin",
+			entityId: "7",
+			action: "update",
+			oldValues: { id: 7, name: "Previous branch name" },
+			newValues: { id: 7, name: "Own branch" },
+		})
+	)
 	execute.mockResolvedValue([])
 	await expect(
 		service.saveBranch(
@@ -239,9 +263,36 @@ it("lets a company admin change only a branch owned by that company", async () =
 			"admin"
 		)
 	).rejects.toThrow(/not found in this workspace/)
+	expect(audit).toHaveBeenCalledTimes(1)
 })
 
 describe("transactional branch-series administration", () => {
+	it("audits the prior and saved series permits and number range", async () => {
+		const f = fixture()
+		await f.service.saveBranchSeries({ ...input, endNo: 80 } as never, "admin")
+		expect(audit).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				companyId: "company-a",
+				branchId: 7,
+				userId: "admin",
+				entityId: "8",
+				action: "update",
+				oldValues: expect.objectContaining({ endNo: 100, atpNo: "PAPER-ATP-EXISTING" }),
+				newValues: expect.objectContaining({ endNo: 80, atpNo: "ATP" }),
+			})
+		)
+	})
+
+	it("aborts the branch series and permit changes when audit recording fails", async () => {
+		const f = fixture()
+		audit.mockRejectedValueOnce(new Error("Audit storage unavailable"))
+		await expect(f.service.saveBranchSeries(input as never, "admin")).rejects.toThrow(
+			"Audit storage unavailable"
+		)
+		expect(f.state.atpNo).toBe("PAPER-ATP-EXISTING")
+	})
+
 	it("rechecks a stale administrator's counter after the allocator's held row lock releases", async () => {
 		const f = fixture()
 		let release!: () => void

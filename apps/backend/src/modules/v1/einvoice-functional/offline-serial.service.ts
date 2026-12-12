@@ -305,19 +305,14 @@ export class OfflineSerialService {
 	}
 
 	async reconciliation(actorId: string) {
-		if (!(await this.ready())) return { invoices: [], notices: [] }
-		const actor = await requireCompanyActor(actorId)
-		const branchId = await this.reconciliationBranch(actor)
-		const invoiceBranch = branchId === null ? sql`` : sql`AND branch_id = ${branchId}`
-		const noticeBranch =
-			branchId === null
-				? sql``
-				: sql`AND sales_invoice_id IN (SELECT id FROM sales_invoice
-					WHERE company_id = ${actor.companyId} AND branch_id = ${branchId})`
+		const scope = await requireCompanyBranchScope(actorId, {}, this.db)
+		await this.assertReady()
+		const branchFilter = scope.branchId === null ? sql`` : sql`AND i.branch_id = ${scope.branchId}`
 		const invoices = rowsOf<{
 			id: number
 			invoiceNo: string | null
 			provisional: string | null
+			offlineReference: string | null
 			finalNumber: string | null
 			createdAt: Date | string | null
 			receivedAt: Date | string | null
@@ -327,14 +322,31 @@ export class OfflineSerialService {
 			reason: string | null
 		}>(
 			await this.db.execute(sql`
-				SELECT id, invoice_no AS "invoiceNo", offline_provisional_number AS provisional,
-					final_number AS "finalNumber", offline_device_created_at AS "createdAt",
-					server_received_at AS "receivedAt", client_device_id AS "deviceId", status,
-					renumbered_at AS "renumberedAt", renumber_reason AS reason
-				FROM sales_invoice
-				WHERE company_id = ${actor.companyId} AND offline_idempotency_key IS NOT NULL
-					${invoiceBranch}
-				ORDER BY offline_device_created_at NULLS LAST, id
+				SELECT i.id, i.invoice_no AS "invoiceNo", i.offline_provisional_number AS provisional,
+					i.offline_reference AS "offlineReference",
+					COALESCE(i.final_number, receipt.payload->'result'->>'referenceNo') AS "finalNumber",
+					COALESCE(i.offline_created_at, i.offline_device_created_at) AS "createdAt",
+					COALESCE(i.server_received_at::text, receipt.payload->'result'->>'syncedAt') AS "receivedAt",
+					i.client_device_id AS "deviceId", i.status,
+					i.renumbered_at AS "renumberedAt", i.renumber_reason AS reason
+				FROM sales_invoice i
+				LEFT JOIN LATERAL (
+					SELECT r.payload FROM gam_page_collections r
+					WHERE r.module_key = 'offline-sync-receipts'
+						AND r.payload->>'version' = '1'
+						AND r.updated_by = i.cashier_id
+						AND r.payload->>'requestHash' = i.qlegal_request_hash
+						AND r.payload->'result'->>'recordId' = i.id::text
+						AND r.payload->'result'->>'mutationId' = substring(i.transaction_no from 9)
+						AND i.transaction_no LIKE 'OFFLINE-%'
+						AND r.payload->'result'->>'kind' = 'sales-draft'
+						AND r.payload->'result'->>'offlineReference' = i.offline_reference
+					LIMIT 1
+				) receipt ON true
+				WHERE i.company_id = ${scope.companyId}
+					AND (i.offline_idempotency_key IS NOT NULL OR i.offline_reference IS NOT NULL)
+					${branchFilter}
+				ORDER BY COALESCE(i.offline_created_at, i.offline_device_created_at) NULLS LAST, i.id
 			`)
 		)
 		const notices = rowsOf<{
@@ -352,28 +364,40 @@ export class OfflineSerialService {
 			outcome: string
 		}>(
 			await this.db.execute(sql`
-				SELECT id, document_no AS "documentNo", document_name AS "documentName",
-					sales_invoice_id AS "salesInvoiceId", provisional_number AS "provisionalNumber",
-					final_number AS "finalNumber", offline_created_at AS "offlineCreatedAt",
-					synced_at AS "syncedAt", reason, device_id AS "deviceId", user_name AS "userName", outcome
-				FROM offline_sync_adjustment_notices
-				WHERE company_id = ${actor.companyId} ${noticeBranch}
-				ORDER BY id DESC
+				SELECT n.id, n.document_no AS "documentNo", n.document_name AS "documentName",
+					n.sales_invoice_id AS "salesInvoiceId", n.provisional_number AS "provisionalNumber",
+					n.final_number AS "finalNumber", n.offline_created_at AS "offlineCreatedAt",
+					n.synced_at AS "syncedAt", n.reason, n.device_id AS "deviceId", n.user_name AS "userName", n.outcome
+				FROM offline_sync_adjustment_notices n
+				LEFT JOIN sales_invoice i ON i.id = n.sales_invoice_id AND i.company_id = n.company_id
+				WHERE n.company_id = ${scope.companyId} ${branchFilter}
+				ORDER BY n.id DESC
 			`)
 		)
 		return {
-			invoices: invoices.map(row => ({
-				id: row.id,
-				invoiceNo: row.invoiceNo,
-				provisionalNumber: row.provisional,
-				finalNumber: row.finalNumber,
-				offlineCreatedAt: iso(row.createdAt),
-				syncedAt: iso(row.receivedAt),
-				deviceId: row.deviceId,
-				status: row.status,
-				renumberedAt: iso(row.renumberedAt),
-				reason: row.reason,
-			})),
+			invoices: invoices.map(row => {
+				const reviewReasons: string[] = []
+				if (!row.invoiceNo?.trim()) reviewReasons.push("Server invoice number is missing.")
+				if (!iso(row.createdAt)) reviewReasons.push("Device capture time is missing or invalid.")
+				if (!iso(row.receivedAt))
+					reviewReasons.push("Synchronization acknowledgment time is missing or invalid.")
+				if (row.finalNumber && row.invoiceNo && row.finalNumber !== row.invoiceNo)
+					reviewReasons.push("Saved acknowledgment number differs from the server invoice number.")
+				return {
+					id: row.id,
+					invoiceNo: row.invoiceNo,
+					provisionalNumber: row.provisional,
+					offlineReference: row.offlineReference,
+					finalNumber: row.finalNumber,
+					offlineCreatedAt: iso(row.createdAt),
+					syncedAt: iso(row.receivedAt),
+					deviceId: row.deviceId,
+					status: row.status,
+					renumberedAt: iso(row.renumberedAt),
+					reason: row.reason,
+					reviewReasons,
+				}
+			}),
 			notices: notices.map(row => ({
 				id: row.id,
 				documentNo: row.documentNo,

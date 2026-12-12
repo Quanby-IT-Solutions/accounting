@@ -2,6 +2,7 @@
 
 import { useCompanyTaxRegistration } from "@/features/company-profile/api/use-company-tax-registration"
 
+import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
 import {
 	SetupModulePage,
 	type SetupRecord,
@@ -122,12 +123,7 @@ export default function TaxConfigurationPage() {
 	const { regime, error } = useCompanyTaxRegistration()
 	const nonVat = regime === "non_vat"
 	const requirements = (rows: SetupRecord[]) => buildRequirements(rows, nonVat)
-	if (regime === "loading")
-		return (
-			<p role="status" className="text-muted-foreground p-6 text-sm">
-				Loading company tax registration…
-			</p>
-		)
+	if (regime === "loading") return <SetupLoadingSkeleton variant="tax" />
 	return (
 		<SetupModulePage
 			key={regime}

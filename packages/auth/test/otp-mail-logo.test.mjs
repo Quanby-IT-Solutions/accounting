@@ -112,11 +112,12 @@ test("ACC-1: with no logo file the login code is still sent, without an attachme
 })
 
 test("ACC-1: a logo found next to the backend is attached as before", async () => {
-	const logo = "/srv/backend/dist/assets/quanby-e-invoicing-mark.png"
+	// electronic-invoicing merge (2026-12-13): the mail carries the invoices.ph logo.
+	const logo = "/srv/backend/dist/assets/invoices-ph-horizontal-email.png"
 	const mail = otpSender(new Set([logo]))
 	await mail.send()
 	assert.deepEqual(plain(mail.sent[0].attachments), [
-		{ filename: "quanby-e-invoicing-logo.png", path: logo, cid: "quanby-e-invoicing-logo" },
+		{ filename: "invoices-ph-logo.png", path: logo, cid: "invoices-ph-logo" },
 	])
 })
 

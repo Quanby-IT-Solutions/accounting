@@ -77,8 +77,10 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 			aria-label={label ? `${label} navigation` : "Primary navigation"}
 			className={styles.navigation}
 		>
-			{label && !isCollapsed && (
-				<SidebarGroupLabel className={styles.workspaceLabel}>{label}</SidebarGroupLabel>
+			{label && (
+				<SidebarGroupLabel className={styles.workspaceLabel} aria-hidden={isCollapsed}>
+					{label}
+				</SidebarGroupLabel>
 			)}
 			<SidebarGroupContent>
 				<SidebarMenu className={styles.menu}>
@@ -125,7 +127,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 									aria-current={item.url && pathname === item.url ? "page" : undefined}
 									disabled={!item.url && !hasChildren}
 									title={isCollapsed && (item.url || !hasChildren) ? item.title : undefined}
-									tooltip={isCollapsed && !item.url && hasChildren ? item.title : undefined}
+									tooltip={!item.url && hasChildren ? item.title : undefined}
 									render={item.url ? <Link href={item.url as Route} /> : undefined}
 									onClick={
 										hasChildren
@@ -145,29 +147,33 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 									<HugeiconsIcon
 										aria-hidden="true"
 										icon={item.icon}
-										strokeWidth={isActive ? 2.5 : 2}
+										strokeWidth={isActive ? 2 : 1.75}
 										className="size-4 shrink-0"
 									/>
-									{!isCollapsed && <span className={styles.linkLabel}>{item.title}</span>}
-									{item.hasReminder && !isCollapsed ? (
+									<span className={styles.linkLabel}>{item.title}</span>
+									{item.hasReminder ? (
 										<span
 											role="img"
 											aria-label="Reminder due"
+											aria-hidden={isCollapsed}
 											title="BIR filing reminder due"
 											className={styles.reminderDot}
 										/>
 									) : null}
-									{item.needsSetup && !isCollapsed ? (
+									{item.needsSetup ? (
 										<span
 											role="img"
 											aria-label="Setup needed"
+											aria-hidden={isCollapsed}
 											title="Complete and save setup"
 											className={styles.setupDot}
 										/>
 									) : null}
-									{hasChildren && !isCollapsed ? (
+									{hasChildren ? (
 										<>
-											<span className={styles.groupCount}>{item.items?.length}</span>
+											<span className={styles.groupCount} aria-hidden={isCollapsed}>
+												{item.items?.length}
+											</span>
 											<HugeiconsIcon
 												aria-hidden="true"
 												icon={ArrowDown01Icon}

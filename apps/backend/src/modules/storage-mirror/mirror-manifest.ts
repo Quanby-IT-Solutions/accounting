@@ -115,7 +115,7 @@ export function assertMirrorNodeId(nodeId: string): void {
 
 function retryDate(value: unknown): Date {
 	// pg represents PostgreSQL -infinity as numeric -Infinity.
-	return value === -Infinity || value === "-infinity" || value == null
+	return value === -Infinity || value === "-infinity" || value === null || value === undefined
 		? new Date(0)
 		: new Date(value as string | number | Date)
 }
@@ -132,15 +132,17 @@ function assertKey(key: string, allowEmpty = false) {
 
 function assertInput(input: MirrorIntentInput) {
 	const metadata = input.metadata ?? {}
+	const { sourceGeneration, companyId, sha256, contentType } = input
+	const hasSourceGeneration = sourceGeneration !== null && sourceGeneration !== undefined
 	if (
 		!UUID.test(input.generation) ||
 		!["put", "delete"].includes(input.operation) ||
-		(input.sourceGeneration != null &&
-			(!UUID.test(input.sourceGeneration) || input.sourceGeneration === input.generation)) ||
+		(hasSourceGeneration &&
+			(!UUID.test(sourceGeneration) || sourceGeneration === input.generation)) ||
 		!Number.isSafeInteger(input.size) ||
 		input.size < 0 ||
 		input.size > MAX_STORED_BYTES ||
-		(input.companyId != null && !/^[a-zA-Z0-9_-]{1,100}$/.test(input.companyId)) ||
+		(companyId !== null && companyId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(companyId)) ||
 		!metadata ||
 		typeof metadata !== "object" ||
 		Array.isArray(metadata) ||
@@ -153,16 +155,20 @@ function assertInput(input: MirrorIntentInput) {
 		throw new Error("Invalid file storage intent")
 	if (input.operation === "put") {
 		if (
-			!input.sha256 ||
-			!/^[a-f0-9]{64}$/.test(input.sha256) ||
+			!sha256 ||
+			!/^[a-f0-9]{64}$/.test(sha256) ||
 			!input.size ||
-			!input.contentType ||
-			input.contentType.length > 255 ||
-			/[\r\n]/.test(input.contentType) ||
-			input.sourceGeneration != null
+			!contentType ||
+			contentType.length > 255 ||
+			/[\r\n]/.test(contentType) ||
+			hasSourceGeneration
 		)
 			throw new Error("Invalid file storage intent")
-	} else if (input.size !== 0 || input.sha256 != null || input.contentType != null) {
+	} else if (
+		input.size !== 0 ||
+		(sha256 !== null && sha256 !== undefined) ||
+		(contentType !== null && contentType !== undefined)
+	) {
 		throw new Error("Invalid file deletion intent")
 	}
 }
@@ -268,8 +274,9 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 			)
 		const existing = await read()
 		if (existing.rows.length !== 1) throw new MirrorCloudDestinationMismatchError()
-		if (existing.rows[0]?.cloud_destination_fingerprint === fingerprint) return
-		if (existing.rows[0]?.cloud_destination_fingerprint != null)
+		const existingFingerprint = existing.rows[0]?.cloud_destination_fingerprint
+		if (existingFingerprint === fingerprint) return
+		if (existingFingerprint !== null && existingFingerprint !== undefined)
 			throw new MirrorCloudDestinationMismatchError()
 		// The first correctly configured deployment claims the shared destination.
 		// Later nodes cannot silently replace it. Only a digest is persisted.

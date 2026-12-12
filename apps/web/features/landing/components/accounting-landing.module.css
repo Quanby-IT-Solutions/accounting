@@ -1,33 +1,8 @@
-@font-face {
-	font-family: "Landing Roobert";
-	src: url("/fonts/landing/roobert-medium.woff2") format("woff2");
-	font-style: normal;
-	font-weight: 500;
-	font-display: swap;
-}
-@font-face {
-	font-family: "Landing Inter";
-	src: url("/fonts/landing/inter-variable-latin-ext.woff2") format("woff2");
-	font-style: normal;
-	font-weight: 400 500;
-	font-display: swap;
-	unicode-range: U+20B1;
-}
-@font-face {
-	font-family: "Landing Inter";
-	src: url("/fonts/landing/inter-variable.woff2") format("woff2");
-	font-style: normal;
-	font-weight: 400 500;
-	font-display: swap;
-	unicode-range:
-		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-		U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
 .shell {
-	--landing-font: "Landing Inter", Inter, sans-serif;
-	--landing-heading-font: "Landing Roobert", "Landing Inter", sans-serif;
-	--landing-radius: var(--radius);
-	--landing-control-radius: var(--landing-radius);
+	--landing-font: var(--brand-body-font);
+	--landing-heading-font: var(--brand-heading-font);
+	--landing-radius: var(--radius-panel);
+	--landing-control-radius: var(--radius);
 	--landing-content-width: 1256px;
 	--landing-page-gutter: 64px;
 	--landing-section-gap: clamp(72px, 7.2vw, 104px);
@@ -41,14 +16,14 @@
 	--landing-panel-bg: color-mix(in oklch, var(--card) 58%, var(--background));
 	--landing-surface-border: color-mix(in oklch, var(--primary) 14%, var(--border));
 	--landing-surface-shadow:
-		0 1px 2px color-mix(in oklch, var(--brand-navy) 4%, transparent),
-		0 18px 44px -26px color-mix(in oklch, var(--brand-navy) 24%, transparent),
+		0 1px 2px color-mix(in oklch, var(--brand-forest) 4%, transparent),
+		0 18px 44px -26px color-mix(in oklch, var(--brand-forest) 24%, transparent),
 		inset 0 1px 0 color-mix(in oklch, var(--background) 85%, transparent);
 	--landing-bg: var(--background);
 	--landing-soft: var(--muted);
 	--landing-on-action: var(--primary-foreground);
-	--landing-glow-blue: color-mix(in oklch, var(--primary) 11%, transparent);
-	--landing-glow-navy: color-mix(in oklch, var(--brand-navy) 7%, transparent);
+	--landing-glow-primary: color-mix(in oklch, var(--primary) 11%, transparent);
+	--landing-glow-forest: color-mix(in oklch, var(--brand-forest) 7%, transparent);
 	--landing-glow-warm: transparent;
 	--landing-glow-edge: color-mix(in oklch, var(--primary) 16%, var(--border));
 	--landing-header-height: 92px;
@@ -70,9 +45,9 @@
 	background: var(--landing-bg);
 }
 :global(.dark) .shell {
-	--landing-glow-blue: color-mix(in oklch, var(--primary) 15%, transparent);
-	--landing-glow-navy: color-mix(in oklch, var(--brand-navy) 14%, transparent);
-	--landing-panel-bg: color-mix(in oklch, var(--brand-navy) 14%, var(--card));
+	--landing-glow-primary: color-mix(in oklch, var(--primary) 15%, transparent);
+	--landing-glow-forest: color-mix(in oklch, var(--brand-forest) 14%, transparent);
+	--landing-panel-bg: color-mix(in oklch, var(--brand-forest) 14%, var(--card));
 	--landing-surface-shadow:
 		0 1px 2px #00000030, 0 20px 48px -26px #00000080,
 		inset 0 1px 0 color-mix(in oklch, var(--foreground) 7%, transparent);
@@ -163,9 +138,7 @@
 .brand [data-slot="qaccounting-brand"] {
 	max-width: 100%;
 }
-.brand [data-slot="brand-name"] {
-	line-height: 1.2;
-}
+
 .desktopNav {
 	display: flex;
 	align-items: center;
@@ -270,7 +243,7 @@
 	z-index: -2;
 	inset: 0;
 	content: "";
-	background: radial-gradient(ellipse at 75% 55%, var(--landing-glow-blue), transparent 62%);
+	background: radial-gradient(ellipse at 75% 55%, var(--landing-glow-primary), transparent 62%);
 	pointer-events: none;
 }
 .hero::after {
@@ -324,7 +297,7 @@
 			color-mix(in oklch, var(--primary) 20%, transparent),
 			transparent 55%
 		),
-		radial-gradient(ellipse at 72% 35%, var(--landing-glow-navy), transparent 60%);
+		radial-gradient(ellipse at 72% 35%, var(--landing-glow-forest), transparent 60%);
 	filter: blur(32px);
 }
 .heroEyebrow {
@@ -483,8 +456,8 @@
 	z-index: -1;
 	inset: 0;
 	background:
-		radial-gradient(ellipse at 15% 120%, var(--landing-glow-blue), transparent 60%),
-		radial-gradient(ellipse at 90% 130%, var(--landing-glow-navy), transparent 65%);
+		radial-gradient(ellipse at 15% 120%, var(--landing-glow-primary), transparent 60%),
+		radial-gradient(ellipse at 90% 130%, var(--landing-glow-forest), transparent 65%);
 	pointer-events: none;
 }
 .ctaInner {
@@ -619,16 +592,7 @@
 	.navActions {
 		gap: 5px;
 	}
-	.brand [data-slot="brand-logo"] {
-		width: 32px;
-		height: 32px;
-	}
-	.brand [data-slot="brand-name"] {
-		font-size: 12px;
-	}
-	.brand [data-slot="brand-tagline"] {
-		font-size: 6.5px;
-	}
+
 	.themeToggle,
 	.menuToggle {
 		width: 30px;
@@ -735,16 +699,7 @@
 	.brand [data-slot="qaccounting-brand"] {
 		gap: 6px;
 	}
-	.brand [data-slot="brand-logo"] {
-		width: 27px;
-		height: 27px;
-	}
-	.brand [data-slot="brand-name"] {
-		font-size: 11px;
-	}
-	.brand [data-slot="brand-tagline"] {
-		font-size: 5.5px;
-	}
+
 	.hero {
 		padding-inline: 0;
 	}

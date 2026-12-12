@@ -5,6 +5,7 @@
  */
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import { AUDIT_PAGE_DENIAL, recordPageDenial } from "@/common/security/audit-page-denial"
 
@@ -21,6 +22,7 @@ jest.mock("@repo/db/schema-capability", () => ({
 	DATABASE_UPDATE_MESSAGE: "Database update required",
 	schemaCapability: jest.fn(async () => ({ birFunctional: true, branchSeries: true })),
 }))
+jest.mock("@/common/audit/record-workspace-audit", () => ({ recordWorkspaceAudit: jest.fn() }))
 jest.mock("@/common/security/actor-policy", () => ({
 	requireCompanyActor: jest.fn(),
 	canWriteCompanyAccounting: jest.fn(),
@@ -45,20 +47,35 @@ jest.mock("@thallesp/nestjs-better-auth", () => ({
 
 type Query = ReturnType<PgDialect["sqlToQuery"]>
 
-/** `existing` is the branch's current series code; `used` whether it has issued or configured numbers. */
-function fixture({ existing = "001", used = false, found = true } = {}) {
+/**
+ * `existing` is the branch's current series code; `used` whether it has issued
+ * or configured numbers; `busy` whether a series save holds the series lock.
+ *
+ * Since the electronic-invoicing merge (2026-12-13) the save is one audited
+ * transaction: it locks the branch row, checks a code change, then updates.
+ */
+function fixture({ existing = "001", used = false, found = true, busy = false } = {}) {
 	jest
 		.mocked(requireCompanyActor)
 		.mockResolvedValue({ id: "admin", companyId: "company-a", isAdmin: true } as never)
+	const saved = {
+		id: 7,
+		code: `00${existing}`,
+		name: "Branch",
+		address: "Address",
+		seriesCode: existing,
+		tinBranchSuffix: "00001",
+		isHeadOffice: false,
+	}
 	const queries: Query[] = []
 	const execute = jest.fn(async (statement: Parameters<PgDialect["sqlToQuery"]>[0]) => {
 		const query = new PgDialect().sqlToQuery(statement)
 		queries.push(query)
-		if (query.sql.includes("COALESCE(series_code, code) IN"))
-			return found && query.params.includes(existing) ? [{ id: 7 }] : []
-		if (query.sql.includes("SELECT id FROM branches")) return found ? [{ id: 7 }] : []
-		if (query.sql.includes("AS code FROM branches")) return [{ code: existing }]
+		if (query.sql.includes("FROM branches") && query.sql.includes("FOR UPDATE"))
+			return found ? [saved] : []
+		if (query.sql.includes("pg_try_advisory_xact_lock")) return [{ locked: !busy }]
 		if (query.sql.includes("AS used")) return [{ used }]
+		if (query.sql.includes("UPDATE branches")) return [saved]
 		return []
 	})
 	const database = {
@@ -96,7 +113,9 @@ describe("branch edits and the issued counter", () => {
 		for (const query of f.queries)
 			expect(query.sql).not.toMatch(/document_series|next_no|sales_invoice/)
 		expect(f.writes()[0]!.params).toContain("00009")
-		expect(f.database.transaction).not.toHaveBeenCalled()
+		// The code is unchanged: the series lock and the usage check are not needed.
+		expect(f.queries.some(query => query.sql.includes("pg_try_advisory_xact_lock"))).toBe(false)
+		expect(recordWorkspaceAudit).toHaveBeenCalledTimes(1)
 	})
 
 	it("refuses a new series code on a branch with a series or issued numbers", async () => {
@@ -104,10 +123,19 @@ describe("branch edits and the issued counter", () => {
 		await expect(f.service.saveBranch({ ...edit, code: "002" }, "admin")).rejects.toThrow(
 			/series code cannot change/
 		)
-		// Only the guarded update ran, and it matched no row.
-		expect(f.writes()).toHaveLength(1)
-		expect(f.writes()[0]!.sql).toContain("COALESCE(series_code, code) IN")
-		expect(f.queries[2]!.params).toEqual(["invoice-series-config:company-a"])
+		// Nothing was written or audited; the series lock was taken for the check.
+		expect(f.writes()).toHaveLength(0)
+		expect(recordWorkspaceAudit).not.toHaveBeenCalled()
+		expect(f.queries[1]!.sql).toContain("pg_try_advisory_xact_lock")
+		expect(f.queries[1]!.params).toEqual(["invoice-series-config:company-a"])
+	})
+
+	it("refuses a new series code while a series save holds the series lock", async () => {
+		const f = fixture({ busy: true })
+		await expect(f.service.saveBranch({ ...edit, code: "002" }, "admin")).rejects.toMatchObject({
+			status: 409,
+		})
+		expect(f.writes()).toHaveLength(0)
 	})
 
 	it("lets an unused branch change its code", async () => {
@@ -121,7 +149,8 @@ describe("branch edits and the issued counter", () => {
 	it("answers not found for another company's branch and writes nothing more", async () => {
 		const f = fixture({ found: false })
 		await expect(f.service.saveBranch(edit, "admin")).rejects.toThrow(/not found/)
-		expect(f.database.transaction).not.toHaveBeenCalled()
+		expect(f.writes()).toHaveLength(0)
+		expect(recordWorkspaceAudit).not.toHaveBeenCalled()
 	})
 })
 

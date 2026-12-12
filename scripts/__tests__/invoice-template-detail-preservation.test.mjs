@@ -93,24 +93,31 @@ for (const [templateType, amountKey, label] of [
 	})
 }
 
-test("recorded branch and buyer reference details are printed and escaped", () => {
+test("registered seller identity prints without internal branch labels or Sold To terms", () => {
 	const html = buildReceiptDocumentMarkup(
 		{
 			...receipt,
 			branchName: "East <Branch>",
 			sellerBranchCode: "00001",
 			branchAddress: "Recorded address",
+			sellerRegisteredName: "Registered <Seller>",
+			sellerAddress: "Registered branch address",
+			sellerTin: "123-456-789-00001",
 			terms: "Net 30",
 			businessStyle: "Buyer <Trade>",
 			customerAccountNo: "AC-0042",
 		},
 		DEFAULT_RECEIPT_TEMPLATE
 	)
-	assert.match(html, /East &lt;Branch&gt;/)
+	const header = html.match(/<header class="qb-receipt-header">([\s\S]*?)<\/header>/)[1]
+	const soldTo = html.match(/<section class="qb-receipt-sold-to">([\s\S]*?)<\/section>/)[1]
+	assert.match(header, /Registered &lt;Seller&gt;/)
+	assert.match(header, /Registered branch address/)
+	assert.match(header, /123-456-789-00001/)
+	assert.doesNotMatch(header, /East &lt;Branch&gt;|TIN branch code|Branch 001/i)
 	assert.match(html, /Business Style/)
 	assert.match(html, /Buyer &lt;Trade&gt;/)
 	assert.match(html, /Account No\./)
 	assert.match(html, /AC-0042/)
-	assert.match(html, /Terms/)
-	assert.match(html, /Net 30/)
+	assert.doesNotMatch(soldTo, /Terms|Net 30/)
 })

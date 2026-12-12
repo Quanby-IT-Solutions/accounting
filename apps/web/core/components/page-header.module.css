@@ -47,7 +47,7 @@
 
 .actions :global([data-slot="button"]) {
 	min-height: 36px;
-	border-radius: 9px;
+	border-radius: var(--radius-control);
 }
 
 @media (max-width: 1199px) {

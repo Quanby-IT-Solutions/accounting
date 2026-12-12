@@ -128,6 +128,7 @@ test("the account-menu Invoice Setup action opens the canonical view for existin
 		"next-themes": { useTheme: () => ({ theme: "light", setTheme() {} }) },
 		"@hugeicons/core-free-icons": names,
 		"@hugeicons/react": { HugeiconsIcon: "HugeiconsIcon" },
+		"@repo/contracts": routes,
 		"@/core/components/ui/avatar": names,
 		"@/core/components/ui/dropdown-menu": names,
 		"@/core/components/ui/sidebar": new Proxy(
@@ -164,19 +165,15 @@ test("the new page reuses the compatible template view without changing old dest
 	assert.equal(page.default, existing)
 })
 
-test("Invoice Setup has a destination loading boundary and is recognized as setup navigation", () => {
+test("Invoice Setup has the branded route loader and is recognized as setup navigation", () => {
 	const catalog = load("apps/web/core/components/loading/workspace-loading-catalog.ts")
 	assert.equal(catalog.getWorkspaceLoadingSpec(setup).title, "Invoice Setup")
 	assert.equal(catalog.getWorkspaceLoadingSpec(setup).setupVariant, "template")
+	const InvoiceLogoLoader = () => null
 	const boundary = load("apps/web/app/(site)/(workspace)/accounting/invoice-setup/loading.tsx", {
-		"@/core/components/loading/workspace-page-skeleton": {
-			WorkspacePageSkeleton: "WorkspacePageSkeleton",
-		},
-		"../components/setup-loading-skeleton": { SetupLoadingSkeleton: "SetupLoadingSkeleton" },
-	}).default()
-	assert.equal(boundary.type, "SetupLoadingSkeleton")
-	assert.equal(boundary.props.mode, "workspace")
-	assert.equal(boundary.props.title, "Invoice Setup")
+		"@/core/components/loading/invoice-logo-loader": { InvoiceLogoLoader },
+	}).default
+	assert.equal(boundary, InvoiceLogoLoader)
 	const completion = load("apps/web/core/lib/setup-completion.ts", {
 		"react": { cache: fn => fn },
 		"next/navigation": { unstable_rethrow() {} },

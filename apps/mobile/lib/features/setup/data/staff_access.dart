@@ -22,6 +22,10 @@ const staffPageGroups = <(String, List<StaffPage>)>[
     [
       StaffPage(dashboardPage, 'Dashboard'),
       StaffPage('/account', 'My Account'),
+      // Added with the electronic-invoicing merge (2026-12-13): the server
+      // opens these two to every account, and lists them as staff pages.
+      StaffPage('/accounting/support-tickets', 'Support'),
+      StaffPage('/accounting/service-notices', 'Service Notices'),
       StaffPage('/accounting', 'Accounting'),
     ],
   ),
