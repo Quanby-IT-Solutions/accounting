@@ -88,7 +88,8 @@ void main() {
       ]) {
         expect(access.can(key), isTrue, reason: key);
       }
-      expect(access.can(Capability.collectionPaymentRecord), isFalse);
+      // COL-1: an administrator in a branch may collect (was gated).
+      expect(access.can(Capability.collectionPaymentRecord), isTrue);
       // "All branches" cannot draft (P04).
       final all = await AccessRepository(client.dio).load(workspace());
       expect(all.can(Capability.invoiceDraftWrite), isFalse);

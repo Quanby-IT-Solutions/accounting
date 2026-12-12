@@ -1,0 +1,21 @@
+# Collections scope (PRD D1, COL-1)
+
+**Approved by the product owner in chat on 2026-12-12** ("alright please proceed", answering the COL-1 scope question). This approval opens the COL epic, which PRD D1 had gated.
+
+## In scope for COL-1
+
+- **What:** a collection recorded against one issued **charge** invoice that still has a balance (`payments.create`, `POST /api/v1/payments`). Only this route of the payments contract is mounted.
+- **Tenders:** cash, card, bank transfer, e-wallet and check. Every non-cash tender needs its reference number and must equal the amount applied. Only cash can be over-tendered, and the excess is the change. On-account and mixed tender are not collections: a mixed payment is recorded as one collection per tender.
+- **Partial payments:** allowed. The amount applied plus the withholding can't be more than the balance.
+- **Withholding (CWT):** entered as its own amount, separate from the cash, and capped at the invoice's unsettled withholding. Refunding withholding is not allowed.
+- **Fields kept apart:** cash or amount received, amount applied, change and withholding.
+- **Dates, numbers and receiver:** the server stamps the received date (Asia/Manila), allocates the receipt and records the session user as the receiver (P02, P06, P07). The app sends none of them.
+- **Access:** write authority on `/accounting/sales-invoice` (either invoice grant), a concrete branch, and the invoice in that company and branch. "All branches" can't collect (P04). A refused request is audited (module `payments`, entity "Collection", P15).
+- **Write safety (RF-3):** an `Idempotency-Key` on every request. The same key and body give one payment; a changed body is a 409.
+- **Offline:** never. The balance is read fresh, and nothing is queued (P12).
+
+## Not in scope
+
+- Payment history and receipts as their own screen, plus the receipt PDF (COL-2).
+- Acknowledgement receipts, QLegal payments, reconciliation and payment reversal (`payments.acknowledge`, `recordQlegalPayment`, `updateReconciliation`, `reverse`), and `payments.list` / `payments.get`. These stay gated (REL-1).
+- Collections on cash sales (they are settled at issue) and on historical invoices from the app.

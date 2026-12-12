@@ -104,15 +104,13 @@ void main() {
     });
 
     test(
-      'a business administrator in a concrete branch gets every key but collections',
+      // COL-1: collections are no longer gated (was "every key but collections").
+      'a business administrator in a concrete branch gets every key',
       () {
         final keys = computeCapabilities(_facts());
         expect(
           keys,
-          Capability.all.difference({
-            Capability.collectionPaymentRecord,
-            Capability.workspaceCompanySwitch,
-          }),
+          Capability.all.difference({Capability.workspaceCompanySwitch}),
         );
       },
     );
@@ -185,11 +183,15 @@ void main() {
       },
     );
 
-    test('collections stay gated whatever the grants', () {
+    // COL-1 replaces "collections stay gated whatever the grants": the key
+    // follows the server's rule for `POST /payments`.
+    test('collections need invoice write authority in a concrete branch', () {
       expect(
-        computeCapabilities(
-          _facts(routes: {..._adminRoutes, '/accounting/payments'}),
-        ),
+        computeCapabilities(_facts()),
+        contains(Capability.collectionPaymentRecord),
+      );
+      expect(
+        computeCapabilities(_facts(routes: {'/accounting/payments'})),
         isNot(contains(Capability.collectionPaymentRecord)),
       );
     });

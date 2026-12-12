@@ -111,12 +111,7 @@ const gatedOperations = [
     '/payments/{id}',
     GatedFeature.collections,
   ),
-  GatedOperation(
-    'payments.create',
-    'POST',
-    '/payments',
-    GatedFeature.collections,
-  ),
+  // COL-1 opened `payments.create` (`POST /payments`); the rest stay gated.
   GatedOperation(
     'payments.acknowledge',
     'POST',
@@ -150,7 +145,9 @@ const gatedPathFragments = [
   'offline-serial-sync',
   'quanby-platform-fees',
   '/qlegal/',
-  '/payments',
+  // COL-1: `POST /payments` is open, so only the gated sub-paths are banned
+  // here; `GET /payments` stays gated in [gatedOperations].
+  '/payments/',
 ];
 
 /// Words that would name a gated feature in a route or destination.

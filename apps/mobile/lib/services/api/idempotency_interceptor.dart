@@ -113,6 +113,12 @@ enum WriteOperation {
   /// refund, and a changed body is a 409 (`refund-request.e2e-spec.ts`).
   creditRefundRequest('credit.refundRequest', replaySafe: true),
 
+  /// COL-1: records one collection on an issued invoice (`POST /payments`).
+  /// The `operation_record` UUID is the key. Replay-safe: the same key and
+  /// body give one payment and the same answer, and a changed body is a 409
+  /// (`collection-record.e2e-spec.ts`).
+  collectionRecord('collection.record', replaySafe: true),
+
   /// OFF-3: syncs one offline draft (`POST /offline/sync`, the original
   /// `mutationId`, `createdAt`, `offlineReference` and stored payload). The
   /// draft's UUID is the key. Replay-safe: the same operation gives one

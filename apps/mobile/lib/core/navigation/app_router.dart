@@ -32,6 +32,7 @@ import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/collections/presentation/screens/collection_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_request_screen.dart';
@@ -657,6 +658,18 @@ final invoiceChildRoutes = <RouteBase>[
               buyerHint: state.extra is String ? state.extra as String : null,
             );
     },
+    routes: [
+      // Collect a payment on a charge invoice (COL-1).
+      GoRoute(
+        path: 'collect',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          return id == null || id <= 0
+              ? const StateView(ViewState.failed)
+              : CollectionScreen(invoiceId: id);
+        },
+      ),
+    ],
   ),
 ];
 

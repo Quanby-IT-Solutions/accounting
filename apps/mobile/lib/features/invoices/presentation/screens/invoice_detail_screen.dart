@@ -10,6 +10,8 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/collections/data/collection.dart';
+import 'package:mobile/features/collections/presentation/widgets/collect_payment_button.dart';
 import 'package:mobile/features/delivery/data/buyer_link.dart';
 import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
@@ -79,6 +81,12 @@ class InvoiceDetailScreen extends ConsumerWidget {
               actionAvailability(access, Capability.invoiceDeliverySend) !=
                   ActionAvailability.hidden)
             BuyerLinkButton(invoiceId: invoice.id),
+          // COL-1: an issued charge invoice with a balance takes a
+          // collection; the form reads the balance fresh again.
+          if (canCollect(invoice) &&
+              actionAvailability(access, Capability.collectionPaymentRecord) !=
+                  ActionAvailability.hidden)
+            CollectPaymentButton(invoiceId: invoice.id),
         ];
         return ActionFooterLayout(
           actions: actions,

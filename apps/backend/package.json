@@ -150,6 +150,7 @@
 		},
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^@repo/contracts/payments-contract$": "<rootDir>/../../../packages/contracts/src/modules/v1/payments/payments.contract.ts",
 			"^@repo/contracts/product-identity$": "<rootDir>/../../../packages/contracts/src/product-identity.ts",
 			"^@repo/contracts/offline-invoice$": "<rootDir>/../../../packages/contracts/src/offline-invoice.ts",
 			"^@repo/contracts/offline-serial-reconcile$": "<rootDir>/../../../packages/contracts/src/offline-serial-reconcile.ts",

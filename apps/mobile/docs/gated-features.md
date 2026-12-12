@@ -15,7 +15,7 @@ Also out of scope (guide §1): retired procurement, purchasing, payroll, general
 
 ## Gated backlog
 
-**Collections (M12, F4, G03, PRD D1).** The `payments` contract exists, but no controller is mounted. The FND-1 artifact marks `payments.*` as not mounted. COL-1 and COL-2 start only after product approves the scope and the backend exposes the API.
+**Collections (M12, F4, G03, PRD D1).** Product approved the COL-1 scope on 2026-12-12 (`docs/collections-scope.md`). COL-1 mounts **only** `payments.create` (`POST /payments`) and removed it from the gate list. Every other `payments.*` route stays gated until COL-2 or later.
 
 ## Gated operations (REL-1)
 
@@ -29,7 +29,7 @@ them. The list lives in `apps/mobile/test/gated_operations.dart`.
 | 3 | `einvoiceFunctional.reserveOfflineBlock` | `POST /einvoice/offline-blocks` (reading the historical blocks, `GET`, is allowed: OFF-6) |
 | 3 | `einvoiceFunctional.syncOfflineSerial` | `POST /einvoice/offline-serial-sync` (offline drafts sync through `POST /offline/sync`, OFF-3, and stay drafts) |
 | 5 | `salesInvoices.recordQlegalPlatformFee`, `recordQlegalSalesInvoice`, `recordQlegalServiceInvoice`, `getQlegalInvoicePdf` | `POST /sales-invoice-official-receipt/quanby-platform-fees`, `POST …/qlegal/sales-invoices`, `POST …/qlegal/service-invoices`, `GET …/qlegal/service-invoices/{id}/pdf` |
-| Backlog | `payments.list`, `get`, `create`, `acknowledge`, `recordQlegalPayment`, `updateReconciliation`, `reverse` | `/payments…` |
+| Backlog | `payments.list`, `get`, `acknowledge`, `recordQlegalPayment`, `updateReconciliation`, `reverse` (`create` opened by COL-1) | `GET /payments`, `/payments/…` |
 
 Items 2, 4 and 6 have no operation of their own. They are checked in the
 app instead:

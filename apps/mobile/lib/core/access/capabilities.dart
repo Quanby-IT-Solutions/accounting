@@ -60,7 +60,8 @@ abstract final class Capability {
   static const downtimeReportView = 'downtime.report.view';
   static const downtimePaperRecord = 'downtime.paper.record';
 
-  /// Gated (COL-1): never granted until product approves collections.
+  /// COL-1: record a collection on an issued invoice (`payments.create`),
+  /// on the scope approved in `docs/collections-scope.md`.
   static const collectionPaymentRecord = 'collection.payment.record';
 
   static const all = {
@@ -234,7 +235,13 @@ Set<String> computeCapabilities(AccessFacts facts) {
         f.write(GrantRoutes.downtimeReport) ||
         f.write(GrantRoutes.salesInvoice) ||
         f.write(GrantRoutes.manualInvoices),
-    Capability.collectionPaymentRecord: false,
+    // COL-1, the server's rule for `POST /payments`: write authority on
+    // `/accounting/sales-invoice` (opened by either invoice grant, as for
+    // credits) in a concrete branch; "All branches" cannot collect (P04).
+    Capability.collectionPaymentRecord:
+        f.concreteBranch &&
+        (f.write(GrantRoutes.salesInvoice) ||
+            f.write(GrantRoutes.salesInvoiceOfficialReceipt)),
   };
   return {
     for (final row in rows.entries)

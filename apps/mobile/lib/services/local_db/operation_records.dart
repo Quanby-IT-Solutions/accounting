@@ -112,6 +112,29 @@ class OperationRecordStore {
     )..where((t) => t.operationUuid.equals(uuid))).getSingleOrNull();
   }
 
+  /// COL-1: this context's [operation] records that never got an answer
+  /// (`pending` or `unknown`), oldest first. A write whose outcome is
+  /// uncertain is reconciled before another of its kind is allowed.
+  Future<List<OperationRecord>> unresolved(
+    CacheContext context,
+    WriteOperation operation,
+  ) async {
+    final db = await _database(context);
+    final owner = contextJson(context);
+    return (db.select(db.operationRecords)
+          ..where(
+            (t) =>
+                t.kind.equals(operation.id) &
+                t.contextJson.equals(owner) &
+                t.state.isIn([
+                  OperationState.pending.name,
+                  OperationState.unknown.name,
+                ]),
+          )
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+        .get();
+  }
+
   /// The stored payload of [record], exactly as it was first sent.
   static Map<String, Object?> payloadOf(OperationRecord record) =>
       Map<String, Object?>.from(jsonDecode(record.payloadJson) as Map);

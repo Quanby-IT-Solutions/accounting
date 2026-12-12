@@ -1417,6 +1417,12 @@ export class PaymentsService {
 		})
 	}
 
+	/** COL-1: the company and branch of an invoice, for the workspace check. */
+	async invoiceWorkspace(id: number): Promise<{ companyId: string; branchId: number | null }> {
+		const invoice = await this.getInvoice(id)
+		return { companyId: invoice.companyId, branchId: invoice.branchId ?? null }
+	}
+
 	private async getInvoice(id: number, client: any = this.db, lock = false) {
 		const query = client.select().from(salesInvoices).where(eq(salesInvoices.id, id)).limit(1)
 		const [invoice] = await (lock ? query.for("update") : query)
