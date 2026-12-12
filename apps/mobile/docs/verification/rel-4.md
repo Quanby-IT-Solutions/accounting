@@ -104,11 +104,9 @@ GB, owner's approval).
 | iOS | `workspace_cache_test` | **4 of 4** |
 | iOS | `accessibility_sweep_test` | 51 screens; 4 of 6 tests passed. 2 violations: BUG-REL4-4, and BUG-REL4-5 (a branch-series card 0.2 points tall at one scroll step) |
 
-**The accessibility row is FAIL on both platforms (AC4):**
-- it links BUG-REL4-3, -4 and -5, and stays FAIL until they are fixed and
-  the sweep passes again;
-- all three are in PR #44's new code, which REL-4 did not change (noted
-  here, not reworked).
+**The accessibility row was FAIL on both platforms at this point (AC4)**,
+linking BUG-REL4-3, -4 and -5 until they were fixed. See "Fixes on the
+merged code and the final re-run" below.
 
 **AC4 holds:**
 - the row has its result, its evidence and its bugs;
@@ -125,7 +123,7 @@ GB, owner's approval).
 | Red checks | Nested message removed: 1 failed. Mounted check removed: 1 failed. Both restored and passing |
 | Device matrix, Android | all 29 rows PASS before the merge (12 files; final runs above) |
 | Device matrix, iOS | 28 PASS, 1 N/A (approved deep links) before the merge |
-| Merged code (`c6866ef7`), both platforms | register and protected storage PASS; accessibility row FAIL with BUG-REL4-3/-4/-5 linked |
+| Merged code (`744a7f37` + REL-4 fixes), both platforms | every row PASS (iOS: approved deep links N/A); the accessibility sweep is clean on both |
 | Backend, contracts, `ci-unit-tests.sh` | not run: nothing outside `apps/mobile` changed |
 
 ## Gaps
@@ -155,9 +153,56 @@ GB, owner's approval).
   `rel4-accounts.json` holds only the synthetic accounts of the deleted
   sandbox.
 
+## Fixes on the merged code and the final re-run
+
+The redesign's regressions found by the sweep were fixed in REL-4 (the row
+must pass, AC4), each with a test and a red check:
+
+- **BUG-REL4-3 (keyboard order):** Tab reached only the first invoice row,
+  then the tabs. A dump of each Tab press showed the cause: the shell's Tab
+  action (`_ShellTraversal`) called `requestFocus()` without scrolling the
+  focus into view, so a lazy list never built its later rows. It now moves
+  focus through `FocusTraversalPolicy.defaultTraversalRequestFocusCallback`
+  (it scrolls to the end when going forward, the start when going back).
+- **BUG-REL4-4 (keyboard overflow):** the redesigned shell's large
+  tab-root title sits fixed above the page. Under 480 points above the
+  keyboard, `AppScreenTitle` now stays but is compact (one line, the
+  sub-screen style, no kicker or date line). It rebuilds on keyboard changes
+  through `ViewHeightBuilder`.
+- **BUG-REL4-5:** a sweep artefact. A card cut by the viewport edge (0.2
+  points visible) was judged as a small target. The sweep now scrolls on (at
+  least 80 points, more than a whole target) and judges again; anything
+  still too small is reported.
+
+**Device tests the redesign broke (selectors only, every check kept):**
+- `workspace_switch_test` looks in the header's `WorkspacePill`, not the
+  removed `WorkspaceBanner`.
+- Its keyboard case follows the new reading order: Switch, then the theme
+  button on the same row, and Shift+Tab back to Switch.
+- `invoice_register_test` waits for the Filters button.
+
+| Platform | File | Result (code `744a7f37` with the fixes) |
+| --- | --- | --- |
+| Android | `accessibility_sweep_test` | **6 of 6, 51 screens, 0 violations**; 0 Flutter errors in logcat |
+| Android | `workspace_switch_test` | **6 of 6** |
+| Android | `invoice_register_test` | **3 of 3** |
+| iOS | `accessibility_sweep_test` | **6 of 6, 51 screens, 0 violations** |
+| iOS | `workspace_switch_test` | **6 of 6** |
+| iOS | `invoice_register_test` | **3 of 3** |
+
+- **Unit:** `release_matrix_a11y_test`, 3 tests. **Red checks:** without
+  the traversal callback, the Tab test fails; without the compact title,
+  the overflow test fails.
+- **Whole suite:** 1409 passed, 1 failed (the pre-existing
+  `offline_draft_test`).
+
+**The matrix on the merged code:**
+- **Android:** all 29 rows PASS.
+- **iOS:** 28 PASS, 1 N/A (approved deep links).
+
 ## Verified code
 
-- **Re-verified at:** `c6866ef7`, which includes PR #44.
+- **Re-verified at:** `c6866ef7`, which includes PR #44, and finally on `744a7f37` with the REL-4 fixes.
 - **Merged later:** PR #45 (keep a scan link's destination on a cold start,
   R3-F1). It touches the "Approved deep links" row, and its own tests cover
   it.

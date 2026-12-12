@@ -242,21 +242,6 @@ void main() {
     reported.clear();
   }
 
-  Future<void> guidelines(WidgetTester tester, String where) async {
-    for (final (name, guideline) in [
-      ('tap target', androidTapTargetGuideline),
-      ('label', labeledTapTargetGuideline),
-    ]) {
-      final result = await guideline.evaluate(tester);
-      if (!result.passed) {
-        violations.add(
-          '$where: $name: '
-          '${(result.reason ?? '').split('\n').where((l) => l.trim().isNotEmpty).take(4).join(' / ')}',
-        );
-      }
-    }
-  }
-
   /// The largest vertical scrollable on screen (the page body).
   ScrollableState? body(WidgetTester tester) {
     ScrollableState? best;
@@ -273,6 +258,53 @@ void main() {
       }
     }
     return best;
+  }
+
+  /// Whether every tap-target failure in [reason] is a sliver under one
+  /// point: a target cut by the viewport edge at this scroll step, which
+  /// scrolling shows whole (REL-4, BUG-REL4-5 triage).
+  bool onlyEdgeSlivers(String reason) {
+    final rects = RegExp(
+      r'Rect\.fromLTRB\(([-\d.]+), ([-\d.]+), ([-\d.]+), ([-\d.]+)\)',
+    ).allMatches(reason).toList();
+    if (rects.isEmpty) return false;
+    return rects.every((m) {
+      final w = double.parse(m[3]!) - double.parse(m[1]!);
+      final h = double.parse(m[4]!) - double.parse(m[2]!);
+      return w < 1 || h < 1;
+    });
+  }
+
+  Future<void> guidelines(WidgetTester tester, String where) async {
+    for (final (name, guideline) in [
+      ('tap target', androidTapTargetGuideline),
+      ('label', labeledTapTargetGuideline),
+    ]) {
+      var result = await guideline.evaluate(tester);
+      if (!result.passed &&
+          name == 'tap target' &&
+          onlyEdgeSlivers(result.reason ?? '')) {
+        // Scroll on so the cut target is shown whole, and judge again.
+        final page = body(tester);
+        if (page != null) {
+          final p = page.position;
+          // More than a whole target (48): the cut one is then shown whole,
+          // or scrolled out at the top.
+          final step = p.viewportDimension / 4 < 80
+              ? 80.0
+              : p.viewportDimension / 4;
+          p.jumpTo((p.pixels + step).clamp(0, p.maxScrollExtent));
+          await tester.pump(const Duration(milliseconds: 300));
+          result = await guideline.evaluate(tester);
+        }
+      }
+      if (!result.passed) {
+        violations.add(
+          '$where: $name: '
+          '${(result.reason ?? '').split('\n').where((l) => l.trim().isNotEmpty).take(4).join(' / ')}',
+        );
+      }
+    }
   }
 
   /// Tab order: within one scrollable, the next stop is never above the last

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -211,17 +213,29 @@ class AppScreenTitle extends StatelessWidget {
 
   String get text => '$lead$emphasis';
 
+  /// REL-4: with little height above the keyboard (large text, a short
+  /// phone), the title stays but is compact (one line, the sub-screen
+  /// style, no kicker or date line), so the page below keeps its room.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ViewHeightBuilder(
+    child: const SizedBox.shrink(),
+    builder: (context, available, _) =>
+        _title(context, compact: available < ListFilterBar.compactHeight),
+  );
+
+  Widget _title(BuildContext context, {required bool compact}) {
     final theme = Theme.of(context);
-    final style = AppTypography.screenTitle(theme);
-    final top = kicker;
+    final style = compact
+        ? AppTypography.subScreenTitle(theme)
+        : AppTypography.screenTitle(theme);
+    final top = compact ? null : kicker;
+    final line = compact ? null : dateline;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         AppSpacing.s16,
-        AppSpacing.s12,
+        compact ? AppSpacing.s4 : AppSpacing.s12,
         AppSpacing.s16,
-        AppSpacing.s8,
+        compact ? AppSpacing.s4 : AppSpacing.s8,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -239,9 +253,9 @@ class AppScreenTitle extends StatelessWidget {
                       semanticsLabel: top,
                       style: AppTypography.kicker(theme),
                     ),
-                  if (dateline != null)
+                  if (line != null)
                     Text(
-                      dateline!,
+                      line,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -261,6 +275,8 @@ class AppScreenTitle extends StatelessWidget {
                       ],
                     ),
                     style: style,
+                    maxLines: compact ? 1 : null,
+                    overflow: compact ? TextOverflow.ellipsis : null,
                   ),
                 ],
               ),

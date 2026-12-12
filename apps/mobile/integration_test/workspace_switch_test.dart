@@ -22,7 +22,9 @@ import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
+// UI/UX P0: the workspace banner became the header's WorkspacePill.
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
@@ -400,7 +402,7 @@ void main() {
       expect(client.workspaceInterceptor.headers?.branch, 'all');
       expect(
         find.descendant(
-          of: find.byType(WorkspaceBanner),
+          of: find.byType(WorkspacePill),
           matching: find.text('All branches (reporting)'),
         ),
         findsOneWidget,
@@ -452,7 +454,7 @@ void main() {
       expect(staff.canSwitch, isFalse);
       expect(switchButton, findsNothing);
       expect(find.text('Switch'), findsNothing);
-      expect(find.byType(WorkspaceBanner), findsOneWidget);
+      expect(find.byType(WorkspacePill), findsOneWidget);
       expect(find.text(staff.companyName), findsOneWidget);
 
       // Sent anyway, outside the app's UI.
@@ -522,15 +524,20 @@ void main() {
       }
 
       expect(await tabTo(switchButton), isTrue, reason: 'Tab reaches Switch');
-      // Reading order: the app bar's theme button comes just before Switch.
+      // Reading order (UI/UX P0 header): Switch sits in the header's
+      // workspace pill, and the theme button follows it on the same row.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(
+        focusIn(find.byType(ThemeModeIconButton)),
+        isTrue,
+        reason: 'after Switch: the theme button',
+      );
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump();
-      expect(focusIn(find.byType(AppBar)), isTrue, reason: 'before: app bar');
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      expect(focusIn(switchButton), isTrue, reason: 'then: Switch');
+      expect(focusIn(switchButton), isTrue, reason: 'back: Switch');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await until(tester, find.text('Seller'));
       expect(find.byType(BottomSheet), findsOneWidget);
@@ -671,7 +678,7 @@ void main() {
       expect(client.workspaceInterceptor.headers?.branch, after.branchHeader);
       expect(
         find.descendant(
-          of: find.byType(WorkspaceBanner),
+          of: find.byType(WorkspacePill),
           matching: find.text(after.branchBannerLabel),
         ),
         findsOneWidget,
