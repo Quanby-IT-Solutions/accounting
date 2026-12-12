@@ -37,6 +37,8 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 
 **Account**: profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
 
+**Open-source licences** (BRAND-3): a row above Sign out, shown to every signed-in user. It needs no grant and makes no request. It opens Flutter's licence page (`showLicensePage`) over the shell; it is not a destination and has no route.
+
 ## Workspace shell
 
 Company and branch selection stay reachable from the context banner under the app bar, as on the web (M04). "All branches" is a reporting context only and never issues (P04). See `workspace-switch.md` (WSP-1).
