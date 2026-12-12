@@ -22,6 +22,7 @@ class EntityRowTile extends StatelessWidget {
     this.semanticsLabel,
     this.amountPrefix = '',
     this.footer = const [],
+    this.foreground,
   });
 
   final String title;
@@ -47,6 +48,9 @@ class EntityRowTile extends StatelessWidget {
 
   /// Extra lines under the row: tags, balances.
   final List<Widget> footer;
+
+  /// Colours the icon and title of an action row ("Sign out" in error).
+  final Color? foreground;
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +99,7 @@ class EntityRowTile extends StatelessWidget {
                       child: Icon(
                         icon,
                         size: 20,
-                        color: colors.onSurfaceVariant,
+                        color: foreground ?? colors.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -110,7 +114,9 @@ class EntityRowTile extends StatelessWidget {
                         title,
                         maxLines: stacked ? 3 : 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.rowTitle(theme),
+                        style: AppTypography.rowTitle(
+                          theme,
+                        ).copyWith(color: foreground),
                       ),
                       for (final line in [subtitle, thirdLine])
                         if (line != null)
