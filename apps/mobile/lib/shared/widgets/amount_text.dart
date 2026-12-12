@@ -13,6 +13,7 @@ class AmountText extends StatelessWidget {
     this.centsScale = 0.62,
     this.alignment = AlignmentDirectional.centerStart,
     this.semanticsLabel,
+    this.prefix = '',
   });
 
   /// A decimal string from the server ("1234567.50").
@@ -28,6 +29,9 @@ class AmountText extends StatelessWidget {
   /// Replaces what screen readers hear (defaults to the formatted amount).
   final String? semanticsLabel;
 
+  /// Words before the amount on the same line ("Net ").
+  final String prefix;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -41,14 +45,14 @@ class AmountText extends StatelessWidget {
     final whole = dot < 0 ? formatted : formatted.substring(0, dot);
     final cents = dot < 0 ? '' : formatted.substring(dot);
     return Semantics(
-      label: semanticsLabel ?? formatted,
+      label: semanticsLabel ?? '$prefix$formatted',
       excludeSemantics: true,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: alignment,
         child: Text.rich(
           TextSpan(
-            text: whole,
+            text: '$prefix$whole',
             style: base,
             children: [
               if (cents.isNotEmpty)

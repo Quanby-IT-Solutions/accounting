@@ -197,7 +197,11 @@ class AppScreenTitle extends StatelessWidget {
     required this.emphasis,
     this.kicker,
     this.trailing,
+    this.dateline,
   });
+
+  /// A sentence-case line above the title (the Dashboard's date).
+  final String? dateline;
 
   /// The plain part before the emphasised word ("Invoice ").
   final String lead;
@@ -234,6 +238,13 @@ class AppScreenTitle extends StatelessWidget {
                       top.toUpperCase(),
                       semanticsLabel: top,
                       style: AppTypography.kicker(theme),
+                    ),
+                  if (dateline != null)
+                    Text(
+                      dateline!,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   Text.rich(
                     TextSpan(

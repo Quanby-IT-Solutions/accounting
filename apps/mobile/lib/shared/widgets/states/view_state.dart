@@ -240,12 +240,16 @@ class AppErrorState extends StatelessWidget {
     this.title,
     this.message,
     this.onRetry,
+    this.retryWhenDenied = false,
   });
 
   final ViewState state;
   final String? title;
   final String? message;
   final VoidCallback? onRetry;
+
+  /// Offers Retry even on a refusal (the server may allow it later).
+  final bool retryWhenDenied;
 
   @override
   Widget build(BuildContext context) {
@@ -255,7 +259,7 @@ class AppErrorState extends StatelessWidget {
       icon: copy.icon,
       title: title ?? copy.title,
       message: message ?? copy.message,
-      action: denied || onRetry == null
+      action: denied && !retryWhenDenied || onRetry == null
           ? null
           : FilledButton(onPressed: onRetry, child: const Text('Retry')),
     );
