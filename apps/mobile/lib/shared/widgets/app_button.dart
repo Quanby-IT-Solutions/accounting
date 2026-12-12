@@ -7,61 +7,69 @@ class AppButton extends StatelessWidget {
   final bool isSecondary;
   final bool isLoading;
 
+  /// Error-filled, for actions that can't be taken back.
+  final bool isDestructive;
+
   const AppButton({
     super.key,
     required this.onPressed,
     required this.child,
     this.isSecondary = false,
     this.isLoading = false,
+    this.isDestructive = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    final color = isSecondary
+    final color = isDestructive
+        ? theme.colorScheme.error
+        : isSecondary
         ? theme.colorScheme.surfaceContainerHigh
         : theme.colorScheme.primary;
-    final onColor = isSecondary
+    final onColor = isDestructive
+        ? theme.colorScheme.onError
+        : isSecondary
         ? theme.colorScheme.onSurface
         : theme.colorScheme.onPrimary;
 
     return Semantics(
       button: true,
       enabled: onPressed != null && !isLoading,
-      child: AnimatedContainer(
-        duration: AppMotion.durationFast,
-        curve: AppMotion.enterCurve,
-        height: 56,
-        decoration: BoxDecoration(borderRadius: AppRadii.smallRadius),
-        child: FilledButton(
-          onPressed: isLoading ? null : onPressed,
-          style: FilledButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: onColor,
-            disabledBackgroundColor: color.withValues(alpha: 0.5),
-            disabledForegroundColor: onColor.withValues(alpha: 0.5),
-            shape: RoundedRectangleBorder(borderRadius: AppRadii.smallRadius),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s24),
-            elevation: 0,
+      child: FilledButton(
+        onPressed: isLoading ? null : onPressed,
+        style: FilledButton.styleFrom(
+          // At least 52 dp; taller when large text wraps.
+          minimumSize: const Size(48, 52),
+          backgroundColor: color,
+          foregroundColor: onColor,
+          disabledBackgroundColor: color.withValues(alpha: 0.5),
+          disabledForegroundColor: onColor.withValues(alpha: 0.5),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.fieldRadius),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s24,
+            vertical: AppSpacing.s12,
           ),
-          child: isLoading
-              ? SizedBox(
-                  height: 24,
-                  width: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: onColor,
-                  ),
-                )
-              : DefaultTextStyle(
-                  style: theme.textTheme.bodyLarge!.copyWith(
-                    color: onColor,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  child: child,
-                ),
+          elevation: 0,
         ),
+        child: isLoading
+            ? SizedBox(
+                height: 24,
+                width: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: onColor,
+                ),
+              )
+            : DefaultTextStyle(
+                style: theme.textTheme.bodyLarge!.copyWith(
+                  color: onColor,
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+                child: child,
+              ),
       ),
     );
   }
