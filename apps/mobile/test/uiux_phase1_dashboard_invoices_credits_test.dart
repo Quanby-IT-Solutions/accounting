@@ -282,6 +282,18 @@ void main() {
       expect(find.byType(AppLoadingSkeleton), findsNothing);
     });
 
+    testWidgets('a filter change shows no earlier numbers while loading', (
+      tester,
+    ) async {
+      final c = await pumpDashboard(tester, server, exportDir: dir);
+      c.read(dashboardFiltersProvider.notifier).setSearch('next');
+      await tester.pump();
+      expect(find.byType(AppLoadingSkeleton), findsOneWidget);
+      expect(find.textContaining('₱'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byType(HeroSummaryCard), findsOneWidget);
+    });
+
     testWidgets('denied: a lock card, no filters or numbers', (tester) async {
       await pumpDashboard(
         tester,

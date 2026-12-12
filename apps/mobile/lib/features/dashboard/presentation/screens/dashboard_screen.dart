@@ -351,7 +351,9 @@ class _ReportView extends ConsumerWidget {
       );
     }
     final value = report.hasError ? null : report.value;
-    if (value == null) {
+    // New filters or a new workspace: the numbers on hand answer an older
+    // question, so none are shown. A refresh of the same one only dims.
+    if (value == null || report.isReloading) {
       return const AppLoadingSkeleton(layout: SkeletonLayout.dashboard);
     }
     return Column(
