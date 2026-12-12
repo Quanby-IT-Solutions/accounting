@@ -234,7 +234,9 @@ void main() {
         matching: find.text('Invoices'),
       ),
     );
-    await until(tester, find.text('Source'));
+    // The register is open: its filter sheet button is there (Status and
+    // Source moved into the sheet, UIUX-P1).
+    await until(tester, find.byTooltip('Filters'));
   }
 
   Future<void> search(WidgetTester tester, String text) async {
