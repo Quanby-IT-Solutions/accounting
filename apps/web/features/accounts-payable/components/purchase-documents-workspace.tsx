@@ -1065,6 +1065,7 @@ export default function PurchaseDocumentsWorkspace({
 						<Button
 							variant="outline"
 							size="sm"
+							nativeButton={false}
 							render={
 								<Link
 									href={
@@ -1079,7 +1080,11 @@ export default function PurchaseDocumentsWorkspace({
 						</Button>
 					)}
 					{isVoucherTab ? (
-						<Button size="sm" render={<Link href="/accounting/payments?create=1" />}>
+						<Button
+							size="sm"
+							nativeButton={false}
+							render={<Link href="/accounting/payments?create=1" />}
+						>
 							Prepare Voucher in Payments
 						</Button>
 					) : (

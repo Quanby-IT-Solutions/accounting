@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -186,7 +187,25 @@ function EmptyRow({ colSpan, message }: { colSpan: number; message: string }) {
 }
 
 export default function ReconciliationPage() {
-	const [activeTab, setActiveTab] = useState<ReconciliationTab>("sessions")
+	const router = useRouter()
+	const searchParams = useSearchParams()
+	const requestedTab = searchParams.get("tab")
+	const activeTab: ReconciliationTab =
+		requestedTab === "matching" ||
+		requestedTab === "exceptions" ||
+		requestedTab === "audit" ||
+		requestedTab === "history"
+			? requestedTab
+			: "sessions"
+	function setActiveTab(tab: ReconciliationTab) {
+		const query = new URLSearchParams(searchParams.toString())
+		if (tab === "sessions") query.delete("tab")
+		else query.set("tab", tab)
+		router.replace(
+			query.size ? `/accounting/reconciliation?${query}` : "/accounting/reconciliation",
+			{ scroll: false }
+		)
+	}
 	const [statusFilter, setStatusFilter] = useState<string>(ALL_FILTER_VALUE)
 	const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
 	const [sessionSearch, setSessionSearch] = useState("")

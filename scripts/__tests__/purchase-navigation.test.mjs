@@ -22,6 +22,7 @@ function load(path, imports = {}, appended = "") {
 		{
 			module,
 			exports: module.exports,
+			URLSearchParams,
 			require(name) {
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
 				if (Object.hasOwn(imports, name)) return imports[name]
@@ -60,6 +61,8 @@ const sidebar = load(
 		"@/features/accounting-fmis/accounting-modules": modules,
 		"@/features/accounting-fmis/bir-form-catalog": { getCompanyBirFormGroups: () => [] },
 		"@/features/client-workspaces/components/client-workspaces-provider": names,
+		"@/features/notifications/api/use-notifications": names,
+		"@/features/statutory-sales-books/statutory-books": { STATUTORY_SALES_BOOKS: [] },
 		"@/app/(site)/(workspace)/accounting/components/setup-onboarding-context": {},
 		"./nav-main": names,
 		"./nav-user": names,
@@ -67,6 +70,15 @@ const sidebar = load(
 	},
 	"\nexport { getQuanbySections, QuickSourceDocumentAction }\n"
 )
+const { activeNavigationItem } = load("apps/web/core/components/sidebar/nav-main.tsx", {
+	"react": {},
+	"next/link": names,
+	"next/navigation": names,
+	"@hugeicons/core-free-icons": names,
+	"@hugeicons/react": names,
+	"@/core/components/ui/sidebar": names,
+	"./workspace-sidebar.module.css": { default: names },
+})
 const nodes = value =>
 	Array.isArray(value)
 		? value.flatMap(nodes)
@@ -117,6 +129,44 @@ test("quick entry offers only authorized source destinations without requiring t
 		sidebar.QuickSourceDocumentAction({ role: "accountant", allowedRoutes: ["/dashboard"] }),
 		null
 	)
+})
+
+test("sidebar adds focused CAS views only when the underlying module is granted", () => {
+	const leaves = grants =>
+		sidebar
+			.getQuanbySections("accountant", "Invoice", grants, [])[0]
+			.items.flatMap(item => item.items ?? [item])
+	const tax = "/accounting/tax-management"
+	const treasury = "/accounting/treasury"
+	const ledger = "/accounting/general-ledger"
+	const invoice = "/accounting/sales-invoice"
+	const links = new Set(leaves([tax, treasury, ledger, invoice]).map(item => item.url))
+	assert(links.has(`${ledger}?view=subsidiary-ledger`))
+	assert(links.has(`${invoice}?view=electronic-sales-report`))
+	assert(links.has(`${tax}?tab=source-lines`))
+	assert(!links.has(tax))
+	assert(!links.has(`${treasury}?tab=bank-accounts`))
+	assert(!links.has("/accounting/payroll?tab=employees"))
+	const operatorLinks = new Set(
+		leaves([tax, treasury, "/superadmin/audit-trails"]).map(item => item.url)
+	)
+	assert(operatorLinks.has(tax))
+	assert(operatorLinks.has(`${treasury}?tab=bank-accounts`))
+})
+
+test("sidebar highlights the most specific link for shared pages and ignores unrelated filters", () => {
+	const items = [
+		{ url: "/accounting/payments" },
+		{ url: "/accounting/payments?instrument=check" },
+		{ url: "/accounting/payments?instrument=ada" },
+		{ url: "/accounting/payments/details" },
+	]
+	const active = (path, query) => activeNavigationItem(items, path, new URLSearchParams(query))
+	assert.equal(active("/accounting/payments", "instrument=check&search=demo"), items[1])
+	assert.equal(active("/accounting/payments", "instrument=ada"), items[2])
+	assert.equal(active("/accounting/payments", "instrument=unknown"), items[0])
+	assert.equal(active("/accounting/payments/details", "instrument=check"), items[3])
+	assert.equal(active("/accounting/payments-export", "instrument=ada"), undefined)
 })
 
 test("accounting directory and help distinguish paid purchase capture from unpaid orders", () => {

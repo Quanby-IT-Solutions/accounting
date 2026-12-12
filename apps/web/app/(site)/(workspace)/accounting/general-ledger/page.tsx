@@ -22,6 +22,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
@@ -119,6 +120,7 @@ function triggerCsvDownload(fileName: string, content: string, mimeType: string)
 
 function GeneralLedgerContent() {
 	const searchParams = useSearchParams()
+	const showSubsidiary = searchParams.get("view") === "subsidiary-ledger"
 	const querySearch = searchParams.get("search") ?? ""
 	const [search, setSearch] = useState(querySearch)
 	useEffect(() => {
@@ -223,7 +225,7 @@ function GeneralLedgerContent() {
 			search: search.trim() || undefined,
 			hideInactive: accountCode === ALL_ACCOUNTS_VALUE,
 		},
-		hasAccess && bookYear >= 1900 && bookYear <= 9999
+		hasAccess && !showSubsidiary && bookYear >= 1900 && bookYear <= 9999
 	)
 	const createEntryMutation = useCreateGlJournalEntryMutation()
 
@@ -449,6 +451,7 @@ function GeneralLedgerContent() {
 	if (!accountingModule) {
 		return null
 	}
+	const pageTitle = showSubsidiary ? "Subsidiary Ledger" : accountingModule.title
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -457,13 +460,13 @@ function GeneralLedgerContent() {
 			label: accountingModule.category,
 			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
 		},
-		{ label: accountingModule.shortTitle },
+		{ label: showSubsidiary ? "Subsidiary Ledger" : accountingModule.shortTitle },
 	]
 
 	if (isPending) {
 		return (
 			<PsmsModulePage
-				title={accountingModule.title}
+				title={pageTitle}
 				description="Review account balances and posted transactions."
 				breadcrumbs={breadcrumbs}
 			>
@@ -475,12 +478,102 @@ function GeneralLedgerContent() {
 	if (!hasAccess) {
 		return (
 			<PsmsModulePage
-				title={accountingModule.title}
+				title={pageTitle}
 				description="Review account balances and posted transactions."
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
+				</div>
+			</PsmsModulePage>
+		)
+	}
+	if (showSubsidiary) {
+		return (
+			<PsmsModulePage
+				title={pageTitle}
+				description="Review posted transactions by account, branch, customer or supplier."
+				breadcrumbs={breadcrumbs}
+				headerChildren={
+					<Button
+						variant="outline"
+						nativeButton={false}
+						size="sm"
+						render={<Link href="/accounting/general-ledger" />}
+					>
+						General Ledger
+					</Button>
+				}
+			>
+				<div className="space-y-4">
+					<div className="bg-background grid items-end gap-3 rounded-lg border p-4 sm:grid-cols-[minmax(0,2fr)_1fr_1fr]">
+						<div className="grid gap-1.5">
+							<Label htmlFor="subsidiary-account">Account</Label>
+							<Select
+								value={accountCode}
+								onValueChange={value => setAccountCode(value ?? ALL_ACCOUNTS_VALUE)}
+							>
+								<SelectTrigger id="subsidiary-account" className="w-full">
+									<SelectValue>
+										{selectedDraftAccount
+											? `${selectedDraftAccount.accountCode} · ${selectedDraftAccount.accountName}`
+											: "All accounts"}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={ALL_ACCOUNTS_VALUE}>All accounts</SelectItem>
+									{accounts.map(account => (
+										<SelectItem key={account.id} value={account.accountCode}>
+											{account.accountCode} · {account.accountName}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="grid gap-1.5">
+							<Label htmlFor="subsidiary-year">Year</Label>
+							<Input
+								id="subsidiary-year"
+								type="number"
+								min={1900}
+								max={9999}
+								value={bookYear || ""}
+								onChange={event => setBookYear(Number(event.target.value))}
+							/>
+						</div>
+						<div className="grid gap-1.5">
+							<Label htmlFor="subsidiary-month">Month</Label>
+							<Select
+								value={String(bookMonth ?? 0)}
+								onValueChange={value => setBookMonth(Number(value) || null)}
+							>
+								<SelectTrigger id="subsidiary-month" className="w-full">
+										<SelectValue>{bookMonth ? PERIOD_MONTHS[bookMonth - 1] : "Full year"}</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="0">Full year</SelectItem>
+									{PERIOD_MONTHS.map((month, index) => (
+										<SelectItem key={month} value={String(index + 1)}>
+											{month}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+					</div>
+				{Number.isInteger(bookYear) && bookYear >= 1900 && bookYear <= 9999 ? (
+						<SubsidiaryLedger
+							embedded
+							accountCode={accountCode === ALL_ACCOUNTS_VALUE ? undefined : accountCode}
+							year={bookYear}
+							month={bookMonth}
+							sourceLines={ledger?.lines ?? []}
+							loadingOptions={ledgerQuery.isLoading}
+							optionsUnavailable={ledgerQuery.isError}
+						/>
+					) : (
+						<p className="text-muted-foreground text-sm">Enter a year between 1900 and 9999.</p>
+					)}
 				</div>
 			</PsmsModulePage>
 		)

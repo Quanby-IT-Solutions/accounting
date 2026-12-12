@@ -1,7 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import Link from "next/link"
+import { Download01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import {
@@ -10,7 +12,8 @@ import {
 } from "@repo/contracts/src/report-layout"
 
 import { ReportLayoutDialog } from "@/core/components/accounting/report-layout-dialog"
-import { Button } from "@/core/components/ui/button"
+import { Alert, AlertTitle } from "@/core/components/ui/alert"
+import { Button, buttonVariants } from "@/core/components/ui/button"
 import {
 	Dialog,
 	DialogContent,
@@ -20,10 +23,20 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
-import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { Label } from "@/core/components/ui/label"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/core/components/ui/table"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { downloadCsv } from "@/core/lib/download-csv"
+import { cn } from "@/core/lib/utils"
+import { ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useAssignCanonicalTaxSourceMutation,
 	useCanonicalTaxSourcesQuery,
@@ -32,6 +45,7 @@ import {
 	type CanonicalTaxSource,
 	type CanonicalTaxSourceFilter,
 } from "@/features/tax-management/api/use-tax-management"
+import { TableSkeletonRows } from "@/app/(site)/(workspace)/accounting/components/table-skeleton-rows"
 
 const php = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" })
 const defaultColumns = [
@@ -64,13 +78,30 @@ const columnLabels = {
 	journalReference: "Posted journal",
 }
 const amountColumns = new Set<string>(["lineTotal", "outputVat", "inputVat"])
+const columnWidths: Partial<Record<keyof typeof columnLabels, string>> = {
+	accountCode: "min-w-28",
+	dateItem: "min-w-40",
+	description: "min-w-36",
+	documentDate: "min-w-27",
+	invoiceNo: "min-w-24",
+	invoiceSource: "min-w-28",
+	journalReference: "min-w-32",
+	reviewNotes: "min-w-28",
+	source: "min-w-17",
+	taxType: "min-w-28",
+}
+const selectClassName =
+	"border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border px-3 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
 
 export function CanonicalTaxSourceLines() {
+	const fieldId = useId()
 	const [period, setPeriod] = useState(() =>
 		new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 7)
 	)
 	const [applicability, setApplicability] =
 		useState<NonNullable<CanonicalTaxSourceFilter["applicability"]>>("All")
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
 	const filters = { period, applicability }
 	const query = useCanonicalTaxSourcesQuery(filters)
 	const types = useTaxTypesQuery({})
@@ -86,6 +117,9 @@ export function CanonicalTaxSourceLines() {
 	const validPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(period)
 	const classificationUnavailable = types.isError || types.isLoading || mutation.isPending
 	const lines = query.data?.lines ?? []
+	const lastPage = Math.max(1, Math.ceil(lines.length / pageSize))
+	const activePage = Math.min(page, lastPage)
+	const visibleLines = lines.slice((activePage - 1) * pageSize, activePage * pageSize)
 	async function exportSchedule() {
 		try {
 			const result = await exportMutation.mutateAsync({ ...filters, layout })
@@ -175,120 +209,168 @@ export function CanonicalTaxSourceLines() {
 		}
 	}
 	return (
-		<div className="bg-background space-y-4 rounded-lg border p-4">
-			<div className="flex flex-wrap items-end justify-between gap-3">
+		<div className="bg-background min-w-0 space-y-4 rounded-lg border p-4">
+			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div>
-					<h2 className="font-medium">{layout?.title ?? "Invoice tax reconciliation"}</h2>
-					<p className="text-muted-foreground text-sm">
+					<h2 className="text-sm font-semibold">{layout?.title ?? "Invoice tax reconciliation"}</h2>
+					<p className="text-muted-foreground mt-1 text-sm">
 						Reconcile invoice lines to their posted journals. Assign the filing account and tax type
 						before computing.
 					</p>
-					<Link className="text-sm underline underline-offset-4" href="/accounting/bir-forms">
-						Open BIR forms
-					</Link>
 				</div>
-				<label className="space-y-1 text-sm">
-					Period
-					<Input
-						aria-label="Source period"
-						type="month"
-						value={period}
-						onChange={e => setPeriod(e.target.value)}
-					/>
-				</label>
-				<label className="space-y-1 text-sm">
-					Source
-					<select
-						value={applicability}
-						onChange={event => setApplicability(event.target.value as typeof applicability)}
-						className="bg-background block h-8 rounded-lg border px-2"
-					>
-						<option value="All">Sales and purchases</option>
-						<option value="AR">Sales</option>
-						<option value="AP">Purchases</option>
-					</select>
-				</label>
-				<ReportLayoutDialog
-					labels={taxReconciliationColumns}
-					defaultColumns={defaultColumns}
-					layout={layout}
-					onApply={setLayout}
-				/>
-				<Button
-					type="button"
-					variant="outline"
-					onClick={() => void exportSchedule()}
-					disabled={
-						!validPeriod ||
-						query.isLoading ||
-						query.isError ||
-						exportMutation.isPending ||
-						lines.length === 0
-					}
+				<Link
+					className={buttonVariants({ variant: "outline", size: "sm" })}
+					href="/accounting/bir-forms"
 				>
-					{exportMutation.isPending ? "Exporting…" : "Export reconciliation"}
-				</Button>
+					Open BIR forms
+				</Link>
 			</div>
-			{types.isError ? (
-				<div
-					role="alert"
-					className="text-destructive flex flex-wrap items-center justify-between gap-3 text-sm"
-				>
-					<p>
-						Filing tax types could not be loaded. Classification is unavailable until they load.
-					</p>
-					<Button variant="outline" onClick={() => void types.refetch()}>
-						Retry filing tax types
+			<div className="flex flex-wrap items-end justify-between gap-3">
+				<div className="grid w-full gap-3 sm:max-w-md sm:grid-cols-2">
+					<div className="min-w-0 space-y-1.5">
+						<Label htmlFor={`${fieldId}-period`} className="text-muted-foreground text-xs">
+							Period
+						</Label>
+						<Input
+							id={`${fieldId}-period`}
+							aria-label="Source period"
+							className="h-9"
+							type="month"
+							value={period}
+							onChange={event => {
+								setPeriod(event.target.value)
+								setPage(1)
+							}}
+						/>
+					</div>
+					<div className="min-w-0 space-y-1.5">
+						<Label htmlFor={`${fieldId}-source`} className="text-muted-foreground text-xs">
+							Source
+						</Label>
+						<select
+							id={`${fieldId}-source`}
+							value={applicability}
+							onChange={event => {
+								setApplicability(event.target.value as typeof applicability)
+								setPage(1)
+							}}
+							className={selectClassName}
+						>
+							<option value="All">Sales and purchases</option>
+							<option value="AR">Sales</option>
+							<option value="AP">Purchases</option>
+						</select>
+					</div>
+				</div>
+				<div className="flex flex-wrap gap-2">
+					<ReportLayoutDialog
+						labels={taxReconciliationColumns}
+						defaultColumns={defaultColumns}
+						layout={layout}
+						onApply={setLayout}
+					/>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => void exportSchedule()}
+						disabled={
+							!validPeriod ||
+							query.isFetching ||
+							query.isError ||
+							exportMutation.isPending ||
+							lines.length === 0
+						}
+					>
+						<HugeiconsIcon icon={Download01Icon} aria-hidden="true" />
+						{exportMutation.isPending ? "Exporting…" : "Export reconciliation"}
 					</Button>
 				</div>
+			</div>
+			{types.isError ? (
+				<Alert
+					variant="destructive"
+					className="flex flex-wrap items-center justify-between gap-2 p-3"
+				>
+					<AlertTitle>Filing tax types could not be loaded.</AlertTitle>
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={() => void types.refetch()}
+						disabled={types.isFetching}
+					>
+						Retry filing tax types
+					</Button>
+				</Alert>
 			) : null}
 			{!validPeriod ? (
 				<p className="text-muted-foreground text-sm">
 					Select a valid period to review invoice source lines.
 				</p>
 			) : query.isError ? (
-				<div role="alert" className="text-destructive text-sm">
-					Invoice source lines could not be loaded.{" "}
-					<Button variant="outline" onClick={() => void query.refetch()}>
+				<Alert
+					variant="destructive"
+					className="flex flex-wrap items-center justify-between gap-2 p-3"
+				>
+					<AlertTitle>Invoice source lines could not be loaded.</AlertTitle>
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={() => void query.refetch()}
+						disabled={query.isFetching}
+					>
 						Retry source lines
 					</Button>
-				</div>
-			) : query.isLoading ? (
-				<p role="status">Loading invoice source lines…</p>
+				</Alert>
 			) : (
-				<RecordTableViewport>
-					<table className="w-full min-w-[1120px] text-sm">
-						<thead>
-							<tr className="border-b text-left">
+				<>
+					<Table aria-label="Invoice tax source lines" aria-busy={query.isFetching}>
+						<TableHeader>
+							<TableRow>
 								{columns.map(column => (
-									<th
-										className={amountColumns.has(column) ? "p-3 text-right" : "p-3"}
+									<TableHead
+										className={cn(
+											"px-3 wrap-normal",
+											columnWidths[column],
+											amountColumns.has(column) && "min-w-24 text-right"
+										)}
 										key={column}
 										scope="col"
 									>
 										{columnLabels[column]}
-									</th>
+									</TableHead>
 								))}
-								<th className="p-3">Actions</th>
-							</tr>
-						</thead>
-						<tbody>
-							{lines.map(line => {
+								<TableHead scope="col" className="px-3 text-right whitespace-nowrap">
+									Actions
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{query.isLoading ? (
+								<TableSkeletonRows columnCount={columns.length + 1} rowCount={5} />
+							) : null}
+							{visibleLines.map(line => {
 								const cells = lineCells(line)
 								return (
-									<tr key={`${line.source}:${line.lineId}`} className="border-b">
+									<TableRow key={`${line.source}:${line.lineId}`}>
 										{columns.map(column => (
-											<td
-												className={amountColumns.has(column) ? "p-3 text-right" : "p-3"}
+											<TableCell
+												className={cn(
+													"px-3",
+													amountColumns.has(column) && "text-right tabular-nums",
+													(column === "accountCode" || column === "taxType") && "wrap-normal",
+													(column === "documentDate" || column === "journalReference") &&
+														"whitespace-nowrap"
+												)}
 												key={column}
 											>
 												{cells[column]}
-											</td>
+											</TableCell>
 										))}
-										<td className="p-3">
+										<TableCell className="px-3 text-right">
 											<RowActionsMenu label={`Actions for ${line.invoiceNo} line ${line.lineNo}`}>
 												<Button
-													variant="outline"
+													variant="ghost"
 													size="sm"
 													disabled={classificationUnavailable}
 													onClick={() => edit(line)}
@@ -296,23 +378,36 @@ export function CanonicalTaxSourceLines() {
 													Classify line
 												</Button>
 											</RowActionsMenu>
-										</td>
-									</tr>
+										</TableCell>
+									</TableRow>
 								)
 							})}
-							{!lines.length ? (
-								<tr>
-									<td
-										className="text-muted-foreground p-8 text-center"
+							{!query.isLoading && !lines.length ? (
+								<TableRow>
+									<TableCell
+										className="text-muted-foreground px-3 py-6 text-center"
 										colSpan={columns.length + 1}
 									>
 										No issued invoice lines for this period.
-									</td>
-								</tr>
+									</TableCell>
+								</TableRow>
 							) : null}
-						</tbody>
-					</table>
-				</RecordTableViewport>
+						</TableBody>
+					</Table>
+					{lines.length ? (
+						<ModulePagination
+							page={activePage}
+							totalPages={lastPage}
+							totalItems={lines.length}
+							pageSize={pageSize}
+							onPageChange={setPage}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setPage(1)
+							}}
+						/>
+					) : null}
+				</>
 			)}
 			<Dialog
 				open={selected !== null}
@@ -328,11 +423,12 @@ export function CanonicalTaxSourceLines() {
 						</DialogDescription>
 					</DialogHeader>
 					<div className="space-y-4">
-						<label className="block space-y-1 text-sm">
-							Company account
+						<div className="space-y-1.5">
+							<Label htmlFor={`${fieldId}-account`}>Company account</Label>
 							<select
+								id={`${fieldId}-account`}
 								aria-label="Filing account"
-								className="bg-background h-10 w-full rounded-md border px-3"
+								className={selectClassName}
 								value={accountCode}
 								onChange={e => setAccountCode(e.target.value)}
 							>
@@ -343,12 +439,12 @@ export function CanonicalTaxSourceLines() {
 									</option>
 								))}
 							</select>
-						</label>
-						<label className="block space-y-1 text-sm">
-							Filing tax type
+						</div>
+						<div className="space-y-1.5">
+							<Label htmlFor={`${fieldId}-tax-type`}>Filing tax type</Label>
 							<select
-								aria-label="Filing tax type"
-								className="bg-background h-10 w-full rounded-md border px-3"
+								id={`${fieldId}-tax-type`}
+								className={selectClassName}
 								value={taxTypeId}
 								onChange={e => setTaxTypeId(e.target.value)}
 							>
@@ -365,10 +461,9 @@ export function CanonicalTaxSourceLines() {
 										</option>
 									))}
 							</select>
-						</label>
+						</div>
 						<p className="text-muted-foreground text-sm">
-							This classification is used for filing. Invoice amounts, VAT treatment, payments and
-							journal entries stay unchanged.
+							The filing calculation uses the selected account and tax type.
 						</p>
 						{error ? (
 							<p role="alert" className="text-destructive text-sm">

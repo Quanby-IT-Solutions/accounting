@@ -1238,6 +1238,31 @@ function toPositiveNumber(value: string, label: string) {
 }
 
 export default function SalesInvoicePage() {
+	const searchParams = useSearchParams()
+	if (searchParams.get("view") === "electronic-sales-report") {
+		return (
+			<PsmsModulePage
+				title="Electronic Sales Report"
+				description="Review electronic sales submissions, acknowledgments and transmission attempts."
+				headerChildren={
+					<Button
+						variant="outline"
+						nativeButton={false}
+						size="sm"
+						render={<Link href="/accounting/sales-invoice" />}
+					>
+						Back to Invoices
+					</Button>
+				}
+			>
+				<BirEisSalesReport embedded />
+			</PsmsModulePage>
+		)
+	}
+	return <SalesInvoiceWorkspace />
+}
+
+function SalesInvoiceWorkspace() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
 	const searchParams = useSearchParams()
@@ -6589,7 +6614,7 @@ export default function SalesInvoicePage() {
 									variant="outline"
 									render={
 										<Link
-											href={`/accounting/accounts-receivable?search=${encodeURIComponent(detailInvoice.transactionNo)}`}
+											href={`/accounting/accounts-receivable?view=orders-of-payment&search=${encodeURIComponent(detailInvoice.transactionNo)}`}
 										/>
 									}
 								>

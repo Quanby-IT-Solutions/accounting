@@ -75,8 +75,11 @@ function fixture({
 			exports: module.exports,
 			require(name) {
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+				if (name === "@/core/components/ui/alert")
+					return { Alert: "Alert", AlertDescription: "AlertDescription", AlertTitle: "AlertTitle" }
 				if (name === "@/core/components/ui/badge") return { Badge: "Badge" }
 				if (name === "@/core/components/ui/button") return { Button: "Button" }
+				if (name === "@/core/components/ui/skeleton") return { Skeleton: "Skeleton" }
 				if (name === "@/features/bir-eis/api/use-bir-eis")
 					return {
 						useBirEisHealthQuery: enabled => {
@@ -132,25 +135,39 @@ function fixture({
 test("a submit ID and HTTP receipt do not appear as BIR acceptance", () => {
 	const f = fixture()
 	const content = f.text()
-	assert.match(content, /Certification environment only/)
+	assert.match(content, /test submissions to the BIR certification environment/)
 	assert.match(content, /Awaiting BIR result/)
 	assert.match(content, /BIR submit ID bir-test-submit/)
 	assert.doesNotMatch(content, /Accepted by BIR/)
 	assert.equal(f.requests.length, 0)
 })
 
-test("draft and historical invoices explain that they are not queued and perform no submission reads", () => {
-	for (const props of [{ postingStatus: "not_posted" }, { recordOrigin: "historical" }]) {
-		const f = fixture({ submission: { ...baseSubmission, status: "accepted", acceptedAt: time } })
-		const content = f.text(props)
-		assert.match(content, /Not queued|not automatically queued/)
-		assert.doesNotMatch(content, /Accepted by BIR/)
-		assert.equal(f.reads.filter(read => read.kind === "detail").length, 0)
-		assert.equal(
-			f.reads.every(read => read.enabled === false),
-			true
-		)
-	}
+test("an unposted invoice without a submission shows the posting prompt", () => {
+	const f = fixture({ submission: null })
+	const content = f.text({ postingStatus: "not_posted" })
+	assert.match(content, /Post the invoice to create a certification submission/)
+	assert.doesNotMatch(content, /Accepted by BIR/)
+	assert.deepEqual(
+		f.reads.map(({ kind, enabled }) => ({ kind, enabled })),
+		[
+			{ kind: "health", enabled: true },
+			{ kind: "list", enabled: true },
+		]
+	)
+})
+
+test("historical invoices exclude automatic submissions even if cached evidence is available", () => {
+	const f = fixture({ submission: { ...baseSubmission, status: "accepted", acceptedAt: time } })
+	const content = f.text({ recordOrigin: "historical" })
+	assert.match(content, /Historical source records are excluded from automatic EIS certification/)
+	assert.doesNotMatch(content, /Accepted by BIR/)
+	assert.deepEqual(
+		f.reads.map(({ kind, enabled }) => ({ kind, enabled })),
+		[
+			{ kind: "health", enabled: false },
+			{ kind: "list", enabled: false },
+		]
+	)
 })
 
 test("acceptance is displayed only from the recorded certification outcome", () => {
@@ -230,7 +247,7 @@ test("a failed retry leaves the last recorded status visible", async () => {
 		.find(node => node.type === "Button")
 		.props.onClick()
 	await Promise.resolve()
-	assert.match(f.text(), /recorded submission status is unchanged/)
+	assert.match(f.text(), /The retry could not be requested/)
 	assert.match(f.text(), /Needs review/)
 	assert.doesNotMatch(f.text(), /Accepted by BIR/)
 })

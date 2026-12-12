@@ -326,6 +326,8 @@ function loadSidebarSections(modules = []) {
 				if (name === "@/core/lib/route-access")
 					return { canAccessRouteForUser: (_role, url, allowed) => allowed.includes(url) }
 				if (name === "@/core/lib/app-access") return { canAccessAnyCapability: () => true }
+				if (name === "@/features/statutory-sales-books/statutory-books")
+					return { STATUTORY_SALES_BOOKS: [] }
 				return new Proxy({}, { get: () => () => null })
 			},
 		}

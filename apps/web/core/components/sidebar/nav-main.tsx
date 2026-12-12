@@ -35,25 +35,49 @@ export interface NavMainItem {
 	items?: NavMainItem[]
 }
 
+export function activeNavigationItem<T extends { url?: string }>(
+	items: readonly T[],
+	pathname: string,
+	searchParams: Pick<URLSearchParams, "getAll">
+): T | undefined {
+	let active: T | undefined
+	let activePathLength = 0
+	let activeParameterCount = -1
+	for (const item of items) {
+		if (!item.url) continue
+		const [destination = ""] = item.url.split("#", 1)
+		const [path, query] = destination.split("?", 2)
+		if (!path || (path !== pathname && (path === "/" || !pathname.startsWith(`${path}/`)))) continue
+		const filter = [...new URLSearchParams(query)]
+		if (filter.some(([key, value]) => !searchParams.getAll(key).includes(value))) continue
+		if (
+			path.length < activePathLength ||
+			(path.length === activePathLength && filter.length <= activeParameterCount)
+		)
+			continue
+		active = item
+		activePathLength = path.length
+		activeParameterCount = filter.length
+	}
+	return active
+}
+
 export function NavMain({ items, label }: { items: NavMainItem[]; label?: string }) {
 	const pathname = usePathname()
 	const searchParams = useSearchParams()
 	const { isMobile, state, setOpen, setOpenMobile } = useSidebar()
 	const isCollapsed = state === "collapsed" && !isMobile
 	const activeCategory = searchParams.get("category")
-	const navigationKey = `${pathname}?category=${activeCategory ?? ""}`
+	const activeItem = activeNavigationItem(
+		items.flatMap(item => item.items ?? [item]),
+		pathname,
+		searchParams
+	)
+	const navigationKey = `${pathname}:${activeItem?.url ?? activeCategory ?? ""}`
 	const [groupOpenState, setGroupOpenState] = useState<
 		Record<string, { open: boolean; navigationKey: string }>
 	>({})
 	const navigationId = useId()
-
-	function matchesRoute(url?: string) {
-		const routePath = url?.split(/[?#]/)[0]
-		return Boolean(
-			routePath &&
-			(pathname === routePath || (routePath !== "/" && pathname.startsWith(`${routePath}/`)))
-		)
-	}
 
 	function closeMobileNavigation() {
 		if (isMobile) setOpenMobile(false)
@@ -83,17 +107,13 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 			<SidebarGroupContent>
 				<SidebarMenu className={styles.menu}>
 					{items.map((item, itemIndex) => {
-						const activeChild = item.items?.reduce<NavMainItem | undefined>((active, child) => {
-							if (!matchesRoute(child.url)) return active
-							return !active || (child.url?.length ?? 0) > (active.url?.length ?? 0)
-								? child
-								: active
-						}, undefined)
+						const activeChild =
+							activeItem && item.items?.includes(activeItem) ? activeItem : undefined
 						const categoryActive =
 							pathname === "/accounting" &&
 							Boolean(item.categorySlug && activeCategory === item.categorySlug)
-						const isCurrent = Boolean(item.url && pathname === item.url)
-						const isActive = matchesRoute(item.url) || Boolean(activeChild) || categoryActive
+						const isCurrent = item === activeItem
+						const isActive = isCurrent || Boolean(activeChild) || categoryActive
 						const hasChildren = Boolean(item.items?.length)
 						const groupKey = item.categorySlug ?? item.title
 						const groupOverride = groupOpenState[groupKey]
@@ -122,7 +142,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 									}
 									aria-expanded={hasChildren ? isOpen : undefined}
 									aria-controls={hasChildren ? panelId : undefined}
-									aria-current={item.url && pathname === item.url ? "page" : undefined}
+									aria-current={isCurrent ? "page" : undefined}
 									disabled={!item.url && !hasChildren}
 									title={isCollapsed && (item.url || !hasChildren) ? item.title : undefined}
 									tooltip={isCollapsed && !item.url && hasChildren ? item.title : undefined}

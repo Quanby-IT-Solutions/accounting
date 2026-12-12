@@ -1,10 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 
 import { Button } from "@/core/components/ui/button"
+import { Checkbox } from "@/core/components/ui/checkbox"
 import {
 	Dialog,
+	DialogClose,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
@@ -12,6 +14,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
 
 export function ReportLayoutDialog<Column extends string>({
 	labels,
@@ -24,6 +27,7 @@ export function ReportLayoutDialog<Column extends string>({
 	layout: { title?: string; columns: Column[] } | undefined
 	onApply: (layout: { title?: string; columns: Column[] } | undefined) => void
 }) {
+	const formId = useId()
 	const [open, setOpen] = useState(false)
 	const [title, setTitle] = useState("")
 	const [selected, setSelected] = useState<Column[]>([])
@@ -38,7 +42,7 @@ export function ReportLayoutDialog<Column extends string>({
 
 	return (
 		<>
-			<Button type="button" variant="outline" onClick={openEditor}>
+			<Button type="button" variant="outline" size="sm" onClick={openEditor}>
 				Customize report
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
@@ -49,36 +53,53 @@ export function ReportLayoutDialog<Column extends string>({
 							Choose a title and columns for this view and its CSV.
 						</DialogDescription>
 					</DialogHeader>
-					<label className="space-y-1 text-sm">
-						<span>Report title</span>
-						<Input value={title} maxLength={120} onChange={event => setTitle(event.target.value)} />
-					</label>
-					<fieldset className="grid gap-2 sm:grid-cols-2">
-						<legend className="mb-2 font-medium">Columns</legend>
+					<div className="space-y-1.5">
+						<Label htmlFor={`${formId}-title`}>Report title</Label>
+						<Input
+							id={`${formId}-title`}
+							value={title}
+							maxLength={120}
+							aria-invalid={!validTitle}
+							onChange={event => setTitle(event.target.value)}
+						/>
+					</div>
+					<fieldset className="grid gap-3 rounded-lg border px-3 pt-2 pb-3 sm:grid-cols-2">
+						<legend className="px-1 font-medium">Columns</legend>
 						{options.map(column => (
-							<label className="flex items-center gap-2" key={column}>
-								<input
-									type="checkbox"
-									className="size-4"
+							<div className="flex items-center gap-2" key={column}>
+								<Checkbox
+									id={`${formId}-${column}`}
 									checked={selected.includes(column)}
-									onChange={event =>
+									onCheckedChange={checked =>
 										setSelected(value =>
-											event.target.checked
-												? [...value, column]
-												: value.filter(item => item !== column)
+											checked ? [...value, column] : value.filter(item => item !== column)
 										)
 									}
 								/>
-								<span>{labels[column]}</span>
-							</label>
+								<Label
+									htmlFor={`${formId}-${column}`}
+									className="cursor-pointer leading-tight font-normal"
+								>
+									{labels[column]}
+								</Label>
+							</div>
 						))}
 					</fieldset>
-					{!selected.length ? <p role="status">Choose at least one column.</p> : null}
-					{!validTitle ? <p role="alert">Enter a one-line report title.</p> : null}
-					<DialogFooter>
+					{!selected.length ? (
+						<p role="status" className="text-muted-foreground">
+							Choose at least one column.
+						</p>
+					) : null}
+					{!validTitle ? (
+						<p role="alert" className="text-destructive">
+							Enter a one-line report title.
+						</p>
+					) : null}
+					<DialogFooter className="-mx-4 -mb-4">
 						<Button
 							type="button"
-							variant="outline"
+							variant="ghost"
+							className="sm:mr-auto"
 							onClick={() => {
 								onApply(undefined)
 								setOpen(false)
@@ -86,6 +107,7 @@ export function ReportLayoutDialog<Column extends string>({
 						>
 							Use standard layout
 						</Button>
+						<DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
 						<Button
 							type="button"
 							onClick={() => {

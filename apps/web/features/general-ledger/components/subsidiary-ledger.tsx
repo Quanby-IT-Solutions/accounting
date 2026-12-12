@@ -1,22 +1,36 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useId, useMemo, useState } from "react"
 import Link from "next/link"
+import { Download01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { ledgerReportColumns, type LedgerReportLayout } from "@repo/contracts/src/report-layout"
 
 import { ReportLayoutDialog } from "@/core/components/accounting/report-layout-dialog"
+import { Alert, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
-import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { Label } from "@/core/components/ui/label"
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/core/components/ui/table"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { downloadCsv } from "@/core/lib/download-csv"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
+import { ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useExportGlLedgerMutation,
 	useGlAccountLedgerQuery,
 	type GlAccountLedgerInput,
 	type GlLedgerLine,
 } from "@/features/general-ledger/api/use-general-ledger"
+import { TableSkeletonRows } from "@/app/(site)/(workspace)/accounting/components/table-skeleton-rows"
 
 const dimensions = [
 	{ label: "Branch", all: "All branches", id: "branchId", name: "branchName" },
@@ -25,7 +39,6 @@ const dimensions = [
 ] as const
 type DimensionId = (typeof dimensions)[number]["id"]
 type Filters = Pick<GlAccountLedgerInput, DimensionId>
-const pageSize = 25
 const php = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" })
 const defaultColumns = [
 	"entryDate",
@@ -71,6 +84,8 @@ export function SubsidiaryLedger({
 	sourceLines,
 	loadingOptions,
 	optionsUnavailable,
+	initiallyExpanded = false,
+	embedded = false,
 }: {
 	accountCode?: string
 	year: number
@@ -78,9 +93,13 @@ export function SubsidiaryLedger({
 	sourceLines: readonly GlLedgerLine[]
 	loadingOptions: boolean
 	optionsUnavailable: boolean
+	initiallyExpanded?: boolean
+	embedded?: boolean
 }) {
+	const filterId = useId()
 	const [filters, setFilters] = useState<Filters>({})
 	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
 	const [layout, setLayout] = useState<LedgerReportLayout>()
 	const columns = layout?.columns ?? defaultColumns
 	const selected = Object.values(filters).some(id => id !== undefined)
@@ -130,48 +149,56 @@ export function SubsidiaryLedger({
 		}
 	}
 
-	return (
-		<details className="space-y-4 rounded-lg border p-4 print:hidden">
-			<summary className="cursor-pointer text-sm font-semibold">Subsidiary ledger</summary>
-			<div className="flex flex-wrap items-end gap-3">
-				{options.map(option => (
-					<label key={option.id} className="text-muted-foreground min-w-36 space-y-1 text-sm">
-						<span>{option.label}</span>
-						<select
-							className="text-foreground bg-background block h-9 w-full rounded-lg border px-2"
-							value={filters[option.id] ?? ""}
-							onChange={event => select(option.id, event.target.value)}
-							disabled={loadingOptions || optionsUnavailable}
-						>
-							<option value="">{option.all}</option>
-							{option.values.map(([id, name]) => (
-								<option value={id} key={id}>
-									{name}
-								</option>
-							))}
-						</select>
-					</label>
-				))}
-				<ReportLayoutDialog
-					labels={ledgerReportColumns}
-					defaultColumns={defaultColumns}
-					layout={layout}
-					onApply={setLayout}
-				/>
-				<Button
-					type="button"
-					variant="outline"
-					onClick={() => void exportCsv()}
-					disabled={
-						!selected ||
-						query.isFetching ||
-						query.isError ||
-						!lines.length ||
-						exportLedger.isPending
-					}
-				>
-					{exportLedger.isPending ? "Exporting…" : "Export subsidiary ledger"}
-				</Button>
+	const content = (
+		<div className="min-w-0 space-y-4">
+			<div className="space-y-3">
+				<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+					{options.map(option => (
+						<div key={option.id} className="min-w-0 space-y-1.5">
+							<Label htmlFor={`${filterId}-${option.id}`} className="text-muted-foreground text-xs">
+								{option.label}
+							</Label>
+							<select
+								id={`${filterId}-${option.id}`}
+								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border px-3 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+								value={filters[option.id] ?? ""}
+								onChange={event => select(option.id, event.target.value)}
+								disabled={loadingOptions || optionsUnavailable}
+							>
+								<option value="">{option.all}</option>
+								{option.values.map(([id, name]) => (
+									<option value={id} key={id}>
+										{name}
+									</option>
+								))}
+							</select>
+						</div>
+					))}
+				</div>
+				<div className="flex flex-wrap justify-end gap-2">
+					<ReportLayoutDialog
+						labels={ledgerReportColumns}
+						defaultColumns={defaultColumns}
+						layout={layout}
+						onApply={setLayout}
+					/>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => void exportCsv()}
+						disabled={
+							!selected ||
+							query.isFetching ||
+							query.isError ||
+							!lines.length ||
+							exportLedger.isPending
+						}
+					>
+						<HugeiconsIcon icon={Download01Icon} aria-hidden="true" />
+						{exportLedger.isPending ? "Exporting…" : "Export subsidiary ledger"}
+					</Button>
+				</div>
 			</div>
 			{loadingOptions ? (
 				<p className="text-muted-foreground text-sm" role="status">
@@ -179,109 +206,126 @@ export function SubsidiaryLedger({
 				</p>
 			) : null}
 			{optionsUnavailable ? (
-				<p className="text-destructive text-sm" role="alert">
-					Ledger dimensions could not be loaded. Retry the general ledger above.
-				</p>
+				<Alert variant="destructive">
+					<AlertTitle>Ledger dimensions could not be loaded.</AlertTitle>
+				</Alert>
 			) : null}
 			{!selected && !loadingOptions && !optionsUnavailable ? (
 				<p className="text-muted-foreground text-sm">
 					Select a branch, customer or supplier to view posted activity.
 				</p>
 			) : null}
-			{query.isLoading ? (
-				<p className="text-muted-foreground text-sm" role="status">
-					Loading subsidiary ledger…
-				</p>
-			) : null}
 			{query.isError ? (
-				<div className="text-destructive flex flex-wrap items-center gap-3 text-sm" role="alert">
-					<p>Subsidiary ledger could not be loaded.</p>
-					<Button type="button" variant="outline" onClick={() => void query.refetch()}>
+				<Alert
+					variant="destructive"
+					className="flex flex-wrap items-center justify-between gap-2 p-3"
+				>
+					<AlertTitle>Subsidiary ledger could not be loaded.</AlertTitle>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => void query.refetch()}
+						disabled={query.isFetching}
+					>
 						Retry subsidiary ledger
 					</Button>
-				</div>
+				</Alert>
 			) : null}
 			{ledger && !query.isError ? (
 				<>
 					{layout?.title ? <h3 className="font-semibold">{layout.title}</h3> : null}
-					<div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-						<p>
-							Total debit <strong>{php.format(Number(ledger.totalDebit))}</strong>
-						</p>
-						<p>
-							Total credit <strong>{php.format(Number(ledger.totalCredit))}</strong>
-						</p>
-						{accountCode ? (
-							<p>
-								Ending balance <strong>{php.format(Number(ledger.endingBalance))}</strong>
-							</p>
-						) : null}
-					</div>
-					{lines.length ? (
-						<>
-							<RecordTableViewport label="Subsidiary ledger">
-								<table className="w-full min-w-[720px] text-left text-sm">
-									<thead className="bg-muted/60">
-										<tr>
-											{columns.map(column => (
-												<th key={column} scope="col" className="p-2">
-													{ledgerReportColumns[column]}
-												</th>
-											))}
-										</tr>
-									</thead>
-									<tbody>
-										{lines.slice((activePage - 1) * pageSize, activePage * pageSize).map(line => {
-											const cells = ledgerCells(line, !layout)
-											return (
-												<tr className="border-b" key={line.lineId}>
-													{columns.map(column => (
-														<td className="p-2" key={column}>
-															{cells[column] ?? "—"}
-														</td>
-													))}
-												</tr>
-											)
-										})}
-									</tbody>
-								</table>
-							</RecordTableViewport>
-							{lastPage > 1 ? (
-								<div
-									className="flex items-center justify-end gap-3 text-sm"
-									aria-label="Subsidiary ledger pages"
-								>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										disabled={activePage === 1}
-										onClick={() => setPage(activePage - 1)}
-									>
-										Previous
-									</Button>
-									<span>
-										Page {activePage} of {lastPage}
-									</span>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										disabled={activePage === lastPage}
-										onClick={() => setPage(activePage + 1)}
-									>
-										Next
-									</Button>
-								</div>
-							) : null}
-						</>
-					) : (
-						<p className="text-muted-foreground text-sm">
-							No posted entries match these dimensions and the selected period.
-						</p>
-					)}
+					<FinanceSummaryStrip
+						variant="strip"
+						items={[
+							{ label: "Total debit", value: php.format(Number(ledger.totalDebit)) },
+							{ label: "Total credit", value: php.format(Number(ledger.totalCredit)) },
+							...(accountCode
+								? [{ label: "Ending balance", value: php.format(Number(ledger.endingBalance)) }]
+								: []),
+						]}
+					/>
 				</>
 			) : null}
+			{selected && !query.isError ? (
+				<Table
+					className={columns.length > 3 ? "min-w-[680px]" : "min-w-[340px]"}
+					aria-label="Subsidiary ledger"
+					aria-busy={query.isFetching}
+				>
+					<TableHeader className="bg-muted/60">
+						<TableRow>
+							{columns.map(column => (
+								<TableHead
+									key={column}
+									scope="col"
+									className={column === "debit" || column === "credit" ? "px-3 text-right" : "px-3"}
+								>
+									{ledgerReportColumns[column]}
+								</TableHead>
+							))}
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{query.isLoading ? (
+							<TableSkeletonRows columnCount={columns.length} rowCount={5} />
+						) : null}
+						{lines.slice((activePage - 1) * pageSize, activePage * pageSize).map(line => {
+							const cells = ledgerCells(line, !layout)
+							return (
+								<TableRow key={line.lineId}>
+									{columns.map(column => (
+										<TableCell
+											className={
+												column === "debit" || column === "credit"
+													? "px-3 text-right tabular-nums"
+													: "px-3"
+											}
+											key={column}
+										>
+											{cells[column] ?? "—"}
+										</TableCell>
+									))}
+								</TableRow>
+							)
+						})}
+						{ledger && !lines.length ? (
+							<TableRow>
+								<TableCell
+									colSpan={columns.length}
+									className="text-muted-foreground px-3 py-6 text-center"
+								>
+									No posted entries match these dimensions and the selected period.
+								</TableCell>
+							</TableRow>
+						) : null}
+					</TableBody>
+				</Table>
+			) : null}
+			{ledger && !query.isError && lines.length > 0 ? (
+				<ModulePagination
+					page={activePage}
+					totalPages={lastPage}
+					totalItems={lines.length}
+					pageSize={pageSize}
+					onPageChange={setPage}
+					onPageSizeChange={size => {
+						setPageSize(size)
+						setPage(1)
+					}}
+				/>
+			) : null}
+		</div>
+	)
+
+	if (embedded) return <section className="bg-background rounded-lg border p-4">{content}</section>
+	return (
+		<details
+			open={initiallyExpanded || undefined}
+			className="bg-background space-y-4 rounded-lg border p-4 print:hidden"
+		>
+			<summary className="cursor-pointer text-sm font-semibold">Subsidiary ledger</summary>
+			{content}
 		</details>
 	)
 }

@@ -1,6 +1,8 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import {
 	Calendar03Icon,
 	CheckmarkCircle02Icon,
@@ -34,7 +36,7 @@ import { CanonicalTaxSourceLines } from "@/features/tax-management/components/ca
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-type ActiveTab = "records" | "templates" | "calendar" | "sources"
+type ActiveTab = "records" | "templates" | "calendar"
 
 type TaxStatus = TaxComputationRecord["status"]
 
@@ -105,6 +107,21 @@ function emptyComputeDraft(): ComputeDraft {
 // ─── Page ───────────────────────────────────────────────────────────────────
 
 export default function TaxManagementPage() {
+	const searchParams = useSearchParams()
+	if (searchParams.get("tab") === "source-lines") {
+		return (
+			<PsmsModulePage
+				title="Tax Reconciliation"
+				description="Review posted purchases and sales, reconcile tax sources and export supporting schedules."
+			>
+				<CanonicalTaxSourceLines />
+			</PsmsModulePage>
+		)
+	}
+	return <TaxManagementWorkspace />
+}
+
+function TaxManagementWorkspace() {
 	const [activeTab, setActiveTab] = useState<ActiveTab>("records")
 	const [statusFilter, setStatusFilter] = useState<TaxStatus | "All">("All")
 	const [search, setSearch] = useState("")
@@ -348,6 +365,13 @@ export default function TaxManagementPage() {
 			description={description}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
+					<Button
+						variant="outline"
+						nativeButton={false}
+						render={<Link href="/accounting/tax-management?tab=source-lines" />}
+					>
+						Source Lines
+					</Button>
 					<Button variant="outline" onClick={handleExport} disabled={exportMutation.isPending}>
 						Export CSV
 					</Button>
@@ -387,7 +411,6 @@ export default function TaxManagementPage() {
 							["records", "Tax Records"],
 							["templates", "Schedule Templates"],
 							["calendar", "Filing Calendar"],
-							["sources", "Source Lines"],
 						] as Array<[ActiveTab, string]>
 					).map(([tab, label]) => (
 						<button
@@ -406,7 +429,6 @@ export default function TaxManagementPage() {
 				</div>
 
 				{/* ── Records ── */}
-				{activeTab === "sources" && <CanonicalTaxSourceLines />}
 				{activeTab === "records" && (
 					<div className="bg-background rounded-lg border p-4">
 						<div className="mb-3 flex flex-wrap gap-2">

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import type { Route } from "next"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
 	AlertCircleIcon,
 	CheckmarkCircle02Icon,
@@ -436,6 +437,8 @@ function adjustUnitsForPhysicalCount(
 
 export default function Page() {
 	const workspace = useRealtimeWorkspace()
+	const router = useRouter()
+	const searchParams = useSearchParams()
 	const {
 		value: items,
 		setValue: setItems,
@@ -485,7 +488,17 @@ export default function Page() {
 		initialValue: [],
 	})
 
-	const [activeTab, setActiveTab] = useState("available")
+	const requestedTab = searchParams.get("tab")
+	const activeTab =
+		requestedTab === "ledger" || requestedTab === "issued" ? requestedTab : "available"
+	function setActiveTab(tab: string) {
+		const query = new URLSearchParams(searchParams.toString())
+		if (tab === "available") query.delete("tab")
+		else query.set("tab", tab)
+		router.replace(query.size ? `/supply/inventory-item?${query}` : "/supply/inventory-item", {
+			scroll: false,
+		})
+	}
 	const [movementId, setMovementId] = useState<string | null>(null)
 	const [movementDirection, setMovementDirection] = useState<"in" | "out">("in")
 	const [movementPending, setMovementPending] = useState(false)

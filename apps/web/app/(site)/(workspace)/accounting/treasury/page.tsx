@@ -685,7 +685,21 @@ export default function TreasuryPage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const canAccess = canAccessAnyCapability(currentRole, [TREASURY_CAPABILITY])
 
-	const [activeTab, setActiveTab] = useState<TreasuryTab>("dashboard")
+	const requestedTab = searchParams.get("tab")
+	const activeTab: TreasuryTab =
+		requestedTab === "bank-accounts" ||
+		requestedTab === "transactions" ||
+		requestedTab === "release-utilization"
+			? requestedTab
+			: "dashboard"
+	function setActiveTab(tab: TreasuryTab) {
+		const query = new URLSearchParams(searchParams.toString())
+		if (tab === "dashboard") query.delete("tab")
+		else query.set("tab", tab)
+		router.replace(query.size ? `/accounting/treasury?${query}` : "/accounting/treasury", {
+			scroll: false,
+		})
+	}
 	const [accountModalOpen, setAccountModalOpen] = useState(false)
 	const [transactionModalOpen, setTransactionModalOpen] = useState(false)
 	const [transferModalOpen, setTransferModalOpen] = useState(false)
@@ -703,7 +717,11 @@ export default function TreasuryPage() {
 	useEffect(() => {
 		if (searchParams.get("ocr") !== "1") return
 		setOcrModalOpen(true)
-		router.replace("/accounting/treasury", { scroll: false })
+		const query = new URLSearchParams(searchParams.toString())
+		query.delete("ocr")
+		router.replace(query.size ? `/accounting/treasury?${query}` : "/accounting/treasury", {
+			scroll: false,
+		})
 	}, [router, searchParams])
 
 	const [accountSearch, setAccountSearch] = useState("")
@@ -1310,7 +1328,7 @@ export default function TreasuryPage() {
 					<Button variant="outline" onClick={openImportModal} disabled={bankAccounts.length === 0}>
 						Import Bank Movements
 					</Button>
-					<Button render={<Link href="/accounting/reconciliation" />}>
+					<Button nativeButton={false} render={<Link href="/accounting/reconciliation" />}>
 						Reconcile Bank Statement
 					</Button>
 				</div>

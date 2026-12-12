@@ -74,16 +74,6 @@ const biAnalyticsItem: NavMainItem & { url: string } = {
 	badge: "BI",
 }
 
-const PLACEHOLDER_ITEM_DESCRIPTION = "Reserved for this accounting workflow."
-
-function placeholderItem(title: string): NavMainItem {
-	return {
-		title,
-		icon: Award,
-		description: PLACEHOLDER_ITEM_DESCRIPTION,
-	}
-}
-
 function getQuanbySections(
 	role: AppRole,
 	primaryInvoiceTitle: string,
@@ -114,6 +104,8 @@ function getQuanbySections(
 			.filter(({ item }) => canAccessRouteForUser(role, item.url, allowedRoutes))
 	)
 	const visibleModuleItems = new Map(visibleModules.map(({ module, item }) => [module.slug, item]))
+	// The server returns platform-only paths exclusively to platform operators.
+	const hasPlatformAccess = allowedRoutes.includes("/superadmin/audit-trails")
 
 	function takeModule(slug: string, title: string) {
 		const item = visibleModuleItems.get(slug)
@@ -122,8 +114,13 @@ function getQuanbySections(
 	}
 
 	function routeItem(title: string, url: string, description: string) {
-		if (!canAccessRouteForUser(role, url, allowedRoutes)) return null
+		const [pathname] = url.split(/[?#]/, 1)
+		if (!pathname || !canAccessRouteForUser(role, pathname, allowedRoutes)) return null
 		return { title, url, icon: Award, description } satisfies NavMainItem
+	}
+
+	function platformItem(title: string, url: string, description: string) {
+		return hasPlatformAccess ? routeItem(title, url, description) : null
 	}
 
 	const setup = [
@@ -135,6 +132,8 @@ function getQuanbySections(
 		takeModule("company-profile", "Company Profile"),
 		takeModule("chart-of-accounts", "Chart of Accounts"),
 		takeModule("tax-configuration", "Tax Configuration"),
+		takeModule("adjustment-series", "Adjustment Series"),
+		takeModule("pos-terminals", "POS Terminals"),
 		takeModule("receipt-template", `${primaryInvoiceTitle} Template`),
 		routeItem(
 			"Suppliers",
@@ -143,10 +142,16 @@ function getQuanbySections(
 		),
 		takeModule("opening-trial-balance", "Opening Trial Balance"),
 		takeModule("user-management", "User Management"),
+		routeItem("Branches", "/settings/branches", "Maintain company branches and issuing locations."),
 	].filter(item => item !== null)
 
 	const sourceDocuments = [
-		takeModule("sales-invoice", "Invoice"),
+		takeModule("sales-invoice", primaryInvoiceTitle),
+		platformItem(
+			"Billing & Collections",
+			"/accounting/billing-collections",
+			"Manage billing records and collections."
+		),
 		routeItem(
 			"Purchase Invoice",
 			"/accounting/accounts-payable",
@@ -157,14 +162,78 @@ function getQuanbySections(
 			"/accounting/purchase-orders",
 			"Record unpaid supplier purchases and settle them later through Payments."
 		),
+		routeItem(
+			"Accounts Receivable",
+			"/accounting/accounts-receivable",
+			"Review customer balances, adjustments and aging."
+		),
+		routeItem(
+			"Orders of Payment",
+			"/accounting/accounts-receivable?view=orders-of-payment",
+			"Download orders of payment for outstanding charge invoices."
+		),
+		routeItem(
+			"Source Documents",
+			"/accounting/source-documents",
+			"Review accounting source records."
+		),
 	].filter(item => item !== null)
 
 	const payments = [
-		takeModule("payments", "Payments"),
+		takeModule("payments", "Payments and Vouchers"),
+		routeItem(
+			"Voucher Approvals",
+			"/accounting/accounts-payable?tab=vouchers",
+			"Review and approve draft disbursement vouchers."
+		),
+		routeItem(
+			"Check Register",
+			"/accounting/payments?instrument=check",
+			"Review and export check payments."
+		),
+		routeItem(
+			"ADA Register",
+			"/accounting/payments?instrument=ada",
+			"Review and export authority-to-debit payments."
+		),
 		routeItem(
 			"Receipts",
 			"/accounting/receipts",
 			"Review customer receipts recorded against sales invoices."
+		),
+	].filter(item => item !== null)
+
+	const cashAndBanking = [
+		routeItem(
+			"Daily Cash Receipts",
+			"/accounting/cash-receipts-journal?view=daily",
+			"Review daily collections by payment method."
+		),
+		platformItem("Treasury", "/accounting/treasury", "Review bank balances and cash positions."),
+		platformItem(
+			"Bank Accounts",
+			"/accounting/treasury?tab=bank-accounts",
+			"Maintain bank accounts and their ledger mappings."
+		),
+		platformItem(
+			"Bank Transactions",
+			"/accounting/treasury?tab=transactions",
+			"Record deposits, transfers and other bank movements."
+		),
+		platformItem(
+			"Bank Reconciliation",
+			"/accounting/reconciliation",
+			"Import bank statements, match book entries and export reconciliation reports."
+		),
+		platformItem(
+			"Bank Reconciliation Reports",
+			"/accounting/reconciliation?tab=history",
+			"Review closed reconciliations and export their reports."
+		),
+		platformItem(
+			"Release Utilization",
+			"/accounting/treasury?tab=release-utilization",
+			"Review treasury releases and utilization."
 		),
 	].filter(item => item !== null)
 
@@ -216,13 +285,34 @@ function getQuanbySections(
 			"/accounting/cash-disbursements-journal",
 			"Review VAT-exclusive disbursements and input VAT."
 		),
+		routeItem(
+			"Check Disbursements Journal",
+			"/accounting/cash-disbursements-journal?instrument=check",
+			"Review the posted journal entries for check payments."
+		),
 		takeModule("x-reading", "X Reading"),
 		takeModule("z-reading", "Z Reading"),
-		takeModule("general-journal", "General Journal"),
+		takeModule("general-journal", "General Journal and JEV"),
 		takeModule("general-ledger", "General Ledger"),
+		routeItem(
+			"Subsidiary Ledger",
+			"/accounting/general-ledger?view=subsidiary-ledger",
+			"Filter posted entries by branch, customer or supplier."
+		),
 	].filter(item => item !== null)
 
 	const financialReports = [
+		routeItem("Finance Overview", "/accounting/finance", "Open the finance module directory."),
+		routeItem(
+			"Payables Aging",
+			"/accounting/accounts-payable?view=aging",
+			"Review the age of outstanding posted supplier invoices."
+		),
+		routeItem(
+			"Receivables Aging",
+			"/accounting/accounts-receivable?view=aging",
+			"Review outstanding customer balances by age."
+		),
 		takeModule("trial-balance", "Trial Balance"),
 		routeItem(
 			"Invoices Issued During Downtime (Offline)",
@@ -230,6 +320,7 @@ function getQuanbySections(
 			"Offline and paper invoices issued while the system was down, with final serials and adjustment notices."
 		),
 		takeModule("financial-statements", "Financial Statements"),
+		takeModule("adjustment-summary", "Summary of Adjustments"),
 		routeItem(
 			"2307 Withholding Tax - Sales",
 			"/accounting/bir-forms/2307-sales",
@@ -245,6 +336,14 @@ function getQuanbySections(
 			? biAnalyticsItem
 			: null,
 		routeItem(
+			"Schedules",
+			"/accounting/schedules",
+			"Prepare recurring financial and compliance schedules."
+		),
+	].filter(item => item !== null)
+
+	const inventoryAndProperty = [
+		routeItem(
 			"Inventory Listing",
 			"/accounting/inventory-listing",
 			"Stock counts, valuation, and reconciliation."
@@ -255,20 +354,44 @@ function getQuanbySections(
 			"Register stock, record receipts and issues, and review the inventory ledger."
 		),
 		routeItem(
+			"Inventory Ledger",
+			"/supply/inventory-item?tab=ledger",
+			"Review and export recorded stock movements."
+		),
+		routeItem(
 			"Property, Plant and Equipment",
 			"/accounting/property-equipment",
 			"Manage asset custody, depreciation and disposals."
 		),
 		routeItem(
-			"Payroll and Remittances",
+			"Depreciation Schedules",
+			"/accounting/property-equipment?tab=depreciation",
+			"Review and post depreciation against registered assets."
+		),
+		routeItem(
+			"PPE Ledger Cards",
+			"/accounting/property-equipment?tab=ledger",
+			"View and export asset ledger cards."
+		),
+	].filter(item => item !== null)
+
+	const payroll = [
+		routeItem(
+			"Employee Masterfile",
+			"/accounting/payroll?tab=employees",
+			"Maintain employee records used in payroll."
+		),
+		routeItem(
+			"Payroll Runs",
 			"/accounting/payroll",
 			"Maintain employees and post payroll and remittances."
 		),
 		routeItem(
-			"Schedules",
-			"/accounting/schedules",
-			"Prepare recurring financial and compliance schedules."
-		) ?? placeholderItem("Schedules"),
+			"Payroll Remittances",
+			"/accounting/payroll?tab=remittances",
+			"Review posted deductions and record remittances."
+		),
+		routeItem("Time Sheets", "/accounting/time-sheets", "Record and review employee time sheets."),
 	].filter(item => item !== null)
 
 	const birForms: NavMainItem[] = getCompanyBirFormGroups(registeredBirForms).flatMap(category =>
@@ -298,8 +421,29 @@ function getQuanbySections(
 		takeModule("void-transactions", "Void Transactions"),
 		takeModule("refund-transactions", "Refund Transactions"),
 		takeModule("sales-return", "Sales Return"),
+		routeItem("Debit Memo", "/accounting/debit-memo", "Review debit memo adjustments."),
 		takeModule("audit-trail", "Audit Trail"),
 		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),
+		platformItem(
+			"Tax Management",
+			"/accounting/tax-management",
+			"Compute taxes and track returns and filing schedules."
+		),
+		routeItem(
+			"Tax Reconciliation",
+			"/accounting/tax-management?tab=source-lines",
+			"Review posted tax source lines and download reconciliation reports."
+		),
+		routeItem(
+			"Electronic Sales Report",
+			"/accounting/sales-invoice?view=electronic-sales-report",
+			"Review EIS submissions, acknowledgments and transmission attempts."
+		),
+		routeItem(
+			"Transition Export",
+			"/accounting/transition-export",
+			"Export accounting records for transition and audit review."
+		),
 		routeItem("Release Log", "/accounting/release-log", "Record application releases."),
 		routeItem("Own Billing", "/accounting/own-billing", "Separate Quanby subscription invoices."),
 		routeItem(
@@ -310,6 +454,30 @@ function getQuanbySections(
 		routeItem("Platform Notices", "/accounting/platform-notices", "Broadcast operational notices."),
 		routeItem("Support Tickets", "/accounting/support-tickets", "Workspace support requests."),
 	].filter(item => item !== null)
+
+	const support = [
+		platformItem(
+			"Task Manager",
+			"/accounting/task-manager",
+			"Review workflow tasks and due dates."
+		),
+		routeItem(
+			"Support Settings",
+			"/accounting/support-settings",
+			"Manage support contact and service settings."
+		),
+	].filter(item => item !== null)
+
+	const formsDirectory = routeItem(
+		"BIR Forms Directory",
+		"/accounting/bir-forms",
+		"Open the BIR return and certificate directory."
+	)
+	const dueDateSchedules = routeItem(
+		"BIR Due Date Schedules",
+		"/accounting/bir-due-date-schedules",
+		"Set custom due dates for BIR withholding tax forms."
+	)
 
 	const group = (
 		title: string,
@@ -338,30 +506,16 @@ function getQuanbySections(
 				group("Setup", setup, Settings02Icon),
 				group("Source Documents", sourceDocuments, ClipboardList),
 				group("Payments", payments, Wallet01Icon),
+				group("Cash and Banking", cashAndBanking, Wallet01Icon),
 				group("Books", books, BookOpen),
 				group("Financial Reports", financialReports, ChartHistogramIcon),
+				group("Inventory and Property", inventoryAndProperty, ClipboardList),
+				group("Payroll", payroll, Wallet01Icon),
 				group("BIR Compliance", birCompliance, ClipboardCheck),
-				group("BIR Forms", birForms, File01Icon),
-				...(routeItem(
-					"BIR Due Date Schedules",
-					"/accounting/bir-due-date-schedules",
-					"Set custom due dates for BIR withholding tax forms."
-				)
-					? [
-							group(
-								"Due Date Schedules",
-								[
-									routeItem(
-										"BIR Due Date Schedules",
-										"/accounting/bir-due-date-schedules",
-										"Set custom due dates for BIR withholding tax forms."
-									)!,
-								],
-								File01Icon
-							),
-						]
-					: []),
-			],
+				group("BIR Forms", [...(formsDirectory ? [formsDirectory] : []), ...birForms], File01Icon),
+				...(dueDateSchedules ? [group("Due Date Schedules", [dueDateSchedules], File01Icon)] : []),
+				group("Workflow and Support", support, Settings02Icon),
+			].filter(item => item.url || item.items?.length),
 		},
 	]
 }

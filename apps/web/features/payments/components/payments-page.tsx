@@ -489,9 +489,13 @@ const sourceKey = (document: PayablePurchaseDocument) => `${document.sourceType}
 function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; href?: string }[] }) {
 	const searchParams = useSearchParams()
 	const router = useRouter()
-	const [search, setSearch] = useState(searchParams.get("voucher") ?? "")
+	const sourceVoucher = searchParams.get("voucher") ?? ""
+	const [search, setSearch] = useState(sourceVoucher)
 	const [statusFilter, setStatusFilter] = useState("all")
-	const [instrumentFilter, setInstrumentFilter] = useState<"all" | "check" | "ada">("all")
+	const instrument = searchParams.get("instrument")
+	const instrumentFilter = instrument === "check" || instrument === "ada" ? instrument : "all"
+	useEffect(() => setSearch(sourceVoucher), [sourceVoucher])
+	useEffect(() => setStatusFilter("all"), [instrumentFilter])
 	const [postingVoucher, setPostingVoucher] = useState<ApVoucher | null>(null)
 	const [postingDate, setPostingDate] = useState("")
 	const [postingProofFile, setPostingProofFile] = useState<File | null>(null)
@@ -986,7 +990,13 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 
 	return (
 		<PsmsModulePage
-			title="Payments"
+			title={
+				instrumentFilter === "check"
+					? "Check Register"
+					: instrumentFilter === "ada"
+						? "ADA Register"
+						: "Payments"
+			}
 			description="Prepare disbursement vouchers, post approved payments, and review check and ADA registers."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
@@ -994,6 +1004,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 					<Button
 						size="sm"
 						variant="outline"
+						nativeButton={false}
 						render={<Link href="/accounting/accounts-payable?tab=vouchers" />}
 					>
 						Voucher Approvals
@@ -1025,10 +1036,17 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 								key={instrument}
 								size="sm"
 								variant={instrument === instrumentFilter ? "default" : "outline"}
-								onClick={() => {
-									setInstrumentFilter(instrument)
-									setStatusFilter("all")
-								}}
+								nativeButton={false}
+								render={
+									<Link
+										scroll={false}
+										href={
+											instrument === "all"
+												? "/accounting/payments"
+												: `/accounting/payments?instrument=${instrument}`
+										}
+									/>
+								}
 							>
 								{instrument === "all"
 									? "Vouchers"
@@ -1061,6 +1079,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 							<Button
 								size="sm"
 								variant="outline"
+								nativeButton={false}
 								render={<Link href="/accounting/cash-disbursements-journal?instrument=check" />}
 							>
 								Check Disbursements Journal

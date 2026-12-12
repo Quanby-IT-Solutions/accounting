@@ -122,7 +122,15 @@ function invoiceActions(invoice: ArInvoice) {
 }
 
 export default function AccountsReceivablePage() {
-	const sourceSearch = useSearchParams().get("search") || ""
+	const searchParams = useSearchParams()
+	const orderMode = searchParams.get("view") === "orders-of-payment"
+	const agingMode = searchParams.get("view") === "aging"
+	const sourceSearch = searchParams.get("search") || ""
+	const title = orderMode
+		? "Orders of Payment"
+		: agingMode
+			? "Receivables Aging"
+			: "Accounts Receivable"
 	const { data: session, isPending } = authClient.useSession()
 	const companyId = session?.user && "companyId" in session.user ? session.user.companyId : null
 	const [activeStatus, setActiveStatus] = useState<(typeof STATUSES)[number]>("All")
@@ -144,21 +152,23 @@ export default function AccountsReceivablePage() {
 		[search, activeStatus, agingBucket, dateFrom, dateTo]
 	)
 	const listQuery = useArInvoicesQuery(input, !isPending && !invalidRange)
-	const agingQuery = useArAgingSummaryQuery(input, !isPending && !invalidRange)
+	const agingQuery = useArAgingSummaryQuery(input, !orderMode && !isPending && !invalidRange)
 	const detailQuery = useArInvoiceQuery(selectedId, !isPending)
 	useRealtimeRefresh(
 		async () => {
 			if (invalidRange) return
 			await Promise.all([
 				listQuery.refetch(),
-				agingQuery.refetch(),
+				...(orderMode ? [] : [agingQuery.refetch()]),
 				...(selectedId ? [detailQuery.refetch()] : []),
 			])
 		},
 		{ enabled: !isPending }
 	)
 	const invoices = (listQuery.data ?? []).filter(
-		invoice => !companyId || invoice.companyId === companyId
+		invoice =>
+			(!companyId || invoice.companyId === companyId) &&
+			(!orderMode || (invoice.salesType === "credit" && money(invoice.balanceDue) > 0))
 	)
 	const selectedInvoice =
 		selectedId === null
@@ -170,7 +180,7 @@ export default function AccountsReceivablePage() {
 	const unavailable = listQuery.isError && listQuery.data === undefined
 	const agingUnavailable = agingQuery.isError && agingQuery.data === undefined
 	const initialLoading = listQuery.isLoading && listQuery.data === undefined
-	const pagination = useRecordPagination(invoices, JSON.stringify(input))
+	const pagination = useRecordPagination(invoices, JSON.stringify({ input, orderMode }))
 	const metrics = {
 		count: invoices.length,
 		balance: invoices.reduce((total, invoice) => total + money(invoice.balanceDue), 0),
@@ -183,13 +193,13 @@ export default function AccountsReceivablePage() {
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{ label: "Finance", href: "/accounting?category=finance" },
-		{ label: "Accounts Receivable" },
+		{ label: title },
 	]
 
 	if (isPending)
 		return (
 			<PsmsModulePage
-				title="Accounts Receivable"
+				title={title}
 				description="Review invoice balances, collections and aging."
 				breadcrumbs={breadcrumbs}
 			>
@@ -199,9 +209,27 @@ export default function AccountsReceivablePage() {
 
 	return (
 		<PsmsModulePage
-			title="Accounts Receivable"
-			description="Review balances and aging from issued sales invoices. Record collections and adjustments through their source workflows."
+			title={title}
+			description={
+				orderMode
+					? "Open an outstanding charge invoice to download its Order of Payment."
+					: agingMode
+						? "Review outstanding balances by aging bucket."
+						: "Review balances and aging from issued sales invoices. Record collections and adjustments through their source workflows."
+			}
 			breadcrumbs={breadcrumbs}
+			headerChildren={
+				orderMode || agingMode ? (
+					<Button
+						variant="outline"
+						nativeButton={false}
+						size="sm"
+						render={<Link href="/accounting/accounts-receivable" />}
+					>
+						Accounts Receivable
+					</Button>
+				) : undefined
+			}
 		>
 			<div className="space-y-4">
 				{listQuery.isError ? (
@@ -305,159 +333,165 @@ export default function AccountsReceivablePage() {
 					) : null}
 				</div>
 
-				<div className="bg-background min-w-0 rounded-lg border p-4">
-					<h2 className="mb-2 font-semibold">Sales Invoice Balances</h2>
-					{initialLoading ? (
-						<ModuleLoadingSkeleton />
-					) : !invalidRange ? (
-						<>
-							<RecordTableViewport>
-								<table className="min-w-7xl w-full text-sm">
-									<thead>
-										<tr className="bg-muted/60 border-b text-left">
-											{[
-												"Invoice",
-												"Customer",
-												"Invoice / Due",
-												"Original Amount",
-												"Adjustments",
-												"Collected",
-												"Balance",
-												"Aging",
-												"Status",
-												"Actions",
-											].map(label => (
-												<th key={label} className="px-3 py-2 font-semibold">
-													{label}
-												</th>
-											))}
-										</tr>
-									</thead>
-									<tbody>
-										{pagination.pageItems.map(invoice => (
-											<tr
-												key={invoice.id}
-												className="border-b last:border-0"
-												data-testid={`receivable-${invoice.id}`}
-											>
-												<td className="px-3 py-3 align-top">
-													<div className="font-medium">{invoiceNumber(invoice)}</div>
-													<div className="text-muted-foreground text-xs">
-														{invoice.transactionNo}
-													</div>
-												</td>
-												<td className="px-3 py-3 align-top">
-													{invoice.customerName || "Customer not supplied"}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{invoice.transactionDate || "—"} / {invoice.dueDate || "Not supplied"}
-												</td>
-												<td className="px-3 py-3 align-top">{formatPhp(invoice.netAmount)}</td>
-												<td className="px-3 py-3 align-top">
-													{formatPhp(invoice.adjustmentAmount)}
-												</td>
-												<td className="px-3 py-3 align-top">{formatPhp(invoice.amountPaid)}</td>
-												<td className="px-3 py-3 align-top font-semibold">
-													{formatPhp(invoice.balanceDue)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{invoice.agingBucket}
-													{invoice.daysOverdue > 0 ? (
-														<div className="text-muted-foreground text-xs">
-															{invoice.daysOverdue} days overdue
-														</div>
-													) : null}
-												</td>
-												<td className="px-3 py-3 align-top">
-													<Badge variant="outline" className="h-auto whitespace-normal">
-														{invoice.receivableStatus}
-													</Badge>
-												</td>
-												<td className="px-3 py-3 align-top">
-													<RowActionsMenu label={`Actions for ${invoice.transactionNo}`}>
-														<Button
-															size="sm"
-															variant="outline"
-															onClick={() => setSelectedId(invoice.id)}
-														>
-															Details
-														</Button>
-														{invoiceActions(invoice)}
-													</RowActionsMenu>
-												</td>
-											</tr>
-										))}
-										{unavailable ? (
-											<tr>
-												<td colSpan={10} className="text-muted-foreground px-3 py-8 text-center">
-													Receivable records are unavailable.
-												</td>
-											</tr>
-										) : invoices.length === 0 ? (
-											<tr>
-												<td colSpan={10} className="text-muted-foreground px-3 py-8 text-center">
-													No issued sales invoices match these filters.
-												</td>
-											</tr>
-										) : null}
-									</tbody>
-								</table>
-							</RecordTableViewport>
-							{!unavailable ? <RecordPagination {...pagination} itemLabel="invoices" /> : null}
-						</>
-					) : null}
-				</div>
-
-				<div className="bg-background min-w-0 rounded-lg border p-4">
-					<h2 className="mb-2 font-semibold">Aging Summary</h2>
-					<p className="text-muted-foreground mb-3 text-xs">
-						Outstanding balances for the selected invoice filters. Paid invoices have no aging
-						exposure.
-					</p>
-					{agingQuery.isError ? (
-						<div role="alert" className="mb-3 flex items-center justify-between gap-3 text-sm">
-							<p>
-								{agingUnavailable
-									? "Aging could not be loaded."
-									: "Aging could not be refreshed. Showing the last loaded summary."}
-							</p>
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => void agingQuery.refetch()}
-								disabled={agingQuery.isFetching}
-							>
-								Retry aging
-							</Button>
-						</div>
-					) : null}
-					{!invalidRange && !agingUnavailable ? (
-						agingQuery.isLoading && agingQuery.data === undefined ? (
+				{!agingMode ? (
+					<div className="bg-background min-w-0 rounded-lg border p-4">
+						<h2 className="mb-2 font-semibold">
+							{orderMode ? "Outstanding Charge Invoices" : "Sales Invoice Balances"}
+						</h2>
+						{initialLoading ? (
 							<ModuleLoadingSkeleton />
-						) : (
-							<RecordTableViewport>
-								<table className="min-w-2xl w-full text-sm">
-									<thead>
-										<tr className="bg-muted/60 border-b text-left">
-											<th className="px-3 py-2 font-semibold">Bucket</th>
-											<th className="px-3 py-2 font-semibold">Invoices</th>
-											<th className="px-3 py-2 font-semibold">Outstanding</th>
-										</tr>
-									</thead>
-									<tbody>
-										{(agingQuery.data ?? []).map(row => (
-											<tr key={row.bucket} className="border-b last:border-0">
-												<td className="px-3 py-3">{row.bucket}</td>
-												<td className="px-3 py-3">{row.count}</td>
-												<td className="px-3 py-3">{formatPhp(row.totalOutstanding)}</td>
+						) : !invalidRange ? (
+							<>
+								<RecordTableViewport>
+									<table className="w-full min-w-7xl text-sm">
+										<thead>
+											<tr className="bg-muted/60 border-b text-left">
+												{[
+													"Invoice",
+													"Customer",
+													"Invoice / Due",
+													"Original Amount",
+													"Adjustments",
+													"Collected",
+													"Balance",
+													"Aging",
+													"Status",
+													"Actions",
+												].map(label => (
+													<th key={label} className="px-3 py-2 font-semibold">
+														{label}
+													</th>
+												))}
 											</tr>
-										))}
-									</tbody>
-								</table>
-							</RecordTableViewport>
-						)
-					) : null}
-				</div>
+										</thead>
+										<tbody>
+											{pagination.pageItems.map(invoice => (
+												<tr
+													key={invoice.id}
+													className="border-b last:border-0"
+													data-testid={`receivable-${invoice.id}`}
+												>
+													<td className="px-3 py-3 align-top">
+														<div className="font-medium">{invoiceNumber(invoice)}</div>
+														<div className="text-muted-foreground text-xs">
+															{invoice.transactionNo}
+														</div>
+													</td>
+													<td className="px-3 py-3 align-top">
+														{invoice.customerName || "Customer not supplied"}
+													</td>
+													<td className="px-3 py-3 align-top">
+														{invoice.transactionDate || "—"} / {invoice.dueDate || "Not supplied"}
+													</td>
+													<td className="px-3 py-3 align-top">{formatPhp(invoice.netAmount)}</td>
+													<td className="px-3 py-3 align-top">
+														{formatPhp(invoice.adjustmentAmount)}
+													</td>
+													<td className="px-3 py-3 align-top">{formatPhp(invoice.amountPaid)}</td>
+													<td className="px-3 py-3 align-top font-semibold">
+														{formatPhp(invoice.balanceDue)}
+													</td>
+													<td className="px-3 py-3 align-top">
+														{invoice.agingBucket}
+														{invoice.daysOverdue > 0 ? (
+															<div className="text-muted-foreground text-xs">
+																{invoice.daysOverdue} days overdue
+															</div>
+														) : null}
+													</td>
+													<td className="px-3 py-3 align-top">
+														<Badge variant="outline" className="h-auto whitespace-normal">
+															{invoice.receivableStatus}
+														</Badge>
+													</td>
+													<td className="px-3 py-3 align-top">
+														<RowActionsMenu label={`Actions for ${invoice.transactionNo}`}>
+															<Button
+																size="sm"
+																variant="outline"
+																onClick={() => setSelectedId(invoice.id)}
+															>
+																Details
+															</Button>
+															{invoiceActions(invoice)}
+														</RowActionsMenu>
+													</td>
+												</tr>
+											))}
+											{unavailable ? (
+												<tr>
+													<td colSpan={10} className="text-muted-foreground px-3 py-8 text-center">
+														Receivable records are unavailable.
+													</td>
+												</tr>
+											) : invoices.length === 0 ? (
+												<tr>
+													<td colSpan={10} className="text-muted-foreground px-3 py-8 text-center">
+														No issued sales invoices match these filters.
+													</td>
+												</tr>
+											) : null}
+										</tbody>
+									</table>
+								</RecordTableViewport>
+								{!unavailable ? <RecordPagination {...pagination} itemLabel="invoices" /> : null}
+							</>
+						) : null}
+					</div>
+				) : null}
+
+				{!orderMode ? (
+					<div className="bg-background min-w-0 rounded-lg border p-4">
+						<h2 className="mb-2 font-semibold">Aging Summary</h2>
+						<p className="text-muted-foreground mb-3 text-xs">
+							Outstanding balances for the selected invoice filters. Paid invoices have no aging
+							exposure.
+						</p>
+						{agingQuery.isError ? (
+							<div role="alert" className="mb-3 flex items-center justify-between gap-3 text-sm">
+								<p>
+									{agingUnavailable
+										? "Aging could not be loaded."
+										: "Aging could not be refreshed. Showing the last loaded summary."}
+								</p>
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => void agingQuery.refetch()}
+									disabled={agingQuery.isFetching}
+								>
+									Retry aging
+								</Button>
+							</div>
+						) : null}
+						{!invalidRange && !agingUnavailable ? (
+							agingQuery.isLoading && agingQuery.data === undefined ? (
+								<ModuleLoadingSkeleton />
+							) : (
+								<RecordTableViewport>
+									<table className="w-full min-w-2xl text-sm">
+										<thead>
+											<tr className="bg-muted/60 border-b text-left">
+												<th className="px-3 py-2 font-semibold">Bucket</th>
+												<th className="px-3 py-2 font-semibold">Invoices</th>
+												<th className="px-3 py-2 font-semibold">Outstanding</th>
+											</tr>
+										</thead>
+										<tbody>
+											{(agingQuery.data ?? []).map(row => (
+												<tr key={row.bucket} className="border-b last:border-0">
+													<td className="px-3 py-3">{row.bucket}</td>
+													<td className="px-3 py-3">{row.count}</td>
+													<td className="px-3 py-3">{formatPhp(row.totalOutstanding)}</td>
+												</tr>
+											))}
+										</tbody>
+									</table>
+								</RecordTableViewport>
+							)
+						) : null}
+					</div>
+				) : null}
 			</div>
 
 			<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
@@ -507,7 +541,7 @@ export default function AccountsReceivablePage() {
 								].map(([label, value]) => (
 									<div key={label}>
 										<dt className="text-muted-foreground text-xs">{label}</dt>
-										<dd className="mt-1 break-words text-sm font-medium">{value}</dd>
+										<dd className="mt-1 text-sm font-medium break-words">{value}</dd>
 									</div>
 								))}
 							</dl>
@@ -549,7 +583,7 @@ export default function AccountsReceivablePage() {
 								) : null}
 							</div>
 							{selectedInvoice.notes ? (
-								<p className="text-muted-foreground whitespace-pre-wrap text-sm">
+								<p className="text-muted-foreground text-sm whitespace-pre-wrap">
 									{selectedInvoice.notes}
 								</p>
 							) : null}

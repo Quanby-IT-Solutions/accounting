@@ -1,7 +1,9 @@
 "use client"
 
+import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import { Skeleton } from "@/core/components/ui/skeleton"
 import {
 	useBirEisHealthQuery,
 	useBirEisSubmissionQuery,
@@ -71,29 +73,44 @@ export function BirEisSubmissionStatus({ submission }: { submission: BirEisSubmi
 				].map(([label, value]) => (
 					<div key={label}>
 						<dt className="text-muted-foreground text-xs">{label}</dt>
-						<dd className="break-words font-medium">{value}</dd>
+						<dd className="font-medium break-words">{value}</dd>
 					</div>
 				))}
 			</dl>
 			{current.lastError ? (
-				<p role="alert" className="text-destructive break-words text-sm">
-					{current.lastError}
-				</p>
+				<Alert variant="destructive">
+					<AlertDescription className="break-words">{current.lastError}</AlertDescription>
+				</Alert>
 			) : null}
 			{retryMutation.isError ? (
-				<p role="alert" className="text-destructive text-sm">
-					The retry could not be requested. The recorded submission status is unchanged.
-				</p>
+				<Alert variant="destructive">
+					<AlertTitle>The retry could not be requested.</AlertTitle>
+				</Alert>
 			) : null}
-			<details className="text-sm">
+			<details className="bg-background rounded-lg border p-3 text-sm">
 				<summary className="cursor-pointer font-medium">Attempt history</summary>
 				{detailQuery.isLoading ? (
-					<p className="text-muted-foreground mt-2">Loading attempt history…</p>
+					<div className="mt-3 space-y-2" role="status" aria-label="Loading attempt history">
+						<Skeleton className="h-4 w-40" />
+						<Skeleton className="h-4 w-64 max-w-full" />
+					</div>
 				) : null}
 				{detailQuery.isError ? (
-					<p role="alert" className="text-destructive mt-2">
-						Attempt history could not be loaded. The status above is the last recorded state.
-					</p>
+					<Alert
+						variant="destructive"
+						className="mt-3 flex flex-wrap items-center justify-between gap-2"
+					>
+						<AlertTitle>Attempt history could not be loaded.</AlertTitle>
+						<Button
+							variant="outline"
+							size="sm"
+							type="button"
+							disabled={detailQuery.isFetching}
+							onClick={() => void detailQuery.refetch()}
+						>
+							Retry history
+						</Button>
+					</Alert>
 				) : null}
 				{detail?.attempts.length === 0 ? (
 					<p className="text-muted-foreground mt-2">No transmission attempts recorded.</p>
@@ -101,7 +118,7 @@ export function BirEisSubmissionStatus({ submission }: { submission: BirEisSubmi
 				{detail?.attempts.length ? (
 					<ol className="mt-2 space-y-3" aria-label="BIR EIS attempt history">
 						{detail.attempts.map(attempt => (
-							<li key={attempt.id} className="rounded-md border p-3">
+							<li key={attempt.id} className="bg-muted/30 rounded-md border p-3">
 								<p className="font-medium">
 									Attempt {attempt.attemptNo} ·{" "}
 									{attempt.action === "submit" ? "Submission" : "Result inquiry"} · {attempt.status}
@@ -156,8 +173,7 @@ export function BirEisStatusPanel({
 			<div>
 				<h3 className="text-sm font-semibold">BIR EIS certification</h3>
 				<p className="text-muted-foreground mt-1 text-xs">
-					Certification environment only. Test submission status does not establish production
-					reporting.
+					This panel shows test submissions to the BIR certification environment.
 				</p>
 			</div>
 			{!eligible ? (
@@ -176,14 +192,14 @@ export function BirEisStatusPanel({
 						</p>
 					) : null}
 					{health?.missingConfig.length ? (
-						<p className="text-muted-foreground break-words text-xs">
+						<p className="text-muted-foreground text-xs break-words">
 							Missing configuration: {health.missingConfig.join(", ")}
 						</p>
 					) : null}
 					{healthQuery.isError ? (
-						<p role="alert" className="text-destructive text-sm">
-							Certification configuration status could not be checked.
-						</p>
+						<Alert variant="destructive">
+							<AlertTitle>Certification configuration status could not be checked.</AlertTitle>
+						</Alert>
 					) : null}
 					{submissionsQuery.isLoading ? (
 						<p role="status" className="text-muted-foreground text-sm">
@@ -191,9 +207,9 @@ export function BirEisStatusPanel({
 						</p>
 					) : null}
 					{submissionsQuery.isError ? (
-						<p role="alert" className="text-destructive text-sm">
-							Certification submissions could not be loaded. No acceptance status can be confirmed.
-						</p>
+						<Alert variant="destructive">
+							<AlertTitle>Certification submissions could not be loaded.</AlertTitle>
+						</Alert>
 					) : null}
 					{!submissionsQuery.isLoading &&
 					!submissionsQuery.isError &&
