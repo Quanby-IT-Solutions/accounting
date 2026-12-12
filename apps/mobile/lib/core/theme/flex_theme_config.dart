@@ -237,6 +237,20 @@ class FlexThemeConfig {
             ),
       ),
       chipTheme: base.chipTheme.copyWith(shape: const StadiumBorder()),
+      // Rounded and bordered, so a menu stands off the card under it
+      // (UX-022).
+      popupMenuTheme: base.popupMenuTheme.copyWith(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadii.fieldRadius,
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        color: colors.brightness == Brightness.dark
+            ? colors.surfaceContainerHigh
+            : colors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: colors.brightness == Brightness.dark ? 6 : 3,
+        menuPadding: const EdgeInsets.symmetric(vertical: 8),
+      ),
       bottomSheetTheme: base.bottomSheetTheme.copyWith(
         shape: const RoundedRectangleBorder(borderRadius: AppRadii.sheetRadius),
         backgroundColor: colors.surface,

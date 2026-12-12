@@ -293,6 +293,18 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
 
     // Scrolls with the rows; the search and filters stay pinned above.
     // The title is the shell's AppScreenTitle (UI/UX phase 0, C3).
+    // Dates, filter chips and the count scroll away; only search stays
+    // pinned (UX-008).
+    List<Widget> filterRows(String? count) => [
+      _FilterRows(
+        filters: filters,
+        search: _search,
+        countText: count,
+        onPickPeriod: _pickPeriod,
+        onChanged: _setFilters,
+        onClear: _clearFilters,
+      ),
+    ];
     final header = <Widget>[
       DestinationActions(
         shellDestinations.firstWhere((d) => d.id == 'invoices'),
@@ -310,20 +322,16 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     final errorState = error == null ? null : viewStateForError(error);
     List<RegisterRow>? rows;
     Widget? notice;
-    Widget pinned(Widget body, {String? count}) => Column(
+    Widget pinned(Widget body) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Filters(
           filters: filters,
           search: _search,
-          countText: count,
-          onPickPeriod: _pickPeriod,
           onOpenFilters: _openFilters,
           filterFocus: _filterFocus,
           onSearchChanged: _onSearchChanged,
           onSubmitSearch: _submitSearch,
-          onChanged: _setFilters,
-          onClear: _clearFilters,
         ),
         Expanded(child: body),
       ],
@@ -332,7 +340,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       ListView(
         controller: _scroll,
         padding: _padding(context),
-        children: [...header, state],
+        children: [...header, ...filterRows(null), state],
       ),
     );
     if (errorState == ViewState.denied || error is RegisterNotGranted) {
@@ -375,6 +383,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
             padding: _padding(context),
             children: [
               ...header,
+              ...filterRows(null),
               if (filters.isDefault)
                 const AppEmptyState(
                   kind: EmptyKind.noData,
@@ -416,8 +425,8 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
                 ref.read(invoiceRegisterProvider.notifier).loadMore(),
           )
         : const SizedBox(height: 24);
+    final top = [...header, ...filterRows(count)];
     return pinned(
-      count: count,
       ScrollToTopButton.overlay(
         controller: _scroll,
         list: NotificationListener<ScrollNotification>(
@@ -433,10 +442,10 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: _padding(context),
               itemCount:
-                  header.length + (notice == null ? 0 : 1) + shown.length + 1,
+                  top.length + (notice == null ? 0 : 1) + shown.length + 1,
               itemBuilder: (context, index) {
-                if (index < header.length) return header[index];
-                index -= header.length;
+                if (index < top.length) return top[index];
+                index -= top.length;
                 if (notice != null) {
                   if (index == 0) return notice;
                   index -= 1;
@@ -507,18 +516,49 @@ List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
   ),
 ];
 
-/// The pinned search, filter button and date chip (spec 2.3). The date chip
-/// keeps the label `Invoice dates, <period>. Change`.
+/// The pinned search and filter button (spec 2.3).
 class _Filters extends StatelessWidget {
   const _Filters({
     required this.filters,
     required this.search,
-    required this.countText,
-    required this.onPickPeriod,
     required this.onOpenFilters,
     required this.filterFocus,
     required this.onSearchChanged,
     required this.onSubmitSearch,
+  });
+
+  final RegisterFilters filters;
+  final TextEditingController search;
+  final VoidCallback onOpenFilters;
+  final FocusNode filterFocus;
+  final ValueChanged<String> onSearchChanged;
+  final ValueChanged<String> onSubmitSearch;
+
+  @override
+  Widget build(BuildContext context) => ListFilterBar(
+    search: ListSearchField(
+      controller: search,
+      labelText: 'Search',
+      hintText: 'Invoice number or buyer',
+      maxLength: 100,
+      onChanged: onSearchChanged,
+      onSubmitted: onSubmitSearch,
+      onCleared: () => onSubmitSearch(''),
+    ),
+    onOpenFilters: onOpenFilters,
+    activeFilterCount: activeFilterCount(_sections(filters)),
+    filterButtonFocusNode: filterFocus,
+  );
+}
+
+/// The date chip, active filter chips and count, which scroll with the
+/// rows. The date chip keeps the label `Invoice dates, <period>. Change`.
+class _FilterRows extends StatelessWidget {
+  const _FilterRows({
+    required this.filters,
+    required this.search,
+    required this.countText,
+    required this.onPickPeriod,
     required this.onChanged,
     required this.onClear,
   });
@@ -527,10 +567,6 @@ class _Filters extends StatelessWidget {
   final TextEditingController search;
   final String? countText;
   final VoidCallback onPickPeriod;
-  final VoidCallback onOpenFilters;
-  final FocusNode filterFocus;
-  final ValueChanged<String> onSearchChanged;
-  final ValueChanged<String> onSubmitSearch;
   final ValueChanged<RegisterFilters> onChanged;
   final VoidCallback onClear;
 
@@ -540,39 +576,52 @@ class _Filters extends StatelessWidget {
     final period = dated
         ? '${filters.from!.label} – ${filters.to!.label}'
         : 'Any date';
-    return ListFilterBar(
-      search: ListSearchField(
-        controller: search,
-        labelText: 'Search',
-        hintText: 'Invoice number or buyer',
-        maxLength: 100,
-        onChanged: onSearchChanged,
-        onSubmitted: onSubmitSearch,
-        onCleared: () => onSubmitSearch(''),
-      ),
-      onOpenFilters: onOpenFilters,
-      activeFilterCount: activeFilterCount(_sections(filters)),
-      filterButtonFocusNode: filterFocus,
-      period: ListFilterChip(
-        label: 'Dates',
-        value: dated ? period : null,
-        semanticsLabel: 'Invoice dates, $period. Change',
-        onTap: onPickPeriod,
-      ),
-      activeChips: [
-        if (filters.status case final status?)
-          ActiveFilterChip(
-            label: 'Status: ${status.label}',
-            onRemove: () => onChanged(filters.copyWith(status: () => null)),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ListFilterChip(
+                label: 'Dates',
+                value: dated ? period : null,
+                semanticsLabel: 'Invoice dates, $period. Change',
+                onTap: onPickPeriod,
+              ),
+              if (filters.status case final status?)
+                ActiveFilterChip(
+                  label: 'Status: ${status.label}',
+                  onRemove: () =>
+                      onChanged(filters.copyWith(status: () => null)),
+                ),
+              if (filters.source case final source?)
+                ActiveFilterChip(
+                  label: 'Source: ${source.label}',
+                  onRemove: () =>
+                      onChanged(filters.copyWith(source: () => null)),
+                ),
+              if (!filters.isDefault || search.text.isNotEmpty)
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: onClear,
+                  child: const Text('Clear filters'),
+                ),
+            ],
           ),
-        if (filters.source case final source?)
-          ActiveFilterChip(
-            label: 'Source: ${source.label}',
-            onRemove: () => onChanged(filters.copyWith(source: () => null)),
-          ),
-      ],
-      onClearFilters: filters.isDefault && search.text.isEmpty ? null : onClear,
-      countText: countText,
+          if (countText != null)
+            Semantics(
+              liveRegion: true,
+              container: true,
+              child: Text(
+                countText!,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

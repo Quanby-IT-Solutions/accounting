@@ -1,3 +1,4 @@
+import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -269,6 +270,8 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
                 'Withholding on the invoice',
                 formatMoney(invoice.withholding),
               ),
+              if (balanceAdjustment(invoice) case final adjustment?)
+                _Fact(adjustmentLabel, adjustment),
               _Fact('Balance due', formatMoney(invoice.balance), strong: true),
               const SizedBox(height: 4),
               Text('Collections recorded', style: theme.textTheme.labelLarge),

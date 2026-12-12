@@ -457,7 +457,7 @@ void main() {
       await pump(tester);
       expect(find.text('Credit memos'), findsOneWidget);
       expect(find.text('Refunds'), findsOneWidget);
-      expect(find.text('SR-000001 · Posted'), findsOneWidget);
+      expect(find.text('CM-0001 · Posted'), findsOneWidget);
       expect(find.text('SR-000002 · Pending'), findsOneWidget);
       expect(find.text('RF-000001 · Pending'), findsOneWidget);
       expect(
@@ -474,7 +474,7 @@ void main() {
       await tester.tap(find.text('Invoice 0000770007'));
       await tester.pumpAndSettle();
       expect(server.requests.last.uri.queryParameters['salesInvoiceId'], '7');
-      expect(find.text('SR-000001 · Posted'), findsOneWidget);
+      expect(find.text('CM-0001 · Posted'), findsOneWidget);
     });
 
     testWidgets('a search on the tab is sent to the server', (tester) async {
@@ -521,15 +521,15 @@ void main() {
       expect(find.text(historyFailedReason), findsNWidgets(2));
       expect(find.text('Retry'), findsOneWidget);
       // The memo history that loaded is still listed.
-      expect(find.text('SR-000001 · Posted'), findsOneWidget);
+      expect(find.text('CM-0001 · Posted'), findsOneWidget);
     });
 
     testWidgets('AC3: a posted memo opens its PDF from creditMemoPdf, exactly '
         'the server bytes, with share and print', (tester) async {
       await pump(tester);
-      await tester.tap(find.text('SR-000001 · Posted'));
+      await tester.tap(find.text('CM-0001 · Posted'));
       await tester.pumpAndSettle();
-      expect(find.text('Credit memo SR-000001'), findsOneWidget);
+      expect(find.text('Credit memo CM-0001'), findsOneWidget);
       await tester.tap(find.text('Open credit memo PDF'));
       await tester.pumpAndSettle();
       expect(server.requests.last.uri.path, '/api/v1/invoice-credits/1/pdf');
@@ -588,7 +588,7 @@ void main() {
       await tester.tap(find.text('Invoice 0000770007'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('SR-000001 · Posted'));
+      await tester.tap(find.text('CM-0001 · Posted'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Open credit memo PDF'));
@@ -620,8 +620,8 @@ void main() {
         await tabReaches(tester, find.text('Request credit memo')),
         isTrue,
       );
-      expect(await tabReaches(tester, find.text('SR-000001 · Posted')), isTrue);
-      await tester.tap(find.text('SR-000001 · Posted'));
+      expect(await tabReaches(tester, find.text('CM-0001 · Posted')), isTrue);
+      await tester.tap(find.text('CM-0001 · Posted'));
       await tester.pumpAndSettle();
       expect(
         await tabReaches(tester, find.text('Open credit memo PDF')),
@@ -636,7 +636,7 @@ void main() {
       expect(
         find.bySemanticsLabel(
           RegExp(
-            r'^Credit memo SR-000001, Posted, Price reduction, ₱112\.00, '
+            r'^Credit memo CM-0001, Posted, Price reduction, ₱112\.00, '
             r'source invoice 0000770007\. PDF available\.',
           ),
         ),

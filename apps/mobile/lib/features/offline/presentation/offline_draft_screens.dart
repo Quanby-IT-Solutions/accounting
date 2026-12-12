@@ -90,6 +90,16 @@ Future<void> _refreshOfflineCustomers(Ref ref) async {
 
 /// More → Offline Queue (OFF-2 lists, OFF-3 syncs): the actions and this
 /// workspace's offline drafts, each "Draft – not issued".
+/// Whether preparing this phone is what stands between the user and an
+/// offline draft: the grant and a concrete branch are already there.
+bool _canPrepare(WidgetRef ref) {
+  final branch = ref.watch(currentWorkspaceProvider)?.branchHeader;
+  return branch != null &&
+      branch != 'all' &&
+      (ref.watch(accessProvider).value?.can(Capability.invoiceDraftWrite) ??
+          false);
+}
+
 class OfflineQueueScreen extends ConsumerStatefulWidget {
   const OfflineQueueScreen(this.destination, {super.key});
 
@@ -134,6 +144,10 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
       }
     });
     final theme = Theme.of(context);
+    final unprepared =
+        _canPrepare(ref) &&
+        !ref.watch(offlineLeaseProvider).isLoading &&
+        !ref.watch(offlineCaptureReadyProvider);
     final drafts = ref.watch(offlineDraftsProvider);
     final sync = ref.watch(offlineSyncProvider);
     final pending =
@@ -153,6 +167,28 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
         const EdgeInsets.fromLTRB(16, 16, 16, 32),
       ),
       children: [
+        if (unprepared) ...[
+          Material(
+            color: theme.colorScheme.surfaceContainerHigh,
+            borderRadius: AppRadii.fieldRadius,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('This phone isn’t prepared for offline yet.'),
+                  const SizedBox(height: AppSpacing.s8),
+                  FilledButton(
+                    onPressed: () =>
+                        context.push('/more/offline-queue/prepare'),
+                    child: const Text('Prepare for offline'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s16),
+        ],
         Material(
           color: theme.colorScheme.surfaceContainer,
           borderRadius: AppRadii.cardRadius,
@@ -168,7 +204,14 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
                   'review and post online.',
                   style: theme.textTheme.bodyMedium,
                 ),
-                DestinationActions(widget.destination),
+                DestinationActions(
+                  widget.destination,
+                  blocked: {
+                    if (unprepared)
+                      for (final action in widget.destination.actions)
+                        action.capability: 'Prepare this phone first.',
+                  },
+                ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
@@ -572,12 +615,25 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     }
     if (lease.isLoading) return const StateView(ViewState.loading);
     if (!ready) {
-      return const StateView(
-        ViewState.denied,
-        message:
-            'Offline capture is off: prepare this phone for this workspace '
-            'while online first (More → Offline Queue → Prepare for '
-            'offline).',
+      const off =
+          'Offline capture is off: prepare this phone for this workspace '
+          'while online first (More → Offline Queue → Prepare for offline).';
+      // A missing grant or "All branches" is a real refusal; otherwise the
+      // phone only needs preparing (UX-013).
+      if (!_canPrepare(ref)) {
+        return const StateView(ViewState.denied, message: off);
+      }
+      return Center(
+        child: SingleChildScrollView(
+          child: AppEmptyState(
+            kind: EmptyKind.noData,
+            icon: Icons.install_mobile,
+            title: 'Prepare this phone first',
+            message: off,
+            actionLabel: 'Prepare for offline',
+            onAction: () => context.push('/more/offline-queue/prepare'),
+          ),
+        ),
       );
     }
     final selected = _customerId ?? customers.firstOrNull?.id;

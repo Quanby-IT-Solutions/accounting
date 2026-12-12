@@ -106,8 +106,12 @@ class _RefundDetail extends ConsumerWidget {
       ('Method', refund.methodLabel),
       ('Amount', formatMoney(refund.amount)),
       ('Source invoice', refund.sourceInvoiceNo),
-      if (refund.linkedReturnRef != null)
-        ('Credit memo', refund.linkedReturnRef!),
+      if (memoNumberFor(
+            ref.watch(invoiceCreditMemosProvider(invoiceId)).value,
+            refund.linkedReturnRef,
+          )
+          case final memoNo?)
+        ('Credit memo', memoNo),
       ('Reason', refund.reason),
       ('Requested', requested == null ? '—' : formatManilaInstant(requested)),
     ];

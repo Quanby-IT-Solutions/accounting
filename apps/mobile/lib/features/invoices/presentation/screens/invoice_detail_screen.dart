@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -79,19 +80,26 @@ class InvoiceDetailScreen extends ConsumerWidget {
         // edit, or an issued invoice's buyer link (DLV-1).
         final actions = <Widget>[
           if (canEditDraft(invoice, access)) InvoiceEditEntry(invoice: invoice),
-          if (shareable &&
-              actionAvailability(access, Capability.invoiceDeliverySend) !=
-                  ActionAvailability.hidden)
-            BuyerLinkButton(invoiceId: invoice.id),
           // COL-1: an issued charge invoice with a balance takes a
           // collection; the form reads the balance fresh again.
           if (canCollect(invoice) &&
               actionAvailability(access, Capability.collectionPaymentRecord) !=
                   ActionAvailability.hidden)
             CollectPaymentButton(invoiceId: invoice.id),
+          if (shareable &&
+              actionAvailability(access, Capability.invoiceDeliverySend) !=
+                  ActionAvailability.hidden)
+            BuyerLinkButton(invoiceId: invoice.id),
+        ];
+        // UX-009: stacked actions never touch.
+        final spaced = [
+          for (final (index, action) in actions.indexed) ...[
+            if (index > 0) const SizedBox(height: 12),
+            action,
+          ],
         ];
         return ActionFooterLayout(
-          actions: actions,
+          actions: spaced,
           builder: (context, inline) => RefreshIndicator(
             color: BrandColors.accentInk(Theme.of(context).colorScheme),
             onRefresh: () async {
@@ -229,6 +237,8 @@ class _Facts extends StatelessWidget {
         if (invoice.withholding != '0.00')
           ('Withholding tax', formatMoney(invoice.withholding)),
         ('Paid', formatMoney(invoice.paidShown)),
+        if (balanceAdjustment(invoice) case final adjustment?)
+          (adjustmentLabel, adjustment),
       ])
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),

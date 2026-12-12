@@ -54,8 +54,30 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   final _titles = ShellTitles();
 
+  /// Whether the tab root's list is scrolled, so its title is put away
+  /// (UX-008). [_scrolledAt] is the screen it belongs to.
+  final _scrolled = ValueNotifier(false);
+  String? _scrolledAt;
+
+  /// Collapses past this offset, and only when the list is long enough to
+  /// stay scrolled once the title's height is given back to it.
+  static const _collapseAfter = 24.0;
+  static const _collapseRoom = 200.0;
+
+  bool _onScroll(ScrollNotification n, String location) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    if (n.metrics.pixels <= 0) {
+      _scrolled.value = false;
+    } else if (n.metrics.pixels > _collapseAfter &&
+        n.metrics.maxScrollExtent > _collapseRoom) {
+      _scrolled.value = isTabRoot(location);
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    _scrolled.dispose();
     _titles.dispose();
     _focusRoot.dispose();
     super.dispose();
@@ -92,6 +114,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     final access = ref.watch(accessProvider);
     final location = shellLocation(context);
     final current = access.value;
+    if (_scrolledAt != location) {
+      _scrolledAt = location;
+      _scrolled.value = false;
+    }
 
     final tabs = current == null
         ? const <Destination>[]
@@ -236,7 +262,10 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
             // Always in the tree (empty off a tab root), so the page below
             // keeps its place and its state when the title comes and goes.
-            TabRootTitleSlot(location),
+            _CollapsingTitle(
+              collapsed: _scrolled,
+              child: TabRootTitleSlot(location),
+            ),
             Expanded(
               // Its own semantics container: the nested navigator's route
               // blocks the semantics of whatever is painted before it in the
@@ -254,7 +283,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                       key: ValueKey(
                         ref.watch(currentWorkspaceProvider)?.generation,
                       ),
-                      child: ShellTitleScope(titles: _titles, child: body),
+                      child: ShellTitleScope(
+                        titles: _titles,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (n) => _onScroll(n, location),
+                          child: body,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -311,6 +346,33 @@ class _ShellHeader extends StatelessWidget implements PreferredSizeWidget {
       // A sub-screen shows ←, which works like system Back (U1).
       showBack: showsShellBack(location),
       refreshing: refreshing,
+    ),
+  );
+}
+
+/// Puts [child] away while [collapsed] is true. It stays in the tree.
+class _CollapsingTitle extends StatelessWidget {
+  const _CollapsingTitle({required this.collapsed, required this.child});
+
+  final ValueListenable<bool> collapsed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: collapsed,
+    child: child,
+    builder: (context, hidden, child) => ClipRect(
+      child: AnimatedAlign(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        alignment: Alignment.bottomCenter,
+        heightFactor: hidden ? 0 : 1,
+        child: ExcludeFocus(
+          excluding: hidden,
+          child: ExcludeSemantics(excluding: hidden, child: child),
+        ),
+      ),
     ),
   );
 }
@@ -571,12 +633,16 @@ class DestinationActions extends ConsumerWidget {
     this.destination, {
     super.key,
     this.handlers = const {},
+    this.blocked = const {},
   });
 
   final Destination destination;
 
   /// What an action without a route does, by capability (UX-003).
   final Map<String, VoidCallback> handlers;
+
+  /// Actions the screen can't run yet, with the reason shown (UX-013).
+  final Map<String, String> blocked;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -610,7 +676,9 @@ class DestinationActions extends ConsumerWidget {
             (action == destination.actions.first
                 ? FilledButton.icon
                 : FilledButton.tonalIcon)(
-              onPressed: availability != ActionAvailability.enabled
+              onPressed:
+                  availability != ActionAvailability.enabled ||
+                      blocked.containsKey(action.capability)
                   ? null
                   : action.route != null
                   ? () => context.push(action.route!)
@@ -627,7 +695,8 @@ class DestinationActions extends ConsumerWidget {
               icon: Icon(action.icon),
               label: Text(action.label),
             ),
-            if (disabledReason(availability) case final reason?) ...[
+            if (disabledReason(availability) ?? blocked[action.capability]
+                case final reason?) ...[
               const SizedBox(height: 8),
               Text(reason, style: theme.textTheme.bodySmall),
             ],
