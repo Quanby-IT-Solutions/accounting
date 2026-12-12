@@ -18,7 +18,15 @@
     option). The owner listens with VoiceOver on a physical iPhone, through
     sign-in, the invoice list, an invoice, a credit memo and the Downtime
     Report. Anything reported is fixed, and the result is recorded here.
-    **Result: pending.**
+  - **VoiceOver, closed (owner, 2026-12-12):** "Defer to REL-5 sign-off"
+    (the recommended option).
+    - REL-2 passes on two pieces of evidence:
+      - the iOS simulator sweep of the semantics tree VoiceOver reads
+        (labels, order and tap targets on 51 screens, 0 violations);
+      - the real TalkBack run (447 of 447 controls labelled in TalkBack's
+        tree).
+    - The spoken listening pass, with VoiceOver on a physical iPhone and
+      TalkBack on a phone, is a REL-5 release sign-off item.
 - **Standing:**
   - **No backend or contract change.** No capability key: the ticket covers
     every screen.
@@ -80,7 +88,7 @@
 
 | # | Criterion | Verdict | Proof |
 | --- | --- | --- | --- |
-| 1 | With TalkBack and VoiceOver, every control has a label and focus follows the visual order | PASS (VoiceOver: see Gaps) | **TalkBack on the emulator:** the TalkBack service was bound for the whole run. Android's accessibility tree (what TalkBack reads) was dumped every 4 s: 69 dumps of the app across the run, 447 actionable nodes, **447 labelled** (text or description; every text field by its label). **Sweep (Android with TalkBack, and iOS):** on all 51 screens, `labeledTapTargetGuideline` and `androidTapTargetGuideline` pass at the top and at every scroll step. Tab order never moves up within a scroll area, except along a row. **Unit:** every `IconButton` has a tooltip; nothing reorders focus or semantics; the theme button reads its label; Tab never reaches a covered page. **Red check:** without the shell fix, that test fails. |
+| 1 | With TalkBack and VoiceOver, every control has a label and focus follows the visual order | PASS (owner sign-off: the spoken pass is deferred to REL-5) | **TalkBack on the emulator:** the TalkBack service was bound for the whole run. Android's accessibility tree (what TalkBack reads) was dumped every 4 s: 69 dumps of the app across the run, 447 actionable nodes, **447 labelled** (text or description; every text field by its label). **Sweep (Android with TalkBack, and iOS):** on all 51 screens, `labeledTapTargetGuideline` and `androidTapTargetGuideline` pass at the top and at every scroll step. Tab order never moves up within a scroll area, except along a row. **Unit:** every `IconButton` has a tooltip; nothing reorders focus or semantics; the theme button reads its label; Tab never reaches a covered page. **Red check:** without the shell fix, that test fails. |
 | 2 | At 360×640 with 200 % text, forms aren't clipped and every action stays reachable | PASS | **Sweep (Android and iOS):** every screen at 360×640 and 200 %, scrolled to the end in steps, then with the keyboard up: no overflow or other framework error. **Unit:** a filter bar with the keyboard up is capped at 136 points, scrolls to "Clear filters", and the focused search keeps the keyboard. A tall header over a PDF scrolls to its last action. |
 | 3 | With camera or file permission denied, a manual alternative works | PASS | **Device (Android and iOS):** the QR scanner with the camera denied shows the reason. In the manual search it typed an invoice number, which opened the register filtered by it: Android run 7 (TalkBack on) and iOS run 9. **Unit:** the same at 360×640, 200 %, with the keyboard up. **Existing tests:** `invoice_scan_test.dart` (camera denied → number search), `invoice_scan_sheet_test.dart` (camera or photos denied → file upload and manual entry), `account_test.dart` (camera denied for the profile photo). |
 | 4 | The official PDF is never redesigned as a phone receipt; only native cards adapt | PASS | **Unit:** the only PDF built on the phone is the printed list of manual records (OFF-5). The invoice document, the buyer view and the credit memo show the server's bytes as rasterised pages (`PdfPages`), and no receipt layout exists. **Sweep:** the document, draft PDF, memo PDF, paper copy and notice screens are clean at 200 %; only their native cards and headers adapt. |
@@ -150,11 +158,10 @@ No capability key and no server change, so there is no allow/deny case.
 
 ## Gaps
 
-- **VoiceOver itself:** it does not run in the iOS Simulator. On iOS the
-  sweep proved the same semantics tree (labels, order, tap targets), which
-  Flutter hands to UIAccessibility and VoiceOver reads. Listening with
-  VoiceOver on a physical iPhone needs your device and is a release step
-  (REL-5 sign-off).
+- **Spoken VoiceOver and TalkBack:** deferred to the REL-5 release sign-off
+  (owner decision above). VoiceOver does not run in the iOS Simulator. The
+  sweep proved the semantics tree that Flutter hands to UIAccessibility and
+  that VoiceOver reads.
 - **TalkBack's announcements:** the run checked what TalkBack reads (the
   accessibility tree), not its spoken output.
 - **The live camera view:** swept only in its denied state. A granted
