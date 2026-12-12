@@ -799,7 +799,10 @@ class _PdfPagesState extends ConsumerState<PdfPages> {
                       aspectRatio: page.width / page.height,
                       child: ColoredBox(
                         // Paper: the server's page as it prints.
-                        color: Colors.white,
+                        // Light in both themes: the page's ink is dark.
+                        color: theme.brightness == Brightness.dark
+                            ? theme.colorScheme.inverseSurface
+                            : theme.colorScheme.surface,
                         child: RawImage(image: page.image, fit: BoxFit.contain),
                       ),
                     ),
