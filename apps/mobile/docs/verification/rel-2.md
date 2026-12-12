@@ -13,7 +13,12 @@
 
 ## Decisions
 
-- **Asked:** none.
+- **Asked (owner, 2026-12-12):**
+  - **VoiceOver evidence:** "I'll do a VoiceOver pass" (the recommended
+    option). The owner listens with VoiceOver on a physical iPhone, through
+    sign-in, the invoice list, an invoice, a credit memo and the Downtime
+    Report. Anything reported is fixed, and the result is recorded here.
+    **Result: pending.**
 - **Standing:**
   - **No backend or contract change.** No capability key: the ticket covers
     every screen.
