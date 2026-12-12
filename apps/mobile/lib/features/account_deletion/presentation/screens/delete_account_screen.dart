@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -9,6 +10,7 @@ import 'package:mobile/features/account_deletion/data/account_deletion_request.d
 import 'package:mobile/features/account_deletion/presentation/providers/account_deletion_providers.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// Path of [DeleteAccountScreen], opened from the Account destination.
@@ -122,79 +124,114 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         email.isNotEmpty &&
         _email.text.trim() == email &&
         _password.text.isNotEmpty;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final paragraph in deleteAccountExplanation) ...[
-            Text(paragraph, style: theme.textTheme.bodyLarge),
-            const SizedBox(height: 12),
-          ],
-          const SizedBox(height: 12),
-          Text(
-            'To confirm, type your email ($email) and your current password.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('delete-account-email'),
-            controller: _email,
-            enabled: !_busy,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            autocorrect: false,
-            enableSuggestions: false,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              labelText: 'Your email',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('delete-account-password'),
-            controller: _password,
-            enabled: !_busy,
-            obscureText: _hidePassword,
-            autofillHints: const [AutofillHints.password],
-            textInputAction: TextInputAction.done,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: 'Current password',
-              border: const OutlineInputBorder(),
-              suffixIcon: IconButton(
-                tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                icon: Icon(
-                  _hidePassword ? Icons.visibility_off : Icons.visibility,
-                ),
-                onPressed: () => setState(() => _hidePassword = !_hidePassword),
-              ),
-            ),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _error!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
+    final colors = theme.colorScheme;
+    return ActionFooterLayout(
+      actions: [
+        AppButton(
+          onPressed: canSubmit ? _submit : null,
+          isLoading: _sending,
+          isDestructive: true,
+          child: const Text('Delete my account'),
+        ),
+      ],
+      builder: (context, inline) => SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // What is kept, before anything can be typed.
+            Material(
+              color: colors.errorContainer,
+              borderRadius: AppRadii.cardRadius,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ExcludeSemantics(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Icon(
+                          Icons.warning_amber_rounded,
+                          size: 32,
+                          color: colors.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                    for (final paragraph in deleteAccountExplanation) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        paragraph,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          color: colors.onErrorContainer,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
-          ],
-          if (disabledReason(availability) case final reason?) ...[
+            const SizedBox(height: 24),
+            Text(
+              'To confirm, type your email ($email) and your current password.',
+              style: theme.textTheme.bodyMedium,
+            ),
             const SizedBox(height: 16),
-            Text(reason, style: theme.textTheme.bodySmall),
+            TextField(
+              key: const Key('delete-account-email'),
+              controller: _email,
+              enabled: !_busy,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Your email',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('delete-account-password'),
+              controller: _password,
+              enabled: !_busy,
+              obscureText: _hidePassword,
+              autofillHints: const [AutofillHints.password],
+              textInputAction: TextInputAction.done,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Current password',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  tooltip: _hidePassword ? 'Show password' : 'Hide password',
+                  icon: Icon(
+                    _hidePassword ? Icons.visibility_off : Icons.visibility,
+                  ),
+                  onPressed: () =>
+                      setState(() => _hidePassword = !_hidePassword),
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.error,
+                  ),
+                ),
+              ),
+            ],
+            if (disabledReason(availability) case final reason?) ...[
+              const SizedBox(height: 16),
+              Text(reason, style: theme.textTheme.bodySmall),
+            ],
+            ...inline,
           ],
-          const SizedBox(height: 24),
-          AppButton(
-            onPressed: canSubmit ? _submit : null,
-            isLoading: _sending,
-            child: const Text('Delete my account'),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -1,9 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/account/data/account_profile.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 
 const saveProfileLabel = 'Save profile';
 
@@ -26,7 +29,18 @@ class ProfileSection extends ConsumerStatefulWidget {
     required this.userId,
     required this.profile,
     required this.canEdit,
+    this.layout,
   });
+
+  /// Places the section, its pinned footer actions and the saved display
+  /// name on the screen; without it the footer follows the fields.
+  final Widget Function(
+    BuildContext context,
+    Widget section,
+    List<Widget> footer,
+    String name,
+  )?
+  layout;
 
   final String userId;
   final AccountProfile profile;
@@ -121,26 +135,28 @@ class _ProfileSectionState extends ConsumerState<ProfileSection> {
     final theme = Theme.of(context);
     final enabled = widget.canEdit && !_busy;
     final dirty = _changes.isNotEmpty;
-    return Column(
+    final status = Semantics(
+      liveRegion: true,
+      child: Text(
+        dirty
+            ? 'Unsaved changes'
+            : _justSaved
+            ? 'Profile saved'
+            : 'All changes saved',
+        style: AppTypography.helper(theme),
+      ),
+    );
+    final section = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Semantics(
           header: true,
           child: Text('Profile', style: theme.textTheme.titleMedium),
         ),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            dirty
-                ? 'Unsaved changes'
-                : _justSaved
-                ? 'Profile saved'
-                : 'All changes saved',
-            style: theme.textTheme.labelLarge,
-          ),
-        ),
+        if (!widget.canEdit) status,
         for (final key in selfProfileKeys) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           if (key == 'birthdate')
             CalendarDateField(
               label: _labels[key]!.$1,
@@ -166,26 +182,32 @@ class _ProfileSectionState extends ConsumerState<ProfileSection> {
               ),
             ),
         ],
-        if (_banner case final banner?) ...[
-          const SizedBox(height: 8),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              banner,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
-              ),
-            ),
-          ),
-        ],
-        if (widget.canEdit) ...[
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: enabled && dirty ? _save : null,
-            child: Text(_busy ? 'Saving…' : saveProfileLabel),
-          ),
-        ],
       ],
+    );
+    final footer = <Widget>[
+      if (widget.canEdit) ...[
+        if (_banner case final banner?) ...[
+          FormErrorBanner(message: banner),
+          const SizedBox(height: 8),
+        ],
+        status,
+        const SizedBox(height: 8),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          onPressed: enabled && dirty ? _save : null,
+          child: Text(_busy ? 'Saving…' : saveProfileLabel),
+        ),
+      ],
+    ];
+    final name = _saved['name'] ?? '';
+    return UnsavedChangesGuard(
+      dirty: dirty,
+      child:
+          widget.layout?.call(context, section, footer, name) ??
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [section, const SizedBox(height: 16), ...footer],
+          ),
     );
   }
 }

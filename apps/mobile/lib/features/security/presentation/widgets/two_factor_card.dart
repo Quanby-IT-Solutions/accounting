@@ -10,6 +10,7 @@ import 'package:mobile/features/security/data/security_repository.dart';
 import 'package:mobile/features/security/domain/security_failure.dart';
 import 'package:mobile/features/security/presentation/providers/security_overview_provider.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 /// Email two-factor on or off (AC2, AC3). Both need an emailed code first;
 /// turning it off also needs the current password, which the server checks.
@@ -166,20 +167,13 @@ class _TwoFactorCardState extends ConsumerState<TwoFactorCard> {
     final canSend = widget.enabled && !_busy && _cooldownSeconds <= 0;
     final wait = _cooldownSeconds > 0 ? ' in $_cooldownSeconds s' : '';
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+    return FormSection(
+      title: 'Email two-factor authentication',
+      children: [
+        Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Email two-factor authentication',
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            const SizedBox(height: 4),
             Text(widget.isOn ? 'Status: on' : 'Status: off'),
             if (step != null) ...[
               const SizedBox(height: 12),
@@ -277,7 +271,7 @@ class _TwoFactorCardState extends ConsumerState<TwoFactorCard> {
             ],
           ],
         ),
-      ),
+      ],
     );
   }
 }

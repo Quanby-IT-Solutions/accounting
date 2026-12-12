@@ -299,7 +299,11 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
       alignment: Alignment.centerLeft,
       child: Container(
         // Signatures are black on transparent: keep them on white.
-        color: _slot == AccountImageSlot.signature ? Colors.white : null,
+        color: _slot != AccountImageSlot.signature
+            ? null
+            : theme.brightness == Brightness.light
+            ? theme.colorScheme.surface
+            : theme.colorScheme.inverseSurface,
         constraints: const BoxConstraints(maxHeight: 120, maxWidth: 320),
         child: Image.memory(
           bytes,

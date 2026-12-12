@@ -6,7 +6,9 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/security/data/security_repository.dart';
 import 'package:mobile/features/security/domain/security_failure.dart';
 import 'package:mobile/features/security/presentation/providers/security_overview_provider.dart';
+import 'package:mobile/features/auth/presentation/widgets/password_checklist.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 /// A voluntary password change (AC1). The server decides; its rejection is
 /// shown in its own words. After an answer, or a lost one, the session is
@@ -118,20 +120,13 @@ class _ChangePasswordCardState extends ConsumerState<ChangePasswordCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final mismatch = _confirm.text.isNotEmpty && _next.text != _confirm.text;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+    return FormSection(
+      title: 'Change password',
+      children: [
+        Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Change password',
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            const SizedBox(height: 4),
             const Text('Changing it signs out your other sessions.'),
             _field(_current, 'Current password', AutofillHints.password),
             _field(_next, 'New password', AutofillHints.newPassword),
@@ -147,31 +142,7 @@ class _ChangePasswordCardState extends ConsumerState<ChangePasswordCard> {
               value: _show,
               onChanged: (value) => setState(() => _show = value),
             ),
-            for (final check in passwordChecks(_next.text))
-              Semantics(
-                label: '${check.label}: ${check.met ? 'met' : 'not met'}',
-                excludeSemantics: true,
-                child: Row(
-                  children: [
-                    Icon(
-                      check.met
-                          ? Icons.check_circle
-                          : Icons.radio_button_unchecked,
-                      size: 18,
-                      color: check.met
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.outline,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        check.label,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            PasswordChecklist(password: _next.text),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Semantics(
@@ -192,7 +163,7 @@ class _ChangePasswordCardState extends ConsumerState<ChangePasswordCard> {
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
