@@ -112,3 +112,15 @@ secret values.
 - **`test/offline_draft_test.dart`:** "opening the Offline Queue online with
   a live lease saves the customers…". It uses a fixed lease date that has
   passed (noted in OFF-8).
+
+## Cleanup
+
+- **Sandbox and containers:** the sandbox is stopped. Docker hung again
+  after the runs; it was restarted with the owner's approval, and then 0
+  `qe-*` containers remained.
+- **Build output:** the build output and this project's DerivedData were
+  removed, the simulator was shut down, and the generated iOS project files
+  were reverted (`bbeead0f`).
+- **Seed files:** removed from the Mac. The emulator copy of
+  `rel4-accounts.json` holds only the synthetic accounts of the deleted
+  sandbox.
