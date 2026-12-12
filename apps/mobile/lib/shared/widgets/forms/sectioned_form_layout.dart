@@ -82,35 +82,36 @@ class FormSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final note = description;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.s16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
-        borderRadius: AppRadii.cardRadius,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
+    // Material, not a plain box: list tiles inside paint their ink on it.
+    return Material(
+      color: theme.colorScheme.surfaceContainer,
+      borderRadius: AppRadii.cardRadius,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
-          if (note != null) ...[
-            const SizedBox(height: AppSpacing.s4),
-            Text(note, style: AppTypography.helper(theme)),
+            if (note != null) ...[
+              const SizedBox(height: AppSpacing.s4),
+              Text(note, style: AppTypography.helper(theme)),
+            ],
+            for (final child in children) ...[
+              const SizedBox(height: AppSpacing.s16),
+              child,
+            ],
           ],
-          for (final child in children) ...[
-            const SizedBox(height: AppSpacing.s16),
-            child,
-          ],
-        ],
+        ),
       ),
     );
   }
