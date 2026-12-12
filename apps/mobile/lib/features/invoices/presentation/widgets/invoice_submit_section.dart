@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
@@ -95,15 +96,12 @@ class InvoiceSubmitSection extends StatelessWidget {
                     )
                   : const Text(createAndPostLabel),
             ),
-          if (actions && !canPost) ...[
-            const SizedBox(height: 8),
-            Text(postNotGrantedReason, style: theme.textTheme.bodySmall),
-          ] else if (actions &&
+          if (actions && !canPost)
+            _FooterReason(postNotGrantedReason)
+          else if (actions &&
               phase == SubmitPhase.editing &&
-              !controller.canCreateAndPost) ...[
-            const SizedBox(height: 8),
-            Text(postNeedsPreviewText, style: theme.textTheme.bodySmall),
-          ],
+              !controller.canCreateAndPost)
+            _FooterReason(postNeedsPreviewText),
           if (messages && phase == SubmitPhase.refused) ...[
             Text(
               controller.submitErrors.contains(recordSaveFailedText)
@@ -124,6 +122,22 @@ class InvoiceSubmitSection extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Why Create & Post is off; put away while the keyboard is up (UX-001).
+class _FooterReason extends StatelessWidget {
+  const _FooterReason(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => HiddenWithKeyboard(
+    label: text,
+    child: Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+    ),
+  );
 }
 
 class _UnknownCard extends StatelessWidget {

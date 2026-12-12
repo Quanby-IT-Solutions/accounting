@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -58,7 +59,7 @@ class _StaffAccessFormScreenState extends ConsumerState<StaffAccessFormScreen> {
     final access = ref.watch(accessProvider).value;
     final provider = staffAccessUserProvider(widget.userId);
     return Scaffold(
-      appBar: AppBar(title: const Text('Pages and branch')),
+      appBar: const AppCompactHeader.sub(title: 'Pages and branch'),
       body: access == null
           ? const StateView(ViewState.loading)
           : !access.grant(GrantRoutes.userManagement)

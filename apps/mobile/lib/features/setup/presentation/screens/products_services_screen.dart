@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -562,13 +563,13 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         ? widget.newTypes
         : {saved.type, ...widget.newTypes}.toList();
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'item',
           child: const BackButton(),
         ),
-        title: Text(saved == null ? 'Add item' : 'Item'),
+        title: saved == null ? 'Add item' : 'Item',
       ),
       body: SectionedFormLayout(
         controller: _formScroll,

@@ -87,10 +87,10 @@ class FlexThemeConfig {
     );
     final buttonInk = ButtonStyle(
       foregroundColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.disabled) ? null : ink,
+        (states) => states.contains(WidgetState.disabled) ? muted : ink,
       ),
       iconColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.disabled) ? null : ink,
+        (states) => states.contains(WidgetState.disabled) ? muted : ink,
       ),
     );
     final navigation = base.navigationBarTheme;
@@ -208,18 +208,33 @@ class FlexThemeConfig {
         errorBorder: outline(colors.error),
         focusedErrorBorder: outline(colors.error, 2),
         disabledBorder: outline(colors.outline.withValues(alpha: 0.38)),
+        // Solid, so helper text stays readable in Dark (UX-026, UX-014).
+        helperStyle: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
+        helperMaxLines: 3,
       ),
       filledButtonTheme: FilledButtonThemeData(
+        // A disabled action stays readable: neutral grey, solid ink
+        // (UX-026).
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 48),
           shape: fieldShape,
+          disabledBackgroundColor: colors.surfaceContainerHighest,
+          disabledForegroundColor: colors.onSurfaceVariant,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          shape: fieldShape,
-        ),
+        style:
+            OutlinedButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              shape: fieldShape,
+              disabledForegroundColor: colors.onSurfaceVariant,
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.disabled)
+                    ? BorderSide(color: colors.outline)
+                    : null,
+              ),
+            ),
       ),
       chipTheme: base.chipTheme.copyWith(shape: const StadiumBorder()),
       bottomSheetTheme: base.bottomSheetTheme.copyWith(

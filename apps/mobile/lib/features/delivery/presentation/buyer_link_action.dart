@@ -178,6 +178,9 @@ Future<void> createAndShowBuyerLink(
     return;
   }
   await showModalBottomSheet<void>(
+    useRootNavigator: true,
+    useSafeArea: true,
+
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

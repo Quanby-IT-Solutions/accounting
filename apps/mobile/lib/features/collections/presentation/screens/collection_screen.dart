@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -243,11 +244,13 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Collect payment',
-              style: theme.textTheme.headlineSmall,
+          ShellHeading(
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Collect payment',
+                style: theme.textTheme.headlineSmall,
+              ),
             ),
           ),
           const SizedBox(height: 4),

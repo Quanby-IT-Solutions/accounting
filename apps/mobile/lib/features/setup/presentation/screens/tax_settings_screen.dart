@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -446,13 +447,13 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'tax code',
           child: const BackButton(),
         ),
-        title: Text(saved == null ? 'Add tax code' : 'Tax code'),
+        title: saved == null ? 'Add tax code' : 'Tax code',
       ),
       body: SectionedFormLayout(
         controller: _formScroll,

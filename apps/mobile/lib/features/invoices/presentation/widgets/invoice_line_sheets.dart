@@ -40,6 +40,8 @@ bool canCreateItemInline(Access? access) =>
 Future<T?> _open<T>(BuildContext context, WidgetRef ref, Widget sheet) async {
   final openedIn = ref.read(currentWorkspaceProvider);
   final result = await showModalBottomSheet<T>(
+    useRootNavigator: true,
+
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

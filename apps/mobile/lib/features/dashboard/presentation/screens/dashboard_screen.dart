@@ -711,10 +711,11 @@ class _PreviewRow extends StatelessWidget {
       if (!row.includedInTotals) 'Not in sales totals',
     ].join(', ');
     return EntityRowTile(
+      identifier: true,
       icon: Icons.description_outlined,
       title: row.invoiceNo,
-      subtitle: '${row.issueDate.label} · $customer',
-      thirdLine: branch,
+      subtitle: customer,
+      thirdLine: [row.issueDate.label, ?branch].join(' · '),
       amount: row.netAmount,
       amountPrefix: 'Net ',
       status: row.status.label,
@@ -722,27 +723,21 @@ class _PreviewRow extends StatelessWidget {
       onTap: canOpen
           ? () => context.go('/invoices/${row.id}', extra: row.customerName)
           : null,
-      footer: [
-        const SizedBox(height: AppSpacing.s4),
-        Wrap(
-          spacing: AppSpacing.s12,
-          runSpacing: AppSpacing.s4,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            if (!row.includedInTotals)
-              const StatusPill('Not in sales totals', tone: StatusTone.tag),
-            Text(
-              'Outstanding ${formatMoney(row.outstanding)}',
-              style: AppTypography.helper(theme),
-            ),
-            // Shown apart, never netted against the amount above (M05).
-            if (hasRefunds)
-              Text(
-                'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
-                style: AppTypography.helper(theme),
-              ),
-          ],
+      tags: [
+        if (!row.includedInTotals)
+          const StatusPill('Not in sales totals', tone: StatusTone.tag),
+      ],
+      amountNotes: [
+        Text(
+          'Outstanding ${formatMoney(row.outstanding)}',
+          style: AppTypography.helper(theme),
         ),
+        // Shown apart, never netted against the amount above (M05).
+        if (hasRefunds)
+          Text(
+            'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
+            style: AppTypography.helper(theme),
+          ),
       ],
     );
   }

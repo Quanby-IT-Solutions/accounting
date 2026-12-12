@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -110,11 +111,15 @@ class InvoiceCreditsScreen extends ConsumerWidget {
             const EdgeInsets.fromLTRB(16, 16, 16, 32),
           ),
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                number == null ? 'Invoice credits' : 'Invoice $number',
-                style: theme.textTheme.headlineSmall,
+            ShellHeading(
+              location: '/credit-memos/invoices/$invoiceId',
+              title: number == null ? 'Invoice credits' : 'Invoice $number',
+              child: Semantics(
+                header: true,
+                child: Text(
+                  number == null ? 'Invoice credits' : 'Invoice $number',
+                  style: theme.textTheme.headlineSmall,
+                ),
               ),
             ),
             const SizedBox(height: 4),
@@ -205,9 +210,7 @@ class _CreditWrites extends ConsumerWidget {
                   : () => ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         behavior: SnackBarBehavior.floating,
-                        content: Text(
-                          '${action.label} arrives with ${action.ticket}.',
-                        ),
+                        content: Text('${action.label} is not available yet.'),
                       ),
                     ),
               icon: Icon(action.icon),
@@ -487,11 +490,15 @@ class _MemoDetail extends ConsumerWidget {
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Credit memo ${memo.returnNo}',
-              style: theme.textTheme.headlineSmall,
+          ShellHeading(
+            location: '/credit-memos/invoices/$invoiceId/memos/${memo.id}',
+            title: 'Credit memo ${memo.returnNo}',
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Credit memo ${memo.returnNo}',
+                style: theme.textTheme.headlineSmall,
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -536,12 +543,12 @@ class CreditMemoPdfScreen extends ConsumerWidget {
     final pdf = ref.watch(creditMemoPdfProvider(memoId));
     final ready = pdf.value;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: BackButton(
           onPressed: () =>
               context.canPop() ? context.pop() : context.go('/credit-memos'),
         ),
-        title: const Text('Credit memo PDF'),
+        title: 'Credit memo PDF',
         actions: [
           if (ready != null) ...[
             IconButton(

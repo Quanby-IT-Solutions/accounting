@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -57,8 +58,8 @@ class WorkspaceScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Choose workspace'),
+      appBar: AppCompactHeader.sub(
+        title: 'Choose workspace',
         actions: [
           TextButton(
             onPressed: () => signOutWithDraftCheck(context, ref),

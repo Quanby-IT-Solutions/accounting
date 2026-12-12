@@ -44,6 +44,8 @@ Future<Map<String, Object?>?> showFilterBottomSheet(
   required List<FilterSheetSection<Object?>> sections,
   String title = 'Filters',
 }) => showModalBottomSheet<Map<String, Object?>>(
+  useRootNavigator: true,
+
   context: context,
   isScrollControlled: true,
   useSafeArea: true,

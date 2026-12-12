@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
@@ -111,9 +112,9 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
     final mismatch = _confirm.text.isNotEmpty && !_matches;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Set a new password'),
-        automaticallyImplyLeading: false,
+      appBar: const AppCompactHeader.sub(
+        title: 'Set a new password',
+        implyLeading: false,
       ),
       body: SafeArea(
         child: ActionFooterLayout(

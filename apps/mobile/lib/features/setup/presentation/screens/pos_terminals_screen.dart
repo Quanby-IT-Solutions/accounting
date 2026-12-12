@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -596,13 +597,13 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     final saved = _saved;
     final archived = saved?.archived == true;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'terminal',
           child: const BackButton(),
         ),
-        title: Text(saved == null ? 'Add terminal' : 'Terminal'),
+        title: saved == null ? 'Add terminal' : 'Terminal',
       ),
       body: SectionedFormLayout(
         controller: _formScroll,

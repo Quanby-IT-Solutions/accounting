@@ -195,6 +195,8 @@ Future<({T? value})?> showListFilterSheet<T>(
   required T? selected,
   required List<(T?, String)> options,
 }) => showModalBottomSheet<({T? value})>(
+  useRootNavigator: true,
+  useSafeArea: true,
   context: context,
   showDragHandle: true,
   isScrollControlled: true,

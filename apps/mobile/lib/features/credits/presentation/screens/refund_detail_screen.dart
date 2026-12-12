@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -125,11 +126,15 @@ class _RefundDetail extends ConsumerWidget {
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Refund ${refund.refundNo}',
-              style: theme.textTheme.headlineSmall,
+          ShellHeading(
+            location: '/credit-memos/invoices/$invoiceId/refunds/${refund.id}',
+            title: 'Refund ${refund.refundNo}',
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Refund ${refund.refundNo}',
+                style: theme.textTheme.headlineSmall,
+              ),
             ),
           ),
           const SizedBox(height: 12),

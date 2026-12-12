@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -61,9 +62,11 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
     });
     final data = ref.watch(invoiceTemplateProvider(_format));
     final header = <Widget>[
-      Semantics(
-        header: true,
-        child: Text('Invoice Setup', style: theme.textTheme.headlineSmall),
+      ShellHeading(
+        child: Semantics(
+          header: true,
+          child: Text('Invoice Setup', style: theme.textTheme.headlineSmall),
+        ),
       ),
       const SizedBox(height: AppSpacing.s16),
       _Overview(
@@ -850,7 +853,7 @@ class _TemplatePreviewScreenState
       if (next != widget.workspace && mounted) Navigator.of(context).maybePop();
     });
     return Scaffold(
-      appBar: AppBar(title: const Text('Template preview')),
+      appBar: const AppCompactHeader.sub(title: 'Template preview'),
       body: SafeArea(
         child: FutureBuilder<List<int>>(
           future: _pdf,

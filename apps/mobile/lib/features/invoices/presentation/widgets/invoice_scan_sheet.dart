@@ -31,6 +31,9 @@ const scanUnexpectedText = 'The scan could not be finished. Try again later.';
 /// it, cancelled, or the workspace changed.
 Future<OcrResult?> showInvoiceScanSheet(BuildContext context) =>
     showModalBottomSheet<OcrResult>(
+      useRootNavigator: true,
+      useSafeArea: true,
+
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

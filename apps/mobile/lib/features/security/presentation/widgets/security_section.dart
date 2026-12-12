@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -47,11 +48,13 @@ class SecuritySection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Security',
-            style: Theme.of(context).textTheme.headlineSmall,
+        ShellHeading(
+          child: Semantics(
+            header: true,
+            child: Text(
+              'Security',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
           ),
         ),
         if (disabledReason(availability) case final reason?) ...[

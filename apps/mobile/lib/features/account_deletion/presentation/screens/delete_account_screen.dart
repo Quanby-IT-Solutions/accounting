@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -110,7 +111,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
           : _form(context, availability);
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Delete my account')),
+      appBar: const AppCompactHeader.sub(title: 'Delete my account'),
       body: SafeArea(child: body),
     );
   }

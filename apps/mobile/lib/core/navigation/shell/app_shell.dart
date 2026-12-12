@@ -52,8 +52,11 @@ class _AppShellState extends ConsumerState<AppShell> {
     canRequestFocus: false,
   );
 
+  final _titles = ShellTitles();
+
   @override
   void dispose() {
+    _titles.dispose();
     _focusRoot.dispose();
     super.dispose();
   }
@@ -81,6 +84,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       final now = next.value;
       if (now != null && !next.isLoading) _leaveIfDenied(previous?.value, now);
     });
+    // A title set for one workspace never names a screen of another (P03).
+    ref.listen(
+      currentWorkspaceProvider.select((w) => w?.generation),
+      (_, _) => _titles.clear(),
+    );
     final access = ref.watch(accessProvider);
     final location = shellLocation(context);
     final current = access.value;
@@ -193,29 +201,39 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Forms and editors hide the pill (spec 2.1, U2): more room, and no
     // accidental tab tap out of a half-filled form.
     final showNav = current != null && !formOpen && !hidesShellNav(location);
+    final phase = ref.watch(resumeRevalidationProvider).phase;
+    // With a form open the notice is the first thing under the status bar;
+    // otherwise the bar above (or the form's own) takes that inset.
+    final noticeOnTop = formOpen && phase == RevalidationPhase.unconfirmed;
     return Scaffold(
       // The body runs under the pill, so only the pill is painted over the
       // page. Scroll views clear it with AppLayout.scrollPadding.
       extendBody: true,
-      appBar: AppCompactHeader(
-        toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
-        tabRoot: tabRoot || location == '/',
-        // A sub-screen shows its destination's name (U1).
-        title: destinationFor(location)?.label ?? 'More',
-        // A sub-screen of More shows ←, which works like system Back (U1).
-        // While a form is open on top, the form's own ← is the only one.
-        showBack: showsShellBack(location) && !formOpen,
-        refreshing:
-            (access.isLoading && current != null) ||
-            ref.watch(resumeRevalidationProvider).phase ==
-                RevalidationPhase.checking,
-      ),
+      // A pushed form owns the only bar (UX-005).
+      appBar: formOpen
+          ? null
+          : _ShellHeader(
+              titles: _titles,
+              location: location,
+              toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
+              tabRoot: tabRoot || location == '/',
+              refreshing:
+                  (access.isLoading && current != null) ||
+                  phase == RevalidationPhase.checking,
+            ),
       body: SafeArea(
+        top: !formOpen,
         bottom: !showNav,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _UnconfirmedAccessNotice(),
+            SafeArea(
+              top: noticeOnTop,
+              bottom: false,
+              left: false,
+              right: false,
+              child: const _UnconfirmedAccessNotice(),
+            ),
             // Always in the tree (empty off a tab root), so the page below
             // keeps its place and its state when the title comes and goes.
             TabRootTitleSlot(location),
@@ -224,15 +242,21 @@ class _AppShellState extends ConsumerState<AppShell> {
               // blocks the semantics of whatever is painted before it in the
               // same container, which would hide the title from screen
               // readers (WSP-1).
-              child: Semantics(
-                container: true,
-                // A new subtree per context generation: nothing built for
-                // the previous workspace survives a switch (P03).
-                child: KeyedSubtree(
-                  key: ValueKey(
-                    ref.watch(currentWorkspaceProvider)?.generation,
+              child: Builder(
+                builder: (context) => MediaQuery.removePadding(
+                  context: context,
+                  removeTop: noticeOnTop,
+                  child: Semantics(
+                    container: true,
+                    // A new subtree per context generation: nothing built
+                    // for the previous workspace survives a switch (P03).
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        ref.watch(currentWorkspaceProvider)?.generation,
+                      ),
+                      child: ShellTitleScope(titles: _titles, child: body),
+                    ),
                   ),
-                  child: body,
                 ),
               ),
             ),
@@ -251,6 +275,44 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
     );
   }
+}
+
+/// The shell's bar: the location's title, or the one its screen gave.
+class _ShellHeader extends StatelessWidget implements PreferredSizeWidget {
+  const _ShellHeader({
+    required this.titles,
+    required this.location,
+    required this.toolbarHeight,
+    required this.tabRoot,
+    required this.refreshing,
+  });
+
+  final ShellTitles titles;
+  final String location;
+  final double toolbarHeight;
+  final bool tabRoot;
+  final bool refreshing;
+
+  @override
+  Size get preferredSize =>
+      Size.fromHeight(AppCompactHeader.topGap + toolbarHeight + 4);
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: titles,
+    builder: (context, named, _) => AppCompactHeader(
+      toolbarHeight: toolbarHeight,
+      tabRoot: tabRoot,
+      title:
+          named[location] ??
+          routeTitle(location) ??
+          destinationFor(location)?.label ??
+          'More',
+      // A sub-screen shows ←, which works like system Back (U1).
+      showBack: showsShellBack(location),
+      refreshing: refreshing,
+    ),
+  );
 }
 
 /// The tab root's large title, or nothing off a tab root. The Dashboard
@@ -276,6 +338,7 @@ class TabRootTitleSlot extends ConsumerWidget {
           : null,
       trailing: scan
           ? PopupMenuButton<String>(
+              useRootNavigator: true,
               tooltip: 'More actions',
               icon: const Icon(Icons.more_horiz),
               onSelected: (path) => context.push(path),
@@ -320,6 +383,7 @@ bool hidesShellNav(String location) {
     ['invoices', 'historical', 'new'] ||
     ['invoices', 'scan'] ||
     ['invoices', _, 'edit'] ||
+    ['invoices', _, 'collect'] ||
     ['credit-memos', 'invoices', _, 'request'] ||
     ['credit-memos', 'invoices', _, 'refund'] ||
     ['more', 'offline-queue', 'new'] ||
@@ -489,7 +553,7 @@ class DestinationPage extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'This screen arrives with ${destination.ticket}.',
+          'This screen is not available yet.',
           style: theme.textTheme.bodyMedium,
         ),
         DestinationActions(destination),
@@ -503,9 +567,16 @@ class DestinationPage extends ConsumerWidget {
 /// (read-only, All branches, or access being rechecked, WSP-4), hidden
 /// otherwise. Until each action's ticket lands it says when it arrives.
 class DestinationActions extends ConsumerWidget {
-  const DestinationActions(this.destination, {super.key});
+  const DestinationActions(
+    this.destination, {
+    super.key,
+    this.handlers = const {},
+  });
 
   final Destination destination;
+
+  /// What an action without a route does, by capability (UX-003).
+  final Map<String, VoidCallback> handlers;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -543,15 +614,16 @@ class DestinationActions extends ConsumerWidget {
                   ? null
                   : action.route != null
                   ? () => context.push(action.route!)
-                  : () => ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        behavior: SnackBarBehavior.floating,
-                        content: Text(
-                          '${action.label} arrives with '
-                          '${action.ticket ?? destination.ticket}.',
-                        ),
-                      ),
-                    ),
+                  : () => handlers[action.capability] != null
+                        ? handlers[action.capability]!()
+                        : ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              behavior: SnackBarBehavior.floating,
+                              content: Text(
+                                '${action.label} is not available yet.',
+                              ),
+                            ),
+                          ),
               icon: Icon(action.icon),
               label: Text(action.label),
             ),
@@ -669,8 +741,29 @@ class MoreScreen extends ConsumerWidget {
 /// that sub-screen is popped, which left its title and ← on the tab root
 /// (P37-N1).
 String shellLocation(BuildContext context) {
-  final router = GoRouter.of(context);
-  return router.routerDelegate.currentConfiguration.uri.path;
+  final config = GoRouter.of(context).routerDelegate.currentConfiguration;
+  // `push` leaves the configuration's URI on the screen underneath, so a
+  // pushed screen is read from its own match (UX-001).
+  final last = config.matches.isEmpty ? null : config.last;
+  return last is ImperativeRouteMatch ? last.matchedLocation : config.uri.path;
+}
+
+/// The bar's title for a screen that needs more than its destination's name
+/// (UX-001, UX-018). Screens whose title needs data set it themselves
+/// through [ShellHeading].
+String? routeTitle(String location) {
+  final parts = location.split('/').where((p) => p.isNotEmpty).toList();
+  return switch (parts) {
+    ['invoices', 'new'] => 'New invoice',
+    ['invoices', 'scan'] => 'Scan invoice QR',
+    ['invoices', _, 'collect'] => 'Collect payment',
+    ['credit-memos', 'invoices', _, 'request'] => 'Request credit memo',
+    ['credit-memos', 'invoices', _, 'refund'] => 'Request refund',
+    ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',
+    ['more', 'account', 'security'] => 'Security',
+    ['more', 'offline-queue', 'new'] => 'New offline draft',
+    _ => null,
+  };
 }
 
 /// Whether the shell app bar shows ← on [location] (U1, U1b): a More

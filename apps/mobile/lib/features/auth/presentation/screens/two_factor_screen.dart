@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -148,7 +149,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         : 'Resend code';
 
     return AuthShell(
-      appBar: AppBar(title: const Text('Verify it’s you')),
+      appBar: const AppCompactHeader.sub(title: 'Verify it’s you'),
       children: [
         Icon(
           Icons.mark_email_read_outlined,

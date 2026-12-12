@@ -389,7 +389,9 @@ void main() {
     testWidgets('rows and footer', (tester) async {
       await _pumpList(tester, _Invoices(), const CreditMemosScreen());
       expect(find.text('Invoice 000001'), findsOneWidget);
-      expect(find.text('Dec 1, 2026 · ACME Trading'), findsNWidgets(2));
+      // UX-002: the buyer and the date have their own lines.
+      expect(find.text('ACME Trading'), findsNWidgets(2));
+      expect(find.text('Dec 1, 2026'), findsNWidgets(2));
       expect(find.text('All 2 shown'), findsOneWidget);
       expect(find.byTooltip('Filters'), findsNothing);
     });

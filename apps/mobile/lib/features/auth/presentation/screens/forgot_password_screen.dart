@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -65,8 +66,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     final theme = Theme.of(context);
 
     return AuthShell(
-      appBar: AppBar(
-        title: const Text('Forgot password'),
+      appBar: AppCompactHeader.sub(
+        title: 'Forgot password',
         leading: BackButton(onPressed: _back),
       ),
       children: _sent

@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -520,13 +521,13 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       if (_protected) ...['customerNo', 'name'],
     };
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'customer',
           child: const BackButton(),
         ),
-        title: Text(saved == null ? 'Add customer' : 'Customer'),
+        title: saved == null ? 'Add customer' : 'Customer',
       ),
       body: SectionedFormLayout(
         controller: _formScroll,

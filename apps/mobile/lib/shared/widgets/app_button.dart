@@ -47,8 +47,13 @@ class AppButton extends StatelessWidget {
           minimumSize: const Size(48, 52),
           backgroundColor: color,
           foregroundColor: onColor,
-          disabledBackgroundColor: color.withValues(alpha: 0.5),
-          disabledForegroundColor: onColor.withValues(alpha: 0.5),
+          // While loading the button keeps its colour under the spinner.
+          disabledBackgroundColor: isLoading
+              ? color
+              : theme.colorScheme.surfaceContainerHighest,
+          disabledForegroundColor: isLoading
+              ? onColor
+              : theme.colorScheme.onSurfaceVariant,
           shape: RoundedRectangleBorder(borderRadius: AppRadii.fieldRadius),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.s24,
@@ -67,7 +72,9 @@ class AppButton extends StatelessWidget {
               )
             : DefaultTextStyle(
                 style: theme.textTheme.bodyLarge!.copyWith(
-                  color: onColor,
+                  color: onPressed == null
+                      ? theme.colorScheme.onSurfaceVariant
+                      : onColor,
                   fontWeight: FontWeight.w600,
                 ),
                 textAlign: TextAlign.center,

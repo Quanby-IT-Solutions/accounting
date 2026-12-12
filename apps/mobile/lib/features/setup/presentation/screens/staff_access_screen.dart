@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -75,7 +76,7 @@ class _StaffAccessScreenState extends ConsumerState<StaffAccessScreen> {
   Widget build(BuildContext context) {
     final access = ref.watch(accessProvider).value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Pages and branch access')),
+      appBar: const AppCompactHeader.sub(title: 'Pages and branch access'),
       body: access == null
           ? const StateView(ViewState.loading)
           : !access.grant(GrantRoutes.userManagement)

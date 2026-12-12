@@ -25,7 +25,21 @@ class EntityRowTile extends StatelessWidget {
     this.footer = const [],
     this.foreground,
     this.figure,
+    this.identifier = false,
+    this.tags = const [],
+    this.amountNotes = const [],
   });
+
+  /// The title is a number that tells rows apart (UX-002): it gets the full
+  /// line, scaled down rather than cut, and the status and amount move to a
+  /// row under the text.
+  final bool identifier;
+
+  /// With [identifier]: pills beside the status.
+  final List<Widget> tags;
+
+  /// With [identifier]: lines under the amount, such as the balance.
+  final List<Widget> amountNotes;
 
   final String title;
   final String? subtitle;
@@ -60,11 +74,14 @@ class EntityRowTile extends StatelessWidget {
   /// A right-column figure that is not money (a tax rate).
   final String? figure;
 
+  static bool _large(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(1) > 1.2;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final twoLine = subtitle != null || thirdLine != null;
+    final twoLine = identifier || subtitle != null || thirdLine != null;
     final money = amount;
     final state = status;
     // Large text: amount and status go under the title, and the icon goes.
@@ -74,7 +91,7 @@ class EntityRowTile extends StatelessWidget {
         AmountText(
           money,
           prefix: amountPrefix,
-          alignment: stacked
+          alignment: stacked && !identifier
               ? AlignmentDirectional.centerStart
               : AlignmentDirectional.centerEnd,
         ),
@@ -129,27 +146,51 @@ class EntityRowTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        title,
-                        maxLines: stacked ? 3 : 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.rowTitle(
-                          theme,
-                        ).copyWith(color: foreground),
-                      ),
-                      for (final line in [subtitle, thirdLine])
+                      if (identifier)
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: AppTypography.rowTitle(theme).copyWith(
+                              color: foreground,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          title,
+                          maxLines: stacked ? 3 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.rowTitle(
+                            theme,
+                          ).copyWith(color: foreground),
+                        ),
+                      for (final (index, line) in [subtitle, thirdLine].indexed)
                         if (line != null)
                           Text(
                             line,
-                            maxLines: stacked ? 3 : 1,
+                            // An identifier row's last line holds the date
+                            // and branch, which are never cut short.
+                            maxLines: stacked
+                                ? 3
+                                : identifier && (index == 1 || _large(context))
+                                ? 2
+                                : 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.helper(theme),
                           ),
-                      if (stacked) ...figures,
+                      if (stacked && !identifier) ...figures,
                     ],
                   ),
                 ),
-                if (!stacked && figures.isNotEmpty) ...[
+                if (!identifier && !stacked && figures.isNotEmpty) ...[
                   const SizedBox(width: AppSpacing.s12),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 140),
@@ -169,6 +210,34 @@ class EntityRowTile extends StatelessWidget {
                   ),
               ],
             ),
+            if (identifier) ...[
+              const SizedBox(height: AppSpacing.s8),
+              // Wraps the amount under the pills when both can't share a line.
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: AppSpacing.s12,
+                runSpacing: AppSpacing.s8,
+                children: [
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
+                    children: [
+                      if (state != null) StatusPill(state, tone: statusTone),
+                      ...tags,
+                    ],
+                  ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (money != null) figures.first,
+                      ...amountNotes,
+                    ],
+                  ),
+                ],
+              ),
+            ],
             ...footer,
           ],
         ),

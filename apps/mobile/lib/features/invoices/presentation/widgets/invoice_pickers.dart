@@ -52,6 +52,8 @@ Future<CatalogItem?> pickItem(BuildContext context, WidgetRef ref) =>
 Future<T?> _pick<T>(BuildContext context, WidgetRef ref, Widget sheet) async {
   final openedIn = ref.read(currentWorkspaceProvider);
   final picked = await showModalBottomSheet<T>(
+    useRootNavigator: true,
+
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

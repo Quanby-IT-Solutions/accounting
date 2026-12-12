@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -58,9 +59,9 @@ class PublicBuyerInvoiceScreen extends ConsumerWidget {
     void close() => context.canPop() ? context.pop() : context.go('/');
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: CloseButton(onPressed: close),
-        title: const Text('Invoice'),
+        title: 'Invoice',
       ),
       body: SafeArea(
         child: expired

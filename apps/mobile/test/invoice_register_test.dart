@@ -549,7 +549,8 @@ void main() {
       (tester) async {
         server.rows = [_invoice(1, branchId: 2)];
         await pump(tester, workspace: _workspace(branchId: null));
-        expect(find.text('00001 · North Branch'), findsOneWidget);
+        // UX-002: the date and branch share the row's third line.
+        expect(find.textContaining('· 00001 · North Branch'), findsOneWidget);
       },
     );
 

@@ -622,33 +622,27 @@ class _RowTile extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.only(bottom: AppSpacing.s8),
       child: EntityRowTile(
+        identifier: true,
         icon: Icons.receipt_long_outlined,
         title: row.number,
-        subtitle: '$date · ${row.buyer ?? 'No buyer name'}',
-        thirdLine: branch,
+        subtitle: row.buyer ?? 'No buyer name',
+        thirdLine: [date, ?branch].join(' · '),
         amount: row.total,
         amountPrefix: 'Total ',
         status: row.statusLabel,
         semanticsLabel: summary,
         onTap: () => context.go('/invoices/${row.id}', extra: row.buyer),
-        footer: [
-          const SizedBox(height: AppSpacing.s4),
-          Wrap(
-            spacing: AppSpacing.s12,
-            runSpacing: AppSpacing.s4,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              StatusPill(row.source.label, tone: StatusTone.tag),
-              Text(
-                'Balance ${formatMoney(row.balance)}',
-                style: AppTypography.helper(theme),
-              ),
-            ],
+        tags: [StatusPill(row.source.label, tone: StatusTone.tag)],
+        amountNotes: [
+          Text(
+            'Balance ${formatMoney(row.balance)}',
+            style: AppTypography.helper(theme),
           ),
         ],
         trailing: actions.isEmpty
             ? null
             : PopupMenuButton<RowAction>(
+                useRootNavigator: true,
                 tooltip: 'Actions for invoice ${row.number}',
                 itemBuilder: (context) => [
                   for (final (action, availability) in actions)
@@ -664,7 +658,7 @@ class _RowTile extends ConsumerWidget {
                                 'DLV-1' =>
                                   'Creates a link that expires in 7 days.',
                                 'CRD-2' => 'For a returned or repriced line.',
-                                _ => 'Arrives with ${action.ticket}.',
+                                _ => 'Opens the invoice to send it by email.',
                               },
                         ),
                       ),
@@ -681,14 +675,9 @@ class _RowTile extends ConsumerWidget {
                         row.id,
                         messageOnFailure: true,
                       )
-                    : ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          behavior: SnackBarBehavior.floating,
-                          content: Text(
-                            '${action.label} arrives with ${action.ticket}.',
-                          ),
-                        ),
-                      ),
+                    // DLV-2: the invoice screen holds the send and its
+                    // confirmation.
+                    : context.go('/invoices/${row.id}', extra: row.buyer),
               ),
       ),
     );

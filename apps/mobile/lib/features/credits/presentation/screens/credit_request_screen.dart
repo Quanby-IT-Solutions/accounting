@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -84,6 +85,8 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
   final _quantity = TextEditingController(text: '1');
   final _amount = TextEditingController();
   final _reason = TextEditingController();
+  // What a fully credited line shows instead of the typed quantity.
+  final _none = TextEditingController(text: '0');
   int? _lineId;
   CreditKind _kind = CreditKind.quantityReturn;
   ItemCondition _condition = ItemCondition.good;
@@ -116,6 +119,7 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
     _quantity.dispose();
     _amount.dispose();
     _reason.dispose();
+    _none.dispose();
     super.dispose();
   }
 
@@ -181,6 +185,15 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
             condition: _condition,
             restock: _restock,
           );
+    // UX-011: a line with nothing left takes no request (the server is
+    // still the authority).
+    final exhausted = remaining?.exhausted ?? false;
+    final allExhausted =
+        history == HistoryReadiness.ready &&
+        _lines.isNotEmpty &&
+        _lines.every(
+          (l) => remainingFor(l, widget.memos.requireValue)?.exhausted ?? false,
+        );
     final locked = request.locked;
     final restockOffered = CreditDraft.restockOffered(_kind, _condition);
     final problems = draft?.problems ?? const <CreditDraftProblem>[];
@@ -195,6 +208,16 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
     }
 
     final unknown = request.phase == CreditRequestPhase.unknown;
+    if (allExhausted && !unknown && !_requested) {
+      return AppEmptyState(
+        kind: EmptyKind.noData,
+        message: 'Nothing left to credit on this invoice.',
+        actionLabel: 'Back to invoice',
+        onAction: () => context.canPop()
+            ? context.pop()
+            : context.go('/credit-memos/invoices/$_invoiceId'),
+      );
+    }
     return UnsavedChangesGuard(
       dirty: _dirty,
       formName: 'credit memo request',
@@ -208,6 +231,7 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
               onPressed:
                   availability != ActionAvailability.enabled ||
                       locked ||
+                      exhausted ||
                       draft == null
                   ? null
                   : submit,
@@ -228,11 +252,13 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
             const EdgeInsets.fromLTRB(16, 16, 16, 32),
           ),
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Request credit memo',
-                style: theme.textTheme.headlineSmall,
+            ShellHeading(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Request credit memo',
+                  style: theme.textTheme.headlineSmall,
+                ),
               ),
             ),
             const SizedBox(height: 4),
@@ -242,6 +268,10 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
               style: theme.textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),
+            if (exhausted) ...[
+              const _FullyCredited(),
+              const SizedBox(height: 16),
+            ],
             FormSection(
               title: 'Line',
               children: [
@@ -303,8 +333,8 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
               children: [
                 if (_kind == CreditKind.quantityReturn) ...[
                   TextField(
-                    controller: _quantity,
-                    enabled: !locked,
+                    controller: exhausted ? _none : _quantity,
+                    enabled: !locked && !exhausted,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
@@ -327,7 +357,7 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
                   ),
                 TextField(
                   controller: _amount,
-                  enabled: !locked,
+                  enabled: !locked && !exhausted,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
@@ -411,9 +441,6 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
                         : null,
                   ),
                 ),
-                if (_showProblems &&
-                    problems.contains(CreditDraftProblem.exhausted))
-                  _Message(CreditDraftProblem.exhausted.message, error: true),
               ],
             ),
             const SizedBox(height: 16),
@@ -434,6 +461,10 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
             ],
             if (disabledReason(availability) case final reason?)
               _Message(reason),
+            if (exhausted)
+              const _Message(
+                'Choose a line that still has something to credit.',
+              ),
             if (request.failure case final failure?)
               _Message(failure.message, error: true),
             ...inline,
@@ -548,6 +579,41 @@ class _Message extends StatelessWidget {
                   color: theme.colorScheme.error,
                 )
               : theme.textTheme.bodySmall,
+        ),
+      ),
+    );
+  }
+}
+
+/// UX-011: the chosen line has nothing left to return or reprice.
+class _FullyCredited extends StatelessWidget {
+  const _FullyCredited();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHigh,
+          borderRadius: AppRadii.fieldRadius,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline, color: colors.onSurface),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'This line is fully credited. Nothing is left to return or '
+                  'reprice.',
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

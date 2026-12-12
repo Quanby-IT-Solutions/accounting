@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -736,11 +737,13 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
           ),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Company Profile',
-                style: theme.textTheme.headlineSmall,
+            ShellHeading(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Company Profile',
+                  style: theme.textTheme.headlineSmall,
+                ),
               ),
             ),
             if (!canChange) ...[

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -165,11 +166,15 @@ class _Hero extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Invoice ${invoice.number}',
-                style: theme.textTheme.headlineSmall,
+            ShellHeading(
+              location: '/invoices/${invoice.id}',
+              title: 'Invoice ${invoice.number}',
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Invoice ${invoice.number}',
+                  style: theme.textTheme.headlineSmall,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -621,9 +626,9 @@ class PdfViewerScreen extends ConsumerWidget {
         ? 'draft-invoice-$invoiceId.pdf'
         : 'invoice-$invoiceId-${documentId!.substring(0, 8)}.pdf';
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: BackButton(onPressed: back),
-        title: Text(title),
+        title: title,
         actions: [
           if (ready != null) ...[
             IconButton(

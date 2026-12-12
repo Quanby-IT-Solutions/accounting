@@ -1,3 +1,5 @@
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -365,10 +367,14 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
           child: ActionFooterLayout(
             actions: [
               if (!unknown) ...[
-                if (due != null) ...[
-                  AmountText(due, prefix: 'Amount due '),
-                  const SizedBox(height: 8),
-                ],
+                if (due != null)
+                  HiddenWithKeyboard(
+                    label: 'Amount due ${formatMoney(due)}',
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: AmountText(due, prefix: 'Amount due '),
+                    ),
+                  ),
                 submit(SubmitPart.footer),
               ],
             ],

@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 
@@ -155,14 +156,18 @@ class StickyFormFooter extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (line != null) ...[
-            Semantics(
-              liveRegion: true,
-              container: true,
-              child: Text(line, style: AppTypography.helper(theme)),
+          if (line != null)
+            HiddenWithKeyboard(
+              label: line,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Semantics(
+                  liveRegion: true,
+                  container: true,
+                  child: Text(line, style: AppTypography.helper(theme)),
+                ),
+              ),
             ),
-            const SizedBox(height: 8),
-          ],
           Row(
             children: [
               if (secondary != null) ...[

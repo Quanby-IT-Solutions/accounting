@@ -27,8 +27,9 @@ class ThemeModeSwitch extends ConsumerWidget {
             size: 18,
             color: !isDark
                 ? BrandColors.accentInk(Theme.of(context).colorScheme)
-                : Theme.of(context).colorScheme.onSurface
-                      .withValues(alpha: 0.5),
+                : Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: 0.5),
           ),
           const SizedBox(width: 8),
         ],
@@ -47,8 +48,9 @@ class ThemeModeSwitch extends ConsumerWidget {
             size: 18,
             color: isDark
                 ? BrandColors.accentInk(Theme.of(context).colorScheme)
-                : Theme.of(context).colorScheme.onSurface
-                      .withValues(alpha: 0.5),
+                : Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: 0.5),
           ),
         ],
       ],
@@ -311,6 +313,9 @@ class ThemeModeListTile extends ConsumerWidget {
     ThemeMode currentMode,
   ) {
     showModalBottomSheet<void>(
+      useRootNavigator: true,
+      useSafeArea: true,
+
       context: context,
       builder: (BuildContext context) {
         return SafeArea(
