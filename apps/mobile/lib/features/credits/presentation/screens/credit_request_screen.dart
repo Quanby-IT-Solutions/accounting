@@ -89,6 +89,8 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
   final _none = TextEditingController(text: '0');
   int? _lineId;
   CreditKind _kind = CreditKind.quantityReturn;
+  // UX-011: the pre-filled quantity, 1 or what is left when less than 1.
+  String _defaultQuantity = '1';
   ItemCondition _condition = ItemCondition.good;
   bool _restock = true;
   bool _showProblems = false;
@@ -128,7 +130,7 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
   /// P6-N2: whether anything differs from the form as it opened.
   bool get _dirty =>
       !_requested &&
-      (_quantity.text != '1' ||
+      (_quantity.text != _defaultQuantity ||
           _amount.text.isNotEmpty ||
           _reason.text.isNotEmpty ||
           _lineId != _initialLineId ||
@@ -185,6 +187,22 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
             condition: _condition,
             restock: _restock,
           );
+    if (remaining != null && !remaining.exhausted) {
+      final one = scaledDecimal('1', quantityPlaces)!;
+      final left = remaining.quantity;
+      final next = left > BigInt.zero && left < one
+          ? remaining.quantityText
+          : '1';
+      // Only a quantity nobody typed follows the line.
+      if (next != _defaultQuantity && _quantity.text == _defaultQuantity) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _quantity.text == _defaultQuantity) {
+            _defaultQuantity = next;
+            _quantity.text = next;
+          }
+        });
+      }
+    }
     // UX-011: a line with nothing left takes no request (the server is
     // still the authority).
     final exhausted = remaining?.exhausted ?? false;

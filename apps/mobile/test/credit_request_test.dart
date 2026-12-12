@@ -412,6 +412,72 @@ void main() {
       expect(find.bySemanticsLabel('Remaining value ₱62.00'), findsOneWidget);
     });
 
+    final spentLine = _memo(
+      1,
+      kind: 'quantity_return',
+      quantity: '2.0000',
+      amount: '1120.00',
+      vat: '120.00',
+    );
+
+    testWidgets('UX-011: a fully credited line takes no quantity or amount '
+        'and cannot be sent', (tester) async {
+      server.memos = [spentLine];
+      await pump(tester);
+      expect(
+        tester
+            .widget<TextField>(
+              find.widgetWithText(TextField, 'Credit amount (VAT included)'),
+            )
+            .enabled,
+        isFalse,
+      );
+      expect(tester.widget<FilledButton>(submit()).onPressed, isNull);
+      expect(
+        find.text('Choose a line that still has something to credit.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('UX-011: with less than one item left, that is pre-filled', (
+      tester,
+    ) async {
+      server.memos = [
+        _memo(
+          1,
+          kind: 'quantity_return',
+          quantity: '1.5000',
+          amount: '840.00',
+          vat: '90.00',
+        ),
+      ];
+      await pump(tester);
+      expect(
+        tester
+            .widget<TextField>(
+              find.widgetWithText(TextField, 'Returned quantity'),
+            )
+            .controller!
+            .text,
+        '0.5',
+      );
+    });
+
+    testWidgets('UX-011: with every line credited the form gives way to the '
+        'way back', (tester) async {
+      server.memos = [
+        spentLine,
+        _memo(2, line: 71, amount: '112.00', vat: '12.00'),
+      ];
+      await pump(tester);
+      expect(
+        find.text('Nothing left to credit on this invoice.'),
+        findsOneWidget,
+      );
+      expect(find.text('Back to invoice'), findsOneWidget);
+      expect(submit(), findsNothing);
+    });
+
     testWidgets('AC2: a price reduction has no quantity and offers no '
         'restock; zero quantity is sent', (tester) async {
       await pump(tester);
@@ -641,6 +707,7 @@ class _Server implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   Map<String, Object?> invoice = _invoice();
   int refundStatus = 200;
+  List<Map<String, Object?>> memos = _history;
 
   /// Answers for successive POSTs: a status, or `null` for a lost answer.
   List<int?> postStatus = [];
@@ -676,7 +743,7 @@ class _Server implements HttpClientAdapter {
       return _json(<Object>[]);
     }
     if (path.endsWith('/invoice-credits') && options.method == 'GET') {
-      return _json(_history);
+      return _json(memos);
     }
     if (path.endsWith('/invoice-credits') && options.method == 'POST') {
       final key = options.headers['Idempotency-Key'] as String;
