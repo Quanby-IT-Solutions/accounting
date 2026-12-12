@@ -46,7 +46,9 @@ void main() {
           .cast<Map<String, dynamic>>()
           .firstWhere((item) => item['role'] == name);
   String mailApi() =>
-      (file()['mailInbox'] as Map<String, dynamic>)['androidEmulator']
+      (file()['mailInbox'] as Map<String, dynamic>)[
+          // The iOS simulator reaches the host as localhost (REL-4).
+          Platform.isIOS ? 'web' : 'androidEmulator']
           as String;
 
   /// The newest code emailed to [email] after [since], from Mailpit.

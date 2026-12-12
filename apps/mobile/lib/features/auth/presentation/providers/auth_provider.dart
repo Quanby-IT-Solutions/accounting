@@ -229,6 +229,9 @@ class AuthState extends _$AuthState {
   /// Signs out. Unsynced offline drafts are kept for this user unless
   /// [discardDrafts] (OFF-4: "Discard", confirmed twice; PRD D3).
   Future<void> signOut({bool discardDrafts = false}) async {
+    // Read before any await: the session is cleared on the device even if
+    // this provider is disposed while signing out (REL-4).
+    final repository = ref.read(authRepositoryProvider);
     // Everything this user cached goes before the next screen renders
     // (WSP-2). The purge is recorded first, so an app killed half-way
     // finishes it at the next start.
@@ -236,13 +239,14 @@ class AuthState extends _$AuthState {
     // Identity first: the router shows /login on the loading state below, and
     // nothing after sign-out may carry the previous user (MOB-4).
     _syncIdentity(null);
-    state = const AsyncLoading();
+    if (ref.mounted) state = const AsyncLoading();
     try {
-      await ref.read(authRepositoryProvider).signOut();
+      await repository.signOut();
     } finally {
       // Always clear the local session, even if the backend call fails, so
-      // the user is signed out on the device.
-      state = const AsyncData(null);
+      // the user is signed out on the device. A disposed provider has no
+      // state left to set (REL-4: setting it threw).
+      if (ref.mounted) state = const AsyncData(null);
     }
   }
 
