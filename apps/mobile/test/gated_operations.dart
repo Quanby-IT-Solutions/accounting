@@ -104,14 +104,8 @@ const gatedOperations = [
     '/sales-invoice-official-receipt/qlegal/service-invoices/{id}/pdf',
     GatedFeature.commercialAutomation,
   ),
-  GatedOperation('payments.list', 'GET', '/payments', GatedFeature.collections),
-  GatedOperation(
-    'payments.get',
-    'GET',
-    '/payments/{id}',
-    GatedFeature.collections,
-  ),
-  // COL-1 opened `payments.create` (`POST /payments`); the rest stay gated.
+  // COL-1 opened `payments.create` and COL-2 `payments.list` and
+  // `payments.get`; the rest stay gated.
   GatedOperation(
     'payments.acknowledge',
     'POST',
@@ -145,8 +139,9 @@ const gatedPathFragments = [
   'offline-serial-sync',
   'quanby-platform-fees',
   '/qlegal/',
-  // COL-1: `POST /payments` is open, so only the gated sub-paths are banned
-  // here; `GET /payments` stays gated in [gatedOperations].
+  // COL-1 and COL-2: `/payments` and `/payments/{id}` are open. The app
+  // builds the id path from `ApiConstants.collections`, so no source names
+  // `/payments/`; the gated sub-paths stay in [gatedOperations].
   '/payments/',
 ];
 

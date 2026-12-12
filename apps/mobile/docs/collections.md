@@ -1,4 +1,4 @@
-# Collect a payment on a charge invoice (COL-1)
+# Collections: collect a payment, and payments and receipts (COL-1, COL-2)
 
 Scope approved by product on 2026-12-12: `docs/collections-scope.md` (PRD D1).
 
@@ -39,3 +39,16 @@ Collections are online only. The form needs the balance read fresh, so offline i
 - with the receiver taken from the session.
 
 The settlement itself is the existing `PaymentsService.create`, unchanged. The contract is exposed to the backend through the new sub-path `@repo/contracts/payments-contract`.
+
+## Payments and receipts (COL-2)
+
+- **Where:** "Payments and receipts" on an issued charge invoice's detail (below its facts), with `collection.payment.record`. It opens `/invoices/<id>/receipts`; a row opens `/invoices/<id>/receipts/<payment id>`.
+- **History** (`CollectionHistoryScreen`): `payments.list?salesInvoiceId=` (`no-store`, never cached). The rows are sorted in the order received (oldest first; ties by record) whatever order the server sends. Each row has its date (Manila), tender, receipt number, the amount applied and the balance left after it, all decimal strings as the server sent them. A reversal reads "(reversed)".
+- **Receipt** (`CollectionReceiptScreen`):
+  - **Facts:** `payments.get` gives received, applied, withholding, change and the balance after.
+  - **Saved receipt PDFs:** from the archive (`/accounting/documents?paymentId=`, kind `payment-receipt`), each with its own document status. A ready PDF opens in the INV-2 viewer (`/invoices/<id>/documents/<document id>`, the archived bytes). A pending or failed PDF only reads as a document status ("the payment is recorded; nothing needs to be paid again"), and the screen has no payment action (P13).
+- **Read-only:** nothing on these screens writes or pays.
+- **Server:** `PaymentsController.list` and `get` use the same guards as create.
+  - **list:** checks the asked invoice's branch and returns only collections on invoices in the workspace's branch.
+  - **get:** refuses a receipt not tied to an invoice and checks its invoice's branch.
+  - **Audit:** refusals are audited ("Collection history", "Collection receipt").

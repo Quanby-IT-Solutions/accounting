@@ -138,9 +138,9 @@ class ApiConstants {
   /// refunds (`/refunds`) and a posted memo's PDF (`/{id}/pdf`) (CRD-1).
   static String get invoiceCredits => '$versionedUrl/invoice-credits';
 
-  /// Records a collection on an issued invoice (`payments.create`, COL-1).
-  /// Only this route of the payments contract is open; the others stay
-  /// gated (REL-1).
+  /// Records a collection on an issued invoice (`payments.create`, COL-1),
+  /// lists an invoice's collections and reads one (`payments.list`,
+  /// `payments.get`, COL-2). The other payments routes stay gated (REL-1).
   static String get collections => '$versionedUrl/payments';
 
   /// A buyer link for an issued invoice (`einvoiceFunctional.createBuyerLink`,

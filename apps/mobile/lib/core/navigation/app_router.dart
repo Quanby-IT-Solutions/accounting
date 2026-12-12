@@ -32,6 +32,7 @@ import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/collections/presentation/screens/collection_history_screen.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
@@ -668,6 +669,30 @@ final invoiceChildRoutes = <RouteBase>[
               ? const StateView(ViewState.failed)
               : CollectionScreen(invoiceId: id);
         },
+      ),
+      // Its payments and receipts, and one receipt (COL-2).
+      GoRoute(
+        path: 'receipts',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          return id == null || id <= 0
+              ? const StateView(ViewState.failed)
+              : CollectionHistoryScreen(invoiceId: id);
+        },
+        routes: [
+          GoRoute(
+            path: ':receipt',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              final receipt = int.tryParse(
+                state.pathParameters['receipt'] ?? '',
+              );
+              return id == null || id <= 0 || receipt == null || receipt <= 0
+                  ? const StateView(ViewState.failed)
+                  : CollectionReceiptScreen(invoiceId: id, paymentId: receipt);
+            },
+          ),
+        ],
       ),
     ],
   ),

@@ -109,6 +109,11 @@ class InvoiceDetailScreen extends ConsumerWidget {
                   _Versions(invoiceId: invoice.id),
                 const SizedBox(height: 16),
                 _Facts(invoice: invoice),
+                // COL-2: an issued charge invoice's payments and receipts.
+                if (invoice.isCharge && !invoice.isDraft) ...[
+                  const SizedBox(height: 8),
+                  PaymentsAndReceiptsButton(invoiceId: invoice.id),
+                ],
                 // DLV-2: email to the buyer, and what happened. After the
                 // saved PDFs, so they stay in reach.
                 if (shareable) ...[

@@ -245,6 +245,97 @@ CollectionReceipt parseCollectionReceipt(Object? json) {
   );
 }
 
+/// One collection as `payments.list` / `payments.get` return it (COL-2):
+/// its own date, amounts and the balance left after it, as the server says.
+class CollectionEntry {
+  const CollectionEntry({
+    required this.id,
+    required this.receiptNo,
+    required this.receiptType,
+    required this.tender,
+    required this.amountTendered,
+    required this.amountApplied,
+    required this.withholdingApplied,
+    required this.changeAmount,
+    required this.balanceDueAfter,
+    required this.referenceNo,
+    required this.status,
+    required this.receivedAt,
+  });
+
+  final int id;
+  final String receiptNo;
+  final String receiptType;
+  final String tender;
+  final String amountTendered;
+  final String amountApplied;
+  final String withholdingApplied;
+  final String changeAmount;
+  final String balanceDueAfter;
+  final String? referenceNo;
+
+  /// `posted`, or `refund` for a reversal.
+  final String status;
+  final DateTime receivedAt;
+
+  String get tenderLabel =>
+      CollectionTender.values
+          .where((t) => t.wire == tender)
+          .firstOrNull
+          ?.label ??
+      tender.replaceAll('_', ' ');
+
+  String get receiptLabel => switch (receiptType) {
+    'official_receipt' => 'Official receipt',
+    'collection_receipt' => 'Collection receipt',
+    _ => 'Receipt',
+  };
+}
+
+CollectionEntry parseCollectionEntry(Object? json) {
+  if (json is! Map || json['id'] is! int) throw const MalformedCollection();
+  String money(String key) {
+    final value = json[key];
+    if (value is String && isDecimalString(value)) return value;
+    throw const MalformedCollection();
+  }
+
+  String text(String key) => json[key] is String ? json[key] as String : '';
+  final received = DateTime.tryParse(
+    text('receivedAt').isNotEmpty ? text('receivedAt') : text('createdAt'),
+  );
+  if (received == null) throw const MalformedCollection();
+  return CollectionEntry(
+    id: json['id'] as int,
+    receiptNo: text('receiptNo'),
+    receiptType: text('receiptType'),
+    tender: text('tenderType'),
+    amountTendered: money('amountTendered'),
+    amountApplied: money('amountApplied'),
+    withholdingApplied: money('withholdingApplied'),
+    changeAmount: money('changeAmount'),
+    balanceDueAfter: money('balanceDueAfter'),
+    referenceNo: json['referenceNo'] is String
+        ? json['referenceNo'] as String
+        : null,
+    status: text('status'),
+    receivedAt: received,
+  );
+}
+
+/// An invoice's collections in the order they were received (AC2), oldest
+/// first, so each one's balance after reads down the list. Ties keep the
+/// server's record order.
+List<CollectionEntry> parseCollectionHistory(Object? body) {
+  if (body is! List) throw const MalformedCollection();
+  final entries = [for (final item in body) parseCollectionEntry(item)];
+  entries.sort((a, b) {
+    final byDate = a.receivedAt.compareTo(b.receivedAt);
+    return byDate != 0 ? byDate : a.id.compareTo(b.id);
+  });
+  return entries;
+}
+
 class CollectionRepository {
   CollectionRepository(this._dio);
 
@@ -257,6 +348,25 @@ class CollectionRepository {
       options: Options(headers: {'Cache-Control': 'no-store'}),
     );
     return parseCollectionSource(response.data);
+  }
+
+  /// `payments.list` for one invoice (COL-2), never from a cache.
+  Future<List<CollectionEntry>> history(int invoiceId) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.collections,
+      queryParameters: {'salesInvoiceId': '$invoiceId'},
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    return parseCollectionHistory(response.data);
+  }
+
+  /// `payments.get` (COL-2): one collection's receipt facts, fresh.
+  Future<CollectionEntry> entry(int paymentId) async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.collections}/$paymentId',
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    return parseCollectionEntry(response.data);
   }
 
   Future<CollectionReceipt> record(

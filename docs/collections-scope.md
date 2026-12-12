@@ -14,8 +14,15 @@
 - **Write safety (RF-3):** an `Idempotency-Key` on every request. The same key and body give one payment; a changed body is a 409.
 - **Offline:** never. The balance is read fresh, and nothing is queued (P12).
 
+## In scope for COL-2
+
+- **History:** an invoice's collections (`payments.list` with `salesInvoiceId`), shown in the order received, each with its own date, amounts and the balance left after it.
+- **Receipt:** one collection (`payments.get`) and its archived receipt PDFs (`/accounting/documents?paymentId=`, kind `payment-receipt`). A pending PDF is only a document status and never offers another payment (P13).
+- **Guards:** the same as COL-1. Only collections on invoices in the workspace's branch are returned, and receipts not tied to an invoice are left out. A refusal is audited (`payments`, "Collection history" / "Collection receipt").
+- **Read-only:** no editing.
+
 ## Not in scope
 
-- Payment history and receipts as their own screen, plus the receipt PDF (COL-2).
-- Acknowledgement receipts, QLegal payments, reconciliation and payment reversal (`payments.acknowledge`, `recordQlegalPayment`, `updateReconciliation`, `reverse`), and `payments.list` / `payments.get`. These stay gated (REL-1).
+- Editing payments.
+- Acknowledgement receipts, QLegal payments, reconciliation and payment reversal (`payments.acknowledge`, `recordQlegalPayment`, `updateReconciliation`, `reverse`). These stay gated (REL-1).
 - Collections on cash sales (they are settled at issue) and on historical invoices from the app.

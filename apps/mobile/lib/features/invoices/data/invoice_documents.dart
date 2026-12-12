@@ -260,7 +260,13 @@ final _uuid = RegExp(
 
 /// The archive lists `ready` or `pending`; a pending version whose last
 /// attempt failed (an error code) is shown as failed, still awaiting retry.
-List<SavedDocument> parseSavedDocuments(Object? body) {
+///
+/// [kind] picks the archive's documents of one kind: `invoice` (INV-2) or a
+/// collection's `payment-receipt` (COL-2).
+List<SavedDocument> parseSavedDocuments(
+  Object? body, {
+  String kind = 'invoice',
+}) {
   if (body is! Map || body['documents'] is! List) {
     throw const MalformedDocument();
   }
@@ -273,7 +279,7 @@ List<SavedDocument> parseSavedDocuments(Object? body) {
     if (id is! String || !_uuid.hasMatch(id) || createdAt == null) {
       throw const MalformedDocument();
     }
-    if (item['kind'] != 'invoice') continue;
+    if (item['kind'] != kind) continue;
     final errored =
         item['lastErrorCode'] is String &&
         (item['lastErrorCode'] as String).isNotEmpty;
@@ -382,6 +388,17 @@ class InvoiceDocumentsRepository {
       options: _noStore,
     );
     return parseSavedDocuments(response.data);
+  }
+
+  /// A collection's archived receipts (COL-2): `?paymentId=`, the archive's
+  /// `payment-receipt` documents, each with its own document status.
+  Future<List<SavedDocument>> receiptDocuments(int paymentId) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.documents,
+      queryParameters: {'paymentId': '$paymentId'},
+      options: _noStore,
+    );
+    return parseSavedDocuments(response.data, kind: 'payment-receipt');
   }
 
   /// `GET /accounting/documents/{id}/content`: the archived bytes, as the

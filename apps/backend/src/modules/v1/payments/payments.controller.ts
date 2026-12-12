@@ -1,4 +1,4 @@
-import { Controller, HttpException } from "@nestjs/common"
+import { Controller, HttpException, NotFoundException } from "@nestjs/common"
 import { oc } from "@orpc/contract"
 import { Implement } from "@orpc/nest"
 import { implement, ORPCError } from "@orpc/server"
@@ -19,9 +19,10 @@ import { PaymentsService } from "./payments.service"
 const v1Payments = oc.prefix("/v1").router(paymentsContract)
 
 /**
- * COL-1: records a collection against an issued invoice (`payments.create`),
- * on the scope approved in `docs/collections-scope.md`. Only this route of the
- * payments contract is mounted; the others stay gated (COL-2, PRD D1).
+ * COL-1: records a collection against an issued invoice (`payments.create`);
+ * COL-2 lists an invoice's collections and reads one (`payments.list`, `get`),
+ * on the scope approved in `docs/collections-scope.md`. Only these routes of the
+ * payments contract are mounted; the others stay gated (PRD D1).
  *
  * The invoice grant (either invoice page, as for credits), accounting write
  * authority, a concrete branch workspace, and the invoice in that company and
@@ -34,19 +35,57 @@ const v1Payments = oc.prefix("/v1").router(paymentsContract)
 export class PaymentsController {
 	constructor(private readonly payments: PaymentsService) {}
 
+	/**
+	 * COL-2: an invoice's collections, newest first, each with the balance left
+	 * after it. Same guards as create; only collections on invoices in the
+	 * workspace's branch are returned (receipts not tied to an invoice are not
+	 * part of this scope).
+	 */
+	@AuditPageDenial({ module: "payments", entityName: "Collection history" })
+	@Implement(v1Payments.list)
+	async list(@Session() session: UserSession) {
+		return implement(v1Payments.list).handler(async ({ input }) =>
+			this.run(async () => {
+				const scope = await this.scope(session.user.id)
+				if (input?.salesInvoiceId)
+					assertRecordBranch(scope, await this.payments.invoiceWorkspace(input.salesInvoiceId))
+				const rows = await this.payments.list(input ?? {}, session.user.id)
+				return rows.filter(row => row.salesInvoiceId !== null && row.branchId === scope.branchId)
+			})
+		)
+	}
+
+	/** COL-2: one collection (its receipt facts), with the same guards. */
+	@AuditPageDenial({ module: "payments", entityName: "Collection receipt" })
+	@Implement(v1Payments.get)
+	async get(@Session() session: UserSession) {
+		return implement(v1Payments.get).handler(async ({ input }) =>
+			this.run(async () => {
+				const scope = await this.scope(session.user.id)
+				const payment = await this.payments.get(input.id, session.user.id)
+				if (payment.salesInvoiceId === null)
+					throw new NotFoundException("Payment record not found in this company workspace.")
+				assertRecordBranch(scope, await this.payments.invoiceWorkspace(payment.salesInvoiceId))
+				return payment
+			})
+		)
+	}
+
 	@AuditPageDenial({ module: "payments", entityName: "Collection" })
 	@Implement(v1Payments.create)
 	async create(@Session() session: UserSession) {
 		return implement(v1Payments.create).handler(async ({ input }) =>
 			this.run(async () => {
-				const scope = await requireCompanyBranchScope(session.user.id, {
-					write: true,
-					requireConcrete: true,
-				})
+				const scope = await this.scope(session.user.id)
 				assertRecordBranch(scope, await this.payments.invoiceWorkspace(input.salesInvoiceId))
 				return this.payments.create({ ...input, receivedById: session.user.id }, session.user.id)
 			})
 		)
+	}
+
+	/** COL-1 and COL-2: write authority in a concrete branch workspace. */
+	private scope(actorId: string) {
+		return requireCompanyBranchScope(actorId, { write: true, requireConcrete: true })
 	}
 
 	private async run<T>(operation: () => Promise<T>): Promise<T> {

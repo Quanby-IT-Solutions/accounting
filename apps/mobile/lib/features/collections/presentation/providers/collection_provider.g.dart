@@ -167,7 +167,7 @@ final class CollectionProvider
   }
 }
 
-String _$collectionHash() => r'1aba7a8a65bb9604d32ef1604028f819693a6b46';
+String _$collectionHash() => r'9df2a9ee68c35b1560170955ecae7aaccd6e1b69';
 
 /// Records one collection on [invoiceId] (AC3, RF-3): the `operation_record`
 /// (UUID and exact payload) is saved first, and its UUID is the
