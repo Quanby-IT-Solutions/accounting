@@ -210,6 +210,7 @@ export class WorkspaceDataController {
 		@Res() res: ExpressResponse
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		await customers.ensureWalkIn(session)
 		return sendResponse(res, await customers.GET(session))
 	}
 
