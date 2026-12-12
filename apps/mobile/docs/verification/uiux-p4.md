@@ -107,7 +107,11 @@ computed on the phone that was not before.
 | Existing tests                                                                                          | none modified                                                                                                                                                                                                                                                                   |
 | Release build                                                                                           | `flutter build apk --release --obfuscate --split-debug-info=<outside the repo>` with a throwaway key: built (105.1 MB); `scripts/check-apk-assets.sh`: "no env file, key material or debug symbols among 526 entries". APK and key deleted                                      |
 
-One of the three full runs on the final code also failed
+The full suite was run again on the last commit, after the docs-only
+commits (no file under `lib`, `test` or `integration_test` changed since
+the device runs): 1618 passed, the same one known failure.
+
+One of the earlier full runs on the final code also failed
 `downtime_report_test` "CSV: same filters, checked, shared, then deleted"
 (the shared-file list was empty). It ran while commits were being made on
 the same machine; the file passed three times alone and in the full run
