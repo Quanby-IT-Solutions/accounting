@@ -31,6 +31,8 @@ import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_page_transitions.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_history_screen.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_screen.dart';
@@ -457,7 +459,9 @@ GoRouter appRouter(Ref ref) {
           // Android Back pops to More instead of leaving the app.
           GoRoute(
             path: '/more',
-            builder: (context, state) => const MoreScreen(),
+            // UIUX-P4 (P6): a tab replaces a tab with a fade through.
+            pageBuilder: (context, state) =>
+                _tabPage(state, const MoreScreen()),
             routes: [
               for (final destination in shellDestinations)
                 if (destination.path.startsWith('/more/'))
@@ -551,7 +555,8 @@ GoRouter appRouter(Ref ref) {
             if (!destination.path.startsWith('/more/'))
               GoRoute(
                 path: destination.path,
-                builder: (context, state) => destinationScreen(destination),
+                pageBuilder: (context, state) =>
+                    _tabPage(state, destinationScreen(destination)),
                 routes: [
                   // Invoice screens opened from the register or the
                   // dashboard (U1b): children of /invoices, so going to one
@@ -761,3 +766,14 @@ final creditMemoChildRoutes = <RouteBase>[
     ],
   ),
 ];
+
+/// A tab root's page (UIUX-P4, P6): tabs are unrelated destinations, so one
+/// fades through to the next instead of sliding in like a sub-screen.
+Page<void> _tabPage(GoRouterState state, Widget child) =>
+    CustomTransitionPage<void>(
+      key: state.pageKey,
+      transitionDuration: AppMotion.durationPage,
+      reverseTransitionDuration: AppMotion.durationPage,
+      transitionsBuilder: AppPageTransitions.fadeThrough,
+      child: child,
+    );

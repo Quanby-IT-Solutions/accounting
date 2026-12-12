@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/brand_typography.dart';
 
-/// The 8-point spacing scale (UI/UX spec 1.3, 1.5). 12 and 20 are half
-/// steps for tile padding only.
+/// The spacing scale (UI/UX spec 1.3, 1.5; UIUX-P4 P5): 4, 8, 12, 16, 24
+/// and 32. New layout uses only those; 20 and 28 remain for the tiles that
+/// were built on them, and 48 is the minimum tap target.
 class AppSpacing {
   AppSpacing._();
   static const double s4 = 4.0;
@@ -66,20 +67,36 @@ class AppShadows {
   }
 }
 
-/// Motion (spec 1.5, C4): nothing new animates longer than 250 ms, and
+/// Motion (spec 1.5, C4; UIUX-P4 P6): motion explains where something came
+/// from, it never decorates. Nothing animates longer than 300 ms, and
 /// nothing animates when the platform asks for reduced motion.
 class AppMotion {
   AppMotion._();
   static const Duration durationFast = Duration(milliseconds: 150);
   static const Duration durationStandard = Duration(milliseconds: 250);
+
+  /// Page and container transitions (UIUX-P4): the longest motion allowed.
+  static const Duration durationPage = Duration(milliseconds: 300);
+
   static const Curve enterCurve = Curves.easeOutCubic;
   static const Curve transitionCurve = Curves.easeInOutQuart;
 
+  /// Material's standard easing, for anything that moves on screen.
+  static const Curve standard = Cubic(0.2, 0, 0, 1);
+
+  /// Entering the screen: fast at first, then settling.
+  static const Curve decelerate = Cubic(0, 0, 0, 1);
+
+  /// Leaving the screen: slow at first, then gone.
+  static const Curve accelerate = Cubic(0.3, 0, 1, 1);
+
+  /// Whether the platform asked for reduced motion.
+  static bool reduced(BuildContext context) =>
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
   /// [duration], or zero when animations are disabled (reduce motion).
   static Duration of(BuildContext context, Duration duration) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false
-      ? Duration.zero
-      : duration;
+      reduced(context) ? Duration.zero : duration;
 }
 
 /// Layout constants of the shell (spec 2.1).
