@@ -89,9 +89,13 @@ function toReadableError(error: unknown, action: string): Error {
 	return new Error(`${action} failed due to an unknown network error.`)
 }
 
-export function useInspectionAndAcceptanceReportsQuery() {
+export function useInspectionAndAcceptanceReportsQuery(options?: {
+	enabled?: boolean
+	retry?: boolean
+}) {
 	return useQuery({
 		queryKey: iarKeys.list(),
+		...options,
 		queryFn: async () => {
 			try {
 				const response = await fetch(IAR_BASE_URL, {

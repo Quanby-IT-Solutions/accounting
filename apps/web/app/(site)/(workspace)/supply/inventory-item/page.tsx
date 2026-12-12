@@ -484,7 +484,6 @@ export default function Page() {
 		collectionKey: "rows",
 		initialValue: [],
 	})
-	const { data: iarRecords = [] } = useInspectionAndAcceptanceReportsQuery()
 
 	const [activeTab, setActiveTab] = useState("available")
 	const [movementId, setMovementId] = useState<string | null>(null)
@@ -511,6 +510,10 @@ export default function Page() {
 	const [itemSaving, setItemSaving] = useState(false)
 	const [iarSource, setIarSource] = useState(false)
 	const [iarItemKey, setIarItemKey] = useState("")
+	const iarQuery = useInspectionAndAcceptanceReportsQuery({
+		enabled: itemModalOpen && iarSource,
+		retry: false,
+	})
 
 	const [countModalOpen, setCountModalOpen] = useState(false)
 	const [countForm, setCountForm] = useState({ ...EMPTY_COUNT_FORM })
@@ -808,17 +811,19 @@ export default function Page() {
 	const iarItemOptions = useMemo(() => {
 		const options: Array<{
 			key: string
+			reference: string
 			stockNo: string
 			description: string
 			unit: string
 			unitCost: string
 			quantity: string
 		}> = []
-		for (const iar of iarRecords) {
+		for (const iar of iarQuery.data ?? []) {
 			for (const row of iar.items ?? []) {
 				if ((row.description ?? "").trim().length === 0) continue
 				options.push({
 					key: `${iar.iarNo}__${row.stockNo ?? row.description}`,
+					reference: iar.iarNo,
 					stockNo: row.stockNo ?? "",
 					description: row.description ?? "",
 					unit: row.unit ?? "",
@@ -828,7 +833,7 @@ export default function Page() {
 			}
 		}
 		return options
-	}, [iarRecords])
+	}, [iarQuery.data])
 
 	function openCreateItem() {
 		setItemModalMode("create")
@@ -1220,7 +1225,7 @@ export default function Page() {
 
 	const countPreviewPane = (
 		<div className="bg-background space-y-3 rounded-md border p-4 text-sm">
-			<h4 className="text-center font-semibold uppercase tracking-wide">Physical Count Preview</h4>
+			<h4 className="text-center font-semibold tracking-wide uppercase">Physical Count Preview</h4>
 			<div className="grid gap-2 border p-3 text-xs sm:grid-cols-2">
 				<p>
 					<span className="font-semibold">Item:</span> {countSelectedItem?.description ?? "—"}
@@ -1423,7 +1428,7 @@ export default function Page() {
 					<TabsList className="h-auto w-full justify-start gap-0 rounded-none border-b bg-transparent p-0">
 						<TabsTrigger
 							value="available"
-							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pb-3 pt-2.5 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
+							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
 						>
 							Available
 							<span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
@@ -1432,7 +1437,7 @@ export default function Page() {
 						</TabsTrigger>
 						<TabsTrigger
 							value="issued"
-							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pb-3 pt-2.5 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
+							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
 						>
 							Issued
 							<span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
@@ -1468,7 +1473,7 @@ export default function Page() {
 									<thead>
 										<tr>
 											{ledgerHeaders.map(label => (
-												<th className="whitespace-nowrap border-b px-2 py-2" key={label}>
+												<th className="border-b px-2 py-2 whitespace-nowrap" key={label}>
 													{label}
 												</th>
 											))}
@@ -2115,9 +2120,21 @@ export default function Page() {
 										/>
 										Import from IAR item
 									</label>
+									{iarSource && iarQuery.isLoading ? (
+										<p role="status" className="mt-2 text-sm">
+											Loading inspection records…
+										</p>
+									) : null}
+									{iarSource && iarQuery.isError ? (
+										<p role="status" className="mt-2 text-sm">
+											Inspection records are unavailable. Enter the item and its supporting document
+											reference below.
+										</p>
+									) : null}
 									{iarSource && (
 										<select
 											value={iarItemKey}
+											disabled={iarQuery.isLoading || iarQuery.isError}
 											onChange={event => {
 												const key = event.target.value
 												setIarItemKey(key)
@@ -2130,6 +2147,7 @@ export default function Page() {
 													uom: selected.unit,
 													unitCost: selected.unitCost,
 													quantity: selected.quantity,
+													propertyDocRef: selected.reference,
 												}))
 											}}
 											className="bg-background mt-2 w-full rounded-lg border border-blue-200 px-3 py-2 text-sm dark:border-blue-800"
@@ -2341,7 +2359,7 @@ export default function Page() {
 							{itemModalMode === "create" && (
 								<div className="dark:border-border space-y-3 rounded-lg border border-slate-200 p-4">
 									<div className="flex items-center justify-between">
-										<p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+										<p className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 											Batch / Lot Tracking
 										</p>
 										<span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-600 dark:bg-rose-950/40 dark:text-rose-400">

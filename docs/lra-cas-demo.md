@@ -54,4 +54,6 @@ Most LRA-specific records use December 2026. The baseline dataset includes addit
 
 In the December session for LRA Demo Operating Account, import the [sample bank statement](lra-cas-demo-bank-statement.csv) and pull book items from Treasury to match each statement reference.
 
+For stock received against a procurement document, enter its reference when registering an item or recording the receipt. The legacy inspection-report import depends on the procurement endpoint. The standalone demo supports entry by document reference.
+
 The demo uses synthetic parties, banking references, taxpayer registration information, and amounts. EIS certification and production filing require separate authorized BIR settings and approved taxpayer information.
