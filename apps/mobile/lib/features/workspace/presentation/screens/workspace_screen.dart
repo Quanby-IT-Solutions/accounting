@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
 /// Fixed text for a failed workspace load. Never a server message (P14).
 String workspaceErrorMessage(Object? error) => switch (error) {
@@ -83,7 +86,7 @@ class _Message extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -113,6 +116,7 @@ class _Notice extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Card(
+      margin: const EdgeInsets.only(bottom: AppSpacing.s16),
       color: colors.errorContainer,
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -122,30 +126,77 @@ class _Notice extends StatelessWidget {
   }
 }
 
-class _CompanyList extends ConsumerWidget {
+/// Above this many companies the list gets a search field.
+const workspaceSearchThreshold = 8;
+
+class _CompanyList extends ConsumerStatefulWidget {
   const _CompanyList({required this.step});
 
   final ChooseCompany step;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
+  ConsumerState<_CompanyList> createState() => _CompanyListState();
+}
+
+class _CompanyListState extends ConsumerState<_CompanyList> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final step = widget.step;
+    final colors = Theme.of(context).colorScheme;
+    final searchable = step.companies.length > workspaceSearchThreshold;
+    final query = searchable ? _query.trim().toLowerCase() : '';
+    final companies = [
+      for (final company in step.companies)
+        if (company.displayName.toLowerCase().contains(query)) company,
+    ];
     return ListView(
       padding: const EdgeInsets.all(16),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
         if (step.rejected) const _Notice(_rejectedNotice),
-        Text('Seller company', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        for (final company in step.companies)
-          ListTile(
-            title: Text(company.displayName),
-            subtitle: company.isHome ? const Text('Your firm') : null,
-            trailing: company.id == step.currentCompanyId
-                ? const Icon(Icons.check)
-                : const Icon(Icons.chevron_right),
-            onTap: () => ref
-                .read(workspaceControllerProvider.notifier)
-                .chooseCompany(company.id),
+        if (searchable) ...[
+          TextField(
+            onChanged: (value) => setState(() => _query = value),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              labelText: 'Search companies',
+              prefixIcon: const Icon(Icons.search),
+              filled: true,
+              fillColor: colors.surfaceContainer,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: AppRadii.fieldRadius,
+                borderSide: BorderSide(color: colors.outlineVariant),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s16),
+        ],
+        if (companies.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('No companies match.', textAlign: TextAlign.center),
+          )
+        else
+          GroupedListCard(
+            title: 'Seller company',
+            children: [
+              for (final company in companies)
+                ListTile(
+                  title: Text(company.displayName),
+                  subtitle: company.isHome ? const Text('Your firm') : null,
+                  selected: company.id == step.currentCompanyId,
+                  selectedColor: colors.onSecondaryContainer,
+                  selectedTileColor: colors.secondaryContainer,
+                  trailing: company.id == step.currentCompanyId
+                      ? const Icon(Icons.check)
+                      : const Icon(Icons.chevron_right),
+                  onTap: () => ref
+                      .read(workspaceControllerProvider.notifier)
+                      .chooseCompany(company.id),
+                ),
+            ],
           ),
       ],
     );
@@ -167,50 +218,31 @@ const _allBranches = -1;
 class _BranchListState extends ConsumerState<_BranchList> {
   late int? _selected = widget.step.preselected;
 
+  Widget _option(int id, String title, String? subtitle) {
+    final colors = Theme.of(context).colorScheme;
+    final selected = _selected == id;
+    return RadioListTile<int>(
+      value: id,
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      selected: selected,
+      selectedTileColor: colors.secondaryContainer,
+      activeColor: colors.onSecondaryContainer,
+      secondary: selected
+          ? Icon(Icons.check, color: colors.onSecondaryContainer)
+          : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final step = widget.step;
     final theme = Theme.of(context);
     final controller = ref.read(workspaceControllerProvider.notifier);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (step.rejected) const _Notice(_rejectedNotice),
-        Text(step.companyName, style: theme.textTheme.titleMedium),
-        if (step.canSwitchCompany)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: controller.switchWorkspace,
-              child: const Text('Choose another company'),
-            ),
-          ),
-        const SizedBox(height: 8),
-        Text('Branch', style: theme.textTheme.labelLarge),
-        RadioGroup<int>(
-          groupValue: _selected,
-          onChanged: (value) => setState(() => _selected = value),
-          child: Column(
-            children: [
-              for (final branch in step.directory.branches)
-                RadioListTile<int>(
-                  value: branch.id,
-                  title: Text(branch.label),
-                  subtitle: branch.isHeadOffice
-                      ? const Text('Head office')
-                      : null,
-                ),
-              if (step.offersAllBranches)
-                const RadioListTile<int>(
-                  value: _allBranches,
-                  title: Text('All branches'),
-                  subtitle: Text('Reports only. Invoices need one branch.'),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
+    return ActionFooterLayout(
+      actions: [
         FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: _selected == null
               ? null
               : () => controller.chooseBranch(
@@ -219,6 +251,45 @@ class _BranchListState extends ConsumerState<_BranchList> {
           child: const Text('Continue'),
         ),
       ],
+      builder: (context, inline) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (step.rejected) const _Notice(_rejectedNotice),
+          Text(step.companyName, style: theme.textTheme.titleMedium),
+          if (step.canSwitchCompany)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: controller.switchWorkspace,
+                child: const Text('Choose another company'),
+              ),
+            ),
+          const SizedBox(height: 8),
+          RadioGroup<int>(
+            groupValue: _selected,
+            onChanged: (value) => setState(() => _selected = value),
+            child: GroupedListCard(
+              title: 'Branch',
+              children: [
+                for (final branch in step.directory.branches)
+                  _option(
+                    branch.id,
+                    branch.label,
+                    branch.isHeadOffice ? 'Head office' : null,
+                  ),
+                if (step.offersAllBranches)
+                  _option(
+                    _allBranches,
+                    'All branches',
+                    'Reports only. Invoices need one branch.',
+                  ),
+              ],
+            ),
+          ),
+          ...inline,
+        ],
+      ),
     );
   }
 }
