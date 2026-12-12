@@ -154,3 +154,11 @@ GB, owner's approval).
 - **Seed files:** removed from the Mac. The emulator copy of
   `rel4-accounts.json` holds only the synthetic accounts of the deleted
   sandbox.
+
+## Verified code
+
+- **Re-verified at:** `c6866ef7`, which includes PR #44.
+- **Merged later:** PR #45 (keep a scan link's destination on a cold start,
+  R3-F1). It touches the "Approved deep links" row, and its own tests cover
+  it.
+- **Next:** the REL-5 sign-off reruns the matrix on the release build.
