@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_readiness_panel.dart';
@@ -18,7 +17,12 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_provi
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
+import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -92,6 +96,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
   // at the top instead of restoring the old offset.
   final _scroll = ScrollController(keepScrollOffset: false);
   Timer? _debounce;
+  final _filterFocus = FocusNode();
 
   /// The filters whose first page already auto-loaded the next one.
   RegisterFilters? _filledFor;
@@ -108,6 +113,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
   void dispose() {
     _debounce?.cancel();
     _search.dispose();
+    _filterFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -237,32 +243,19 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     _setFilters(const RegisterFilters());
   }
 
-  Future<void> _pickStatus() async {
-    final picked = await showListFilterSheet<ReportStatus>(
+  /// Status and Source from one sheet; Apply asks the server once.
+  Future<void> _openFilters() async {
+    final picked = await showFilterBottomSheet(
       context,
-      title: 'Status',
-      selected: _current.status,
-      options: [
-        (null, 'All statuses'),
-        for (final status in ReportStatus.values) (status, status.label),
-      ],
+      sections: _sections(_current),
     );
-    if (picked == null || !mounted) return;
-    _setFilters(_current.copyWith(status: () => picked.value));
-  }
-
-  Future<void> _pickSource() async {
-    final picked = await showListFilterSheet<InvoiceSource>(
-      context,
-      title: 'Source',
-      selected: _current.source,
-      options: [
-        (null, 'All sources'),
-        for (final source in InvoiceSource.values) (source, source.label),
-      ],
-    );
-    if (picked == null || !mounted) return;
-    _setFilters(_current.copyWith(source: () => picked.value));
+    if (!mounted) return;
+    _filterFocus.requestFocus();
+    if (picked == null) return;
+    final status = picked['status'] as ReportStatus?;
+    final source = picked['source'] as InvoiceSource?;
+    if (status == _current.status && source == _current.source) return;
+    _setFilters(_current.copyWith(status: () => status, source: () => source));
   }
 
   /// When the first page does not fill the screen and more may exist, the
@@ -303,16 +296,6 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       DestinationActions(
         shellDestinations.firstWhere((d) => d.id == 'invoices'),
       ),
-      // DLV-3: scan a printed invoice's QR.
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed: () => context.push('/invoices/scan'),
-          icon: const Icon(Icons.qr_code_scanner),
-          label: const Text('Scan invoice QR'),
-        ),
-      ),
       // What setup is missing before issuing (WSP-3), for everyone who sees
       // the register: read-only users get the read-only view (G08).
       const SetupReadinessPanel(),
@@ -334,8 +317,8 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
           search: _search,
           countText: count,
           onPickPeriod: _pickPeriod,
-          onPickStatus: _pickStatus,
-          onPickSource: _pickSource,
+          onOpenFilters: _openFilters,
+          filterFocus: _filterFocus,
           onSearchChanged: _onSearchChanged,
           onSubmitSearch: _submitSearch,
           onChanged: _setFilters,
@@ -347,13 +330,13 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     Widget plain(Widget state) => pinned(
       ListView(
         controller: _scroll,
-        padding: const EdgeInsets.all(16),
+        padding: _padding,
         children: [...header, state],
       ),
     );
     if (errorState == ViewState.denied || error is RegisterNotGranted) {
       // Refused: nothing from a cache either (AC4, AC5).
-      return plain(const StateView(ViewState.denied));
+      return plain(const AppErrorState(ViewState.denied));
     } else if (error != null) {
       if (cached != null && errorState == ViewState.offline) {
         rows = cached.rows;
@@ -364,14 +347,14 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
         );
       } else {
         return plain(
-          StateView(
+          AppErrorState(
             errorState ?? ViewState.failed,
             onRetry: () => ref.invalidate(invoiceRegisterProvider),
           ),
         );
       }
     } else if (register.isLoading && !register.hasValue) {
-      if (cached == null) return plain(const StateView(ViewState.loading));
+      if (cached == null) return plain(const AppLoadingSkeleton());
       rows = cached.rows;
       notice = const _Notice(
         'Showing the saved first page while it refreshes.',
@@ -387,24 +370,19 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
           onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
           child: ListView(
             controller: _scroll,
-            padding: const EdgeInsets.all(16),
+            padding: _padding,
             children: [
               ...header,
-              StateView(
-                ViewState.empty,
-                message: filters.isDefault
-                    ? 'There are no invoices in this workspace yet.'
-                    : 'No invoices match these filters.',
-              ),
-              if (!filters.isDefault)
-                Center(
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: _clearFilters,
-                    child: const Text('Clear filters'),
-                  ),
+              if (filters.isDefault)
+                const AppEmptyState(
+                  kind: EmptyKind.noData,
+                  message: 'There are no invoices in this workspace yet.',
+                )
+              else
+                AppEmptyState(
+                  kind: EmptyKind.noMatch,
+                  message: 'No invoices match these filters.',
+                  onClearFilters: _clearFilters,
                 ),
             ],
           ),
@@ -450,7 +428,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
             child: ListView.builder(
               controller: _scroll,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.all(16),
+              padding: _padding,
               itemCount:
                   header.length + (notice == null ? 0 : 1) + shown.length + 1,
               itemBuilder: (context, index) {
@@ -502,17 +480,39 @@ class _Notice extends StatelessWidget {
   );
 }
 
-/// The pinned search and filter chips (list UX spec, section 3.1). Unset
-/// chips read just "Status", "Source" and "Dates"; the date chip keeps the
-/// label `Invoice dates, <period>. Change`.
+const _padding = EdgeInsets.fromLTRB(16, 8, 16, AppLayout.navClearance);
+
+List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
+  FilterSheetSection<Object?>(
+    id: 'status',
+    title: 'Status',
+    selected: filters.status,
+    options: [
+      (null, 'All statuses'),
+      for (final status in ReportStatus.values) (status, status.label),
+    ],
+  ),
+  FilterSheetSection<Object?>(
+    id: 'source',
+    title: 'Source',
+    selected: filters.source,
+    options: [
+      (null, 'All sources'),
+      for (final source in InvoiceSource.values) (source, source.label),
+    ],
+  ),
+];
+
+/// The pinned search, filter button and date chip (spec 2.3). The date chip
+/// keeps the label `Invoice dates, <period>. Change`.
 class _Filters extends StatelessWidget {
   const _Filters({
     required this.filters,
     required this.search,
     required this.countText,
     required this.onPickPeriod,
-    required this.onPickStatus,
-    required this.onPickSource,
+    required this.onOpenFilters,
+    required this.filterFocus,
     required this.onSearchChanged,
     required this.onSubmitSearch,
     required this.onChanged,
@@ -523,8 +523,8 @@ class _Filters extends StatelessWidget {
   final TextEditingController search;
   final String? countText;
   final VoidCallback onPickPeriod;
-  final VoidCallback onPickStatus;
-  final VoidCallback onPickSource;
+  final VoidCallback onOpenFilters;
+  final FocusNode filterFocus;
   final ValueChanged<String> onSearchChanged;
   final ValueChanged<String> onSubmitSearch;
   final ValueChanged<RegisterFilters> onChanged;
@@ -537,39 +537,35 @@ class _Filters extends StatelessWidget {
         ? '${filters.from!.label} – ${filters.to!.label}'
         : 'Any date';
     return ListFilterBar(
-      search: TextField(
+      search: ListSearchField(
         controller: search,
-        decoration: InputDecoration(
-          labelText: 'Search',
-          hintText: 'Invoice number or buyer',
-          suffixIcon: IconButton(
-            tooltip: 'Search',
-            icon: const Icon(Icons.search),
-            onPressed: () => onSubmitSearch(search.text),
-          ),
-        ),
-        inputFormatters: [LengthLimitingTextInputFormatter(100)],
-        textInputAction: TextInputAction.search,
+        labelText: 'Search',
+        hintText: 'Invoice number or buyer',
+        maxLength: 100,
         onChanged: onSearchChanged,
         onSubmitted: onSubmitSearch,
+        onCleared: () => onSubmitSearch(''),
       ),
-      filters: [
-        ListFilterChip(
-          label: 'Status',
-          value: filters.status?.label,
-          onTap: onPickStatus,
-        ),
-        ListFilterChip(
-          label: 'Source',
-          value: filters.source?.label,
-          onTap: onPickSource,
-        ),
-        ListFilterChip(
-          label: 'Dates',
-          value: dated ? period : null,
-          semanticsLabel: 'Invoice dates, $period. Change',
-          onTap: onPickPeriod,
-        ),
+      onOpenFilters: onOpenFilters,
+      activeFilterCount: activeFilterCount(_sections(filters)),
+      filterButtonFocusNode: filterFocus,
+      period: ListFilterChip(
+        label: 'Dates',
+        value: dated ? period : null,
+        semanticsLabel: 'Invoice dates, $period. Change',
+        onTap: onPickPeriod,
+      ),
+      activeChips: [
+        if (filters.status case final status?)
+          ActiveFilterChip(
+            label: 'Status: ${status.label}',
+            onRemove: () => onChanged(filters.copyWith(status: () => null)),
+          ),
+        if (filters.source case final source?)
+          ActiveFilterChip(
+            label: 'Source: ${source.label}',
+            onRemove: () => onChanged(filters.copyWith(source: () => null)),
+          ),
       ],
       onClearFilters: filters.isDefault && search.text.isEmpty ? null : onClear,
       countText: countText,
@@ -619,132 +615,77 @@ class _RowTile extends ConsumerWidget {
       'Balance ${formatMoney(row.balance)}',
     ].join(', ');
     return Card(
-      child: Semantics(
-        container: true,
-        button: true,
-        label: summary,
-        excludeSemantics: true,
+      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(bottom: AppSpacing.s8),
+      child: EntityRowTile(
+        icon: Icons.receipt_long_outlined,
+        title: row.number,
+        subtitle: '$date · ${row.buyer ?? 'No buyer name'}',
+        thirdLine: branch,
+        amount: row.total,
+        amountPrefix: 'Total ',
+        status: row.statusLabel,
+        semanticsLabel: summary,
         onTap: () => context.go('/invoices/${row.id}', extra: row.buyer),
-        child: InkWell(
-          onTap: () => context.go('/invoices/${row.id}', extra: row.buyer),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            row.number,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          _Chip(row.source.label),
-                          _Chip(row.statusLabel),
-                        ],
+        footer: [
+          const SizedBox(height: AppSpacing.s4),
+          Wrap(
+            spacing: AppSpacing.s12,
+            runSpacing: AppSpacing.s4,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              StatusPill(row.source.label, tone: StatusTone.tag),
+              Text(
+                'Balance ${formatMoney(row.balance)}',
+                style: AppTypography.helper(theme),
+              ),
+            ],
+          ),
+        ],
+        trailing: actions.isEmpty
+            ? null
+            : PopupMenuButton<RowAction>(
+                tooltip: 'Actions for invoice ${row.number}',
+                itemBuilder: (context) => [
+                  for (final (action, availability) in actions)
+                    PopupMenuItem(
+                      enabled: availability == ActionAvailability.enabled,
+                      value: action,
+                      child: ListTile(
+                        leading: Icon(action.icon),
+                        title: Text(action.label),
+                        subtitle: Text(
+                          disabledReason(availability) ??
+                              switch (action.ticket) {
+                                'DLV-1' =>
+                                  'Creates a link that expires in 7 days.',
+                                'CRD-2' => 'For a returned or repriced line.',
+                                _ => 'Arrives with ${action.ticket}.',
+                              },
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$date · ${row.buyer ?? 'No buyer name'}',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      if (branch != null)
-                        Text(branch, style: theme.textTheme.bodySmall),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 16,
-                        children: [
-                          Text('Total ${formatMoney(row.total)}'),
-                          Text(
-                            'Balance ${formatMoney(row.balance)}',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (actions.isNotEmpty)
-                  PopupMenuButton<RowAction>(
-                    tooltip: 'Actions for invoice ${row.number}',
-                    itemBuilder: (context) => [
-                      for (final (action, availability) in actions)
-                        PopupMenuItem(
-                          enabled: availability == ActionAvailability.enabled,
-                          value: action,
-                          child: ListTile(
-                            leading: Icon(action.icon),
-                            title: Text(action.label),
-                            subtitle: Text(
-                              disabledReason(availability) ??
-                                  switch (action.ticket) {
-                                    'DLV-1' =>
-                                      'Creates a link that expires in 7 days.',
-                                    'CRD-2' =>
-                                      'For a returned or repriced line.',
-                                    _ => 'Arrives with ${action.ticket}.',
-                                  },
-                            ),
+                    ),
+                ],
+                onSelected: (action) => action.ticket == 'CRD-2'
+                    // CRD-2: the request form for this invoice.
+                    ? context.push('/credit-memos/invoices/${row.id}/request')
+                    : action.ticket == 'DLV-1'
+                    // DLV-1: the same flow as the invoice's button.
+                    ? createAndShowBuyerLink(
+                        context,
+                        ref,
+                        row.id,
+                        messageOnFailure: true,
+                      )
+                    : ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          behavior: SnackBarBehavior.floating,
+                          content: Text(
+                            '${action.label} arrives with ${action.ticket}.',
                           ),
                         ),
-                    ],
-                    onSelected: (action) => action.ticket == 'CRD-2'
-                        // CRD-2: the request form for this invoice.
-                        ? context.push(
-                            '/credit-memos/invoices/${row.id}/request',
-                          )
-                        : action.ticket == 'DLV-1'
-                        // DLV-1: the same flow as the invoice's button.
-                        ? createAndShowBuyerLink(
-                            context,
-                            ref,
-                            row.id,
-                            messageOnFailure: true,
-                          )
-                        : ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              behavior: SnackBarBehavior.floating,
-                              content: Text(
-                                '${action.label} arrives with ${action.ticket}.',
-                              ),
-                            ),
-                          ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: theme.colorScheme.outline),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: Text(label, style: theme.textTheme.labelMedium),
+                      ),
+              ),
       ),
     );
   }

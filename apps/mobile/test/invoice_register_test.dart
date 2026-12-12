@@ -568,9 +568,15 @@ void main() {
           ),
           findsOne,
         );
-        for (final label in ['Search', 'Status', 'Source']) {
+        // T2: Status and Source are sections of the filter sheet.
+        expect(find.text('Search'), findsWidgets, reason: 'Search');
+        await tester.tap(find.byTooltip('Filters'));
+        await tester.pumpAndSettle();
+        for (final label in ['Status', 'Source']) {
           expect(find.text(label), findsWidgets, reason: label);
         }
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
         expect(
           find.semantics.byLabel('Invoice dates, Any date. Change'),
           findsOne,

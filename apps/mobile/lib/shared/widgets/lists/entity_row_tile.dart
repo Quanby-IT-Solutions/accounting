@@ -20,6 +20,8 @@ class EntityRowTile extends StatelessWidget {
     this.onTap,
     this.showChevron = false,
     this.semanticsLabel,
+    this.amountPrefix = '',
+    this.footer = const [],
   });
 
   final String title;
@@ -40,6 +42,12 @@ class EntityRowTile extends StatelessWidget {
   final bool showChevron;
   final String? semanticsLabel;
 
+  /// Words before the amount ("Net ", "Total ").
+  final String amountPrefix;
+
+  /// Extra lines under the row: tags, balances.
+  final List<Widget> footer;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -47,92 +55,118 @@ class EntityRowTile extends StatelessWidget {
     final twoLine = subtitle != null || thirdLine != null;
     final money = amount;
     final state = status;
-    Widget row = ConstrainedBox(
+    // Large text: amount and status go under the title, and the icon goes.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final figures = [
+      if (money != null)
+        AmountText(
+          money,
+          prefix: amountPrefix,
+          alignment: stacked
+              ? AlignmentDirectional.centerStart
+              : AlignmentDirectional.centerEnd,
+        ),
+      if (money != null && state != null) const SizedBox(height: AppSpacing.s4),
+      if (state != null) StatusPill(state, tone: statusTone),
+    ];
+    Widget content = ConstrainedBox(
       constraints: BoxConstraints(minHeight: twoLine ? 76 : 56),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.s16,
           vertical: AppSpacing.s12,
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (icon != null) ...[
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: AppRadii.tileRadius,
-                ),
-                child: ExcludeSemantics(
-                  child: Icon(icon, size: 20, color: colors.onSurfaceVariant),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.s16),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.rowTitle(theme),
+            Row(
+              children: [
+                if (icon != null && !stacked) ...[
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: AppRadii.tileRadius,
+                    ),
+                    child: ExcludeSemantics(
+                      child: Icon(
+                        icon,
+                        size: 20,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-                  for (final line in [subtitle, thirdLine])
-                    if (line != null)
-                      Text(
-                        line,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.helper(theme),
-                      ),
+                  const SizedBox(width: AppSpacing.s16),
                 ],
-              ),
-            ),
-            if (money != null || state != null) ...[
-              const SizedBox(width: AppSpacing.s12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 140),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (money != null)
-                      AmountText(
-                        money,
-                        alignment: AlignmentDirectional.centerEnd,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: stacked ? 3 : 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.rowTitle(theme),
                       ),
-                    if (money != null && state != null)
-                      const SizedBox(height: AppSpacing.s4),
-                    if (state != null) StatusPill(state, tone: statusTone),
-                  ],
+                      for (final line in [subtitle, thirdLine])
+                        if (line != null)
+                          Text(
+                            line,
+                            maxLines: stacked ? 3 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.helper(theme),
+                          ),
+                      if (stacked) ...figures,
+                    ],
+                  ),
                 ),
-              ),
-            ],
-            ?trailing,
-            if (showChevron)
-              ExcludeSemantics(
-                child: Icon(
-                  Icons.chevron_right,
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
+                if (!stacked && figures.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.s12),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 140),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: figures,
+                    ),
+                  ),
+                ],
+                if (showChevron)
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.chevron_right,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+            ...footer,
           ],
         ),
       ),
     );
+    if (onTap != null) content = InkWell(onTap: onTap, child: content);
     if (semanticsLabel != null) {
-      row = Semantics(
+      content = Semantics(
         container: true,
         button: onTap != null,
         label: semanticsLabel,
-        child: ExcludeSemantics(excluding: trailing == null, child: row),
+        excludeSemantics: true,
+        onTap: onTap,
+        child: content,
       );
     }
-    if (onTap == null) return row;
-    return InkWell(onTap: onTap, child: row);
+    if (trailing == null) return content;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: content),
+        trailing!,
+      ],
+    );
   }
 }
