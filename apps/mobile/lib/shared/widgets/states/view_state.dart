@@ -176,3 +176,202 @@ class RefreshingIndicator extends StatelessWidget {
       ? const LinearProgressIndicator(semanticsLabel: 'Refreshing')
       : const SizedBox(height: 4);
 }
+
+/// The two empty variants (spec 2.8, UIUX P9): nothing exists yet, or the
+/// filters hide everything.
+enum EmptyKind { noData, noMatch }
+
+/// An empty state inside the card area (not full screen): icon tile, title,
+/// one line, and the screen's main action ([noData]) or Clear filters
+/// ([noMatch]).
+class AppEmptyState extends StatelessWidget {
+  const AppEmptyState({
+    super.key,
+    required this.kind,
+    required this.message,
+    this.title,
+    this.actionLabel,
+    this.onAction,
+    this.onClearFilters,
+    this.icon,
+  });
+
+  final EmptyKind kind;
+
+  /// The screen's existing sentence ("No invoices match these filters.").
+  final String message;
+  final String? title;
+
+  /// The main action for [EmptyKind.noData] ("New invoice").
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  /// "Clear filters" for [EmptyKind.noMatch].
+  final VoidCallback? onClearFilters;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final noMatch = kind == EmptyKind.noMatch;
+    return _StateCard(
+      icon: icon ?? (noMatch ? Icons.search_off : Icons.inbox_outlined),
+      title: title,
+      message: message,
+      action: noMatch
+          ? (onClearFilters == null
+                ? null
+                : FilledButton.tonal(
+                    onPressed: onClearFilters,
+                    child: const Text('Clear filters'),
+                  ))
+          : (actionLabel == null || onAction == null
+                ? null
+                : FilledButton(onPressed: onAction, child: Text(actionLabel!))),
+    );
+  }
+}
+
+/// Failed, offline, unconfirmed or denied inside the card area, with
+/// [StateView.defaults] copy. Denied is a lock card with no Retry.
+class AppErrorState extends StatelessWidget {
+  const AppErrorState(
+    this.state, {
+    super.key,
+    this.title,
+    this.message,
+    this.onRetry,
+  });
+
+  final ViewState state;
+  final String? title;
+  final String? message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = StateView.defaults(state);
+    final denied = state == ViewState.denied;
+    return _StateCard(
+      icon: copy.icon,
+      title: title ?? copy.title,
+      message: message ?? copy.message,
+      action: denied || onRetry == null
+          ? null
+          : FilledButton(onPressed: onRetry, child: const Text('Retry')),
+    );
+  }
+}
+
+class _StateCard extends StatelessWidget {
+  const _StateCard({
+    required this.icon,
+    required this.message,
+    this.title,
+    this.action,
+  });
+
+  final IconData icon;
+  final String? title;
+  final String message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final heading = title;
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainer,
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: ExcludeSemantics(
+                child: Icon(icon, color: colors.onSurfaceVariant),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (heading != null) ...[
+              Text(
+                heading,
+                style: theme.textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+            ],
+            Text(
+              message,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            if (action != null) ...[
+              const SizedBox(height: 16),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: action,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The banner under the top bar for offline or unconfirmed access (spec
+/// 2.8): surfaceContainerHigh, icon, text, Retry (48 dp), a live region.
+class AppOfflineBanner extends StatelessWidget {
+  const AppOfflineBanner({
+    super.key,
+    required this.message,
+    this.onRetry,
+    this.icon = Icons.cloud_off_outlined,
+  });
+
+  final String message;
+  final VoidCallback? onRetry;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Material(
+        color: theme.colorScheme.surfaceContainerHigh,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          child: Row(
+            children: [
+              Icon(icon, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 12),
+              Expanded(child: Text(message, style: theme.textTheme.bodyMedium)),
+              if (onRetry != null)
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: onRetry,
+                  child: const Text('Retry'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

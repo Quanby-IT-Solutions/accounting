@@ -1,0 +1,263 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
+
+/// The tab roots, where the header shows the workspace pill and the page
+/// shows one large [AppScreenTitle] (spec 2.2, C3).
+const tabRootPaths = {'/dashboard', '/invoices', '/credit-memos', '/more'};
+
+bool isTabRoot(String location) => tabRootPaths.contains(location);
+
+/// The large in-body title of a tab root, as (plain, emphasised) parts:
+/// the pilot's "Invoice **dashboard**". Null off a tab root.
+({String lead, String emphasis})? tabRootTitle(String location) =>
+    switch (location) {
+      '/dashboard' => (lead: 'Invoice ', emphasis: 'dashboard'),
+      '/invoices' => (lead: '', emphasis: 'Invoices'),
+      '/credit-memos' => (lead: '', emphasis: 'Credit Memos'),
+      '/more' => (lead: '', emphasis: 'More'),
+      _ => null,
+    };
+
+/// The shell's top bar (spec 2.2), always a real [AppBar].
+///
+/// Tab roots: the workspace pill (with Switch when switching is allowed)
+/// and the theme toggle. Sub-screens: ← (when [showBack]) and one title.
+class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
+  const AppCompactHeader({
+    super.key,
+    required this.tabRoot,
+    required this.title,
+    required this.showBack,
+    required this.refreshing,
+    this.toolbarHeight = kToolbarHeight,
+  });
+
+  final bool tabRoot;
+  final String title;
+  final bool showBack;
+  final bool refreshing;
+  final double toolbarHeight;
+
+  /// The bar grows with large text so the two-line pill never clips.
+  static double toolbarHeightFor(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final lines = scaler.scale(14) * 1.43 + scaler.scale(12) * 1.34 + 12;
+    return lines > kToolbarHeight ? lines : kToolbarHeight;
+  }
+
+  @override
+  Size get preferredSize => Size.fromHeight(toolbarHeight + 4);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AppBar(
+      toolbarHeight: toolbarHeight,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+      backgroundColor: theme.colorScheme.surface,
+      automaticallyImplyLeading: false,
+      titleSpacing: tabRoot ? AppSpacing.s16 : null,
+      leading: showBack
+          ? BackButton(
+              onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
+            )
+          : null,
+      title: tabRoot
+          ? const WorkspacePill()
+          : Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.subScreenTitle(theme),
+            ),
+      actions: tabRoot ? const [ThemeModeIconButton()] : const [],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(4),
+        child: RefreshingIndicator(active: refreshing),
+      ),
+    );
+  }
+}
+
+/// The workspace pill in the tab-root header: store (or reporting) icon in
+/// a white circle, company and "branch · name", and Switch + chevron when
+/// [switchChoices] allows it. Same semantics as [WorkspaceBanner].
+class WorkspacePill extends ConsumerWidget {
+  const WorkspacePill({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workspace = ref.watch(currentWorkspaceProvider);
+    if (workspace == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final reporting = workspace.branchId == null;
+    final background = reporting
+        ? colors.tertiaryContainer
+        : colors.surfaceContainer;
+    final foreground = reporting
+        ? colors.onTertiaryContainer
+        : colors.onSurface;
+    final canSwitch = switchChoices(ref, workspace).any;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadii.circle),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: colors.surface,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              reporting ? LucideIcons.chartBar : LucideIcons.store,
+              size: 18,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.s8),
+          Expanded(
+            child: Semantics(
+              container: true,
+              label:
+                  'Workspace: ${workspace.companyName}, '
+                  '${workspace.branchBannerLabel}',
+              excludeSemantics: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    workspace.companyName,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: foreground,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                  Text(
+                    workspace.branchBannerLabel,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: foreground,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (canSwitch)
+            TextButton(
+              onPressed: () => openWorkspaceSwitcher(context, ref),
+              style: TextButton.styleFrom(
+                foregroundColor: foreground,
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Spoken as "Switch workspace, button".
+                  Text('Switch', semanticsLabel: 'Switch workspace'),
+                  SizedBox(width: 2),
+                  ExcludeSemantics(
+                    child: Icon(LucideIcons.chevronDown, size: 16),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A tab root's one large title (spec 2.2, 1.4): optional kicker, then
+/// the title (28 px, [emphasis] bold), an optional trailing action;
+/// announced as a header. 16 dp margins.
+class AppScreenTitle extends StatelessWidget {
+  const AppScreenTitle({
+    super.key,
+    this.lead = '',
+    required this.emphasis,
+    this.kicker,
+    this.trailing,
+  });
+
+  /// The plain part before the emphasised word ("Invoice ").
+  final String lead;
+  final String emphasis;
+  final String? kicker;
+  final Widget? trailing;
+
+  String get text => '$lead$emphasis';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = AppTypography.screenTitle(theme);
+    final top = kicker;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s16,
+        AppSpacing.s12,
+        AppSpacing.s16,
+        AppSpacing.s8,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (top != null)
+                    Text(
+                      top.toUpperCase(),
+                      semanticsLabel: top,
+                      style: AppTypography.kicker(theme),
+                    ),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (lead.isNotEmpty) TextSpan(text: lead),
+                        TextSpan(
+                          text: emphasis,
+                          style: TextStyle(
+                            fontWeight: lead.isEmpty
+                                ? FontWeight.w600
+                                : AppTypography.screenTitleEmphasis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    style: style,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}

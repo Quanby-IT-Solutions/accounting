@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -92,10 +93,8 @@ class _Opener extends StatelessWidget {
   final String target;
 
   @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: () => context.go(target),
-    child: Text(title),
-  );
+  Widget build(BuildContext context) =>
+      TextButton(onPressed: () => context.go(target), child: Text(title));
 }
 
 /// The app's shell wiring (an instant shell page, the form observer, More
@@ -178,8 +177,19 @@ void main() {
   Finder inAppBar(Finder finder) =>
       find.descendant(of: find.byType(AppBar), matching: finder);
 
+  // UI/UX phase 0 (T1): a tab root's title is the in-body AppScreenTitle
+  // (the app bar holds the workspace pill); a sub-screen's stays in the
+  // app bar next to ←.
   void expectAppBar(String title, {required bool back}) {
-    expect(inAppBar(find.text(title)), findsOneWidget);
+    expect(
+      back
+          ? inAppBar(find.text(title))
+          : find.descendant(
+              of: find.byType(AppScreenTitle),
+              matching: find.text(title),
+            ),
+      findsOneWidget,
+    );
     expect(
       inAppBar(find.byType(BackButton)),
       back ? findsOneWidget : findsNothing,
@@ -188,7 +198,8 @@ void main() {
 
   group('tab roots never show ←', () {
     for (final (path, title) in [
-      ('/dashboard', 'Dashboard'),
+      // The pilot's tab-root title (UI/UX phase 0, C3).
+      ('/dashboard', 'Invoice dashboard'),
       ('/invoices', 'Invoices'),
       ('/credit-memos', 'Credit Memos'),
       ('/more', 'More'),
@@ -270,10 +281,7 @@ void main() {
       await tester.pumpAndSettle();
       expectAppBar('Invoices', back: false);
       expect(inAppBar(find.byType(BackButton)), findsNothing);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.path,
-        '/invoices',
-      );
+      expect(router.routerDelegate.currentConfiguration.uri.path, '/invoices');
       expect(find.text('Dashboard page'), findsNothing);
     });
   });
