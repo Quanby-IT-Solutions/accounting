@@ -58,6 +58,10 @@ const { ORPCCommonModule } = load("apps/backend/src/common/orpc/orpc.module.ts",
 	"@orpc/nest": orpcNest,
 	"@orpc/zod/zod4": backendRequire("@orpc/zod/zod4"),
 	"@/common/security/orpc-http-error": errors,
+	// mobile-app (INV-6): the module also registers the idempotent-response capture.
+	"@/common/interceptors/orpc-idempotent-response": {
+		captureIdempotentResponse: options => options.next(),
+	},
 })
 const { HttpExceptionFilter } = load("apps/backend/src/common/filters/http-exception.filter.ts", {
 	"@nestjs/common": nest,
