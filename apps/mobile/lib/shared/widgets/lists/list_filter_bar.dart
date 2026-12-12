@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/layout/capped_header.dart';
+import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
 
 /// The pinned bar above a long list (list UX spec, section 3.1): the
 /// search field first, then optional extra rows (tabs, switches), a
 /// horizontally scrolling row of filter chips with a trailing
 /// "Clear filters", and a small live-region count line.
+///
+/// Phase 0 (all-pages UI/UX spec 2.3, C1): with [onOpenFilters] the search
+/// shares its row with a [FilterButton] (badge = [activeFilterCount]) that
+/// opens the filter sheet, and [activeChips] (dismissible "Status: Posted"
+/// chips) and [period] wrap under it. Without it the bar is unchanged.
 ///
 /// It sits above the list in a `Column(bar, Expanded(list))`, so the list
 /// stays the first vertical scrollable and the filters never scroll away.
@@ -17,6 +24,11 @@ class ListFilterBar extends StatelessWidget {
     this.filters = const [],
     this.onClearFilters,
     this.countText,
+    this.onOpenFilters,
+    this.activeFilterCount = 0,
+    this.filterButtonFocusNode,
+    this.period,
+    this.activeChips = const [],
   });
 
   /// The search field. Kept first so it is first in focus order.
@@ -37,6 +49,19 @@ class ListFilterBar extends StatelessWidget {
   /// "Showing X of Y …" or "Showing X …"; hidden when null.
   final String? countText;
 
+  /// Opens the filter sheet; shows the filter button beside the search.
+  final VoidCallback? onOpenFilters;
+
+  /// Non-default sheet filters (search and the period are not counted).
+  final int activeFilterCount;
+  final FocusNode? filterButtonFocusNode;
+
+  /// The period/date chip, kept outside the sheet.
+  final Widget? period;
+
+  /// Dismissible active-filter chips ([ActiveFilterChip]); they wrap.
+  final List<Widget> activeChips;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -56,8 +81,29 @@ class ListFilterBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final row in top) ...[row, const SizedBox(height: 8)],
-          search,
+          if (onOpenFilters == null)
+            search
+          else
+            Row(
+              children: [
+                Expanded(child: search),
+                const SizedBox(width: AppSpacing.s8),
+                FilterButton(
+                  activeCount: activeFilterCount,
+                  onPressed: onOpenFilters,
+                  focusNode: filterButtonFocusNode,
+                ),
+              ],
+            ),
           ...below,
+          if (period != null || activeChips.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [?period, ...activeChips],
+            ),
+          ],
           if (chips.isNotEmpty) ...[
             const SizedBox(height: 8),
             SingleChildScrollView(
@@ -184,3 +230,71 @@ Future<({T? value})?> showListFilterSheet<T>(
 /// "1 invoice" / "3 invoices".
 String countNoun(int count, String singular, [String? plural]) =>
     '$count ${count == 1 ? singular : (plural ?? '${singular}s')}';
+
+/// The pinned search field (spec 2.3, C9): filled surfaceContainer, a 1 dp
+/// outlineVariant border, a magnifier, and a 48 dp clear ✕ while it holds
+/// text. Each screen keeps its own [labelText] and [hintText].
+class ListSearchField extends StatelessWidget {
+  const ListSearchField({
+    super.key,
+    required this.controller,
+    required this.labelText,
+    this.hintText,
+    this.onChanged,
+    this.onSubmitted,
+    this.onCleared,
+    this.focusNode,
+  });
+
+  final TextEditingController controller;
+  final String labelText;
+  final String? hintText;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  /// Called after ✕ empties the field (send the empty search).
+  final VoidCallback? onCleared;
+  final FocusNode? focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final border = OutlineInputBorder(
+      borderRadius: AppRadii.fieldRadius,
+      borderSide: BorderSide(color: colors.outlineVariant),
+    );
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => TextField(
+        controller: controller,
+        focusNode: focusNode,
+        textInputAction: TextInputAction.search,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        decoration: InputDecoration(
+          labelText: labelText,
+          hintText: hintText,
+          filled: true,
+          fillColor: colors.surfaceContainer,
+          prefixIcon: const Icon(Icons.search),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border.copyWith(
+            borderSide: BorderSide(color: colors.primary, width: 2),
+          ),
+          suffixIcon: value.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged?.call('');
+                    onCleared?.call();
+                  },
+                ),
+        ),
+      ),
+    );
+  }
+}

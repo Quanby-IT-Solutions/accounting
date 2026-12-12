@@ -1,0 +1,197 @@
+import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+
+/// A form as soft section cards over a scroll view, with an optional
+/// banner at the top and a [StickyFormFooter] pinned at the bottom (spec
+/// 2.7). Wrap the screen in UnsavedChangesGuard as today; this widget has
+/// no state of its own.
+class SectionedFormLayout extends StatelessWidget {
+  const SectionedFormLayout({
+    super.key,
+    required this.sections,
+    this.banner,
+    this.footer,
+    this.controller,
+    this.padding = const EdgeInsets.fromLTRB(16, 16, 16, 24),
+  });
+
+  final List<Widget> sections;
+
+  /// Usually a FormErrorBanner, in flow at the top.
+  final Widget? banner;
+  final Widget? footer;
+  final ScrollController? controller;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = banner;
+    final bottom = footer;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ListView(
+            controller: controller,
+            padding: padding,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            children: [
+              if (top != null) ...[top, const SizedBox(height: 16)],
+              for (var i = 0; i < sections.length; i++) ...[
+                if (i > 0) const SizedBox(height: 16),
+                sections[i],
+              ],
+            ],
+          ),
+        ),
+        ?bottom,
+      ],
+    );
+  }
+}
+
+/// One section card of a [SectionedFormLayout]: title (16 / 700), an
+/// optional one-line description, then the fields 16 dp apart.
+class FormSection extends StatelessWidget {
+  const FormSection({
+    super.key,
+    required this.title,
+    required this.children,
+    this.description,
+  });
+
+  final String title;
+  final String? description;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final note = description;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainer,
+        borderRadius: AppRadii.cardRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (note != null) ...[
+            const SizedBox(height: AppSpacing.s4),
+            Text(note, style: AppTypography.helper(theme)),
+          ],
+          for (final child in children) ...[
+            const SizedBox(height: AppSpacing.s16),
+            child,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The footer pinned above the keyboard and safe area (spec 2.7): a live
+/// status line ("All changes saved" / "Unsaved changes"), the primary
+/// action (52 dp; null = disabled, as today's Save) and an optional
+/// secondary such as Discard.
+class StickyFormFooter extends StatelessWidget {
+  const StickyFormFooter({
+    super.key,
+    required this.primaryLabel,
+    required this.onPrimary,
+    this.status,
+    this.busy = false,
+    this.secondaryLabel,
+    this.onSecondary,
+  });
+
+  final String primaryLabel;
+  final VoidCallback? onPrimary;
+  final String? status;
+  final bool busy;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final line = status;
+    final secondary = secondaryLabel;
+    return Material(
+      color: theme.colorScheme.surface,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: theme.colorScheme.outlineVariant),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (line != null) ...[
+                  Semantics(
+                    liveRegion: true,
+                    container: true,
+                    child: Text(line, style: AppTypography.helper(theme)),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    if (secondary != null) ...[
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(52),
+                          ),
+                          onPressed: busy ? null : onSecondary,
+                          child: Text(secondary),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      flex: secondary == null ? 1 : 2,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                        ),
+                        onPressed: busy ? null : onPrimary,
+                        child: busy
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  semanticsLabel: 'Saving',
+                                ),
+                              )
+                            : Text(primaryLabel),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
