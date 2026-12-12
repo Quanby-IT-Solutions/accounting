@@ -169,6 +169,21 @@ List<Map<String, Object?>> _draftPage(int start) => [
     _invoice(start + i, status: 'draft'),
 ];
 
+/// T2: Filters button, then the chip in [section], then Apply.
+Future<void> applyFilter(
+  WidgetTester tester,
+  String section,
+  String option,
+) async {
+  await tester.tap(find.byTooltip('Filters'));
+  await tester.pumpAndSettle();
+  expect(find.text(section), findsOneWidget);
+  await tester.tap(find.widgetWithText(ChoiceChip, option));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Apply'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   group('ChunkedList', () {
     test('reveals 25 at a time and resets on a new key', () {
@@ -543,10 +558,7 @@ void main() {
       await scrollDown(tester);
       await tester.enterText(find.widgetWithText(TextField, 'Search'), 'ACME');
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.text('Status'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(RadioListTile<int>, 'Posted'));
-      await tester.pumpAndSettle();
+      await applyFilter(tester, 'Status', 'Posted'); // T2
       await tester.pump(const Duration(milliseconds: 500));
       final last = server.registerRequests.last.queryParameters;
       expect(last['search'], 'ACME');
