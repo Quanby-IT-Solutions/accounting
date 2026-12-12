@@ -34,6 +34,7 @@ Future<SignOutDraftChoice?> askSignOutDrafts(
     context: context,
     builder: (context) => AlertDialog(
       scrollable: true,
+      icon: const Icon(Icons.cloud_off_outlined),
       title: const Text('Unsynced offline drafts'),
       content: Text(
         'You have ${_drafts(count)} on this phone that haven’t reached the '
@@ -47,6 +48,9 @@ Future<SignOutDraftChoice?> askSignOutDrafts(
           child: const Text('Cancel'),
         ),
         TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+          ),
           onPressed: () =>
               Navigator.of(context).pop(SignOutDraftChoice.discard),
           child: const Text('Discard…'),
@@ -66,6 +70,7 @@ Future<SignOutDraftChoice?> askSignOutDrafts(
       final scheme = Theme.of(context).colorScheme;
       return AlertDialog(
         scrollable: true,
+        icon: Icon(Icons.warning_amber_outlined, color: scheme.error),
         title: Text('Discard ${_drafts(count)}?'),
         content: const Text(
           'They never reached the server and can’t be recovered. Nothing '

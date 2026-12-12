@@ -8,6 +8,8 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/offline/data/downtime_paper_record.dart';
 import 'package:mobile/features/offline/presentation/downtime_report_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -16,6 +18,8 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -225,8 +229,36 @@ class _DowntimePaperRecordScreenState
   final _exempt = TextEditingController();
   final _zeroRated = TextEditingController();
   final _total = TextEditingController();
+  final _scroll = ScrollController();
   BusinessDate? _date;
   List<PaperDraftProblem> _problems = const [];
+
+  bool get _dirty =>
+      _date != null ||
+      [
+        _serial,
+        _time,
+        _device,
+        _customer,
+        _tin,
+        _details,
+        _vatable,
+        _vat,
+        _exempt,
+        _zeroRated,
+        _total,
+      ].any((c) => c.text.isNotEmpty);
+
+  /// The banner is at the top of the form.
+  void _showBanner() {
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: AppMotion.of(context, AppMotion.durationStandard),
+        curve: AppMotion.enterCurve,
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -245,6 +277,7 @@ class _DowntimePaperRecordScreenState
     ]) {
       c.dispose();
     }
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -282,7 +315,7 @@ class _DowntimePaperRecordScreenState
     final draft = _draft;
     final problems = draft.problems(ref.read(paperRecordClockProvider)());
     setState(() => _problems = problems);
-    if (problems.isNotEmpty) return;
+    if (problems.isNotEmpty) return _showBanner();
     final when = draft.hasTime
         ? '${draft.date!.label}, ${_time.text.trim()} (Philippine time)'
         : '${draft.date!.label} (time unknown: kept date-only)';
@@ -323,22 +356,20 @@ class _DowntimePaperRecordScreenState
     int? maxLength,
     int maxLines = 1,
     String? hint,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextField(
-      controller: controller,
-      enabled: !ref.watch(downtimePaperRecordSendProvider).locked,
-      keyboardType: amount
-          ? const TextInputType.numberWithOptions(decimal: true)
-          : null,
-      maxLength: maxLength,
-      maxLines: maxLines,
-      decoration: InputDecoration(labelText: label, hintText: hint),
-      onChanged: (_) {
-        ref.read(downtimePaperRecordSendProvider.notifier).edit();
-        if (_problems.isNotEmpty) setState(() => _problems = const []);
-      },
-    ),
+  }) => TextField(
+    controller: controller,
+    enabled: !ref.watch(downtimePaperRecordSendProvider).locked,
+    keyboardType: amount
+        ? const TextInputType.numberWithOptions(decimal: true)
+        : null,
+    maxLength: maxLength,
+    maxLines: maxLines,
+    decoration: InputDecoration(labelText: label, hintText: hint),
+    onChanged: (_) {
+      ref.read(downtimePaperRecordSendProvider.notifier).edit();
+      // Also so the discard guard sees the input (U2).
+      setState(() => _problems = const []);
+    },
   );
 
   @override
@@ -359,6 +390,9 @@ class _DowntimePaperRecordScreenState
         message: 'Your account can’t record paper invoices here.',
       );
     }
+    ref.listen(downtimePaperRecordSendProvider, (previous, next) {
+      if (next.phase == PaperRecordPhase.refused) _showBanner();
+    });
     final send = ref.watch(downtimePaperRecordSendProvider);
     final theme = Theme.of(context);
     final reason = disabledReason(availability);
@@ -391,116 +425,140 @@ class _DowntimePaperRecordScreenState
     }
 
     final dateText = _date == null ? 'Not picked yet' : _date!.label;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Record a paper invoice',
-            style: theme.textTheme.headlineSmall,
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Enter the facts printed on the paper original. This is evidence '
-          'for the downtime report only: no sale, VAT, payment or electronic '
-          'serial is created.',
-        ),
-        const SizedBox(height: 16),
-        _field(_serial, 'Booklet serial', maxLength: 40),
-        Semantics(
-          button: true,
-          label: 'Printed date, $dateText. Change',
-          excludeSemantics: true,
-          child: InkWell(
-            onTap: send.locked ? null : _pickDate,
-            child: InputDecorator(
-              decoration: const InputDecoration(
-                labelText: 'Printed date (Philippine date)',
-                suffixIcon: Icon(Icons.event),
-              ),
-              child: Text(dateText),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        _field(
-          _time,
-          'Printed time, HH:MM (leave blank if unknown)',
-          hint: 'Unknown: the record stays date-only',
-        ),
-        _field(_vatable, 'VATable amount', amount: true),
-        _field(_vat, 'VAT', amount: true),
-        _field(_exempt, 'VAT-exempt amount', amount: true),
-        _field(_zeroRated, 'Zero-rated amount', amount: true),
-        _field(
-          _total,
-          'Total (optional; must equal the four amounts)',
-          amount: true,
-        ),
-        _field(_customer, 'Customer name (optional)', maxLength: 160),
-        _field(_tin, 'Customer TIN (optional)', maxLength: 40),
-        _field(_device, 'Device (optional)', maxLength: 64),
-        _field(_details, 'Details (optional)', maxLength: 500, maxLines: 3),
-        if (_problems.isNotEmpty)
+    final error = _problems.isNotEmpty
+        ? _problems.map((p) => p.message).join('\n')
+        : send.phase == PaperRecordPhase.refused
+        ? send.failure?.message
+        : null;
+    final sections = <Widget>[
+      if (error != null) FormErrorBanner(message: error),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Semantics(
-            liveRegion: true,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _problems.map((p) => p.message).join('\n'),
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            ),
-          ),
-        if (send.phase == PaperRecordPhase.refused && send.failure != null)
-          Semantics(
-            liveRegion: true,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                send.failure!.message,
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            ),
-          ),
-        if (send.phase == PaperRecordPhase.unknown) ...[
-          Semantics(
-            liveRegion: true,
+            header: true,
             child: Text(
-              paperUnknownMessage,
-              style: TextStyle(color: theme.colorScheme.error),
+              'Record a paper invoice',
+              style: theme.textTheme.titleLarge,
             ),
           ),
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: availability == ActionAvailability.enabled
-                ? () =>
-                      ref.read(downtimePaperRecordSendProvider.notifier).retry()
-                : null,
-            child: const Text('Try again'),
-          ),
-        ] else ...[
-          if (reason != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(reason),
-            ),
-          FilledButton(
-            onPressed:
-                availability == ActionAvailability.enabled &&
-                    send.phase != PaperRecordPhase.sending
-                ? _save
-                : null,
-            child: Text(
-              send.phase == PaperRecordPhase.sending
-                  ? 'Recording…'
-                  : 'Record paper invoice',
-            ),
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            'Enter the facts printed on the paper original. This is evidence '
+            'for the downtime report only: no sale, VAT, payment or '
+            'electronic serial is created.',
+            style: AppTypography.helper(theme),
           ),
         ],
+      ),
+      FormSection(
+        title: 'Paper reference',
+        children: [
+          _field(_serial, 'Booklet serial', maxLength: 40),
+          Semantics(
+            container: true,
+            button: true,
+            label: 'Printed date, $dateText. Change',
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: send.locked ? null : _pickDate,
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Printed date (Philippine date)',
+                  suffixIcon: Icon(Icons.event),
+                ),
+                child: Text(dateText),
+              ),
+            ),
+          ),
+          _field(
+            _time,
+            'Printed time, HH:MM (leave blank if unknown)',
+            hint: 'Unknown: the record stays date-only',
+          ),
+        ],
+      ),
+      FormSection(
+        title: 'Amounts',
+        children: [
+          _field(_vatable, 'VATable amount', amount: true),
+          _field(_vat, 'VAT', amount: true),
+          _field(_exempt, 'VAT-exempt amount', amount: true),
+          _field(_zeroRated, 'Zero-rated amount', amount: true),
+          _field(
+            _total,
+            'Total (optional; must equal the four amounts)',
+            amount: true,
+          ),
+        ],
+      ),
+      FormSection(
+        title: 'Customer and details',
+        children: [
+          _field(_customer, 'Customer name (optional)', maxLength: 160),
+          _field(_tin, 'Customer TIN (optional)', maxLength: 40),
+          _field(_device, 'Device (optional)', maxLength: 64),
+          _field(_details, 'Details (optional)', maxLength: 500, maxLines: 3),
+        ],
+      ),
+    ];
+    final actions = <Widget>[
+      if (send.phase == PaperRecordPhase.unknown) ...[
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            paperUnknownMessage,
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+          onPressed: availability == ActionAvailability.enabled
+              ? () => ref.read(downtimePaperRecordSendProvider.notifier).retry()
+              : null,
+          child: const Text('Try again'),
+        ),
+      ] else ...[
+        if (reason != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(reason),
+          ),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+          onPressed:
+              availability == ActionAvailability.enabled &&
+                  send.phase != PaperRecordPhase.sending
+              ? _save
+              : null,
+          child: Text(
+            send.phase == PaperRecordPhase.sending
+                ? 'Recording…'
+                : 'Record paper invoice',
+          ),
+        ),
       ],
+    ];
+    return UnsavedChangesGuard(
+      dirty: _dirty,
+      formName: 'paper record',
+      child: ActionFooterLayout(
+        actions: actions,
+        builder: (context, inline) => ListView(
+          controller: _scroll,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [
+            for (final (i, section) in sections.indexed) ...[
+              if (i > 0) const SizedBox(height: AppSpacing.s16),
+              section,
+            ],
+            ...inline,
+          ],
+        ),
+      ),
     );
   }
 }

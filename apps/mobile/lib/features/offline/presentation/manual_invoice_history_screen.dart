@@ -9,11 +9,14 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart'
     show PdfPages;
 import 'package:mobile/features/offline/data/manual_invoice_history.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -294,14 +297,6 @@ class _ManualInvoiceHistoryScreenState
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Manual invoice history',
-              style: theme.textTheme.headlineSmall,
-            ),
-          ),
-          const SizedBox(height: 4),
           Text(
             'Paper invoices recorded during downtime. Read-only: the paper '
             'original stays authoritative.',
@@ -374,24 +369,38 @@ class _ManualInvoiceHistoryScreenState
               if (data == null) return [const StateView(ViewState.loading)];
               if (data.isEmpty) {
                 return [
-                  const StateView(
-                    ViewState.empty,
+                  const AppEmptyState(
+                    kind: EmptyKind.noData,
                     message: 'No manual invoices are recorded for this period.',
                   ),
                 ];
               }
+              Widget records(List<ManualInvoiceRecord> rows, String none) =>
+                  rows.isEmpty
+                  ? AppEmptyState(kind: EmptyKind.noData, message: none)
+                  : OfflineChunkedCard<ManualInvoiceRecord>(
+                      items: rows,
+                      resetKey: '${period.from} ${period.to}',
+                      rowBuilder: _RecordTile.new,
+                    );
               return [
                 if (data.paperInScope) ...[
-                  _SectionTitle('Paper register', data.paperRegister.length),
-                  if (data.paperRegister.isEmpty)
-                    const _None('No paper register records in this period.'),
-                  for (final record in data.paperRegister) _RecordTile(record),
-                  const SizedBox(height: 16),
+                  OfflineSectionTitle(
+                    'Paper register (${data.paperRegister.length})',
+                  ),
+                  records(
+                    data.paperRegister,
+                    'No paper register records in this period.',
+                  ),
+                  const SizedBox(height: AppSpacing.s28),
                 ],
-                _SectionTitle('Legacy manual invoices', data.legacy.length),
-                if (data.legacy.isEmpty)
-                  const _None('No legacy manual invoices in this period.'),
-                for (final record in data.legacy) _RecordTile(record),
+                OfflineSectionTitle(
+                  'Legacy manual invoices (${data.legacy.length})',
+                ),
+                records(
+                  data.legacy,
+                  'No legacy manual invoices in this period.',
+                ),
               ];
             },
           ),
@@ -399,37 +408,6 @@ class _ManualInvoiceHistoryScreenState
       ),
     );
   }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title, this.count);
-
-  final String title;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Text(
-        '$title ($count)',
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-    ),
-  );
-}
-
-class _None extends StatelessWidget {
-  const _None(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Text(text),
-  );
 }
 
 class _RecordTile extends StatelessWidget {
@@ -443,15 +421,12 @@ class _RecordTile extends StatelessWidget {
         ? 'Paper register record #${record.id}'
         : 'Legacy manual invoice'
               '${record.invoiceNo == null ? '' : ', ${record.invoiceNo}'}';
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        title: Text(record.serial),
-        subtitle: Text('$identity\n${record.dateLabel} · ${record.status}'),
-        isThreeLine: true,
-        trailing: Text(formatMoney(record.total)),
-        onTap: () => context.go('$manualHistoryPath/${record.key}'),
-      ),
+    return EntityRowTile(
+      title: record.serial,
+      subtitle: identity,
+      thirdLine: '${record.dateLabel} · ${record.status}',
+      amount: record.total,
+      onTap: () => context.go('$manualHistoryPath/${record.key}'),
     );
   }
 }
@@ -509,24 +484,6 @@ class _RecordFacts extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final paper = record.kind == ManualRecordKind.paperRegister;
-    Widget row(String label, String? value) => value == null
-        ? const SizedBox.shrink()
-        : Semantics(
-            container: true,
-            label: '$label, $value',
-            excludeSemantics: true,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: Text(label)),
-                  const SizedBox(width: 12),
-                  Flexible(child: Text(value, textAlign: TextAlign.end)),
-                ],
-              ),
-            ),
-          );
     String? money(String? value) => value == null ? null : formatMoney(value);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -543,42 +500,51 @@ class _RecordFacts extends StatelessWidget {
         const SizedBox(height: 12),
         Text(_readOnlyNote, style: theme.textTheme.bodyMedium),
         const SizedBox(height: 12),
-        if (paper) ...[
-          row('Booklet serial', record.serial),
-          row(
-            record.date != null ? 'Date printed on paper' : 'Time on paper',
-            record.dateLabel,
-          ),
-          row('Customer', record.customerName),
-          row('Customer TIN', record.customerTin),
-          row('VATable', money(record.vatable)),
-          row('VAT', money(record.vat)),
-          row('Exempt', money(record.exempt)),
-          row('Zero-rated', money(record.zeroRated)),
-          row('Total', money(record.total)),
-          row('Register status', record.status),
-          row('Recorded by', record.recordedBy),
-          row(
-            'Recorded',
-            record.recordedAt == null
-                ? null
-                : '${formatManilaInstant(record.recordedAt!)} (Manila)',
-          ),
-        ] else ...[
-          row('Manual serial', record.serial),
-          row('Recorded invoice reference', record.invoiceNo),
-          row('Date', record.dateLabel),
-          row(
-            'Downtime',
-            record.downtimeFrom == null && record.downtimeTo == null
-                ? null
-                : '${record.downtimeFrom ?? '?'} to ${record.downtimeTo ?? '?'}',
-          ),
-          row('Reason', record.downtimeReason),
-          row('Status', record.status),
-          row('Gross', money(record.grossAmount)),
-          row('Net', money(record.total)),
-        ],
+        OfflineFactsCard(
+          paper
+              ? [
+                  ('Booklet serial', record.serial),
+                  (
+                    record.date != null
+                        ? 'Date printed on paper'
+                        : 'Time on paper',
+                    record.dateLabel,
+                  ),
+                  ('Customer', record.customerName),
+                  ('Customer TIN', record.customerTin),
+                  ('VATable', money(record.vatable)),
+                  ('VAT', money(record.vat)),
+                  ('Exempt', money(record.exempt)),
+                  ('Zero-rated', money(record.zeroRated)),
+                  ('Total', money(record.total)),
+                  ('Register status', record.status),
+                  ('Recorded by', record.recordedBy),
+                  (
+                    'Recorded',
+                    record.recordedAt == null
+                        ? null
+                        : '${formatManilaInstant(record.recordedAt!)} (Manila)',
+                  ),
+                ]
+              : [
+                  ('Manual serial', record.serial),
+                  ('Recorded invoice reference', record.invoiceNo),
+                  ('Date', record.dateLabel),
+                  (
+                    'Downtime',
+                    record.downtimeFrom == null && record.downtimeTo == null
+                        ? null
+                        // The server's strings as they are (a test pins
+                        // them), not reformatted.
+                        : '${record.downtimeFrom ?? '?'} to '
+                              '${record.downtimeTo ?? '?'}',
+                  ),
+                  ('Reason', record.downtimeReason),
+                  ('Status', record.status),
+                  ('Gross', money(record.grossAmount)),
+                  ('Net', money(record.total)),
+                ],
+        ),
         if (paper) ...[
           const SizedBox(height: 16),
           if (allBranches)
@@ -595,6 +561,56 @@ class _RecordFacts extends StatelessWidget {
             ),
         ],
       ],
+    );
+  }
+}
+
+/// "Copy, not an original scan": one banner with the persistent label pill.
+class _CopyBanner extends StatelessWidget {
+  const _CopyBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Material(
+      color: colors.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Column(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(AppRadii.circle),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                child: Text(
+                  paperCopyLabel,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Generated from the saved paper facts. The paper original '
+              'stays authoritative.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onTertiaryContainer,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -635,6 +651,7 @@ class PaperSourceCopyScreen extends ConsumerWidget {
         return StateView(viewStateForError(error), onRetry: retry);
       },
       data: (bytes) => CappedHeader(
+        // The one information banner: what this PDF is, with its pill.
         header: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -644,31 +661,7 @@ class PaperSourceCopyScreen extends ConsumerWidget {
                   'Copy, not an original scan. Generated from the saved paper '
                   'facts; the paper original stays authoritative.',
               excludeSemantics: true,
-              child: Material(
-                color: Theme.of(context).colorScheme.tertiaryContainer,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        paperCopyLabel,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const Text(
-                        'Generated from the saved paper facts. The paper '
-                        'original stays authoritative.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              child: const _CopyBanner(),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
