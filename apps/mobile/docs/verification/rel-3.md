@@ -139,3 +139,12 @@ user's session. That is the defect REL-3 fixes.
 - **`test/offline_draft_test.dart`:** "opening the Offline Queue online with
   a live lease saves the customers…". It uses a fixed lease date that has
   passed (noted in OFF-8).
+
+## Cleanup
+
+- **Sandbox:** stopped; no `scripts/sandbox.mjs` process left.
+- **Docker:** it hung after the disk filled. With the owner's approval it was
+  restarted, and then 0 `qe-*` containers remained.
+- **Leftover files:** the build N worktree and the TalkBack tree dumps were
+  removed, the iOS simulator was shut down, and the generated iOS project
+  files from the local builds were reverted.
