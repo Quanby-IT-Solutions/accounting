@@ -32,13 +32,17 @@
     is a defect), each with a unit test and a red check: BUG-REL4-1 and
     BUG-REL4-2 below.
   - **Test-side fixes for the iPhone's smaller screen and real keyboard:**
+    - `invoice_register_test`: close the keyboard after the search, then
+      scroll the rows (the scroll view holding the invoice cards) to the
+      issued row;
     - `password_change_test`: bring Save into view before tapping;
     - `offline_sign_out_test`: close the keyboard, scroll to Save, tap it
       by its label;
     - `second_factor_test`: the inbox is on `localhost` on iOS.
 
     No assertion is removed or weakened. Android was rerun after the
-    edits: `offline_sign_out` and `second_factor` passed. `password_change`
+    edits: `offline_sign_out`, `second_factor` and `invoice_register`
+    passed. `password_change`
     could not be rerun on that sandbox, and its edit only adds the scroll.
   - **No backend or contract change; no capability key.**
 
@@ -55,7 +59,7 @@
 | --- | --- | --- | --- |
 | 1 | The Access rows, each with a result and an evidence link in `acceptance.md` | PASS | **Rows:** business admin, firm admin, staff, read-only, revoked assignment, foreign IDs, deep link without a grant, stale permission refresh. **Results:** all 8 PASS on Android and iOS. `release_matrix_doc_test` checks that every row is there, with both results and its evidence. |
 | 2 | The Session rows, each with a result and evidence | PASS | **Rows:** bad password, locked or suspended, 2FA, required change, reset expiry, timeout, background/resume, logout with drafts and a second user. **Results:** all 8 PASS on both platforms. **Server SQL (read-only):** the lockout account has 3 `failed_login`, then `account_locked`, then a `failed_login` with reason `locked`; the suspended account has a `failed_login` with reason `suspended`. |
-| 3 | The Workspace and Native safety rows, each with a result and evidence, including log/token redaction and denied permissions | PASS | **Workspace:** 6 rows, PASS on both. **Native safety:** 7 rows, PASS on Android; on iOS, 6 PASS and approved deep links N/A (universal links need an associated domain that the simulator build has no host for; the parser is shared Dart). **Redaction:** Android logcat of every run, and the iOS simulator log of the app (10,780 lines), had 0 session tokens, passwords, `Idempotency-Key` values or PDF bodies. The only "password" lines in logcat are the system keyboard's own. **Denied permissions:** the camera-denied QR path ran in the REL-2 sweep on both platforms. |
+| 3 | The Workspace and Native safety rows, each with a result and evidence, including log/token redaction and denied permissions | PASS | **Workspace:** 6 rows, PASS on both. **Native safety:** 7 rows. Before the merge: PASS on Android; on iOS 6 PASS and approved deep links N/A. On the merged code, the accessibility row is FAIL on both, with BUG-REL4-3/-4/-5 linked (AC4, see above) (universal links need an associated domain that the simulator build has no host for; the parser is shared Dart). **Redaction:** Android logcat of every run, and the iOS simulator log of the app (10,780 lines), had 0 session tokens, passwords, `Idempotency-Key` values or PDF bodies. The only "password" lines in logcat are the system keyboard's own. **Denied permissions:** the camera-denied QR path ran in the REL-2 sweep on both platforms. |
 | 4 | A failing row links its bug and stays failed until fixed | PASS | Two rows failed on the first run. Each got a bug (BUG-REL4-1, BUG-REL4-2), was fixed, and passed when run again; the table keeps the bug link. `release_matrix_doc_test` fails any FAIL row without a bug link. |
 
 ### Key / 403
@@ -77,10 +81,38 @@ expect:
 | 5 | iOS, after erasing | the 6 left | `workspace_cache`, `dashboard` passed; `invoice_register` AC4 and AC5 passed (its INV-1 browsing case expects a row the shorter screen had not built); `second_factor`, `password_change`, `offline_sign_out` failed | **Test:** inbox host; Save behind the real keyboard; the sandbox's password-change account already used |
 | 6 | iOS, fresh sandbox | `second_factor`, `password_change`, `offline_sign_out` | **All passed**, after the test fixes above (`offline_sign_out` needed the keyboard closed first; one diagnostic run showed the lazy list unbuilding Save) | |
 | 7 | Android | `offline_sign_out`, `second_factor` (edited tests) | **Passed** | |
-| 8 | Android and iOS, fresh sandbox | `invoice_register` with a scroll fix (INV-1 case) | Android 3 of 3 passed; iOS timed out in AC1–AC3, with AC4 and AC5 failing after it | Fix reverted; see Gaps |
+| 8 | Android and iOS, fresh sandbox | `invoice_register` with a first scroll fix | Android 3 of 3 passed; iOS timed out in AC1–AC3, and AC4 and AC5 failed after it | **Test:** after the search the iOS keyboard stayed up, so the filter bar became its own scroll view (REL-2, under 480 points) and the test dragged it instead of the list |
+| 9 | iOS, then Android, fresh sandbox | `invoice_register` (the keyboard is closed after the search; the rows' own scroll view is scrolled with plain pumps) | **iOS 3 of 3 passed; Android 3 of 3 passed**, 0 Flutter errors | |
 
 **Logs:** 0 Flutter errors in Android logcat and in the iOS app log, and no
 secret values.
+
+## Re-verification on the merged code (`c6866ef7`, after PR #44)
+
+The team's UI/UX redesign (PR #44) was merged between the matrix runs and
+the push. The files behind the register, protected storage and
+accessibility rows were run again on the merged code, on a fresh sandbox,
+after pruning the anonymous Docker volumes the sandbox runs had left (22
+GB, owner's approval).
+
+| Platform | File | Result |
+| --- | --- | --- |
+| Android | `invoice_register_test` | 2 of 3 at first: the test waited for the old "Source" chip, which the redesign moved into the filter sheet. With its open-check on the new Filters button: **3 of 3** |
+| Android | `workspace_cache_test` | **4 of 4** |
+| Android | `accessibility_sweep_test` | 51 screens; 5 of 6 tests passed. 2 violations: BUG-REL4-3 (Tab order on `/invoices`) and BUG-REL4-4 (Credit Memos keyboard overflow) |
+| iOS | `invoice_register_test` (open-check updated) | **3 of 3** |
+| iOS | `workspace_cache_test` | **4 of 4** |
+| iOS | `accessibility_sweep_test` | 51 screens; 4 of 6 tests passed. 2 violations: BUG-REL4-4, and BUG-REL4-5 (a branch-series card 0.2 points tall at one scroll step) |
+
+**The accessibility row is FAIL on both platforms (AC4):**
+- it links BUG-REL4-3, -4 and -5, and stays FAIL until they are fixed and
+  the sweep passes again;
+- all three are in PR #44's new code, which REL-4 did not change (noted
+  here, not reworked).
+
+**AC4 holds:**
+- the row has its result, its evidence and its bugs;
+- `release_matrix_doc_test` requires the bug link on every FAIL row.
 
 ## Final run table
 
@@ -91,8 +123,9 @@ secret values.
 | `flutter test test/release_matrix_fixes_test.dart test/release_matrix_doc_test.dart` | 6 passed |
 | `flutter test` (whole suite) | 1331 passed, 1 failed (pre-existing, below) |
 | Red checks | Nested message removed: 1 failed. Mounted check removed: 1 failed. Both restored and passing |
-| Device matrix, Android | all 29 rows PASS (12 files; final runs above) |
-| Device matrix, iOS | 28 PASS, 1 N/A (approved deep links) |
+| Device matrix, Android | all 29 rows PASS before the merge (12 files; final runs above) |
+| Device matrix, iOS | 28 PASS, 1 N/A (approved deep links) before the merge |
+| Merged code (`c6866ef7`), both platforms | register and protected storage PASS; accessibility row FAIL with BUG-REL4-3/-4/-5 linked |
 | Backend, contracts, `ci-unit-tests.sh` | not run: nothing outside `apps/mobile` changed |
 
 ## Gaps
@@ -100,21 +133,6 @@ secret values.
 - **Approved deep links on iOS:** N/A on the simulator. They need an
   associated domain served for a real host; it is a store-release check
   (REL-6).
-- **`invoice_register_test` AC1–AC3 on iOS** (INV-1's browsing case, not a
-  REL-4 row):
-  - **The failure:** on the iPhone simulator the test expects invoice
-    `0000770001` built without scrolling, but the register's header pushes
-    it below the fold.
-  - **A fix attempt** (scroll to the row; scroll back before the actions
-    check) passed on Android, 3 of 3, but timed out on iOS at 4 minutes, and
-    AC4 and AC5 failed after that timeout. It was reverted, so the test is
-    unchanged.
-  - **The REL-4 row is still evidenced:** "Foreign company/branch IDs" rests
-    on AC4 and AC5, which passed on iOS in run 5 (the file ended with 2
-    passed, 1 failed), and on `workspace_switch_test`'s refused forced
-    switch (iOS run 4).
-  - **Next action:** debug the browsing case on iOS under INV-1, with at
-    least 6 GB of free disk for the iOS build.
 - **Disk space:** the machine ran out of disk twice during the iOS builds.
   The build output and this project's DerivedData were removed after the
   runs.
@@ -136,3 +154,11 @@ secret values.
 - **Seed files:** removed from the Mac. The emulator copy of
   `rel4-accounts.json` holds only the synthetic accounts of the deleted
   sandbox.
+
+## Verified code
+
+- **Re-verified at:** `c6866ef7`, which includes PR #44.
+- **Merged later:** PR #45 (keep a scan link's destination on a cold start,
+  R3-F1). It touches the "Approved deep links" row, and its own tests cover
+  it.
+- **Next:** the REL-5 sign-off reruns the matrix on the release build.
