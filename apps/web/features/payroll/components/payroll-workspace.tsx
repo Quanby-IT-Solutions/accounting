@@ -827,7 +827,7 @@ export function PayrollWorkspace({
 						size="sm"
 						variant="outline"
 						nativeButton={false}
-						render={<Link href="/accounting/payroll?view=legacy" />}
+						render={<Link href={{ pathname: "/accounting/payroll", query: { view: "legacy" } }} />}
 					>
 						Payroll summary records
 					</Button>
