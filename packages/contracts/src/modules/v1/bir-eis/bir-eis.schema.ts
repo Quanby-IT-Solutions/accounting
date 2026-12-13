@@ -59,6 +59,11 @@ export const BirEisAttemptSchema = z.object({
 })
 
 export const BirEisSubmissionDetailSchema = BirEisSubmissionSchema.extend({
+	acknowledgmentId: z
+		.string()
+		.regex(/^[A-Za-z0-9_.:-]{1,128}$/)
+		.nullable()
+		.default(null),
 	attempts: z.array(BirEisAttemptSchema),
 })
 

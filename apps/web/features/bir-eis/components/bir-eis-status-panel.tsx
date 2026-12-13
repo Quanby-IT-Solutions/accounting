@@ -67,13 +67,14 @@ export function BirEisSubmissionStatus({ submission }: { submission: BirEisSubmi
 					["Invoice number", current.documentNo],
 					["Attempts", String(current.attemptCount)],
 					["BIR submit ID", current.submitId || "Not assigned"],
+					["Acknowledgment ID", detail?.acknowledgmentId ?? "Not assigned"],
 					["Next retry", birEisTimestamp(current.nextRetryAt)],
 					["Submitted", birEisTimestamp(current.submittedAt)],
 					["Accepted", birEisTimestamp(current.acceptedAt)],
 				].map(([label, value]) => (
 					<div key={label}>
 						<dt className="text-muted-foreground text-xs">{label}</dt>
-						<dd className="font-medium break-words">{value}</dd>
+						<dd className="break-words font-medium">{value}</dd>
 					</div>
 				))}
 			</dl>
@@ -192,7 +193,7 @@ export function BirEisStatusPanel({
 						</p>
 					) : null}
 					{health?.missingConfig.length ? (
-						<p className="text-muted-foreground text-xs break-words">
+						<p className="text-muted-foreground break-words text-xs">
 							Missing configuration: {health.missingConfig.join(", ")}
 						</p>
 					) : null}

@@ -267,6 +267,9 @@ export function buildDocumentSnapshot(
 		atpIssuedAt: text(series.atp_issued_at),
 		looseLeafPermitNo: text(series.loose_leaf_permit_no),
 		looseLeafPermitIssuedAt: text(series.loose_leaf_permit_issued_at),
+		eInvoicePermitNo: text(c.e_invoice_permit_no),
+		eInvoicePermitIssuedAt: text(c.e_invoice_permit_issued_at),
+		eInvoicePermitValidUntil: text(c.e_invoice_permit_valid_until),
 		dateIssued: text(series.date_issued),
 		approvedInclusiveSeries:
 			series.start_no !== null && series.start_no !== undefined

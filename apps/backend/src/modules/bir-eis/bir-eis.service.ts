@@ -213,7 +213,11 @@ export class BirEisService implements OnModuleInit, OnModuleDestroy {
 		const actor = await this.actor(actorId),
 			detail = await this.repository.detail(actor.companyId, id)
 		if (!detail) throw new NotFoundException("EIS submission not found")
-		return { ...this.decorate(detail.submission, actor), attempts: detail.attempts }
+		return {
+			...this.decorate(detail.submission, actor),
+			acknowledgmentId: detail.acknowledgmentId,
+			attempts: detail.attempts,
+		}
 	}
 	async retry(id: string, actorId: string): Promise<V1Outputs["birEis"]["retry"]> {
 		const actor = await this.actor(actorId)

@@ -21,6 +21,8 @@ const rows = (result: unknown): Row[] =>
 	Array.isArray(result) ? result : ((result as { rows?: Row[] } | null)?.rows ?? [])
 const time = (value: unknown) =>
 	value === null || value === undefined ? null : new Date(value as string | Date).toISOString()
+const acknowledgmentId = (value: unknown) =>
+	typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null
 
 /** Stable JSON for immutable payload identity; never log the JSON or hash inputs. */
 export function canonicalEisJson(value: unknown): string {
@@ -228,10 +230,7 @@ export class PgEisRepository implements EisRepository {
 			Number.isInteger(result.httpStatus) && result.httpStatus! >= 100 && result.httpStatus! <= 599
 				? result.httpStatus!
 				: null
-		const remote =
-			result.remoteReference && /^[A-Za-z0-9_.:-]{1,128}$/.test(result.remoteReference)
-				? result.remoteReference
-				: null
+		const remote = acknowledgmentId(result.remoteReference)
 		const delay =
 			result.delayMs === null
 				? null
@@ -305,7 +304,7 @@ export class PgEisRepository implements EisRepository {
 		if (!UUID.test(id)) return null
 		const row = rows(
 			await this.db.execute(
-				sql`SELECT ${SUMMARY} FROM public.eis_submissions WHERE company_id=${companyId} AND id=${id}::uuid`
+				sql`SELECT ${SUMMARY},remote_reference FROM public.eis_submissions WHERE company_id=${companyId} AND id=${id}::uuid`
 			)
 		)[0]
 		if (!row) return null
@@ -336,7 +335,11 @@ export class PgEisRepository implements EisRepository {
 					: sanitizedEisCode(attempt.code),
 			documentResults: sanitizedEisDocumentResults(attempt.document_results ?? []) ?? [],
 		}))
-		return { submission: summary(row), attempts }
+		return {
+			submission: summary(row),
+			acknowledgmentId: acknowledgmentId(row.remote_reference),
+			attempts,
+		}
 	}
 
 	/** Explicit authorized operator retry; accepted/rejected payloads cannot be resubmitted. */

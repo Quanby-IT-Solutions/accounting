@@ -48,6 +48,43 @@ function source(): SnapshotSource {
 	}
 }
 
+it("preserves the company e-invoice permit and dates in a newly issued invoice snapshot", () => {
+	const row = source()
+	Object.assign(row.company, {
+		e_invoice_permit_no: "DEMO-EINV-043",
+		e_invoice_permit_issued_at: "2026-01-01",
+		e_invoice_permit_valid_until: "2027-12-31",
+	})
+	const { receipt, template } = buildDocumentSnapshot(row, "invoice")
+	expect(receipt).toMatchObject({
+		eInvoicePermitNo: "DEMO-EINV-043",
+		eInvoicePermitIssuedAt: "2026-01-01",
+		eInvoicePermitValidUntil: "2027-12-31",
+	})
+	const markup = buildReceiptDocumentMarkup(receipt, template)
+	expect(markup).toContain("PERMIT TO ISSUE E-INVOICE / E-RECEIPT NO.: DEMO-EINV-043")
+	expect(markup).toContain("DATE ISSUED: 01/01/2026")
+	expect(markup).toContain("VALID UNTIL: 12/31/2027")
+})
+
+it("leaves absent e-invoice permit fields blank without adding a permit footer", () => {
+	const row = source()
+	Object.assign(row.company, {
+		e_invoice_permit_no: null,
+		e_invoice_permit_issued_at: null,
+		e_invoice_permit_valid_until: null,
+	})
+	const { receipt, template } = buildDocumentSnapshot(row, "invoice")
+	expect(receipt).toMatchObject({
+		eInvoicePermitNo: "",
+		eInvoicePermitIssuedAt: "",
+		eInvoicePermitValidUntil: "",
+	})
+	expect(buildReceiptDocumentMarkup(receipt, template)).not.toContain(
+		"PERMIT TO ISSUE E-INVOICE / E-RECEIPT NO."
+	)
+})
+
 it("keeps the provisional reference and device capture time alongside the server invoice number in archived snapshots", () => {
 	const row = source()
 	row.invoice.offline_reference = "OFF-20261128-153045123-B8D1B910CCF741CD926F52A376388E11"

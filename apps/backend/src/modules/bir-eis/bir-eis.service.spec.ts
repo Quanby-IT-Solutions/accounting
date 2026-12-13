@@ -50,7 +50,7 @@ beforeEach(() => {
 	repository = {
 		list: jest.fn().mockResolvedValue([row]),
 		report: jest.fn().mockResolvedValue([row]),
-		detail: jest.fn().mockResolvedValue({ submission: row, attempts: [] }),
+		detail: jest.fn().mockResolvedValue({ submission: row, acknowledgmentId: null, attempts: [] }),
 		retry: jest.fn().mockResolvedValue(true),
 		resumeConfigured: jest.fn(),
 	}
@@ -90,6 +90,18 @@ it("scopes status reads to the fresh selected company, never request hints", asy
 it("cannot read another company's detail", async () => {
 	repository.detail.mockResolvedValue(null)
 	await expect(service.get(id, "user-a")).rejects.toBeInstanceOf(NotFoundException)
+	expect(repository.detail).toHaveBeenCalledWith("company-a", id)
+})
+it("shows a receiving acknowledgment in company-scoped details while the result is pending", async () => {
+	repository.detail.mockResolvedValue({
+		submission: { ...row, status: "awaiting_result" },
+		acknowledgmentId: "cert-test-ack-001",
+		attempts: [],
+	})
+	await expect(service.get(id, "user-a")).resolves.toMatchObject({
+		status: "awaiting_result",
+		acknowledgmentId: "cert-test-ack-001",
+	})
 	expect(repository.detail).toHaveBeenCalledWith("company-a", id)
 })
 it("pages the certification report using only the authenticated company", async () => {

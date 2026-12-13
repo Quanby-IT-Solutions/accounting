@@ -111,4 +111,8 @@ export type EisAttempt = {
 	documentResults: EisDocumentResult[]
 }
 
-export type EisSubmissionDetail = { submission: EisSubmissionSummary; attempts: EisAttempt[] }
+export type EisSubmissionDetail = {
+	submission: EisSubmissionSummary
+	acknowledgmentId: string | null
+	attempts: EisAttempt[]
+}

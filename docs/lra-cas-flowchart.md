@@ -79,15 +79,23 @@ flowchart LR
   Recon --> Forms[VAT, percentage, withholding and documentary stamp workflows]
   Forms --> Export[Download configured filing reports or working papers]
   Export --> Filing[Authorized officer reviews and files externally]
-  AR --> JSON[Capture structured electronic invoice and sales data]
-  Registration[Company tax profile and BIR onboarding] --> Connector{Certified endpoint and credentials configured}
-  JSON --> EIS[EIS submission queue and stored status]
+  AR --> JSON[Capture the posted invoice and buyer snapshot]
+  Registration[Company tax profile and BIR onboarding] --> Connector{Certification enabled and configured?}
+  JSON --> EIS[Store the snapshot and queue the invoice]
   EIS --> Connector
-  Connector -->|Configured| Portal[BIR EIS response]
-  Portal --> Ack[Store acknowledgment or rejection and attempts]
+  Connector -->|Setup needed| SetupStatus[Show pending setup in the sales report]
+  Connector -->|Ready| Format[Validate CAS JSON and check invoice totals]
+  Format -->|Invalid| Review[Hold for review]
+  Format -->|Valid| Send[Authenticate and send signed, encrypted documents]
+  Send --> Receipt[Match the receiving acknowledgment to the submission ID]
+  Receipt --> Result[Request the final result for that submission ID]
+  Result --> Ack[Store document outcomes and attempt history]
+  Result -->|Recoverable error| Retry[Schedule the next permitted attempt]
+  Retry --> EIS
   Ack --> SalesReport[Electronic sales report and export]
+  SetupStatus --> SalesReport
+  Review --> SalesReport
   EIS --> SalesReport
-  Ack -->|Retryable error| EIS
   Users[Company users and page grants] --> Ops[Authorized transaction and reporting actions]
   Ops --> Audit[Audit events with actor and timestamp]
   Recon --> Audit

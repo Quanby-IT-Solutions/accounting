@@ -39,6 +39,15 @@ function text(value) {
 	if (typeof value.type === "function") return text(value.type(value.props))
 	return text(value.props?.children)
 }
+
+test("shows the provider acknowledgment ID separately from the client submission ID", () => {
+	const panel = fixture()
+	panel.state.detail.acknowledgmentId = "cert-test-ack-001"
+	assert.match(panel.text(), /BIR submit ID bir-test-submit/)
+	assert.match(panel.text(), /Acknowledgment ID cert-test-ack-001/)
+	assert.match(panel.text(), /Awaiting BIR result/)
+})
+
 function fixture({
 	submission = baseSubmission,
 	healthError = false,
