@@ -105,3 +105,7 @@ kept and are listed again once the session answers.
 - `test/offline_draft_test.dart`
 - `integration_test/offline_draft_test.dart` (sandbox only, no seed)
 - `apps/backend/test/offline-draft-sync.e2e-spec.ts` (harness only)
+
+## Empty queue (UIUX-P4)
+
+- The empty list has a title, "Nothing waiting to sync", above the message.

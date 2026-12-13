@@ -64,3 +64,15 @@ A row, or an old link `/invoices/:id`, opens with `salesInvoices.get`. The serve
 | On a device against the sandbox (seeded with `integration_test/support/register_seed.sql`): paged rows, every source labelled, filters applied by the server, actions only on the electronic row, cached page offline, another branch's invoice refused, register refused with 403 without the grants | `integration_test/invoice_register_test.dart`                |
 | Backend: paging and order, filters and search in the query, source and buyer, staff branch scope, another branch's invoice is 404, 403 with one audit row without the grants, unpaged list unchanged                                                                                                  | `apps/backend/test/invoice-register.e2e-spec.ts`             |
 | Contract: new input and output fields optional and bounded                                                                                                                                                                                                                                            | `packages/contracts/test/invoice-register-contract.test.mjs` |
+
+## Row layout (UIUX-P4)
+
+- An invoice number is never cut. When it would not fit beside the total, it
+  takes the row's whole width and the total and status sit under it, at the
+  right edge (`EntityRowTile`).
+- The status is a pill with a word and an icon.
+- New invoice and Post invoice share one row when both are ready. With a
+  reason to show (read-only, All branches, access being rechecked), or at
+  large text, each keeps its own line with its reason under it.
+- Opening an invoice moves along the shared axis; with reduced motion it
+  just opens.

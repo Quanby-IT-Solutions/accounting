@@ -1,5 +1,6 @@
 import 'package:flex_color_scheme/flex_color_scheme.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/brand_typography.dart';
@@ -193,6 +194,8 @@ class FlexThemeConfig {
           borderSide: BorderSide(color: color, width: width),
         );
     return base.copyWith(
+      // UIUX-P4 (P6): shared axis into a screen, none with reduced motion.
+      pageTransitionsTheme: AppPageTransitions.theme,
       cardTheme: CardThemeData(
         elevation: 0,
         color: colors.surfaceContainer,
@@ -258,9 +261,41 @@ class FlexThemeConfig {
       ),
       dialogTheme: base.dialogTheme.copyWith(
         shape: RoundedRectangleBorder(borderRadius: AppRadii.heroRadius),
+        // UX-audit: in Dark a dialog is lifted off the page it covers.
+        backgroundColor: colors.brightness == Brightness.dark
+            ? colors.surfaceContainerHigh
+            : colors.surface,
+        surfaceTintColor: Colors.transparent,
+        // UIUX-P4 (P5): the question in the heading face, the facts in body.
+        titleTextStyle: AppTypography.subScreenTitle(
+          base,
+        ).copyWith(color: colors.onSurface),
+        contentTextStyle: base.textTheme.bodyMedium?.copyWith(
+          color: colors.onSurfaceVariant,
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(
+          AppSpacing.s16,
+          0,
+          AppSpacing.s16,
+          AppSpacing.s16,
+        ),
       ),
+      // UIUX-P4 (P5): one result message everywhere, floating above the
+      // navigation pill, on the inverse surface so it reads in both themes.
       snackBarTheme: base.snackBarTheme.copyWith(
         behavior: SnackBarBehavior.floating,
+        elevation: 0,
+        backgroundColor: colors.inverseSurface,
+        contentTextStyle: base.textTheme.bodyMedium?.copyWith(
+          color: colors.onInverseSurface,
+        ),
+        actionTextColor: colors.inversePrimary,
+        closeIconColor: colors.onInverseSurface,
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: AppSpacing.s8,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.fieldRadius),
       ),
       // No scroll-under tint (UIUX P13).
       appBarTheme: base.appBarTheme.copyWith(

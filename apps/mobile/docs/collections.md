@@ -52,3 +52,9 @@ The settlement itself is the existing `PaymentsService.create`, unchanged. The c
   - **list:** checks the asked invoice's branch and returns only collections on invoices in the workspace's branch.
   - **get:** refuses a receipt not tied to an invoice and checks its invoice's branch.
   - **Audit:** refusals are audited ("Collection history", "Collection receipt").
+
+## Layout (UIUX-P4)
+
+- The collection form hides the navigation pill, like every other form.
+- Each row of Payments and receipts shows a chevron: it opens the receipt.
+  The balance after is in tabular figures.

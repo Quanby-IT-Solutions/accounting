@@ -75,3 +75,10 @@ written to `WorkspaceCacheStore`, and offline shows the offline state
 - `integration_test/credit_history_test.dart` with
   `integration_test/support/credits_seed.mjs` (sandbox only).
 - `apps/backend/test/invoice-credits-view.e2e-spec.ts` (harness only).
+
+## Facts (UIUX-P4)
+
+- A memo's or refund's Status is a pill with a word and an icon; the other
+  facts are `FactRow`s, with values at the right edge.
+- Not changed: in the history rows the status is part of the title
+  ("RET-… · Posted"), which the tests read.

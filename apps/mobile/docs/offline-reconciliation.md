@@ -66,3 +66,8 @@ The server keeps reservations gated: 409 for anyone
 - `integration_test/offline_reconciliation_test.dart`, with the sandbox seed
   `integration_test/support/offline_reconciliation_seed.mjs`
 - `apps/backend/test/offline-reconciliation-scope.e2e-spec.ts` (harness)
+
+## Facts (UIUX-P4)
+
+- A mapping's Status is a pill with a word and an icon; the facts are
+  `FactRow`s (through `OfflineFact`), with values at the right edge.

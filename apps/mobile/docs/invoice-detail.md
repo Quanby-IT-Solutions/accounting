@@ -90,3 +90,13 @@ The document archive controller (`apps/backend/src/modules/document-archive/docu
 - `integration_test/invoice_detail_test.dart`: the device proof against the sandbox. Seed with `node apps/mobile/integration_test/support/documents_seed.mjs` (also applies `register_seed.sql`).
 - `apps/backend/test/document-archive-retry.e2e-spec.ts` (INV-3): replay with the same key does not process again; unknown id 404; no grant 403.
 - `apps/backend/test/document-archive-denial.e2e-spec.ts`: exact bytes, 503 pending, the audited 403, and the long draft preview (needs poppler's `pdftotext` and `pdfinfo`).
+
+## Summary and facts (UIUX-P4)
+
+- Total due is the largest figure on the summary card; Balance follows it.
+- Every fact is a `FactRow`: the value ends at the right edge in tabular
+  figures, and the label and value are one node for a screen reader, as
+  before.
+- The status pills carry an icon.
+- Not changed: Collect payment stays an outlined button under Create buyer
+  link (`integration_test/collection_test.dart` finds it as one).

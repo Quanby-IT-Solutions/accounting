@@ -1,8 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
-import 'package:mobile/core/theme/app_styles.dart';
 
 /// The shared screen states (P11, FND-4). Every screen uses these instead of
 /// its own spinners or error text, so loading, denied, failed, offline and
@@ -141,7 +141,7 @@ class StateView extends StatelessWidget {
                   child: CircularProgressIndicator(semanticsLabel: 'Loading'),
                 )
               else
-                Icon(copy.icon, size: 48, color: theme.colorScheme.outline),
+                _StateIcon(copy.icon),
               const SizedBox(height: 16),
               Text(
                 title ?? copy.title,
@@ -161,6 +161,43 @@ class StateView extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The state's icon on a soft tile (UIUX-P4, P4 and P6): it settles into
+/// place once, so a new state is noticed; with reduced motion it is simply
+/// there. The words beside it never move.
+class _StateIcon extends StatelessWidget {
+  const _StateIcon(this.icon);
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final tile = DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        shape: BoxShape.circle,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: Icon(icon, size: 32, color: colors.onSurfaceVariant),
+      ),
+    );
+    if (AppMotion.reduced(context)) return tile;
+    // A built-in tween: it needs no timer, so a screen shown for one frame
+    // (as many tests do) leaves nothing pending.
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: AppMotion.durationStandard,
+      curve: AppMotion.decelerate,
+      child: tile,
+      builder: (context, t, child) => Opacity(
+        opacity: 0.3 + 0.7 * t,
+        child: Transform.scale(scale: 0.85 + 0.15 * t, child: child),
       ),
     );
   }

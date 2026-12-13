@@ -1,4 +1,4 @@
-# Brand (BRAND-1, BRAND-2, BRAND-3)
+# Brand (BRAND-1, BRAND-2, BRAND-3, UIUX-P4)
 
 The app carries the invoices.ph brand kit v1.0 (December 2026): palette,
 typefaces, logo, launcher icon and launch screen. The kit's guidelines PDF
@@ -103,6 +103,65 @@ Rules:
   Sign out. The page is Flutter's own (`showLicensePage`), titled
   "invoices.ph"; "Inter" and "Parkinsans" each open the notices and the
   full OFL text.
+
+## Layout, status and motion (UIUX-P4)
+
+The tokens are in `lib/core/theme/app_styles.dart`; a screen names a token,
+never a number. `test/uiux_p4_test.dart` enforces this section. The design
+principles behind it (P1 to P6) are in `docs/uiux-p4-spec.md`, and the
+references in `docs/design-inspiration.md`.
+
+- **Spacing:** 4, 8, 12, 16, 24 and 32 (`AppSpacing`). New layout uses only
+  those. 20 and 28 remain for the tiles built on them; 48 is the smallest
+  tap target.
+- **Corner radius:** one per component size (`AppRadii`): 8 small, 12 tile,
+  16 field and button, 22 card, 24 hero and dialog, 28 sheet, 34 navigation
+  pill.
+- **Elevation:** none. Depth is a step of the surface colour, never a shadow
+  (the navigation pill's soft shadow is the one exception).
+- **Money and facts:** a label and its value are a `FactRow`
+  (`lib/shared/widgets/lists/fact_row.dart`). The value ends at the right
+  edge in tabular figures, so a column of amounts lines up. The figure a
+  card is about is the largest thing on it.
+- **Status:** always a `StatusPill`: a word and an icon, never colour alone.
+  Each tone has its own icon (waiting, done, paid, part paid, stopped,
+  refunded). A tag such as "Electronic" is a label, not a status, and has no
+  icon.
+- **List rows:** `EntityRowTile`. A name that would be cut by the amount
+  beside it (a long invoice number) takes the row's whole width, and the
+  amount and status move under it, at the right edge.
+- **One main action:** at the bottom, within thumb reach. Two ready actions
+  on a tab share one row, the main one first. Forms hide the navigation
+  pill.
+- **States:** loading, empty, denied, failed, offline and unconfirmed are
+  `StateView` (full screen) or `AppEmptyState` (inside a card). An empty
+  state says what it is and what to do next.
+- **Result messages:** the floating `SnackBar`, on the inverse surface (it
+  reads in both themes), above the navigation pill. Dialog titles are the
+  heading face; their buttons name the outcome.
+
+### Motion
+
+Motion explains where something came from. It never decorates.
+
+| Token                        | Value                        | Use                                                      |
+| ---------------------------- | ---------------------------- | -------------------------------------------------------- |
+| `AppMotion.durationFast`     | 150 ms                       | A control changing state                                 |
+| `AppMotion.durationStandard` | 250 ms                       | Something appearing in place                             |
+| `AppMotion.durationPage`     | 300 ms                       | One screen replacing another: the longest motion allowed |
+| `AppMotion.standard`         | `cubic-bezier(0.2, 0, 0, 1)` | Anything that moves on screen                            |
+| `AppMotion.decelerate`       | `cubic-bezier(0, 0, 0, 1)`   | Entering                                                 |
+| `AppMotion.accelerate`       | `cubic-bezier(0.3, 0, 1, 1)` | Leaving                                                  |
+
+- **Into a screen** (from a list or a hub): the shared axis, forward going
+  in and back coming out (`AppPageTransitions`, the `animations` package).
+  iOS keeps its own push, so the swipe back still works.
+- **Tab to tab:** a fade through. Tabs are unrelated destinations.
+- **A new state** (empty, failed, offline): its icon settles in once.
+- **Reduced motion:** when the system asks for it, nothing animates: screens
+  and states are simply there (`AppMotion.reduced`, `AppMotion.of`).
+- Nothing loops, bounces or plays for its own sake, and nothing runs longer
+  than 300 ms.
 
 ## Logo
 

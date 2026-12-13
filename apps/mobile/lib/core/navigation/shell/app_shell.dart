@@ -445,6 +445,7 @@ bool hidesShellNav(String location) {
     ['invoices', 'historical', 'new'] ||
     ['invoices', 'scan'] ||
     ['invoices', _, 'edit'] ||
+    // UIUX-P4 (P2): the collection form, like every other form.
     ['invoices', _, 'collect'] ||
     ['credit-memos', 'invoices', _, 'request'] ||
     ['credit-memos', 'invoices', _, 'refund'] ||
@@ -660,54 +661,82 @@ class DestinationActions extends ConsumerWidget {
         ? issueReadinessOf(ref.watch(setupReadinessProvider))
         : IssueReadiness.notApplicable;
     final theme = Theme.of(context);
+    final shown = [
+      for (final action in destination.actions)
+        if (actionAvailability(
+              access,
+              action.capability,
+              revalidation: revalidation,
+              readiness: readiness,
+            )
+            case final availability
+            when availability != ActionAvailability.hidden)
+          (action, availability),
+    ];
+    String? reasonFor(
+      GatedActionSpec action,
+      ActionAvailability availability,
+    ) => disabledReason(availability) ?? blocked[action.capability];
+    Widget button(GatedActionSpec action, ActionAvailability availability) =>
+        FilledButton.icon(
+          // UX-021: only the first action is filled; the others are quiet,
+          // without looking disabled.
+          style: action == destination.actions.first
+              ? null
+              : FilledButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  disabledBackgroundColor: Colors.transparent,
+                  foregroundColor: theme.colorScheme.onSurface,
+                ),
+          onPressed:
+              availability != ActionAvailability.enabled ||
+                  blocked.containsKey(action.capability)
+              ? null
+              : action.route != null
+              ? () => context.push(action.route!)
+              : () => handlers[action.capability] != null
+                    ? handlers[action.capability]!()
+                    : ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          behavior: SnackBarBehavior.floating,
+                          content: Text(
+                            '${action.label} is not available yet.',
+                          ),
+                        ),
+                      ),
+          icon: Icon(action.icon),
+          label: Text(action.label),
+        );
+    // UIUX-P4 (P2): two ready actions share one row, the main one first, so
+    // the list starts higher. With a reason to show, or at large text, each
+    // keeps its own line.
+    final sideBySide =
+        shown.length == 2 &&
+        shown.every((entry) => reasonFor(entry.$1, entry.$2) == null) &&
+        MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+    if (sideBySide) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Row(
+          children: [
+            Expanded(child: button(shown[0].$1, shown[0].$2)),
+            const SizedBox(width: 8),
+            Expanded(child: button(shown[1].$1, shown[1].$2)),
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final action in destination.actions)
-          if (actionAvailability(
-                access,
-                action.capability,
-                revalidation: revalidation,
-                readiness: readiness,
-              )
-              case final availability
-              when availability != ActionAvailability.hidden) ...[
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              // UX-021: only the first action is filled; the others are
-              // quiet, without looking disabled.
-              style: action == destination.actions.first
-                  ? null
-                  : FilledButton.styleFrom(
-                      backgroundColor: Colors.transparent,
-                      disabledBackgroundColor: Colors.transparent,
-                      foregroundColor: theme.colorScheme.onSurface,
-                    ),
-              onPressed:
-                  availability != ActionAvailability.enabled ||
-                      blocked.containsKey(action.capability)
-                  ? null
-                  : action.route != null
-                  ? () => context.push(action.route!)
-                  : () => handlers[action.capability] != null
-                        ? handlers[action.capability]!()
-                        : ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              behavior: SnackBarBehavior.floating,
-                              content: Text(
-                                '${action.label} is not available yet.',
-                              ),
-                            ),
-                          ),
-              icon: Icon(action.icon),
-              label: Text(action.label),
-            ),
-            if (disabledReason(availability) ?? blocked[action.capability]
-                case final reason?) ...[
-              const SizedBox(height: 8),
-              Text(reason, style: theme.textTheme.bodySmall),
-            ],
+        for (final (action, availability) in shown) ...[
+          const SizedBox(height: 12),
+          button(action, availability),
+          if (reasonFor(action, availability) case final reason?) ...[
+            const SizedBox(height: 8),
+            Text(reason, style: theme.textTheme.bodySmall),
           ],
+        ],
       ],
     );
   }

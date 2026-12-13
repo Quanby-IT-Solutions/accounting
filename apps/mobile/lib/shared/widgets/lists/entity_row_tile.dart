@@ -81,6 +81,9 @@ class EntityRowTile extends StatelessWidget {
   static bool _large(BuildContext context) =>
       MediaQuery.textScalerOf(context).scale(1) > 1.2;
 
+  /// The most the amount and status column takes.
+  static const double _figuresWidth = 140;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -104,6 +107,68 @@ class EntityRowTile extends StatelessWidget {
         const SizedBox(height: AppSpacing.s4),
       if (state != null) StatusPill(state, tone: statusTone),
     ];
+    final Widget titleText = identifier
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              title,
+              maxLines: 1,
+              softWrap: false,
+              style: AppTypography.rowTitle(theme).copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          )
+        : Text(
+            title,
+            maxLines: stacked ? 3 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.rowTitle(theme).copyWith(color: foreground),
+          );
+    final lines = [
+      for (final (index, line) in [subtitle, thirdLine].indexed)
+        if (line != null)
+          Text(
+            line,
+            // An identifier row's last line holds the date and branch,
+            // which are never cut short.
+            maxLines: stacked
+                ? 3
+                : identifier && (index == 1 || _large(context))
+                ? 2
+                : index == 0
+                ? subtitleLines
+                : 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.helper(theme),
+          ),
+    ];
+    final figureColumn = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _figuresWidth),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: figures,
+      ),
+    );
+    // Whether the title, beside the figures, would be cut: then it takes the
+    // row's whole width and the figures share the lines under it.
+    bool cut(double width) {
+      if (stacked || figures.isEmpty || lines.isEmpty) return false;
+      final painter = TextPainter(
+        text: TextSpan(text: title, style: AppTypography.rowTitle(theme)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final wide = painter.width > width - _figuresWidth - AppSpacing.s12;
+      painter.dispose();
+      return wide;
+    }
+
     Widget content = ConstrainedBox(
       constraints: BoxConstraints(minHeight: twoLine ? 76 : 56),
       child: Padding(
@@ -146,67 +211,55 @@ class EntityRowTile extends StatelessWidget {
                   const SizedBox(width: AppSpacing.s16),
                 ],
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (identifier)
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            softWrap: false,
-                            style: AppTypography.rowTitle(theme).copyWith(
-                              color: foreground,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      // UIUX-P4 (P1): a long name is never cut by the amount
+                      // beside it. Identifier rows (UX-002) already give the
+                      // title the whole line.
+                      final titleFirst = !identifier && cut(box.maxWidth);
+                      final text = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          titleText,
+                          if (titleFirst)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: lines,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.s12),
+                                figureColumn,
                               ],
-                            ),
-                          ),
-                        )
-                      else
-                        Text(
-                          title,
-                          maxLines: stacked ? 3 : 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.rowTitle(
-                            theme,
-                          ).copyWith(color: foreground),
-                        ),
-                      for (final (index, line) in [subtitle, thirdLine].indexed)
-                        if (line != null)
-                          Text(
-                            line,
-                            // An identifier row's last line holds the date
-                            // and branch, which are never cut short.
-                            maxLines: stacked
-                                ? 3
-                                : identifier && (index == 1 || _large(context))
-                                ? 2
-                                : index == 0
-                                ? subtitleLines
-                                : 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.helper(theme),
-                          ),
-                      if (stacked && !identifier) ...figures,
-                    ],
+                            )
+                          else ...[
+                            ...lines,
+                            if (stacked && !identifier) ...figures,
+                          ],
+                        ],
+                      );
+                      if (identifier ||
+                          stacked ||
+                          titleFirst ||
+                          figures.isEmpty) {
+                        return text;
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: text),
+                          const SizedBox(width: AppSpacing.s12),
+                          figureColumn,
+                        ],
+                      );
+                    },
                   ),
                 ),
-                if (!identifier && !stacked && figures.isNotEmpty) ...[
-                  const SizedBox(width: AppSpacing.s12),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 140),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: figures,
-                    ),
-                  ),
-                ],
                 if (showChevron)
                   ExcludeSemantics(
                     child: Icon(
