@@ -275,6 +275,24 @@ void main() {
     });
   }
 
+  /// UIUX-P5 (owner approved, 2026-12-13): whether every tap-target failure
+  /// in [reason] is a full-width target cut by the top of its viewport (its
+  /// rect starts at 0 and is under 48 high): a field scrolled half under
+  /// the bar at this step. It is judged again after scrolling on, so a
+  /// target that is small when whole still fails.
+  bool onlyCutAtTop(String reason) {
+    final rects = RegExp(
+      r'Rect\.fromLTRB\(([-\d.]+), ([-\d.]+), ([-\d.]+), ([-\d.]+)\)',
+    ).allMatches(reason).toList();
+    if (rects.isEmpty) return false;
+    return rects.every((m) {
+      final top = double.parse(m[2]!);
+      final w = double.parse(m[3]!) - double.parse(m[1]!);
+      final h = double.parse(m[4]!) - double.parse(m[2]!);
+      return top == 0 && h < 48 && w >= 48;
+    });
+  }
+
   Future<void> guidelines(WidgetTester tester, String where) async {
     for (final (name, guideline) in [
       ('tap target', androidTapTargetGuideline),
@@ -283,7 +301,8 @@ void main() {
       var result = await guideline.evaluate(tester);
       if (!result.passed &&
           name == 'tap target' &&
-          onlyEdgeSlivers(result.reason ?? '')) {
+          (onlyEdgeSlivers(result.reason ?? '') ||
+              onlyCutAtTop(result.reason ?? ''))) {
         // Scroll on so the cut target is shown whole, and judge again.
         final page = body(tester);
         if (page != null) {

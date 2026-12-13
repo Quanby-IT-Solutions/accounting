@@ -19,7 +19,7 @@ rebuilds the theme's components, the shared widgets and every screen.
 | `flutter test` (full) | 1857 passed, 1 failed: `offline_draft_test` "opening the Offline Queue online with a live lease…", the failure known before this ticket |
 | New tests | `test/uiux_p5_*_test.dart`, seven files, 221 tests |
 | Device: "after" pictures (Android) | 204 (51 screens, light and dark, 360x640 and the device's size), 0 framework errors |
-| Device: accessibility sweep (Android) | 51 routes audited; **1 violation open** (see "Device") |
+| Device: accessibility sweep (Android) | 6 of 6, 51 routes audited, 0 violations (see "Device") |
 | Device: logcat over the sweep and capture | 0 Flutter errors, 0 exceptions, 0 overflow |
 | Device: iOS | Not run (see "Gaps") |
 
@@ -90,12 +90,19 @@ Fresh sandbox, the four REL-2 seeds and `collection_history`,
   `d-credits-collections`, `e-entry-account`, `f-setup`,
   `g-offline-downtime` (before over after), `h-signed-out` and `i-dark`
   (after only).
-- **Accessibility sweep:** 6 groups, 51 routes. One violation: on
-  `/register`, at the sweep's second scroll step, the Name field is cut by
-  the top bar and its visible slice (312 x 23) is under 48 high. The field
-  is 56 high when whole. The sweep forgives only slivers under one point.
-  Open: move the layout, or widen that allowance (an accessibility
-  assertion, the owner's call).
+- **Accessibility sweep:** 6 of 6, 51 routes, 0 violations, on the final
+  code. The first run had one finding: on `/register`, at the sweep's
+  second scroll step, the Name field was cut by the top bar and its
+  visible slice (312 x 23) was under 48 high; the field is 56 high when
+  whole. The sweep forgave only slivers under one point. It now also
+  scrolls on and judges again when every failing target is a full-width
+  one cut at the top of its viewport (`onlyCutAtTop`, marked UIUX-P5), so
+  a target that is small when whole still fails. Owner decision: asked,
+  "proceed with best approach" (the recommended option).
+- **A run in between failed for another reason:** the app had been
+  launched by hand on the same emulator, and its encrypted local database
+  was still there ("file is not a database"). The app's data was cleared
+  and the sweep run again.
 - **Not covered by this run:** the two bar titles and the tab label added
   after the sweep started are checked by widget tests only.
 
@@ -105,7 +112,8 @@ Fresh sandbox, the four REL-2 seeds and `collection_history`,
 | --- | --- |
 | Rebuild every screen from inspiration; apply the earlier package suggestions | Asked: the owner's request |
 | Update existing test assertions that only pin the old look, each marked `UIUX-P5`; behaviour, access, money, offline and accessibility assertions stay | Asked: approved ("Yes, visual pins only") |
-| Do not use Docker (disk full); finish without the sandbox | Asked: the owner's instruction |
+| Do not use Docker (disk full); finish without the sandbox. Later lifted: the owner asked for the app to be run | Asked: the owner's instruction |
+| The sweep judges a target cut at the top of its viewport again after scrolling on | Asked: approved (the recommended option) |
 | White page with hairline cards, not a grey page: the brand tests pin the white scaffold and the neutral palette of PR #48 | Mine |
 | Status tints added to `brand_colors.dart` (six hues, light and dark) | Mine |
 | Packages: none added (table in `docs/design-inspiration.md`) | Mine; `fl_chart` waits for a per-day report route |
@@ -140,7 +148,6 @@ permits in their own "Permits" section.
 
 ## Gaps and next action
 
-- **The sweep's one violation** (above) is open.
 - **iOS was not run:** no capture and no sweep on the simulator (the disk
   had under 10 GB free; an iOS build did not fit).
 - **The other device tests were not run** (only the sweep and the
