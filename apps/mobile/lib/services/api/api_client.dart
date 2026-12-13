@@ -1,6 +1,7 @@
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:mobile/services/api/connection_monitor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
@@ -56,6 +57,8 @@ Future<Dio> createDio(
   // Persistent cookie jar — cookies are stored on disk so Better Auth
   // session cookies survive between app launches. Supplied by the caller so
   // the same instance is reachable for the sign-out purge.
+  // First, so it sees how every request ends.
+  dio.interceptors.add(ConnectionMonitorInterceptor(connectionMonitor));
   dio.interceptors.add(CookieManager(cookieJar));
 
   // Workspace headers, shared cancellation and 403 handling (MOB-2).

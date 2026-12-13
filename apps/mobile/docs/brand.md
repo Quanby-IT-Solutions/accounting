@@ -200,6 +200,20 @@ and "Layout, status and motion" differ, this one wins.
   wash; an unknown outcome is neutral, never red.
 - **Spacing:** 16 inside a group, 24 between groups.
 
+- **Header controls** (tab roots, top right): the connection indicator,
+  then the theme button.
+  - `ConnectionIndicator`: "Online" (a wifi icon on the positive wash) or
+    "Offline" (a crossed wifi icon on the caution wash); the word goes at
+    large text. It shows what the app's last request found
+    (`ConnectionMonitor`, fed by `ConnectionMonitorInterceptor`): any
+    answer from the server is online, a timeout or no connection is
+    offline. It starts no request and runs no timer; a tap rechecks access
+    (`ResumeRevalidation.revalidate`). Nothing shows before the first
+    answer.
+  - `ThemeModeIconButton`: light or dark only. Until it is tapped the app
+    follows the phone; the icon says the look on screen (sun or moon) and
+    a tap gives the other. There is no "System" step.
+
 `test/uiux_p5_*_test.dart` cover each area's layouts at 360x640 with
 200 % text, in light and dark.
 

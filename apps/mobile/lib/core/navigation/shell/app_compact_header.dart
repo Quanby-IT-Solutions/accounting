@@ -9,6 +9,7 @@ import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/shared/widgets/display/connection_indicator.dart';
 import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 
 /// The tab roots, where the header shows the workspace pill and the page
@@ -103,7 +104,14 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
             )
           : leading,
       title: tabRoot ? const WorkspacePill() : _BarTitle(title),
-      actions: tabRoot ? const [ThemeModeIconButton()] : actions,
+      // Online or offline, then light or dark.
+      actions: tabRoot
+          ? const [
+              ConnectionIndicator(),
+              ThemeModeIconButton(),
+              SizedBox(width: AppSpacing.s8),
+            ]
+          : actions,
       bottom: isSub
           ? null
           : PreferredSize(

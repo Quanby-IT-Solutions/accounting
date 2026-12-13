@@ -80,6 +80,19 @@ Seen on Mobbin and not applied, with the reason:
 - "Add" as a row inside the list: the add action stays in the bottom bar,
   one place on every setup list.
 
+## Header: connection and theme (owner request, 2026-12-13)
+
+- The theme button is light or dark only (it cycled System, Light, Dark).
+- An Online or Offline indicator sits beside it, fed by the API client's
+  own results; a tap rechecks access. No package added.
+- Checked on `emulator-5554`: Online after sign-in; Offline with the
+  existing read-only notice after wifi and data were turned off and the
+  indicator tapped; Online again once they were back; the theme button
+  went light to dark and back.
+- Tests: four cases in `test/uiux_p5_shell_dashboard_test.dart` ("header
+  controls"). Full suite after this change: 1861 passed, 1 failed (the
+  known `offline_draft_test`). The device sweep was not rerun after it.
+
 ## Device
 
 Fresh sandbox, the four REL-2 seeds and `collection_history`,

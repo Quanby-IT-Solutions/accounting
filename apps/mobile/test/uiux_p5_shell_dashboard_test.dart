@@ -22,7 +22,13 @@ import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/connection_monitor.dart';
+import 'package:mobile/services/storage/theme_storage_service.dart';
+import 'package:mobile/shared/widgets/display/connection_indicator.dart';
+import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile/shared/widgets/cards/composition_bar.dart';
 import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
@@ -131,6 +137,7 @@ class _Workspaces extends WorkspaceController {
 }
 
 void main() {
+  group('header controls', headerControlsTests);
   // UIUX-P5 polish: a sub-screen's bar names the screen, not its tab.
   group('bar titles', () {
     test('every sub-screen has its own title', () {
@@ -813,4 +820,130 @@ void main() {
       });
     }
   });
+}
+
+// UIUX-P5 (header): light or dark only, and the online or offline word.
+void headerControlsTests() {
+  late SharedPreferences prefs;
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+  });
+
+  Widget host(Widget child, {Brightness platform = Brightness.light}) =>
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: MediaQuery(
+          data: MediaQueryData(platformBrightness: platform),
+          child: MaterialApp(
+            theme: FlexThemeConfig.light(AppColorScheme.brand),
+            home: Scaffold(body: Center(child: child)),
+          ),
+        ),
+      );
+
+  testWidgets('the theme button is light or dark, never a third state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host(const ThemeModeIconButton()));
+    // Following the phone (light): it says Light and offers dark.
+    expect(find.byTooltip('Theme: Light. Tap to change'), findsOneWidget);
+    expect(find.byIcon(Icons.light_mode), findsOneWidget);
+    await tester.tap(find.byType(ThemeModeIconButton));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Theme: Dark. Tap to change'), findsOneWidget);
+    expect(find.byIcon(Icons.dark_mode), findsOneWidget);
+    await tester.tap(find.byType(ThemeModeIconButton));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Theme: Light. Tap to change'), findsOneWidget);
+    expect(find.byIcon(Icons.brightness_auto), findsNothing);
+  });
+
+  testWidgets('a phone set to dark starts on Dark and switches to light', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(const ThemeModeIconButton(), platform: Brightness.dark),
+    );
+    expect(find.byTooltip('Theme: Dark. Tap to change'), findsOneWidget);
+    await tester.tap(find.byType(ThemeModeIconButton));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Theme: Light. Tap to change'), findsOneWidget);
+  });
+
+  testWidgets('the indicator says Online or Offline with its own icon', (
+    tester,
+  ) async {
+    final monitor = ConnectionMonitor();
+    addTearDown(monitor.dispose);
+    await tester.pumpWidget(host(ConnectionIndicator(monitor: monitor)));
+    // Nothing asked yet: nothing claimed.
+    expect(find.text('Online'), findsNothing);
+    expect(find.text('Offline'), findsNothing);
+
+    monitor.answered();
+    await tester.pump();
+    expect(find.text('Online'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.wifi), findsOneWidget);
+
+    monitor.unreachable();
+    await tester.pump();
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.wifiOff), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(InkWell)).height,
+      greaterThanOrEqualTo(48),
+    );
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+  });
+
+  test(
+    'a request that got no answer is offline; any answer is online',
+    () async {
+      final monitor = ConnectionMonitor();
+      final adapter = _ScriptedAdapter();
+      final dio = Dio(BaseOptions(baseUrl: 'http://sandbox.test'))
+        ..httpClientAdapter = adapter
+        ..interceptors.add(ConnectionMonitorInterceptor(monitor));
+
+      adapter.next = () => throw DioException(
+        requestOptions: RequestOptions(path: '/x'),
+        type: DioExceptionType.connectionError,
+      );
+      await expectLater(dio.get<void>('/x'), throwsA(isA<DioException>()));
+      expect(monitor.value, isFalse);
+
+      // A refusal is still an answer from the server.
+      adapter.next = () => ResponseBody.fromString('', 403);
+      await expectLater(dio.get<void>('/x'), throwsA(isA<DioException>()));
+      expect(monitor.value, isTrue);
+
+      adapter.next = () => throw DioException(
+        requestOptions: RequestOptions(path: '/x'),
+        type: DioExceptionType.receiveTimeout,
+      );
+      await expectLater(dio.get<void>('/x'), throwsA(isA<DioException>()));
+      expect(monitor.value, isFalse);
+
+      adapter.next = () => ResponseBody.fromString('', 200);
+      await dio.get<void>('/x');
+      expect(monitor.value, isTrue);
+    },
+  );
+}
+
+/// Answers each request with whatever [next] gives or throws.
+class _ScriptedAdapter implements HttpClientAdapter {
+  late ResponseBody Function() next;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => next();
+
+  @override
+  void close({bool force = false}) {}
 }
