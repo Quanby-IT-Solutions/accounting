@@ -1,0 +1,194 @@
+.onboarding,
+.track {
+	width: min(100% - 32px, 768px);
+	margin-inline: auto;
+}
+
+.track {
+	max-width: 576px;
+}
+
+.header {
+	margin-bottom: 26px;
+}
+
+.contactGrid {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+	align-items: start;
+	gap: 24px;
+}
+
+.sideCards,
+.fields {
+	display: grid;
+	gap: 16px;
+}
+
+.fields {
+	gap: 18px;
+}
+
+.supportCard,
+.formCard {
+	border: 1px solid var(--marketing-border);
+	border-radius: 12px;
+	background: #fff;
+	padding: 24px;
+}
+
+.supportCard h2 {
+	margin: 0 0 8px;
+	color: var(--marketing-navy);
+	font-size: 18px;
+	font-weight: 700;
+	line-height: 1.35;
+}
+
+.supportCard p {
+	margin: 0;
+	font-size: 14px;
+}
+
+.supportCard p + :global(.marketing-link) {
+	display: inline-block;
+	margin-top: 8px;
+}
+
+.field {
+	display: grid;
+	min-width: 0;
+	gap: 5px;
+	color: var(--marketing-navy);
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.5;
+}
+
+.field .optional,
+.field small {
+	font-weight: 400;
+}
+
+.field small,
+.muted,
+.handoff {
+	color: var(--marketing-muted);
+	font-size: 12px;
+	line-height: 1.55;
+}
+
+.field :is(input, select, textarea) {
+	width: 100%;
+	min-height: 44px;
+	border: 1px solid var(--marketing-border);
+	border-radius: 9px;
+	padding: 10px 12px;
+	background: #fff;
+	color: var(--marketing-foreground);
+	font: inherit;
+	font-size: 16px;
+	font-weight: 400;
+}
+
+.field select {
+	appearance: auto;
+}
+
+.field textarea {
+	min-height: 92px;
+	resize: vertical;
+}
+
+.field :is(input, select, textarea):focus-visible,
+.checkbox input:focus-visible {
+	outline: 2px solid var(--marketing-link);
+	outline-offset: 2px;
+}
+
+.field input[type="file"] {
+	padding-inline: 8px;
+	font-size: 13px;
+}
+
+.field input[type="file"]::file-selector-button {
+	margin-right: 9px;
+	border: 0;
+	border-radius: 4px;
+	padding: 4px 8px;
+	background: var(--marketing-bg);
+	color: var(--marketing-navy);
+	font-weight: 600;
+}
+
+.fieldRow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+}
+
+.checkboxGroup {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	border: 0;
+	padding: 0;
+}
+
+.checkboxGroup legend {
+	margin-bottom: 7px;
+	color: var(--marketing-navy);
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.checkbox {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.checkbox input {
+	width: 16px;
+	height: 16px;
+	flex: 0 0 auto;
+	align-self: flex-start;
+	margin-top: 3px;
+	appearance: auto;
+	accent-color: var(--marketing-link);
+}
+
+.footnote {
+	margin-top: 20px;
+	font-size: 14px;
+}
+
+.handoff {
+	margin: 0;
+}
+
+.privacy {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+@media (max-width: 660px) {
+	.contactGrid,
+	.fieldRow {
+		grid-template-columns: 1fr;
+	}
+
+	.formCard {
+		padding: 18px;
+	}
+}

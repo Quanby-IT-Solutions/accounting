@@ -1,5 +1,6 @@
 import { oc, type EnhancedContractRouter } from "@orpc/contract"
 
+import { applicantOnboardingContract } from "./applicant-onboarding/applicant-onboarding.contract.js"
 import { birEisContract } from "./bir-eis/bir-eis.contract.js"
 import { einvoiceFunctionalContract } from "./einvoice-functional/einvoice-functional.contract.js"
 import { healthContract } from "./health/health.contract.js"
@@ -16,6 +17,7 @@ import { usersContract } from "./users/users.contract.js"
 // Name the feature types explicitly so declaration emit can reference their
 // modules instead of expanding every endpoint schema into one oversized type.
 type V1FeatureContracts = {
+	applicantOnboarding: typeof applicantOnboardingContract
 	notifications: typeof notificationsContract
 	operationsReport: typeof operationsReportContract
 	birEis: typeof birEisContract
@@ -37,6 +39,7 @@ export type V1Contract = EnhancedContractRouter<
 
 export const v1Contract: V1Contract = oc.prefix("/v1").router(
 	oc.router({
+		applicantOnboarding: applicantOnboardingContract,
 		notifications: notificationsContract,
 		operationsReport: operationsReportContract,
 		birEis: birEisContract,

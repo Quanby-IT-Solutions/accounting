@@ -10,6 +10,7 @@ import { fromNodeHeaders } from "better-auth/node"
 import { and, eq, gt } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
+import { getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
 import { createDBClient } from "@repo/db/client"
 import { sessions } from "@repo/db/schema"
 import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
@@ -33,6 +34,7 @@ import { isSelfProfileChange } from "./self-profile"
 import { bindWorkspaceActor } from "./workspace-context"
 
 const WORKSPACE_CHANGED_MESSAGE = "Workspace changed. Reload before continuing."
+const APPLICANT_DOCUMENT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu
 const OFFICER_READ_PATHS = new Set([
 	"/bir-monitoring/companies",
 	"/bir-monitoring/records",
@@ -74,6 +76,43 @@ async function readSession(headers: Record<string, string | string[] | undefined
 		if (isUnauthorizedAuthError(error)) throw new UnauthorizedException("Your session has expired")
 		throw error
 	}
+}
+
+function isApplicantAction(method: string, path: string, userId: string) {
+	if (path === "/onboarding/application") return method === "GET" || method === "PUT"
+	if (path === "/onboarding/application/submit" || path === "/onboarding/application/documents")
+		return method === "POST"
+
+	const prefix =
+		method === "GET"
+			? `/onboarding/applications/${userId}/documents/`
+			: method === "DELETE"
+				? "/onboarding/application/documents/"
+				: null
+	return Boolean(
+		prefix && path.startsWith(prefix) && APPLICANT_DOCUMENT_ID.test(path.slice(prefix.length))
+	)
+}
+
+function isOnboardingReviewAction(method: string, path: string) {
+	if (path === "/onboarding/review") return method === "GET"
+	const segments = path.split("/")
+	const [, module, route, userId, action, documentId] = segments
+	if (module !== "onboarding" || !userId || !APPLICANT_DOCUMENT_ID.test(userId)) return false
+	if (route === "review") {
+		return (
+			(method === "GET" && segments.length === 4) ||
+			(method === "POST" && action === "decision" && segments.length === 5)
+		)
+	}
+	return (
+		method === "GET" &&
+		route === "applications" &&
+		action === "documents" &&
+		segments.length === 6 &&
+		!!documentId &&
+		APPLICANT_DOCUMENT_ID.test(documentId)
+	)
 }
 
 @Injectable()
@@ -119,9 +158,58 @@ export class FreshActorGuard implements CanActivate {
 			)
 			.limit(1)
 		if (!activeSession) throw new UnauthorizedException("Your session has expired")
+		if (homeActor.onboardingRequired) {
+			if (
+				homeActor.emailVerified !== true ||
+				homeActor.mustChangePassword ||
+				homeActor.companyId !== null ||
+				hasWorkspaceBinding ||
+				request.headers?.["x-workspace-branch-id"] !== undefined ||
+				activeSession.activeCompanyId !== null ||
+				!isApplicantAction(request.method, pathname ?? "", homeActor.id)
+			) {
+				throw new ForbiddenException("Complete onboarding before accessing the workspace.")
+			}
+			request.session = { ...session, user: { ...session.user, ...homeActor } }
+			request.user = request.session.user
+			request.currentActor = homeActor
+			bindWorkspaceActor(homeActor, homeActor, activeSession.id)
+			return true
+		}
 		const isWorkspaceManagement = /^\/client-workspaces(?:\/|$)/.test(pathname ?? "")
 		const ownPath = `/users/${encodeURIComponent(homeActor.id)}`
 		const isPasswordChange = request.method === "POST" && pathname === `${ownPath}/reset-password`
+		const isOnboardingReview =
+			isOnboardingReviewAction(request.method, pathname ?? "") &&
+			!isApplicantAction(request.method, pathname ?? "", homeActor.id)
+		const administration = getOnboardingAdminAccess(homeActor.id)
+		if (administration.isOnboardingAdmin) {
+			const isOwnProfile = request.method === "GET" && pathname === ownPath
+			if (
+				hasWorkspaceBinding ||
+				request.headers?.["x-workspace-branch-id"] !== undefined ||
+				(!isOnboardingReview && !isOwnProfile && !isPasswordChange)
+			) {
+				throw new ForbiddenException("Onboarding administrators can only review applications.")
+			}
+			if (homeActor.mustChangePassword && !isOwnProfile && !isPasswordChange)
+				throw new ForbiddenException("Change your password before continuing")
+			const reviewer = {
+				...homeActor,
+				companyId: null,
+				branchId: null,
+				isAdmin: false,
+				role: "accountant" as const,
+			}
+			request.session = { ...session, user: { ...session.user, ...reviewer, ...administration } }
+			request.user = request.session.user
+			request.currentActor = reviewer
+			bindWorkspaceActor(reviewer, reviewer, activeSession.id)
+			return true
+		}
+		if (isOnboardingReview && !administration.canReviewOnboarding) {
+			throw new ForbiddenException("Onboarding administrator access is required.")
+		}
 		const isOwnProfileRead =
 			request.method === "GET" && (pathname === ownPath || pathname === `${ownPath}/esign`)
 		const isOwnSignatureUpload =

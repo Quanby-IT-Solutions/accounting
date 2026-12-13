@@ -11,6 +11,8 @@ export * from "./ocr-upload.js"
 export * from "./invoice-calculation.js"
 export * from "./bir-functional.js"
 export * from "./product-identity.js"
+export * from "./modules/v1/applicant-onboarding/applicant-onboarding.contract.js"
+export * from "./modules/v1/applicant-onboarding/applicant-onboarding.schema.js"
 export {
 	WithholdingTaxAllocationSchema,
 	type WithholdingTaxAllocation,

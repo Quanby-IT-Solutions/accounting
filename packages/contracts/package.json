@@ -13,6 +13,10 @@
 			"types": "./dist/modules/v1/payments/payments.contract.d.ts",
 			"default": "./dist/modules/v1/payments/payments.contract.js"
 		},
+		"./applicant-onboarding": {
+			"types": "./dist/modules/v1/applicant-onboarding/applicant-onboarding.schema.d.ts",
+			"default": "./dist/modules/v1/applicant-onboarding/applicant-onboarding.schema.js"
+		},
 		"./product-identity": {
 			"types": "./dist/product-identity.d.ts",
 			"default": "./dist/product-identity.js"

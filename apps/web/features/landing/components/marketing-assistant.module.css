@@ -1,0 +1,235 @@
+.assistant {
+	position: fixed;
+	z-index: 50;
+	right: 16px;
+	bottom: 16px;
+	display: grid;
+	justify-items: end;
+	gap: 12px;
+}
+
+.launcher {
+	display: flex;
+	min-height: 48px;
+	align-items: center;
+	gap: 10px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--marketing-navy);
+	padding: 8px 16px;
+	color: #fff;
+	font-size: 14px;
+	font-weight: 650;
+	box-shadow: 0 8px 18px #0b3c2f33;
+}
+
+.launcher:hover,
+.headerControls button:hover {
+	background: #124d3c;
+}
+
+.panel {
+	display: grid;
+	width: min(384px, 100vw - 32px);
+	height: min(576px, 100dvh - 92px);
+	grid-template-rows: auto auto 1fr auto;
+	overflow: hidden;
+	border: 1px solid var(--marketing-border);
+	border-radius: 16px;
+	background: #fff;
+	font-size: 14px;
+	box-shadow: 0 22px 46px #0b3c2f38;
+}
+
+.header,
+.headerTitle,
+.headerControls {
+	display: flex;
+	align-items: center;
+}
+
+.header {
+	justify-content: space-between;
+	gap: 8px;
+	border-bottom: 1px solid #ffffff40;
+	background: var(--marketing-navy);
+	padding: 9px 13px 8px;
+	color: #fff;
+}
+
+.headerTitle,
+.headerControls {
+	gap: 8px;
+}
+
+.headerTitle strong,
+.headerTitle span {
+	display: block;
+}
+
+.headerTitle strong {
+	font-size: 17px;
+	line-height: 1.18;
+}
+
+.headerTitle span {
+	color: #deefe7;
+	font-size: 12px;
+}
+
+.headerControls button {
+	display: grid;
+	width: 32px;
+	height: 32px;
+	place-items: center;
+	border-radius: 5px;
+}
+
+.language {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	border-radius: 8px;
+	background: #fff;
+	padding: 7px;
+	color: var(--marketing-navy);
+}
+
+.language select {
+	appearance: none;
+	background: none;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.toolbar {
+	background: var(--marketing-navy);
+	padding: 12px 16px;
+	color: #fff;
+}
+
+.toolbar button,
+.textButton {
+	font-size: 12px;
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.conversation {
+	display: flex;
+	min-height: 0;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 9px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 16px;
+}
+
+.bubble {
+	border-radius: 14px;
+	background: #e6f9ef;
+	padding: 12px;
+	font-size: 14px;
+	line-height: 1.72;
+	overflow-wrap: anywhere;
+}
+
+.bubble[data-visitor="true"] {
+	align-self: flex-end;
+	background: var(--marketing-navy);
+	color: #fff;
+}
+
+.bubble a {
+	display: inline-block;
+	margin-top: 6px;
+}
+
+.composer {
+	grid-row: 4;
+	min-height: 0;
+	border-top: 1px solid var(--marketing-border);
+	padding: 8px 12px 5px;
+}
+
+.composer[data-handoff="true"] {
+	max-height: min(354px, 100dvh - 196px);
+	overflow-y: auto;
+}
+
+.notice {
+	margin: 0 3px 5px;
+	color: var(--marketing-muted);
+	font-size: 11px;
+	line-height: 1.45;
+}
+
+.sendForm {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: end;
+	gap: 8px;
+}
+
+.sendForm textarea,
+.handoffForm :is(input, textarea) {
+	width: 100%;
+	min-width: 0;
+	border: 1px solid var(--marketing-border);
+	border-radius: 8px;
+	background: #fff;
+	padding: 8px 11px;
+	color: var(--marketing-foreground);
+	font-size: 16px;
+}
+
+.sendForm textarea,
+.handoffForm textarea {
+	resize: vertical;
+}
+
+.sendForm button {
+	min-height: 42px;
+	padding-inline: 14px;
+	font-weight: 500;
+}
+
+.agentButton {
+	width: 100%;
+	min-height: 44px;
+	margin-top: 8px;
+	border-width: 2px;
+	font-size: 17px;
+	font-weight: 700;
+}
+
+.textButton {
+	width: fit-content;
+	color: var(--marketing-link);
+}
+
+.handoffForm {
+	display: grid;
+	gap: 6px;
+	padding-block: 5px;
+}
+
+.handoffForm label {
+	display: grid;
+	gap: 4px;
+	color: var(--marketing-navy);
+	font-weight: 600;
+}
+
+.handoffForm small {
+	color: var(--marketing-muted);
+	font-weight: 400;
+}
+
+.handoffActions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}

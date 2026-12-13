@@ -7,17 +7,28 @@ import {
 	Injectable,
 	Logger,
 	NotFoundException,
+	ServiceUnavailableException,
 } from "@nestjs/common"
-import { createHash, randomBytes, randomUUID } from "node:crypto"
+import {
+	createHash,
+	createHmac,
+	randomBytes,
+	randomInt,
+	randomUUID,
+	timingSafeEqual,
+} from "node:crypto"
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
 import {
 	ACCOUNTANT_APP_ROUTE_PATHS,
 	APP_ROUTE_PATHS,
+	APPLICANT_ONBOARDING_COLLECTION,
+	APPLICANT_ONBOARDING_PATH,
 	COMPANY_ADMIN_APP_ROUTE_PATHS,
 	CORE_APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
+	initialApplicantApplication,
 	normalizeAllowedRoutes,
 	USER_MANAGEMENT_ROUTE,
 	type AppRoutePath,
@@ -29,6 +40,7 @@ import {
 	branches,
 	companies,
 	companyWorkspaceMemberships,
+	gamPageCollections,
 	passwordHistory,
 	securityEvents,
 	sessions,
@@ -56,7 +68,22 @@ import { RegisterAccountDto, RegisterAccountSchema } from "./dto/register-accoun
 import { EmailService } from "./email.service"
 
 const PASSWORD_HISTORY_LIMIT = 5
+const APPLICANT_EMAIL_CODE_TTL_MS = 10 * 60 * 1000
 const logger = new Logger("UsersService")
+
+function newApplicantEmailCode() {
+	return String(randomInt(1_000_000)).padStart(6, "0")
+}
+
+function applicantEmailCodeIdentifier(userId: string) {
+	return `applicant-email-verification:${userId}`
+}
+
+function hashApplicantEmailCode(secret: string, userId: string, code: string) {
+	return createHmac("sha256", secret)
+		.update(`${applicantEmailCodeIdentifier(userId)}:${code}`)
+		.digest("hex")
+}
 
 function rethrowAccountWriteError(error: unknown): never {
 	const failure = error as { code?: string; cause?: { code?: string } }
@@ -76,6 +103,7 @@ type PasswordResetOptions = {
 
 type UserRow = typeof users.$inferSelect
 type UserWithPageAccess = UserRow & {
+	onboardingRequired: boolean
 	clientWorkspaceIds: string[]
 	clientWorkspaces: {
 		id: string
@@ -217,6 +245,9 @@ export class UsersService {
 				allowedRoutes.find(route => route === row.restrictedRedirectPath) ?? DASHBOARD_ROUTE
 			return {
 				...row,
+				onboardingRequired:
+					typeof row.restrictedRedirectPath === "string" &&
+					row.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH,
 				clientWorkspaceIds: clientWorkspaces.map(client => client.id),
 				clientWorkspaces,
 				allowedRoutes,
@@ -602,6 +633,21 @@ export class UsersService {
 
 	/** Create an unassigned workspace owner; existing-company invitations remain privileged. */
 	async register(input: RegisterAccountDto, sourceIp = "unknown") {
+		return this.createRegistration(input, sourceIp, false)
+	}
+
+	async registerApplicant(input: RegisterAccountDto, sourceIp = "unknown") {
+		const applicant = await this.applicantRegistrationOperation(() =>
+			this.createRegistration(input, sourceIp, true)
+		)
+		return { ...applicant, verificationRequired: true as const }
+	}
+
+	private async createRegistration(
+		input: RegisterAccountDto,
+		sourceIp: string,
+		requiresOnboarding: boolean
+	) {
 		const parsed = RegisterAccountSchema.safeParse(input)
 		if (!parsed.success)
 			throw new BadRequestException("Please check your name, email and password.")
@@ -615,13 +661,21 @@ export class UsersService {
 		await this.assertPasswordPolicy(password, { name, email })
 		const passwordHash = await this.hashPassword(password)
 		const id = randomUUID()
+		const code = requiresOnboarding ? newApplicantEmailCode() : null
+		const verification = code
+			? {
+					identifier: applicantEmailCodeIdentifier(id),
+					value: hashApplicantEmailCode((await getAuth().$context).secret, id, code),
+					expiresAt: new Date(Date.now() + APPLICANT_EMAIL_CODE_TTL_MS),
+				}
+			: null
 		try {
 			await this.db.transaction(async tx => {
 				await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`registration:${email}`}))`)
 				const [existing] = await tx
 					.select({ id: users.id })
 					.from(users)
-					.where(eq(users.email, email))
+					.where(eq(sql`lower(${users.email})`, email))
 					.limit(1)
 				if (existing)
 					throw new ConflictException("An account with this email already exists. Please sign in.")
@@ -630,8 +684,8 @@ export class UsersService {
 					name,
 					fullname: name,
 					email,
-					role: "super_administrator",
-					isAdmin: true,
+					role: requiresOnboarding ? "accountant" : "super_administrator",
+					isAdmin: !requiresOnboarding,
 					companyId: null,
 					branchId: null,
 					officeId: null,
@@ -641,7 +695,7 @@ export class UsersService {
 					lockedAt: null,
 					mustChangePassword: false,
 					passwordExpiresAt: null,
-					restrictedRedirectPath: DASHBOARD_ROUTE,
+					restrictedRedirectPath: requiresOnboarding ? APPLICANT_ONBOARDING_PATH : DASHBOARD_ROUTE,
 				})
 				await tx.insert(accounts).values({
 					id: randomUUID(),
@@ -651,12 +705,26 @@ export class UsersService {
 					password: passwordHash,
 				})
 				await tx.insert(passwordHistory).values({ userId: id, passwordHash })
-				await this.replacePageAccess(tx, id, CORE_APP_ROUTE_PATHS)
+				if (verification) {
+					await tx.insert(gamPageCollections).values({
+						moduleKey: APPLICANT_ONBOARDING_COLLECTION,
+						collectionKey: id,
+						payload: initialApplicantApplication,
+						updatedBy: id,
+					})
+					await tx.insert(verifications).values(verification)
+				} else {
+					await this.replacePageAccess(tx, id, CORE_APP_ROUTE_PATHS)
+				}
 				await tx.insert(securityEvents).values({
 					userId: id,
 					eventType: "account_change",
 					ipAddress: sourceIp,
-					details: { action: "registered", registration: "new_workspace", companyId: null },
+					details: {
+						action: "registered",
+						registration: requiresOnboarding ? "applicant" : "new_workspace",
+						companyId: null,
+					},
 				})
 			})
 		} catch (error) {
@@ -666,7 +734,146 @@ export class UsersService {
 			}
 			throw error
 		}
+		if (code) await this.sendApplicantCode(email, code)
 		return { id, email }
+	}
+
+	private async applicantRegistrationOperation<T>(operation: () => Promise<T>) {
+		try {
+			return await operation()
+		} catch (error) {
+			if (error instanceof HttpException) throw error
+			logger.error("Applicant registration or verification is temporarily unavailable.")
+			throw new ServiceUnavailableException(
+				"Registration is temporarily unavailable. Please try again."
+			)
+		}
+	}
+
+	private async sendApplicantCode(email: string, code: string) {
+		try {
+			const result = await this.emailService.sendApplicantVerificationCode(email, code)
+			if (result.success) return
+		} catch {
+			// Do not expose recipient information or mail diagnostics.
+		}
+		logger.warn("Applicant verification email could not be sent.")
+	}
+
+	async resendApplicantEmail(email: string, sourceIp = "unknown") {
+		const normalizedEmail = email.trim().toLowerCase()
+		return this.applicantRegistrationOperation(async () => {
+			await this.enforceApplicantCodeBudgets("resend", normalizedEmail, sourceIp, 3)
+			const code = newApplicantEmailCode()
+			const secret = (await getAuth().$context).secret
+			const shouldSend = await this.db.transaction(async tx => {
+				const [user] = await tx
+					.select({
+						id: users.id,
+						emailVerified: users.emailVerified,
+						isSuspended: users.isSuspended,
+					})
+					.from(users)
+					.where(
+						and(
+							eq(users.email, normalizedEmail),
+							eq(users.restrictedRedirectPath, APPLICANT_ONBOARDING_PATH)
+						)
+					)
+					.for("update")
+				if (!user || user.emailVerified || user.isSuspended) return false
+				const identifier = applicantEmailCodeIdentifier(user.id)
+				await tx.delete(verifications).where(eq(verifications.identifier, identifier))
+				await tx.insert(verifications).values({
+					identifier,
+					value: hashApplicantEmailCode(secret, user.id, code),
+					expiresAt: new Date(Date.now() + APPLICANT_EMAIL_CODE_TTL_MS),
+				})
+				return true
+			})
+			if (shouldSend) await this.sendApplicantCode(normalizedEmail, code)
+			return { message: "If verification is needed, a new code will be sent." }
+		})
+	}
+
+	async verifyApplicantEmail(
+		input: { email: string; code: string; password: string },
+		sourceIp = "unknown"
+	) {
+		const email = input.email.trim().toLowerCase()
+		return this.applicantRegistrationOperation(async () => {
+			await this.enforceApplicantCodeBudgets("verify", email, sourceIp, 8)
+			const invalid = () =>
+				new BadRequestException("Invalid or expired verification code or password")
+			const authContext = await getAuth().$context
+			await this.db.transaction(async tx => {
+				const [user] = await tx
+					.select({
+						id: users.id,
+						emailVerified: users.emailVerified,
+						isSuspended: users.isSuspended,
+					})
+					.from(users)
+					.where(
+						and(eq(users.email, email), eq(users.restrictedRedirectPath, APPLICANT_ONBOARDING_PATH))
+					)
+					.for("update")
+				if (!user || user.emailVerified || user.isSuspended) throw invalid()
+				const identifier = applicantEmailCodeIdentifier(user.id)
+				const [verification] = await tx
+					.select({ value: verifications.value, expiresAt: verifications.expiresAt })
+					.from(verifications)
+					.where(eq(verifications.identifier, identifier))
+					.for("update")
+				if (
+					!verification ||
+					verification.expiresAt.getTime() <= Date.now() ||
+					!/^[0-9a-f]{64}$/u.test(verification.value) ||
+					!timingSafeEqual(
+						Buffer.from(verification.value, "hex"),
+						Buffer.from(hashApplicantEmailCode(authContext.secret, user.id, input.code), "hex")
+					)
+				)
+					throw invalid()
+				const [credential] = await tx
+					.select({ password: accounts.password })
+					.from(accounts)
+					.where(and(eq(accounts.userId, user.id), eq(accounts.providerId, "credential")))
+					.limit(1)
+				if (
+					!credential?.password ||
+					!(await authContext.password.verify({
+						hash: credential.password,
+						password: input.password,
+					}))
+				)
+					throw invalid()
+				await tx
+					.update(users)
+					.set({ emailVerified: true, updatedAt: new Date() })
+					.where(eq(users.id, user.id))
+				await tx.delete(verifications).where(eq(verifications.identifier, identifier))
+			})
+			return { verified: true as const }
+		})
+	}
+
+	private async enforceApplicantCodeBudgets(
+		action: "resend" | "verify",
+		email: string,
+		sourceIp: string,
+		maxPerEmail: number
+	) {
+		for (const [scope, key, limit] of [
+			["ip", sourceIp, 30],
+			["email", email, maxPerEmail],
+		] as const) {
+			if (!(await this.consumeResetBudget(`applicant-${action}-${scope}`, key, limit)).allowed)
+				throw new HttpException(
+					"Too many verification attempts. Please try again later.",
+					HttpStatus.TOO_MANY_REQUESTS
+				)
+		}
 	}
 
 	private assertCompanyUserInput(
@@ -946,6 +1153,8 @@ export class UsersService {
 				"Administrative user changes require company administrator access"
 			)
 		const currentUser = await this.findOne(id)
+		if (currentUser.onboardingRequired)
+			throw new ForbiddenException("Manage this applicant through onboarding review")
 		if (!platformAdmin && !selfProfileOnly) {
 			assertManagedCompanyUser(actor, currentUser)
 			this.assertCompanyUserInput(actor, updateUserDto)
@@ -1232,6 +1441,8 @@ export class UsersService {
 			throw new BadRequestException("You cannot delete or deactivate your own account.")
 		const user = await this.findOne(id)
 		assertManagedCompanyUser(actor, user)
+		if (user.onboardingRequired)
+			throw new ForbiddenException("Manage this applicant through onboarding review")
 		if (!isPlatformAdministrator(actor.id)) {
 			await this.update(id, { isSuspended: true }, actor.id)
 			return { message: "User deactivated; all records were preserved", id }

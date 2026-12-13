@@ -68,7 +68,7 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 			>
 				<div className={styles.formHeader}>
 					<h1>Create your account.</h1>
-					<p>Bring your books and reports into one workspace.</p>
+					<p>Verify your email and sign in to start your e-invoicing application.</p>
 				</div>
 
 				<FieldGroup className="w-full gap-5">
@@ -180,6 +180,8 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 
 				<p className={styles.accountLink}>
 					Already have an account? <Link href="/login">Sign in</Link>
+					<br />
+					<Link href="/verify-email">Verify your email</Link>
 				</p>
 				<div className={styles.securityNote}>
 					<HugeiconsIcon

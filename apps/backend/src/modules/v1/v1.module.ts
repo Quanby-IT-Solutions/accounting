@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common"
 
+import { ApplicantOnboardingModule } from "./applicant-onboarding/applicant-onboarding.module"
 import { BirMonitoringModule } from "./bir-monitoring/bir-monitoring.module"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { EinvoiceFunctionalModule } from "./einvoice-functional/einvoice-functional.module"
@@ -20,6 +21,7 @@ import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 
 @Module({
 	imports: [
+		ApplicantOnboardingModule,
 		WorkspaceDataModule,
 		HealthModule,
 		BirMonitoringModule,

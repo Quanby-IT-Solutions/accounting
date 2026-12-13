@@ -1,0 +1,288 @@
+.heading {
+	max-width: 740px;
+	margin-bottom: 28px;
+}
+
+.updated {
+	margin-top: 12px;
+	color: var(--marketing-muted);
+	font-size: 0.875rem;
+}
+
+.steps,
+.plans,
+.aboutCards {
+	display: grid;
+	gap: 16px;
+}
+
+.steps {
+	list-style: none;
+}
+
+.step {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: start;
+	gap: 12px;
+}
+
+.stepNumber {
+	display: grid;
+	width: 36px;
+	height: 36px;
+	place-items: center;
+	border-radius: 50%;
+	background: #e6f5ec;
+	color: var(--marketing-link);
+	font-size: 0.875rem;
+	font-weight: 750;
+}
+
+.cardCopy h2,
+.checklist h2,
+.faqGroup h2,
+.legal h2 {
+	color: var(--marketing-navy);
+	font-size: 1.125rem;
+	font-weight: 750;
+	line-height: 1.35;
+}
+
+.cardCopy p,
+.plan > p:not(:first-child),
+.faqAnswer,
+.aboutCopy,
+.aboutDisclaimer,
+.legal section {
+	color: var(--marketing-muted);
+	line-height: 1.65;
+}
+
+.cardCopy p,
+.plan > p:not(:first-child) {
+	margin-top: 6px;
+	font-size: 0.9375rem;
+}
+
+.checks {
+	display: grid;
+	gap: 10px;
+	margin-block: 18px;
+	list-style: none;
+	color: var(--marketing-foreground);
+	font-size: 0.875rem;
+}
+
+.checks li {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.checks svg,
+.checklist svg {
+	flex: none;
+	margin-top: 2px;
+	color: var(--marketing-link);
+}
+
+.checklist {
+	margin-top: 28px;
+}
+
+.checklist ul {
+	margin-top: 14px;
+	list-style: none;
+}
+
+.checklist li {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: start;
+	gap: 10px;
+	padding-block: 10px;
+	font-size: 0.875rem;
+}
+
+.checklist li + li {
+	border-top: 1px solid var(--marketing-border);
+}
+
+.optional,
+.required {
+	border-radius: 999px;
+	padding: 3px 9px;
+	background: var(--marketing-bg);
+	color: var(--marketing-muted);
+	font-size: 0.6875rem;
+	font-weight: 700;
+}
+
+.required {
+	background: #e6f5ec;
+	color: var(--marketing-link);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 24px;
+}
+
+.plan {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+.primaryPlan {
+	border-color: #97d7b6;
+}
+
+.plan h2 {
+	margin-top: 6px;
+	color: var(--marketing-navy);
+	font-size: 1.875rem;
+	font-weight: 800;
+	line-height: 1.2;
+}
+
+.planAction {
+	margin-top: auto;
+	padding-top: 14px;
+}
+
+.topics {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.topics a {
+	border: 1px solid var(--marketing-border);
+	border-radius: 999px;
+	padding: 7px 11px;
+	background: #fff;
+	font-size: 0.8125rem;
+	font-weight: 700;
+	text-decoration: none;
+}
+
+.topics a:hover {
+	border-color: var(--marketing-link);
+}
+
+.faqGroup {
+	max-width: 860px;
+	margin-top: 26px;
+	scroll-margin-top: 90px;
+}
+
+.faqGroup h2 {
+	margin-bottom: 10px;
+}
+
+details.faqItem {
+	padding: 0;
+}
+
+.faqItem + .faqItem {
+	margin-top: 8px;
+}
+
+.faqItem summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+	padding: 14px 16px;
+	border-radius: inherit;
+	color: var(--marketing-navy);
+	font-size: 0.875rem;
+	font-weight: 700;
+	list-style: none;
+	cursor: pointer;
+}
+
+.faqItem summary::-webkit-details-marker {
+	display: none;
+}
+
+.faqItem summary:hover {
+	background: var(--marketing-bg);
+}
+
+.faqItem summary:focus-visible {
+	outline: 2px solid var(--marketing-link);
+	outline-offset: 2px;
+}
+
+.faqItem summary svg {
+	flex: none;
+}
+
+.faqItem[open] summary svg {
+	transform: rotate(180deg);
+}
+
+.faqAnswer {
+	display: grid;
+	gap: 9px;
+	padding: 0 16px 15px;
+	font-size: 0.875rem;
+}
+
+.aboutCopy {
+	display: grid;
+	max-width: 850px;
+	gap: 14px;
+	margin-bottom: 24px;
+}
+
+.aboutDisclaimer {
+	margin-top: 22px;
+	font-size: 0.875rem;
+}
+
+article.legal {
+	max-width: 810px;
+}
+
+.legalScope {
+	margin-block: -12px 22px;
+	color: var(--marketing-muted);
+	font-size: 0.875rem;
+}
+
+.legal section + section {
+	margin-top: 22px;
+}
+
+.legal section p,
+.legal section ul {
+	margin-top: 9px;
+}
+
+.legal section ul {
+	padding-inline-start: 22px;
+	list-style: disc;
+}
+
+.legal section li + li {
+	margin-top: 4px;
+}
+
+@media (min-width: 640px) {
+	.steps,
+	.plans {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@media (min-width: 860px) {
+	.aboutCards {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}

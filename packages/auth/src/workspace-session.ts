@@ -2,18 +2,37 @@ import { APIError, createAuthEndpoint, getSession } from "better-auth/api"
 import { parseSetCookieHeader, toCookieOptions } from "better-auth/cookies"
 import { customSession } from "better-auth/plugins"
 
+import { APPLICANT_ONBOARDING_PATH } from "@repo/contracts/applicant-onboarding"
 import type { DBClient } from "@repo/db/client"
 import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
 
+import { getOnboardingAdminAccess } from "./onboarding-admin.js"
+
 type SessionPayload = {
-	user: { id: string; companyId?: unknown; role?: unknown; isAdmin?: unknown }
+	user: {
+		id: string
+		companyId?: unknown
+		role?: unknown
+		isAdmin?: unknown
+		emailVerified?: unknown
+		restrictedRedirectPath?: unknown
+	}
 	session: { id: string }
 }
+
+export { APPLICANT_ONBOARDING_PATH }
 
 export async function projectWorkspaceSession<T extends SessionPayload>(
 	db: Pick<DBClient, "execute">,
 	payload: T
 ) {
+	const { restrictedRedirectPath, ...visibleUser } = payload.user
+	const onboardingRequired = restrictedRedirectPath === APPLICANT_ONBOARDING_PATH
+	if (onboardingRequired && payload.user.emailVerified !== true)
+		throw new APIError("UNAUTHORIZED", {
+			code: "EMAIL_NOT_VERIFIED",
+			message: "Verify your email address before signing in.",
+		})
 	const homeCompanyId = typeof payload.user.companyId === "string" ? payload.user.companyId : null
 	const homeRole = payload.user.role
 	if (homeRole !== "super_administrator" && homeRole !== "accountant") {
@@ -22,10 +41,30 @@ export async function projectWorkspaceSession<T extends SessionPayload>(
 			message: "Your session is unavailable.",
 		})
 	}
-	const platformAdmin = (process.env.PLATFORM_ADMIN_USER_IDS ?? "")
-		.split(",")
-		.map(id => id.trim())
-		.includes(payload.user.id)
+	const administration = getOnboardingAdminAccess(payload.user.id, onboardingRequired)
+	const dedicatedReviewerSession = () => ({
+		...payload,
+		session: { ...payload.session, activeCompanyId: null },
+		user: {
+			...visibleUser,
+			...administration,
+			onboardingRequired,
+			companyId: null,
+			homeCompanyId: null,
+			role: "accountant" as const,
+			isAdmin: false,
+			isBusinessOwner: undefined,
+			isFirmAdmin: false,
+			isClientWorkspace: false,
+			workspaceRole: null,
+			isReadOnlyWorkspace: true,
+			workspaceAccessUnavailable: false,
+			branchId: null,
+			branch: null,
+			officeId: null,
+			terminalId: null,
+		},
+	})
 	try {
 		const input: Parameters<typeof resolveWorkspaceAccess>[1] = {
 			userId: payload.user.id,
@@ -35,12 +74,14 @@ export async function projectWorkspaceSession<T extends SessionPayload>(
 			homeIsAdmin: payload.user.isAdmin === true,
 		}
 		const workspace = await resolveWorkspaceAccess(db, input)
+		if (administration.isOnboardingAdmin) return dedicatedReviewerSession()
 		return {
 			...payload,
 			user: {
-				...payload.user,
+				...visibleUser,
 				...workspace,
-				isPlatformAdmin: platformAdmin,
+				...administration,
+				onboardingRequired,
 				workspaceAccessUnavailable: false,
 				...(workspace.isClientWorkspace
 					? { branchId: null, branch: null, officeId: null, terminalId: null }
@@ -51,13 +92,15 @@ export async function projectWorkspaceSession<T extends SessionPayload>(
 		if (!(error instanceof WorkspaceAccessError)) throw error
 		if (error.code === "SESSION_UNAVAILABLE")
 			throw new APIError("UNAUTHORIZED", { code: error.code, message: error.message })
+		if (administration.isOnboardingAdmin) return dedicatedReviewerSession()
 		// Keep the authenticated identity available for a verified switch home.
 		// No accounting data may use this state as a home-company fallback.
 		return {
 			...payload,
 			user: {
-				...payload.user,
-				isPlatformAdmin: platformAdmin,
+				...visibleUser,
+				...administration,
+				onboardingRequired,
 				isFirmAdmin: error.isFirmAdmin,
 				companyId: null,
 				homeCompanyId,

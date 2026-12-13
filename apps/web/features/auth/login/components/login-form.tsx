@@ -23,8 +23,9 @@ import styles from "./login-form.module.css"
 export function LoginForm({
 	className,
 	registered = false,
+	verified = false,
 	...props
-}: React.ComponentProps<"div"> & { registered?: boolean }) {
+}: React.ComponentProps<"div"> & { registered?: boolean; verified?: boolean }) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
 	const [isReady, setIsReady] = useState(false)
 	useEffect(() => setIsReady(true), [])
@@ -75,13 +76,15 @@ export function LoginForm({
 			>
 				<div className={styles.formHeader}>
 					<h1>Welcome back.</h1>
-					<p>Sign in to your company’s accounting workspace.</p>
+					<p>Sign in to manage your application or access your company’s accounting workspace.</p>
 				</div>
 
 				<FieldGroup className="w-full gap-5">
-					{registered ? (
+					{registered || verified ? (
 						<p role="status" className={styles.registeredMessage}>
-							Your account was created. Please sign in to continue.
+							{verified
+								? "Your email is verified. Sign in to continue to your application."
+								: "Your account was created. Please sign in to continue."}
 						</p>
 					) : null}
 					{isError ? (
@@ -182,7 +185,9 @@ export function LoginForm({
 				</FieldGroup>
 
 				<p className={styles.accountLink}>
-					Don’t have an account? <Link href="/register">Sign up</Link>
+					Don’t have an account? <Link href="/register">Create an account</Link>
+					<br />
+					<Link href="/verify-email">Verify your email</Link>
 				</p>
 				<div className={styles.securityNote}>
 					<HugeiconsIcon
