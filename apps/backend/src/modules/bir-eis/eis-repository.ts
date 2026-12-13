@@ -353,8 +353,8 @@ export class PgEisRepository implements EisRepository {
 				AND NOT EXISTS(SELECT 1 FROM public.eis_submission_attempts a WHERE a.submission_id=eis_submissions.id AND a.document_results @> '[{"status":"accepted"}]'::jsonb)
 				RETURNING id,status
 			), logged AS (
-				INSERT INTO public.audit_logs(company_id,user_id,action,module,entity_name,entity_id,activity,new_values,created_at)
-				SELECT ${companyId},${actorId ?? null},'update','bir_eis','eis_submission',id::text,'Requested EIS transmission retry',jsonb_build_object('status',status),now()
+				INSERT INTO public.audit_logs(company_id,user_id,action,module,entity_name,entity_id,activity,new_values)
+				SELECT ${companyId},${actorId ?? null},'update','bir_eis','eis_submission',id::text,'Requested EIS transmission retry',jsonb_build_object('status',status)
 				FROM retried RETURNING entity_id
 			) SELECT id FROM retried WHERE EXISTS(SELECT 1 FROM logged)
 		`)

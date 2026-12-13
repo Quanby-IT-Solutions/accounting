@@ -3778,7 +3778,10 @@ export const auditLogs = createTable(
 		terminalId: t
 			.integer("terminal_id")
 			.references(() => posTerminals.id, { onDelete: "set null" }),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		createdAt: t
+			.timestamp("created_at", { mode: "date" })
+			.default(sql`(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`)
+			.notNull(),
 	}),
 	t => [
 		index("audit_company_created_idx").on(t.companyId, t.createdAt),

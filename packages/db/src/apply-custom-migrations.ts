@@ -314,4 +314,13 @@ await db.execute(sql`
 	EXECUTE FUNCTION audit_page_collection_mutation();
 `)
 
+await db.execute(
+	sql.raw(
+		compatibleSql(
+			new URL("./migrations/20261213140000_audit_timestamp_utc.sql", import.meta.url),
+			"utf8"
+		)
+	)
+)
+
 console.log("✓ Audit log append-only and automatic notification controls applied.")

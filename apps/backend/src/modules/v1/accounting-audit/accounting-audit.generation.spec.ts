@@ -1,3 +1,4 @@
+import type { SQL } from "drizzle-orm"
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { recordAuditEvent } from "@repo/db/audit-log"
@@ -19,10 +20,13 @@ type StoredAudit = Record<string, any> & {
 
 function auditDatabase(
 	rows: StoredAudit[],
-	sources = new Map<unknown, Array<Record<string, unknown>>>()
+	sources = new Map<unknown, Array<Record<string, unknown>>>(),
+	users = new Map<string, string>()
 ) {
 	let nextId = 1
 	let lastSql = ""
+	let lastAuditSql = ""
+	let selectedActorName = ""
 	const sourceChain = (table: unknown) => {
 		let compiled = { sql: "", params: [] as unknown[] }
 		const chain = {
@@ -57,9 +61,10 @@ function auditDatabase(
 				return Object.assign(pending, { returning: async () => [{ id: row.id }] })
 			},
 		}),
-		select: () => ({
+		select: (fields?: { userName?: SQL }) => ({
 			from: (table: unknown) => {
 				if (table !== auditLogs) return sourceChain(table)
+				if (fields?.userName) selectedActorName = new PgDialect().sqlToQuery(fields.userName).sql
 				return {
 					leftJoin: () => ({
 						where: (clause: Parameters<PgDialect["sqlToQuery"]>[0]) => ({
@@ -67,6 +72,7 @@ function auditDatabase(
 								limit: async () => {
 									const compiled = new PgDialect().sqlToQuery(clause)
 									lastSql = compiled.sql
+									lastAuditSql = compiled.sql
 									const companyId = compiled.params.find(value => typeof value === "string")
 									const restrictsBranch = compiled.sql.includes("branch_id")
 									const includeUnassigned = compiled.sql.includes("is null")
@@ -81,7 +87,11 @@ function auditDatabase(
 												row.branchId === branchId || (includeUnassigned && row.branchId === null)
 											)
 										})
-										.map(event => ({ event, userRole: "super_administrator" }))
+										.map(event => ({
+											event,
+											userName: event.userName || users.get(event.userId) || null,
+											userRole: "super_administrator",
+										}))
 								},
 							}),
 						}),
@@ -90,7 +100,12 @@ function auditDatabase(
 			},
 		}),
 	}
-	return { db, sql: () => lastSql }
+	return {
+		db,
+		sql: () => lastSql,
+		auditSql: () => lastAuditSql,
+		actorNameProjection: () => selectedActorName,
+	}
 }
 
 const admin = {
@@ -124,6 +139,40 @@ const invoice = {
 }
 
 describe("automatic audit trail", () => {
+	it("uses the saved actor name or the joined account name for display and search", async () => {
+		const rows: StoredAudit[] = []
+		const store = auditDatabase(rows, undefined, new Map([[admin.id, "Current Operator"]]))
+		const service = new AccountingAuditService()
+		Object.defineProperty(service, "db", { value: store.db })
+		const evidence = {
+			companyId: admin.companyId,
+			action: "export",
+			module: "tax-management",
+			entityName: "tax_reconciliation_schedule",
+			activity: "Exported a reconciliation schedule",
+		} as const
+		await recordAuditEvent(store.db, { ...evidence, userId: admin.id, userName: "Saved Operator" })
+		await recordAuditEvent(store.db, { ...evidence, userId: admin.id })
+		await recordAuditEvent(store.db, evidence)
+		const events = await runWorkspaceContext(async () => {
+			bindWorkspaceActor(admin, admin, "session-name")
+			const result = await service.list({}, admin.id)
+			await service.list({ search: "Current Operator" }, admin.id)
+			return result
+		})
+
+		const name = `coalesce(nullif("audit_logs"."user_name", ''), "users"."name")`
+		expect(store.actorNameProjection()).toBe(name)
+		expect(store.auditSql()).toContain(`${name} ilike `)
+		expect(events.map(event => [event.id, event.userName])).toEqual(
+			expect.arrayContaining([
+				[1, "Saved Operator"],
+				[2, "Current Operator"],
+				[3, null],
+			])
+		)
+	})
+
 	it("returns a posted invoice, an edit, and a void under default filters", async () => {
 		const rows: StoredAudit[] = []
 		const store = auditDatabase(rows)

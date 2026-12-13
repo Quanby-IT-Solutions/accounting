@@ -76,7 +76,7 @@ export class TaxManagementService {
 		actorId: string,
 		write = false,
 		client: DBClient = this.db
-	): Promise<TaxSourceScope> {
+	): Promise<TaxSourceScope & { actorName: string }> {
 		const actor = await requireCompanyActor(actorId)
 		const [homeWorkspaceUser] = await client
 			.select({
@@ -106,6 +106,7 @@ export class TaxManagementService {
 		return {
 			companyId: actor.companyId,
 			branchId: current.isAdmin ? null : (workspace.branchId ?? null),
+			actorName: actor.name,
 		}
 	}
 
@@ -183,6 +184,7 @@ export class TaxManagementService {
 			companyId: scope.companyId,
 			branchId: scope.branchId,
 			userId: actorId,
+			userName: scope.actorName,
 			action: "export",
 			module: "tax-management",
 			entityName: "tax_reconciliation_schedule",

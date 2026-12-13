@@ -162,6 +162,7 @@ export class AccountingAuditService {
 		}
 		const search = input.search?.trim()
 		const reference = input.reference?.trim()
+		const actorName = sql<string | null>`coalesce(nullif(${auditLogs.userName}, ''), ${users.name})`
 		const action =
 			input.action && ACTIONS.has(input.action)
 				? (input.action as (typeof auditLogs.action.enumValues)[number])
@@ -184,7 +185,7 @@ export class AccountingAuditService {
 			search
 				? or(
 						ilike(auditLogs.activity, `%${search}%`),
-						ilike(auditLogs.userName, `%${search}%`),
+						ilike(actorName, `%${search}%`),
 						ilike(auditLogs.entityId, `%${search}%`),
 						sql`${auditLogs.newValues}::text ILIKE ${`%${search}%`}`,
 						sql`${auditLogs.oldValues}::text ILIKE ${`%${search}%`}`
@@ -200,13 +201,13 @@ export class AccountingAuditService {
 			extraCondition,
 		].filter(Boolean)
 		const rows = await this.db
-			.select({ event: auditLogs, userRole: users.role })
+			.select({ event: auditLogs, userName: actorName, userRole: users.role })
 			.from(auditLogs)
 			.leftJoin(users, eq(auditLogs.userId, users.id))
 			.where(and(...conditions))
 			.orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
 			.limit(input.limit ?? 100)
-		const recorded = rows.map(({ event, userRole }) => {
+		const recorded = rows.map(({ event, userName, userRole }) => {
 			const oldValues = maskAuditValues(event.oldValues)
 			const newValues = maskAuditValues(event.newValues)
 			const reference = findAuditReference(event.newValues, event.oldValues)
@@ -215,7 +216,7 @@ export class AccountingAuditService {
 				companyId: event.companyId,
 				branchId: event.branchId,
 				userId: event.userId,
-				userName: event.userName,
+				userName,
 				userRole: userRole ?? null,
 				action: event.action,
 				module: event.module,
