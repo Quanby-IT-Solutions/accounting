@@ -4,11 +4,13 @@ export type AccountingForm = {
 	title: string
 	organization: string
 	address?: string
+	registration?: string
 	status?: string
 	fields: Array<[label: string, value: string | null | undefined]>
 	columns: Array<{ label: string; width: number; right?: boolean }>
 	rows: string[][]
 	closingFields?: AccountingForm["fields"]
+	signatures?: Array<{ label: string; name?: string }>
 }
 
 export function buildAccountingForm(form: AccountingForm) {
@@ -69,6 +71,8 @@ export function buildAccountingForm(form: AccountingForm) {
 			.fontSize(12)
 			.text(form.organization, { align: "center" })
 		if (form.address) doc.font("Helvetica").fontSize(9).text(form.address, { align: "center" })
+		if (form.registration)
+			doc.font("Helvetica").fontSize(9).text(form.registration, { align: "center" })
 		doc.moveDown(0.9).font("Helvetica-Bold").fontSize(18).text(form.title, { align: "center" })
 		if (form.status) doc.font("Helvetica-Bold").fontSize(11).text(form.status, { align: "center" })
 		doc.moveDown()
@@ -81,6 +85,29 @@ export function buildAccountingForm(form: AccountingForm) {
 		for (const row of form.rows) drawRow(row)
 		doc.moveDown()
 		form.closingFields?.forEach(field)
+		if (form.signatures?.length) {
+			const gap = 24
+			const slotWidth = (width - gap * (form.signatures.length - 1)) / form.signatures.length
+			doc.font("Helvetica").fontSize(10)
+			const maxNameHeight = Math.max(
+				doc.currentLineHeight(true),
+				...form.signatures.map(({ name }) => doc.heightOfString(name ?? "", { width: slotWidth }))
+			)
+			const top = doc.y
+			if (top + maxNameHeight + 52 > pageBottom) doc.addPage()
+			const y = doc.y
+			for (const [index, { label, name }] of form.signatures.entries()) {
+				const x = margin + index * (slotWidth + gap)
+				const centered = { width: slotWidth, align: "center" as const }
+				doc.font("Helvetica-Bold").text(label, x, y + 4, centered)
+				doc
+					.strokeColor("#172230")
+					.moveTo(x, y + 38)
+					.lineTo(x + slotWidth, y + 38)
+					.stroke()
+				if (name) doc.font("Helvetica").text(name, x, y + 43, centered)
+			}
+		}
 		doc.end()
 	})
 }

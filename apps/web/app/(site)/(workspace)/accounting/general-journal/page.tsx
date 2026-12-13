@@ -393,7 +393,7 @@ export default function GeneralJournalPage() {
 	}
 
 	const description =
-		"Only manually prepared General Journal entries appear here. View all posted activity in General Ledger."
+		"Only manually prepared General Journal entries appear here. Use journal entry vouchers for accruals, prepayments, corrections, and non-cash allocations. View all posted activity in General Ledger."
 
 	if (entriesQuery.isLoading && entriesQuery.data === undefined) {
 		return (
@@ -409,6 +409,16 @@ export default function GeneralJournalPage() {
 			description={description}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					{canWriteAccounting ? (
+						<Button
+							size="sm"
+							variant="outline"
+							nativeButton={false}
+							render={<Link href="/accounting/chart-of-accounts" />}
+						>
+							Chart of Accounts
+						</Button>
+					) : null}
 					{!entriesUnavailable ? (
 						<>
 							<AccountingPdfButton

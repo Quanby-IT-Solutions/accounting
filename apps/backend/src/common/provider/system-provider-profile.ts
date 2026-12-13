@@ -15,7 +15,7 @@ type ProviderRow = {
 	complianceNotes: string
 }
 
-const SOFTWARE_NAME = "Quanby Computerized Accounting System"
+export const SOFTWARE_NAME = "Quanby Computerized Accounting System"
 const LEGACY_SOFTWARE_NAMES = new Set([
 	"qacctng",
 	"qacctg",

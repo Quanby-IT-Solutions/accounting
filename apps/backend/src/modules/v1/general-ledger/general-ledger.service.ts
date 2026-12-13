@@ -22,11 +22,17 @@ import {
 	glPeriods,
 	looseleafSourceDocuments,
 	posTerminals,
+	systemProviderProfile,
 	users,
 } from "@repo/db/schema"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { publicCompanyTin } from "@/common/company/company-identity"
 import { buildAccountingForm } from "@/common/documents/accounting-form"
+import {
+	normalizeProviderSoftwareName,
+	SOFTWARE_NAME,
+} from "@/common/provider/system-provider-profile"
 import { reportCsv } from "@/common/reporting/spreadsheet-csv"
 import {
 	assertPlatformAdministrator,
@@ -35,7 +41,7 @@ import {
 } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { derivePostingPeriod } from "@/modules/v1/accounting-engine/canonical-posting.rules"
-import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
+import { businessDateKey, businessTimestamp } from "@/modules/v1/sales-controls/business-day"
 
 import { generalJournalScope } from "./general-journal-scope"
 import { buildLedgerBook } from "./ledger-book"
@@ -123,6 +129,22 @@ type SourceTraceRow = DimensionRefs & {
 	sourceReference: string | null
 }
 
+function voucherTaxRegistration(company: {
+	tin: string
+	branchCode: string
+	businessTaxRegime: (typeof companies.$inferSelect)["businessTaxRegime"]
+}) {
+	const tin = publicCompanyTin(company.tin).match(/^(\d{3})-?(\d{3})-?(\d{3})(?:-?(\d{3,5}))?$/)
+	if (!tin) return undefined
+	const configuredBranch = company.branchCode.trim()
+	const branchCode = /^\d{3,5}$/.test(configuredBranch) ? configuredBranch : (tin[4] ?? "")
+	const branch = branchCode.length === 3 ? branchCode.padStart(5, "0") : branchCode
+	const number = [...tin.slice(1, 4), branch].filter(Boolean).join("-")
+	if (company.businessTaxRegime === "vat") return `VAT REG TIN ${number}`
+	if (company.businessTaxRegime === "non_vat") return `NON-VAT REG TIN ${number}`
+	return `TIN ${number}`
+}
+
 @Injectable()
 export class GeneralLedgerService {
 	private readonly db = createDBClient()
@@ -173,6 +195,7 @@ export class GeneralLedgerService {
 	}
 
 	async journalVoucherPdf(id: number, actorId: string) {
+		const generatedAt = new Date()
 		const companyId = await this.resolveUserCompanyId(actorId)
 		const [row] = await this.db
 			.select()
@@ -180,34 +203,57 @@ export class GeneralLedgerService {
 			.where(and(eq(glJournalEntries.id, id), eq(glJournalEntries.companyId, companyId)))
 			.limit(1)
 		if (!row) throw new NotFoundException(`Journal entry #${id} not found.`)
-		const signers = [
-			...new Set([row.preparerId ?? row.createdById, row.reviewerId, row.postedById]),
-		].filter((signer): signer is string => Boolean(signer))
+		const peopleIds = [
+			...new Set([actorId, row.preparerId ?? row.createdById, row.reviewerId, row.postedById]),
+		].filter((person): person is string => Boolean(person))
 		const [[entry], [company], people] = await Promise.all([
 			this.hydrateJournalEntries([row]),
 			this.db
-				.select({ name: companies.legalName, address: companies.businessAddress })
+				.select({
+					name: companies.legalName,
+					address: companies.businessAddress,
+					tin: companies.tin,
+					branchCode: companies.branchCode,
+					businessTaxRegime: companies.businessTaxRegime,
+					softwareName: systemProviderProfile.softwareName,
+					softwareVersion: systemProviderProfile.softwareVersion,
+				})
 				.from(companies)
+				.leftJoin(
+					systemProviderProfile,
+					and(
+						eq(systemProviderProfile.id, "quanby"),
+						eq(systemProviderProfile.isPlaceholder, false)
+					)
+				)
 				.where(eq(companies.id, companyId)),
-			signers.length
-				? this.db
-						.select({ id: users.id, name: users.name })
-						.from(users)
-						.where(inArray(users.id, signers))
-				: [],
+			this.db
+				.select({ id: users.id, name: users.name })
+				.from(users)
+				.where(inArray(users.id, peopleIds)),
 		])
 		if (!entry || !company) throw new NotFoundException(`Journal entry #${id} not found.`)
 		const names = new Map(people.map(person => [person.id, person.name]))
-		const signerName = (signer: string | null) =>
-			signer ? (names.get(signer) ?? signer) : "____________________"
+		const signerName = (signer: string | null) => (signer ? names.get(signer) : undefined)
+		const generatorName = names.get(actorId)
+		const softwareName = normalizeProviderSoftwareName(
+			company.softwareName?.trim() || SOFTWARE_NAME
+		)
+		const softwareVersion =
+			process.env.APP_VERSION?.trim() ||
+			company.softwareVersion?.trim() ||
+			process.env.npm_package_version?.trim()
+		const posted = entry.status === "Posted" || entry.status === "Reversed"
 		return buildAccountingForm({
 			title: "Journal Entry Voucher",
 			organization: company.name,
 			address: company.address,
+			registration: voucherTaxRegistration(company),
 			status: entry.status.toUpperCase(),
 			fields: [
 				["JEV number", entry.referenceNo],
 				["Entry date", entry.entryDate],
+				["Voucher created", businessTimestamp(row.createdAt)],
 				["Accounting period", `${entry.period} / ${entry.fiscalYear}`],
 				["Currency", entry.currencyCode ?? "PHP"],
 				["Branch", entry.source.branchName],
@@ -217,7 +263,8 @@ export class GeneralLedgerService {
 			],
 			columns: [
 				{ label: "Account code", width: 90 },
-				{ label: "Account title and explanation", width: 245 },
+				{ label: "Account title and explanation", width: 203 },
+				{ label: "Posted", width: 42 },
 				{ label: "Debit", width: 90, right: true },
 				{ label: "Credit", width: 90, right: true },
 			],
@@ -225,17 +272,28 @@ export class GeneralLedgerService {
 				...entry.lines.map(line => [
 					line.accountCode,
 					[line.accountTitle, line.remarks].filter(Boolean).join("\n"),
+					posted ? "Yes" : "No",
 					line.debitAmount,
 					line.creditAmount,
 				]),
-				["", "Totals", entry.totalDebit, entry.totalCredit],
+				["", "Totals", "", entry.totalDebit, entry.totalCredit],
 			],
 			closingFields: [
 				["Notes", entry.notes],
-				["Prepared by", signerName(row.preparerId ?? row.createdById)],
-				["Certified correct by", signerName(row.reviewerId)],
 				["Posted by", row.postedAt ? signerName(row.postedById) : null],
-				["Posted on", row.postedAt ? businessDateKey(row.postedAt) : null],
+				["Posted on", row.postedAt ? businessTimestamp(row.postedAt) : null],
+				[
+					"Software",
+					[softwareName, softwareVersion && `version ${softwareVersion}`]
+						.filter(Boolean)
+						.join(", "),
+				],
+				["Generated by", generatorName ? `${generatorName} (${actorId})` : actorId],
+				["Generated at", businessTimestamp(generatedAt)],
+			],
+			signatures: [
+				{ label: "Prepared by", name: signerName(row.preparerId ?? row.createdById) },
+				{ label: "Certified Correct", name: signerName(row.reviewerId) },
 			],
 		})
 	}

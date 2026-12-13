@@ -42,7 +42,8 @@ function load(path, imports, DateClass = Date) {
 					name.startsWith("@/features/accounting-fmis/components/") ||
 					name.startsWith("@/features/gam/components/") ||
 					name.endsWith("/e-journal-export-button") ||
-					name.endsWith("/ledger-book")
+					name.endsWith("/ledger-book") ||
+					name.endsWith("/subsidiary-ledger")
 				)
 					return names
 				throw new Error(`Unexpected journal import: ${name}`)
@@ -276,6 +277,7 @@ function mount(
 				extractAppRoleOrDefault: () => role,
 				canAccessAnyCapability: () => true,
 			},
+			"@/core/lib/download-csv": { downloadCsv: () => {} },
 			"@/services/better-auth/auth-client": {
 				authClient: {
 					useSession: () => ({ data: { user: { id: "fixture-user" } }, isPending: false }),
@@ -616,7 +618,8 @@ test("read-only ledger and journal users do not receive preparation or posting c
 				.nodes()
 				.some(
 					node =>
-						node.type === "Button" && ["New Journal Entry", "New Journal"].includes(text(node))
+						node.type === "Button" &&
+						["New Journal Entry", "New Journal", "Chart of Accounts"].includes(text(node))
 				)
 		)
 		const action = page.nodes().find(node => node.type === "DataTableRowActions")
@@ -704,6 +707,11 @@ test("general journal uses its own query scope and starts with two blank indepen
 		page.nodes().some(node => node.type === "EJournalExportButton"),
 		false
 	)
+	const chartLink = page
+		.nodes()
+		.find(node => node.type === "Button" && text(node) === "Chart of Accounts")
+	assert.equal(chartLink?.props.render?.type, "Link")
+	assert.equal(chartLink.props.render.props.href, "/accounting/chart-of-accounts")
 	await page.click("New Journal")
 	assert.doesNotMatch(
 		page.text(),
