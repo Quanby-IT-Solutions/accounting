@@ -37,6 +37,10 @@ export function useBillingRecordsQuery(input?: BillingRecordListInput, enabled =
 	)
 }
 
+export function useBillingRecordQuery(id: number) {
+	return useQuery(orpc.billingRecords.get.queryOptions({ input: { id } }))
+}
+
 export function useCreateBillingRecordMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(

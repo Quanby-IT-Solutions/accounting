@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import {
 	AlertCircleIcon,
 	CheckmarkCircle02Icon,
+	Eye,
 	File01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
@@ -47,6 +48,7 @@ import {
 	ModuleSearchFilterRow,
 } from "@/features/gam/components/module-primitives"
 
+import { BillingInvoiceDialog } from "./components/billing-invoice-dialog"
 import { RecordModal } from "./components/record-modal"
 
 type BillingTab = "bills" | "collections" | "overdue"
@@ -539,6 +541,7 @@ export default function BillingCollectionsPage() {
 	const [collectionsPageSize, setCollectionsPageSize] = useState(10)
 	const [overduePageSize, setOverduePageSize] = useState(10)
 
+	const [viewingBillId, setViewingBillId] = useState<number | null>(null)
 	const [editingBill, setEditingBill] = useState<BillingRecord | null>(null)
 	const [billForm, setBillForm] = useState<BillFormState>(buildEmptyBillForm())
 	const [billError, setBillError] = useState<string | null>(null)
@@ -660,6 +663,12 @@ export default function BillingCollectionsPage() {
 		setBillForm(buildEmptyBillForm())
 		setBillError(null)
 		setIsBillModalOpen(true)
+	}
+
+	const viewInvoiceAction = {
+		label: "View Billing Invoice",
+		icon: <HugeiconsIcon icon={Eye} className="size-4" />,
+		onClick: (bill: BillingRecord) => setViewingBillId(bill.id),
 	}
 
 	function openEditBill(bill: BillingRecord) {
@@ -994,6 +1003,7 @@ export default function BillingCollectionsPage() {
 															row={record}
 															onEdit={openEditBill}
 															customActions={[
+																viewInvoiceAction,
 																...(record.status === "Draft"
 																	? [
 																			{
@@ -1230,6 +1240,7 @@ export default function BillingCollectionsPage() {
 														<DataTableRowActions
 															row={record}
 															customActions={[
+																viewInvoiceAction,
 																{
 																	label: "Record Collection",
 																	onClick: (target: BillingRecord) => openCollectionModal(target),
@@ -1258,6 +1269,10 @@ export default function BillingCollectionsPage() {
 					</TabsContent>
 				</Tabs>
 			</div>
+
+			{viewingBillId !== null && (
+				<BillingInvoiceDialog id={viewingBillId} onClose={() => setViewingBillId(null)} />
+			)}
 
 			<RecordModal
 				open={isBillModalOpen}
