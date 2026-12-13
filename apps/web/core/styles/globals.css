@@ -17,14 +17,21 @@
 	background-size: calc(100% - 2.5rem) auto;
 }
 
+.invoice-loading-screen .invoice-logo-artwork {
+	color-scheme: dark;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.invoice-logo-artwork {
 		background-image: url("/brand/invoices-ph-horizontal-full.svg");
 		background-size: calc(100% - 2.5rem) auto;
 	}
+
+	.invoice-loading-screen .invoice-logo-artwork {
+		background-image: url("/brand/invoices-ph-horizontal-reversed.svg");
+	}
 }
 
-.invoice-loading-screen .invoice-logo-artwork,
 .invoice-loading-icon {
 	position: relative;
 	display: block;
@@ -40,16 +47,12 @@
 	}
 }
 
-.invoice-loading-screen .invoice-logo-artwork {
-	inline-size: clamp(4.75rem, 10vmin, 6rem);
-
-	&::before {
-		background-image: url("/brand/invoices-ph-icon-reversed.svg");
-	}
+.dark .invoice-loading-icon::before {
+	background-image: url("/brand/invoices-ph-icon-reversed.svg");
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	:is(.invoice-loading-screen .invoice-logo-artwork, .invoice-loading-icon)::before {
+	.invoice-loading-icon::before {
 		animation: invoice-icon-pulse 1.45s ease-in-out infinite;
 	}
 

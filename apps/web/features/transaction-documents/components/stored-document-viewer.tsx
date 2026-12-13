@@ -461,8 +461,8 @@ export function StoredDocumentViewer({
 		}
 	}
 
-	const loading = connected && !error && !fileError && (!documents || selectedReady)
 	if (documentOnly) {
+		const loading = connected && !error && !fileError && (!documents || selectedReady)
 		const message = !connected
 			? "Connect to the internet to load the saved invoice PDF."
 			: error || fileError
@@ -473,13 +473,13 @@ export function StoredDocumentViewer({
 						? `The saved ${label} PDF is being prepared.`
 						: `Loading saved ${label}…`
 		return (
-			<div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-white">
+			<div className="bg-popover flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
 				{ready ? (
 					<iframe
 						title={`Saved ${label} PDF`}
 						data-saved-invoice-preview=""
 						src={`${ready.url}#toolbar=0&navpanes=0&scrollbar=0&view=Fit&zoom=page-fit`}
-						className="h-full min-h-0 w-full flex-1 border-0 bg-white"
+						className="bg-popover h-full min-h-0 w-full flex-1 border-0"
 					/>
 				) : (
 					<div
@@ -488,7 +488,9 @@ export function StoredDocumentViewer({
 					>
 						{loading ? <span aria-hidden="true" className="invoice-loading-icon" /> : null}
 						<p className={loading ? "sr-only" : undefined}>{message}</p>
-						{connected && (error || fileError || documents?.length === 0 || selected) ? (
+						{!loading &&
+						connected &&
+						(error || fileError || documents?.length === 0 || selected) ? (
 							<Button
 								type="button"
 								variant="outline"
@@ -618,17 +620,15 @@ export function StoredDocumentViewer({
 			{ready ? (
 				<iframe
 					title={`Saved ${label} PDF`}
-					data-saved-invoice-preview=""
 					src={`${ready.url}#view=FitH&zoom=page-width`}
 					className="h-[60dvh] min-h-64 w-full rounded-lg border bg-white sm:min-h-[420px]"
 				/>
-			) : loading ? (
+			) : connected && !error && !fileError && (!documents || selectedReady) ? (
 				<div
 					role="status"
-					className="flex min-h-64 items-center justify-center rounded-lg border bg-white"
+					className="bg-muted flex min-h-64 items-center justify-center rounded-lg border text-sm"
 				>
-					<span aria-hidden="true" className="invoice-loading-icon" />
-					<span className="sr-only">Loading saved {label}…</span>
+					Loading saved {label}…
 				</div>
 			) : null}
 		</div>
