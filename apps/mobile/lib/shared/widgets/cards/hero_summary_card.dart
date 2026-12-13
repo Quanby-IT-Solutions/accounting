@@ -23,6 +23,7 @@ class HeroSummaryCard extends StatelessWidget {
     this.semanticsLabel,
     this.message,
     this.chart,
+    this.announce = false,
   });
 
   /// What the figure is ("Net invoiced"), shown in sentence case.
@@ -53,6 +54,10 @@ class HeroSummaryCard extends StatelessWidget {
   /// A drawing under the figure, such as a [CompositionBar].
   final Widget? chart;
 
+  /// Whether a screen reader is told when the figure changes, as when a
+  /// chart under it picks a day. Needs [semanticsLabel].
+  final bool announce;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -77,6 +82,7 @@ class HeroSummaryCard extends StatelessWidget {
             children: [
               _Summary(
                 label: semanticsLabel,
+                announce: announce,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -166,9 +172,14 @@ class HeroSummaryCard extends StatelessWidget {
 }
 
 class _Summary extends StatelessWidget {
-  const _Summary({required this.label, required this.child});
+  const _Summary({
+    required this.label,
+    required this.child,
+    this.announce = false,
+  });
 
   final String? label;
+  final bool announce;
   final Widget child;
 
   @override
@@ -177,6 +188,7 @@ class _Summary extends StatelessWidget {
       : Semantics(
           container: true,
           label: label,
+          liveRegion: announce ? true : null,
           excludeSemantics: true,
           child: child,
         );

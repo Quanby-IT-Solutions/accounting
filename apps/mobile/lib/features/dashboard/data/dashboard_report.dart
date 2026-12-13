@@ -179,10 +179,48 @@ class ReportRow {
   final bool includedInTotals;
 }
 
+/// One Manila day of the period (`analytics.daily`, DSH-3). The server
+/// lists only days with at least one issued invoice. Amounts stay decimal
+/// strings (P05).
+class ReportDay {
+  const ReportDay({
+    required this.date,
+    required this.netInvoiced,
+    required this.appliedPayments,
+    required this.issuedCount,
+  });
+
+  final BusinessDate date;
+  final String netInvoiced;
+
+  /// Settled on that day's invoices, including withholding.
+  final String appliedPayments;
+  final int issuedCount;
+}
+
+/// The server's settlement figures and per-day series for the period
+/// (`analytics`, DSH-3). Older servers leave it out.
+class ReportAnalytics {
+  const ReportAnalytics({
+    required this.appliedPayments,
+    required this.fullySettledCount,
+    required this.openBalanceCount,
+    required this.daily,
+  });
+
+  final String appliedPayments;
+  final int fullySettledCount;
+  final int openBalanceCount;
+
+  /// In date order, one entry per day, at most [maxReportDays].
+  final List<ReportDay> daily;
+}
+
 class DashboardReport {
   const DashboardReport({
     required this.generatedAt,
     required this.totals,
+    this.analytics,
     this.rows = const [],
     this.rowLimit = previewRowLimit,
     this.truncated = false,
@@ -190,6 +228,9 @@ class DashboardReport {
 
   final DateTime generatedAt;
   final ReportTotals totals;
+
+  /// Null when the server sent none: the dashboard then draws no chart.
+  final ReportAnalytics? analytics;
 
   /// The first matching invoices, at most [rowLimit] (DSH-2). They come from
   /// the same request, and so the same filters, as [totals].
@@ -247,6 +288,9 @@ DashboardReport parseDashboardReport(Object? body) {
     truncated: truncated,
     rows: [for (final row in rows) parseReportRow(row)],
     generatedAt: generatedAt,
+    analytics: body['analytics'] == null
+        ? null
+        : parseReportAnalytics(body['analytics']),
     totals: ReportTotals(
       recordCount: count('recordCount'),
       issuedCount: count('issuedCount'),
@@ -259,6 +303,55 @@ DashboardReport parseDashboardReport(Object? body) {
       outstanding: money('outstanding'),
       tenderRefunds: money('tenderRefunds'),
     ),
+  );
+}
+
+/// The analytics block, strictly: a figure that is not a decimal string, a
+/// date that is not one, a day listed twice or more days than a period can
+/// hold makes the whole report "failed".
+ReportAnalytics parseReportAnalytics(Object? analytics) {
+  if (analytics is! Map) throw const MalformedReport();
+  String money(Map<Object?, Object?> from, String key) {
+    final value = from[key];
+    if (value is String && isDecimalString(value)) return value;
+    throw const MalformedReport();
+  }
+
+  int count(String key) {
+    final value = analytics[key];
+    if (value is int && value >= 0) return value;
+    throw const MalformedReport();
+  }
+
+  final daily = analytics['daily'];
+  if (daily is! List || daily.length > maxReportDays) {
+    throw const MalformedReport();
+  }
+  final days = <ReportDay>[];
+  final seen = <BusinessDate>{};
+  for (final day in daily) {
+    if (day is! Map) throw const MalformedReport();
+    final issueDate = day['issueDate'];
+    final date = issueDate is String ? BusinessDate.tryParse(issueDate) : null;
+    final issued = day['issuedCount'];
+    if (date == null || !seen.add(date) || issued is! int || issued < 1) {
+      throw const MalformedReport();
+    }
+    days.add(
+      ReportDay(
+        date: date,
+        netInvoiced: money(day, 'netInvoiced'),
+        appliedPayments: money(day, 'appliedPayments'),
+        issuedCount: issued,
+      ),
+    );
+  }
+  days.sort((a, b) => a.date.compareTo(b.date));
+  return ReportAnalytics(
+    appliedPayments: money(analytics, 'appliedPayments'),
+    fullySettledCount: count('fullySettledCount'),
+    openBalanceCount: count('openBalanceCount'),
+    daily: days,
   );
 }
 

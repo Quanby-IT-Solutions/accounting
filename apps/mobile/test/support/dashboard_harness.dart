@@ -59,6 +59,10 @@ class ReportServer implements HttpClientAdapter {
   List<Map<String, Object?>> rows = [reportRow(1), reportRow(2)];
   bool truncated = false;
 
+  /// The `analytics` block (DSH-3); left out of the answer when null, as an
+  /// older server does.
+  Map<String, Object?>? analytics;
+
   /// What the CSV route answers; [csvStatus] other than 200 is a refusal.
   int csvStatus = 200;
   bool csvOffline = false;
@@ -114,6 +118,7 @@ class ReportServer implements HttpClientAdapter {
       return _json({
         'generatedAt': '2026-12-09T23:47:00.000Z',
         'totals': totals,
+        'analytics': ?analytics,
         'rows': rows,
         'rowLimit': 100,
         'truncated': truncated,
@@ -196,6 +201,8 @@ Future<ProviderContainer> pumpDashboard(
   Access? access,
   Size size = const Size(800, 2400),
   double textScale = 1,
+  ThemeData? theme,
+  bool disableAnimations = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -224,10 +231,12 @@ Future<ProviderContainer> pumpDashboard(
     UncontrolledProviderScope(
       container: c,
       child: MaterialApp(
+        theme: theme,
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(textScale),
+            disableAnimations: disableAnimations ? true : null,
+          ),
           child: child!,
         ),
         home: const Scaffold(body: DashboardScreen()),
