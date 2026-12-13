@@ -6,11 +6,15 @@ import { APPLICANT_ONBOARDING_PATH } from "@repo/contracts/applicant-onboarding"
 import type { DBClient } from "@repo/db/client"
 import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
 
-import { getOnboardingAdminAccess } from "./onboarding-admin.js"
+import {
+	getOnboardingAdminAccess,
+	isDesignatedGoogleOnboardingReviewer,
+} from "./onboarding-admin.js"
 
 type SessionPayload = {
 	user: {
 		id: string
+		email?: unknown
 		companyId?: unknown
 		role?: unknown
 		isAdmin?: unknown
@@ -27,7 +31,9 @@ export async function projectWorkspaceSession<T extends SessionPayload>(
 	payload: T
 ) {
 	const { restrictedRedirectPath, ...visibleUser } = payload.user
-	const onboardingRequired = restrictedRedirectPath === APPLICANT_ONBOARDING_PATH
+	const onboardingRequired =
+		restrictedRedirectPath === APPLICANT_ONBOARDING_PATH &&
+		!isDesignatedGoogleOnboardingReviewer(payload.user)
 	const homeCompanyId = typeof payload.user.companyId === "string" ? payload.user.companyId : null
 	const homeRole = payload.user.role
 	if (homeRole !== "super_administrator" && homeRole !== "accountant") {

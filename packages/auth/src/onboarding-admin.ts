@@ -2,6 +2,28 @@ function hasListedUser(list: string | undefined, userId: string | null | undefin
 	return Boolean(userId && list?.split(",").some(entry => entry.trim() === userId))
 }
 
+type ReviewerIdentity = {
+	id: string
+	email?: unknown
+	emailVerified?: unknown
+	companyId?: unknown
+}
+
+/** A designated Google identity can review while its applicant record stays intact. */
+export function isDesignatedGoogleOnboardingReviewer(user: ReviewerIdentity): boolean {
+	const [reviewerId, reviewerEmail, extra] =
+		process.env.ONBOARDING_GOOGLE_REVIEWER_IDENTITY?.trim().split(":") ?? []
+	return (
+		extra === undefined &&
+		user.id === reviewerId &&
+		user.emailVerified === true &&
+		user.companyId === null &&
+		typeof user.email === "string" &&
+		reviewerEmail?.toLowerCase() === user.email.toLowerCase() &&
+		hasListedUser(process.env.ONBOARDING_ADMIN_USER_IDS, user.id)
+	)
+}
+
 /** Dedicated reviewers have no tenant or platform authority. */
 export function getOnboardingAdminAccess(
 	userId: string | null | undefined,

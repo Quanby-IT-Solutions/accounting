@@ -1,7 +1,10 @@
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common"
 import { eq } from "drizzle-orm"
 
-import { getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
+import {
+	getOnboardingAdminAccess,
+	isDesignatedGoogleOnboardingReviewer,
+} from "@repo/auth/onboarding-admin"
 import { APPLICANT_ONBOARDING_PATH } from "@repo/contracts/applicant-onboarding"
 import { createDBClient } from "@repo/db/client"
 import { users } from "@repo/db/schema"
@@ -68,7 +71,9 @@ export async function requireHomeActor(
 	const { restrictedRedirectPath, ...homeActor } = actor
 	return {
 		...homeActor,
-		onboardingRequired: restrictedRedirectPath === APPLICANT_ONBOARDING_PATH,
+		onboardingRequired:
+			restrictedRedirectPath === APPLICANT_ONBOARDING_PATH &&
+			!isDesignatedGoogleOnboardingReviewer(actor),
 	}
 }
 

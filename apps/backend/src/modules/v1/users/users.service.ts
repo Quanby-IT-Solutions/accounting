@@ -13,6 +13,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
+import { isDesignatedGoogleOnboardingReviewer } from "@repo/auth/onboarding-admin"
 import {
 	ACCOUNTANT_APP_ROUTE_PATHS,
 	APP_ROUTE_PATHS,
@@ -1430,6 +1431,8 @@ export class UsersService {
 			throw new BadRequestException("Current password is required")
 		const user = await this.findOne(id)
 		if (!selfService) assertManagedCompanyUser(actor, user)
+		if (isDesignatedGoogleOnboardingReviewer(user))
+			throw new ForbiddenException("This onboarding reviewer signs in with Google.")
 		const account = selfService
 			? await this.verifyCurrentPassword(actor.id, options.currentPassword!)
 			: await this.getCredentialAccount(id)
@@ -1593,8 +1596,9 @@ export class UsersService {
 
 	private async allowsEmailPasswordRecovery(
 		db: Pick<DbTransaction, "select">,
-		user: Pick<UserRow, "id" | "emailVerified" | "restrictedRedirectPath">
+		user: Pick<UserRow, "id" | "email" | "companyId" | "emailVerified" | "restrictedRedirectPath">
 	) {
+		if (isDesignatedGoogleOnboardingReviewer(user)) return false
 		if (user.emailVerified !== false) return true
 		if (user.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH) return false
 		// The application also identifies public sign-ups after workspace approval.

@@ -1,6 +1,8 @@
 import { createEnv } from "@t3-oss/env-core"
 import { z } from "zod"
 
+import { ApplicantUserIdSchema } from "@repo/contracts/applicant-onboarding"
+
 /**
  * Type-safe environment variable validation for Backend API
  *
@@ -110,6 +112,18 @@ export const env = createEnv({
 
 		// Applicant review: unset retains platform review, an explicit empty list grants nobody.
 		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
+		ONBOARDING_GOOGLE_REVIEWER_IDENTITY: z
+			.string()
+			.trim()
+			.refine(value => {
+				const [userId, email, extra] = value.split(":")
+				return (
+					extra === undefined &&
+					ApplicantUserIdSchema.safeParse(userId).success &&
+					z.email().safeParse(email).success
+				)
+			}, "Expected an existing user ID and verified email in user-id:email format")
+			.optional(),
 
 		// Transactional email (optional)
 		RESEND_API_KEY: z.string().optional(),
