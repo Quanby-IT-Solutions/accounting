@@ -256,7 +256,10 @@ class FlexThemeConfig {
       ),
       bottomSheetTheme: base.bottomSheetTheme.copyWith(
         shape: const RoundedRectangleBorder(borderRadius: AppRadii.sheetRadius),
-        backgroundColor: colors.surface,
+        // UX-004: in Dark a sheet is one step above the page.
+        backgroundColor: colors.brightness == Brightness.dark
+            ? colors.surfaceContainerLow
+            : colors.surface,
         surfaceTintColor: Colors.transparent,
       ),
       dialogTheme: base.dialogTheme.copyWith(
