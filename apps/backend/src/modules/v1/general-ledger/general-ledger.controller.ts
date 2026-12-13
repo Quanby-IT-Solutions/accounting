@@ -1,4 +1,5 @@
 import {
+	BadRequestException,
 	Controller,
 	Get,
 	Header,
@@ -12,6 +13,8 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { GetGlLedgerBookSchema } from "@repo/contracts/src/modules/v1/general-ledger/general-ledger.schema"
+
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
@@ -20,6 +23,29 @@ import { GeneralLedgerService } from "./general-ledger.service"
 @Controller()
 export class GeneralLedgerController {
 	constructor(private readonly service: GeneralLedgerService) {}
+
+	@Get("general-ledger/book.pdf")
+	@Version("1")
+	@Header("Cache-Control", "private, no-store")
+	@RequireAnyPage("/accounting/general-ledger")
+	async accountBookPdf(@Query() query: Record<string, unknown>, @Session() session: UserSession) {
+		const queryNumber = (value: unknown) =>
+			typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value
+		const input = GetGlLedgerBookSchema.safeParse({
+			...query,
+			year: queryNumber(query.year),
+			month: queryNumber(query.month),
+			hideInactive:
+				query.hideInactive === "true" || query.hideInactive === "false"
+					? query.hideInactive === "true"
+					: query.hideInactive,
+		})
+		if (!input.success) throw new BadRequestException("Invalid General Ledger book filters.")
+		return new StreamableFile(await this.service.accountBookPdf(input.data, session.user.id), {
+			type: "application/pdf",
+			disposition: 'attachment; filename="general-ledger.pdf"',
+		})
+	}
 
 	@Get("general-ledger/journal-entries/:id/voucher.pdf")
 	@Version("1")

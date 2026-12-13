@@ -199,11 +199,7 @@ export function buildLedgerBook(input: {
 				ref: "GJ",
 				amount: money(Math.abs(openingNet)),
 			}
-			if (
-				(account.normalBalance === "debit" && openingNet > 0) ||
-				(account.normalBalance === "credit" && openingNet < 0)
-			)
-				debitLines.push(line)
+			if (openingNet > 0) debitLines.push(line)
 			else creditLines.push(line)
 		}
 		const groups = new Map<

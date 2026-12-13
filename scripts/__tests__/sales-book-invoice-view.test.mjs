@@ -88,6 +88,7 @@ function row(id, invoiceId, overrides = {}) {
 		sourceInvoiceId: invoiceId,
 		postingStatus: "posted",
 		canonicalJournalEntryId: id + 100,
+		postedAccounts: [],
 		reversalOfId: null,
 		description: `Test journal entry ${id}`,
 		taxTreatment: "vatable",
@@ -138,12 +139,13 @@ function mount(records, kind = "sales-book-journal") {
 		cleanups = [],
 		effects = [],
 		writes = [],
-		navigation = []
+		navigation = [],
+		downloads = []
 	let cursor = 0,
 		effectCursor = 0,
 		tree,
 		dirty = false
-	const searchParams = new URLSearchParams()
+	let searchParams = new URLSearchParams()
 	const react = {
 		useRef(initial) {
 			const index = cursor++
@@ -196,11 +198,22 @@ function mount(records, kind = "sales-book-journal") {
 			"next/navigation": {
 				useRouter: () => ({
 					push: value => navigation.push(value),
-					replace: value => navigation.push(value),
+					replace: value => {
+						navigation.push(value)
+						searchParams = new URLSearchParams(value.split("?")[1])
+					},
 				}),
 				useSearchParams: () => searchParams,
 			},
 			"sonner": { toast: { success() {}, error() {} } },
+			"@/features/accounting-fmis/lib/accounting-report-download": {
+				downloadAccountingCsv(fileName, columns, rows) {
+					downloads.push({ format: "csv", fileName, columns, rows })
+				},
+				async downloadAccountingPdf(report) {
+					downloads.push({ format: "pdf", ...report })
+				},
+			},
 			"../api/use-looseleaf-books": {
 				useLooseleafBooksQuery: () => ({
 					data: {
@@ -238,11 +251,18 @@ function mount(records, kind = "sales-book-journal") {
 	return {
 		writes,
 		navigation,
+		downloads,
 		get nodes() {
 			return nodes(tree)
 		},
 		get text() {
 			return text(tree)
+		},
+		press(label) {
+			const button = nodes(tree).find(node => node.type === "Button" && text(node) === label)
+			assert.ok(button, `Book has a ${label} button`)
+			button.props.onClick()
+			flush()
 		},
 		view(record) {
 			const action = nodes(tree).find(
@@ -550,6 +570,66 @@ test("Cash Disbursements View selects proof by the exact journal entry and its t
 		page.close()
 		assert.equal(page.nodes.filter(node => node.type === "PaymentProofAttachmentViewer").length, 0)
 	}
+	assert.equal(page.writes.length, 0)
+})
+
+test("cash and check views isolate displayed rows, totals, proof previews, and downloaded books", () => {
+	const methods = ["cash", "check", "ada", "bank_transfer", null]
+	const records = methods.map((paymentMethod, index) =>
+		purchase(30 + index, 701, {
+			journalKind: "cash_disbursements",
+			paymentMethod,
+			paymentReference: `PAYMENT-${index}`,
+			sourcePaymentVoucherId: 90 + index,
+			grossAmount: ((index + 1) * 100).toFixed(2),
+		})
+	)
+	const page = mount(records, "cash-disbursements-journal")
+	const expectedViewLabels = records.map(record => `View ${record.referenceNo}`)
+	const viewButtons = () =>
+		page.nodes
+			.map(node => node.props?.["aria-label"])
+			.filter(label => expectedViewLabels.includes(label))
+	const summary = () => page.nodes.find(node => node.type === "FinanceSummaryStrip").props.items
+	assert.equal(viewButtons().length, 5)
+	assert.ok(page.nodes.some(node => node.type === "EJournalExportButton"))
+	page.view(records[1])
+	assert.ok(page.nodes.some(node => node.type === "PaymentProofAttachmentViewer"))
+
+	page.press("Cash only")
+	assert.equal(page.navigation.at(-1), "/accounting/cash-disbursements-journal?instrument=cash")
+	assert.equal(viewButtons().join(), `View ${records[0].referenceNo}`)
+	assert.equal(summary()[0].value, 1)
+	assert.match(String(summary()[1].value), /100\.00/)
+	assert.ok(!page.nodes.some(node => node.type === "PaymentProofAttachmentViewer"))
+	assert.ok(!page.nodes.some(node => node.type === "EJournalExportButton"))
+	page.press("Download CSV")
+	page.press("Download PDF")
+	assert.equal(page.downloads.length, 2)
+	for (const download of page.downloads) {
+		assert.equal(download.fileName, "cash-only-disbursements-journal")
+		assert.equal(download.rows.length, 1)
+		assert.equal(download.rows[0][1], records[0].referenceNo)
+		assert.equal(download.rows[0][4], "PAYMENT-0")
+	}
+	assert.match(page.downloads[1].title, /\(Cash only\)$/)
+	page.view(records[0])
+	assert.equal(
+		page.nodes.find(node => node.type === "PaymentProofAttachmentViewer").props.bookSourceId,
+		records[0].id
+	)
+	page.close()
+
+	page.press("Check Disbursements Journal")
+	assert.equal(page.navigation.at(-1), "/accounting/cash-disbursements-journal?instrument=check")
+	assert.equal(viewButtons().join(), `View ${records[1].referenceNo}`)
+	assert.ok(!page.nodes.some(node => node.type === "EJournalExportButton"))
+	page.press("Download CSV")
+	assert.equal(page.downloads.at(-1).fileName, "check-disbursements-journal")
+	assert.equal(page.downloads.at(-1).rows[0][4], "PAYMENT-1")
+	page.press("All Disbursements")
+	assert.equal(viewButtons().length, records.length)
+	assert.ok(page.nodes.some(node => node.type === "EJournalExportButton"))
 	assert.equal(page.writes.length, 0)
 })
 

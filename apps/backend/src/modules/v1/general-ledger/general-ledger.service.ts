@@ -28,7 +28,7 @@ import {
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { publicCompanyTin } from "@/common/company/company-identity"
-import { buildAccountingForm } from "@/common/documents/accounting-form"
+import { buildAccountingForm, type AccountingForm } from "@/common/documents/accounting-form"
 import {
 	normalizeProviderSoftwareName,
 	SOFTWARE_NAME,
@@ -44,7 +44,7 @@ import { derivePostingPeriod } from "@/modules/v1/accounting-engine/canonical-po
 import { businessDateKey, businessTimestamp } from "@/modules/v1/sales-controls/business-day"
 
 import { generalJournalScope } from "./general-journal-scope"
-import { buildLedgerBook } from "./ledger-book"
+import { buildLedgerBook, type LedgerBookLine } from "./ledger-book"
 
 type ChartAccountOutput = V1Outputs["glChartAccounts"]["list"][number]
 type ChartAccountListInput = NonNullable<V1Inputs["glChartAccounts"]["list"]>
@@ -71,6 +71,7 @@ type AccountBalanceTrendInput = NonNullable<V1Inputs["glAccountBalances"]["trend
 
 type AccountLedgerOutput = V1Outputs["glAccountBalances"]["ledger"]
 type AccountLedgerInput = V1Inputs["glAccountBalances"]["ledger"]
+type AccountBookInput = V1Inputs["glAccountBalances"]["book"]
 type LedgerLineOutput = AccountLedgerOutput["lines"][number]
 type SourceTrace = LedgerLineOutput["source"]
 type LedgerReadResult = {
@@ -129,7 +130,7 @@ type SourceTraceRow = DimensionRefs & {
 	sourceReference: string | null
 }
 
-function voucherTaxRegistration(company: {
+function printTaxRegistration(company: {
 	tin: string
 	branchCode: string
 	businessTaxRegime: (typeof companies.$inferSelect)["businessTaxRegime"]
@@ -145,9 +146,119 @@ function voucherTaxRegistration(company: {
 	return `TIN ${number}`
 }
 
+function printSoftware(company: { softwareName: string | null; softwareVersion: string | null }) {
+	const name = normalizeProviderSoftwareName(company.softwareName?.trim() || SOFTWARE_NAME)
+	const version =
+		process.env.APP_VERSION?.trim() ||
+		company.softwareVersion?.trim() ||
+		process.env.npm_package_version?.trim()
+	return version ? `${name}, version ${version}` : name
+}
+
+function bookPdfAmount(amount: string) {
+	return amount.replace(/\B(?=(\d{3})+\.)/g, ",")
+}
+
+function bookPdfLine(line?: LedgerBookLine) {
+	return line
+		? [line.dateLabel, line.particular, line.ref, bookPdfAmount(line.amount)]
+		: ["", "", "", ""]
+}
+
 @Injectable()
 export class GeneralLedgerService {
 	private readonly db = createDBClient()
+
+	private readPrintOrganization(companyId: string) {
+		return this.db
+			.select({
+				name: companies.legalName,
+				address: companies.businessAddress,
+				tin: companies.tin,
+				branchCode: companies.branchCode,
+				businessTaxRegime: companies.businessTaxRegime,
+				softwareName: systemProviderProfile.softwareName,
+				softwareVersion: systemProviderProfile.softwareVersion,
+			})
+			.from(companies)
+			.leftJoin(
+				systemProviderProfile,
+				and(eq(systemProviderProfile.id, "quanby"), eq(systemProviderProfile.isPlaceholder, false))
+			)
+			.where(eq(companies.id, companyId))
+	}
+
+	async accountBookPdf(input: AccountBookInput, actorId: string) {
+		const companyId = await this.resolveUserCompanyId(actorId)
+		const [sections, [company], [actor]] = await Promise.all([
+			this.readCompanyAccountBook(input, companyId),
+			this.readPrintOrganization(companyId),
+			this.db.select({ name: users.name }).from(users).where(eq(users.id, actorId)).limit(1),
+		])
+		if (!company) throw new NotFoundException("Organization not found.")
+		const rows: AccountingForm["rows"] = []
+		for (const section of sections) {
+			rows.push({ heading: `${section.accountCode} - ${section.accountName}` })
+			const lineCount = Math.max(section.debitLines.length, section.creditLines.length)
+			for (let index = 0; index < lineCount; index++) {
+				rows.push([
+					...bookPdfLine(section.debitLines[index]),
+					...bookPdfLine(section.creditLines[index]),
+				])
+			}
+			rows.push([
+				"",
+				"Debit total",
+				"",
+				bookPdfAmount(section.debitTotal),
+				"",
+				"Credit total",
+				"",
+				bookPdfAmount(section.creditTotal),
+			])
+			const ending = [
+				section.endingDateLabel,
+				"Ending balance",
+				"",
+				bookPdfAmount(section.endingBalance),
+			]
+			const blank = bookPdfLine()
+			rows.push(section.endingSide === "debit" ? [...ending, ...blank] : [...blank, ...ending])
+		}
+		if (!rows.length) rows.push({ heading: "No accounts match the selected filters." })
+		const month = input.month ? `-${String(input.month).padStart(2, "0")}` : ""
+		const accountRange =
+			input.accountFrom || input.accountTo
+				? `${input.accountFrom ?? "First account"} to ${input.accountTo ?? "Last account"}`
+				: undefined
+		return buildAccountingForm({
+			title: "General Ledger",
+			organization: company.name,
+			address: company.address,
+			registration: printTaxRegistration(company),
+			layout: "landscape",
+			fields: [
+				["Period", `${input.year}${month}`],
+				["Account", input.accountCode ?? accountRange ?? "All accounts"],
+				["Search", input.search],
+				["Currency", "PHP"],
+				["Software", printSoftware(company)],
+				["Generated by", actor?.name ? `${actor.name} (${actorId})` : actorId],
+				["Generated at", businessTimestamp(new Date())],
+			],
+			columns: [
+				{ label: "Date", width: 54 },
+				{ label: "Debit particulars", width: 211 },
+				{ label: "Ref.", width: 30 },
+				{ label: "Debit", width: 85, right: true },
+				{ label: "Date", width: 54 },
+				{ label: "Credit particulars", width: 211 },
+				{ label: "Ref.", width: 30 },
+				{ label: "Credit", width: 85, right: true },
+			],
+			rows,
+		})
+	}
 
 	async generalJournalPdf(actorId: string, search?: string) {
 		const companyId = await this.resolveUserCompanyId(actorId)
@@ -208,25 +319,7 @@ export class GeneralLedgerService {
 		].filter((person): person is string => Boolean(person))
 		const [[entry], [company], people] = await Promise.all([
 			this.hydrateJournalEntries([row]),
-			this.db
-				.select({
-					name: companies.legalName,
-					address: companies.businessAddress,
-					tin: companies.tin,
-					branchCode: companies.branchCode,
-					businessTaxRegime: companies.businessTaxRegime,
-					softwareName: systemProviderProfile.softwareName,
-					softwareVersion: systemProviderProfile.softwareVersion,
-				})
-				.from(companies)
-				.leftJoin(
-					systemProviderProfile,
-					and(
-						eq(systemProviderProfile.id, "quanby"),
-						eq(systemProviderProfile.isPlaceholder, false)
-					)
-				)
-				.where(eq(companies.id, companyId)),
+			this.readPrintOrganization(companyId),
 			this.db
 				.select({ id: users.id, name: users.name })
 				.from(users)
@@ -236,19 +329,12 @@ export class GeneralLedgerService {
 		const names = new Map(people.map(person => [person.id, person.name]))
 		const signerName = (signer: string | null) => (signer ? names.get(signer) : undefined)
 		const generatorName = names.get(actorId)
-		const softwareName = normalizeProviderSoftwareName(
-			company.softwareName?.trim() || SOFTWARE_NAME
-		)
-		const softwareVersion =
-			process.env.APP_VERSION?.trim() ||
-			company.softwareVersion?.trim() ||
-			process.env.npm_package_version?.trim()
 		const posted = entry.status === "Posted" || entry.status === "Reversed"
 		return buildAccountingForm({
 			title: "Journal Entry Voucher",
 			organization: company.name,
 			address: company.address,
-			registration: voucherTaxRegistration(company),
+			registration: printTaxRegistration(company),
 			status: entry.status.toUpperCase(),
 			fields: [
 				["JEV number", entry.referenceNo],
@@ -282,12 +368,7 @@ export class GeneralLedgerService {
 				["Notes", entry.notes],
 				["Posted by", row.postedAt ? signerName(row.postedById) : null],
 				["Posted on", row.postedAt ? businessTimestamp(row.postedAt) : null],
-				[
-					"Software",
-					[softwareName, softwareVersion && `version ${softwareVersion}`]
-						.filter(Boolean)
-						.join(", "),
-				],
+				["Software", printSoftware(company)],
 				["Generated by", generatorName ? `${generatorName} (${actorId})` : actorId],
 				["Generated at", businessTimestamp(generatedAt)],
 			],
@@ -1331,8 +1412,11 @@ export class GeneralLedgerService {
 			)
 	}
 
-	async getAccountBook(input: V1Inputs["glAccountBalances"]["book"], actorId: string) {
-		const companyId = await this.resolveUserCompanyId(actorId)
+	async getAccountBook(input: AccountBookInput, actorId: string) {
+		return this.readCompanyAccountBook(input, await this.resolveUserCompanyId(actorId))
+	}
+
+	private async readCompanyAccountBook(input: AccountBookInput, companyId: string) {
 		const accounts = await this.db
 			.select({
 				accountCode: chartOfAccounts.accountCode,
@@ -1366,7 +1450,7 @@ export class GeneralLedgerService {
 				and(
 					eq(glJournalEntries.companyId, companyId),
 					inArray(glJournalEntries.status, ["Posted", "Reversed"]),
-					lt(glJournalEntries.entryDate, this.parseFilterDate(`${input.year + 1}-01-01`))
+					lt(glJournalEntries.entryDate, this.parseFilterDate(`${input.year}-12-31`, true))
 				)
 			)
 		return buildLedgerBook({

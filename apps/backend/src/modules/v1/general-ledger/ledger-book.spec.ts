@@ -217,4 +217,26 @@ describe("monthly general ledger book", () => {
 			buildLedgerBook({ ...base, search: "cr-55" }).map(section => section.accountCode)
 		).toEqual(["1200"])
 	})
+
+	it("carries a credit opening balance on the credit side of a monthly ledger", () => {
+		const [sales] = buildLedgerBook({
+			year: 2024,
+			month: 2,
+			accountCode: "4000",
+			accounts,
+			movements: [
+				{ accountCode: "4000", entryDate: "2024-01-15", debit: 0, credit: 150 },
+				{ accountCode: "4000", entryDate: "2024-02-10", debit: 20, credit: 0 },
+			],
+		})
+		expect(sales?.creditLines).toMatchObject([
+			{ dateLabel: "1-Feb", particular: "Beginning Balance", amount: "150.00" },
+		])
+		expect(sales).toMatchObject({
+			debitTotal: "20.00",
+			creditTotal: "150.00",
+			endingBalance: "130.00",
+			endingSide: "credit",
+		})
+	})
 })

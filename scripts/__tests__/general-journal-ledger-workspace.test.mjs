@@ -28,6 +28,7 @@ function load(path, imports, DateClass = Date) {
 			exports: module.exports,
 			Date: DateClass,
 			Error,
+			URLSearchParams,
 			fetch() {
 				throw new Error("No direct application requests are allowed in this fixture.")
 			},
@@ -502,6 +503,16 @@ test("ledger search, account and period filters each change the book that is on 
 	assert.equal(book().search, "cash")
 	assert.equal(book().month, 2)
 	assert.equal(book().accountCode, "1010")
+	const print = page
+		.nodes()
+		.find(node => node.type === "AccountingPdfButton" && text(node) === "Print PDF")
+	assert.equal(print.props.filename, "general-ledger-1010-2026-02.pdf")
+	const printPath = new URL(print.props.path, "https://accounting.test")
+	assert.equal(printPath.pathname, "/general-ledger/book.pdf")
+	assert.deepEqual(
+		Object.fromEntries(printPath.searchParams),
+		Object.fromEntries(Object.entries(book()).map(([key, value]) => [key, String(value)]))
+	)
 	await page.click("Clear search")
 	assert.equal(book().search, undefined)
 	assert.equal(book().accountCode, "1010")

@@ -83,6 +83,20 @@ const TAX_TREATMENTS = [
 	{ value: "zero_rated", label: "Zero Rated" },
 ] as const
 
+const DISBURSEMENT_VIEWS = [
+	{ instrument: null, label: "All Disbursements", href: "/accounting/cash-disbursements-journal" },
+	{
+		instrument: "cash",
+		label: "Cash only",
+		href: "/accounting/cash-disbursements-journal?instrument=cash",
+	},
+	{
+		instrument: "check",
+		label: "Check Disbursements Journal",
+		href: "/accounting/cash-disbursements-journal?instrument=check",
+	},
+] as const
+
 const BOOK_COLUMN_WIDTHS: Record<string, number> = {
 	debitAccounts: 280,
 	creditAccounts: 280,
@@ -264,7 +278,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 				: "Source invoice"
 	const router = useRouter()
 	const searchParams = useSearchParams()
-	const checkOnly = isCashDisbursements && searchParams.get("instrument") === "check"
+	const requestedInstrument = isCashDisbursements ? searchParams.get("instrument") : null
+	const disbursementInstrument =
+		requestedInstrument === "cash" || requestedInstrument === "check" ? requestedInstrument : null
+	const checkOnly = disbursementInstrument === "check"
+	const cashOnly = disbursementInstrument === "cash"
 	const showDailyCash = isCashReceipts && searchParams.get("view") === "daily"
 	const cashBook = isCashReceipts || isCashDisbursements
 	const title = checkOnly
@@ -272,6 +290,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 		: showDailyCash
 			? "Daily Cash Receipts"
 			: definition.title
+	const description = cashOnly ? "Posted disbursements paid in cash." : definition.description
 	const [search, setSearch] = useState("")
 	const deferredSearch = useDeferredValue(search)
 	const [taxTreatment, setTaxTreatment] = useState("all")
@@ -280,7 +299,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 	const tableShellRef = useRef<HTMLDivElement>(null)
-	const [selected, setSelected] = useState<LooseleafSourceDocument | null>(null)
+	const [selectedRecord, setSelected] = useState<LooseleafSourceDocument | null>(null)
+	const selected =
+		!disbursementInstrument || selectedRecord?.paymentMethod === disbursementInstrument
+			? selectedRecord
+			: null
 	const [editing, setEditing] = useState<LooseleafSourceDocument | null>(null)
 	const [deleting, setDeleting] = useState<LooseleafSourceDocument | null>(null)
 	const [isFormOpen, setIsFormOpen] = useState(false)
@@ -311,8 +334,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	const payload = query.data
 	const records = useMemo(
-		() => (payload?.records ?? []).filter(record => !checkOnly || record.paymentMethod === "check"),
-		[payload?.records, checkOnly]
+		() =>
+			(payload?.records ?? []).filter(
+				record => !disbursementInstrument || record.paymentMethod === disbursementInstrument
+			),
+		[payload?.records, disbursementInstrument]
 	)
 	const dailyRows = useMemo(
 		() => (showDailyCash ? dailyReceiptRows(records) : []),
@@ -365,7 +391,13 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	useEffect(() => {
 		setPage(1)
-	}, [deferredSearch, taxTreatment, dateFrom, dateTo, checkOnly])
+	}, [deferredSearch, taxTreatment, dateFrom, dateTo, disbursementInstrument])
+
+	useEffect(() => {
+		setSelected(current =>
+			!disbursementInstrument || current?.paymentMethod === disbursementInstrument ? current : null
+		)
+	}, [disbursementInstrument])
 
 	useEffect(() => {
 		setPage(current => Math.min(current, totalPages))
@@ -392,9 +424,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	function exportCashBook(asPdf: boolean) {
 		const fileName = checkOnly
 			? "check-disbursements-journal"
-			: showDailyCash
-				? "daily-cash-receipts"
-				: kind
+			: cashOnly
+				? "cash-only-disbursements-journal"
+				: showDailyCash
+					? "daily-cash-receipts"
+					: kind
 		const columns = showDailyCash
 			? ["Date", "Method", "Movements", "Net receipts (PHP)"]
 			: [
@@ -422,7 +456,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 		if (!asPdf) return downloadAccountingCsv(fileName, columns, rows)
 		void downloadAccountingPdf({
 			fileName,
-			title,
+			title: cashOnly ? `${title} (Cash only)` : title,
 			subtitle: payload?.company.legalName,
 			columns,
 			rows,
@@ -501,7 +535,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	if (query.isLoading) {
 		return (
-			<PsmsModulePage title={title} description={definition.description}>
+			<PsmsModulePage title={title} description={description}>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -510,10 +544,10 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	return (
 		<PsmsModulePage
 			title={title}
-			description={definition.description}
+			description={description}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
-					{!checkOnly && !showDailyCash && <EJournalExportButton />}
+					{!disbursementInstrument && !showDailyCash && <EJournalExportButton />}
 					<Button size="sm" className="gap-1.5" onClick={openCreate}>
 						<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
 						New Source Document
@@ -542,22 +576,18 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 				<div className="space-y-4">
 					{cashBook && (
 						<div className="flex flex-wrap gap-2">
-							{isCashDisbursements && (
-								<Button
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										router.replace(
-											checkOnly
-												? "/accounting/cash-disbursements-journal"
-												: "/accounting/cash-disbursements-journal?instrument=check",
-											{ scroll: false }
-										)
-									}
-								>
-									{checkOnly ? "All Disbursements" : "Check Disbursements Journal"}
-								</Button>
-							)}
+							{isCashDisbursements &&
+								DISBURSEMENT_VIEWS.map(view => (
+									<Button
+										key={view.href}
+										size="sm"
+										variant={disbursementInstrument === view.instrument ? "secondary" : "outline"}
+										aria-pressed={disbursementInstrument === view.instrument}
+										onClick={() => router.replace(view.href, { scroll: false })}
+									>
+										{view.label}
+									</Button>
+								))}
 							{isCashReceipts && (
 								<Button
 									size="sm"

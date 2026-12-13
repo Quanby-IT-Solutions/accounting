@@ -217,16 +217,23 @@ function GeneralLedgerContent() {
 	}, [submittedFilters])
 
 	const ledgerQuery = useGlAccountLedgerQuery(ledgerInput, hasAccess)
+	const bookFilters = {
+		year: bookYear,
+		month: bookMonth ?? undefined,
+		accountCode: accountCode === ALL_ACCOUNTS_VALUE ? undefined : accountCode,
+		search: search.trim() || undefined,
+		hideInactive: accountCode === ALL_ACCOUNTS_VALUE,
+	}
 	const bookQuery = useGlLedgerBookQuery(
-		{
-			year: bookYear,
-			month: bookMonth ?? undefined,
-			accountCode: accountCode === ALL_ACCOUNTS_VALUE ? undefined : accountCode,
-			search: search.trim() || undefined,
-			hideInactive: accountCode === ALL_ACCOUNTS_VALUE,
-		},
+		bookFilters,
 		hasAccess && !showSubsidiary && bookYear >= 1900 && bookYear <= 9999
 	)
+	const bookPdfParams = new URLSearchParams()
+	for (const [key, value] of Object.entries(bookFilters)) {
+		if (value !== undefined) bookPdfParams.set(key, String(value))
+	}
+	const bookMonthSuffix = bookMonth ? `-${String(bookMonth).padStart(2, "0")}` : ""
+	const bookFileName = `general-ledger-${bookFilters.accountCode ?? "all-accounts"}-${bookYear}${bookMonthSuffix}`
 	const createEntryMutation = useCreateGlJournalEntryMutation()
 
 	const ledger = ledgerQuery.data
@@ -305,13 +312,7 @@ function GeneralLedgerContent() {
 			toast.message("No posted ledger activity matched the current filters.")
 			return
 		}
-		const month = bookMonth ? `-${String(bookMonth).padStart(2, "0")}` : ""
-		const account = accountCode === ALL_ACCOUNTS_VALUE ? "all-accounts" : accountCode
-		triggerCsvDownload(
-			`general-ledger-${account}-${bookYear}${month}.csv`,
-			ledgerBookCsv(sections),
-			"text/csv"
-		)
+		triggerCsvDownload(`${bookFileName}.csv`, ledgerBookCsv(sections), "text/csv")
 	}
 
 	async function handleFetchLedger(event?: FormEvent<HTMLFormElement>) {
@@ -609,9 +610,12 @@ function GeneralLedgerContent() {
 						<HugeiconsIcon icon={Download01Icon} className="mr-1 size-4" />
 						Export CSV
 					</Button>
-					<Button type="button" size="sm" variant="outline" onClick={() => window.print()}>
-						Print
-					</Button>
+					<AccountingPdfButton
+						path={`/general-ledger/book.pdf?${bookPdfParams}`}
+						filename={`${bookFileName}.pdf`}
+					>
+						Print PDF
+					</AccountingPdfButton>
 				</div>
 			}
 		>

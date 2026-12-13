@@ -5,17 +5,23 @@ export type AccountingForm = {
 	organization: string
 	address?: string
 	registration?: string
+	layout?: "portrait" | "landscape"
 	status?: string
 	fields: Array<[label: string, value: string | null | undefined]>
 	columns: Array<{ label: string; width: number; right?: boolean }>
-	rows: string[][]
+	rows: Array<string[] | { heading: string }>
 	closingFields?: AccountingForm["fields"]
 	signatures?: Array<{ label: string; name?: string }>
 }
 
 export function buildAccountingForm(form: AccountingForm) {
 	return new Promise<Buffer>((resolve, reject) => {
-		const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: form.title } })
+		const doc = new PDFDocument({
+			size: "A4",
+			layout: form.layout ?? "portrait",
+			margin: 40,
+			info: { Title: form.title },
+		})
 		const chunks: Buffer[] = []
 		doc.on("data", chunk => chunks.push(Buffer.from(chunk)))
 		doc.on("end", () => resolve(Buffer.concat(chunks)))
@@ -23,6 +29,7 @@ export function buildAccountingForm(form: AccountingForm) {
 		const margin = 40
 		const width = doc.page.width - margin * 2
 		const pageBottom = doc.page.height - margin
+		const columnLabels = form.columns.map(column => column.label)
 		const field = ([label, value]: AccountingForm["fields"][number]) =>
 			value && doc.font("Helvetica").fontSize(10).text(`${label}: ${value}`, margin, doc.y)
 		const drawRow = (values: string[], heading = false) => {
@@ -36,11 +43,7 @@ export function buildAccountingForm(form: AccountingForm) {
 			const rowHeight = Math.min(lineHeight + 12, pageBottom - margin - 26)
 			if (doc.y + rowHeight > pageBottom) {
 				doc.addPage()
-				if (!heading)
-					drawRow(
-						form.columns.map(column => column.label),
-						true
-					)
+				if (!heading) drawRow(columnLabels, true)
 				doc.font(heading ? "Helvetica-Bold" : "Helvetica").fontSize(9)
 			}
 			const y = doc.y
@@ -78,11 +81,28 @@ export function buildAccountingForm(form: AccountingForm) {
 		doc.moveDown()
 		form.fields.forEach(field)
 		doc.moveDown()
-		drawRow(
-			form.columns.map(column => column.label),
-			true
-		)
-		for (const row of form.rows) drawRow(row)
+		drawRow(columnLabels, true)
+		for (const row of form.rows) {
+			if (Array.isArray(row)) {
+				drawRow(row)
+				continue
+			}
+			doc.font("Helvetica-Bold").fontSize(10)
+			const height = doc.heightOfString(row.heading, { width: width - 10 }) + 12
+			if (doc.y + height + 24 > pageBottom) {
+				doc.addPage()
+				drawRow(columnLabels, true)
+			}
+			const y = doc.y
+			doc.rect(margin, y, width, height).fill("#f5f7fa")
+			doc
+				.fillColor("#172230")
+				.font("Helvetica-Bold")
+				.fontSize(10)
+				.text(row.heading, margin + 5, y + 6, { width: width - 10 })
+			doc.x = margin
+			doc.y = y + height
+		}
 		doc.moveDown()
 		form.closingFields?.forEach(field)
 		if (form.signatures?.length) {
