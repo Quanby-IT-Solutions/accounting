@@ -7,7 +7,11 @@ import {
 	type AppRoutePath,
 } from "@repo/contracts"
 
+import { getSession } from "@/services/better-auth/auth-server"
+
+import { extractAppRoleOrDefault } from "./app-access"
 import { getCookieHeader } from "./cookie-utils"
+import { canAccessRouteForUser } from "./route-access"
 import { getApiUrl } from "./utils"
 
 export type UserRouteAccess = {
@@ -60,3 +64,14 @@ export async function loadUserRouteAccess(
 }
 
 export const getUserRouteAccess = cache(loadUserRouteAccess)
+
+export async function canCurrentUserAccessRoute(route: AppRoutePath) {
+	const session = await getSession()
+	if (!session) return false
+	const { user } = session
+	const isAdmin = "isAdmin" in user && user.isAdmin === true
+	const companyId =
+		"companyId" in user && typeof user.companyId === "string" ? user.companyId : null
+	const { allowedRoutes } = await getUserRouteAccess(user.id, isAdmin, companyId)
+	return canAccessRouteForUser(extractAppRoleOrDefault(user), route, allowedRoutes)
+}

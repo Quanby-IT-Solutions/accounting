@@ -210,7 +210,11 @@ const EMPTY_INV: InvForm = {
 
 export default function PurchaseDocumentsWorkspace({
 	documentKind = "invoice",
-}: { documentKind?: "invoice" | "purchase_order" } = {}) {
+	canAccessPayments,
+}: {
+	documentKind?: "invoice" | "purchase_order"
+	canAccessPayments: boolean
+}) {
 	const isPurchaseOrder = documentKind === "purchase_order"
 	const { data: session, isPending } = authClient.useSession()
 	const user = session?.user as
@@ -1103,13 +1107,16 @@ export default function PurchaseDocumentsWorkspace({
 						</Button>
 					)}
 					{isVoucherTab ? (
-						<Button
-							size="sm"
-							nativeButton={false}
-							render={<Link href="/accounting/payments?create=1" />}
-						>
-							Prepare Voucher in Payments
-						</Button>
+						canAccessPayments &&
+						canWrite && (
+							<Button
+								size="sm"
+								nativeButton={false}
+								render={<Link href="/accounting/payments?create=1" />}
+							>
+								Prepare Voucher in Payments
+							</Button>
+						)
 					) : (
 						<>
 							<Button
@@ -1523,7 +1530,7 @@ export default function PurchaseDocumentsWorkspace({
 																	Approve Voucher
 																</Button>
 															) : null}
-															{v.status === "approved" && (
+															{v.status === "approved" && canAccessPayments && (
 																<Button
 																	size="sm"
 																	variant="outline"
@@ -1536,7 +1543,7 @@ export default function PurchaseDocumentsWorkspace({
 																	Open in Payments
 																</Button>
 															)}
-															{v.status === "paid" ? (
+															{v.status === "paid" && canAccessPayments && canWrite ? (
 																<Button
 																	type="button"
 																	size="sm"
@@ -1546,6 +1553,14 @@ export default function PurchaseDocumentsWorkspace({
 																	Reverse
 																</Button>
 															) : null}
+																		{!canAccessPayments &&
+																			(v.status === "approved" || v.status === "paid") && (
+																				<p className="text-muted-foreground px-2 py-1 text-sm">
+																					{v.status === "approved"
+																						? "Ready for posting in Payments."
+																						: "Payment posted."}
+																				</p>
+																			)}
 															<OverrideDeleteButton
 																kind="payment"
 																id={v.id}
@@ -2652,7 +2667,8 @@ export default function PurchaseDocumentsWorkspace({
 							) : (
 								<p className="text-muted-foreground">No source document attached.</p>
 							)}
-							{canWrite &&
+							{canAccessPayments &&
+							canWrite &&
 							!viewPurchaseOrder.hasLinkedInvoice &&
 							viewPurchaseOrder.paymentStatus !== "paid" ? (
 								<Button

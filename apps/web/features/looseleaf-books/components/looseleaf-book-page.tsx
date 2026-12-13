@@ -290,7 +290,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 		: showDailyCash
 			? "Daily Cash Receipts"
 			: definition.title
-	const description = cashOnly ? "Posted disbursements paid in cash." : definition.description
+	const description = showDailyCash
+		? "Review posted receipt movements by business date and payment method."
+		: cashOnly
+			? "Posted disbursements paid in cash."
+			: definition.description
 	const [search, setSearch] = useState("")
 	const deferredSearch = useDeferredValue(search)
 	const [taxTreatment, setTaxTreatment] = useState("all")
@@ -343,6 +347,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const dailyRows = useMemo(
 		() => (showDailyCash ? dailyReceiptRows(records) : []),
 		[records, showDailyCash]
+	)
+	const dailyMetrics = useMemo(
+		() => ({
+			days: new Set(dailyRows.map(row => row.date)).size,
+			methods: new Set(dailyRows.map(row => row.method)).size,
+			netReceipts: dailyRows.reduce((total, row) => total + row.amountCents, 0) / 100,
+		}),
+		[dailyRows]
 	)
 	const tableLayout = useMemo(() => {
 		let fixedWidth = ACTIONS_COLUMN_WIDTH
@@ -565,12 +577,21 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 				<FinanceSummaryStrip
 					variant="cards"
-					items={[
-						{ label: "Records", value: metrics.count },
-						{ label: "Gross Amount", value: currency(metrics.gross) },
-						{ label: "Vatable Amount", value: currency(metrics.vatable) },
-						{ label: "VAT Amount", value: currency(metrics.vat) },
-					]}
+					items={
+						showDailyCash
+							? [
+									{ label: "Receipt Movements", value: metrics.count },
+									{ label: "Reporting Days", value: dailyMetrics.days },
+									{ label: "Payment Categories", value: dailyMetrics.methods },
+									{ label: "Net Receipts", value: currency(dailyMetrics.netReceipts) },
+								]
+							: [
+									{ label: "Records", value: metrics.count },
+									{ label: "Gross Amount", value: currency(metrics.gross) },
+									{ label: "Vatable Amount", value: currency(metrics.vatable) },
+									{ label: "VAT Amount", value: currency(metrics.vat) },
+								]
+					}
 				/>
 
 				<div className="space-y-4">

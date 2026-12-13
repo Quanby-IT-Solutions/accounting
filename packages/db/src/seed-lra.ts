@@ -5,7 +5,7 @@ import { Client } from "pg"
 
 import { createDBClient, databaseConnectionOptions, type DBClient } from "./client.js"
 import { historicalDocumentNumberFunctionSql } from "./historical-schema.js"
-import { branches, securityEvents, users } from "./schema.js"
+import { branches, securityEvents, userPageAccess, users } from "./schema.js"
 import { enrichLraFinancials } from "./seed-data/lra-cas-financials.js"
 import {
 	enrichLraBanking,
@@ -19,6 +19,7 @@ import { seedAccountingDemo } from "./seed.js"
 export const LRA_DEMO_PASSWORD = "LraCas!Demo2026"
 const seedEvent = "lra_cas_demo_initialized"
 const enrichmentEvent = "lra_cas_demo_enriched_v2"
+const treasuryPaymentsAccessEvent = "lra_cas_demo_treasury_payments_access_v1"
 const companyId = "lra-cas-demo-company"
 const administratorId = "quanby-user-super-admin"
 
@@ -96,6 +97,39 @@ async function appendEnrichment(db: DBClient, context: DemoContext) {
 	})
 }
 
+async function grantLraTreasuryPaymentsAccess(db: DBClient) {
+	const treasuryOfficerId = "lra-cas-demo-treasury"
+	const [officer] = await db
+		.select({ id: users.id })
+		.from(users)
+		.where(and(eq(users.id, treasuryOfficerId), eq(users.companyId, companyId)))
+		.limit(1)
+	if (!officer) return false
+
+	const [applied] = await db
+		.select({ eventType: securityEvents.eventType })
+		.from(securityEvents)
+		.where(
+			and(
+				eq(securityEvents.eventType, treasuryPaymentsAccessEvent),
+				eq(securityEvents.userId, officer.id)
+			)
+		)
+		.limit(1)
+	if (applied) return false
+
+	await db
+		.insert(userPageAccess)
+		.values({ userId: officer.id, routePath: "/accounting/payments", grantedById: administratorId })
+		.onConflictDoNothing()
+	await db.insert(securityEvents).values({
+		userId: officer.id,
+		eventType: treasuryPaymentsAccessEvent,
+		details: { companyId, route: "/accounting/payments" },
+	})
+	return true
+}
+
 export async function enrichInitializedLraDemo(db: DBClient) {
 	return db.transaction(async tx => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(6170202604)`)
@@ -116,7 +150,7 @@ export async function enrichInitializedLraDemo(db: DBClient) {
 				)
 			)
 			.limit(1)
-		if (marker) return false
+		if (marker) return grantLraTreasuryPaymentsAccess(tx)
 		const [initialization] = await tx
 			.select({ userId: securityEvents.userId })
 			.from(securityEvents)
@@ -143,6 +177,7 @@ export async function enrichInitializedLraDemo(db: DBClient) {
 		if (!initialization || !office)
 			throw new Error("The original LRA demo company and head office are required.")
 		await appendEnrichment(tx, { companyId, administratorId, branchId: office.id })
+		await grantLraTreasuryPaymentsAccess(tx)
 		return true
 	})
 }
@@ -168,6 +203,7 @@ export async function seedLraDemo(db: DBClient) {
 			details: { fixturePeriod: "2026-12" },
 		})
 		await appendEnrichment(tx, context)
+		await grantLraTreasuryPaymentsAccess(tx)
 	})
 }
 

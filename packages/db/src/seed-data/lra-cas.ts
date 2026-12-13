@@ -117,6 +117,7 @@ export const lraDemoUsers: DemoUser[] = [
 			"/accounting/cash-receipts-journal",
 			"/accounting/cash-disbursements-journal",
 			"/accounting/accounts-payable",
+			"/accounting/payments",
 		],
 	},
 	{

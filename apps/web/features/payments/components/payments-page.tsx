@@ -39,7 +39,7 @@ import {
 import { Skeleton } from "@/core/components/ui/skeleton"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { getApiUrl } from "@/core/lib/utils"
+import { cn, getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
@@ -494,6 +494,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const [statusFilter, setStatusFilter] = useState("all")
 	const instrument = searchParams.get("instrument")
 	const instrumentFilter = instrument === "check" || instrument === "ada" ? instrument : "all"
+	const isInstrumentRegister = instrumentFilter !== "all"
 	useEffect(() => setSearch(sourceVoucher), [sourceVoucher])
 	useEffect(() => setStatusFilter("all"), [instrumentFilter])
 	const [postingVoucher, setPostingVoucher] = useState<ApVoucher | null>(null)
@@ -682,9 +683,10 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 		filteredVouchers,
 		`${search}|${statusFilter}|${instrumentFilter}`
 	)
-	const totalPaid = vouchers
-		.filter(voucher => voucher.status === "paid")
-		.reduce((sum, voucher) => sum + parseNumeric(voucher.amount), 0)
+	const paidVouchers = (isInstrumentRegister ? filteredVouchers : vouchers).filter(
+		voucher => voucher.status === "paid"
+	)
+	const totalPaid = paidVouchers.reduce((sum, voucher) => sum + parseNumeric(voucher.amount), 0)
 	const totalOutstanding = payable.reduce(
 		(sum, invoice) => sum + parseNumeric(invoice.balanceDue),
 		0
@@ -1019,15 +1021,20 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			<div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4">
 				<FinanceSummaryStrip
 					variant="cards"
-					items={[
-						{ label: "Total Paid", value: formatCurrency(totalPaid) },
-						{ label: "Outstanding", value: formatCurrency(totalOutstanding) },
-						{
-							label: "Paid Records",
-							value: vouchers.filter(voucher => voucher.status === "paid").length,
-						},
-						{ label: "Unpaid Purchases", value: payable.length },
-					]}
+					items={
+						isInstrumentRegister
+							? [
+									{ label: "Total Paid", value: formatCurrency(totalPaid) },
+									{ label: "Paid Records", value: paidVouchers.length },
+									{ label: "Matching Records", value: filteredVouchers.length },
+								]
+							: [
+									{ label: "Total Paid", value: formatCurrency(totalPaid) },
+									{ label: "Outstanding", value: formatCurrency(totalOutstanding) },
+									{ label: "Paid Records", value: paidVouchers.length },
+									{ label: "Unpaid Purchases", value: payable.length },
+								]
+					}
 				/>
 				<div className="w-full min-w-0 max-w-full space-y-4 overflow-hidden">
 					<div className="flex flex-wrap items-center gap-2">
@@ -1193,10 +1200,17 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 													</div>
 												</td>
 												<td className="px-4 py-3 align-top">{voucher.supplierName ?? "-"}</td>
-												<td className="px-4 py-3 align-top">
+												<td
+													className={cn("px-4 py-3 align-top", isInstrumentRegister && "whitespace-nowrap")}
+												>
 													{modeOfPaymentLabel(voucher.paymentMethod ?? "-")}
 												</td>
-												<td className="px-4 py-3 align-top font-medium">
+												<td
+													className={cn(
+														"px-4 py-3 align-top font-medium",
+														isInstrumentRegister && "whitespace-nowrap"
+													)}
+												>
 													{formatCurrency(voucher.amount)}
 												</td>
 												<td className="px-4 py-3 align-top">
@@ -2738,7 +2752,9 @@ export function ReceiptsPage() {
 									onValueChange={value => setTypeFilter((value ?? "all") as typeof typeFilter)}
 								>
 									<SelectTrigger id="payments-type" className="h-9 w-full">
-										<SelectValue />
+										<SelectValue>
+											{typeFilter === "all" ? "All" : receiptTypeTitle(typeFilter)}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										<SelectItem value="all">All</SelectItem>
@@ -2752,7 +2768,7 @@ export function ReceiptsPage() {
 					</div>
 					<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
 						<RecordTableViewport appearance="source-document" sizing="natural">
-							<table className="w-full min-w-[960px] text-sm">
+							<table className="w-full min-w-[1280px] text-sm">
 								<thead>
 									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
 										<th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -2822,7 +2838,7 @@ export function ReceiptsPage() {
 													<td className="px-4 py-3 align-top">
 														<div>{payment.customerName ?? "-"}</div>
 													</td>
-													<td className="px-4 py-3 align-top">
+													<td className="min-w-32 px-4 py-3 align-top">
 														{payment.status === "refund"
 															? "Refund Receipt"
 															: receiptTypeTitle(
@@ -2832,16 +2848,16 @@ export function ReceiptsPage() {
 																	)
 																)}
 													</td>
-													<td className="px-4 py-3 align-top capitalize">
+													<td className="px-4 py-3 align-top whitespace-nowrap capitalize">
 														{modeOfPaymentLabel(payment.tenderType)}
 													</td>
-													<td className="px-4 py-3 align-top">
+													<td className="px-4 py-3 align-top whitespace-nowrap">
 														{formatCurrency(payment.amountTendered)}
 													</td>
-													<td className="px-4 py-3 align-top">
+													<td className="px-4 py-3 align-top whitespace-nowrap">
 														{formatCurrency(payment.amountApplied)}
 													</td>
-													<td className="px-4 py-3 align-top">
+													<td className="px-4 py-3 align-top whitespace-nowrap">
 														{formatCurrency(payment.changeAmount)}
 													</td>
 													<td className="px-4 py-3 align-top">
@@ -2852,7 +2868,7 @@ export function ReceiptsPage() {
 													</td>
 													<td className="px-4 py-3 align-top">
 														<span
-															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
+															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap ${getStatusChipClass(payment.status)}`}
 														>
 															{payment.status}
 														</span>
@@ -3053,7 +3069,7 @@ export function ReceiptsPage() {
 											}}
 										>
 											<SelectTrigger id="payment-receipt-type" className="h-10 w-full">
-												<SelectValue />
+												<SelectValue>{receiptTypeTitle(formState.receiptType)}</SelectValue>
 											</SelectTrigger>
 											<SelectContent>
 												<SelectItem value="collection_receipt">Collection Receipt</SelectItem>
@@ -3070,7 +3086,7 @@ export function ReceiptsPage() {
 										<Label htmlFor="payment-tender-type">Mode of Payment</Label>
 										<Select value={formState.tenderType} onValueChange={selectTenderType}>
 											<SelectTrigger id="payment-tender-type" className="h-10 w-full">
-												<SelectValue />
+												<SelectValue>{modeOfPaymentLabel(formState.tenderType)}</SelectValue>
 											</SelectTrigger>
 											<SelectContent>
 												{modeOfPaymentOptions.map(type => (
@@ -3609,7 +3625,7 @@ export function ReceiptsPage() {
 									}
 								>
 									<SelectTrigger id="unapplied-method" className="h-10 w-full">
-										<SelectValue />
+										<SelectValue>{modeOfPaymentLabel(unappliedForm.tenderType)}</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										{modeOfPaymentOptions.map(type => (

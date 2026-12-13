@@ -397,6 +397,7 @@ function TransactionFormPanel({
 }) {
 	const linksPostedJournal =
 		form.transactionType === "AP Payment" || form.transactionType === "AR Collection"
+	const selectedAccount = bankAccounts.find(account => String(account.id) === form.bankAccountId)
 	return (
 		<div className="space-y-4">
 			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
@@ -410,8 +411,12 @@ function TransactionFormPanel({
 					value={form.bankAccountId}
 					onValueChange={value => setForm(prev => ({ ...prev, bankAccountId: value ?? "" }))}
 				>
-					<SelectTrigger>
-						<SelectValue />
+					<SelectTrigger className="max-w-full">
+						<SelectValue>
+							{selectedAccount
+								? `${selectedAccount.bankName} — ${selectedAccount.accountName}`
+								: "Select a bank account"}
+						</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
 						{bankAccounts.map(account => (
@@ -757,6 +762,8 @@ export default function TreasuryPage() {
 	const deleteTransactionMutation = useDeleteTreasuryTransactionMutation()
 
 	const bankAccounts = bankAccountsQuery.data ?? []
+	const activeBankAccounts = bankAccounts.filter(account => account.status === "Active")
+	const defaultBankAccountId = activeBankAccounts[0]?.id
 	const transactions = transactionsQuery.data ?? []
 	const cashPosition = cashPositionQuery.data
 	const releaseUtilization = releaseUtilizationQuery.data ?? []
@@ -796,13 +803,14 @@ export default function TreasuryPage() {
 	}, [accountModalOpen, defaultCurrency, editingAccount])
 
 	useEffect(() => {
-		if (!transactionForm.bankAccountId && bankAccounts.length > 0) {
-			setTransactionForm(prev => ({ ...prev, bankAccountId: String(bankAccounts[0]?.id ?? "") }))
+		if (defaultBankAccountId === undefined) return
+		if (!transactionForm.bankAccountId) {
+			setTransactionForm(prev => ({ ...prev, bankAccountId: String(defaultBankAccountId) }))
 		}
-		if (!importForm.bankAccountId && bankAccounts.length > 0) {
-			setImportForm(prev => ({ ...prev, bankAccountId: String(bankAccounts[0]?.id ?? "") }))
+		if (!importForm.bankAccountId) {
+			setImportForm(prev => ({ ...prev, bankAccountId: String(defaultBankAccountId) }))
 		}
-	}, [bankAccounts, importForm.bankAccountId, transactionForm.bankAccountId])
+	}, [defaultBankAccountId, importForm.bankAccountId, transactionForm.bankAccountId])
 
 	const pageError =
 		bankAccountsQuery.error ??
@@ -1009,13 +1017,13 @@ export default function TreasuryPage() {
 
 	function openTransactionModal() {
 		setTransactionError(null)
-		setTransactionForm(buildEmptyTransactionForm(bankAccounts[0]?.id))
+		setTransactionForm(buildEmptyTransactionForm(defaultBankAccountId))
 		setTransactionModalOpen(true)
 	}
 
 	function openImportModal() {
 		setImportError(null)
-		setImportForm(buildEmptyImportForm(bankAccounts[0]?.id))
+		setImportForm(buildEmptyImportForm(defaultBankAccountId))
 		setImportModalOpen(true)
 	}
 
@@ -2034,7 +2042,7 @@ export default function TreasuryPage() {
 					<TransactionFormPanel
 						form={transactionForm}
 						setForm={setTransactionForm}
-						bankAccounts={bankAccounts.filter(account => account.status === "Active")}
+						bankAccounts={activeBankAccounts}
 					/>
 				}
 				onSave={handleSaveTransaction}
@@ -2051,7 +2059,7 @@ export default function TreasuryPage() {
 					<TransferFormPanel
 						form={transferForm}
 						setForm={setTransferForm}
-						bankAccounts={bankAccounts.filter(account => account.status === "Active")}
+						bankAccounts={activeBankAccounts}
 					/>
 				}
 				onSave={handleSaveTransfer}
@@ -2068,7 +2076,7 @@ export default function TreasuryPage() {
 					<StatementImportPanel
 						form={importForm}
 						setForm={setImportForm}
-						bankAccounts={bankAccounts.filter(account => account.status === "Active")}
+						bankAccounts={activeBankAccounts}
 						onReadFile={handleReadStatementFile}
 					/>
 				}
