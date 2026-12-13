@@ -1154,10 +1154,11 @@ export class ReconciliationService {
 							id: users.id,
 							firstname: users.firstname,
 							lastname: users.lastname,
+							name: users.name,
 						})
 						.from(users)
 						.where(inArray(users.id, closedByIds))
-				: Promise.resolve([] as Array<{ id: string; firstname: string; lastname: string }>),
+				: Promise.resolve([]),
 		])
 
 		const itemsBySession = new Map<number, ItemRow[]>()
@@ -1168,7 +1169,10 @@ export class ReconciliationService {
 		}
 		const bankById = new Map(bankRows.map(b => [b.id, b] as const))
 		const nameById = new Map(
-			userRows.map(u => [u.id, `${u.firstname} ${u.lastname}`.trim()] as const)
+			userRows.map(user => {
+				const fullName = `${user.firstname?.trim() ?? ""} ${user.lastname?.trim() ?? ""}`.trim()
+				return [user.id, fullName || user.name?.trim() || null] as const
+			})
 		)
 
 		return rows.map(row => {
