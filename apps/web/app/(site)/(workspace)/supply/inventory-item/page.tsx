@@ -58,6 +58,11 @@ import {
 type ItemCategory = "Supplies/Materials" | "Semi-Expendable" | "PPE"
 type LifecycleStatus = "Active" | "Unserviceable" | "Lost" | "Damaged" | "Transferred" | "Disposed"
 type StockStatus = "In Stock" | "Low Stock" | "Out of Stock"
+const reorderPriority: Record<StockStatus, number> = {
+	"Out of Stock": 0,
+	"Low Stock": 1,
+	"In Stock": 2,
+}
 type UnitStatusFilter =
 	"All" | "available" | "issued" | "in_transit_return" | "lost" | "damaged" | "disposed"
 
@@ -496,7 +501,9 @@ export default function Page() {
 
 	const requestedTab = searchParams.get("tab")
 	const activeTab =
-		requestedTab === "ledger" || requestedTab === "issued" ? requestedTab : "available"
+		requestedTab === "ledger" || requestedTab === "issued" || requestedTab === "reorder"
+			? requestedTab
+			: "available"
 	function setActiveTab(tab: string) {
 		const query = new URLSearchParams(searchParams.toString())
 		if (tab === "available") query.delete("tab")
@@ -510,6 +517,8 @@ export default function Page() {
 	const [movementPending, setMovementPending] = useState(false)
 	const [movementSearch, setMovementSearch] = useState("")
 	const [movementPage, setMovementPage] = useState(1)
+	const [reorderFilter, setReorderFilter] = useState<StockStatus | "All">("All")
+	const [reorderPage, setReorderPage] = useState(1)
 
 	const [search, setSearch] = useState("")
 	const [categoryFilter, setCategoryFilter] = useState<ItemCategory | "All">("All")
@@ -549,14 +558,19 @@ export default function Page() {
 	const unitsReady = !unitsLoading && !unitsError
 	const batchesReady = !batchesLoading && !batchesError
 	const itemsReady = !itemsLoading && !itemsError
+	const shouldRepairUnits = useMemo(
+		() =>
+			unitsReady &&
+			batchesReady &&
+			hasUnitDiff(upsertMissingUnitsFromBatches(normalizedUnits, batchLots), normalizedUnits),
+		[unitsReady, batchesReady, normalizedUnits, batchLots]
+	)
 
 	useEffect(() => {
-		if (!unitsReady || !batchesReady) return
-		const normalizedFromBatches = upsertMissingUnitsFromBatches(normalizedUnits, batchLots)
-		if (hasUnitDiff(normalizedFromBatches, normalizedUnits)) {
+		if (shouldRepairUnits) {
 			setUnits(current => upsertMissingUnitsFromBatches(current, batchLots))
 		}
-	}, [unitsReady, batchesReady, normalizedUnits, batchLots, setUnits])
+	}, [shouldRepairUnits, normalizedUnits, batchLots, setUnits])
 
 	useEffect(() => {
 		if (!unitsReady || !itemsReady) return
@@ -577,18 +591,41 @@ export default function Page() {
 		}
 	}, [unitsReady, batchesReady, batchLots, normalizedUnits, setBatchLots])
 
+	const inventoryLevels = useMemo(
+		() =>
+			items.map(item => {
+				const available = deriveAvailableQuantity(normalizedUnits, item.itemCode)
+				const minStock = Number(item.minStock || 0)
+				const status: StockStatus =
+					available === 0 ? "Out of Stock" : available <= minStock ? "Low Stock" : "In Stock"
+				return { item, available, minStock, status }
+			}),
+		[items, normalizedUnits]
+	)
+	const reorderLevels = useMemo(
+		() =>
+			inventoryLevels
+				.filter(({ item }) => (item.lifecycleStatus ?? "Active") === "Active")
+				.sort(
+					(a, b) =>
+						reorderPriority[a.status] - reorderPriority[b.status] ||
+						a.item.itemCode.localeCompare(b.item.itemCode)
+				),
+		[inventoryLevels]
+	)
+	const reorderRows = reorderLevels.filter(
+		({ status }) => reorderFilter === "All" || status === reorderFilter
+	)
+	const reorderPages = Math.max(1, Math.ceil(reorderRows.length / pageSize))
+	const currentReorderPage = Math.min(reorderPage, reorderPages)
+	const reorderReady = itemsReady && unitsReady && batchesReady && !shouldRepairUnits
 	const metrics = useMemo(() => {
-		const totalValue = items.reduce(
-			(sum, item) => sum + deriveAvailableQuantity(normalizedUnits, item.itemCode) * item.unitCost,
+		const totalValue = inventoryLevels.reduce(
+			(sum, { item, available }) => sum + available * item.unitCost,
 			0
 		)
-		const lowStock = items.filter(item => {
-			const qty = deriveAvailableQuantity(normalizedUnits, item.itemCode)
-			return qty > 0 && qty <= item.minStock
-		}).length
-		const outOfStock = items.filter(
-			item => deriveAvailableQuantity(normalizedUnits, item.itemCode) === 0
-		).length
+		const lowStock = reorderLevels.filter(({ status }) => status === "Low Stock").length
+		const outOfStock = reorderLevels.filter(({ status }) => status === "Out of Stock").length
 		const issuedUnits = normalizedUnits.filter(unit => unit.status === "issued").length
 
 		return {
@@ -598,7 +635,7 @@ export default function Page() {
 			totalValue,
 			issuedUnits,
 		}
-	}, [items, normalizedUnits])
+	}, [inventoryLevels, items.length, normalizedUnits, reorderLevels])
 
 	const itemAlerts = useMemo(() => {
 		const mapped = new Map<string, string[]>()
@@ -1430,12 +1467,12 @@ export default function Page() {
 					/>
 					<ModuleMetricCard
 						label="Low Stock"
-						value={metrics.lowStock}
+						value={reorderReady ? metrics.lowStock : "—"}
 						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
 						label="Out of Stock"
-						value={metrics.outOfStock}
+						value={reorderReady ? metrics.outOfStock : "—"}
 						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
@@ -1476,7 +1513,119 @@ export default function Page() {
 						>
 							Inventory Ledger
 						</TabsTrigger>
+						<TabsTrigger
+							value="reorder"
+							className="min-w-0 py-2.5 text-xs whitespace-normal sm:text-sm"
+						>
+							Reorder Levels
+						</TabsTrigger>
 					</TabsList>
+
+					<TabsContent value="reorder" className="mt-0">
+						<div className="bg-background rounded-lg border p-4">
+							<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+								<p className="text-muted-foreground text-sm">
+									Active items reach low stock when their available quantity is at or below Min
+									Stock.
+								</p>
+								<select
+									aria-label="Filter reorder levels by stock status"
+									value={reorderFilter}
+									onChange={event => {
+										setReorderFilter(event.target.value as StockStatus | "All")
+										setReorderPage(1)
+									}}
+									className="rounded-md border px-3 py-2 text-sm"
+								>
+									<option value="All">All Stock</option>
+									<option value="Out of Stock">Out of Stock</option>
+									<option value="Low Stock">Low Stock</option>
+									<option value="In Stock">In Stock</option>
+								</select>
+							</div>
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Reorder level records"
+							>
+								<table
+									className="w-full min-w-[660px] text-left text-sm"
+									aria-label="Inventory reorder levels"
+								>
+									<thead className="bg-muted/80">
+										<tr>
+											<th scope="col" className="px-3 py-2.5">
+												Item Code
+											</th>
+											<th scope="col" className="px-3 py-2.5">
+												Item
+											</th>
+											<th scope="col" className="px-3 py-2.5">
+												Office / Warehouse
+											</th>
+											<th scope="col" className="px-3 py-2.5 text-right">
+												Available
+											</th>
+											<th scope="col" className="px-3 py-2.5 text-right">
+												Min Stock
+											</th>
+											<th scope="col" className="px-3 py-2.5">
+												Stock Status
+											</th>
+										</tr>
+									</thead>
+									<tbody>
+										{reorderReady && reorderRows.length > 0 ? (
+											reorderRows
+												.slice((currentReorderPage - 1) * pageSize, currentReorderPage * pageSize)
+												.map(({ item, available, minStock, status }) => (
+													<tr key={item.id} className="hover:bg-muted border-b">
+														<td className="px-3 py-2 font-mono text-xs">{item.itemCode}</td>
+														<td className="px-3 py-2">
+															<p className="font-medium">{item.description}</p>
+															<p className="text-muted-foreground text-xs">{item.uom}</p>
+														</td>
+														<td className="px-3 py-2">{item.officeWarehouse}</td>
+														<td className="px-3 py-2 text-right tabular-nums">{available}</td>
+														<td className="px-3 py-2 text-right tabular-nums">{minStock}</td>
+														<td className="px-3 py-2">
+															<span
+																className={`inline-flex rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${stockStatusClass(status)}`}
+															>
+																{status}
+															</span>
+														</td>
+													</tr>
+												))
+										) : (
+											<tr>
+												<td colSpan={6} className="text-muted-foreground px-3 py-8 text-center">
+													{itemsError || unitsError || batchesError
+														? "Unable to load stock levels."
+														: reorderReady
+															? "No active items match this stock status."
+															: "Loading stock levels…"}
+												</td>
+											</tr>
+										)}
+									</tbody>
+								</table>
+							</RecordTableViewport>
+							{reorderReady && reorderRows.length > 0 && (
+								<ModulePagination
+									page={currentReorderPage}
+									totalPages={reorderPages}
+									totalItems={reorderRows.length}
+									pageSize={pageSize}
+									onPageChange={setReorderPage}
+									onPageSizeChange={size => {
+										setPageSize(size)
+										setReorderPage(1)
+									}}
+								/>
+							)}
+						</div>
+					</TabsContent>
 					<TabsContent value="ledger" className="mt-0">
 						<div className="bg-background grid gap-3 rounded-lg border p-4">
 							<div className="flex flex-wrap items-center justify-between gap-2">
@@ -1590,7 +1739,6 @@ export default function Page() {
 										<option value="All">All Stock</option>
 										<option value="In Stock">In Stock</option>
 										<option value="Low Stock">Low Stock</option>
-										<option value="Out of Stock">Out of Stock</option>
 									</select>
 									<select
 										value={lifecycleFilter}
