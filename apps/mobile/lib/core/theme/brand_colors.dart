@@ -20,6 +20,10 @@ class BrandColors {
 
   static const Color white = Color(0xFFFFFFFF);
 
+  /// A QR code's modules: black on [white] in both themes, so any scanner
+  /// reads it.
+  static const Color qrInk = Color(0xFF000000);
+
   /// The explicit light scheme: crisp neutral greys on white, no green
   /// bias. Forest is the only accent (hero, primary buttons, tab indicator);
   /// the error colours are Material's.

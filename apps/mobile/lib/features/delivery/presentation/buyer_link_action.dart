@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/shared/widgets/display/qr_code_view.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
@@ -259,6 +260,22 @@ class BuyerLinkSheet extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.s16),
+            // QR-1: the buyer's QR, as on the web's Share invoice dialog.
+            if (link.qrUrl case final qr?) ...[
+              Center(
+                child: QrCodeView(
+                  data: qr,
+                  semanticsLabel: 'Buyer QR code for invoice ${link.invoiceNo}',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              Text(
+                'The buyer scans this to open the invoice. No sign-in.',
+                textAlign: TextAlign.center,
+                style: AppTypography.helper(theme),
+              ),
+              const SizedBox(height: AppSpacing.s16),
+            ],
             // The link in its own hairline box, so it reads as the thing
             // to copy.
             Container(
@@ -275,7 +292,8 @@ class BuyerLinkSheet extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.s12),
             const ActionNote(
-              'Anyone with this link can view this invoice until it expires. '
+              'Anyone with this link or QR code can view this invoice until '
+              'it expires. '
               'It does not give permanent access.',
             ),
             const SizedBox(height: AppSpacing.s24),

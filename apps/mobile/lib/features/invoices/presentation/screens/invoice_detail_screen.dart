@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:mobile/features/delivery/presentation/invoice_qr_action.dart';
 import 'package:mobile/core/format/trim_number.dart';
 import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
@@ -149,6 +150,12 @@ class InvoiceDetailScreen extends ConsumerWidget {
                 ),
                 if (sends) BuyerLinkNotes(invoiceId: invoice.id),
                 if (sends) BuyerEmailNotes(invoiceId: invoice.id),
+                // QR-1: the staff QR, as printed on the invoice.
+                if (!invoice.isDraft)
+                  InvoiceQrRow(
+                    invoiceId: invoice.id,
+                    invoiceNumber: invoice.number,
+                  ),
                 // INV-8: why a posted invoice can't be edited; for a draft,
                 // what its preview is.
                 if (invoice.isDraft)
