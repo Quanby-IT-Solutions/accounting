@@ -445,6 +445,8 @@ export default function FinancialStatementsPage() {
 					) : (
 						<>
 							<Table
+								appearance="source-document"
+								sizing="natural"
 								className="min-w-[960px]"
 								containerClassName="mt-4 w-full max-w-full min-w-0 rounded-lg"
 							>

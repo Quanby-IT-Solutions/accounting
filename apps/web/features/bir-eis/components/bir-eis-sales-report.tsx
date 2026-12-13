@@ -248,11 +248,13 @@ export function BirEisSalesReport({
 				</Alert>
 			) : null}
 			<Table
-				className="min-w-[700px]"
+				appearance="source-document"
+				sizing="natural"
+				stackOnSmallScreens
 				aria-label="Certification submissions"
 				aria-busy={report.isFetching}
 			>
-				<TableHeader className="bg-muted/60">
+				<TableHeader>
 					<TableRow>
 						{reportHeadings.map(heading => (
 							<TableHead
@@ -273,18 +275,18 @@ export function BirEisSalesReport({
 					) : null}
 					{report.data?.submissions.map(submission => (
 						<TableRow key={submission.id}>
-							<TableCell className="px-3 font-mono font-medium">{submission.documentNo}</TableCell>
-							<TableCell className="px-3">
+							<TableCell data-label="Invoice number" className="font-medium">{submission.documentNo}</TableCell>
+							<TableCell data-label="Status">
 								<Badge variant={submission.status === "accepted" ? "secondary" : "outline"}>
 									{birEisStatusLabels[submission.status]}
 								</Badge>
 							</TableCell>
-							<TableCell className="px-3">{birEisTimestamp(submission.createdAt)}</TableCell>
-							<TableCell className="px-3 text-right tabular-nums">
+							<TableCell data-label="Queued">{birEisTimestamp(submission.createdAt)}</TableCell>
+							<TableCell data-label="Attempts" className="text-right tabular-nums">
 								{submission.attemptCount}
 							</TableCell>
-							<TableCell className="px-3">{submission.lastError ?? "—"}</TableCell>
-							<TableCell className="px-3 text-right">
+							<TableCell data-label="Outcome code">{submission.lastError ?? "—"}</TableCell>
+							<TableCell data-label="Actions" className="text-right">
 								<RowActionsMenu label={`Actions for ${submission.documentNo}`}>
 									<Button
 										aria-label={`Review submission for ${submission.documentNo}`}

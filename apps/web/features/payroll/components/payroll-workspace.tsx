@@ -711,11 +711,16 @@ function PayrollRecordTable<T>({
 					</select>
 				</div>
 			</SourceDocumentToolbar>
-			<Table className="min-w-2xl" aria-label={itemLabel}>
-				<TableHeader className="bg-muted/60">
+			<Table
+				appearance="source-document"
+				sizing="natural"
+				stackOnSmallScreens
+				aria-label={itemLabel}
+			>
+				<TableHeader>
 					<TableRow>
 						{columns.map(({ label, numeric }) => (
-							<TableHead key={label} className={cn("px-3 font-semibold", numeric && "text-right")}>
+							<TableHead key={label} scope="col" className={cn(numeric && "text-right")}>
 								{label}
 							</TableHead>
 						))}
@@ -911,21 +916,23 @@ export function PayrollWorkspace({ actorId }: { actorId: string }) {
 									]}
 									row={run => (
 										<TableRow key={run.id}>
-											<TableCell className="px-3 font-medium">{run.reference}</TableCell>
-											<TableCell className="px-3 whitespace-nowrap">
+											<TableCell data-label="Reference" className="font-medium">
+												{run.reference}
+											</TableCell>
+											<TableCell data-label="Pay period">
 												{run.periodStart} to {run.periodEnd}
 											</TableCell>
-											<TableCell className="px-3 whitespace-nowrap">{run.postingDate}</TableCell>
-											<TableCell className="px-3 text-right tabular-nums">
+											<TableCell data-label="Posting date">{run.postingDate}</TableCell>
+											<TableCell data-label="Employees" className="text-right tabular-nums">
 												{run.items.length}
 											</TableCell>
-											<TableCell className="px-3 text-right tabular-nums">
+											<TableCell data-label="Net pay" className="text-right tabular-nums">
 												{peso(run.net)}
 											</TableCell>
-											<TableCell className="px-3">
+											<TableCell data-label="Status">
 												<RunStatus status={run.status} />
 											</TableCell>
-											<TableCell className="px-3">
+											<TableCell data-label="Actions">
 												<RowActionsMenu label={`Actions for ${run.reference}`}>
 													<Button
 														type="button"
@@ -962,18 +969,20 @@ export function PayrollWorkspace({ actorId }: { actorId: string }) {
 									]}
 									row={employee => (
 										<TableRow key={employee.id}>
-											<TableCell className="px-3 font-medium">{employee.employeeNo}</TableCell>
-											<TableCell className="px-3">{employee.name}</TableCell>
-											<TableCell className="px-3">{employee.position || "—"}</TableCell>
-											<TableCell className="px-3 text-right tabular-nums">
+											<TableCell data-label="Employee no." className="font-medium">
+												{employee.employeeNo}
+											</TableCell>
+											<TableCell data-label="Name">{employee.name}</TableCell>
+											<TableCell data-label="Position">{employee.position || "—"}</TableCell>
+											<TableCell data-label="Default basic pay" className="text-right tabular-nums">
 												{peso(employee.defaultBasicPay)}
 											</TableCell>
-											<TableCell className="px-3">
+											<TableCell data-label="Status">
 												<Badge variant={employee.active ? "default" : "secondary"}>
 													{employee.active ? "Active" : "Inactive"}
 												</Badge>
 											</TableCell>
-											<TableCell className="px-3">
+											<TableCell data-label="Actions">
 												<RowActionsMenu label={`Actions for ${employee.name}`}>
 													<Button
 														type="button"
@@ -1014,23 +1023,27 @@ export function PayrollWorkspace({ actorId }: { actorId: string }) {
 										const remittance = run.remittances[kind]
 										return (
 											<TableRow key={`${run.id}-${kind}`}>
-												<TableCell className="px-3 font-medium">{run.reference}</TableCell>
-												<TableCell className="px-3">{payrollDeductions[kind]}</TableCell>
-												<TableCell className="px-3 text-right tabular-nums">
+												<TableCell data-label="Payroll reference" className="font-medium">
+													{run.reference}
+												</TableCell>
+												<TableCell data-label="Deduction">{payrollDeductions[kind]}</TableCell>
+												<TableCell data-label="Amount" className="text-right tabular-nums">
 													{peso(total)}
 												</TableCell>
-												<TableCell className="px-3">
-													{remittance?.reference ?? "—"}
-													{remittance ? (
-														<p className="text-muted-foreground text-xs">{remittance.date}</p>
-													) : null}
+												<TableCell data-label="Remittance reference">
+													<div>
+														{remittance?.reference ?? "—"}
+														{remittance ? (
+															<p className="text-muted-foreground text-xs">{remittance.date}</p>
+														) : null}
+													</div>
 												</TableCell>
-												<TableCell className="px-3">
+												<TableCell data-label="Status">
 													<Badge variant={remittance ? "default" : "secondary"}>
 														{remittance ? "Remitted" : "Outstanding"}
 													</Badge>
 												</TableCell>
-												<TableCell className="px-3">
+												<TableCell data-label="Actions">
 													<RowActionsMenu
 														label={`Actions for ${run.reference} ${payrollDeductions[kind]}`}
 													>

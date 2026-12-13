@@ -657,7 +657,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 					{showDailyCash && (
 						<div className="rounded-lg border">
-							<Table>
+							<Table appearance="source-document" sizing="natural">
 								<TableHeader>
 									<TableRow>
 										<TableHead>Business Date</TableHead>
@@ -705,6 +705,8 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 							</div>
 						</div>
 						<Table
+							appearance="source-document"
+							sizing="natural"
 							className="w-full table-fixed text-sm"
 							containerClassName="rounded-none border-0 shadow-none"
 							style={{ minWidth: tableLayout.minWidth }}

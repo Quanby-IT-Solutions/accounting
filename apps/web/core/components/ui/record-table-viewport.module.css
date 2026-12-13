@@ -7,11 +7,40 @@
 .natural:global([data-record-table-viewport])::after {
 	display: none;
 }
+.sourceDocument:global([data-record-table-viewport]) {
+	background: var(--background);
+}
+
+.sourceDocument > table > thead > tr {
+	background: var(--muted);
+}
+
+.sourceDocument:global([data-record-table-viewport]) > table > thead > tr > th {
+	padding-block: 0.75rem;
+	padding-inline: var(--source-document-table-inset, 1rem);
+	background: inherit;
+	color: var(--foreground);
+	font-size: 0.75rem;
+	font-weight: 600;
+	line-height: 1rem;
+	letter-spacing: 0.025em;
+	text-transform: uppercase;
+	overflow-wrap: normal;
+}
+
+.sourceDocument > table > tbody > tr > td {
+	padding-inline: var(--source-document-table-inset, 1rem);
+}
+
+.sourceDocument > table > tbody > tr > td:global(.tabular-nums) {
+	white-space: nowrap;
+}
+
 .responsive {
 	container-type: inline-size;
 }
 .responsive > table {
-	min-width: 0;
+	min-width: var(--record-table-desktop-width, 0px);
 	table-layout: fixed;
 }
 .responsive > table :is(th, td) {
@@ -25,6 +54,9 @@
 	.responsive > table,
 	.responsive > table > tbody {
 		display: block;
+	}
+	.responsive > table {
+		min-width: 0;
 	}
 	.responsive > table > colgroup {
 		display: none;

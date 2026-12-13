@@ -10,20 +10,25 @@ function Table({
 	className,
 	containerClassName,
 	sizing = "records",
+	appearance = "default",
 	stackOnSmallScreens = false,
 	...props
 }: React.ComponentProps<"table"> & {
 	containerClassName?: string
 	sizing?: "records" | "natural"
+	appearance?: "default" | "source-document"
 	stackOnSmallScreens?: boolean
 }) {
-	const Container = sizing === "records" || stackOnSmallScreens ? RecordTableViewport : "div"
+	const useViewport =
+		sizing === "records" || stackOnSmallScreens || appearance === "source-document"
+	const Container = useViewport ? RecordTableViewport : "div"
 	return (
 		<Container
 			data-slot="table-container"
-			{...(stackOnSmallScreens ? { sizing, stackOnSmallScreens } : {})}
+			{...(useViewport ? { sizing, appearance, stackOnSmallScreens } : {})}
 			className={cn(
-				"bg-card relative w-full max-w-full min-w-0 overflow-x-auto rounded-xl border",
+				"bg-card relative w-full max-w-full min-w-0 overflow-x-auto",
+				appearance === "default" && "rounded-xl border",
 				containerClassName
 			)}
 		>

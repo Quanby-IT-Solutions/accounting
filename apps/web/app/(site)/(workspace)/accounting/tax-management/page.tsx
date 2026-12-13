@@ -460,7 +460,7 @@ function TaxManagementWorkspace() {
 							className="mb-3"
 						/>
 
-						<RecordTableViewport className="">
+						<RecordTableViewport appearance="source-document" sizing="natural">
 							<table className="min-w-full text-xs">
 								<thead>
 									<tr className="border-b bg-green-700 text-white">
@@ -590,7 +590,7 @@ function TaxManagementWorkspace() {
 				{/* ── Templates ── */}
 				{activeTab === "templates" && (
 					<div className="bg-background rounded-lg border p-4">
-						<RecordTableViewport className="">
+						<RecordTableViewport appearance="source-document" sizing="natural">
 							<table className="min-w-full text-xs">
 								<thead>
 									<tr className="border-b bg-green-700 text-white">
@@ -654,7 +654,7 @@ function TaxManagementWorkspace() {
 				{activeTab === "calendar" && (
 					<div className="bg-background rounded-lg border p-4">
 						<h3 className="mb-3 text-sm font-semibold">Upcoming Filing Schedule</h3>
-						<RecordTableViewport className="">
+						<RecordTableViewport appearance="source-document" sizing="natural">
 							<table className="min-w-full text-xs">
 								<thead>
 									<tr className="border-b bg-green-700 text-white">

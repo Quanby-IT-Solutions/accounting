@@ -429,6 +429,7 @@ function DepreciationSchedule({
 		<section className="min-w-0 space-y-3">
 			<h2 className="text-sm font-semibold">Straight-line depreciation schedule</h2>
 			<Table
+				appearance="source-document"
 				className="min-w-[620px] print:min-w-0"
 				containerClassName="rounded-lg print:overflow-visible"
 			>
@@ -544,6 +545,7 @@ function LedgerCard({ asset }: { asset: PropertyEquipmentAsset }) {
 			<section className="min-w-0 space-y-3">
 				<h3 className="text-sm font-semibold">Property transactions</h3>
 				<Table
+					appearance="source-document"
 					sizing="natural"
 					className="min-w-[640px] print:min-w-0"
 					containerClassName="rounded-lg print:overflow-visible"
@@ -801,8 +803,9 @@ function PropertyWorkspaceBody() {
 										</div>
 									</SourceDocumentToolbar>
 									<Table
-										className="min-w-[880px]"
-										containerClassName="rounded-lg"
+										appearance="source-document"
+										sizing="natural"
+										stackOnSmallScreens
 										aria-label="Registered property"
 									>
 										<TableHeader>
@@ -828,19 +831,26 @@ function PropertyWorkspaceBody() {
 													const disposed = isDisposed(asset)
 													return (
 														<TableRow key={asset.id}>
-															<TableCell className="pl-4 font-medium">{asset.assetNo}</TableCell>
-															<TableCell>{asset.name}</TableCell>
-															<TableCell>{asset.location}</TableCell>
-															<TableCell>{asset.custodian}</TableCell>
-															<TableCell className="text-right tabular-nums">
+															<TableCell data-label="Property number" className="font-medium">
+																{asset.assetNo}
+															</TableCell>
+															<TableCell data-label="Description">{asset.name}</TableCell>
+															<TableCell data-label="Office">{asset.location}</TableCell>
+															<TableCell data-label="Accountable officer">
+																{asset.custodian}
+															</TableCell>
+															<TableCell
+																data-label="Carrying amount"
+																className="text-right tabular-nums"
+															>
 																{money(carryingAmount(asset))}
 															</TableCell>
-															<TableCell>
+															<TableCell data-label="Status">
 																<Badge variant={disposed ? "outline" : "secondary"}>
 																	{disposed ? "Disposed" : "Active"}
 																</Badge>
 															</TableCell>
-															<TableCell className="pr-4 text-right">
+															<TableCell data-label="Actions" className="text-right">
 																<DataTableRowActions
 																	row={asset}
 																	label={`Actions for ${asset.assetNo}`}

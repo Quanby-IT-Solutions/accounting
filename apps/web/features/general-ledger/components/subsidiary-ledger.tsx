@@ -249,11 +249,13 @@ export function SubsidiaryLedger({
 			) : null}
 			{selected && !query.isError ? (
 				<Table
+					appearance="source-document"
+					sizing="natural"
 					className={columns.length > 3 ? "min-w-[680px]" : "min-w-[340px]"}
 					aria-label="Subsidiary ledger"
 					aria-busy={query.isFetching}
 				>
-					<TableHeader className="bg-muted/60">
+					<TableHeader>
 						<TableRow>
 							{columns.map(column => (
 								<TableHead

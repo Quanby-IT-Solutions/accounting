@@ -324,7 +324,7 @@ export function CanonicalTaxSourceLines() {
 				</Alert>
 			) : (
 				<>
-					<Table aria-label="Invoice tax source lines" aria-busy={query.isFetching}>
+					<Table appearance="source-document" sizing="natural" aria-label="Invoice tax source lines" aria-busy={query.isFetching}>
 						<TableHeader>
 							<TableRow>
 								{columns.map(column => (

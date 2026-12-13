@@ -1188,7 +1188,7 @@ export default function PurchaseDocumentsWorkspace({
 					<div className="mt-4">
 						{activeTab === "purchase-orders" ? (
 							<div className="min-w-0 space-y-5">
-								<RecordTableViewport>
+								<RecordTableViewport appearance="source-document" sizing="natural">
 									<table className="min-w-5xl w-full text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
@@ -1310,6 +1310,7 @@ export default function PurchaseDocumentsWorkspace({
 								<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
 									<RecordTableViewport
 										label="Purchase invoices"
+										appearance="source-document"
 										sizing="natural"
 										stackOnSmallScreens
 									>
@@ -1443,7 +1444,7 @@ export default function PurchaseDocumentsWorkspace({
 										</AlertDescription>
 									</Alert>
 								) : null}
-								<RecordTableViewport>
+								<RecordTableViewport appearance="source-document" sizing="natural">
 									<table className="min-w-5xl w-full text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">

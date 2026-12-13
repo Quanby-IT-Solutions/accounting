@@ -252,8 +252,8 @@ export function ApAgingWorkspace() {
 								</select>
 							</div>
 						</SourceDocumentToolbar>
-						<Table sizing="natural" aria-label="Payables by aging bucket">
-							<TableHeader className="bg-muted/60">
+						<Table appearance="source-document" sizing="natural" aria-label="Payables by aging bucket">
+							<TableHeader>
 								<TableRow>
 									{bucketSummary.map(({ bucket }) => (
 										<TableHead key={bucket} className="min-w-28 px-3 text-right font-semibold">
@@ -275,8 +275,8 @@ export function ApAgingWorkspace() {
 								</TableRow>
 							</TableBody>
 						</Table>
-						<Table className="min-w-3xl" aria-label="Outstanding supplier invoices">
-							<TableHeader className="bg-muted/60">
+						<Table appearance="source-document" sizing="natural" className="min-w-3xl" aria-label="Outstanding supplier invoices">
+							<TableHeader>
 								<TableRow>
 									{columns.map(column => (
 										<TableHead

@@ -2,6 +2,8 @@
 
 Create an empty local PostgreSQL database named `lra_cas_demo`. Use a PostgreSQL role that owns it, and use the same database URL for the seed, API, and web processes. The seed uses an explicit loopback URL and preserves the working records when you run it again.
 
+Run the same seed command on an initialized demo to add the expanded November and December 2026 fixtures. They include open, partially paid, and paid sales invoices, supplier invoices and vouchers, bank reconciliations, payroll runs, inventory movements, and PPE records. The enrichment runs once per demo database.
+
 ```powershell
 $env:LRA_CAS_DEMO_DATABASE_URL = 'postgresql://your_local_user:your_local_password@127.0.0.1:5432/lra_cas_demo?sslmode=disable'
 pnpm db:seed:lra

@@ -8,6 +8,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
@@ -23,7 +24,6 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 import {
 	ModuleMetricCard,
 	ModuleSearchFilterRow,
-	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
 import {
 	useAutoMatchReconciliationMutation,
@@ -679,7 +679,7 @@ export default function ReconciliationPage() {
 							</div>
 							<div className="flex flex-wrap items-center gap-2">
 								<span
-									className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(currentSession.status)}`}
+									className={`rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(currentSession.status)}`}
 								>
 									{formatSessionStatus(currentSession.status)}
 								</span>
@@ -741,6 +741,14 @@ export default function ReconciliationPage() {
 								/>
 								<Select
 									value={statusFilter}
+									items={{
+										[ALL_FILTER_VALUE]: "All Statuses",
+										Open: "Open",
+										InReview: "In Review",
+										Closed: "Closed",
+										Variance: "Variance",
+										ExceptionHeavy: "Exception-Heavy",
+									}}
 									onValueChange={value => setStatusFilter(value ?? ALL_FILTER_VALUE)}
 								>
 									<SelectTrigger>
@@ -758,17 +766,22 @@ export default function ReconciliationPage() {
 								<Button onClick={openCreateModal}>Open New Session</Button>
 							</ModuleSearchFilterRow>
 
-							<ModuleTableShell>
-								<table className="min-w-240 w-full border-collapse text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Reconciliation sessions"
+								className="mt-5"
+							>
+								<table className="w-full min-w-240 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-											<th className="px-4 py-3">Bank Account</th>
-											<th className="px-4 py-3">Period</th>
-											<th className="px-4 py-3">Status</th>
-											<th className="px-4 py-3">Variance</th>
-											<th className="px-4 py-3">Matched</th>
-											<th className="px-4 py-3">Exceptions</th>
-											<th className="px-4 py-3 text-right">Actions</th>
+										<tr className="text-left">
+											<th className="px-4 py-3 wrap-normal">Bank Account</th>
+											<th className="px-4 py-3 wrap-normal">Period</th>
+											<th className="px-4 py-3 wrap-normal">Status</th>
+											<th className="px-4 py-3 text-right wrap-normal">Variance</th>
+											<th className="px-4 py-3 wrap-normal">Matched</th>
+											<th className="px-4 py-3 wrap-normal">Exceptions</th>
+											<th className="px-4 py-3 text-right wrap-normal">Actions</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -789,12 +802,14 @@ export default function ReconciliationPage() {
 													<td className="px-4 py-3 font-medium">{session.period}</td>
 													<td className="px-4 py-3">
 														<span
-															className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(session.status)}`}
+															className={`rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(session.status)}`}
 														>
 															{formatSessionStatus(session.status)}
 														</span>
 													</td>
-													<td className="px-4 py-3">{formatCurrency(session.variance)}</td>
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatCurrency(session.variance)}
+													</td>
 													<td className="px-4 py-3">
 														{session.matchedItems}/{session.totalItems}
 													</td>
@@ -818,7 +833,7 @@ export default function ReconciliationPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 						</div>
 					</TabsContent>
 
@@ -843,18 +858,22 @@ export default function ReconciliationPage() {
 
 							<div className="grid gap-4 lg:grid-cols-2">
 								<div className="min-w-0">
-									<div className="px-4 py-2 text-xs font-semibold uppercase tracking-wide">
+									<div className="px-4 py-2 text-xs font-semibold tracking-wide uppercase">
 										Statement Items
 									</div>
-									<ModuleTableShell className="mt-0">
-										<table className="w-full border-collapse text-sm">
+									<RecordTableViewport
+										appearance="source-document"
+										sizing="natural"
+										label="Bank statement items"
+									>
+										<table className="w-full min-w-112 border-collapse text-sm">
 											<thead>
-												<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-													<th className="px-4 py-3">Date</th>
-													<th className="px-4 py-3">Ref</th>
-													<th className="px-4 py-3">Amount</th>
-													<th className="px-4 py-3">Status</th>
-													<th className="px-4 py-3 text-right">Action</th>
+												<tr className="text-left">
+													<th className="px-4 py-3 wrap-normal">Date</th>
+													<th className="px-4 py-3 wrap-normal">Ref</th>
+													<th className="px-4 py-3 text-right wrap-normal">Amount</th>
+													<th className="px-4 py-3 wrap-normal">Status</th>
+													<th className="px-4 py-3 text-right wrap-normal">Action</th>
 												</tr>
 											</thead>
 											<tbody>
@@ -871,12 +890,12 @@ export default function ReconciliationPage() {
 																<td className="px-4 py-3 font-mono text-xs">
 																	{item.reference ?? "—"}
 																</td>
-																<td className="px-4 py-3 font-semibold">
+																<td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
 																	{formatCurrency(item.amount)}
 																</td>
 																<td className="px-4 py-3">
 																	<span
-																		className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
+																		className={`rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(item.matchStatus)}`}
 																	>
 																		{item.matchStatus}
 																	</span>
@@ -912,21 +931,25 @@ export default function ReconciliationPage() {
 												)}
 											</tbody>
 										</table>
-									</ModuleTableShell>
+									</RecordTableViewport>
 								</div>
 
 								<div className="min-w-0">
-									<div className="px-4 py-2 text-xs font-semibold uppercase tracking-wide">
+									<div className="px-4 py-2 text-xs font-semibold tracking-wide uppercase">
 										Book Items
 									</div>
-									<ModuleTableShell className="mt-0">
-										<table className="w-full border-collapse text-sm">
+									<RecordTableViewport
+										appearance="source-document"
+										sizing="natural"
+										label="Reconciliation book items"
+									>
+										<table className="w-full min-w-112 border-collapse text-sm">
 											<thead>
-												<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-													<th className="px-4 py-3">Date</th>
-													<th className="px-4 py-3">Source</th>
-													<th className="px-4 py-3">Amount</th>
-													<th className="px-4 py-3">Status</th>
+												<tr className="text-left">
+													<th className="px-4 py-3 wrap-normal">Date</th>
+													<th className="px-4 py-3 wrap-normal">Source</th>
+													<th className="px-4 py-3 text-right wrap-normal">Amount</th>
+													<th className="px-4 py-3 wrap-normal">Status</th>
 												</tr>
 											</thead>
 											<tbody>
@@ -946,12 +969,12 @@ export default function ReconciliationPage() {
 																		{item.sourceRef ?? "—"}
 																	</div>
 																</td>
-																<td className="px-4 py-3 font-semibold">
+																<td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
 																	{formatCurrency(item.amount)}
 																</td>
 																<td className="px-4 py-3">
 																	<span
-																		className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
+																		className={`rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(item.matchStatus)}`}
 																	>
 																		{item.matchStatus}
 																	</span>
@@ -961,20 +984,25 @@ export default function ReconciliationPage() {
 												)}
 											</tbody>
 										</table>
-									</ModuleTableShell>
+									</RecordTableViewport>
 								</div>
 							</div>
 
 							<div className="mt-4">
 								<h4 className="mb-2 text-sm font-semibold">Matched Pairs</h4>
-								<ModuleTableShell>
-									<table className="w-full border-collapse text-sm">
+								<RecordTableViewport
+									appearance="source-document"
+									sizing="natural"
+									label="Matched reconciliation pairs"
+									className="mt-5"
+								>
+									<table className="w-full min-w-112 border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-												<th className="px-4 py-3">Statement</th>
-												<th className="px-4 py-3">Book</th>
-												<th className="px-4 py-3">Amount</th>
-												<th className="px-4 py-3">Status</th>
+											<tr className="text-left">
+												<th className="px-4 py-3 wrap-normal">Statement</th>
+												<th className="px-4 py-3 wrap-normal">Book</th>
+												<th className="px-4 py-3 text-right wrap-normal">Amount</th>
+												<th className="px-4 py-3 wrap-normal">Status</th>
 											</tr>
 										</thead>
 										<tbody>
@@ -1001,12 +1029,12 @@ export default function ReconciliationPage() {
 																		{partner?.sourceRef ?? partner?.reference ?? "—"}
 																	</div>
 																</td>
-																<td className="px-4 py-3 font-semibold">
+																<td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
 																	{formatCurrency(item.amount)}
 																</td>
 																<td className="px-4 py-3">
 																	<span
-																		className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
+																		className={`rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(item.matchStatus)}`}
 																	>
 																		{item.matchStatus}
 																	</span>
@@ -1017,7 +1045,7 @@ export default function ReconciliationPage() {
 											)}
 										</tbody>
 									</table>
-								</ModuleTableShell>
+								</RecordTableViewport>
 							</div>
 						</div>
 					</TabsContent>
@@ -1033,18 +1061,23 @@ export default function ReconciliationPage() {
 								/>
 							</ModuleSearchFilterRow>
 
-							<ModuleTableShell>
-								<table className="min-w-240 w-full border-collapse text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Reconciliation exceptions"
+								className="mt-5"
+							>
+								<table className="w-full min-w-240 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-											<th className="px-4 py-3">Side</th>
-											<th className="px-4 py-3">Date</th>
-											<th className="px-4 py-3">Reference</th>
-											<th className="px-4 py-3">Amount</th>
-											<th className="px-4 py-3">Status</th>
-											<th className="px-4 py-3">Exception</th>
-											<th className="px-4 py-3">Notes</th>
-											<th className="px-4 py-3 text-right">Action</th>
+										<tr className="text-left">
+											<th className="px-4 py-3 wrap-normal">Side</th>
+											<th className="px-4 py-3 wrap-normal">Date</th>
+											<th className="px-4 py-3 wrap-normal">Reference</th>
+											<th className="px-4 py-3 text-right wrap-normal">Amount</th>
+											<th className="px-4 py-3 wrap-normal">Status</th>
+											<th className="px-4 py-3 wrap-normal">Exception</th>
+											<th className="px-4 py-3 wrap-normal">Notes</th>
+											<th className="px-4 py-3 text-right wrap-normal">Action</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -1063,10 +1096,12 @@ export default function ReconciliationPage() {
 													<td className="px-4 py-3 font-mono text-xs">
 														{item.reference ?? item.sourceRef ?? "—"}
 													</td>
-													<td className="px-4 py-3 font-semibold">{formatCurrency(item.amount)}</td>
+													<td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
+														{formatCurrency(item.amount)}
+													</td>
 													<td className="px-4 py-3">
 														<span
-															className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
+															className={`rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(item.matchStatus)}`}
 														>
 															{item.matchStatus}
 														</span>
@@ -1091,20 +1126,25 @@ export default function ReconciliationPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 						</div>
 					</TabsContent>
 
 					<TabsContent value="audit" className="space-y-4 pt-3">
 						<div className="bg-card rounded-xl border p-4">
-							<ModuleTableShell>
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Reconciliation audit trail"
+								className="mt-5"
+							>
 								<table className="w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-											<th className="px-4 py-3">Timestamp</th>
-											<th className="px-4 py-3">Action</th>
-											<th className="px-4 py-3">Actor</th>
-											<th className="px-4 py-3">Payload</th>
+										<tr className="text-left">
+											<th className="px-4 py-3 wrap-normal">Timestamp</th>
+											<th className="px-4 py-3 wrap-normal">Action</th>
+											<th className="px-4 py-3 wrap-normal">Actor</th>
+											<th className="px-4 py-3 wrap-normal">Payload</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -1128,7 +1168,7 @@ export default function ReconciliationPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 						</div>
 					</TabsContent>
 
@@ -1143,17 +1183,22 @@ export default function ReconciliationPage() {
 								/>
 							</ModuleSearchFilterRow>
 
-							<ModuleTableShell>
-								<table className="min-w-220 w-full border-collapse text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Closed reconciliation sessions"
+								className="mt-5"
+							>
+								<table className="w-full min-w-220 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-											<th className="px-4 py-3">Bank Account</th>
-											<th className="px-4 py-3">Period</th>
-											<th className="px-4 py-3">Closed</th>
-											<th className="px-4 py-3">Closed By</th>
-											<th className="px-4 py-3">Matched</th>
-											<th className="px-4 py-3">Variance</th>
-											<th className="px-4 py-3 text-right">Actions</th>
+										<tr className="text-left">
+											<th className="px-4 py-3 wrap-normal">Bank Account</th>
+											<th className="px-4 py-3 wrap-normal">Period</th>
+											<th className="px-4 py-3 wrap-normal">Closed</th>
+											<th className="px-4 py-3 wrap-normal">Closed By</th>
+											<th className="px-4 py-3 wrap-normal">Matched</th>
+											<th className="px-4 py-3 text-right wrap-normal">Variance</th>
+											<th className="px-4 py-3 text-right wrap-normal">Actions</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -1169,7 +1214,9 @@ export default function ReconciliationPage() {
 													<td className="px-4 py-3">
 														{session.matchedItems}/{session.totalItems}
 													</td>
-													<td className="px-4 py-3">{formatCurrency(session.variance)}</td>
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatCurrency(session.variance)}
+													</td>
 													<td className="px-4 py-3 text-right">
 														<RowActionsMenu
 															label={`Actions for ${session.bankAccountName} ${session.period}`}
@@ -1187,7 +1234,7 @@ export default function ReconciliationPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 						</div>
 					</TabsContent>
 				</Tabs>

@@ -833,8 +833,8 @@ function GeneralLedgerContent() {
 						<div className="space-y-5">
 							<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
 								<div className="overflow-x-auto">
-									<Table className="min-w-[1120px]" containerClassName="border-0 shadow-none">
-										<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-slate-500 dark:[&_th]:text-slate-400">
+									<Table appearance="source-document" sizing="natural" className="min-w-[1120px]" containerClassName="rounded-none border-0 shadow-none">
+										<TableHeader>
 											<TableRow>
 												<TableHead className="min-w-28 whitespace-nowrap">GL DATE</TableHead>
 												<TableHead className="min-w-64 whitespace-normal">

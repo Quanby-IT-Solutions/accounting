@@ -10,6 +10,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -30,7 +31,6 @@ import {
 	ModuleMetricCard,
 	ModulePagination,
 	ModuleSearchFilterRow,
-	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
 import {
 	useGlChartAccountsQuery,
@@ -1365,14 +1365,18 @@ export default function TreasuryPage() {
 										Latest active accounts and their most recent statement dates.
 									</p>
 								</div>
-								<ModuleTableShell className="mt-0">
-									<table className="min-w-160 w-full border-collapse text-sm">
+								<RecordTableViewport
+									appearance="source-document"
+									sizing="natural"
+									label="Current bank positions"
+								>
+									<table className="w-full min-w-160 border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-												<th className="px-4 py-3">Bank</th>
-												<th className="px-4 py-3">Account</th>
-												<th className="px-4 py-3">Balance</th>
-												<th className="px-4 py-3">Last Statement</th>
+											<tr className="text-left">
+												<th className="px-4 py-3 wrap-normal">Bank</th>
+												<th className="px-4 py-3 wrap-normal">Account</th>
+												<th className="px-4 py-3 text-right wrap-normal">Balance</th>
+												<th className="px-4 py-3 wrap-normal">Last Statement</th>
 											</tr>
 										</thead>
 										<tbody>
@@ -1383,7 +1387,7 @@ export default function TreasuryPage() {
 													<tr key={account.bankAccountId} className="border-t">
 														<td className="px-4 py-3 font-medium">{account.bankName}</td>
 														<td className="px-4 py-3">{account.accountName}</td>
-														<td className="px-4 py-3 font-semibold">
+														<td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
 															{formatCurrency(account.currentBalance)}
 														</td>
 														<td className="px-4 py-3">{formatDate(account.lastStatementDate)}</td>
@@ -1392,7 +1396,7 @@ export default function TreasuryPage() {
 											)}
 										</tbody>
 									</table>
-								</ModuleTableShell>
+								</RecordTableViewport>
 							</div>
 
 							<div className="bg-card rounded-xl border p-4">
@@ -1402,15 +1406,19 @@ export default function TreasuryPage() {
 										Fund releases with their latest utilization snapshot.
 									</p>
 								</div>
-								<ModuleTableShell className="mt-0">
-									<table className="min-w-160 w-full border-collapse text-sm">
+								<RecordTableViewport
+									appearance="source-document"
+									sizing="natural"
+									label="Top release watchlist"
+								>
+									<table className="w-full min-w-160 border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-												<th className="px-4 py-3">Release Ref</th>
-												<th className="px-4 py-3">Fund Source</th>
-												<th className="px-4 py-3">Released</th>
-												<th className="px-4 py-3">Utilized</th>
-												<th className="px-4 py-3">Rate</th>
+											<tr className="text-left">
+												<th className="px-4 py-3 wrap-normal">Release Ref</th>
+												<th className="px-4 py-3 wrap-normal">Fund Source</th>
+												<th className="px-4 py-3 text-right wrap-normal">Released</th>
+												<th className="px-4 py-3 text-right wrap-normal">Utilized</th>
+												<th className="px-4 py-3 text-right wrap-normal">Rate</th>
 											</tr>
 										</thead>
 										<tbody>
@@ -1424,9 +1432,13 @@ export default function TreasuryPage() {
 													>
 														<td className="px-4 py-3 font-medium">{row.fundReleaseReference}</td>
 														<td className="px-4 py-3">{row.fundSource}</td>
-														<td className="px-4 py-3">{formatCurrency(row.releasedAmount)}</td>
-														<td className="px-4 py-3">{formatCurrency(row.utilizedAmount)}</td>
-														<td className="px-4 py-3 font-semibold">
+														<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+															{formatCurrency(row.releasedAmount)}
+														</td>
+														<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+															{formatCurrency(row.utilizedAmount)}
+														</td>
+														<td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
 															{formatPercentage(row.utilizationRate)}
 														</td>
 													</tr>
@@ -1434,7 +1446,7 @@ export default function TreasuryPage() {
 											)}
 										</tbody>
 									</table>
-								</ModuleTableShell>
+								</RecordTableViewport>
 							</div>
 						</div>
 
@@ -1445,16 +1457,20 @@ export default function TreasuryPage() {
 									Most recent treasury transactions across all tracked bank accounts.
 								</p>
 							</div>
-							<ModuleTableShell className="mt-0">
-								<table className="min-w-190 w-full border-collapse text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Recent bank movements"
+							>
+								<table className="w-full min-w-190 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-											<th className="px-4 py-3">Date</th>
-											<th className="px-4 py-3">Account</th>
-											<th className="px-4 py-3">Description</th>
-											<th className="px-4 py-3">Debit</th>
-											<th className="px-4 py-3">Credit</th>
-											<th className="px-4 py-3">GL Match</th>
+										<tr className="text-left">
+											<th className="px-4 py-3 wrap-normal">Date</th>
+											<th className="px-4 py-3 wrap-normal">Account</th>
+											<th className="px-4 py-3 wrap-normal">Description</th>
+											<th className="px-4 py-3 text-right wrap-normal">Debit</th>
+											<th className="px-4 py-3 text-right wrap-normal">Credit</th>
+											<th className="px-4 py-3 wrap-normal">GL Match</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -1466,8 +1482,12 @@ export default function TreasuryPage() {
 													<td className="px-4 py-3">{formatDate(transaction.transactionDate)}</td>
 													<td className="px-4 py-3 font-medium">{transaction.bankAccountName}</td>
 													<td className="px-4 py-3">{transaction.description}</td>
-													<td className="px-4 py-3">{formatCurrency(transaction.debitAmount)}</td>
-													<td className="px-4 py-3">{formatCurrency(transaction.creditAmount)}</td>
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatCurrency(transaction.debitAmount)}
+													</td>
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatCurrency(transaction.creditAmount)}
+													</td>
 													<td className="px-4 py-3">
 														{transaction.glAccountCode ? (
 															<span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
@@ -1484,7 +1504,7 @@ export default function TreasuryPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 						</div>
 					</TabsContent>
 
@@ -1514,7 +1534,11 @@ export default function TreasuryPage() {
 									}}
 								>
 									<SelectTrigger>
-										<SelectValue />
+										<SelectValue>
+											{accountStatusFilter === ALL_FILTER_VALUE
+												? "All statuses"
+												: accountStatusFilter}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										<SelectItem value={ALL_FILTER_VALUE}>All statuses</SelectItem>
@@ -1525,18 +1549,23 @@ export default function TreasuryPage() {
 								<Button onClick={openCreateAccountModal}>New Account</Button>
 							</ModuleSearchFilterRow>
 
-							<ModuleTableShell>
-								<table className="min-w-215 w-full border-collapse text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Bank accounts"
+								className="mt-5"
+							>
+								<table className="w-full min-w-215 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-											<th className="px-4 py-3">Bank</th>
-											<th className="px-4 py-3">Account</th>
-											<th className="px-4 py-3">Account No.</th>
-											<th className="px-4 py-3">Currency</th>
-											<th className="px-4 py-3">Balance</th>
-											<th className="px-4 py-3">Last Statement</th>
-											<th className="px-4 py-3">Status</th>
-											<th className="px-4 py-3 text-right">Actions</th>
+										<tr className="text-left">
+											<th className="px-4 py-3 wrap-normal">Bank</th>
+											<th className="px-4 py-3 wrap-normal">Account</th>
+											<th className="px-4 py-3 wrap-normal">Account No.</th>
+											<th className="px-4 py-3 wrap-normal">Currency</th>
+											<th className="px-4 py-3 text-right wrap-normal">Balance</th>
+											<th className="px-4 py-3 wrap-normal">Last Statement</th>
+											<th className="px-4 py-3 wrap-normal">Status</th>
+											<th className="px-4 py-3 text-right wrap-normal">Actions</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -1549,13 +1578,13 @@ export default function TreasuryPage() {
 													<td className="px-4 py-3">{account.accountName}</td>
 													<td className="px-4 py-3 font-mono text-xs">{account.accountNo}</td>
 													<td className="px-4 py-3">{account.currencyCode ?? "—"}</td>
-													<td className="px-4 py-3 font-semibold">
+													<td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
 														{formatCurrency(account.currentBalance)}
 													</td>
 													<td className="px-4 py-3">{formatDate(account.lastStatementDate)}</td>
 													<td className="px-4 py-3">
 														<span
-															className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(account.status)}`}
+															className={`rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(account.status)}`}
 														>
 															{account.status}
 														</span>
@@ -1583,11 +1612,12 @@ export default function TreasuryPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 
 							<ModulePagination
 								page={safeAccountsPage}
 								totalPages={accountsTotalPages}
+								totalItems={filteredAccounts.length}
 								onPageChange={setAccountsPage}
 								pageSize={accountsPageSize}
 								onPageSizeChange={size => {
@@ -1638,7 +1668,10 @@ export default function TreasuryPage() {
 									}}
 								>
 									<SelectTrigger>
-										<SelectValue />
+										<SelectValue>
+											{bankAccounts.find(account => String(account.id) === transactionBankFilter)
+												?.accountName ?? "All bank accounts"}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										<SelectItem value={ALL_FILTER_VALUE}>All bank accounts</SelectItem>
@@ -1651,6 +1684,11 @@ export default function TreasuryPage() {
 								</Select>
 								<Select
 									value={transactionReconciliationFilter}
+									items={{
+										[ALL_FILTER_VALUE]: "All transactions",
+										reconciled: "Reconciled",
+										unreconciled: "Unreconciled",
+									}}
 									onValueChange={value => {
 										setTransactionReconciliationFilter(value ?? ALL_FILTER_VALUE)
 										setTransactionsPage(1)
@@ -1685,20 +1723,27 @@ export default function TreasuryPage() {
 									Bank Report PDF
 								</Button>
 							</div>
-							<ModuleTableShell>
-								<table className="min-w-270 w-full border-collapse text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Bank transactions"
+								className="mt-5"
+							>
+								<table className="w-full min-w-270 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-											<th className="px-4 py-3">Date</th>
-											<th className="px-4 py-3">Bank Account</th>
-											<th className="px-4 py-3">Type</th>
-											<th className="px-4 py-3">Description</th>
-											<th className="px-4 py-3">Debit</th>
-											<th className="px-4 py-3">Credit</th>
-											<th className="px-4 py-3">Reference</th>
-											<th className="px-4 py-3">GL Mapping</th>
-											<th className="px-4 py-3">Status</th>
-											<th className="px-4 py-3 text-right">Actions</th>
+										<tr className="text-left">
+											<th className="px-4 py-3 wrap-normal">Date</th>
+											<th className="px-4 py-3 wrap-normal">Bank Account</th>
+											<th className="px-4 py-3 wrap-normal">Type</th>
+											<th className="px-4 py-3 wrap-normal">Description</th>
+											<th className="px-4 py-3 text-right wrap-normal whitespace-nowrap">Debit</th>
+											<th className="px-4 py-3 text-right wrap-normal whitespace-nowrap">Credit</th>
+											<th className="px-4 py-3 wrap-normal whitespace-nowrap">Reference</th>
+											<th className="px-4 py-3 wrap-normal">GL Mapping</th>
+											<th className="px-4 py-3 wrap-normal">Status</th>
+											<th className="px-4 py-3 text-right wrap-normal whitespace-nowrap">
+												Actions
+											</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -1716,9 +1761,13 @@ export default function TreasuryPage() {
 													</td>
 													<td className="px-4 py-3">{transaction.transactionType}</td>
 													<td className="px-4 py-3">{transaction.description}</td>
-													<td className="px-4 py-3">{formatCurrency(transaction.debitAmount)}</td>
-													<td className="px-4 py-3">{formatCurrency(transaction.creditAmount)}</td>
-													<td className="px-4 py-3 font-mono text-xs">
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatCurrency(transaction.debitAmount)}
+													</td>
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatCurrency(transaction.creditAmount)}
+													</td>
+													<td className="px-4 py-3 font-mono text-xs whitespace-nowrap">
 														{transaction.referenceNo ?? "—"}
 													</td>
 													<td className="px-4 py-3">
@@ -1738,14 +1787,14 @@ export default function TreasuryPage() {
 													<td className="px-4 py-3">
 														<div className="flex flex-col gap-1">
 															<span
-																className={`w-fit rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(
+																className={`w-fit rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(
 																	transaction.status === "Reversed" ? "Inactive" : "Active"
 																)}`}
 															>
 																{transaction.status}
 															</span>
 															<span
-																className={`w-fit rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(
+																className={`w-fit rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(
 																	transaction.isReconciled ? "Reconciled" : "For Review"
 																)}`}
 															>
@@ -1812,11 +1861,12 @@ export default function TreasuryPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 
 							<ModulePagination
 								page={safeTransactionsPage}
 								totalPages={transactionsTotalPages}
+								totalItems={filteredTransactions.length}
 								onPageChange={setTransactionsPage}
 								pageSize={transactionsPageSize}
 								onPageSizeChange={size => {
@@ -1856,7 +1906,11 @@ export default function TreasuryPage() {
 									}}
 								>
 									<SelectTrigger>
-										<SelectValue />
+										<SelectValue>
+											{releaseYearFilter === ALL_FILTER_VALUE
+												? "All fiscal years"
+												: releaseYearFilter}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
 										<SelectItem value={ALL_FILTER_VALUE}>All fiscal years</SelectItem>
@@ -1869,19 +1923,24 @@ export default function TreasuryPage() {
 								</Select>
 							</ModuleSearchFilterRow>
 
-							<ModuleTableShell>
-								<table className="min-w-280 w-full border-collapse text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Release utilization"
+								className="mt-5"
+							>
+								<table className="w-full min-w-280 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
-											<th className="px-4 py-3">Fund Release</th>
-											<th className="px-4 py-3">Department</th>
-											<th className="px-4 py-3">Fund Source</th>
-											<th className="px-4 py-3">Status</th>
-											<th className="px-4 py-3">Released</th>
-											<th className="px-4 py-3">Utilized</th>
-											<th className="px-4 py-3">Available</th>
-											<th className="px-4 py-3">Rate</th>
-											<th className="px-4 py-3">Linked Expenditures</th>
+										<tr className="text-left">
+											<th className="px-4 py-3 wrap-normal">Fund Release</th>
+											<th className="px-4 py-3 wrap-normal">Department</th>
+											<th className="px-4 py-3 wrap-normal">Fund Source</th>
+											<th className="px-4 py-3 wrap-normal">Status</th>
+											<th className="px-4 py-3 text-right wrap-normal">Released</th>
+											<th className="px-4 py-3 text-right wrap-normal">Utilized</th>
+											<th className="px-4 py-3 text-right wrap-normal">Available</th>
+											<th className="px-4 py-3 text-right wrap-normal">Rate</th>
+											<th className="px-4 py-3 wrap-normal">Linked Expenditures</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -1906,28 +1965,35 @@ export default function TreasuryPage() {
 													<td className="px-4 py-3">{row.fundSource}</td>
 													<td className="px-4 py-3">
 														<span
-															className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(row.releaseStatus)}`}
+															className={`rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap ${getStatusBadgeClass(row.releaseStatus)}`}
 														>
 															{row.releaseStatus}
 														</span>
 													</td>
-													<td className="px-4 py-3">{formatCurrency(row.releasedAmount)}</td>
-													<td className="px-4 py-3">{formatCurrency(row.utilizedAmount)}</td>
-													<td className="px-4 py-3 font-semibold">
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatCurrency(row.releasedAmount)}
+													</td>
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatCurrency(row.utilizedAmount)}
+													</td>
+													<td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
 														{formatCurrency(row.availableAmount)}
 													</td>
-													<td className="px-4 py-3">{formatPercentage(row.utilizationRate)}</td>
+													<td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+														{formatPercentage(row.utilizationRate)}
+													</td>
 													<td className="px-4 py-3">{row.linkedExpenditureCount}</td>
 												</tr>
 											))
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 
 							<ModulePagination
 								page={safeReleasePage}
 								totalPages={releaseTotalPages}
+								totalItems={filteredReleaseRows.length}
 								onPageChange={setReleasePage}
 								pageSize={releasePageSize}
 								onPageSizeChange={size => {

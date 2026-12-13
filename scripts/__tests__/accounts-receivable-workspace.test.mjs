@@ -7,7 +7,7 @@ import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
-const jsx = (type, props) => ({ type, props })
+const jsx = (type, props) => (typeof type === "function" ? type(props) : { type, props })
 const names = new Proxy({}, { get: (_, name) => name })
 const clone = value => JSON.parse(JSON.stringify(value))
 
@@ -33,6 +33,7 @@ function load(path, imports) {
 				if (Object.hasOwn(imports, name)) return imports[name]
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
 				if (name === "next/link") return { __esModule: true, default: "Link" }
+				if (name === "next/navigation") return { useSearchParams: () => new URLSearchParams() }
 				if (name.startsWith("@/core/components/") || name.endsWith("/module-loading-skeleton"))
 					return names
 				throw new Error(`Unexpected receivables import: ${name}`)
@@ -132,11 +133,29 @@ function mount({
 			]
 		},
 		useMemo: callback => callback(),
+		useEffect() {},
 	}
 	const { default: Page } = load(
 		"apps/web/app/(site)/(workspace)/accounting/accounts-receivable/page.tsx",
 		{
 			"react": hooks,
+			"@/features/accounting-fmis/components/finance-summary-strip": {
+				FinanceSummaryStrip: ({ items }) =>
+					jsx("section", { children: items.flatMap(item => [item.label, item.value]) }),
+			},
+			"@/features/accounting-fmis/components/source-document-toolbar": {
+				SourceDocumentToolbar: ({ id, search, onSearchChange, children }) =>
+					jsx("div", {
+						children: [
+							jsx("Input", {
+								id,
+								value: search,
+								onChange: event => onSearchChange(event.target.value),
+							}),
+							children,
+						],
+					}),
+			},
 			"@/services/better-auth/auth-client": {
 				authClient: {
 					useSession: () => ({ data: { user: { id: "actor", companyId } }, isPending: false }),
@@ -165,6 +184,7 @@ function mount({
 				RecordPagination: "RecordPagination",
 				useRecordPagination: records => ({ pageItems: records, totalItems: records.length }),
 			},
+			"../components/table-skeleton-rows": { TableSkeletonRows: "TableSkeletonRows" },
 		}
 	)
 	function render() {
@@ -205,7 +225,7 @@ function mount({
 test("receivables display canonical credited settlement and only link to source workflows", async () => {
 	const page = mount()
 	assert.match(page.text(), /OLD-000042/)
-	assert.match(page.text(), /PHP 40\.00/)
+	assert.match(page.text(), /₱40\.00/)
 	assert.ok(page.row(503))
 	assert.equal(
 		page.nodes().some(node => node.type === "form"),

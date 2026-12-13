@@ -10,11 +10,13 @@ export function RecordTableViewport({
 	className,
 	label = "Records table",
 	sizing = "records",
+	appearance = "default",
 	stackOnSmallScreens = false,
 	...props
 }: ComponentProps<"div"> & {
 	label?: string
 	sizing?: "records" | "natural"
+	appearance?: "default" | "source-document"
 	stackOnSmallScreens?: boolean
 }) {
 	return (
@@ -23,9 +25,11 @@ export function RecordTableViewport({
 			aria-label={label}
 			tabIndex={0}
 			data-record-table-viewport=""
+			data-record-table-appearance={appearance === "source-document" ? appearance : undefined}
 			className={cn(
 				"relative w-full max-w-full min-w-0 overflow-auto",
 				sizing === "natural" && styles.natural,
+				appearance === "source-document" && `rounded-lg border shadow-xs ${styles.sourceDocument}`,
 				stackOnSmallScreens && styles.responsive,
 				className
 			)}

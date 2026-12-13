@@ -566,7 +566,7 @@ export default function GeneralJournalPage() {
 						</SourceDocumentToolbar>
 
 						<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
-							<Table className="min-w-[1120px] text-xs" containerClassName="border-0 shadow-none">
+							<Table appearance="source-document" sizing="natural" className="min-w-[1120px] text-sm" containerClassName="rounded-none border-0 shadow-none">
 								<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-slate-500 dark:[&_th]:text-slate-400">
 									<TableRow className="hover:bg-transparent">
 										<TableHead className="h-10 min-w-28 whitespace-nowrap px-4 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">

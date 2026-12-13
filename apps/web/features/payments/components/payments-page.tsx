@@ -1134,7 +1134,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						</div>
 					</SourceDocumentToolbar>
 					<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
-						<RecordTableViewport className="w-full min-w-0 max-w-full">
+						<RecordTableViewport appearance="source-document" sizing="natural">
 							<table className="w-full min-w-[960px] text-sm">
 								<thead>
 									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
@@ -2747,7 +2747,7 @@ export function ReceiptsPage() {
 						</SourceDocumentToolbar>
 					</div>
 					<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
-						<RecordTableViewport className="w-full min-w-0 max-w-full">
+						<RecordTableViewport appearance="source-document" sizing="natural">
 							<table className="w-full min-w-[960px] text-sm">
 								<thead>
 									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">

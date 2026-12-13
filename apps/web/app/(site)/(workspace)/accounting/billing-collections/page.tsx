@@ -15,6 +15,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -44,7 +45,6 @@ import {
 	ModuleMetricCard,
 	ModulePagination,
 	ModuleSearchFilterRow,
-	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
 
 import { RecordModal } from "./components/record-modal"
@@ -915,7 +915,7 @@ export default function BillingCollectionsPage() {
 								/>
 							</div>
 
-							<ModuleTableShell>
+							<RecordTableViewport appearance="source-document" sizing="natural">
 								<table className="w-full min-w-220 border-collapse text-sm">
 									<thead>
 										<tr className="border-border bg-muted/40 text-muted-foreground border-b text-left text-xs font-semibold tracking-wide uppercase">
@@ -1029,7 +1029,7 @@ export default function BillingCollectionsPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 
 							<ModulePagination
 								page={billsPage}
@@ -1062,7 +1062,7 @@ export default function BillingCollectionsPage() {
 								/>
 							</ModuleSearchFilterRow>
 
-							<ModuleTableShell>
+							<RecordTableViewport appearance="source-document" sizing="natural">
 								<table className="w-full min-w-230 border-collapse text-sm">
 									<thead>
 										<tr className="border-border bg-muted/40 text-muted-foreground border-b text-left text-xs font-semibold tracking-wide uppercase">
@@ -1124,7 +1124,7 @@ export default function BillingCollectionsPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 
 							<ModulePagination
 								page={collectionsPage}
@@ -1179,7 +1179,7 @@ export default function BillingCollectionsPage() {
 								/>
 							</ModuleSearchFilterRow>
 
-							<ModuleTableShell>
+							<RecordTableViewport appearance="source-document" sizing="natural">
 								<table className="w-full min-w-220 border-collapse text-sm">
 									<thead>
 										<tr className="border-border bg-muted/40 text-muted-foreground border-b text-left text-xs font-semibold tracking-wide uppercase">
@@ -1242,7 +1242,7 @@ export default function BillingCollectionsPage() {
 										)}
 									</tbody>
 								</table>
-							</ModuleTableShell>
+							</RecordTableViewport>
 
 							<ModulePagination
 								page={overduePage}

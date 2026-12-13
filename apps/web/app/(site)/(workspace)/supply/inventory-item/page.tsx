@@ -1438,26 +1438,31 @@ export default function Page() {
 				</div>
 
 				<Tabs value={activeTab} onValueChange={setActiveTab}>
-					<TabsList className="h-auto w-full justify-start gap-0 rounded-none border-b bg-transparent p-0">
+					<TabsList className="h-auto w-full flex-wrap justify-start gap-0 rounded-none border-b bg-transparent p-0">
 						<TabsTrigger
 							value="available"
-							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
+							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground min-w-0 rounded-none border-b-2 border-b-transparent bg-transparent px-1.5 pt-2.5 pb-3 text-xs font-medium text-slate-500 data-[state=active]:text-slate-900 sm:px-5 sm:text-sm dark:text-slate-400"
 						>
 							Available
-							<span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+							<span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700 sm:ml-2 dark:bg-emerald-950/40 dark:text-emerald-300">
 								{availableRows.length}
 							</span>
 						</TabsTrigger>
 						<TabsTrigger
 							value="issued"
-							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
+							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground min-w-0 rounded-none border-b-2 border-b-transparent bg-transparent px-1.5 pt-2.5 pb-3 text-xs font-medium text-slate-500 data-[state=active]:text-slate-900 sm:px-5 sm:text-sm dark:text-slate-400"
 						>
 							Issued
-							<span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
+							<span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 sm:ml-2 dark:bg-blue-950/40 dark:text-blue-300">
 								{issuedSummaryRows.length}
 							</span>
 						</TabsTrigger>
-						<TabsTrigger value="ledger">Inventory Ledger</TabsTrigger>
+						<TabsTrigger
+							value="ledger"
+							className="min-w-0 py-2.5 text-xs whitespace-normal sm:text-sm"
+						>
+							Inventory Ledger
+						</TabsTrigger>
 					</TabsList>
 					<TabsContent value="ledger" className="mt-0">
 						<div className="bg-background grid gap-3 rounded-lg border p-4">
@@ -1481,8 +1486,13 @@ export default function Page() {
 									Export ledger CSV
 								</Button>
 							</div>
-							<div className="overflow-x-auto">
-								<table className="w-full text-left text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								stackOnSmallScreens
+								label="Inventory ledger records"
+							>
+								<table className="w-full text-left text-sm" aria-label="Inventory ledger">
 									<thead>
 										<tr>
 											{ledgerHeaders.map(label => (
@@ -1498,7 +1508,11 @@ export default function Page() {
 										).map((cells, index) => (
 											<tr key={moveRows[(currentMovementPage - 1) * 20 + index]!.id}>
 												{cells.map((cell, cellIndex) => (
-													<td className="border-b px-2 py-2" key={cellIndex}>
+													<td
+														data-label={ledgerHeaders[cellIndex]}
+														className="border-b px-2 py-2"
+														key={cellIndex}
+													>
 														{cell}
 													</td>
 												))}
@@ -1506,7 +1520,7 @@ export default function Page() {
 										))}
 									</tbody>
 								</table>
-							</div>
+							</RecordTableViewport>
 							{moveRows.length ? (
 								<div className="flex items-center justify-end gap-2 text-sm">
 									<Button
@@ -1583,8 +1597,15 @@ export default function Page() {
 								</div>
 							</div>
 
-							<RecordTableViewport className="">
-								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Available inventory records"
+							>
+								<table
+									className="dark:divide-border w-full min-w-[1080px] divide-y divide-gray-200 text-sm"
+									aria-label="Available inventory"
+								>
 									<thead className="bg-muted/80">
 										<tr>
 											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
@@ -1799,8 +1820,15 @@ export default function Page() {
 									Record Physical Count
 								</Button>
 							</div>
-							<RecordTableViewport className="">
-								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Recent physical count records"
+							>
+								<table
+									className="dark:divide-border w-full min-w-[620px] divide-y divide-gray-200 text-sm"
+									aria-label="Recent physical counts"
+								>
 									<thead className="bg-muted">
 										<tr>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
@@ -1890,8 +1918,15 @@ export default function Page() {
 									Open Issued Items Tracker
 								</Link>
 							</div>
-							<RecordTableViewport className="">
-								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								label="Issued inventory records"
+							>
+								<table
+									className="dark:divide-border w-full min-w-[940px] divide-y divide-gray-200 text-sm"
+									aria-label="Issued inventory"
+								>
 									<thead className="bg-muted">
 										<tr>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">

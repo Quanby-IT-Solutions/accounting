@@ -177,7 +177,7 @@ export default function AuditTrailPage() {
 					</div>
 				) : null}
 				<div className="bg-card min-w-0 overflow-x-auto rounded-lg border">
-					<Table>
+					<Table appearance="source-document">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Date / time</TableHead>

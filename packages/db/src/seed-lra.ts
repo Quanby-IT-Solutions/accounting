@@ -1,16 +1,26 @@
 import { spawnSync } from "node:child_process"
 import { pathToFileURL } from "node:url"
-import { eq, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { Client } from "pg"
 
 import { createDBClient, databaseConnectionOptions, type DBClient } from "./client.js"
 import { historicalDocumentNumberFunctionSql } from "./historical-schema.js"
-import { securityEvents } from "./schema.js"
-import { lraDemoUsers, seedLraModules } from "./seed-data/lra-cas.js"
+import { branches, securityEvents, users } from "./schema.js"
+import { enrichLraFinancials } from "./seed-data/lra-cas-financials.js"
+import {
+	enrichLraBanking,
+	enrichLraOperations,
+	lraDemoUsers,
+	seedLraModules,
+	type DemoContext,
+} from "./seed-data/lra-cas.js"
 import { seedAccountingDemo } from "./seed.js"
 
 export const LRA_DEMO_PASSWORD = "LraCas!Demo2026"
 const seedEvent = "lra_cas_demo_initialized"
+const enrichmentEvent = "lra_cas_demo_enriched_v2"
+const companyId = "lra-cas-demo-company"
+const administratorId = "quanby-user-super-admin"
 
 export function resolveLraDemoUrl(environment: NodeJS.ProcessEnv) {
 	if (environment.NODE_ENV === "production")
@@ -71,6 +81,72 @@ async function seedState(db: DBClient) {
 	return "empty" as const
 }
 
+async function appendEnrichment(db: DBClient, context: DemoContext) {
+	const financials = await enrichLraFinancials(db, context)
+	await enrichLraOperations(db, context)
+	await enrichLraBanking(db, context)
+	await db.insert(securityEvents).values({
+		userId: context.administratorId,
+		eventType: enrichmentEvent,
+		details: {
+			companyId: context.companyId,
+			fixturePeriod: "2026-10 to 2026-12",
+			financials,
+		},
+	})
+}
+
+export async function enrichInitializedLraDemo(db: DBClient) {
+	return db.transaction(async tx => {
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(6170202604)`)
+		const [target] = (
+			await tx.execute<{ currentDatabase: string }>(sql`
+			SELECT current_database() AS "currentDatabase"
+		`)
+		).rows
+		if (target?.currentDatabase !== "lra_cas_demo")
+			throw new Error("Unexpected LRA CAS demo database.")
+		const [marker] = await tx
+			.select({ eventType: securityEvents.eventType })
+			.from(securityEvents)
+			.where(
+				and(
+					eq(securityEvents.eventType, enrichmentEvent),
+					eq(securityEvents.userId, administratorId)
+				)
+			)
+			.limit(1)
+		if (marker) return false
+		const [initialization] = await tx
+			.select({ userId: securityEvents.userId })
+			.from(securityEvents)
+			.innerJoin(users, eq(users.id, securityEvents.userId))
+			.where(
+				and(
+					eq(securityEvents.eventType, seedEvent),
+					eq(users.id, administratorId),
+					eq(users.companyId, companyId)
+				)
+			)
+			.limit(1)
+		const [office] = await tx
+			.select({ id: branches.id })
+			.from(branches)
+			.where(
+				and(
+					eq(branches.companyId, companyId),
+					eq(branches.code, "HO"),
+					eq(branches.isHeadOffice, true)
+				)
+			)
+			.limit(1)
+		if (!initialization || !office)
+			throw new Error("The original LRA demo company and head office are required.")
+		await appendEnrichment(tx, { companyId, administratorId, branchId: office.id })
+		return true
+	})
+}
+
 function prepareSchema(connectionString: string) {
 	const pnpm = process.env.npm_execpath
 	if (!pnpm) throw new Error("Run the LRA CAS demo with pnpm db:seed:lra.")
@@ -84,13 +160,14 @@ function prepareSchema(connectionString: string) {
 
 export async function seedLraDemo(db: DBClient) {
 	await db.transaction(async tx => {
-		const context = await seedAccountingDemo(tx, LRA_DEMO_PASSWORD, "lra-cas-demo-company")
+		const context = await seedAccountingDemo(tx, LRA_DEMO_PASSWORD, companyId)
 		await seedLraModules(tx, context, LRA_DEMO_PASSWORD)
 		await tx.insert(securityEvents).values({
 			userId: context.administratorId,
 			eventType: seedEvent,
 			details: { fixturePeriod: "2026-12" },
 		})
+		await appendEnrichment(tx, context)
 	})
 }
 
@@ -106,7 +183,12 @@ async function initializeDemo() {
 		await lock.connect()
 		await lock.query("SELECT pg_advisory_lock(6170202603)")
 		if ((await seedState(db)) === "ready") {
-			console.log("LRA CAS demonstration data is already initialized.")
+			const enriched = await enrichInitializedLraDemo(db)
+			console.log(
+				enriched
+					? "Expanded LRA CAS demonstration data is ready."
+					: "LRA CAS demonstration data is already up to date."
+			)
 			return
 		}
 		await db.execute(sql.raw(historicalDocumentNumberFunctionSql()))
