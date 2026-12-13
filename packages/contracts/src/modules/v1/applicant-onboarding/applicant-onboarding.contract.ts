@@ -7,10 +7,11 @@ import {
 	ApplicantDecisionSchema,
 	ApplicantDetailsSchema,
 	ApplicantReviewSummarySchema,
+	ApplicantUserIdSchema,
 } from "./applicant-onboarding.schema.js"
 
 const versionInput = z.object({ version: ApplicantApplicationVersionSchema })
-const reviewInput = z.object({ userId: z.uuid() })
+const reviewInput = z.object({ userId: ApplicantUserIdSchema })
 const tags = ["Applicant onboarding"]
 
 export const applicantOnboardingContract = {
@@ -31,9 +32,12 @@ export const applicantOnboardingContract = {
 		.output(ApplicantApplicationSchema),
 	listReview: oc
 		.route({ method: "GET", path: "/onboarding/review", tags })
-		.input(z.object({ cursor: z.string().min(1).max(200).optional() }).optional())
+		.input(z.object({ cursor: ApplicantUserIdSchema.optional() }).optional())
 		.output(
-			z.object({ items: z.array(ApplicantReviewSummarySchema), nextCursor: z.string().nullable() })
+			z.object({
+				items: z.array(ApplicantReviewSummarySchema),
+				nextCursor: ApplicantUserIdSchema.nullable(),
+			})
 		),
 	getReview: oc
 		.route({ method: "GET", path: "/onboarding/review/{userId}", tags })

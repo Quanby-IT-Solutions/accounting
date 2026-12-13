@@ -11,6 +11,7 @@ import { and, eq, gt } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
 import { getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
+import { ApplicantUserIdSchema } from "@repo/contracts/applicant-onboarding"
 import { createDBClient } from "@repo/db/client"
 import { sessions } from "@repo/db/schema"
 import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
@@ -98,7 +99,7 @@ function isOnboardingReviewAction(method: string, path: string) {
 	if (path === "/onboarding/review") return method === "GET"
 	const segments = path.split("/")
 	const [, module, route, userId, action, documentId] = segments
-	if (module !== "onboarding" || !userId || !APPLICANT_DOCUMENT_ID.test(userId)) return false
+	if (module !== "onboarding" || !ApplicantUserIdSchema.safeParse(userId).success) return false
 	if (route === "review") {
 		return (
 			(method === "GET" && segments.length === 4) ||

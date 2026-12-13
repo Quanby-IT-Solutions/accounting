@@ -61,9 +61,11 @@ export const ApplicantSubmissionDetailsSchema = ApplicantDetailsSchema.extend({
 
 export const ApplicantStatusSchema = z.enum(["draft", "submitted", "changes_requested", "approved"])
 export const ApplicantApplicationVersionSchema = z.number().int().nonnegative()
+// Password registration uses a UUID. Better Auth generates 32-character account IDs.
+export const ApplicantUserIdSchema = z.union([z.uuid(), z.string().regex(/^[a-zA-Z0-9]{32}$/u)])
 export const ApplicantDecisionSchema = z
 	.strictObject({
-		userId: z.uuid(),
+		userId: ApplicantUserIdSchema,
 		version: ApplicantApplicationVersionSchema,
 		decision: z.enum(["approve", "request_changes"]),
 		note: z.string().trim().max(1000).optional(),
@@ -74,7 +76,7 @@ export const ApplicantDecisionSchema = z
 	})
 
 export const ApplicantApplicationSchema = z.object({
-	userId: z.uuid(),
+	userId: ApplicantUserIdSchema,
 	email: z.email(),
 	name: z.string(),
 	status: ApplicantStatusSchema,

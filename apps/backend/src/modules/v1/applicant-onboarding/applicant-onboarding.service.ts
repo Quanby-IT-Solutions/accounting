@@ -20,6 +20,7 @@ import {
 	APPLICANT_ONBOARDING_COLLECTION,
 	APPLICANT_ONBOARDING_PATH,
 	ApplicantApplicationSchema,
+	ApplicantUserIdSchema,
 	initialApplicantApplication,
 	type ApplicantApplication,
 	type ApplicantDecision,
@@ -383,7 +384,7 @@ export class ApplicantOnboardingService {
 
 	async listReview(actorId: string, cursor?: string) {
 		await assertOnboardingAdministrator(actorId)
-		if (cursor && !z.uuid().safeParse(cursor).success)
+		if (cursor && !ApplicantUserIdSchema.safeParse(cursor).success)
 			throw new BadRequestException("Invalid review cursor.")
 		const rows = await this.db
 			.select(selection)
