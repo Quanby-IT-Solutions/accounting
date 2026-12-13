@@ -18,7 +18,9 @@ import {
 	APPLICANT_DOCUMENT_MAX_COUNT,
 	APPLICANT_DOCUMENT_MAX_PER_KIND,
 	APPLICANT_ONBOARDING_COLLECTION,
+	APPLICANT_ONBOARDING_PATH,
 	ApplicantApplicationSchema,
+	initialApplicantApplication,
 	type ApplicantApplication,
 	type ApplicantDecision,
 	type ApplicantDetails,
@@ -202,8 +204,52 @@ export class ApplicantOnboardingService {
 		})
 	}
 
+	private async initializeDraft(userId: string) {
+		return this.db.transaction(async tx => {
+			const [applicant] = await tx
+				.select({
+					restrictedRedirectPath: users.restrictedRedirectPath,
+					role: users.role,
+					isAdmin: users.isAdmin,
+					companyId: users.companyId,
+					isSuspended: users.isSuspended,
+					lockedAt: users.lockedAt,
+					mustChangePassword: users.mustChangePassword,
+				})
+				.from(users)
+				.where(eq(users.id, userId))
+				.limit(1)
+				.for("update")
+			if (
+				!applicant ||
+				applicant.restrictedRedirectPath !== APPLICANT_ONBOARDING_PATH ||
+				applicant.role !== "accountant" ||
+				applicant.isAdmin ||
+				applicant.companyId !== null ||
+				applicant.isSuspended ||
+				applicant.lockedAt ||
+				applicant.mustChangePassword
+			)
+				return null
+
+			await tx
+				.insert(gamPageCollections)
+				.values({
+					moduleKey: APPLICANT_ONBOARDING_COLLECTION,
+					collectionKey: userId,
+					payload: initialApplicantApplication,
+					updatedBy: userId,
+				})
+				.onConflictDoNothing({
+					target: [gamPageCollections.moduleKey, gamPageCollections.collectionKey],
+				})
+			return this.find(tx, userId)
+		})
+	}
+
 	async current(userId: string): Promise<ApplicantApplication | null> {
-		const row = await this.find(this.db, userId)
+		// Google accounts are created by Better Auth, outside password registration.
+		const row = (await this.find(this.db, userId)) ?? (await this.initializeDraft(userId))
 		if (!row) return null
 		assertApplicantAvailable(row)
 		return presentApplication(row)
