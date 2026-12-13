@@ -102,14 +102,7 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
               onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
             )
           : leading,
-      title: tabRoot
-          ? const WorkspacePill()
-          : Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.subScreenTitle(theme),
-            ),
+      title: tabRoot ? const WorkspacePill() : _BarTitle(title),
       actions: tabRoot ? const [ThemeModeIconButton()] : actions,
       bottom: isSub
           ? null
@@ -219,6 +212,50 @@ class WorkspacePill extends ConsumerWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// A sub-screen's title in the bar: one line. A title a little too long
+/// for the bar (an invoice number) is scaled down to stay whole
+/// (UIUX-P5); only one that would get too small is cut with an ellipsis.
+class _BarTitle extends StatelessWidget {
+  const _BarTitle(this.title);
+
+  final String title;
+
+  /// The smallest the title is drawn before it is cut instead.
+  static const double _minScale = 0.72;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppTypography.subScreenTitle(Theme.of(context));
+    final text = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (!box.maxWidth.isFinite) return text;
+        final painter = TextPainter(
+          text: TextSpan(text: title, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        if (width <= box.maxWidth || width * _minScale > box.maxWidth) {
+          return text;
+        }
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(title, maxLines: 1, softWrap: false, style: style),
+        );
+      },
     );
   }
 }

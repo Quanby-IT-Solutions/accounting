@@ -1011,12 +1011,22 @@ String? routeTitle(String location) {
   return switch (parts) {
     ['invoices', 'new'] => 'New invoice',
     ['invoices', 'scan'] => 'Scan invoice QR',
+    ['invoices', 'historical', 'new'] => 'Historical invoice',
+    ['invoices', _, 'edit'] => 'Edit draft',
     ['invoices', _, 'collect'] => 'Collect payment',
+    ['invoices', _, 'receipts'] => 'Payments and receipts',
+    ['invoices', _, 'receipts', _] => 'Receipt',
     ['credit-memos', 'invoices', _, 'request'] => 'Request credit memo',
     ['credit-memos', 'invoices', _, 'refund'] => 'Request refund',
     ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',
     ['more', 'account', 'security'] => 'Security',
     ['more', 'offline-queue', 'new'] => 'New offline draft',
+    ['more', 'offline-queue', 'prepare'] => 'Prepare for offline',
+    ['more', 'downtime-report', 'record'] => 'Record paper invoice',
+    ['more', 'downtime-records', final record] =>
+      record.startsWith('paper-') ? 'Paper record' : 'Manual invoice',
+    ['more', 'downtime-records', _, 'copy'] => 'Source record copy',
+    ['more', 'reconciliation', 'notices', _] => 'Adjustment notice',
     _ => null,
   };
 }

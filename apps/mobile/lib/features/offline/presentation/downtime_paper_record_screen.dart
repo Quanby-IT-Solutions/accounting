@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
@@ -443,14 +444,19 @@ class _DowntimePaperRecordScreenState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Record a paper invoice',
-              style: theme.textTheme.titleLarge,
+          // Inside the shell the bar already names the screen.
+          ShellHeading(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Record a paper invoice',
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: AppSpacing.s12),
           // What this form makes, before the first field.
           const OfflineNote(
             'Enter the facts printed on the paper original. This is evidence '

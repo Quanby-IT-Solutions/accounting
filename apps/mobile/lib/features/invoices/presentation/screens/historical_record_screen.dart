@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -186,14 +187,19 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
             ),
             children: [
               // UIUX-P5: the job of the screen, then one quiet sentence.
-              Semantics(
-                header: true,
-                child: Text(
-                  historicalTitle,
-                  style: AppTypography.sectionTitle(Theme.of(context)),
+              // Inside the shell the bar already names the screen.
+              ShellHeading(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.s4),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      historicalTitle,
+                      style: AppTypography.sectionTitle(Theme.of(context)),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: AppSpacing.s4),
               Text(
                 historicalIntroText,
                 style: AppTypography.helper(Theme.of(context)),

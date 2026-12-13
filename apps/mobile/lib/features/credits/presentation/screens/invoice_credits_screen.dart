@@ -21,6 +21,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_document
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
 import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
@@ -139,18 +140,15 @@ class InvoiceCreditsScreen extends ConsumerWidget {
                   ],
                   Expanded(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        // The number is whole on one line (UIUX-P5).
                         Semantics(
                           header: true,
-                          child: Text(
+                          child: IdentifierText(
                             title,
-                            style: AppTypography.subScreenTitle(theme).copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                            style: AppTypography.subScreenTitle(theme),
                           ),
                         ),
                         if (buyer != null) ...[
@@ -357,6 +355,9 @@ class _MemoTile extends StatelessWidget {
       // The status stays in the title for the finders that read it there;
       // the pill under the amount says it again with its icon.
       title: '${memo.displayNo} · ${memo.status.label}',
+      // UIUX-P5: the numbers are whole; the pill and amount sit under.
+      identifier: true,
+      wholeThirdLine: true,
       subtitle: memo.reason.trim().isEmpty
           ? memo.kindLabel
           : '${memo.kindLabel} · ${memo.reason}',
@@ -393,6 +394,8 @@ class _RefundTile extends ConsumerWidget {
       showChevron: true,
       icon: Icons.payments_outlined,
       title: '${refund.refundNo} · ${refund.status.label}',
+      identifier: true,
+      wholeThirdLine: true,
       subtitle: '${refund.methodLabel}$linked',
       thirdLine: 'Source invoice ${refund.sourceInvoiceNo}',
       amount: refund.amount,

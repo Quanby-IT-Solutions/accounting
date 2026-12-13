@@ -578,12 +578,24 @@ void main() {
     await pump(tester, screens['payments']!);
     expect(find.byType(SummaryHeader), findsOneWidget);
     expect(find.byType(AppAvatar), findsNWidgets(2));
-    expect(find.text('Cash · CR-0000041'), findsOneWidget);
+    // UIUX-P5: the tender is the title and the receipt number has a line
+    // of its own, whole (was one "Cash · CR-0000041" text).
+    expect(find.text('Cash'), findsOneWidget); // UIUX-P5
+    expect(find.text('CR-0000041'), findsOneWidget); // UIUX-P5
+    expect(find.text('Bank transfer'), findsOneWidget); // UIUX-P5
     expect(find.text('Balance after ₱854.40'), findsOneWidget);
     expect(find.text('Balance after ₱554.40'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Cash · CR-0000041')).dy,
-      lessThan(tester.getTopLeft(find.text('Bank transfer · CR-0000042')).dy),
+      tester.getTopLeft(find.text('CR-0000041')).dy, // UIUX-P5
+      lessThan(tester.getTopLeft(find.text('CR-0000042')).dy), // UIUX-P5
+    );
+    expect(
+      find.ancestor(
+        of: find.text('CR-0000041'),
+        matching: find.byType(FittedBox),
+      ),
+      findsOneWidget,
+      reason: 'scaled down, never broken or cut',
     );
   });
 

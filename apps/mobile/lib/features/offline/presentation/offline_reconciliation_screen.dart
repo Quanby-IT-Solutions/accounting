@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
 import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -245,11 +246,10 @@ class _Serial extends StatelessWidget {
     container: true,
     label: '$label, $value',
     excludeSemantics: true,
-    child: Text(
+    // Whole on one line: scaled down, never broken or cut (UIUX-P5).
+    child: IdentifierText(
       value,
-      style: AppTypography.rowTitle(
-        Theme.of(context),
-      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+      style: AppTypography.rowTitle(Theme.of(context)),
     ),
   );
 }
@@ -280,21 +280,34 @@ class _MappingFacts extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // UIUX-P5: a "from / to" block. The offline reference on
+              // the first line, the arrow and the server's serial on the
+              // second; neither number is broken or cut.
               Expanded(
-                child: Wrap(
-                  spacing: AppSpacing.s8,
-                  runSpacing: AppSpacing.s4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     _Serial('Offline reference', row.provisionalNumber ?? '—'),
-                    ExcludeSemantics(
-                      child: Icon(
-                        Icons.arrow_forward,
-                        size: 16,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                    const SizedBox(height: AppSpacing.s4),
+                    Row(
+                      children: [
+                        ExcludeSemantics(
+                          child: Icon(
+                            Icons.arrow_forward,
+                            size: 16,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.s4),
+                        Expanded(
+                          child: _Serial(
+                            'Server serial',
+                            serial ?? 'Not assigned yet',
+                          ),
+                        ),
+                      ],
                     ),
-                    _Serial('Server serial', serial ?? 'Not assigned yet'),
                   ],
                 ),
               ),
@@ -329,6 +342,8 @@ class _NoticeTile extends StatelessWidget {
     title: notice.documentNo,
     subtitle: '${notice.provisionalNumber} → ${notice.finalNumber ?? '—'}',
     thirdLine: '${notice.outcome} · ${_when(notice.syncedAt)}',
+    // The pair of serials stays on one line (UIUX-P5).
+    wholeSubtitle: true,
     showChevron: true,
     onTap: () => context.go('$reconciliationPath/notices/${notice.id}'),
   );

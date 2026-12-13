@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
 /// A list row (spec 2.5): icon tile, title and subtitle, amount and status
@@ -30,7 +31,19 @@ class EntityRowTile extends StatelessWidget {
     this.subtitleLines = 1,
     this.tags = const [],
     this.amountNotes = const [],
+    this.wholeSubtitle = false,
+    this.wholeThirdLine = false,
   });
+
+  /// The subtitle holds a number (a pair of serials): it stays on one
+  /// line, scaled down instead of broken in the middle of the number or
+  /// cut (UIUX-P5).
+  final bool wholeSubtitle;
+
+  /// The same for the third line (a source invoice).
+  final bool wholeThirdLine;
+
+  bool get _wholeLines => wholeSubtitle || wholeThirdLine;
 
   /// Lines the subtitle may take, for a long email (UX-017).
   final int subtitleLines;
@@ -132,7 +145,9 @@ class EntityRowTile extends StatelessWidget {
           );
     final lines = [
       for (final (index, line) in [subtitle, thirdLine].indexed)
-        if (line != null)
+        if (line != null && (index == 0 ? wholeSubtitle : wholeThirdLine))
+          IdentifierText(line, style: AppTypography.helper(theme))
+        else if (line != null)
           Text(
             line,
             // An identifier row's last line holds the date and branch,
@@ -225,7 +240,9 @@ class EntityRowTile extends StatelessWidget {
                       // title the whole line.
                       final titleFirst = !identifier && cut(box.maxWidth);
                       final text = Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: identifier || _wholeLines
+                            ? CrossAxisAlignment.stretch
+                            : CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           titleText,
@@ -235,8 +252,9 @@ class EntityRowTile extends StatelessWidget {
                               children: [
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                    crossAxisAlignment: _wholeLines
+                                        ? CrossAxisAlignment.stretch
+                                        : CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: lines,
                                   ),

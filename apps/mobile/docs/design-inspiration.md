@@ -251,3 +251,34 @@ UIUX-P4 kept almost every layout. P5 rebuilds the screens
 | `flutter_slidable` | Not added | Swipe-only actions are invisible to screen-reader users; the row menu holds the same actions |
 | `wolt_modal_sheet` | Not added | The Material sheets are restyled (handle, title, pinned footer) and keep their tests and semantics |
 | `toastification` | Not added | Its overlays also run on timers; money results get a state on the record, small results the restyled SnackBar |
+
+### Seen on Mobbin (UIUX-P5, second pass)
+
+Once the browser extension was connected, Mobbin's public galleries were
+opened in Chrome (the first rows of each, no sign-in): login,
+settings-preferences, my-account-profile, verification, forgot-password,
+signup, invite-teammates, add-create, edit, select,
+acknowledgement-success, confirmation, checkout, order-history,
+order-detail, bank-app, dashboard, summary-page, filter-sort, date-time,
+downloads-available-offline, error, empty-state, camera-scanner,
+payment-method, upload-download, search, transfer-send-money, permission.
+Not found there: workspace switcher sheets, permission matrices, line-item
+editors, sync queues for business records, an unknown-outcome state.
+
+| Seen (apps) | Pattern | In this app |
+| --- | --- | --- |
+| Instacart, Headway, Monarch, Blinkist | Sign-in: a short heading, one or two fields, one wide button, the forgot link under it | **Kept** (the P5 sign-in) |
+| Plata Card, Swiggy, Nextdoor, Chipotle | A code as separate boxes, a quiet resend countdown under them, the error in place | **New:** six boxes over one real field |
+| Acorns, Polestar | Password rules as a live checklist under the field | **Kept** |
+| Plata Card, Ubank, Nextdoor, Monarch | Settings: avatar and name, grouped rows with icon and chevron, log out apart | **Kept** (More) |
+| Monzo, Up, N26, Lloyds | Rows: icon, title, one grey line, the amount at the right; a number never broken | **New:** the register row's lines; `IdentifierText` |
+| Monzo, Up, Lloyds | Rows grouped by day with the day's total | **Gap:** the server's order, and no sum on the phone |
+| Swiggy, Lloyds, N26 | Status in a list as a coloured word or dot | **Gap:** the pill stays (word and icon, one look on list and record) |
+| On, Walmart, Shipt | A white record header; labelled buttons under the status; a status timeline | **Gap:** the tinted header and round actions stay (Square Invoices, Zoho Books); the credit records have the step track |
+| CHOPT, Alan, Plata Card | The action and the amount in the button | **Gap:** tests pin the labels |
+| Chime, Speak, Acorns | Confirmations as bottom sheets, the safe choice filled | **Gap:** tests pin the dialogs |
+| Plata Card, Monarch, KakaoBank, Swiggy | Success: a tick circle, a headline, the record's summary, one action; amber, not red, for a failed payment | **Kept** (posted invoice, recorded collection; the neutral unknown outcome) |
+| Trust Wallet, Plata Card, Walmart | Scanner: a bracket frame, the hint above, a manual route at the bottom | **Kept** (the QR screen) |
+| Afterpay, Uber, DoorDash | "Add" as a row of the list; the default as a tag | **Gap:** the add action is the bottom bar on every setup list. **Kept:** the Default tag |
+| Amazon Music, Dropbox | Offline as a thin strip and a per-row state | **Kept** (the status card and the row pills). **Gap:** a strip above the tab bar |
+| Revolut Business, Lloyds, Kit, Rocket Money | Home: the figure first, left-aligned, the period as a small chip | **Kept** |

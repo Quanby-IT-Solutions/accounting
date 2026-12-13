@@ -17,6 +17,7 @@ import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
 
 /// Branch & Numbering (SET-5, M19): the company's branches and each one's
 /// document series. Opening it only reads.
@@ -253,13 +254,16 @@ class _BranchCard extends StatelessWidget {
         Padding(
           padding: _pad,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Series code: ${branch.code}'),
+              // UIUX-P5: label and value rows; each still reads
+              // "label: value".
+              FactRow('Series code', branch.code, joined: true),
               const SizedBox(height: AppSpacing.s4),
-              Text(
-                'TIN branch suffix: '
-                '${branch.tinBranchSuffix.isEmpty ? '—' : branch.tinBranchSuffix}',
+              FactRow(
+                'TIN branch suffix',
+                branch.tinBranchSuffix.isEmpty ? '—' : branch.tinBranchSuffix,
+                joined: true,
               ),
               if (branch.address.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.s4),
@@ -277,18 +281,11 @@ class _BranchCard extends StatelessWidget {
             ),
           ),
         for (final row in series)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s16,
-            ),
-            onTap: row.isCompanySeries || onEditSeries == null
+          _SeriesTile(
+            row: row,
+            onEdit: row.isCompanySeries || onEditSeries == null
                 ? null
                 : () => onEditSeries!(row),
-            trailing: row.isCompanySeries || onEditSeries == null
-                ? null
-                : const Icon(Icons.edit),
-            title: Text(row.label, style: AppTypography.rowTitle(theme)),
-            subtitle: Text(_describe(row), style: AppTypography.helper(theme)),
           ),
         if (branch.code == headOfficeSeriesCode && series.isNotEmpty)
           Padding(
@@ -329,16 +326,67 @@ class _BranchCard extends StatelessWidget {
       ],
     );
   }
+}
 
-  String _describe(RegistrySeries row) => [
-    'Prefix: ${row.prefix.isEmpty ? 'none' : row.prefix}',
-    'Range: ${row.startNo} to ${row.endNo}',
-    row.exhausted ? 'Range used up' : 'Next: ${row.nextNo}',
-    'Last issued: ${row.lastIssued ?? 'none'}',
-    'ATP: ${_or(row.atpNo)}',
-    'PTU: ${_or(row.ptuNo)}',
-  ].join('\n');
+/// One document series of a branch (UIUX-P5): its name, then its facts as
+/// compact label and value rows. An editable one is one tap target with a
+/// pencil.
+class _SeriesTile extends StatelessWidget {
+  const _SeriesTile({required this.row, required this.onEdit});
+
+  final RegistrySeries row;
+  final VoidCallback? onEdit;
 
   static String _or(String? value) =>
       value == null || value.isEmpty ? '—' : value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final facts = [
+      ('Prefix', row.prefix.isEmpty ? 'none' : row.prefix),
+      ('Range', '${row.startNo} to ${row.endNo}'),
+      row.exhausted ? ('Range used up', '') : ('Next', '${row.nextNo}'),
+      ('Last issued', '${row.lastIssued ?? 'none'}'),
+      ('ATP', _or(row.atpNo)),
+      ('PTU', _or(row.ptuNo)),
+    ];
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(row.label, style: AppTypography.rowTitle(theme)),
+                const SizedBox(height: AppSpacing.s4),
+                for (final (label, value) in facts)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: FactRow(label, value, joined: true),
+                  ),
+              ],
+            ),
+          ),
+          if (onEdit != null) ...[
+            const SizedBox(width: AppSpacing.s16),
+            Icon(Icons.edit, color: theme.colorScheme.onSurfaceVariant),
+          ],
+        ],
+      ),
+    );
+    if (onEdit == null) return content;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(onTap: onEdit, child: content),
+      ),
+    );
+  }
 }

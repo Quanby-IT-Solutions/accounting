@@ -278,8 +278,10 @@ class AuthField extends StatelessWidget {
 }
 
 /// The emailed 6-digit code (UIUX-P5): one real field, so paste, autofill
-/// and screen readers work, set in large, spaced, tabular digits.
-class CodeField extends StatelessWidget {
+/// and screen readers work, drawn as six boxes with a tabular digit in
+/// each; the box being typed has a 2 dp ink border. At large text or in a
+/// narrow space it is the plain field, set in large, spaced digits.
+class CodeField extends StatefulWidget {
   const CodeField({
     super.key,
     required this.controller,
@@ -290,6 +292,11 @@ class CodeField extends StatelessWidget {
   });
 
   static const label = '6-digit code';
+  static const length = 6;
+
+  /// One box: at least this wide, this high.
+  static const double cellMinWidth = 40;
+  static const double cellHeight = 56;
 
   final TextEditingController controller;
   final FocusNode? focusNode;
@@ -298,32 +305,171 @@ class CodeField extends StatelessWidget {
   final ValueChanged<String>? onSubmitted;
 
   @override
+  State<CodeField> createState() => _CodeFieldState();
+}
+
+class _CodeFieldState extends State<CodeField> {
+  FocusNode? _ownFocus;
+
+  FocusNode get _focus => widget.focusNode ?? (_ownFocus ??= FocusNode());
+
+  @override
+  void dispose() {
+    _ownFocus?.dispose();
+    super.dispose();
+  }
+
+  TextStyle _digits(ThemeData theme) => AppTypography.moneyKpi(
+    theme,
+  ).copyWith(fontSize: 24, fontWeight: FontWeight.w600);
+
+  Widget _field(
+    BuildContext context, {
+    required TextStyle style,
+    required InputDecoration decoration,
+    bool showCursor = true,
+  }) => TextField(
+    controller: widget.controller,
+    focusNode: _focus,
+    enabled: widget.enabled,
+    keyboardType: TextInputType.number,
+    textInputAction: TextInputAction.done,
+    autofillHints: const [AutofillHints.oneTimeCode],
+    autocorrect: false,
+    enableSuggestions: false,
+    textAlign: TextAlign.center,
+    showCursor: showCursor,
+    inputFormatters: [
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(CodeField.length),
+    ],
+    style: style,
+    decoration: decoration,
+    onChanged: widget.onChanged,
+    onSubmitted: widget.onSubmitted,
+  );
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return TextField(
-      controller: controller,
-      focusNode: focusNode,
-      enabled: enabled,
-      keyboardType: TextInputType.number,
-      textInputAction: TextInputAction.done,
-      autofillHints: const [AutofillHints.oneTimeCode],
-      autocorrect: false,
-      enableSuggestions: false,
-      textAlign: TextAlign.center,
-      inputFormatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(6),
-      ],
-      style: AppTypography.moneyKpi(
-        theme,
-      ).copyWith(fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: 6),
-      decoration: const InputDecoration(
-        labelText: label,
-        floatingLabelBehavior: FloatingLabelBehavior.always,
-        floatingLabelAlignment: FloatingLabelAlignment.center,
-      ),
-      onChanged: onChanged,
-      onSubmitted: onSubmitted,
+    final colors = theme.colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        const gap = AppSpacing.s8;
+        final cell =
+            (box.maxWidth - gap * (CodeField.length - 1)) / CodeField.length;
+        final boxes =
+            scaler.scale(1) <= 1.3 &&
+            box.maxWidth.isFinite &&
+            cell >= CodeField.cellMinWidth;
+        if (!boxes) {
+          return _field(
+            context,
+            style: _digits(theme).copyWith(fontSize: 26, letterSpacing: 6),
+            decoration: const InputDecoration(
+              labelText: CodeField.label,
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+              floatingLabelAlignment: FloatingLabelAlignment.center,
+            ),
+          );
+        }
+        // The label's line above the boxes.
+        final labelSlot = scaler.scale(24);
+        final ink = widget.enabled
+            ? colors.onSurface
+            : colors.onSurface.withValues(alpha: 0.38);
+        return SizedBox(
+          height: labelSlot + CodeField.cellHeight,
+          child: Stack(
+            children: [
+              // The six boxes, under the field: what the user sees.
+              PositionedDirectional(
+                start: 0,
+                end: 0,
+                bottom: 0,
+                height: CodeField.cellHeight,
+                child: ExcludeSemantics(
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([widget.controller, _focus]),
+                    builder: (context, _) {
+                      final text = widget.controller.text;
+                      final active = !_focus.hasFocus || !widget.enabled
+                          ? -1
+                          : text.length.clamp(0, CodeField.length - 1);
+                      return Row(
+                        children: [
+                          for (var i = 0; i < CodeField.length; i++) ...[
+                            if (i > 0) const SizedBox(width: gap),
+                            Expanded(
+                              child: DecoratedBox(
+                                key: ValueKey('code-cell-$i'),
+                                decoration: BoxDecoration(
+                                  color: AppSurfaces.cardFill(colors),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadii.medium,
+                                  ),
+                                  border: i == active
+                                      ? Border.all(color: ink, width: 2)
+                                      : Border.all(
+                                          color: i < text.length
+                                              ? colors.outline
+                                              : colors.outlineVariant,
+                                        ),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    i < text.length ? text[i] : '',
+                                    style: _digits(theme).copyWith(color: ink),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+              // The one real field, over them: it takes the taps, the
+              // keyboard, paste and autofill, and is what a screen reader
+              // reads. Its own text, caret and box are not painted.
+              Positioned.fill(
+                child: TextSelectionTheme(
+                  data: const TextSelectionThemeData(
+                    selectionColor: Colors.transparent,
+                  ),
+                  child: _field(
+                    context,
+                    showCursor: false,
+                    style: _digits(theme).copyWith(color: Colors.transparent),
+                    decoration: InputDecoration(
+                      labelText: CodeField.label,
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
+                      floatingLabelAlignment: FloatingLabelAlignment.start,
+                      floatingLabelStyle: AppTypography.helper(theme).copyWith(
+                        // Drawn at 75 %: 13 on the screen.
+                        fontSize: 13 / 0.75,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      filled: false,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

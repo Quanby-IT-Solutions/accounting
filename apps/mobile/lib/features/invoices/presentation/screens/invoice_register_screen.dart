@@ -20,6 +20,7 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
@@ -675,9 +676,10 @@ class _FilterRows extends StatelessWidget {
 }
 
 /// One invoice of the register (UIUX-P5): a flat row of the list's one
-/// hairline group. The buyer leads on a line of its own; under it the
-/// number, date and branch with the total at the right edge; then the
-/// status and source pills with the balance under the total.
+/// hairline group. The buyer leads with the total at the right edge of
+/// the same line; under it the number on a line of its own, then the
+/// date and branch on one muted line, then the status and source pills
+/// with the balance at the right. The menu is centred on the right edge.
 class _RowTile extends ConsumerWidget {
   const _RowTile({
     required this.row,
@@ -748,20 +750,21 @@ class _RowTile extends ConsumerWidget {
           ? AlignmentDirectional.centerStart
           : AlignmentDirectional.centerEnd,
     );
-    // The number is never cut short (UX-002): it wraps with the date.
-    final meta = Wrap(
-      spacing: AppSpacing.s4,
-      children: [
-        Text(
-          row.number,
-          style: helper.copyWith(
-            color: colors.onSurface,
-            fontWeight: FontWeight.w600,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-        Text(['', date, ?branch].join(' · ').trimLeft(), style: helper),
-      ],
+    // The number has a line of its own and is never cut short or broken
+    // in the middle (UX-002): it is scaled down when the row is narrow.
+    final number = IdentifierText(
+      row.number,
+      style: helper.copyWith(
+        color: colors.onSurface,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    // The date and the branch: one muted line.
+    final meta = Text(
+      [date, ?branch].join(' · '),
+      maxLines: stacked ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: helper,
     );
     final status = StatusPill(row.statusLabel);
     final source = StatusPill(row.source.label, tone: StatusTone.tag);
@@ -772,20 +775,20 @@ class _RowTile extends ConsumerWidget {
       ),
     );
     final hasMenu = actions.isNotEmpty;
+    // The menu sits at the row's right edge, centred: the two middle
+    // lines leave it room, the total and the balance keep the edge.
+    final menuInset = EdgeInsetsDirectional.only(end: hasMenu ? _menuSlot : 0);
 
     final Widget body = stacked
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Padding(
-                padding: EdgeInsetsDirectional.only(
-                  end: hasMenu ? _menuSlot : 0,
-                ),
-                child: name,
-              ),
+              Padding(padding: menuInset, child: name),
               const SizedBox(height: AppSpacing.s4),
               total,
+              const SizedBox(height: AppSpacing.s4),
+              number,
               const SizedBox(height: AppSpacing.s4),
               meta,
               const SizedBox(height: AppSpacing.s8),
@@ -806,49 +809,53 @@ class _RowTile extends ConsumerWidget {
                   : AppAvatar(name: buyer),
               const SizedBox(width: AppSpacing.s12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // The buyer owns the first line: a name is never
-                    // squeezed by the figures (UIUX-P4 P1).
-                    name,
-                    const SizedBox(height: AppSpacing.s4),
-                    // Identity at the left, money at the right edge.
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: meta),
-                        const SizedBox(width: AppSpacing.s12),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 170),
-                          child: total,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.s8),
-                    // The pills and the balance share a line while they
-                    // fit; the balance drops under the pills when not.
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.s12,
-                      runSpacing: AppSpacing.s4,
-                      children: [
-                        Wrap(
-                          spacing: AppSpacing.s8,
-                          runSpacing: AppSpacing.s4,
-                          children: [status, source],
-                        ),
-                        Padding(
-                          padding: EdgeInsetsDirectional.only(
-                            end: hasMenu ? _menuSlot : 0,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // The buyer and the total share the first line,
+                      // on one baseline; the total keeps the right edge
+                      // and is scaled down before it takes more than
+                      // its share from the name.
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Expanded(child: name),
+                          const SizedBox(width: AppSpacing.s12),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth * 0.6,
+                            ),
+                            child: total,
                           ),
-                          child: balance,
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.s4),
+                      Padding(padding: menuInset, child: number),
+                      const SizedBox(height: AppSpacing.s4),
+                      Padding(padding: menuInset, child: meta),
+                      const SizedBox(height: AppSpacing.s8),
+                      // The pills and the balance share a line while
+                      // they fit; the balance drops under the pills
+                      // when not.
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.s12,
+                        runSpacing: AppSpacing.s4,
+                        children: [
+                          Wrap(
+                            spacing: AppSpacing.s8,
+                            runSpacing: AppSpacing.s4,
+                            children: [status, source],
+                          ),
+                          balance,
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -957,11 +964,13 @@ class _RowTile extends ConsumerWidget {
               ],
             ),
             if (menu != null)
+              // Centred on the row's right edge; at large text it keeps
+              // the corner beside the name.
               PositionedDirectional(
                 end: AppSpacing.s4,
-                top: stacked ? AppSpacing.s4 : null,
+                top: stacked ? AppSpacing.s4 : 0,
                 bottom: stacked ? null : 0,
-                child: menu,
+                child: stacked ? menu : Center(child: menu),
               ),
           ],
         ),

@@ -796,8 +796,15 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       if (!_canPrepare(ref)) {
         return const StateView(ViewState.denied, message: off);
       }
-      return Center(
+      // At the top of the screen with the page's margins, like every
+      // other state (UIUX-P5): not a card floating in the middle.
+      return Align(
+        alignment: Alignment.topCenter,
         child: SingleChildScrollView(
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          ),
           child: AppEmptyState(
             kind: EmptyKind.noData,
             icon: Icons.install_mobile,

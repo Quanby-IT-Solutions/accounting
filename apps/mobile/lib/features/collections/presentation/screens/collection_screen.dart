@@ -17,6 +17,7 @@ import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
 import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -487,14 +488,14 @@ class _InvoiceStrip extends StatelessWidget {
     final buyer = invoice.buyer;
     final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final who = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
+        // The number is whole on one line (UIUX-P5): scaled down, never
+        // broken in the middle.
+        IdentifierText(
           'Invoice ${invoice.number}',
-          style: AppTypography.rowTitle(
-            theme,
-          ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+          style: AppTypography.rowTitle(theme),
         ),
         if (buyer != null)
           Text(
@@ -505,54 +506,59 @@ class _InvoiceStrip extends StatelessWidget {
           ),
       ],
     );
+    final label = Text('Balance due', style: AppTypography.helper(theme));
+    final figure = AmountText(
+      invoice.balance,
+      style: AppTypography.moneyKpi(theme),
+      alignment: stacked
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
+    );
+    // The invoice and buyer have the strip's width; the balance due is a
+    // label and figure line under them, so neither squeezes the other.
     final due = Semantics(
       container: true,
       label: 'Balance due ${formatMoney(invoice.balance)}',
       excludeSemantics: true,
-      child: Column(
-        crossAxisAlignment: stacked
-            ? CrossAxisAlignment.start
-            : CrossAxisAlignment.end,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Balance due', style: AppTypography.helper(theme)),
-          AmountText(
-            invoice.balance,
-            style: AppTypography.moneyKpi(theme),
-            alignment: stacked
-                ? AlignmentDirectional.centerStart
-                : AlignmentDirectional.centerEnd,
-          ),
-        ],
-      ),
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [label, figure],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                label,
+                const SizedBox(width: AppSpacing.s12),
+                Expanded(child: figure),
+              ],
+            ),
     );
     return Container(
       padding: const EdgeInsets.all(AppSpacing.s16),
       decoration: AppSurfaces.card(theme.colorScheme),
-      child: stacked
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                who,
-                const SizedBox(height: AppSpacing.s8),
-                due,
-              ],
-            )
-          : Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (stacked)
+            who
+          else
+            Row(
               children: [
                 buyer == null
                     ? const AppAvatar(icon: Icons.receipt_long_outlined)
                     : AppAvatar(name: buyer),
                 const SizedBox(width: AppSpacing.s12),
                 Expanded(child: who),
-                const SizedBox(width: AppSpacing.s12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 160),
-                  child: due,
-                ),
               ],
             ),
+          SizedBox(height: stacked ? AppSpacing.s8 : AppSpacing.s12),
+          due,
+        ],
+      ),
     );
   }
 }

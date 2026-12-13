@@ -314,14 +314,19 @@ void main() {
       final total = find.text('Total ₱1,120.00').first;
       final number = find.text('000001');
       final row = find.byType(Card).first;
-      expect(tester.getSize(name).height, lessThan(30), reason: 'one line');
+      expect(
+        tester.getSize(name).height,
+        lessThan(50), // UIUX-P5: the name shares its line with the total
+        reason: 'at most two lines',
+      );
       expect(
         tester.getTopLeft(number).dy,
         greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
       );
       expect(tester.getTopLeft(number).dx, tester.getTopLeft(name).dx);
       expect(
-        (tester.getTopLeft(number).dy - tester.getTopLeft(total).dy).abs(),
+        // UIUX-P5: the total is on the buyer's line, not the number's.
+        (tester.getTopLeft(name).dy - tester.getTopLeft(total).dy).abs(),
         lessThan(6),
       );
       expect(
@@ -352,6 +357,52 @@ void main() {
         tester.getTopLeft(cards.at(1)).dy,
       );
       expect(find.byType(ListFooter), findsOneWidget);
+    });
+
+    // UIUX-P5 polish: the number has its own line, the date and branch
+    // are one line with no leading dot, and the menu is centred.
+    testWidgets('a row reads buyer and total, the number alone, one line of '
+        'date and branch, then pills and balance; the menu is centred', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const InvoiceRegisterScreen(),
+        size: const Size(360, 1600),
+      );
+      expect(tester.takeException(), isNull);
+      final number = find.text('000002');
+      expect(number, findsOneWidget, reason: 'nothing shares its Text');
+      expect(
+        find.ancestor(of: number, matching: find.byType(FittedBox)),
+        findsOneWidget,
+        reason: 'scaled down, never broken or cut',
+      );
+      expect(tester.widget<Text>(number).softWrap, isFalse);
+      final meta = find.text('Dec 1, 2026 · Head Office');
+      expect(meta, findsWidgets);
+      expect(tester.widget<Text>(meta.first).maxLines, 1);
+      expect(find.textContaining(RegExp(r'^\s*·')), findsNothing);
+      expect(
+        tester.getTopLeft(meta.first).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.text('000001')).dy),
+      );
+      // The menu: the middle of its row's right edge.
+      final menu = find.byTooltip('Actions for invoice 000002');
+      final row = find.ancestor(of: menu, matching: find.byType(Card));
+      expect(
+        (tester.getCenter(menu).dy - tester.getCenter(row).dy).abs(),
+        lessThan(2),
+      );
+      expect(tester.getTopRight(menu).dx, tester.getTopRight(row).dx - 4);
+      // It covers neither the total nor the balance.
+      final menuRect = tester.getRect(menu).deflate(12);
+      for (final text
+          in find.descendant(of: row, matching: find.byType(Text)).evaluate()) {
+        final box = text.renderObject! as RenderBox;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        expect(rect.overlaps(menuRect), isFalse, reason: '${text.widget}');
+      }
     });
 
     testWidgets('the row menu keeps its actions; the row opens the invoice', (

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
@@ -14,6 +15,7 @@ import 'package:mobile/features/collections/data/collection.dart';
 import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
 import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
@@ -81,14 +83,19 @@ class CollectionHistoryScreen extends ConsumerWidget {
             const EdgeInsets.fromLTRB(16, 16, 16, 32),
           ),
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Payments and receipts',
-                style: AppTypography.subScreenTitle(theme),
+            // Inside the shell the bar already names the screen.
+            ShellHeading(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'Payments and receipts',
+                    style: AppTypography.subScreenTitle(theme),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: AppSpacing.s12),
             if (entries.isEmpty)
               const AppEmptyState(
                 kind: EmptyKind.noData,
@@ -158,42 +165,32 @@ class _PaymentRow extends StatelessWidget {
     final reversed = entry.status == 'refund';
     // Large text: one column, no avatar, so nothing is squeezed.
     final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    // UIUX-P5: the tender is the title; the receipt number has a line of
+    // its own, whole (scaled down, never broken or cut).
+    final helper = AppTypography.helper(theme);
     final title = Text(
-      entry.receiptNo.isEmpty
-          ? entry.tenderLabel
-          : '${entry.tenderLabel} · ${entry.receiptNo}',
-      maxLines: stacked ? 3 : 2,
+      entry.tenderLabel,
+      maxLines: stacked ? 3 : 1,
       overflow: TextOverflow.ellipsis,
       style: AppTypography.rowTitle(theme),
     );
-    final date = Text(
-      _date(entry.receivedAt),
-      style: AppTypography.helper(theme),
+    final receipt = entry.receiptNo.isEmpty
+        ? null
+        : IdentifierText(entry.receiptNo, style: helper);
+    final date = Text(_date(entry.receivedAt), style: helper);
+    final amount = AmountText(
+      entry.amountApplied,
+      alignment: stacked
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
     );
-    final cross = stacked ? CrossAxisAlignment.start : CrossAxisAlignment.end;
-    final figures = Column(
-      crossAxisAlignment: cross,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AmountText(
-          entry.amountApplied,
-          alignment: stacked
-              ? AlignmentDirectional.centerStart
-              : AlignmentDirectional.centerEnd,
-        ),
-        Text(
-          'Balance after ${formatMoney(entry.balanceDueAfter)}',
-          textAlign: stacked ? TextAlign.start : TextAlign.end,
-          style: AppTypography.helper(
-            theme,
-          ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-        ),
-        if (reversed) ...[
-          const SizedBox(height: AppSpacing.s4),
-          const StatusPill('Reversed', tone: StatusTone.danger),
-        ],
-      ],
+    final after = Text(
+      'Balance after ${formatMoney(entry.balanceDueAfter)}',
+      style: helper.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     );
+    const reversedPill = StatusPill('Reversed', tone: StatusTone.danger);
     final chevron = ExcludeSemantics(
       child: Icon(Icons.chevron_right, size: 20, color: colors.outline),
     );
@@ -228,9 +225,15 @@ class _PaymentRow extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             title,
+                            ?receipt,
                             date,
                             const SizedBox(height: AppSpacing.s8),
-                            figures,
+                            amount,
+                            after,
+                            if (reversed) ...[
+                              const SizedBox(height: AppSpacing.s4),
+                              reversedPill,
+                            ],
                           ],
                         ),
                       ),
@@ -243,15 +246,47 @@ class _PaymentRow extends StatelessWidget {
                       const SizedBox(width: AppSpacing.s12),
                       Expanded(
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
-                          children: [title, const SizedBox(height: 2), date],
+                          children: [
+                            // The tender and what was applied, on one
+                            // baseline.
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Expanded(child: title),
+                                const SizedBox(width: AppSpacing.s12),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 150,
+                                  ),
+                                  child: amount,
+                                ),
+                              ],
+                            ),
+                            if (receipt != null) ...[
+                              const SizedBox(height: AppSpacing.s4),
+                              receipt,
+                            ],
+                            const SizedBox(height: AppSpacing.s4),
+                            // The date at the left, the server's balance
+                            // at the right; the balance drops under the
+                            // date when both can't share the line.
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              spacing: AppSpacing.s12,
+                              children: [date, after],
+                            ),
+                            if (reversed) ...[
+                              const SizedBox(height: AppSpacing.s4),
+                              const Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: reversedPill,
+                              ),
+                            ],
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.s12),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 150),
-                        child: figures,
                       ),
                       const SizedBox(width: AppSpacing.s4),
                       chevron,

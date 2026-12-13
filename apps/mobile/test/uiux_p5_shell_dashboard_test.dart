@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
@@ -130,6 +131,91 @@ class _Workspaces extends WorkspaceController {
 }
 
 void main() {
+  // UIUX-P5 polish: a sub-screen's bar names the screen, not its tab.
+  group('bar titles', () {
+    test('every sub-screen has its own title', () {
+      for (final (location, title) in [
+        ('/invoices/7/receipts', 'Payments and receipts'),
+        ('/invoices/7/receipts/41', 'Receipt'),
+        ('/invoices/7/edit', 'Edit draft'),
+        ('/invoices/historical/new', 'Historical invoice'),
+        ('/invoices/7/collect', 'Collect payment'),
+        ('/more/downtime-report/record', 'Record paper invoice'),
+        ('/more/downtime-records/paper-3', 'Paper record'),
+        ('/more/downtime-records/legacy-3', 'Manual invoice'),
+        ('/more/offline-queue/prepare', 'Prepare for offline'),
+        ('/more/offline-queue/new', 'New offline draft'),
+      ]) {
+        expect(routeTitle(location), title, reason: location);
+      }
+      // A tab root and a plain destination keep their own name.
+      for (final location in [
+        '/invoices',
+        '/invoices/7',
+        '/more/downtime-report',
+        '/more/downtime-records',
+        '/more/offline-queue',
+      ]) {
+        expect(routeTitle(location), isNull, reason: location);
+      }
+    });
+
+    test('no title is a gated action (REL-1)', () {
+      for (final location in [
+        '/invoices/7/receipts',
+        '/invoices/7/receipts/41',
+        '/invoices/7/collect',
+      ]) {
+        final title = routeTitle(location)!.toLowerCase();
+        expect(title, isNot(contains('record payment')));
+        expect(title, isNot(contains('record collection')));
+      }
+    });
+
+    testWidgets('a long number in the bar is scaled down, not cut', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const title = 'Invoice SI-B001-000003';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: FlexThemeConfig.light(AppColorScheme.brand),
+          home: const Scaffold(
+            appBar: AppCompactHeader.sub(title: title),
+            body: SizedBox(),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final text = find.text(title);
+      expect(
+        find.ancestor(of: text, matching: find.byType(FittedBox)),
+        findsOneWidget,
+      );
+      expect(tester.widget<Text>(text).overflow, isNot(TextOverflow.ellipsis));
+      expect(tester.getRect(text).right, lessThanOrEqualTo(360));
+      // A short title is drawn as it is.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: FlexThemeConfig.light(AppColorScheme.brand),
+          home: const Scaffold(
+            appBar: AppCompactHeader.sub(title: 'Receipt'),
+            body: SizedBox(),
+          ),
+        ),
+      );
+      expect(
+        find.ancestor(
+          of: find.text('Receipt'),
+          matching: find.byType(FittedBox),
+        ),
+        findsNothing,
+      );
+    });
+  });
+
   group('composition bar', () {
     test('the share is whole-number arithmetic on the server strings', () {
       expect(CompositionBar.share('250.50', '1500.00'), 167);

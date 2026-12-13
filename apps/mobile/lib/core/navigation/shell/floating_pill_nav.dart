@@ -56,8 +56,10 @@ class FloatingPillBottomNav extends StatelessWidget {
         navigation.indicatorColor ?? colors.primary.withValues(alpha: 0.14);
     final labels = WidgetStateProperty.resolveWith((states) {
       final selected = states.contains(WidgetState.selected);
+      // A narrow phone keeps "Credit Memos" on one line.
       return theme.textTheme.labelMedium?.copyWith(
-        fontSize: 12,
+        fontSize: media.size.width < 380 ? 11 : 12,
+        letterSpacing: media.size.width < 380 ? -0.2 : null,
         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         color: selected ? colors.primary : colors.onSurfaceVariant,
       );

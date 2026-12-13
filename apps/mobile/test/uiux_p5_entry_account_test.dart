@@ -430,6 +430,76 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    // UIUX-P5 polish: the one real field is drawn as six boxes.
+    testWidgets('two-factor: six boxes over the one field; the box being '
+        'typed has a 2 dp border; the plain field at large text', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, const TwoFactorScreen(), size: const Size(360, 640));
+      expect(tester.takeException(), isNull);
+      Finder cell(int i) => find.byKey(ValueKey('code-cell-$i'));
+      BoxDecoration box(int i) =>
+          tester.widget<DecoratedBox>(cell(i)).decoration as BoxDecoration;
+      for (var i = 0; i < 6; i++) {
+        expect(cell(i), findsOneWidget);
+        expect(tester.getSize(cell(i)).height, 56);
+        expect(tester.getSize(cell(i)).width, greaterThanOrEqualTo(40));
+      }
+      expect(tester.getTopLeft(cell(1)).dx - tester.getTopRight(cell(0)).dx, 8);
+      expect(box(0).borderRadius, BorderRadius.circular(12));
+      // Still one real field, covering the boxes.
+      expect(find.byType(TextField), findsOneWidget);
+      final field = tester.getRect(find.byType(TextField));
+      expect(field.contains(tester.getCenter(cell(0))), isTrue);
+      expect(field.contains(tester.getCenter(cell(5))), isTrue);
+      expect(find.bySemanticsLabel(CodeField.label), findsOneWidget);
+
+      // A tap on a box focuses the field; the first box is the active one.
+      await tester.tapAt(tester.getCenter(cell(3)));
+      await tester.pump();
+      expect((box(0).border! as Border).top.width, 2);
+      expect((box(1).border! as Border).top.width, 1);
+
+      await tester.enterText(find.byType(TextField), '4821');
+      await tester.pump();
+      for (final (i, digit) in ['4', '8', '2', '1'].indexed) {
+        final text = find.descendant(of: cell(i), matching: find.text(digit));
+        expect(text, findsOneWidget);
+        final style = tester.widget<Text>(text).style!;
+        expect(style.fontSize, 24);
+        expect(
+          style.fontFeatures,
+          contains(const FontFeature.tabularFigures()),
+        );
+        expect(
+          (tester.getCenter(text).dx - tester.getCenter(cell(i)).dx).abs(),
+          lessThan(1),
+        );
+      }
+      expect((box(4).border! as Border).top.width, 2, reason: 'the next box');
+      expect((box(0).border! as Border).top.width, 1);
+      await tester.enterText(find.byType(TextField), '482193');
+      await tester.pump();
+      expect((box(5).border! as Border).top.width, 2, reason: 'stays last');
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      handle.dispose();
+      await tester.pumpWidget(const SizedBox());
+
+      // Large text: the plain single field, no boxes.
+      await _pump(
+        tester,
+        const TwoFactorScreen(),
+        size: const Size(360, 640),
+        scale: 2,
+      );
+      expect(tester.takeException(), isNull);
+      expect(cell(0), findsNothing);
+      expect(find.widgetWithText(TextField, CodeField.label), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('startup: the mark, then a neutral failure with one Retry', (
       tester,
     ) async {

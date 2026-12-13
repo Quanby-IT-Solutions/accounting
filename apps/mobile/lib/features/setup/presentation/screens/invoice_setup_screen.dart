@@ -157,7 +157,7 @@ class _Overview extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   workspace.branchId == null
@@ -166,24 +166,39 @@ class _Overview extends ConsumerWidget {
                   style: AppTypography.rowTitle(theme),
                 ),
                 const SizedBox(height: AppSpacing.s4),
-                // The figure this card is opened for.
-                Text(
-                  'Next unused number: '
-                  '${row.nextNo > row.endNo ? 'Range exhausted' : serial(row.nextNo)}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
+                // UIUX-P5: label and value rows; each still reads
+                // "label: value". The figure this card is opened for
+                // leads.
+                FactRow(
+                  'Next unused number',
+                  row.nextNo > row.endNo
+                      ? 'Range exhausted'
+                      : serial(row.nextNo),
+                  joined: true,
+                  labelStyle: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  valueStyle: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                Text(
-                  'Range ${serial(row.startNo)}–${serial(row.endNo)}'
-                  '${row.prefix.isEmpty ? '' : ' · Prefix ${row.prefix}'}',
-                  style: AppTypography.helper(theme),
+                const SizedBox(height: AppSpacing.s4),
+                FactRow(
+                  'Range',
+                  '${serial(row.startNo)}–${serial(row.endNo)}',
+                  joined: true,
                 ),
-                Text(
-                  'Last issued: '
-                  '${row.lastIssued == null ? 'Not issued' : serial(row.lastIssued!)}',
-                  style: AppTypography.helper(theme),
+                if (row.prefix.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.s4),
+                  FactRow('Prefix', row.prefix, joined: true),
+                ],
+                const SizedBox(height: AppSpacing.s4),
+                FactRow(
+                  'Last issued',
+                  row.lastIssued == null
+                      ? 'Not issued'
+                      : serial(row.lastIssued!),
+                  joined: true,
                 ),
               ],
             ),

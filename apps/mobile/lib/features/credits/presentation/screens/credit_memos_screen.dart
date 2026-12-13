@@ -15,6 +15,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
@@ -442,11 +443,10 @@ class _SourceTile extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: AppTypography.rowTitle(theme),
     );
-    final number = Text(
+    // One line, never broken in the middle of the number (UIUX-P5).
+    final number = IdentifierText(
       'Invoice ${row.number}',
-      style: AppTypography.helper(
-        theme,
-      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+      style: AppTypography.helper(theme),
     );
     final issued = Text(date, style: AppTypography.helper(theme));
     final amount = AmountText(
@@ -505,28 +505,13 @@ class _SourceTile extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // The number, then the date under it: no
+                        // bullet and nothing wrapped.
                         Expanded(
-                          child: Wrap(
-                            spacing: AppSpacing.s8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              number,
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 3,
-                                    height: 3,
-                                    decoration: BoxDecoration(
-                                      color: colors.onSurfaceVariant,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.s8),
-                                  Flexible(child: issued),
-                                ],
-                              ),
-                            ],
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [number, issued],
                           ),
                         ),
                         const SizedBox(width: AppSpacing.s12),

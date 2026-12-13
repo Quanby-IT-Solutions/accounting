@@ -292,17 +292,24 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     );
   }
 
-  /// A flat row: initials, the name, its identifiers, and its state as a
-  /// pill at the right.
+  /// A flat row (UIUX-P5): initials, the name, one muted line of its
+  /// number and TIN, then its type and AR standing with the credit limit
+  /// at the right of the same line. The limit drops to a line of its own
+  /// when both don't fit: it is never cut short (UX-016).
   Widget _tile(Customer customer) {
+    final theme = Theme.of(context);
+    final helper = AppTypography.helper(theme);
     final tin = customer.text('tin');
+    final standing = [
+      if (customer.type.trim().isNotEmpty) customer.type,
+      if (customer.arStatus.trim().isNotEmpty) 'AR: ${customer.arStatus}',
+    ];
     return EntityRowTile(
       initials: AppAvatar.initialsOf(customer.name),
       title: customer.name,
       subtitle: tin.isEmpty
           ? customer.customerNo
           : '${customer.customerNo} · $tin',
-      thirdLine: '${customer.type} · AR: ${customer.arStatus}',
       status: !customer.active
           ? customer.status
           : customer.protected
@@ -310,7 +317,6 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
           : null,
       statusTone: customer.active ? StatusTone.tag : null,
       footer: [
-        // On its own line, never cut short (UX-016).
         Padding(
           padding: EdgeInsets.only(
             left: MediaQuery.textScalerOf(context).scale(1) > 1.5
@@ -318,11 +324,21 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                 : AppSizes.avatar + AppSpacing.s12,
             top: 2,
           ),
-          child: Text(
-            customer.creditLimit.isEmpty
-                ? 'No credit limit'
-                : 'Credit limit ${formatMoney(customer.creditLimit)}',
-            style: AppTypography.helper(Theme.of(context)),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: AppSpacing.s12,
+            children: [
+              if (standing.isNotEmpty)
+                Text(standing.join(' · '), style: helper),
+              Text(
+                customer.creditLimit.isEmpty
+                    ? 'No credit limit'
+                    : 'Credit limit ${formatMoney(customer.creditLimit)}',
+                style: helper.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
         ),
         if (customer.protected && !customer.active)
