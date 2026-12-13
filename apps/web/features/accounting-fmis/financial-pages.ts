@@ -215,24 +215,5 @@ export const PAYROLL_PAGE: AccountingModuleDefinition = {
 		section("Amounts", ["grossPayroll", "deductions", "netPayroll"]),
 		section("Review", ["status", "notes"]),
 	],
-	defaultRows: [
-		row("PAY-2026-0001", "For Review", {
-			payrollPeriod: "Jul 01–15, 2026",
-			employees: "24",
-			grossPayroll: "6240500",
-			deductions: "1124000",
-			netPayroll: "5116500",
-			payDate: "2026-07-15",
-			notes: "Review statutory deductions before posting.",
-		}),
-		row("PAY-2026-0002", "Posted", {
-			payrollPeriod: "Jun 16–30, 2026",
-			employees: "24",
-			grossPayroll: "6180000",
-			deductions: "1098500",
-			netPayroll: "5081500",
-			payDate: "2026-06-30",
-			notes: "Posted to the General Journal.",
-		}),
-	],
+	defaultRows: [],
 }

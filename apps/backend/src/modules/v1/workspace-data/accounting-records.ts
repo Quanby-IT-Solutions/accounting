@@ -88,6 +88,33 @@ function errorResponse(error: unknown) {
 	)
 }
 
+function payrollPeriodRange(record: Record<string, string | undefined>) {
+	const datedPeriod = /^(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/.exec(record.payPeriod ?? "")
+	if (datedPeriod) return { start: datedPeriod[1]!, end: datedPeriod[2]! }
+	if (!record.year || !record.month || !record.payFrequency) return null
+	const year = Number(record.year)
+	const month = Number(record.month)
+	if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return null
+	const prefix = `${year}-${String(month).padStart(2, "0")}`
+	if (record.payFrequency === "Monthly") {
+		return {
+			start: `${prefix}-01`,
+			end: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+		}
+	}
+	if (record.payFrequency === "Semi-monthly") {
+		return record.payPeriod === "First half"
+			? { start: `${prefix}-01`, end: `${prefix}-15` }
+			: record.payPeriod === "Second half"
+				? {
+						start: `${prefix}-16`,
+						end: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+					}
+				: null
+	}
+	return null
+}
+
 export async function GET(session: DataSession, moduleKey: string): Promise<Response> {
 	try {
 		const { db, module, storageKey, companyId } = await context(session, moduleKey)
@@ -165,6 +192,24 @@ export async function SAVE(
 			if (existing && (!fields.updatedAt || fields.updatedAt !== existing.updatedAt))
 				throw new RecordRequestError(
 					"This record changed since you opened it. Reload before editing.",
+					409
+				)
+			if (
+				module === "payroll" &&
+				!existing &&
+				records.some(record => {
+					if (record.payrollType !== fields.payrollType) return false
+					const nextRange = payrollPeriodRange(fields)
+					const savedRange = payrollPeriodRange(record)
+					return nextRange && savedRange
+						? nextRange.start <= savedRange.end && savedRange.start <= nextRange.end
+						: record.year === fields.year &&
+								record.month === fields.month &&
+								record.payPeriod === fields.payPeriod
+				})
+			)
+				throw new RecordRequestError(
+					"A payroll run already exists for this payroll type and an overlapping period. Open the existing run instead.",
 					409
 				)
 			if (!existing && records.length >= 2000)

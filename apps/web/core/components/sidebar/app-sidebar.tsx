@@ -233,6 +233,41 @@ function getQuanbySections(
 			: null,
 	].filter(item => item !== null)
 
+	const payroll = [
+		routeItem("My Payslips", "/accounting/payroll/my-payslips", "View released employee payslips."),
+		routeItem("Payroll Runs", "/accounting/payroll/runs", "Create and review payroll run periods."),
+		routeItem(
+			"Payroll Imports",
+			"/accounting/payroll/imports",
+			"Validate opening balance workbooks."
+		),
+		routeItem(
+			"Absence Disputes",
+			"/accounting/payroll/absence-disputes",
+			"Review and follow employee absence disputes."
+		),
+		routeItem(
+			"Dispute Review Inbox",
+			"/accounting/payroll/dispute-review",
+			"Review submitted payroll disputes."
+		),
+		routeItem(
+			"Employee Pay Records",
+			"/accounting/payroll/employee-pay-records",
+			"Review loans, increments, and final pay."
+		),
+		routeItem(
+			"Service Records",
+			"/accounting/payroll/service-records",
+			"Prepare service records and signatures."
+		),
+		routeItem(
+			"Reports & Settings",
+			"/accounting/payroll/reports-settings",
+			"Review payroll setup, exports, and audit."
+		),
+	].filter(item => item !== null)
+
 	const group = (title: string, items: NavMainItem[], icon: IconSvgElement): NavMainItem => ({
 		title,
 		icon,
@@ -256,6 +291,7 @@ function getQuanbySections(
 				group("Payments", payments, NoteIcon),
 				group("Books", books, BookOpen),
 				group("Financial Reports", financialReports, NoteIcon),
+				group("Payroll", payroll, Award),
 				group("BIR Compliance", birCompliance, ClipboardCheck),
 				group("BIR Forms", birForms, NoteIcon),
 			],
