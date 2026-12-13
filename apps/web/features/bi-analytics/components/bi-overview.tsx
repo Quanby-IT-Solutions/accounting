@@ -11,12 +11,14 @@ import { BiWidgetView, type BiRecordSelection } from "./bi-widget-view"
 import styles from "./company-bi-dashboard.module.css"
 
 export function BiOverview({
+	heading = "Financial overview",
 	widgets,
 	children,
 	datasets,
 	loading,
 	onRecords,
 }: {
+	heading?: string
 	widgets: CompanyBiWidget[]
 	children?: ReactNode
 	datasets: CompanyBiDataset[]
@@ -27,8 +29,8 @@ export function BiOverview({
 		<section className={styles.overview} aria-labelledby="bi-overview-heading">
 			<div className={styles.sectionHeading}>
 				<div>
-					<h2 id="bi-overview-heading">Financial overview</h2>
-					<p>Company and account totals at a glance. Select an amount to explore its records.</p>
+					<h2 id="bi-overview-heading">{heading}</h2>
+					<p>Select an amount to explore its source records.</p>
 				</div>
 				<Badge variant="outline">PHP</Badge>
 			</div>

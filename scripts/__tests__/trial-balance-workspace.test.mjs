@@ -368,6 +368,7 @@ function mountWorkspace({
 	runs,
 	listState = {},
 	detailState = {},
+	deferNavigation = false,
 } = {}) {
 	const state = [],
 		dependencies = [],
@@ -377,8 +378,10 @@ function mountWorkspace({
 		effectCursor = 0,
 		effects = [],
 		route = new URLSearchParams(query),
+		pendingRoute = null,
 		tree
 	const react = {
+		useTransition: () => [pendingRoute !== null, callback => callback()],
 		useState(initial) {
 			const slot = cursor++
 			if (!Object.hasOwn(state, slot)) state[slot] = initial
@@ -440,7 +443,9 @@ function mountWorkspace({
 			useSearchParams: () => route,
 			useRouter: () => ({
 				replace(href) {
-					route = new URL(href, "https://fixture.test").searchParams
+					const nextRoute = new URL(href, "https://fixture.test").searchParams
+					if (deferNavigation) pendingRoute = nextRoute
+					else route = nextRoute
 				},
 			}),
 		},
@@ -460,7 +465,13 @@ function mountWorkspace({
 		"@/features/general-ledger/api/use-general-ledger": {
 			useGlPeriodsQuery(input) {
 				requests.push({ kind: "periods", input })
-				return { data: [{ id: 7, label: "October 2023", status: "Open" }], isLoading: false }
+				return {
+					data: [
+						{ id: 7, label: "October 2023", status: "Open" },
+						{ id: 8, label: "November 2023", status: "Open" },
+					],
+					isLoading: false,
+				}
 			},
 		},
 		"../api/use-trial-balance": hooks,
@@ -485,6 +496,12 @@ function mountWorkspace({
 		requests,
 		mutations,
 		route: () => route,
+		finishNavigation() {
+			assert.ok(pendingRoute)
+			route = pendingRoute
+			pendingRoute = null
+			render()
+		},
 		async click(label) {
 			await nodes(tree)
 				.find(node => node.type === "Button" && text(node) === label)
@@ -534,6 +551,40 @@ test("workspace changes historic year and generates the annual payload without a
 		page.requests.filter(request => request.kind === "list").at(-1).input.fiscalYear,
 		"2024"
 	)
+})
+
+test("monthly generation waits for the selected period to finish navigating", async () => {
+	const page = mountWorkspace({
+		query: "year=2023&scope=monthly&periodId=7",
+		deferNavigation: true,
+	})
+	const generate = () =>
+		page.nodes().find(node => node.type === "Button" && text(node) === "Generate Trial Balance")
+	assert.equal(generate().props.disabled, false)
+	page
+		.nodes()
+		.find(
+			node =>
+				node.type === "Select" &&
+				nodes(node).some(child => child.props?.id === "tb-accounting-period")
+		)
+		.props.onValueChange("8")
+	page.render()
+	assert.equal(page.route().get("periodId"), "7")
+	assert.equal(generate().props.disabled, true)
+	await page.click("Generate Trial Balance")
+	assert.deepEqual(page.mutations, [])
+
+	page.finishNavigation()
+	assert.equal(page.route().get("periodId"), "8")
+	assert.equal(generate().props.disabled, false)
+	await page.click("Generate Trial Balance")
+	assert.deepEqual(page.mutations, [
+		{
+			kind: "generate",
+			input: { reportScope: "monthly", periodId: 8, mode: "draft" },
+		},
+	])
 })
 
 test("workspace tab changes preserve selected run and viewers cannot mutate or download", () => {

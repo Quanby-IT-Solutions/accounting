@@ -4,6 +4,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import {
+	getCompanyBiOverviewWidgets,
 	type CompanyBiDefinition,
 	type CompanyBiFilters,
 	type CompanyBiSnapshot,
@@ -27,9 +28,12 @@ import { BiAccountSelector } from "./bi-account-selector"
 import { BiAnalyticsCard, BiChartContext } from "./bi-analytics-card"
 import { BiFinancialOverview } from "./bi-financial-overview"
 import { BiIcon } from "./bi-icon"
+import { BiOverview } from "./bi-overview"
 import { BiSelectedAccountAllocation } from "./bi-selected-account-allocation"
 import { type BiRecordSelection } from "./bi-widget-view"
 import styles from "./company-bi-dashboard.module.css"
+
+const periodHighlightKeys = new Set(["revenue", "expenses", "profit", "collections"])
 
 export type CompanyBiDashboardViewProps = {
 	definition: CompanyBiDefinition | null
@@ -71,6 +75,12 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 	const unavailableCount = datasets.filter(item => item.status === "unavailable").length
 	const accountWidgets =
 		definition?.widgets.filter(widget => widget.datasetKey.startsWith("account:")) ?? []
+	const highlights = getCompanyBiOverviewWidgets(definition?.widgets ?? []).filter(widget =>
+		periodHighlightKeys.has(widget.datasetKey)
+	)
+	const profitability = definition?.widgets.find(
+		widget => widget.datasetKey === "profitability-trend"
+	)
 
 	return (
 		<BiChartContext.Provider
@@ -270,6 +280,25 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 						<BiIcon name="info" />
 						Some ledger sources need attention. Affected widgets explain what is missing.
 					</p>
+				)}
+
+				{!props.error && !invalidDates && (
+					<BiOverview
+						heading="Financial Highlights"
+						widgets={highlights}
+						datasets={datasets}
+						loading={props.loading}
+						onRecords={props.onRecords}
+					>
+						{profitability && (
+							<BiAnalyticsCard
+								widget={profitability}
+								dataset={datasets.find(item => item.key === profitability.datasetKey)}
+								loading={props.loading}
+								onRecords={props.onRecords}
+							/>
+						)}
+					</BiOverview>
 				)}
 
 				{accountWidgets.length > 0 ? (

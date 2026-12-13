@@ -1,13 +1,13 @@
 "use client"
 
 import { useId, useMemo, useState } from "react"
-import Link from "next/link"
 import { Download01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { ledgerReportColumns, type LedgerReportLayout } from "@repo/contracts/src/report-layout"
 
+import { AccountingPdfButton } from "@/core/components/accounting/accounting-pdf-button"
 import { ReportLayoutDialog } from "@/core/components/accounting/report-layout-dialog"
 import { Alert, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
@@ -52,12 +52,14 @@ const defaultColumns = [
 function ledgerCells(line: GlLedgerLine, standardLayout: boolean) {
 	return {
 		referenceNo: (
-			<Link
-				className="underline underline-offset-4"
-				href={`/accounting/general-journal?search=${encodeURIComponent(line.referenceNo)}`}
+			<AccountingPdfButton
+				path={`/general-ledger/journal-entries/${line.entryId}/voucher.pdf`}
+				filename={`journal-entry-voucher-${line.entryId}.pdf`}
+				variant="ghost"
 			>
-				{line.referenceNo}
-			</Link>
+				<span className="sr-only">Download voucher </span>
+				<span className="underline underline-offset-4">{line.referenceNo}</span>
+			</AccountingPdfButton>
 		),
 		entryDate: line.entryDate,
 		period: line.period,

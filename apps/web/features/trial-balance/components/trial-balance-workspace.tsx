@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useTransition } from "react"
 import type { Route } from "next"
 import { useRouter, useSearchParams } from "next/navigation"
 
@@ -93,6 +93,7 @@ export function TrialBalanceWorkspace() {
 	const router = useRouter()
 	const params = useSearchParams()
 	const state = readTrialBalanceState(params)
+	const [navigationPending, startNavigation] = useTransition()
 	const { data: session, isPending: isSessionPending } = authClient.useSession()
 	const role = extractAppRoleOrDefault(session?.user)
 	const user = session?.user as
@@ -145,15 +146,25 @@ export function TrialBalanceWorkspace() {
 	const exportMutation = useExportTrialBalanceMutation()
 	const actionPending =
 		generateMutation.isPending || reviewMutation.isPending || exportMutation.isPending
+	const monthlyPeriodReady = !periodsQuery.isPending && !periodsQuery.isError && periodId !== null
+	const canGenerate =
+		canWrite &&
+		!navigationPending &&
+		!actionPending &&
+		validFiscalYear(yearDraft) &&
+		yearDraft === state.fiscalYear &&
+		(state.reportScope === "annual" || monthlyPeriodReady)
 	function navigate(changes: Record<string, string | number | null | undefined>) {
-		router.replace(
-			trialBalanceHref(params.toString(), {
-				year: state.fiscalYear,
-				scope: state.reportScope,
-				...changes,
-			}) as Route,
-			{ scroll: false }
-		)
+		startNavigation(() => {
+			router.replace(
+				trialBalanceHref(params.toString(), {
+					year: state.fiscalYear,
+					scope: state.reportScope,
+					...changes,
+				}) as Route,
+				{ scroll: false }
+			)
+		})
 	}
 	function applyYear() {
 		if (!validFiscalYear(yearDraft))
@@ -174,7 +185,7 @@ export function TrialBalanceWorkspace() {
 		})
 	}
 	async function generateRun() {
-		if (!canWrite) return
+		if (!canGenerate) return
 		setActionError(null)
 		try {
 			selectRun(
@@ -317,16 +328,7 @@ export function TrialBalanceWorkspace() {
 						</p>
 					)}
 					{canWrite ? (
-						<Button
-							type="button"
-							onClick={generateRun}
-							disabled={
-								actionPending ||
-								!validFiscalYear(yearDraft) ||
-								yearDraft !== state.fiscalYear ||
-								(state.reportScope === "monthly" && !periodId)
-							}
-						>
+						<Button type="button" onClick={generateRun} disabled={!canGenerate}>
 							{generateMutation.isPending ? "Generating…" : "Generate Trial Balance"}
 						</Button>
 					) : (

@@ -65,6 +65,8 @@ export function SupportingSchedulesWorkspace({ tracker }: { tracker: ReactNode }
 	const runId = positiveId(params.get("runId")) ?? runs.data?.[0]?.id ?? null
 	const run = useTrialBalanceRunQuery(runId, !showTracker)
 	const lineId = positiveId(params.get("lineId")) ?? run.data?.lines[0]?.id ?? null
+	const selectedRun = runs.data?.find(row => row.id === runId) ?? run.data
+	const selectedLine = run.data?.lines.find(row => row.id === lineId)
 	const report = useSupportingScheduleQuery(showTracker ? null : runId, showTracker ? null : lineId)
 	const data = report.data
 	useEffect(() => {
@@ -138,14 +140,20 @@ export function SupportingSchedulesWorkspace({ tracker }: { tracker: ReactNode }
 			<div className="space-y-5">
 				{navigation}
 				<div className="bg-background grid gap-4 rounded-lg border p-4 md:grid-cols-2">
-					<div className="space-y-2">
+					<div className="min-w-0 space-y-2">
 						<Label>Trial Balance run / cutoff period</Label>
 						<Select
 							value={runId ? String(runId) : ""}
 							onValueChange={value => value && select(Number(value))}
 						>
 							<SelectTrigger className="w-full" aria-label="Trial Balance run">
-								<SelectValue placeholder="Select a Trial Balance" />
+								<SelectValue className="min-w-0">
+									<span className="truncate">
+										{selectedRun
+											? `${selectedRun.periodLabel ?? selectedRun.periodEnd} · ${selectedRun.runNo}`
+											: "Select a Trial Balance"}
+									</span>
+								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
 								{runs.data?.map(row => (
@@ -156,14 +164,20 @@ export function SupportingSchedulesWorkspace({ tracker }: { tracker: ReactNode }
 							</SelectContent>
 						</Select>
 					</div>
-					<div className="space-y-2">
+					<div className="min-w-0 space-y-2">
 						<Label>Control account / ledger account</Label>
 						<Select
 							value={lineId ? String(lineId) : ""}
 							onValueChange={value => value && runId && select(runId, Number(value))}
 						>
 							<SelectTrigger className="w-full" aria-label="Supporting account">
-								<SelectValue placeholder="Select an account" />
+								<SelectValue className="min-w-0">
+									<span className="truncate">
+										{selectedLine
+											? `${selectedLine.accountCode} — ${selectedLine.accountName}`
+											: "Select an account"}
+									</span>
+								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
 								{run.data?.lines.map(row => (
