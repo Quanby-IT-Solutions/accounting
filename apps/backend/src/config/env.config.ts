@@ -53,6 +53,7 @@ export const env = createEnv({
 		// OAuth (optional)
 		GOOGLE_CLIENT_ID: z.string().optional(),
 		GOOGLE_CLIENT_SECRET: z.string().optional(),
+		GOOGLE_OAUTH_ENABLED: z.enum(["true", "false"]).optional(),
 
 		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret
 		AUTH_SECRET_ENFORCE: z.string().optional(),

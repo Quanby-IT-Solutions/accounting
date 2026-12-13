@@ -138,13 +138,19 @@ These columns are taken from `packages/db/src/schema.ts` at `1047cb56`, and `?` 
 
 ## Applicant onboarding
 
-Public registration creates a credential account with no company, membership or page grants. Its reserved redirect path, `/onboarding`, restricts the account to the applicant API until approval. A one-time email code is stored as a digest in the existing verification table. The applicant signs in after verifying their email.
+Public registration creates a credential account with no company, membership or page grants. Applicants can sign in as soon as they create their account. The reserved redirect path, `/onboarding`, keeps applicants on their own application until approval. Password applicants can start with an unverified address. Self-service email recovery for those applicants requires a previously verified address, including after approval.
 
-The application is stored in `gam_page_collections` with module key `applicant-onboarding-v1` and the applicant's user ID as its collection key. It moves from draft to submitted, then to corrections requested or approved. Applicants can edit and submit a revised application after corrections are requested. The API checks the application version before accepting changes. Document bytes stay in private storage. The verified applicant can download their own files, and onboarding reviewers can download files from submitted applications.
+The application is stored in `gam_page_collections` with module key `applicant-onboarding-v1` and the applicant's user ID as its collection key. It moves from draft to submitted, then to corrections requested or approved. Applicants can edit and submit a revised application after corrections are requested. The API checks the application version before accepting changes. Document bytes stay in private storage. The authenticated applicant can download their own files, and onboarding reviewers can download files from submitted applications.
 
 An **Admin** signs in to `/accounting/onboarding-applications` to review submitted applications, request corrections, or approve workspace access. To provision this role, create an internal staff identity through User Management and add its immutable user ID to the backend's `ONBOARDING_ADMIN_USER_IDS` list. When set, this list determines who can review. Each listed account is confined to review and its own sign-in and password flows. An empty list disables review access. When the setting is absent, existing platform administrators retain review access.
 
 Approval creates a standalone draft company, assigns the applicant as its **Business Owner**, grants workspace pages and records the approval in one transaction. The owner completes company setup and can create, post and send invoices. Existing TINs cannot be claimed through onboarding. The application's approval concerns workspace access. The company still completes invoice setup and any applicable BIR requirements.
+
+### Google sign-in
+
+Cloud deployments can enable Google sign-in and signup with `GOOGLE_OAUTH_ENABLED=true`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the backend environment. Configure the Google OAuth web client with the exact redirect URI `<FRONTEND_URL>/api/v1/auth/callback/google` and the matching frontend origin. In production, `FRONTEND_URL` must use HTTPS. The existing trusted origins and CORS lists must include that origin. The login and registration forms discover availability from `GET /api/v1/auth/providers`.
+
+New Google users start onboarding as applicants. Google sign-in uses the provider account identifier and never attaches to an existing account based on its email address. Accounts enrolled in the application's two-factor authentication continue to sign in with their password and second factor.
 
 ## Setting keys
 | Key | Where | Default | Ticket |
@@ -153,6 +159,7 @@ Approval creates a standalone draft company, assigns the applicant as its **Busi
 | `SENTRY_DSN`, `POSTHOG_TOKEN`, `POSTHOG_HOST` | mobile `--dart-define` (existing) | unset = off | (MOB-4) |
 | `APP_LINK_HOSTS` | mobile `--dart-define` | the environment's web host from FND-1, comma list | ACC-3 |
 | `PLATFORM_ADMIN_USER_IDS` | backend (existing) | unchanged; mobile never shows platform tools | FND-4 |
+| `GOOGLE_OAUTH_ENABLED` | backend | unset keeps the Google signup and web buttons disabled | Applicant onboarding |
 | `ONBOARDING_ADMIN_USER_IDS` | backend, comma-separated staff user IDs | unset uses existing platform reviewers | Applicant onboarding |
 | `APP_LINK_ANDROID_PACKAGE`, `APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS` | web server env (runtime) | unset = `/.well-known/assetlinks.json` answers 404 (today) | DLV-4 |
 | `APP_LINK_IOS_APP_IDS` | web server env (runtime) | unset = `/.well-known/apple-app-site-association` answers 404 (today) | DLV-4 |

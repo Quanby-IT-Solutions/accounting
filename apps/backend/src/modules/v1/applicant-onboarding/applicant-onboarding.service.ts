@@ -65,7 +65,6 @@ const selection = {
 	email: users.email,
 	name: users.name,
 	companyId: users.companyId,
-	emailVerified: users.emailVerified,
 	isSuspended: users.isSuspended,
 	lockedAt: users.lockedAt,
 	mustChangePassword: users.mustChangePassword,
@@ -80,7 +79,6 @@ type ApplicationRow = {
 	email: string
 	name: string
 	companyId: string | null
-	emailVerified: boolean
 	isSuspended: boolean
 	lockedAt: Date | null
 	mustChangePassword: boolean
@@ -120,11 +118,9 @@ function presentApplication(row: ApplicationRow): ApplicantApplication {
 	}
 }
 
-function assertVerifiedApplicant(row: ApplicationRow) {
+function assertApplicantAvailable(row: ApplicationRow) {
 	if (row.isSuspended || row.lockedAt || row.mustChangePassword)
 		throw new UnauthorizedException("This account is unavailable.")
-	if (!row.emailVerified)
-		throw new ForbiddenException("Verify your email before accessing your application.")
 }
 
 function assertSubmitted(row: ApplicationRow) {
@@ -199,7 +195,7 @@ export class ApplicantOnboardingService {
 	) {
 		return this.db.transaction(async tx => {
 			const row = await this.requireApplication(tx, userId, true)
-			assertVerifiedApplicant(row)
+			assertApplicantAvailable(row)
 			assertApplicantVersion(row.payload.version, version)
 			assertEditableApplication(row.payload.status)
 			return this.commit(tx, row, update(row))
@@ -209,7 +205,7 @@ export class ApplicantOnboardingService {
 	async current(userId: string): Promise<ApplicantApplication | null> {
 		const row = await this.find(this.db, userId)
 		if (!row) return null
-		assertVerifiedApplicant(row)
+		assertApplicantAvailable(row)
 		return presentApplication(row)
 	}
 
@@ -237,7 +233,7 @@ export class ApplicantOnboardingService {
 
 	async assertApplicantCanUpload(userId: string) {
 		const row = await this.requireApplication(this.db, userId)
-		assertVerifiedApplicant(row)
+		assertApplicantAvailable(row)
 		assertEditableApplication(row.payload.status)
 		return row
 	}
@@ -313,7 +309,7 @@ export class ApplicantOnboardingService {
 		const isOwner = actorId === userId
 		if (!isOwner) await assertOnboardingAdministrator(actorId)
 		const row = await this.requireApplication(this.db, userId)
-		if (isOwner) assertVerifiedApplicant(row)
+		if (isOwner) assertApplicantAvailable(row)
 		else {
 			assertSubmitted(row)
 			if (row.payload.status === "changes_requested")
@@ -433,7 +429,7 @@ export class ApplicantOnboardingService {
 	}
 
 	private async provisionCompany(tx: Query, row: ApplicationRow, reviewerId: string) {
-		assertVerifiedApplicant(row)
+		assertApplicantAvailable(row)
 		if (row.companyId)
 			throw new ConflictException("This applicant already belongs to a company workspace.")
 		const details = assertCanSubmitApplication(

@@ -13,7 +13,6 @@
 
 /* The account popover is portaled to the document body. */
 :global(html.dark):has(.dashboard) {
-	--background: #0a0a0a;
 	--card: var(--popover);
 	--accent: var(--secondary);
 	--auth-surface: var(--card);

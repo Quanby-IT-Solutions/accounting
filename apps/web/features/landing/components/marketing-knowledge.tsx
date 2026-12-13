@@ -124,8 +124,8 @@ export function HelpPage() {
 								Get your business ready for e-invoicing
 							</h2>
 							<p className="mt-2 max-w-2xl leading-7">
-								Create an account and verify your email to submit your business information, upload
-								BIR documents, and track the review.
+								Create an account to submit your business information, upload BIR documents, and
+								track the review.
 							</p>
 						</div>
 						<div className="flex shrink-0 flex-col items-start gap-2 md:items-center">

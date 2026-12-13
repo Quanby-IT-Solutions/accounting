@@ -38,9 +38,6 @@ export function useRegisterMutation() {
 						"Unable to create your account. Please try again."
 					)
 				)
-			if (body?.verificationRequired === true) {
-				return { verificationRequired: true, signedIn: false }
-			}
 			// Account creation has committed. A session failure must not invite duplicate registration.
 			try {
 				const result = await authClient.signIn.email({
@@ -55,12 +52,8 @@ export function useRegisterMutation() {
 		},
 		onSuccess: result => {
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
-			if ("verificationRequired" in result) {
-				window.location.assign("/verify-email")
-				return
-			}
 			window.location.assign(
-				result.signedIn ? "/accounting/company-profile" : "/login?registered=1"
+				result.signedIn ? "/onboarding" : "/login?registered=1&redirect=%2Fonboarding"
 			)
 		},
 	})

@@ -287,7 +287,7 @@ function BusinessReview({ details, email }: { details: ApplicantDetails; email: 
 	return (
 		<dl className={styles.review}>
 			<div>
-				<dt>Verified email</dt>
+				<dt>Account email</dt>
 				<dd>{email}</dd>
 			</div>
 			{reviewBusinessFields.map(({ id, label }) =>
@@ -478,7 +478,7 @@ function ApplicationForm({
 								Use the details on your BIR Certificate of Registration (Form 2303).
 							</p>
 							<label className={formStyles.field}>
-								Verified email
+								Account email
 								<input type="email" value={application.email} readOnly />
 							</label>
 							<BusinessFields

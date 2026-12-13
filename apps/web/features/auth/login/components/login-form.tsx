@@ -13,6 +13,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
 import { takeSignOutNotice } from "@/features/auth/api/session.hooks"
+import { GoogleSignInButton } from "@/features/auth/components/google-sign-in-button"
 import { PasswordInput } from "@/features/auth/components/password-input"
 
 import { useLoginMutation } from "../api/login.hooks"
@@ -23,9 +24,14 @@ import styles from "./login-form.module.css"
 export function LoginForm({
 	className,
 	registered = false,
-	verified = false,
+	googleFailed = false,
+	returnTo,
 	...props
-}: React.ComponentProps<"div"> & { registered?: boolean; verified?: boolean }) {
+}: React.ComponentProps<"div"> & {
+	registered?: boolean
+	googleFailed?: boolean
+	returnTo?: string
+}) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
 	const [isReady, setIsReady] = useState(false)
 	useEffect(() => setIsReady(true), [])
@@ -80,11 +86,9 @@ export function LoginForm({
 				</div>
 
 				<FieldGroup className="w-full gap-5">
-					{registered || verified ? (
+					{registered ? (
 						<p role="status" className={styles.registeredMessage}>
-							{verified
-								? "Your email is verified. Sign in to continue to your application."
-								: "Your account was created. Please sign in to continue."}
+							Your account was created. Sign in to continue.
 						</p>
 					) : null}
 					{isError ? (
@@ -182,12 +186,15 @@ export function LoginForm({
 							{isPending ? "Signing in..." : "Sign in with email"}
 						</Button>
 					</Field>
+					<GoogleSignInButton
+						returnTo={returnTo}
+						callbackFailed={googleFailed}
+						disabled={isPending || isCheckingProfile}
+					/>
 				</FieldGroup>
 
 				<p className={styles.accountLink}>
 					Don’t have an account? <Link href="/register">Create an account</Link>
-					<br />
-					<Link href="/verify-email">Verify your email</Link>
 				</p>
 				<div className={styles.securityNote}>
 					<HugeiconsIcon

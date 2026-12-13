@@ -9,14 +9,7 @@ import {
 	NotFoundException,
 	ServiceUnavailableException,
 } from "@nestjs/common"
-import {
-	createHash,
-	createHmac,
-	randomBytes,
-	randomInt,
-	randomUUID,
-	timingSafeEqual,
-} from "node:crypto"
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
@@ -68,12 +61,7 @@ import { RegisterAccountDto, RegisterAccountSchema } from "./dto/register-accoun
 import { EmailService } from "./email.service"
 
 const PASSWORD_HISTORY_LIMIT = 5
-const APPLICANT_EMAIL_CODE_TTL_MS = 10 * 60 * 1000
 const logger = new Logger("UsersService")
-
-function newApplicantEmailCode() {
-	return String(randomInt(1_000_000)).padStart(6, "0")
-}
 
 function applicantEmailCodeIdentifier(userId: string) {
 	return `applicant-email-verification:${userId}`
@@ -637,10 +625,7 @@ export class UsersService {
 	}
 
 	async registerApplicant(input: RegisterAccountDto, sourceIp = "unknown") {
-		const applicant = await this.applicantRegistrationOperation(() =>
-			this.createRegistration(input, sourceIp, true)
-		)
-		return { ...applicant, verificationRequired: true as const }
+		return this.applicantRegistrationOperation(() => this.createRegistration(input, sourceIp, true))
 	}
 
 	private async createRegistration(
@@ -661,14 +646,6 @@ export class UsersService {
 		await this.assertPasswordPolicy(password, { name, email })
 		const passwordHash = await this.hashPassword(password)
 		const id = randomUUID()
-		const code = requiresOnboarding ? newApplicantEmailCode() : null
-		const verification = code
-			? {
-					identifier: applicantEmailCodeIdentifier(id),
-					value: hashApplicantEmailCode((await getAuth().$context).secret, id, code),
-					expiresAt: new Date(Date.now() + APPLICANT_EMAIL_CODE_TTL_MS),
-				}
-			: null
 		try {
 			await this.db.transaction(async tx => {
 				await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`registration:${email}`}))`)
@@ -705,14 +682,13 @@ export class UsersService {
 					password: passwordHash,
 				})
 				await tx.insert(passwordHistory).values({ userId: id, passwordHash })
-				if (verification) {
+				if (requiresOnboarding) {
 					await tx.insert(gamPageCollections).values({
 						moduleKey: APPLICANT_ONBOARDING_COLLECTION,
 						collectionKey: id,
 						payload: initialApplicantApplication,
 						updatedBy: id,
 					})
-					await tx.insert(verifications).values(verification)
 				} else {
 					await this.replacePageAccess(tx, id, CORE_APP_ROUTE_PATHS)
 				}
@@ -734,7 +710,6 @@ export class UsersService {
 			}
 			throw error
 		}
-		if (code) await this.sendApplicantCode(email, code)
 		return { id, email }
 	}
 
@@ -750,59 +725,14 @@ export class UsersService {
 		}
 	}
 
-	private async sendApplicantCode(email: string, code: string) {
-		try {
-			const result = await this.emailService.sendApplicantVerificationCode(email, code)
-			if (result.success) return
-		} catch {
-			// Do not expose recipient information or mail diagnostics.
-		}
-		logger.warn("Applicant verification email could not be sent.")
-	}
-
-	async resendApplicantEmail(email: string, sourceIp = "unknown") {
-		const normalizedEmail = email.trim().toLowerCase()
-		return this.applicantRegistrationOperation(async () => {
-			await this.enforceApplicantCodeBudgets("resend", normalizedEmail, sourceIp, 3)
-			const code = newApplicantEmailCode()
-			const secret = (await getAuth().$context).secret
-			const shouldSend = await this.db.transaction(async tx => {
-				const [user] = await tx
-					.select({
-						id: users.id,
-						emailVerified: users.emailVerified,
-						isSuspended: users.isSuspended,
-					})
-					.from(users)
-					.where(
-						and(
-							eq(users.email, normalizedEmail),
-							eq(users.restrictedRedirectPath, APPLICANT_ONBOARDING_PATH)
-						)
-					)
-					.for("update")
-				if (!user || user.emailVerified || user.isSuspended) return false
-				const identifier = applicantEmailCodeIdentifier(user.id)
-				await tx.delete(verifications).where(eq(verifications.identifier, identifier))
-				await tx.insert(verifications).values({
-					identifier,
-					value: hashApplicantEmailCode(secret, user.id, code),
-					expiresAt: new Date(Date.now() + APPLICANT_EMAIL_CODE_TTL_MS),
-				})
-				return true
-			})
-			if (shouldSend) await this.sendApplicantCode(normalizedEmail, code)
-			return { message: "If verification is needed, a new code will be sent." }
-		})
-	}
-
+	/** Existing codes can still establish email ownership until they expire. */
 	async verifyApplicantEmail(
 		input: { email: string; code: string; password: string },
 		sourceIp = "unknown"
 	) {
 		const email = input.email.trim().toLowerCase()
 		return this.applicantRegistrationOperation(async () => {
-			await this.enforceApplicantCodeBudgets("verify", email, sourceIp, 8)
+			await this.enforceApplicantCodeBudgets(email, sourceIp)
 			const invalid = () =>
 				new BadRequestException("Invalid or expired verification code or password")
 			const authContext = await getAuth().$context
@@ -858,17 +788,12 @@ export class UsersService {
 		})
 	}
 
-	private async enforceApplicantCodeBudgets(
-		action: "resend" | "verify",
-		email: string,
-		sourceIp: string,
-		maxPerEmail: number
-	) {
+	private async enforceApplicantCodeBudgets(email: string, sourceIp: string) {
 		for (const [scope, key, limit] of [
 			["ip", sourceIp, 30],
-			["email", email, maxPerEmail],
+			["email", email, 8],
 		] as const) {
-			if (!(await this.consumeResetBudget(`applicant-${action}-${scope}`, key, limit)).allowed)
+			if (!(await this.consumeResetBudget(`applicant-verify-${scope}`, key, limit)).allowed)
 				throw new HttpException(
 					"Too many verification attempts. Please try again later.",
 					HttpStatus.TOO_MANY_REQUESTS
@@ -1666,9 +1591,30 @@ export class UsersService {
 		return response
 	}
 
+	private async allowsEmailPasswordRecovery(
+		db: Pick<DbTransaction, "select">,
+		user: Pick<UserRow, "id" | "emailVerified" | "restrictedRedirectPath">
+	) {
+		if (user.emailVerified !== false) return true
+		if (user.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH) return false
+		// The application also identifies public sign-ups after workspace approval.
+		const [application] = await db
+			.select({ collectionKey: gamPageCollections.collectionKey })
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, APPLICANT_ONBOARDING_COLLECTION),
+					eq(gamPageCollections.collectionKey, user.id)
+				)
+			)
+			.limit(1)
+		return !application
+	}
+
 	private async issuePasswordResetLink(email: string) {
 		const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
-		if (!user || user.isSuspended) return
+		if (!user || user.isSuspended || !(await this.allowsEmailPasswordRecovery(this.db, user)))
+			return
 		const token = randomBytes(32).toString("hex")
 		const tokenHash = createHash("sha256").update(token).digest("hex")
 		const identifier = `password-reset:${email.toLowerCase()}`
@@ -1711,7 +1657,8 @@ export class UsersService {
 				.from(users)
 				.where(eq(users.email, normalizedEmail))
 				.for("update")
-			if (!user || user.isSuspended) throw invalid()
+			if (!user || user.isSuspended || !(await this.allowsEmailPasswordRecovery(tx, user)))
+				throw invalid()
 			const [verification] = await tx
 				.select()
 				.from(verifications)

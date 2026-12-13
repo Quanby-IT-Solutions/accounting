@@ -29,7 +29,3 @@ export class VerifyApplicantEmailDto extends createZodDto(
 		password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 	})
 ) {}
-
-export class ResendApplicantEmailDto extends createZodDto(
-	z.strictObject({ email: ApplicantEmailSchema })
-) {}

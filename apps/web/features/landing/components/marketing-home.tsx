@@ -47,7 +47,7 @@ const services = [
 const steps = [
 	{
 		title: "Create an account",
-		description: "Verify your email address, then sign in to open your e-invoicing application.",
+		description: "Create an account and open your e-invoicing application.",
 	},
 	{
 		title: "Submit your details and documents",

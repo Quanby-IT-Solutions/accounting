@@ -85,9 +85,9 @@ export const marketingArticles: readonly MarketingArticle[] = [
 		title: "How invoices.ph onboarding works (free)",
 		category: "Onboarding",
 		description:
-			"Create an account and verify your email before applying. You can save a draft, upload your documents, and track the review after sign-in.",
+			"Create an account before applying. You can save a draft, upload your documents, and track the review after sign-in.",
 		body: [
-			`Onboarding with invoices.ph is **free**. First ${createAccountLink}, verify your email, then sign in to open ${onboardingLink}.`,
+			`Onboarding with invoices.ph is **free**. First ${createAccountLink}, then sign in to open ${onboardingLink}.`,
 			{
 				ordered: true,
 				items: [

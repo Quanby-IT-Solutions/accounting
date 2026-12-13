@@ -160,7 +160,6 @@ export class FreshActorGuard implements CanActivate {
 		if (!activeSession) throw new UnauthorizedException("Your session has expired")
 		if (homeActor.onboardingRequired) {
 			if (
-				homeActor.emailVerified !== true ||
 				homeActor.mustChangePassword ||
 				homeActor.companyId !== null ||
 				hasWorkspaceBinding ||

@@ -6,7 +6,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError, createAuthMiddleware } from "better-auth/api"
 import { expireCookie } from "better-auth/cookies"
 import { openAPI, twoFactor } from "better-auth/plugins"
-import { eq } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import nodemailer from "nodemailer"
 import { z } from "zod"
 
@@ -90,6 +90,7 @@ export const authEnv = createEnv({
 		// OAuth Providers (Google)
 		GOOGLE_CLIENT_ID: z.string().optional(),
 		GOOGLE_CLIENT_SECRET: z.string().optional(),
+		GOOGLE_OAUTH_ENABLED: z.string().optional(),
 
 		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret.
 		// Checked by the backend at startup with ./secret-schema.ts (not imported here).
@@ -109,6 +110,28 @@ export const authEnv = createEnv({
  */
 export const AUTH_BASE_PATH = "/auth"
 
+function getGoogleOAuthOrigin() {
+	if (
+		authEnv.GOOGLE_OAUTH_ENABLED !== "true" ||
+		!authEnv.GOOGLE_CLIENT_ID?.trim() ||
+		!authEnv.GOOGLE_CLIENT_SECRET?.trim()
+	)
+		return undefined
+
+	const url = URL.parse(process.env.FRONTEND_URL ?? "")
+	if (!url || url.username || url.password || url.pathname !== "/" || url.search || url.hash)
+		return undefined
+	const isLocal =
+		process.env.NODE_ENV !== "production" &&
+		url.protocol === "http:" &&
+		["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+	return url.protocol === "https:" || isLocal ? url.origin : undefined
+}
+
+function isGoogleCallback(ctx: { path?: string; params?: Record<string, unknown> } | null) {
+	return ctx?.path === "/callback/:id" && ctx.params?.id === "google"
+}
+
 /**
  * Creates a Better Auth instance configured with Drizzle adapter.
  *
@@ -122,6 +145,7 @@ export const AUTH_BASE_PATH = "/auth"
  */
 export function createAuth(): ReturnType<typeof betterAuth> {
 	const deployment = getAuthDeploymentSettings(process.env)
+	const googleOrigin = deployment.onPremise ? undefined : getGoogleOAuthOrigin()
 	const db = createDBClient()
 
 	const recordSessionAudit = async (
@@ -250,6 +274,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			twoFactors,
 		},
 		usePlural: true,
+		transaction: Boolean(googleOrigin),
 	})
 
 	return betterAuth<BetterAuthOptions>({
@@ -266,12 +291,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				? { ipAddress: { ipAddressHeaders: [AUTH_CLIENT_ADDRESS_HEADER] } }
 				: {}),
 		},
-		...(deployment.onPremise
-			? {
-					baseURL: deployment.frontendOrigin,
-				}
-			: {}),
-		// All account creation and credential changes use the authorized application service.
+		baseURL: deployment.onPremise ? deployment.frontendOrigin : googleOrigin,
+		// Password registration and credential changes use the authorized application service.
 		disabledPaths: [
 			"/sign-up/email",
 			"/send-verification-email",
@@ -286,7 +307,10 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			"/link-social",
 			"/unlink-account",
 		],
-		account: { accountLinking: { enabled: false } },
+		account: {
+			accountLinking: { enabled: false },
+			...(googleOrigin ? { updateAccountOnSignIn: false } : {}),
+		},
 		rateLimit: {
 			enabled: true,
 			...(rateLimitStorage ? { customStorage: rateLimitStorage } : {}),
@@ -300,32 +324,61 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			},
 		},
 		databaseHooks: {
-			user: { create: { before: async () => false } },
-			session: {
+			user: {
+				create: {
+					before: async (user, ctx) => {
+						if (!googleOrigin || !isGoogleCallback(ctx) || user.emailVerified !== true) return false
+						return {
+							data: {
+								...user,
+								role: "accountant",
+								isAdmin: false,
+								companyId: null,
+								restrictedRedirectPath: APPLICANT_ONBOARDING_PATH,
+							},
+						}
+					},
+				},
+			},
+			account: {
 				create: {
 					before: async data => {
+						if (!googleOrigin || data.providerId !== "google") return { data }
+						// Keep the provider identity without storing Google tokens we do not use.
+						return {
+							data: {
+								...data,
+								accessToken: null,
+								refreshToken: null,
+								idToken: null,
+							},
+						}
+					},
+				},
+			},
+			session: {
+				create: {
+					before: async (data, ctx) => {
 						const [actor] = await db
 							.select({
 								isSuspended: users.isSuspended,
 								lockedAt: users.lockedAt,
-								emailVerified: users.emailVerified,
-								restrictedRedirectPath: users.restrictedRedirectPath,
+								twoFactorEnabled: users.twoFactorEnabled,
 							})
 							.from(users)
 							.where(eq(users.id, data.userId))
 							.limit(1)
 						if (!actor || actor.isSuspended || actor.lockedAt)
 							throw buildGenericInvalidCredentialsError()
+						// Better Auth's two-factor challenge applies to password sign-in.
 						if (
-							typeof actor.restrictedRedirectPath === "string" &&
-							actor.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH &&
-							!actor.emailVerified
-						) {
+							actor.twoFactorEnabled &&
+							(isGoogleCallback(ctx) || ctx?.path === "/sign-in/social")
+						)
 							throw new APIError("FORBIDDEN", {
-								code: "EMAIL_NOT_VERIFIED",
-								message: "Verify your email address before signing in.",
+								code: "PASSWORD_SIGN_IN_REQUIRED",
+								message: "Sign in with your password to complete two-factor authentication.",
 							})
-						}
 						return { data }
 					},
 				},
@@ -339,17 +392,25 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			maxPasswordLength: MAX_PASSWORD_LENGTH,
 			requireEmailVerification: false,
 		},
-		socialProviders: deployment.onPremise
-			? {}
-			: {
-					google: {
-						prompt: "select_account",
-						disableSignUp: true,
-						disableImplicitSignUp: true,
-						clientId: authEnv.GOOGLE_CLIENT_ID as string,
-						clientSecret: authEnv.GOOGLE_CLIENT_SECRET as string,
+		socialProviders:
+			deployment.onPremise || authEnv.GOOGLE_OAUTH_ENABLED === "false"
+				? {}
+				: {
+						google: {
+							prompt: "select_account",
+							disableSignUp: !googleOrigin,
+							disableImplicitSignUp: !googleOrigin,
+							clientId: authEnv.GOOGLE_CLIENT_ID as string,
+							clientSecret: authEnv.GOOGLE_CLIENT_SECRET as string,
+							...(googleOrigin
+								? {
+										disableIdTokenSignIn: true,
+										includeGrantedScopes: false,
+										redirectURI: `${googleOrigin}/api/v1/auth/callback/google`,
+									}
+								: {}),
+						},
 					},
-				},
 		user: {
 			additionalFields: {
 				isAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
@@ -443,6 +504,30 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				}
 			}),
 			after: createAuthMiddleware(async ctx => {
+				if (isGoogleCallback(ctx)) {
+					const signedIn = ctx.context.newSession?.user
+					if (!signedIn) return
+					expireCookie(ctx, ctx.context.authCookies.dontRememberToken)
+
+					const now = new Date()
+					const [user] = await db
+						.update(users)
+						.set({ lastLoginAt: now, dormantFlaggedAt: null, updatedAt: now })
+						.where(
+							and(eq(users.id, signedIn.id), eq(users.isSuspended, false), isNull(users.lockedAt))
+						)
+						.returning()
+					if (!user) return
+					await logSecurityEvent(
+						"successful_login",
+						user.id,
+						extractRequestIp(ctx.headers),
+						extractTerminalId(ctx.headers),
+						buildUserEventDetails(user)
+					)
+					await recordSessionAudit(ctx, "login", "Signed in with Google", user)
+					return
+				}
 				if (ctx.path !== "/sign-in/email") return
 
 				const email = extractEmailFromBody(ctx.body)

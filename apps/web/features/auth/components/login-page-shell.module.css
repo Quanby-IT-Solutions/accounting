@@ -247,9 +247,7 @@
 	content: "";
 }
 :global(.dark) .page {
-	--auth-background: #060606;
 	--auth-foreground: #f5f5f5;
-	--auth-surface: #141414;
 	--auth-primary: #2b2b2b;
 	--auth-primary-hover: #3a3a3a;
 	--auth-primary-soft: #f5f5f5;

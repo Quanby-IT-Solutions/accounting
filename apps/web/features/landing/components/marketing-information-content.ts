@@ -5,7 +5,7 @@ export const informationPageCopy = {
 		eyebrow: "How it works",
 		title: "From onboarding to e-invoices",
 		description:
-			"Create an account, verify your email, and submit your documents for review. Approval unlocks your accounting workspace.",
+			"Create an account and submit your documents for review. Approval unlocks your accounting workspace.",
 	},
 	pricing: {
 		eyebrow: "Pricing",
@@ -39,7 +39,7 @@ export const informationPageCopy = {
 export const howItWorksSteps = [
 	{
 		title: "Create an account",
-		description: "Verify your email address, then sign in to open and save your application.",
+		description: "Sign in after creating your account to open and save your application.",
 	},
 	{
 		title: "Submit your details and documents",
@@ -120,7 +120,7 @@ export const aboutCards = [
 	{
 		title: "Free onboarding",
 		description:
-			"Verify your email, sign in, and submit your details for review. Track the application from your account.",
+			"Sign in and submit your details for review. Track the application from your account.",
 	},
 	{
 		title: "Support 24/7",
@@ -235,7 +235,7 @@ export const faqTopics: {
 			{
 				question: "Is invoices.ph onboarding free?",
 				answer:
-					"Yes. Create an account, verify your email, and sign in. Complete your business details, upload your documents, and agree to the privacy notice before submitting.",
+					"Yes. Create an account and sign in. Complete your business details, upload your documents, and agree to the privacy notice before submitting.",
 			},
 			{
 				question: "What happens after I submit my onboarding?",
@@ -366,7 +366,7 @@ export const termsSections: LegalSection[] = [
 	{
 		title: "2. Accounts and workspace access",
 		paragraphs: [
-			"Verify your email and sign in before submitting an application. Access to the accounting workspace requires approval by the invoices.ph team.",
+			"Sign in before submitting an application. Access to the accounting workspace requires approval by the invoices.ph team.",
 		],
 	},
 	{

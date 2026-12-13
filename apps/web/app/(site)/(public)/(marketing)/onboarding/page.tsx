@@ -1,5 +1,4 @@
 import type { Metadata, Route } from "next"
-import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { APPLICANT_ONBOARDING_PATH, ONBOARDING_APPLICATIONS_ROUTE } from "@repo/contracts"
@@ -26,19 +25,6 @@ export default async function OnboardingPage() {
 	if (!session) redirect(loginRedirectPath(APPLICANT_ONBOARDING_PATH) as Route)
 	if ("isOnboardingAdmin" in session.user && session.user.isOnboardingAdmin === true)
 		redirect(ONBOARDING_APPLICATIONS_ROUTE)
-	if (!session.user.emailVerified) {
-		if ("onboardingRequired" in session.user && session.user.onboardingRequired === true)
-			redirect("/verify-email")
-		return (
-			<div className="mx-auto max-w-4xl space-y-3 px-4 py-10 sm:px-6">
-				<h1 className="text-2xl font-semibold">No onboarding application</h1>
-				<p className="text-muted-foreground">There’s no onboarding application for this account.</p>
-				<Link className="text-primary font-medium underline underline-offset-4" href="/dashboard">
-					Open your workspace
-				</Link>
-			</div>
-		)
-	}
 	return (
 		<MarketingOnboarding
 			userId={session.user.id}

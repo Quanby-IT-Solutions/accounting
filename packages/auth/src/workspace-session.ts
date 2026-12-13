@@ -28,11 +28,6 @@ export async function projectWorkspaceSession<T extends SessionPayload>(
 ) {
 	const { restrictedRedirectPath, ...visibleUser } = payload.user
 	const onboardingRequired = restrictedRedirectPath === APPLICANT_ONBOARDING_PATH
-	if (onboardingRequired && payload.user.emailVerified !== true)
-		throw new APIError("UNAUTHORIZED", {
-			code: "EMAIL_NOT_VERIFIED",
-			message: "Verify your email address before signing in.",
-		})
 	const homeCompanyId = typeof payload.user.companyId === "string" ? payload.user.companyId : null
 	const homeRole = payload.user.role
 	if (homeRole !== "super_administrator" && homeRole !== "accountant") {
