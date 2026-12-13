@@ -274,10 +274,6 @@
 	flex-wrap: wrap;
 }
 
-.marketing-menu nav .marketing-mobile-sign-in {
-	display: none;
-}
-
 .marketing-nav {
 	display: none;
 	flex: 1;
@@ -661,16 +657,6 @@
 	.marketing-header-actions .marketing-button {
 		padding-inline: 0.55rem;
 		font-size: 0.75rem;
-	}
-}
-
-@media (max-width: 25rem) {
-	.marketing-header-actions .marketing-account-links .marketing-button-outline {
-		display: none;
-	}
-
-	.marketing-menu nav .marketing-mobile-sign-in {
-		display: block;
 	}
 }
 

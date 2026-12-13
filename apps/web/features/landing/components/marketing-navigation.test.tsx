@@ -68,3 +68,9 @@ it("keeps the marketing theme control on the homepage", () => {
 
 	expect(container.querySelector('button[aria-label="Use dark theme"]')).toBeNull()
 })
+
+it("omits account links from the header and its mobile menu", () => {
+	renderNavigation()
+
+	expect(container.querySelector('a[href="/login"], a[href="/register"]')).toBeNull()
+})

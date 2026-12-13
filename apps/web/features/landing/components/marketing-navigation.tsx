@@ -56,7 +56,6 @@ export function MarketingNavigation() {
 			</nav>
 			<div className="marketing-header-actions">
 				<span className="marketing-header-deadline">BIR deadline: Dec 31, 2026</span>
-				<MarketingAccountLinks />
 				{isHome && (
 					<AuthThemeControls className="marketing-theme-controls marketing-header-theme" />
 				)}
@@ -75,9 +74,6 @@ export function MarketingNavigation() {
 					</summary>
 					<nav aria-label="Mobile navigation">
 						<MenuLinks onNavigate={() => menuRef.current?.removeAttribute("open")} />
-						<Link href="/login" className="marketing-mobile-sign-in">
-							Sign in
-						</Link>
 						{isHome && (
 							<AuthThemeControls className="marketing-theme-controls marketing-menu-theme" />
 						)}
