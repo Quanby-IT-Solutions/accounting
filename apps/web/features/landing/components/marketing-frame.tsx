@@ -39,7 +39,7 @@ const footerGroups = [
 	},
 ] as const
 
-function BrandLogo({ reversed = false }: { reversed?: boolean }) {
+function BrandLogo({ reversed = false, className }: { reversed?: boolean; className?: string }) {
 	return (
 		<Image
 			src={
@@ -48,6 +48,7 @@ function BrandLogo({ reversed = false }: { reversed?: boolean }) {
 					: "/brand/invoices-ph-horizontal-full.svg"
 			}
 			alt=""
+			className={className}
 			width={226}
 			height={69}
 			priority={!reversed}
@@ -105,7 +106,8 @@ export function MarketingFrame({ children }: { children: ReactNode }) {
 			<header className="marketing-header">
 				<div className="marketing-container marketing-header-inner">
 					<Link className="marketing-header-brand" href="/" aria-label="invoices.ph">
-						<BrandLogo />
+						<BrandLogo className="marketing-header-logo-light" />
+						<BrandLogo reversed className="marketing-header-logo-dark" />
 					</Link>
 					<MarketingNavigation />
 				</div>

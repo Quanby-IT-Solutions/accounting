@@ -13,6 +13,11 @@
 	--marketing-bg: #f6fbf8;
 	--marketing-link: #087a4b;
 	--marketing-soft: #f3f9f5;
+	--marketing-surface: #fff;
+	--marketing-action: #0b3c2f;
+	--marketing-action-hover: #124d3c;
+	--marketing-outline-hover: #e7f4ec;
+	--marketing-accent-surface: #eafbf1;
 	--marketing-radius: 0.7rem;
 	display: flex;
 	min-height: 100svh;
@@ -24,6 +29,24 @@
 	font-size: 1rem;
 	letter-spacing: normal;
 	line-height: 1.5;
+}
+
+/* The homepage follows the sign-in theme. Other marketing pages keep their existing palette. */
+.dark .marketing-site:has(> main > .marketing-home-hero) {
+	--marketing-navy: #f5f5f5;
+	--marketing-foreground: #e5e5e5;
+	--marketing-muted: var(--auth-muted);
+	--marketing-border: var(--auth-border);
+	--marketing-bg: var(--auth-background);
+	--marketing-soft: #0a0a0a;
+	--marketing-surface: var(--auth-surface);
+	--marketing-action: #2b2b2b;
+	--marketing-action-hover: #3a3a3a;
+	--marketing-outline-hover: #202020;
+	--marketing-accent-surface: #202020;
+	--marketing-assistant-bubble: var(--marketing-accent-surface);
+	--marketing-link: #68d9aa;
+	color-scheme: dark;
 }
 
 .marketing-site :is(h1, h2, h3, h4, h5, h6) {
@@ -89,7 +112,7 @@
 .marketing-card {
 	border: 1px solid var(--marketing-border);
 	border-radius: var(--marketing-radius);
-	background: white;
+	background: var(--marketing-surface);
 	padding: 1.25rem;
 }
 
@@ -101,7 +124,7 @@
 	gap: 0.5rem;
 	border: 1px solid transparent;
 	border-radius: 0.5rem;
-	background: var(--marketing-navy);
+	background: var(--marketing-action);
 	padding: 0.5rem 1.2rem;
 	color: white;
 	font-weight: 600;
@@ -112,7 +135,7 @@
 }
 
 .marketing-button:hover {
-	background: #124d3c;
+	background: var(--marketing-action-hover);
 }
 .marketing-button-outline {
 	border-color: var(--marketing-navy);
@@ -120,7 +143,7 @@
 	color: var(--marketing-navy);
 }
 .marketing-button-outline:hover {
-	background: #e7f4ec;
+	background: var(--marketing-outline-hover);
 }
 .marketing-button:disabled {
 	cursor: not-allowed;
@@ -141,7 +164,7 @@
 	left: 0.5rem;
 	transform: translateY(-150%);
 	border-radius: 0.5rem;
-	background: white;
+	background: var(--marketing-surface);
 	padding: 0.75rem 1rem;
 	color: var(--marketing-navy);
 }
@@ -172,6 +195,70 @@
 .marketing-header-brand img {
 	width: auto;
 	height: 2.75rem;
+}
+
+.marketing-header-logo-dark {
+	display: none;
+}
+
+.dark .marketing-site:has(> main > .marketing-home-hero) .marketing-header {
+	border-color: var(--marketing-border);
+	background: rgb(0 0 0 / 94%);
+}
+
+.dark .marketing-site:has(> main > .marketing-home-hero) .marketing-header-logo-light {
+	display: none;
+}
+
+.dark .marketing-site:has(> main > .marketing-home-hero) .marketing-header-logo-dark {
+	display: block;
+}
+
+.dark .marketing-site:has(> main > .marketing-home-hero) .marketing-nav a:nth-child(5)::before {
+	background: var(--marketing-border);
+}
+
+.dark .marketing-site:has(> main > .marketing-home-hero) .marketing-is-required {
+	background: #382127;
+	color: #f9bdc8;
+}
+
+.dark .marketing-site:has(> main > .marketing-home-hero) .marketing-is-optional {
+	background: var(--marketing-accent-surface);
+}
+
+.marketing-site .marketing-theme-controls {
+	gap: 3px;
+	margin: 0;
+	padding: 3px;
+	background: var(--auth-surface-muted);
+	animation: none;
+}
+
+.marketing-site .marketing-theme-controls button {
+	width: 30px;
+	min-height: 30px;
+	gap: 0;
+	padding: 0;
+	font-size: 0;
+}
+
+.marketing-site .marketing-theme-controls button svg {
+	width: 16px;
+	height: 16px;
+}
+
+.marketing-site .marketing-theme-controls button[aria-pressed="true"] {
+	background: var(--marketing-action);
+	color: #fff;
+}
+
+.marketing-site .marketing-header-theme {
+	display: none;
+}
+
+.marketing-site .marketing-menu-theme {
+	margin: 0.5rem 0.75rem 0.25rem;
 }
 
 .marketing-nav,
@@ -258,7 +345,7 @@
 	padding: 0.5rem;
 	border: 1px solid var(--marketing-border);
 	border-radius: var(--marketing-radius);
-	background: white;
+	background: var(--marketing-surface);
 	color: var(--marketing-navy);
 	box-shadow: 0 10px 28px #0b3c2f20;
 	font-size: 0.875rem;
@@ -276,7 +363,6 @@
 
 .marketing-home-hero {
 	border-bottom: 1px solid var(--marketing-border);
-	background: linear-gradient(165deg, #eafbf1 0%, #f6fbf8 42%, white 100%);
 	padding-block: 3rem;
 }
 
@@ -314,7 +400,7 @@
 	padding-block: 3rem;
 }
 .marketing-home-white {
-	background: white;
+	background: var(--marketing-surface);
 }
 .marketing-section-intro {
 	max-width: 48rem;
@@ -353,7 +439,7 @@
 	margin-top: 1.5rem;
 	border: 1px solid var(--marketing-border);
 	border-radius: var(--marketing-radius);
-	background: white;
+	background: var(--marketing-surface);
 	padding: 0.75rem 1rem;
 	color: var(--marketing-navy);
 	font-size: 0.875rem;
@@ -366,7 +452,7 @@
 	flex: none;
 	place-items: center;
 	border-radius: 50%;
-	background: #eafbf1;
+	background: var(--marketing-accent-surface);
 }
 
 .marketing-source-note {
@@ -388,7 +474,7 @@
 	place-items: center;
 	margin-bottom: 0.75rem;
 	border-radius: 50%;
-	background: var(--marketing-navy);
+	background: var(--marketing-action);
 	color: white;
 	font-weight: 700;
 }
@@ -403,7 +489,7 @@
 	gap: 0.5rem;
 	border: 1px solid var(--marketing-border);
 	border-radius: var(--marketing-radius);
-	background: white;
+	background: var(--marketing-surface);
 	padding: 1rem;
 	color: var(--marketing-navy);
 	font-weight: 500;
@@ -435,7 +521,7 @@
 .marketing-home-questions details {
 	border: 1px solid var(--marketing-border);
 	border-radius: var(--marketing-radius);
-	background: white;
+	background: var(--marketing-surface);
 }
 .marketing-home-questions summary {
 	padding: 0.75rem 1.25rem;
@@ -459,7 +545,7 @@
 	align-items: start;
 	gap: 1.5rem;
 	border-radius: 1rem;
-	background: var(--marketing-navy);
+	background: var(--marketing-action);
 	padding: 1.5rem;
 	color: #d6e9de;
 }
@@ -481,8 +567,8 @@
 }
 .marketing-home-cta .marketing-button {
 	flex: none;
-	background: white;
-	color: var(--marketing-navy);
+	background: #fff;
+	color: #0b3c2f;
 }
 .marketing-home-cta .marketing-button:hover {
 	background: #eafbf1;
@@ -500,8 +586,8 @@
 
 .marketing-footer {
 	border-top: 4px solid transparent;
-	border-image: linear-gradient(to right, var(--marketing-navy) 70%, #18a064 70%) 1;
-	background: var(--marketing-navy);
+	border-image: linear-gradient(to right, var(--marketing-action) 70%, #18a064 70%) 1;
+	background: var(--marketing-action);
 	color: #c7e0d4;
 	font-size: 0.875rem;
 	line-height: 1.5rem;
@@ -595,6 +681,12 @@
 }
 
 @media (min-width: 40rem) {
+	.marketing-site .marketing-header-theme {
+		display: inline-flex;
+	}
+	.marketing-site .marketing-menu-theme {
+		display: none;
+	}
 	.marketing-container {
 		padding-inline: 1.5rem;
 	}
