@@ -1,324 +1,249 @@
+import type { ReactNode } from "react"
 import Link from "next/link"
-import {
-	Add01Icon,
-	ArrowRight01Icon,
-	Building04Icon,
-	Calendar03Icon,
-	FileValidationIcon,
-	Invoice01Icon,
-	SecurityCheckIcon,
-	SentIcon,
-} from "@hugeicons/core-free-icons"
+import { Calendar03Icon, SecurityCheckIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import styles from "./marketing-home.module.css"
+import { MarketingAccountLinks } from "./marketing-account-links"
 import { documentChecklist } from "./marketing-information-content"
 
 const accreditation = "One of the first 10 BIR-accredited e-invoicing providers in the Philippines"
 
-const requirements = [
+const atAGlance = [
 	{
-		icon: Building04Icon,
 		title: "Who must comply",
 		description:
-			"Online sellers, Large Taxpayers (LTS or EOPT) and businesses using a CAS, CBA or other invoicing software. POS users come in a later rollout unless they also fall into a covered group. Micro taxpayers (below ₱3 million in gross sales) may join voluntarily.",
+			"Online sellers, Large Taxpayers (LTS or EOPT) and businesses using a CAS, CBA or other invoicing software. POS users come in a later rollout unless they are also in a covered group (RR No. 26-2025). Micro taxpayers (below PHP 3 million in gross sales) are not required, but may join voluntarily.",
 	},
 	{
-		icon: Calendar03Icon,
-		title: "December 31, 2026 deadline",
-		description: "Covered taxpayers must issue electronic invoices on or before December 31, 2026.",
+		title: "The deadline",
+		description:
+			"Covered taxpayers must issue electronic invoices on or before December 31, 2026 (RR No. 26-2025, RMC No. 98-2026).",
 	},
 	{
-		icon: SecurityCheckIcon,
 		title: "Two BIR approvals",
 		description:
-			"Obtain a Permit to Issue (PTI) Electronic Invoice before your first e-invoice, then EIS Certification within six months of the PTI.",
+			"A Permit to Issue (PTI) Electronic Invoice before the first e-invoice, then EIS Certification within 6 months of the PTI.",
 	},
 ]
 
 const services = [
 	{
-		icon: Invoice01Icon,
-		title: "Issue e-invoices",
-		description: "Generate and send structured electronic invoices to your customers.",
+		title: "Issuing e-invoices",
+		description:
+			"Generate and send structured electronic invoices to your customers through our e-invoicing solution.",
 	},
 	{
-		icon: SentIcon,
-		title: "Prepare sales reports",
-		description: "Prepare sales data in the format the BIR prescribes for electronic reporting.",
+		title: "Transmitting sales data to the BIR EIS",
+		description:
+			"Sales data is prepared in the format the BIR prescribes for electronic sales reporting.",
 	},
 	{
-		icon: FileValidationIcon,
-		title: "Get certification support",
-		description: "Get help with EIS Certification for your e-invoicing setup.",
+		title: "EIS Certification support",
+		description:
+			"We support you through the EIS Certification of your e-invoicing setup, which is due within 6 months of your PTI Electronic Invoice.",
 	},
 ]
 
 const steps = [
 	{
 		title: "Create an account",
-		description: "Verify your email, then sign in to open your application.",
+		description: "Verify your email address, then sign in to open your e-invoicing application.",
 	},
 	{
-		title: "Submit your documents",
+		title: "Submit your details and documents",
 		description:
-			"Save your business details and upload your BIR Form 2303 and representative’s ID.",
+			"Save your business details and upload your BIR Certificate of Registration (Form 2303), plus the representative’s valid government ID.",
 	},
 	{
 		title: "Track the review",
-		description: "Check your application status and respond to any requested corrections.",
+		description:
+			"Our team reviews your application. Sign in to see its status and make any requested corrections.",
 	},
 	{
 		title: "Open your workspace",
-		description: "Once approved, sign in to set up e-invoicing in your accounting workspace.",
+		description:
+			"When your application is approved, you can open your accounting workspace and set up e-invoicing.",
 	},
 ]
 
-const questions = [
+const homeQuestions = [
 	["Is onboarding free?", "Yes. Onboarding with invoices.ph is free."],
 	[
 		"Who has to issue e-invoices by December 31, 2026?",
-		"Covered taxpayers, except Micro taxpayers: online sellers, Large Taxpayers, and businesses using a CAS, CBA or other invoicing software. POS users come in a later rollout unless they also belong to a covered group (RR No. 26-2025).",
+		"Covered taxpayers, except Micro taxpayers: online sellers, Large Taxpayers, and businesses using a CAS, CBA or other invoicing software. POS users are not covered by this deadline unless they also belong to a covered group; they come in a later rollout (RR No. 26-2025).",
 	],
 	[
 		"Which documents do I need?",
-		"Your BIR Certificate of Registration (Form 2303) and your authorized representative’s valid government ID are required. The other items on the checklist are optional for now.",
+		"The BIR Certificate of Registration (Form 2303) and a valid ID of the authorized representative are required. Other documents on the checklist are optional for now.",
 	],
 	[
 		"What happens after I submit?",
-		"Sign in to track your review and see any requested corrections. When your application is approved, you can open your accounting workspace.",
+		"Sign in to track your review and see any requested corrections. When your application is approved, your accounting workspace becomes available.",
 	],
 ] as const
 
-function AccountActions() {
+function HomeSection({
+	id,
+	title,
+	white = false,
+	children,
+}: {
+	id?: string
+	title: string
+	white?: boolean
+	children: ReactNode
+}) {
 	return (
-		<div className={styles.actions}>
-			<Link className="marketing-button" href="/register">
-				Create an account
-				<HugeiconsIcon icon={ArrowRight01Icon} className="size-4" aria-hidden />
-			</Link>
-			<Link className="marketing-button marketing-button-outline" href="/login">
-				Sign in
-			</Link>
-		</div>
+		<section
+			id={id}
+			className={white ? "marketing-home-section marketing-home-white" : "marketing-home-section"}
+		>
+			<div className="marketing-container">
+				<h2 className="marketing-section-title">{title}</h2>
+				{children}
+			</div>
+		</section>
 	)
 }
 
-function InvoicePreview() {
+function HomeHero() {
 	return (
-		<figure className={styles.preview} aria-label="Sample sales invoice">
-			<div className={styles.previewHeader}>
-				<span>
-					<HugeiconsIcon icon={Invoice01Icon} className="size-4" aria-hidden />
-					Invoice preview
-				</span>
-				<span className={styles.sampleLabel}>Sample</span>
-			</div>
-			<div className={styles.invoice}>
-				<div className={styles.invoiceHeader}>
-					<strong>Sales invoice</strong>
-					<span>INV-0001</span>
+		<section className="marketing-home-hero">
+			<div className="marketing-container">
+				<p className="marketing-eyebrow">BIR Electronic Invoicing</p>
+				<h1 className="marketing-home-title">{accreditation}</h1>
+				<p className="marketing-home-intro">
+					Get BIR e-invoicing ready before December 31, 2026. <strong>Free onboarding.</strong>{" "}
+					Create an account to save your business details, upload your documents, and track your
+					application.
+				</p>
+				<div className="marketing-home-actions">
+					<MarketingAccountLinks />
+					<a className="marketing-link" href="#how-it-works">
+						How it works
+					</a>
+					<p className="marketing-deadline">
+						<HugeiconsIcon icon={Calendar03Icon} className="size-3.5" aria-hidden /> BIR deadline:
+						Dec 31, 2026
+					</p>
 				</div>
-				<dl className={styles.invoiceDetails}>
-					<div>
-						<dt>Billed to</dt>
-						<dd>Example Studio</dd>
-					</div>
-					<div>
-						<dt>Date issued</dt>
-						<dd>Dec 12, 2026</dd>
-					</div>
-				</dl>
-				<table className={styles.invoiceItems}>
-					<thead>
-						<tr>
-							<th scope="col">Description</th>
-							<th scope="col">Amount</th>
-						</tr>
-					</thead>
-					<tbody>
-						<tr>
-							<td>Consulting services</td>
-							<td>₱12,000.00</td>
-						</tr>
-						<tr>
-							<td>Project support</td>
-							<td>₱3,500.00</td>
-						</tr>
-					</tbody>
-					<tfoot>
-						<tr>
-							<th scope="row">Total due</th>
-							<td>₱15,500.00</td>
-						</tr>
-					</tfoot>
-				</table>
+				<ul className="marketing-home-grid marketing-home-grid-three">
+					{atAGlance.map(({ title, description }) => (
+						<li className="marketing-card" key={title}>
+							<h2>{title}</h2>
+							<p>{description}</p>
+						</li>
+					))}
+				</ul>
+				<div className="marketing-accreditation">
+					<span>
+						<HugeiconsIcon icon={SecurityCheckIcon} className="size-4.5" aria-hidden />
+					</span>
+					<strong>{accreditation}</strong>
+				</div>
+				<p className="marketing-source-note">
+					invoices.ph is not the Bureau of Internal Revenue. Sources:{" "}
+					<a
+						href="https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2098-2026%20Digest.pdf"
+						target="_blank"
+						rel="noreferrer"
+					>
+						RMC No. 98-2026
+					</a>
+					{", "}
+					<a
+						href="https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%2026-2025.pdf"
+						target="_blank"
+						rel="noreferrer"
+					>
+						RR No. 26-2025
+					</a>
+					.
+				</p>
 			</div>
-		</figure>
+		</section>
 	)
 }
 
 export function MarketingHome() {
 	return (
-		<div className={styles.home}>
-			<section className={styles.hero} aria-labelledby="homepage-title">
-				<div className={`marketing-container ${styles.heroGrid}`}>
-					<div className={styles.heroCopy}>
-						<p className={styles.eyebrow}>Free onboarding</p>
-						<h1 id="homepage-title" className={styles.heroTitle}>
-							E-invoicing for <span>Philippine businesses.</span>
-						</h1>
-						<p className={styles.heroIntro}>
-							Issue electronic invoices, prepare sales data for BIR reporting, and track your
-							onboarding application in one place.
-						</p>
-						<AccountActions />
-						<p className={styles.accreditation}>
-							<HugeiconsIcon icon={SecurityCheckIcon} className="size-5" aria-hidden />
-							<span>{accreditation}</span>
-						</p>
-					</div>
-					<InvoicePreview />
+		<>
+			<HomeHero />
+			<HomeSection title="What we do for you as your e-invoicing provider" white>
+				<ul className="marketing-home-grid marketing-home-grid-three">
+					{services.map(({ title, description }) => (
+						<li className="marketing-card" key={title}>
+							<h3>{title}</h3>
+							<p>{description}</p>
+						</li>
+					))}
+				</ul>
+			</HomeSection>
+			<HomeSection id="how-it-works" title="How it works">
+				<ol className="marketing-home-grid marketing-home-grid-steps">
+					{steps.map(({ title, description }, index) => (
+						<li className="marketing-card" key={title}>
+							<span className="marketing-step-number" aria-hidden>
+								{index + 1}
+							</span>
+							<h3>{title}</h3>
+							<p>{description}</p>
+						</li>
+					))}
+				</ol>
+			</HomeSection>
+			<HomeSection id="requirements" title="Documents checklist" white>
+				<p className="marketing-section-intro">
+					Have these ready before you start. Only the first two are required. The BIR has not yet
+					published its final document checklist for the PTI Electronic Invoice, so optional items
+					may change.
+				</p>
+				<ul className="marketing-home-grid marketing-checklist">
+					{documentChecklist.map(({ title }, index) => (
+						<li key={title}>
+							<span>{title}</span>
+							<span className={index < 2 ? "marketing-is-required" : "marketing-is-optional"}>
+								{index < 2 ? "Required" : "Optional"}
+							</span>
+						</li>
+					))}
+				</ul>
+			</HomeSection>
+			<HomeSection id="faq" title="Frequently asked questions">
+				<div className="marketing-home-questions">
+					{homeQuestions.map(([question, answer]) => (
+						<details key={question}>
+							<summary>{question}</summary>
+							<p>{answer}</p>
+						</details>
+					))}
 				</div>
-			</section>
-
-			<section className={styles.section} aria-labelledby="bir-at-a-glance">
+				<p className="marketing-home-help">
+					<Link href="/faq" className="marketing-link">
+						See all FAQs
+					</Link>
+					{" · "}
+					<Link href="/help" className="marketing-link">
+						Visit the Help Center
+					</Link>
+				</p>
+			</HomeSection>
+			<section className="marketing-home-section">
 				<div className="marketing-container">
-					<h2 id="bir-at-a-glance" className={styles.sectionTitle}>
-						BIR e-invoicing at a glance
-					</h2>
-					<ul className={styles.requirementsGrid}>
-						{requirements.map(({ icon, title, description }) => (
-							<li key={title}>
-								<HugeiconsIcon icon={icon} className={styles.sectionIcon} aria-hidden />
-								<h3>{title}</h3>
-								<p>{description}</p>
-							</li>
-						))}
-					</ul>
-					<p className={styles.references}>
-						BIR references{" "}
-						<a
-							href="https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2098-2026%20Digest.pdf"
-							target="_blank"
-							rel="noreferrer"
-						>
-							RMC No. 98-2026
-						</a>
-						{" · "}
-						<a
-							href="https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%2026-2025.pdf"
-							target="_blank"
-							rel="noreferrer"
-						>
-							RR No. 26-2025
-						</a>
-					</p>
-				</div>
-			</section>
-
-			<section className={`${styles.section} ${styles.tint}`} aria-labelledby="invoicing-features">
-				<div className="marketing-container">
-					<h2 id="invoicing-features" className={styles.sectionTitle}>
-						What you can do with invoices.ph
-					</h2>
-					<ul className={styles.featureGrid}>
-						{services.map(({ icon, title, description }) => (
-							<li key={title}>
-								<HugeiconsIcon icon={icon} className={styles.sectionIcon} aria-hidden />
-								<h3>{title}</h3>
-								<p>{description}</p>
-							</li>
-						))}
-					</ul>
-				</div>
-			</section>
-
-			<section id="how-it-works" className={styles.section} aria-labelledby="onboarding-steps">
-				<div className="marketing-container">
-					<h2 id="onboarding-steps" className={styles.sectionTitle}>
-						How onboarding works
-					</h2>
-					<ol className={styles.steps}>
-						{steps.map(({ title, description }, index) => (
-							<li key={title}>
-								<span className={styles.stepNumber} aria-hidden>
-									{index + 1}
-								</span>
-								<h3>{title}</h3>
-								<p>{description}</p>
-							</li>
-						))}
-					</ol>
-				</div>
-			</section>
-
-			<section
-				id="requirements"
-				className={`${styles.section} ${styles.tint}`}
-				aria-labelledby="document-checklist"
-			>
-				<div className={`marketing-container ${styles.sectionSplit}`}>
-					<div>
-						<h2 id="document-checklist" className={styles.sectionTitle}>
-							Documents checklist
-						</h2>
-						<p className={styles.sectionIntro}>
-							You need your BIR Certificate of Registration and your authorized representative’s
-							valid government ID to submit an application. The BIR has yet to publish its final PTI
-							checklist, so optional items may change.
-						</p>
-					</div>
-					<ul className={styles.checklist}>
-						{documentChecklist.map(({ kind, title }, index) => (
-							<li key={kind} data-required={index < 2}>
-								<span>{title}</span>
-								<span>{index < 2 ? "Required" : "Optional"}</span>
-							</li>
-						))}
-					</ul>
-				</div>
-			</section>
-
-			<section id="faq" className={styles.section} aria-labelledby="homepage-faq">
-				<div className={`marketing-container ${styles.sectionSplit}`}>
-					<div>
-						<h2 id="homepage-faq" className={styles.sectionTitle}>
-							Frequently asked questions
-						</h2>
-						<div className={styles.helpLinks}>
-							<Link href="/faq" className="marketing-link">
-								See all FAQs
-							</Link>
-							<Link href="/help" className="marketing-link">
-								Visit the Help Center
-							</Link>
+					<div className="marketing-home-cta">
+						<div>
+							<h2 className="marketing-section-title">
+								Get BIR e-invoicing ready — Free onboarding
+							</h2>
+							<p>
+								Covered businesses must issue electronic invoices on or before December 31, 2026.
+								Create an account to start your application.
+							</p>
 						</div>
-					</div>
-					<div className={styles.questions}>
-						{questions.map(([question, answer]) => (
-							<details key={question}>
-								<summary>
-									{question}
-									<HugeiconsIcon icon={Add01Icon} className="size-5" aria-hidden />
-								</summary>
-								<p>{answer}</p>
-							</details>
-						))}
+						<MarketingAccountLinks />
 					</div>
 				</div>
 			</section>
-
-			<section className={styles.closing} aria-labelledby="start-application">
-				<div className="marketing-container">
-					<div className={styles.cta}>
-						<h2 id="start-application" className={styles.sectionTitle}>
-							Start your e-invoicing application
-						</h2>
-						<AccountActions />
-					</div>
-				</div>
-			</section>
-		</div>
+		</>
 	)
 }
