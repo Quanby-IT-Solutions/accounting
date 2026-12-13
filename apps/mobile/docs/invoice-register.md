@@ -71,8 +71,9 @@ A row, or an old link `/invoices/:id`, opens with `salesInvoices.get`. The serve
   takes the row's whole width and the total and status sit under it, at the
   right edge (`EntityRowTile`).
 - The status is a pill with a word and an icon.
-- New invoice and Post invoice share one row when both are ready. With a
-  reason to show (read-only, All branches, access being rechecked), or at
-  large text, each keeps its own line with its reason under it.
+- New invoice is the only button (UX-021). Post invoice is in the title's ⋯
+  menu, with the same gating; when it can't be used (read-only, All branches,
+  access being rechecked) it is disabled there with the reason under it. Both
+  open the same editor.
 - Opening an invoice moves along the shared axis; with reduced motion it
   just opens.

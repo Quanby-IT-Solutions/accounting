@@ -407,6 +407,21 @@ void main() {
           ),
         );
 
+    // Not pumpAndSettle: the refreshing bar never settles.
+    Future<void> openMore(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    PopupMenuItem<String> postItem(WidgetTester tester) =>
+        tester.widget<PopupMenuItem<String>>(
+          find.ancestor(
+            of: find.text('Post invoice'),
+            matching: find.byType(PopupMenuItem<String>),
+          ),
+        );
+
     testWidgets('while checking: refreshing, writes disabled with the reason', (
       tester,
     ) async {
@@ -414,9 +429,10 @@ void main() {
       await pumpShell(tester, RevalidationState.checking);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
       expect(find.semantics.byLabel('Refreshing'), findsOne);
-      for (final label in ['New invoice', 'Post invoice']) {
-        expect(button(tester, label).onPressed, isNull, reason: label);
-      }
+      expect(button(tester, 'New invoice').onPressed, isNull);
+      // UX-021: Post invoice is in the title's ⋯ menu.
+      await openMore(tester);
+      expect(postItem(tester).enabled, isFalse);
       expect(find.text(checkingAccessReason), findsNWidgets(2));
       semantics.dispose();
     });
@@ -432,9 +448,10 @@ void main() {
       );
       expect(find.textContaining('You’re offline'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
-      for (final label in ['New invoice', 'Post invoice']) {
-        expect(button(tester, label).onPressed, isNull, reason: label);
-      }
+      expect(button(tester, 'New invoice').onPressed, isNull);
+      // UX-021: Post invoice is in the title's ⋯ menu.
+      await openMore(tester);
+      expect(postItem(tester).enabled, isFalse);
       expect(find.text(unconfirmedAccessReason), findsNWidgets(2));
       // The page itself stays (what was loaded earlier), not an error page.
       expect(find.text('Invoices'), findsWidgets);

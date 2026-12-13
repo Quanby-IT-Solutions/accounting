@@ -388,34 +388,83 @@ class TabRootTitleSlot extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = tabRootTitle(location);
     if (t == null) return const SizedBox.shrink();
-    final scan =
-        location == '/invoices' &&
-        (ref.watch(accessProvider).value?.can(Capability.invoiceRegisterView) ??
-            false);
+    final menu = location == '/invoices'
+        ? _invoiceMenu(ref)
+        : const <PopupMenuEntry<String>>[];
     return AppScreenTitle(
       lead: t.lead,
       emphasis: t.emphasis,
       dateline: location == '/dashboard'
           ? manilaDateline(ref.watch(dashboardClockProvider)())
           : null,
-      trailing: scan
-          ? PopupMenuButton<String>(
+      trailing: menu.isEmpty
+          ? null
+          : PopupMenuButton<String>(
               useRootNavigator: true,
               tooltip: 'More actions',
               icon: const Icon(Icons.more_horiz),
               onSelected: (path) => context.push(path),
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: '/invoices/scan',
-                  child: ListTile(
-                    leading: Icon(Icons.qr_code_scanner),
-                    title: Text('Scan invoice QR'),
-                  ),
-                ),
-              ],
-            )
-          : null,
+              itemBuilder: (context) => menu,
+            ),
     );
+  }
+
+  /// The Invoices "⋯" items: the destination's overflow actions, gated like
+  /// its buttons with the reason under a disabled one (UX-021), then the QR
+  /// scan.
+  List<PopupMenuEntry<String>> _invoiceMenu(WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const [];
+    final actions = shellDestinations
+        .firstWhere((d) => d.id == 'invoices')
+        .actions
+        .where((action) => action.overflow);
+    // Setup readiness is asked only for a key the user holds, as for the
+    // buttons; a blocked action still shows, disabled.
+    final readiness =
+        actions.any(
+          (action) =>
+              issuingCapabilities.contains(action.capability) &&
+              access.can(action.capability),
+        )
+        ? issueReadinessOf(ref.watch(setupReadinessProvider))
+        : IssueReadiness.notApplicable;
+    final items = <PopupMenuEntry<String>>[];
+    for (final action in actions) {
+      final availability = actionAvailability(
+        access,
+        action.capability,
+        revalidation: ref.watch(resumeRevalidationProvider),
+        readiness: readiness,
+      );
+      if (availability == ActionAvailability.hidden) continue;
+      final enabled = availability == ActionAvailability.enabled;
+      final reason = disabledReason(availability);
+      items.add(
+        PopupMenuItem(
+          value: action.route,
+          enabled: enabled,
+          child: ListTile(
+            enabled: enabled,
+            leading: Icon(action.icon),
+            title: Text(action.label),
+            subtitle: reason == null ? null : Text(reason),
+          ),
+        ),
+      );
+    }
+    if (access.can(Capability.invoiceRegisterView)) {
+      items.add(
+        const PopupMenuItem(
+          value: '/invoices/scan',
+          child: ListTile(
+            leading: Icon(Icons.qr_code_scanner),
+            title: Text('Scan invoice QR'),
+          ),
+        ),
+      );
+    }
+    return items;
   }
 }
 
@@ -662,7 +711,7 @@ class DestinationActions extends ConsumerWidget {
         : IssueReadiness.notApplicable;
     final theme = Theme.of(context);
     final shown = [
-      for (final action in destination.actions)
+      for (final action in destination.actions.where((a) => !a.overflow))
         if (actionAvailability(
               access,
               action.capability,
@@ -677,36 +726,39 @@ class DestinationActions extends ConsumerWidget {
       GatedActionSpec action,
       ActionAvailability availability,
     ) => disabledReason(availability) ?? blocked[action.capability];
-    Widget button(GatedActionSpec action, ActionAvailability availability) =>
-        FilledButton.icon(
-          // UX-021: only the first action is filled; the others are quiet,
-          // without looking disabled.
-          style: action == destination.actions.first
-              ? null
-              : FilledButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  disabledBackgroundColor: Colors.transparent,
-                  foregroundColor: theme.colorScheme.onSurface,
-                ),
-          onPressed:
-              availability != ActionAvailability.enabled ||
-                  blocked.containsKey(action.capability)
-              ? null
-              : action.route != null
-              ? () => context.push(action.route!)
-              : () => handlers[action.capability] != null
-                    ? handlers[action.capability]!()
-                    : ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          behavior: SnackBarBehavior.floating,
-                          content: Text(
-                            '${action.label} is not available yet.',
-                          ),
-                        ),
-                      ),
-          icon: Icon(action.icon),
-          label: Text(action.label),
-        );
+    Widget button(
+      GatedActionSpec action,
+      ActionAvailability availability,
+    ) => FilledButton.icon(
+      // UX-021: only the first action is filled; the others are quiet,
+      // without looking disabled.
+      style: action == destination.actions.first
+          // UX-021: the one primary beside an overflow menu is 52 tall.
+          ? destination.actions.any((a) => a.overflow)
+                ? FilledButton.styleFrom(minimumSize: const Size.fromHeight(52))
+                : null
+          : FilledButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              disabledBackgroundColor: Colors.transparent,
+              foregroundColor: theme.colorScheme.onSurface,
+            ),
+      onPressed:
+          availability != ActionAvailability.enabled ||
+              blocked.containsKey(action.capability)
+          ? null
+          : action.route != null
+          ? () => context.push(action.route!)
+          : () => handlers[action.capability] != null
+                ? handlers[action.capability]!()
+                : ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      content: Text('${action.label} is not available yet.'),
+                    ),
+                  ),
+      icon: Icon(action.icon),
+      label: Text(action.label),
+    );
     // UIUX-P4 (P2): two ready actions share one row, the main one first, so
     // the list starts higher. With a reason to show, or at large text, each
     // keeps its own line.

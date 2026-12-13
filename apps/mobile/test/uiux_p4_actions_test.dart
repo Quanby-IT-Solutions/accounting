@@ -43,6 +43,30 @@ Access _access({bool concreteBranch = true}) {
   return Access(facts, computeCapabilities(facts));
 }
 
+/// The Invoices actions as two buttons. Invoices itself now keeps Post
+/// invoice in its title menu (UX-021); the layout rule is for any tab with two.
+Destination _twoActions() {
+  final invoices = shellDestinations.firstWhere((d) => d.id == 'invoices');
+  return Destination(
+    id: 'two-actions',
+    label: invoices.label,
+    icon: invoices.icon,
+    path: invoices.path,
+    group: invoices.group,
+    visible: invoices.visible,
+    ticket: invoices.ticket,
+    actions: [
+      for (final action in invoices.actions)
+        GatedActionSpec(
+          action.label,
+          action.capability,
+          action.icon,
+          route: action.route,
+        ),
+    ],
+  );
+}
+
 Future<void> _pump(
   WidgetTester tester, {
   bool concreteBranch = true,
@@ -86,11 +110,7 @@ Future<void> _pump(
         home: Scaffold(
           body: ListView(
             padding: const EdgeInsets.all(16),
-            children: [
-              DestinationActions(
-                shellDestinations.firstWhere((d) => d.id == 'invoices'),
-              ),
-            ],
+            children: [DestinationActions(_twoActions())],
           ),
         ),
       ),

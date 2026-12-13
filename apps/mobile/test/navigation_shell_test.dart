@@ -454,16 +454,24 @@ void main() {
       tester,
     ) async {
       await pump(tester, _access(_facts(readOnly: true)), '/invoices');
-      for (final label in ['New invoice', 'Post invoice']) {
-        final button = tester.widget<FilledButton>(
-          find.ancestor(
-            of: find.text(label),
-            matching: find.byType(FilledButton),
-          ),
-        );
-        expect(button.onPressed, isNull, reason: label);
-      }
-      // One reason under each disabled action.
+      final button = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('New invoice'),
+          matching: find.byType(FilledButton),
+        ),
+      );
+      expect(button.onPressed, isNull);
+      // UX-021: Post invoice is in the title's ⋯ menu.
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pumpAndSettle();
+      final post = tester.widget<PopupMenuItem<String>>(
+        find.ancestor(
+          of: find.text('Post invoice'),
+          matching: find.byType(PopupMenuItem<String>),
+        ),
+      );
+      expect(post.enabled, isFalse);
+      // One reason under the button, one under the menu item.
       expect(find.text(readOnlyReason), findsNWidgets(2));
     });
 
@@ -471,15 +479,23 @@ void main() {
       tester,
     ) async {
       await pump(tester, _access(_facts(concreteBranch: false)), '/invoices');
-      for (final label in ['New invoice', 'Post invoice']) {
-        final button = tester.widget<FilledButton>(
-          find.ancestor(
-            of: find.text(label),
-            matching: find.byType(FilledButton),
-          ),
-        );
-        expect(button.onPressed, isNull, reason: label);
-      }
+      final button = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('New invoice'),
+          matching: find.byType(FilledButton),
+        ),
+      );
+      expect(button.onPressed, isNull);
+      // UX-021: Post invoice is in the title's ⋯ menu.
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pumpAndSettle();
+      final post = tester.widget<PopupMenuItem<String>>(
+        find.ancestor(
+          of: find.text('Post invoice'),
+          matching: find.byType(PopupMenuItem<String>),
+        ),
+      );
+      expect(post.enabled, isFalse);
       expect(find.text(allBranchesReason), findsNWidgets(2));
       expect(find.text(readOnlyReason), findsNothing);
     });

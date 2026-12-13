@@ -315,50 +315,53 @@ class ThemeModeListTile extends ConsumerWidget {
     showModalBottomSheet<void>(
       useRootNavigator: true,
       useSafeArea: true,
-
+      isScrollControlled: true,
+      showDragHandle: true,
       context: context,
       builder: (BuildContext context) {
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Select Theme Mode',
-                  style: Theme.of(context).textTheme.titleLarge,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'Select Theme Mode',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
-              ),
-              const Divider(height: 0.5, thickness: 0.5),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.system,
-                'System',
-                'Follow device settings',
-                Icons.brightness_auto,
-                currentMode == ThemeMode.system,
-              ),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.light,
-                'Light',
-                'Always use light theme',
-                Icons.light_mode,
-                currentMode == ThemeMode.light,
-              ),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.dark,
-                'Dark',
-                'Always use dark theme',
-                Icons.dark_mode,
-                currentMode == ThemeMode.dark,
-              ),
-              const SizedBox(height: 8),
-            ],
+                const Divider(height: 0.5, thickness: 0.5),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.system,
+                  'System',
+                  'Follow device settings',
+                  Icons.brightness_auto,
+                  currentMode == ThemeMode.system,
+                ),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.light,
+                  'Light',
+                  'Always use light theme',
+                  Icons.light_mode,
+                  currentMode == ThemeMode.light,
+                ),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.dark,
+                  'Dark',
+                  'Always use dark theme',
+                  Icons.dark_mode,
+                  currentMode == ThemeMode.dark,
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         );
       },
