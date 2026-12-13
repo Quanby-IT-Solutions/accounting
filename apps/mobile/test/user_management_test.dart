@@ -263,7 +263,19 @@ void main() {
   testWidgets('a name edit sends only the name', (tester) async {
     await pump(tester);
     await tap(tester, find.text('Ben Books'));
+    // UX-023: an untouched account has nothing to save.
+    await tester.scrollUntilVisible(
+      find.text('Save user'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    FilledButton save() => tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Save user'),
+    );
+    expect(save().onPressed, isNull);
+    expect(find.text('All changes saved'), findsOneWidget);
     await tester.enterText(field('name'), 'Benjamin Books');
+    await tester.pump();
     await tap(tester, find.text('Save user'));
     final write = server.writes.single;
     expect(write.method, 'PATCH');
@@ -305,6 +317,7 @@ void main() {
     await pump(tester);
     await tap(tester, find.text('Ben Books'));
     await tester.enterText(field('position'), 'Bookkeeper');
+    await tester.pump();
     server.writeAnswer = (0, null);
     await tap(tester, find.text('Save user'));
     expect(server.writes, hasLength(1));
@@ -321,6 +334,7 @@ void main() {
     await pump(tester);
     await tap(tester, find.text('Ben Books'));
     await tester.enterText(field('email'), 'u1@example.com');
+    await tester.pump();
     server.writeAnswer = (
       409,
       {'message': 'User with this email already exists'},

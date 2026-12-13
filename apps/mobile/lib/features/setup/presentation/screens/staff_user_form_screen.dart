@@ -324,7 +324,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),
-              onPressed: canEdit ? _save : null,
+              onPressed: canEdit && (user == null || _dirty) ? _save : null,
               child: Text(
                 _busy
                     ? 'Saving…'
