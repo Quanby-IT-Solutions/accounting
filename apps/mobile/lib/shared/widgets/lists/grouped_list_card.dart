@@ -54,8 +54,8 @@ class GroupedListCard extends StatelessWidget {
             ),
           ),
         Material(
-          color: theme.colorScheme.surfaceContainer,
-          borderRadius: AppRadii.cardRadius,
+          color: AppSurfaces.cardFill(theme.colorScheme),
+          shape: AppSurfaces.cardShape(theme.colorScheme),
           clipBehavior: Clip.antiAlias,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -26,6 +26,7 @@ import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
 
 const _productionMessage =
     'An active production terminal needs this. Keep training mode enabled '
@@ -175,153 +176,167 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     }).toList();
     _chunks.update(matching, resetKey: (query, _showArchived));
     final shown = _chunks.visible;
-    final canAdd =
-        availability == ActionAvailability.enabled &&
-        registry.activeBranches.isNotEmpty;
-    final add =
+    final offered =
         availability != ActionAvailability.hidden &&
-            availability != ActionAvailability.readOnly
-        ? FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-            ),
-            onPressed: canAdd ? () => _open(registry, null) : null,
-            icon: const Icon(Icons.add),
-            label: const Text('Add terminal'),
-          )
-        : null;
-    // With nothing at all, the one Add button follows the empty card.
-    final noData = registry.terminals.isEmpty;
-    final header = <Widget>[
-      if (add != null && !noData) add,
-      if (availability != ActionAvailability.enabled ||
-          registry.activeBranches.isEmpty) ...[
-        const SizedBox(height: 8),
-        Text(
-          disabledReason(availability) ??
-              (availability != ActionAvailability.enabled
+        availability != ActionAvailability.readOnly;
+    final enabled = availability == ActionAvailability.enabled;
+    final canAdd = enabled && registry.activeBranches.isNotEmpty;
+    final reason = !enabled || registry.activeBranches.isEmpty
+        ? disabledReason(availability) ??
+              (!enabled
                   ? 'Your account can view terminals but not change them.'
-                  : 'Add an active branch before adding a terminal.'),
-          style: theme.textTheme.bodySmall,
-        ),
-      ],
-      const SizedBox(height: 12),
-      // An empty list with no search is not a failed search (P9).
-      if (noData) ...[
-        AppEmptyState(
-          kind: EmptyKind.noData,
-          message: canAdd
-              ? 'No terminals yet. Use Add terminal to register one.'
-              : 'No terminals yet.',
-        ),
-        if (add != null) ...[const SizedBox(height: 12), add],
-      ] else if (shown.isEmpty)
-        query.isNotEmpty
-            ? AppEmptyState(
-                kind: EmptyKind.noMatch,
-                message: 'No terminals match.',
-                onClearFilters: _clearFilters,
-              )
-            : const AppEmptyState(
-                kind: EmptyKind.noData,
-                message:
-                    'No active terminals. Turn on Show archived to see the '
-                    'archived ones.',
-              ),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListFilterBar(
-          search: ListSearchField(
-            controller: _search,
-            labelText: 'Search terminals',
-            onChanged: (_) {
-              setState(() {});
-              _toTop();
-            },
+                  : 'Add an active branch before adding a terminal.')
+        : null;
+    // With nothing at all, the empty card carries the one Add button.
+    final noData = registry.terminals.isEmpty;
+    // UIUX-P5: the one primary action sits in the bar under the list.
+    return ActionFooterLayout(
+      actions: [
+        if (offered && !(noData && canAdd))
+          SetupAddBar(
+            label: 'Add terminal',
+            onPressed: canAdd ? () => _open(registry, null) : null,
+            reason: reason,
           ),
-          below: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show archived'),
-              value: _showArchived,
-              onChanged: (v) {
-                setState(() => _showArchived = v);
-                _toTop();
-              },
-            ),
+      ],
+      builder: (context, inline) {
+        final header = <Widget>[
+          // Large text or a short screen: the action leads the list.
+          ...inline.reversed,
+          if (reason != null && !offered) ...[
+            SetupNote(reason),
+            const SizedBox(height: AppSpacing.s12),
           ],
-          onClearFilters: _filtered ? _clearFilters : null,
-          countText: noData
-              ? null
-              : 'Showing ${_chunks.visibleCount} of '
-                    '${countNoun(matching.length, 'terminal')}',
-        ),
-        Expanded(
-          child: ScrollToTopButton.overlay(
-            controller: _scroll,
-            list: NotificationListener<ScrollNotification>(
-              onNotification: _onScroll,
-              child: RefreshIndicator(
-                color: BrandColors.accentInk(Theme.of(context).colorScheme),
-                onRefresh: () {
-                  setState(_chunks.reset);
-                  return ref.refresh(terminalRegistryProvider.future);
-                },
-                child: ListView.builder(
-                  controller: _scroll,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: AppLayout.scrollPadding(
-                    context,
-                    const EdgeInsets.all(16),
+          // An empty list with no search is not a failed search (P9).
+          if (noData)
+            AppEmptyState(
+              kind: EmptyKind.noData,
+              icon: Icons.point_of_sale_outlined,
+              message: canAdd
+                  ? 'No terminals yet. Use Add terminal to register one.'
+                  : 'No terminals yet.',
+              actionLabel: offered && canAdd ? 'Add terminal' : null,
+              onAction: offered && canAdd ? () => _open(registry, null) : null,
+            )
+          else if (shown.isEmpty)
+            query.isNotEmpty
+                ? AppEmptyState(
+                    kind: EmptyKind.noMatch,
+                    message: 'No terminals match.',
+                    onClearFilters: _clearFilters,
+                  )
+                : const AppEmptyState(
+                    kind: EmptyKind.noData,
+                    message:
+                        'No active terminals. Turn on Show archived to see the '
+                        'archived ones.',
                   ),
-                  itemCount: header.length + shown.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index < header.length) return header[index];
-                    index -= header.length;
-                    if (index < shown.length) {
-                      return _tile(registry, shown[index]);
-                    }
-                    return ListFooter(
-                      state: _chunks.hasMore
-                          ? ListFooterState.hasMore
-                          : shown.isEmpty
-                          ? ListFooterState.none
-                          : ListFooterState.end,
-                      endText: 'All ${shown.length} shown',
-                      onLoadMore: () => setState(_chunks.showMore),
-                    );
-                  },
+        ];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListFilterBar(
+              search: ListSearchField(
+                controller: _search,
+                labelText: 'Search terminals',
+                onChanged: (_) {
+                  setState(() {});
+                  _toTop();
+                },
+              ),
+              below: [
+                SetupFilterLine(
+                  chips: [
+                    SetupFilterToggle(
+                      label: 'Show archived',
+                      value: _showArchived,
+                      onChanged: (v) {
+                        setState(() => _showArchived = v);
+                        _toTop();
+                      },
+                    ),
+                  ],
+                  onClear: _filtered ? _clearFilters : null,
+                ),
+              ],
+              countText: noData
+                  ? null
+                  : 'Showing ${_chunks.visibleCount} of '
+                        '${countNoun(matching.length, 'terminal')}',
+            ),
+            Expanded(
+              child: ScrollToTopButton.overlay(
+                controller: _scroll,
+                list: NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  child: RefreshIndicator(
+                    color: BrandColors.accentInk(Theme.of(context).colorScheme),
+                    onRefresh: () {
+                      setState(_chunks.reset);
+                      return ref.refresh(terminalRegistryProvider.future);
+                    },
+                    child: ListView.builder(
+                      controller: _scroll,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: AppLayout.scrollPadding(
+                        context,
+                        const EdgeInsets.fromLTRB(
+                          AppSpacing.s16,
+                          AppSpacing.s8,
+                          AppSpacing.s16,
+                          AppSpacing.s16,
+                        ),
+                      ),
+                      itemCount: header.length + shown.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index < header.length) return header[index];
+                        index -= header.length;
+                        if (index < shown.length) {
+                          return SetupGroupRow(
+                            index: index,
+                            count: shown.length,
+                            child: _tile(registry, shown[index]),
+                          );
+                        }
+                        return ListFooter(
+                          state: _chunks.hasMore
+                              ? ListFooterState.hasMore
+                              : shown.isEmpty
+                              ? ListFooterState.none
+                              : ListFooterState.end,
+                          endText: 'All ${shown.length} shown',
+                          onLoadMore: () => setState(_chunks.showMore),
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
-  Widget _tile(TerminalRegistry registry, Terminal terminal) => Card(
-    margin: const EdgeInsets.only(bottom: 8),
-    clipBehavior: Clip.antiAlias,
-    child: EntityRowTile(
-      icon: Icons.point_of_sale_outlined,
-      title: terminal.terminalCode,
-      subtitle: '${terminal.branchName} · ${terminal.serialNo}',
-      thirdLine: [
-        'MIN ${terminal.machineIdentificationNo}',
-        if (terminal.text('trainingMode') == 'Enabled') 'Training',
-        if (terminal.seriesExhausted) 'Series used up',
-        if (terminal.seriesNearlyExhausted) 'Series nearly used up',
-      ].join(' · '),
-      status: terminal.status,
-      statusTone: terminal.status == 'Active'
-          ? StatusTone.info
-          : StatusTone.neutral,
-      onTap: () => _open(registry, terminal),
-    ),
+  /// A flat row: the terminal's code, where it is and its serial, and its
+  /// status as a pill at the right.
+  Widget _tile(TerminalRegistry registry, Terminal terminal) => EntityRowTile(
+    icon: Icons.point_of_sale_outlined,
+    title: terminal.terminalCode,
+    subtitle: '${terminal.branchName} · ${terminal.serialNo}',
+    thirdLine: [
+      'MIN ${terminal.machineIdentificationNo}',
+      if (terminal.text('trainingMode') == 'Enabled') 'Training',
+      if (terminal.seriesExhausted) 'Series used up',
+      if (terminal.seriesNearlyExhausted) 'Series nearly used up',
+    ].join(' · '),
+    status: terminal.status,
+    statusTone: terminal.status == 'Active'
+        ? StatusTone.info
+        : StatusTone.neutral,
+    onTap: () => _open(registry, terminal),
   );
 }
 
@@ -584,7 +599,6 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     ref.listen(currentWorkspaceProvider, (_, next) {
       if (next != _workspace && mounted) Navigator.of(context).maybePop();
     });
-    final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
@@ -637,10 +651,9 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
               ),
         sections: [
           if (availability != ActionAvailability.enabled)
-            Text(
+            SetupNote(
               disabledReason(availability) ??
                   'Your account can view this terminal but not change it.',
-              style: theme.textTheme.bodySmall,
             ),
           if (archived) const Text('This terminal is archived.'),
           FormSection(

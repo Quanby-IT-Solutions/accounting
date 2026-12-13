@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
@@ -12,6 +13,7 @@ import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/offline/data/downtime_paper_record.dart';
 import 'package:mobile/features/offline/presentation/downtime_report_screen.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -408,21 +410,22 @@ class _DowntimePaperRecordScreenState
       return ListView(
         padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
         children: [
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              'Paper invoice recorded',
-              style: theme.textTheme.headlineSmall,
-            ),
+          OfflineStatusCard(
+            icon: Icons.check_circle_outline,
+            tone: OfflineTone.ready,
+            title: 'Paper invoice recorded',
+            live: true,
+            lines: [
+              'Booklet serial ${result.bookletSerial}, total '
+                  '${formatMoney(result.total)}. It is report-only evidence: '
+                  'no sale, VAT, payment or buyer link was created.',
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Booklet serial ${result.bookletSerial}, total '
-            '${formatMoney(result.total)}. It is report-only evidence: no '
-            'sale, VAT, payment or buyer link was created.',
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s24),
           FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, AppSizes.control),
+            ),
             onPressed: () => context.go(downtimeReportPath),
             child: const Text('Back to the downtime report'),
           ),
@@ -437,31 +440,41 @@ class _DowntimePaperRecordScreenState
         ? send.failure?.message
         : null;
     final sections = <Widget>[
-      if (error != null) FormErrorBanner(message: error),
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Record a paper invoice',
-              style: theme.textTheme.titleLarge,
+          // Inside the shell the bar already names the screen.
+          ShellHeading(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Record a paper invoice',
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: AppSpacing.s4),
-          Text(
+          // What this form makes, before the first field.
+          const OfflineNote(
             'Enter the facts printed on the paper original. This is evidence '
             'for the downtime report only: no sale, VAT, payment or '
             'electronic serial is created.',
-            style: AppTypography.helper(theme),
+            title: 'Report-only evidence',
+            icon: Icons.fact_check_outlined,
           ),
         ],
       ),
       FormSection(
-        title: 'Paper reference',
+        title: 'Booklet',
+        children: [_field(_serial, 'Booklet serial', maxLength: 40)],
+      ),
+      FormSection(
+        title: 'Date and time',
+        description: 'As printed on the paper, in Philippine time.',
         children: [
-          _field(_serial, 'Booklet serial', maxLength: 40),
           Semantics(
             container: true,
             button: true,
@@ -469,6 +482,7 @@ class _DowntimePaperRecordScreenState
             excludeSemantics: true,
             child: InkWell(
               onTap: send.locked ? null : _pickDate,
+              borderRadius: AppRadii.fieldRadius,
               child: InputDecorator(
                 decoration: const InputDecoration(
                   labelText: 'Printed date (Philippine date)',
@@ -510,64 +524,32 @@ class _DowntimePaperRecordScreenState
         ],
       ),
     ];
-    final actions = <Widget>[
-      if (send.phase == PaperRecordPhase.unknown) ...[
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            paperUnknownMessage,
-            style: TextStyle(color: theme.colorScheme.error),
-          ),
-        ),
-        const SizedBox(height: 8),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
-          onPressed: availability == ActionAvailability.enabled
-              ? () => ref.read(downtimePaperRecordSendProvider.notifier).retry()
-              : null,
-          child: const Text('Try again'),
-        ),
-      ] else ...[
-        if (reason != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(reason),
-          ),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
-          onPressed:
-              availability == ActionAvailability.enabled &&
-                  send.phase != PaperRecordPhase.sending
-              ? _save
-              : null,
-          child: Text(
-            send.phase == PaperRecordPhase.sending
-                ? 'Recording…'
-                : 'Record paper invoice',
-          ),
-        ),
-      ],
-    ];
+    final enabled = availability == ActionAvailability.enabled;
+    final sending = send.phase == PaperRecordPhase.sending;
+    // An unknown outcome is its own calm state: the same facts again, only
+    // on the user's tap (P08).
+    final footer = send.phase == PaperRecordPhase.unknown
+        ? StickyFormFooter(
+            status: paperUnknownMessage,
+            primaryLabel: 'Try again',
+            onPrimary: enabled
+                ? () =>
+                      ref.read(downtimePaperRecordSendProvider.notifier).retry()
+                : null,
+          )
+        : StickyFormFooter(
+            status: reason,
+            primaryLabel: sending ? 'Recording…' : 'Record paper invoice',
+            onPrimary: enabled && !sending ? _save : null,
+          );
     return UnsavedChangesGuard(
       dirty: _dirty,
       formName: 'paper record',
-      child: ActionFooterLayout(
-        actions: actions,
-        builder: (context, inline) => ListView(
-          controller: _scroll,
-          padding: AppLayout.scrollPadding(
-            context,
-            const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          ),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          children: [
-            for (final (i, section) in sections.indexed) ...[
-              if (i > 0) const SizedBox(height: AppSpacing.s16),
-              section,
-            ],
-            ...inline,
-          ],
-        ),
+      child: SectionedFormLayout(
+        controller: _scroll,
+        banner: error == null ? null : FormErrorBanner(message: error),
+        sections: sections,
+        footer: footer,
       ),
     );
   }

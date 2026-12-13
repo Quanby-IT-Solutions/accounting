@@ -1,4 +1,4 @@
-import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -63,64 +63,51 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
+    final error = _error;
+    // UIUX-P5: the sign-in template. Only the back arrow in the bar, the
+    // heading and one sentence, the field, one action.
     return AuthShell(
-      appBar: AppCompactHeader.sub(
-        title: 'Forgot password',
-        leading: BackButton(onPressed: _back),
-      ),
+      appBar: authBar(leading: BackButton(onPressed: _back)),
       children: _sent
           ? [
-              AuthCard(
-                children: [
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      resetRequestedMessage,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
+              const AuthStatus(
+                icon: Icons.mark_email_read_outlined,
+                title: 'Check your email',
+                message: resetRequestedMessage,
+                detail:
                     'The link works once and expires after 15 minutes. '
                     'Open it on this phone.',
-                  ),
-                ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.s32),
               AppButton(onPressed: _back, child: const Text('Back to sign in')),
             ]
           : [
-              AuthCard(
-                children: [
-                  Text(
+              const AuthHeading(
+                'Forgot password',
+                subtitle:
                     'Enter your account email and we will send a link to '
                     'set a new password.',
-                    style: theme.textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
+              ),
+              const SizedBox(height: AppSpacing.s32),
+              AuthCard(
+                children: [
+                  AuthField(
                     controller: _email,
+                    label: 'Email',
                     enabled: !_sending,
                     keyboardType: TextInputType.emailAddress,
                     autofillHints: const [AutofillHints.email],
-                    autocorrect: false,
-                    textInputAction: TextInputAction.done,
+                    action: TextInputAction.done,
                     onChanged: (_) => setState(() {}),
                     onSubmitted: (_) => _submit(),
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      border: OutlineInputBorder(),
-                    ),
                   ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    AuthError(_error!),
+                  if (error != null) ...[
+                    const SizedBox(height: AppSpacing.s16),
+                    AuthError(error),
                   ],
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.s24),
               AppButton(
                 onPressed: _canSubmit ? _submit : null,
                 isLoading: _sending,

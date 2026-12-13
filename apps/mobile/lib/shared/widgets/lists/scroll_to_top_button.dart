@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// A small "Back to top" button for long lists (list UX spec, section 3.3).
 /// It appears once [controller] is scrolled past [threshold] (about 1.5
@@ -89,11 +90,21 @@ class _ScrollToTopButtonState extends State<ScrollToTopButton> {
   @override
   Widget build(BuildContext context) {
     if (!_visible) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    // UIUX-P5: a round chip of the page's colour on a hairline, lifted just
+    // enough to sit over the rows.
     return FloatingActionButton.small(
       heroTag: null,
       tooltip: 'Back to top',
       onPressed: _toTop,
-      child: const Icon(Icons.arrow_upward),
+      elevation: 2,
+      highlightElevation: 2,
+      backgroundColor: colors.brightness == Brightness.dark
+          ? colors.surfaceContainerHigh
+          : colors.surface,
+      foregroundColor: colors.onSurface,
+      shape: CircleBorder(side: AppSurfaces.hairline(colors)),
+      child: const Icon(Icons.arrow_upward, size: 20),
     );
   }
 }

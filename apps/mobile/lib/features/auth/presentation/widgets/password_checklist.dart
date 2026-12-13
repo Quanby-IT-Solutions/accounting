@@ -1,56 +1,81 @@
 import 'package:flutter/material.dart';
-import 'package:mobile/features/auth/domain/password_policy.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/auth/domain/password_policy.dart';
 
-/// The password rules, ticked as [password] meets them. They stay visible
-/// beside any error (UIUX P6). The server still decides.
+/// The password rules, directly under the field they describe (UIUX-P5,
+/// after Mailchimp's live checklist). A rule that is met changes its icon
+/// (hollow circle to check) and gains the word "Met": never colour alone,
+/// and never red, since an unmet rule is not an error. The server still
+/// decides.
 class PasswordChecklist extends StatelessWidget {
   const PasswordChecklist({super.key, required this.password});
 
   final String password;
 
   @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final check in passwordChecks(password))
+        // UX-024: nothing is ticked until something is typed.
+        RequirementRow(
+          label: check.label,
+          met: check.met && password.isNotEmpty,
+        ),
+    ],
+  );
+}
+
+/// One requirement and whether it is met, read as "label: met" or
+/// "label: not met".
+class RequirementRow extends StatelessWidget {
+  const RequirementRow({super.key, required this.label, required this.met});
+
+  final String label;
+  final bool met;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final check in passwordChecks(password))
-          // UX-024: nothing is ticked or crossed until something is typed.
-          if (check.met && password.isNotEmpty case final met)
-            Semantics(
-              label: '${check.label}: ${met ? 'met' : 'not met'}',
-              excludeSemantics: true,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    Icon(
-                      met
-                          ? Icons.check_circle
-                          : password.isEmpty
-                          ? Icons.radio_button_unchecked
-                          : Icons.cancel_outlined,
-                      size: 18,
-                      color: met
-                          ? BrandColors.accentInk(theme.colorScheme)
-                          : password.isEmpty
-                          ? theme.colorScheme.onSurfaceVariant
-                          : theme.colorScheme.error,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        check.label,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
+    final colors = theme.colorScheme;
+    final done = BrandColors.status(colors, StatusHue.positive).$2;
+    return Semantics(
+      label: '$label: ${met ? 'met' : 'not met'}',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              met ? Icons.check_circle : Icons.circle_outlined,
+              size: 20,
+              color: met ? done : colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: AppSpacing.s8),
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: met ? colors.onSurface : colors.onSurfaceVariant,
                 ),
               ),
             ),
-      ],
+            if (met) ...[
+              const SizedBox(width: AppSpacing.s8),
+              Text(
+                'Met',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: done,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

@@ -17,6 +17,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart'; // UIUX-P5
 import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
@@ -145,7 +146,8 @@ Future<ProviderContainer> _pumpList(
 }
 
 Future<void> _choose(WidgetTester tester, String option) async {
-  final chip = find.widgetWithText(ChoiceChip, option);
+  // UIUX-P5: the sheet's options are radio rows, not chips.
+  final chip = find.widgetWithText(FilterOptionRow, option);
   await tester.ensureVisible(chip);
   await tester.pumpAndSettle();
   await tester.tap(chip);
@@ -187,17 +189,18 @@ void main() {
       );
     });
 
-    testWidgets('search, hero, amounts, counts, then matching invoices', (
+    // UIUX-P5: the figure first; the search sits with the invoices it finds.
+    testWidgets('hero, amounts, counts, matching invoices, then search', (
       tester,
     ) async {
       await pumpDashboard(tester, server, exportDir: dir);
       double top(Finder f) => tester.getTopLeft(f).dy;
       final order = [
-        top(find.byType(TextField)),
         top(find.byType(HeroSummaryCard)),
         top(find.byType(UnifiedKpiCard)),
         top(find.text('Invoice counts')),
         top(find.text('Matching invoices')),
+        top(find.byType(TextField)), // UIUX-P5
         top(find.byType(GroupedListCard).last),
       ];
       expect(order, [...order]..sort());

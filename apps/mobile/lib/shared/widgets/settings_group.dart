@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:mobile/shared/widgets/app_card.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
+/// Settings rows in one hairline card, split by inset hairlines (UIUX-P5,
+/// after SAP Fiori's settings groups). A Material, so list tiles inside
+/// paint their ink on it.
 class SettingsGroup extends StatelessWidget {
   final List<Widget> children;
   final EdgeInsetsGeometry margin;
@@ -8,32 +11,37 @@ class SettingsGroup extends StatelessWidget {
   const SettingsGroup({
     super.key,
     required this.children,
-    this.margin = const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    this.margin = const EdgeInsets.symmetric(
+      horizontal: AppSpacing.s16,
+      vertical: AppSpacing.s8,
+    ),
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final divider = Divider(
-      height: 0.5,
-      thickness: 0.5,
-      color: theme.colorScheme.outlineVariant,
-    );
-
-    final groupedChildren = <Widget>[];
-    for (int i = 0; i < children.length; i++) {
-      groupedChildren.add(children[i]);
-      if (i < children.length - 1) {
-        groupedChildren.add(divider);
-      }
-    }
-
-    return AppCard(
-      margin: margin,
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: groupedChildren,
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: margin,
+      child: Material(
+        color: AppSurfaces.cardFill(colors),
+        shape: AppSurfaces.cardShape(colors),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: AppSpacing.s16,
+                  color: colors.outlineVariant,
+                ),
+              children[i],
+            ],
+          ],
+        ),
       ),
     );
   }

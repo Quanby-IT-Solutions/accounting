@@ -42,6 +42,7 @@ import 'package:mobile/features/offline/presentation/manual_invoice_history_scre
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_reconciliation_screen.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart'; // UIUX-P5
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/features/security/data/security_repository.dart';
 import 'package:mobile/features/security/presentation/providers/security_overview_provider.dart';
@@ -63,7 +64,7 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/features/workspace/presentation/screens/workspace_screen.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/services/api/api_client.dart';
-import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
+import 'package:mobile/shared/widgets/display/quick_action.dart'; // UIUX-P5
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
@@ -305,8 +306,8 @@ void cpTests() {
         tester.getTopLeft(cpField('Branch code')).dy,
       );
       for (final title in [
-        'Registration & permits',
-        'Company logo',
+        'Company logo', // UIUX-P5: the logo is the header card, first.
+        'Registration and tax', // UIUX-P5: permits are their own section.
         'Software and provider',
       ]) {
         await tester.scrollUntilVisible(
@@ -412,7 +413,8 @@ void cpTests() {
         final material = tester.widget<Material>(
           find.descendant(of: section, matching: find.byType(Material)).first,
         );
-        expect(material.color, colors.surfaceContainer);
+        // UIUX-P5: the dark card is one tonal step above the page.
+        expect(material.color, colors.surfaceContainerLow);
         await cpScrollThrough(tester);
       }
     });
@@ -1333,17 +1335,10 @@ void auTests() {
       tester,
     ) async {
       await pump(tester, const LoginScreen(), dark: true);
+      // UIUX-P5: the fields sit on the page under one heading, with no
+      // slab behind them.
       expect(find.byType(AuthCard), findsOneWidget);
-      final card = tester.widget<Material>(
-        find
-            .descendant(
-              of: find.byType(AuthCard),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      final colors = FlexThemeConfig.dark(AppColorScheme.blue).colorScheme;
-      expect(card.color, colors.surfaceContainer);
+      expect(find.text('Welcome back'), findsOneWidget);
       final button = find.widgetWithText(FilledButton, 'Sign in');
       expect(tester.getSize(button).height, greaterThanOrEqualTo(52));
       expect(find.byTooltip('Show password'), findsOneWidget);
@@ -1725,8 +1720,9 @@ void ofTests() {
         find.text('No offline drafts for this workspace.'),
         findsOneWidget,
       );
+      // UIUX-P5: a quick action under the status card, not a filled button.
       expect(
-        find.widgetWithText(FilledButton, 'New offline draft'),
+        find.widgetWithText(QuickAction, 'New offline draft'), // UIUX-P5
         findsOneWidget,
       );
     });
@@ -1750,7 +1746,8 @@ void ofTests() {
       tester,
     ) async {
       await ofPump(tester, const DowntimeReportScreen());
-      expect(find.byType(UnifiedKpiCard), findsOneWidget);
+      // UIUX-P5: the totals are a flat hairline grid.
+      expect(find.byType(OfflineMetricGrid), findsOneWidget); // UIUX-P5
       expect(find.text('Totals (1)'), findsOneWidget);
       expect(find.text('₱1,234,567.50'), findsWidgets);
     });

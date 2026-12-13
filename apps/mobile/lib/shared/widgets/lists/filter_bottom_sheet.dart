@@ -56,8 +56,9 @@ Future<Map<String, Object?>?> showFilterBottomSheet(
   builder: (context) => FilterBottomSheet(title: title, sections: sections),
 );
 
-/// The sheet's body: header with close, one section per filter, and a
-/// sticky Reset / Apply footer.
+/// The sheet's body (UIUX-P5): title with close, one hairline group of
+/// radio rows per filter, and a sticky footer with a quiet Reset beside
+/// the one filled Apply (56 dp).
 class FilterBottomSheet extends StatefulWidget {
   const FilterBottomSheet({
     super.key,
@@ -91,9 +92,15 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     Navigator.of(context).pop(Map<String, Object?>.of(_pending));
   }
 
+  void _pick(String id, Object? value) {
+    HapticFeedback.selectionClick();
+    setState(() => _pending[id] = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Semantics(
       scopesRoute: true,
       namesRoute: true,
@@ -104,7 +111,12 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s24,
+              0,
+              AppSpacing.s8,
+              AppSpacing.s4,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -112,7 +124,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                     header: true,
                     child: Text(
                       widget.title,
-                      style: theme.textTheme.titleLarge,
+                      style: AppTypography.sectionTitle(theme),
                     ),
                   ),
                 ),
@@ -126,88 +138,130 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
           ),
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.s16,
+                AppSpacing.s4,
+                AppSpacing.s16,
+                AppSpacing.s16,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final section in widget.sections) ...[
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        section.title,
-                        style: theme.textTheme.titleSmall,
+                  for (final (index, section) in widget.sections.indexed) ...[
+                    if (index > 0) const SizedBox(height: AppSpacing.s16),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.s8,
+                        AppSpacing.s8,
+                        AppSpacing.s8,
+                        AppSpacing.s8,
+                      ),
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          section.title,
+                          style: AppTypography.groupLabel(theme),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    if (section.locked)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.lock_outline),
-                        title: Text(
-                          section.lockedText ??
-                              section.options
-                                  .firstWhere(
-                                    (o) => o.$1 == section.selected,
-                                    orElse: () => (null, ''),
-                                  )
-                                  .$2,
-                        ),
-                      )
-                    else
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 0,
-                        children: [
-                          for (final option in section.options)
-                            ChoiceChip(
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.padded,
-                              showCheckmark: true,
-                              label: Text(option.$2),
-                              selected: _pending[section.id] == option.$1,
-                              onSelected: (_) {
-                                HapticFeedback.selectionClick();
-                                setState(
-                                  () => _pending[section.id] = option.$1,
-                                );
-                              },
+                    // UIUX-P5: one hairline group of radio rows per section.
+                    Material(
+                      color: AppSurfaces.cardFill(colors),
+                      shape: AppSurfaces.cardShape(colors),
+                      clipBehavior: Clip.antiAlias,
+                      child: section.locked
+                          ? ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.s16,
+                              ),
+                              leading: Icon(
+                                Icons.lock_outline,
+                                color: colors.onSurfaceVariant,
+                              ),
+                              title: Text(
+                                section.lockedText ??
+                                    section.options
+                                        .firstWhere(
+                                          (o) => o.$1 == section.selected,
+                                          orElse: () => (null, ''),
+                                        )
+                                        .$2,
+                              ),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final (i, option)
+                                    in section.options.indexed) ...[
+                                  if (i > 0)
+                                    Divider(
+                                      height: 1,
+                                      thickness: 1,
+                                      indent: 52,
+                                      color: colors.outlineVariant,
+                                    ),
+                                  FilterOptionRow(
+                                    label: option.$2,
+                                    selected: _pending[section.id] == option.$1,
+                                    onTap: () => _pick(section.id, option.$1),
+                                  ),
+                                ],
+                              ],
                             ),
-                        ],
-                      ),
-                    const SizedBox(height: 16),
+                    ),
                   ],
                 ],
               ),
             ),
           ),
           Material(
-            color: theme.colorScheme.surface,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
+            color: Colors.transparent,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(top: AppSurfaces.hairline(colors)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.s8,
+                    AppSpacing.s12,
+                    AppSpacing.s16,
+                    AppSpacing.s12,
+                  ),
+                  child: Row(
+                    children: [
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(72, AppSizes.controlSmall),
+                          foregroundColor: BrandColors.accentInk(colors),
+                          shape: const StadiumBorder(),
+                          textStyle: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         onPressed: _reset,
                         child: const Text('Reset'),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
+                      const SizedBox(width: AppSpacing.s8),
+                      Expanded(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(
+                              AppSizes.control,
+                            ),
+                            shape: const StadiumBorder(),
+                            textStyle: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onPressed: _apply,
+                          child: const Text('Apply'),
                         ),
-                        onPressed: _apply,
-                        child: const Text('Apply'),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -218,8 +272,73 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
   }
 }
 
-/// The 48 dp filter button with its count badge (spec 2.3): "Filters" or
-/// "Filters, N active"; tinted secondaryContainer when N > 0.
+/// One option of a filter section (UIUX-P5): a radio row, at least 48 dp,
+/// read as a radio button with its state. Never colour only: the selected
+/// row has the filled dot and a heavier label.
+class FilterOptionRow extends StatelessWidget {
+  const FilterOptionRow({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      container: true,
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.s16,
+              vertical: AppSpacing.s8,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  size: 22,
+                  color: selected
+                      ? BrandColors.accentInk(colors)
+                      : colors.outline,
+                ),
+                const SizedBox(width: AppSpacing.s12),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The filter button with its count badge (spec 2.3; UIUX-P5): 52 dp like
+/// the search beside it, on a hairline; "Filters" or "Filters, N active",
+/// in the soft brand wash when N > 0.
 class FilterButton extends StatelessWidget {
   const FilterButton({
     super.key,
@@ -238,6 +357,7 @@ class FilterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final label = activeCount == 0 ? 'Filters' : 'Filters, $activeCount active';
+    final (wash, ink) = BrandColors.avatar(colors);
     return Semantics(
       container: true,
       label: label,
@@ -247,20 +367,21 @@ class FilterButton extends StatelessWidget {
       child: IconButton(
         focusNode: focusNode,
         tooltip: label,
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        constraints: const BoxConstraints.tightFor(width: 52, height: 52),
         style: ButtonStyle(
           backgroundColor: WidgetStatePropertyAll(
-            activeCount > 0
-                ? colors.secondaryContainer
-                : colors.surfaceContainer,
+            activeCount > 0 ? wash : colors.surfaceContainerLow,
           ),
           foregroundColor: WidgetStatePropertyAll(
-            activeCount > 0
-                ? colors.onSecondaryContainer
-                : colors.onSurfaceVariant,
+            activeCount > 0 ? ink : colors.onSurface,
           ),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: AppRadii.fieldRadius),
+            RoundedRectangleBorder(
+              borderRadius: AppRadii.fieldRadius,
+              side: activeCount > 0
+                  ? BorderSide.none
+                  : AppSurfaces.hairline(colors),
+            ),
           ),
         ),
         onPressed: onPressed,
@@ -289,10 +410,24 @@ class ActiveFilterChip extends StatelessWidget {
   final VoidCallback onRemove;
 
   @override
-  Widget build(BuildContext context) => InputChip(
-    materialTapTargetSize: MaterialTapTargetSize.padded,
-    label: Text(label),
-    onDeleted: onRemove,
-    deleteButtonTooltipMessage: 'Remove $label',
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // UIUX-P5: the soft brand wash of a set filter, with its ✕.
+    final (wash, ink) = BrandColors.avatar(colors);
+    return InputChip(
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      backgroundColor: wash,
+      shape: const StadiumBorder(),
+      side: BorderSide.none,
+      labelStyle: theme.textTheme.labelLarge?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: ink,
+      ),
+      deleteIconColor: ink,
+      label: Text(label),
+      onDeleted: onRemove,
+      deleteButtonTooltipMessage: 'Remove $label',
+    );
+  }
 }

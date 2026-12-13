@@ -163,6 +163,60 @@ Motion explains where something came from. It never decorates.
 - Nothing loops, bounces or plays for its own sake, and nothing runs longer
   than 300 ms.
 
+## The P5 look (UIUX-P5)
+
+UIUX-P5 rebuilt every screen (`docs/uiux-p5-spec.md`). Where this section
+and "Layout, status and motion" differ, this one wins.
+
+- **Cards:** the page's colour inside a hairline (`AppSurfaces.card`,
+  `AppSurfaces.cardShape`), radius 16. In dark the card is one tonal step
+  above the page (`surfaceContainerLow`). No grey slab on white, no shadow
+  except on floating things.
+- **Lists:** flat rows split by hairlines inside one card
+  (`GroupedListCard`), each led by a round tinted avatar or icon
+  (`AppAvatar`, 40 dp; `BrandColors.avatar`).
+- **Status tints:** `BrandColors.status(colorScheme, StatusHue)` gives the
+  wash and the ink of one hue: neutral (draft), info (posted, approved,
+  active), positive (paid, synced), caution (partially paid, pending,
+  unconfirmed, syncing), danger (voided, cancelled, rejected, failed),
+  accent (refunded). Each pair is at least 4.5:1 in light and dark. The
+  word and its icon still say the status; the tint never does alone.
+  These are the only colours in the app besides the forest and the
+  neutrals, and they live in `brand_colors.dart`.
+- **Buttons:** pills (`StadiumBorder`). The screen's primary action is
+  56 dp (`AppSizes.control`) at the bottom, in a `StickyActionBar` or
+  `StickyFormFooter`; every other button is at least 48 dp.
+- **Fields:** outlined, radius 14, 56 dp.
+- **Figures:** 44 on the dashboard hero, 36 on a record
+  (`SummaryHeader`), 34 on a centred receipt or result; cents at 62 %.
+- **Headings:** entry and task screens open on a left-aligned
+  `AuthHeading` (30, Parkinsans Bold) with one sentence under it. Group
+  labels are sentence case, 14 / 600, muted (`AppGroupLabel`); upper-case
+  kickers are gone.
+- **Record screens:** `SummaryHeader` (status, the figure, a caption, a
+  progress line when part is settled), then round quick actions
+  (`QuickActionRow`), then facts, lines and documents as hairline groups.
+- **Messages:** a refusal or form error is an icon and words on the danger
+  wash; an unknown outcome is neutral, never red.
+- **Spacing:** 16 inside a group, 24 between groups.
+
+- **Header controls** (tab roots, top right): the connection indicator,
+  then the theme button.
+  - `ConnectionIndicator`: "Online" (a wifi icon on the positive wash) or
+    "Offline" (a crossed wifi icon on the caution wash); the word goes at
+    large text. It shows what the app's last request found
+    (`ConnectionMonitor`, fed by `ConnectionMonitorInterceptor`): any
+    answer from the server is online, a timeout or no connection is
+    offline. It starts no request and runs no timer; a tap rechecks access
+    (`ResumeRevalidation.revalidate`). Nothing shows before the first
+    answer.
+  - `ThemeModeIconButton`: light or dark only. Until it is tapped the app
+    follows the phone; the icon says the look on screen (sun or moon) and
+    a tap gives the other. There is no "System" step.
+
+`test/uiux_p5_*_test.dart` cover each area's layouts at 360x640 with
+200 % text, in light and dark.
+
 ## Logo
 
 Use `BrandLogo` (`lib/shared/widgets/brand_logo.dart`). Never write the

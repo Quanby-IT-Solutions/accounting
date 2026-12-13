@@ -84,3 +84,31 @@ audit on that handler only). A draft or other unshareable record answers 400.
 - `integration_test/buyer_link_test.dart` with
   `integration_test/support/buyer_link_seed.mjs` (sandbox only).
 - `apps/backend/test/buyer-link.e2e-spec.ts` (harness only).
+
+## QR codes (QR-1)
+
+Owner request, 2026-12-13: the app showed no QR for an invoice.
+
+- **Buyer QR.** `createBuyerLink` already answers with `buyerQrUrl`: the
+  same invoice under its own token, so the server tells a scan from a tap.
+  The buyer link sheet now draws it above the link ("Buyer QR code for
+  invoice …"), as the web's Share invoice dialog does. It is held like the
+  link: in memory only, never written as text, cached or logged. With no
+  `buyerQrUrl`, or one that is not a buyer link, the sheet is the link
+  alone.
+- **Invoice QR (staff).** An issued invoice shows the row "Invoice QR
+  code". It opens the code for
+  `https://<APP_LINK_HOSTS first host>/accounting/sales-invoice/scan/<id>`,
+  the lookup link printed on the invoice. Scanning it asks for sign-in and
+  the server decides (DLV-3); the link grants nothing. The row is hidden
+  when `APP_LINK_HOSTS` is not set, because the app can't know the web
+  address then, and on a draft.
+- **Drawing.** `QrCodeView` (`shared/widgets/display/qr_code_view.dart`),
+  with the `qr` package (pure Dart, already locked through `pdf`): black
+  on white with a four-module quiet zone in both themes
+  (`BrandColors.qrInk`).
+- **Tests:** `test/invoice_qr_test.dart`. **Device:** both codes seen on
+  `emulator-5554` against the sandbox (run with
+  `--dart-define=APP_LINK_HOSTS=demo.invoices.test`); not scanned with a
+  second phone.
+- No backend, contract or web change.

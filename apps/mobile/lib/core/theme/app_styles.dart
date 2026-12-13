@@ -26,14 +26,14 @@ class AppRadii {
   static const double pill = 24.0;
   static const double circle = 999.0;
 
-  /// Form fields and the search field.
-  static const double field = 16.0;
+  /// Form fields and the search field (UIUX-P5: 14).
+  static const double field = 14.0;
 
   /// Icon tiles and inner callouts (same as [medium]).
   static const double tile = 12.0;
 
-  /// Soft cards: KPI, grouped lists, form sections.
-  static const double card = 22.0;
+  /// Cards: KPI, grouped lists, form sections (UIUX-P5: 16, hairline).
+  static const double card = 16.0;
 
   /// The one hero card on a tab root.
   static const double hero = 24.0;
@@ -55,6 +55,47 @@ class AppRadii {
   static const BorderRadius sheetRadius = BorderRadius.vertical(
     top: Radius.circular(sheet),
   );
+}
+
+/// The one card surface (UIUX-P5): the page's own colour inside a hairline,
+/// like the flat lists of Stripe, Square and Mercury. Dark lifts the card
+/// one tonal step instead, where a hairline alone is too faint.
+class AppSurfaces {
+  AppSurfaces._();
+
+  static Color cardFill(ColorScheme colors) =>
+      colors.brightness == Brightness.dark
+      ? colors.surfaceContainerLow
+      : colors.surface;
+
+  static BorderSide hairline(ColorScheme colors) =>
+      BorderSide(color: colors.outlineVariant);
+
+  static BoxDecoration card(ColorScheme colors, {bool pressed = false}) =>
+      BoxDecoration(
+        color: pressed ? colors.surfaceContainer : cardFill(colors),
+        borderRadius: AppRadii.cardRadius,
+        border: Border.fromBorderSide(hairline(colors)),
+      );
+
+  static ShapeBorder cardShape(ColorScheme colors) => RoundedRectangleBorder(
+    borderRadius: AppRadii.cardRadius,
+    side: hairline(colors),
+  );
+}
+
+/// Control heights (UIUX-P5): one primary button and one field height.
+class AppSizes {
+  AppSizes._();
+
+  /// The primary action and every form field.
+  static const double control = 56.0;
+
+  /// Secondary buttons, chips rows and search.
+  static const double controlSmall = 48.0;
+
+  /// The leading avatar or icon tile of a row.
+  static const double avatar = 40.0;
 }
 
 class AppShadows {
@@ -171,6 +212,24 @@ class AppTypography {
         fontWeight: FontWeight.w600,
       );
 
+  /// The heading of a signed-out or task screen (UIUX-P5): 30, Parkinsans
+  /// Bold, left-aligned, one line of subtitle under it.
+  static TextStyle pageHeading(ThemeData theme) =>
+      BrandFonts.headingStyle(theme.textTheme.headlineMedium).copyWith(
+        fontSize: 30,
+        letterSpacing: -0.6,
+        height: 1.15,
+        color: theme.colorScheme.onSurface,
+      );
+
+  /// A group label above a card (UIUX-P5): 14 / 600, muted, sentence case.
+  static TextStyle groupLabel(ThemeData theme) =>
+      (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: theme.colorScheme.onSurfaceVariant,
+      );
+
   /// Helper and muted lines: 13 / 400, onSurfaceVariant.
   static TextStyle helper(ThemeData theme) =>
       (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
@@ -187,9 +246,9 @@ class AppTypography {
         color: theme.colorScheme.onSurfaceVariant,
       );
 
-  /// Money: hero 38 / 700, KPI 22 / 700, row 16 / 700, all Inter with
+  /// Money: hero 44 / 700 (UIUX-P5), KPI 22 / 700, row 16 / 700, all Inter with
   /// tabular figures (never the heading face).
-  static TextStyle moneyHero(ThemeData theme) => _money(theme, 38);
+  static TextStyle moneyHero(ThemeData theme) => _money(theme, 44);
   static TextStyle moneyKpi(ThemeData theme) => _money(theme, 22);
   static TextStyle moneyRow(ThemeData theme) => _money(theme, 16);
 

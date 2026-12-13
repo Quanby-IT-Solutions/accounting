@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/setup/presentation/providers/customers_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
@@ -18,24 +21,78 @@ const pickerLimit = 50;
 /// Shown over a picker's list when more than [pickerLimit] match.
 const pickerNarrowText = 'Showing first $pickerLimit. Type to narrow.';
 
-/// The first [pickerLimit] of [items], built as they scroll into view.
+/// The first [pickerLimit] of [items], built as they scroll into view:
+/// flat rows split by hairlines (UIUX-P5).
 Widget _pickerList<T>(List<T> items, Widget Function(T item) row) {
   final more = items.length > pickerLimit ? 1 : 0;
   return ListView.builder(
+    padding: const EdgeInsets.only(bottom: AppSpacing.s16),
     itemCount: (more == 1 ? pickerLimit : items.length) + more,
     itemBuilder: (context, index) {
       if (index < more) {
-        return const Padding(
-          padding: EdgeInsets.fromLTRB(4, 4, 4, 8),
-          child: Text(pickerNarrowText),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s16,
+            AppSpacing.s4,
+            AppSpacing.s16,
+            AppSpacing.s8,
+          ),
+          child: Text(
+            pickerNarrowText,
+            style: AppTypography.helper(Theme.of(context)),
+          ),
         );
       }
-      return Card(
-        margin: const EdgeInsets.only(bottom: 8),
-        clipBehavior: Clip.antiAlias,
-        child: row(items[index - more]),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (index > more) const EditorDivider(indent: 68),
+          row(items[index - more]),
+        ],
       );
     },
+  );
+}
+
+/// A picker sheet (UIUX-P5): the title and Close, the search pinned under
+/// them, then the rows.
+class _PickerScaffold extends StatelessWidget {
+  const _PickerScaffold({
+    required this.title,
+    required this.search,
+    required this.body,
+  });
+
+  final String title;
+  final Widget search;
+  final Widget body;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsetsDirectional.only(
+          start: AppSpacing.s16,
+          end: AppSpacing.s4,
+        ),
+        child: SheetHeader(title: title),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s16,
+          AppSpacing.s4,
+          AppSpacing.s16,
+          AppSpacing.s8,
+        ),
+        child: search,
+      ),
+      Expanded(
+        // Material, so each row's ink shows on the sheet.
+        child: Material(type: MaterialType.transparency, child: body),
+      ),
+    ],
   );
 }
 
@@ -97,7 +154,6 @@ class _SearchField extends StatelessWidget {
     decoration: InputDecoration(
       labelText: label,
       prefixIcon: const Icon(Icons.search),
-      border: const OutlineInputBorder(),
       suffixIcon: controller.text.isEmpty
           ? null
           : IconButton(
@@ -142,43 +198,29 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
   Widget build(BuildContext context) {
     _closeOnSwitch(ref, context, _openedIn);
     if (!_canPick(ref)) return const StateView(ViewState.denied);
-    final theme = Theme.of(context);
     final customers = ref.watch(customersProvider);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text('Pick a customer', style: theme.textTheme.titleLarge),
-          ),
-          const SizedBox(height: 12),
-          _SearchField(
-            controller: _search,
-            label: 'Search customers',
-            onChanged: () => setState(() {}),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: switch (customers) {
-              AsyncData(:final value) => _results(value),
-              AsyncError(:final error) => StateView(
-                viewStateForError(error),
-                onRetry: () => ref.invalidate(customersProvider),
-              ),
-              _ => const StateView(ViewState.loading),
-            },
-          ),
-        ],
+    return _PickerScaffold(
+      title: 'Pick a customer',
+      search: _SearchField(
+        controller: _search,
+        label: 'Search customers',
+        onChanged: () => setState(() {}),
       ),
+      body: switch (customers) {
+        AsyncData(:final value) => _results(value),
+        AsyncError(:final error) => StateView(
+          viewStateForError(error),
+          onRetry: () => ref.invalidate(customersProvider),
+        ),
+        _ => const StateView(ViewState.loading),
+      },
     );
   }
 
   Widget _results(List<Customer> all) {
     final shown = searchCustomers(pickableCustomers(all), _search.text);
     if (shown.isEmpty) {
-      return const Center(child: Text('No active customers match.'));
+      return const _NoMatch('No active customers match.');
     }
     return _pickerList(shown, (customer) {
       final walkIn = isWalkIn(customer);
@@ -186,7 +228,9 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
       return EntityRowTile(
         key: ValueKey('customer-${customer.id}'),
         onTap: () => Navigator.of(context).pop(customer),
-        icon: walkIn ? Icons.lock_outline : Icons.person_outline,
+        // The protected walk-in keeps its lock; everyone else their initials.
+        icon: walkIn ? Icons.lock_outline : null,
+        initials: walkIn ? null : AppAvatar.initialsOf(customer.name),
         title: customer.name,
         subtitle: walkIn
             ? customer.customerNo
@@ -227,53 +271,61 @@ class _ItemPickerSheetState extends ConsumerState<ItemPickerSheet> {
   Widget build(BuildContext context) {
     _closeOnSwitch(ref, context, _openedIn);
     if (!_canPick(ref)) return const StateView(ViewState.denied);
-    final theme = Theme.of(context);
     final catalog = ref.watch(catalogProvider);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text('Pick an item', style: theme.textTheme.titleLarge),
-          ),
-          const SizedBox(height: 12),
-          _SearchField(
-            controller: _search,
-            label: 'Search items',
-            onChanged: () => setState(() {}),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: switch (catalog) {
-              AsyncData(:final value) => _results(value),
-              AsyncError(:final error) => StateView(
-                viewStateForError(error),
-                onRetry: () => ref.invalidate(catalogProvider),
-              ),
-              _ => const StateView(ViewState.loading),
-            },
-          ),
-        ],
+    return _PickerScaffold(
+      title: 'Pick an item',
+      search: _SearchField(
+        controller: _search,
+        label: 'Search items',
+        onChanged: () => setState(() {}),
       ),
+      body: switch (catalog) {
+        AsyncData(:final value) => _results(value),
+        AsyncError(:final error) => StateView(
+          viewStateForError(error),
+          onRetry: () => ref.invalidate(catalogProvider),
+        ),
+        _ => const StateView(ViewState.loading),
+      },
     );
   }
 
   Widget _results(Catalog catalog) {
     final shown = searchItems(catalog, _search.text);
     if (shown.isEmpty) {
-      return const Center(child: Text('No sellable items match.'));
+      return const _NoMatch('No sellable items match.');
     }
     return _pickerList(
       shown,
       (item) => EntityRowTile(
         key: ValueKey('item-${item.id}'),
         onTap: () => Navigator.of(context).pop(item),
+        icon: Icons.inventory_2_outlined,
         title: item.name,
         subtitle: itemPriceLabel(item),
         thirdLine: item.type,
+        // The server's decimal string, at the right (P05).
+        amount: item.unitPrice.trim().isEmpty ? null : item.unitPrice,
       ),
     );
   }
+}
+
+/// Nothing matches the search: the words, centred, with room at the sides.
+class _NoMatch extends StatelessWidget {
+  const _NoMatch(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(AppSpacing.s24),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: AppTypography.helper(Theme.of(context)),
+      ),
+    ),
+  );
 }

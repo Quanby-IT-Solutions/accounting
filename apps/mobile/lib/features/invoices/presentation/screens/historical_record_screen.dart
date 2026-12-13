@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,10 @@ import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
 /// INV-14: the historical mode of the invoice editor.
 
@@ -181,16 +186,25 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
               const EdgeInsets.fromLTRB(16, 16, 16, 32),
             ),
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  historicalTitle,
-                  style: Theme.of(context).textTheme.titleLarge,
+              // UIUX-P5: the job of the screen, then one quiet sentence.
+              // Inside the shell the bar already names the screen.
+              ShellHeading(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.s4),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      historicalTitle,
+                      style: AppTypography.sectionTitle(Theme.of(context)),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 8),
-              const Text(historicalIntroText),
-              const SizedBox(height: 16),
+              Text(
+                historicalIntroText,
+                style: AppTypography.helper(Theme.of(context)),
+              ),
+              const SizedBox(height: AppSpacing.s16),
               IgnorePointer(
                 ignoring: locked,
                 child: Opacity(
@@ -206,12 +220,19 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
                       const SizedBox(height: 16),
                       _HistoricalLinesSection(controller: _record),
                       const SizedBox(height: 16),
-                      TextFormField(
-                        key: const ValueKey('historical-notes'),
-                        initialValue: _record.draft.notes,
-                        decoration: const InputDecoration(labelText: 'Notes'),
-                        maxLines: 3,
-                        onChanged: _record.setNotes,
+                      FormSection(
+                        title: 'Notes',
+                        children: [
+                          TextFormField(
+                            key: const ValueKey('historical-notes'),
+                            initialValue: _record.draft.notes,
+                            decoration: const InputDecoration(
+                              labelText: 'Notes',
+                            ),
+                            maxLines: 3,
+                            onChanged: _record.setNotes,
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -342,21 +363,30 @@ class _UnconfirmedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    // UIUX-P5: two facts with their status as a pill (a word and an icon),
+    // and the reason as helper text under them.
+    return Container(
       key: const ValueKey('historical-unconfirmed'),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(historicalUnconfirmedTitle, style: theme.textTheme.titleSmall),
-            const SizedBox(height: 4),
-            const Text('Historical facts: Unconfirmed'),
-            const Text('Outstanding balance: Unconfirmed'),
-            const SizedBox(height: 4),
-            Text(historicalUnconfirmedText, style: theme.textTheme.bodySmall),
-          ],
-        ),
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      decoration: AppSurfaces.card(theme.colorScheme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const FactRow(
+            'Historical facts',
+            historicalUnconfirmedTitle,
+            status: true,
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          const FactRow(
+            'Outstanding balance',
+            historicalUnconfirmedTitle,
+            status: true,
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          Text(historicalUnconfirmedText, style: AppTypography.helper(theme)),
+        ],
       ),
     );
   }
@@ -386,6 +416,10 @@ class _HistoricalLinesSection extends StatelessWidget {
           ),
         OutlinedButton.icon(
           key: const ValueKey('historical-add-line'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+            shape: const StadiumBorder(),
+          ),
           onPressed: controller.addLine,
           icon: const Icon(Icons.add),
           label: const Text('Add source line'),
@@ -412,9 +446,12 @@ class _HistoricalLineCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = index + 1;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: Theme.of(context).colorScheme.surface,
+    final theme = Theme.of(context);
+    // UIUX-P5: a line is a softly filled block inside its section's
+    // hairline card (never a card in a card).
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: AppRadii.mediumRadius,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 4, 12),
         child: Column(
@@ -422,7 +459,12 @@ class _HistoricalLineCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Expanded(child: Text('Line $n')),
+                Expanded(
+                  child: Text(
+                    'Line $n',
+                    style: AppTypography.groupLabel(theme),
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Remove line $n',
                   icon: const Icon(Icons.delete_outline),
@@ -443,6 +485,7 @@ class _HistoricalLineCard extends StatelessWidget {
                     ),
                     onChanged: (v) => onChanged(line.copyWith(description: v)),
                   ),
+                  const SizedBox(height: AppSpacing.s12),
                   TextFormField(
                     key: ValueKey('historical-line-$index-quantity'),
                     initialValue: line.quantity,
@@ -452,6 +495,7 @@ class _HistoricalLineCard extends StatelessWidget {
                     decoration: const InputDecoration(labelText: 'Quantity *'),
                     onChanged: (v) => onChanged(line.copyWith(quantity: v)),
                   ),
+                  const SizedBox(height: AppSpacing.s12),
                   TextFormField(
                     key: ValueKey('historical-line-$index-unit-price'),
                     initialValue: line.unitPrice,
@@ -463,6 +507,7 @@ class _HistoricalLineCard extends StatelessWidget {
                     ),
                     onChanged: (v) => onChanged(line.copyWith(unitPrice: v)),
                   ),
+                  const SizedBox(height: AppSpacing.s12),
                   TextFormField(
                     key: ValueKey('historical-line-$index-discount'),
                     initialValue: line.discount,
@@ -472,6 +517,7 @@ class _HistoricalLineCard extends StatelessWidget {
                     decoration: const InputDecoration(labelText: 'Discount'),
                     onChanged: (v) => onChanged(line.copyWith(discount: v)),
                   ),
+                  const SizedBox(height: AppSpacing.s12),
                   DropdownButtonFormField<HistoricalTaxTreatment>(
                     key: ValueKey('historical-line-$index-tax'),
                     initialValue: line.taxTreatment,
@@ -489,6 +535,7 @@ class _HistoricalLineCard extends StatelessWidget {
                     onChanged: (v) =>
                         onChanged(line.copyWith(taxTreatment: () => v)),
                   ),
+                  const SizedBox(height: AppSpacing.s12),
                   TextFormField(
                     key: ValueKey('historical-line-$index-vat'),
                     initialValue: line.recordedVat,
@@ -533,9 +580,6 @@ class _HistoricalSaveSection extends StatelessWidget {
     final theme = Theme.of(context);
     final phase = controller.phase;
     final missing = controller.missing;
-    final errorStyle = theme.textTheme.bodyMedium?.copyWith(
-      color: theme.colorScheme.error,
-    );
     // Nothing to say: no empty live region (it breaks the semantics pass).
     if (!footer &&
         !(phase == HistoricalSavePhase.editing && missing.isNotEmpty) &&
@@ -551,46 +595,76 @@ class _HistoricalSaveSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (phase == HistoricalSavePhase.unknown && !footer)
-            Card(
+            // UIUX-P5: an unknown outcome is its own neutral state, never
+            // red: nothing is known to have failed.
+            Container(
               key: const ValueKey('historical-outcome-unknown'),
-              color: theme.colorScheme.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      historicalUnknownTitle,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(historicalUnknownText),
-                    if (controller.operationId case final id?) ...[
-                      const SizedBox(height: 4),
-                      Text('Record ID: $id', style: theme.textTheme.bodySmall),
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainer,
+                borderRadius: AppRadii.cardRadius,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      ExcludeSemantics(
+                        child: Icon(
+                          Icons.help_outline,
+                          size: 20,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s8),
+                      Expanded(
+                        child: Text(
+                          historicalUnknownTitle,
+                          style: AppTypography.rowTitle(theme),
+                        ),
+                      ),
                     ],
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        FilledButton(
-                          onPressed: controller.retrySave,
-                          child: const Text('Try again'),
-                        ),
-                        OutlinedButton(
-                          onPressed: onOpenRegister,
-                          child: const Text('Open invoice register'),
-                        ),
-                      ],
-                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.s8),
+                  Text(
+                    historicalUnknownText,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  if (controller.operationId case final id?) ...[
+                    const SizedBox(height: AppSpacing.s4),
+                    Text('Record ID: $id', style: AppTypography.helper(theme)),
                   ],
-                ),
+                  const SizedBox(height: AppSpacing.s12),
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
+                    children: [
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(48, AppSizes.controlSmall),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: controller.retrySave,
+                        child: const Text('Try again'),
+                      ),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, AppSizes.controlSmall),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: onOpenRegister,
+                        child: const Text('Open invoice register'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             )
           else if (phase != HistoricalSavePhase.unknown && footer)
             FilledButton(
               style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
+                minimumSize: const Size.fromHeight(AppSizes.control),
+                shape: const StadiumBorder(),
               ),
               key: const ValueKey('historical-save'),
               onPressed: controller.canSave ? controller.save : null,
@@ -601,22 +675,23 @@ class _HistoricalSaveSection extends StatelessWidget {
           if (!footer &&
               phase == HistoricalSavePhase.editing &&
               missing.isNotEmpty)
-            Text(
-              'Still needed: ${missing.join(', ')}.',
-              style: theme.textTheme.bodySmall,
-            ),
+            ActionNote('Still needed: ${missing.join(', ')}.'),
           if (!footer && phase == HistoricalSavePhase.refused) ...[
-            Text(
+            ActionNote(
               controller.reasons.contains(historicalRecordSaveFailedText)
                   ? historicalRecordSaveFailedText
                   : historicalRefusedText,
+              tone: ActionNoteTone.danger,
             ),
             for (final reason in controller.reasons)
               if (reason != historicalRecordSaveFailedText)
-                Text(reason, style: errorStyle),
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s8),
+                  child: ActionNote(reason, tone: ActionNoteTone.danger),
+                ),
           ],
           if (!footer && phase == HistoricalSavePhase.denied)
-            const Text(historicalDeniedText),
+            const ActionNote(historicalDeniedText, tone: ActionNoteTone.danger),
         ],
       ),
     );
@@ -644,6 +719,22 @@ class HistoricalSavedView extends StatelessWidget {
     final theme = Theme.of(context);
     final postPhase = controller.postPhase;
     String confirmed(bool value) => value ? 'Confirmed' : 'Unconfirmed';
+    Widget fact(String label, String value, {bool status = false}) => Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
+      child: FactRow(
+        label,
+        value,
+        status: status,
+        labelStyle: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+    // UIUX-P5: a result screen. What happened, centred; what the server
+    // stored, as one hairline group; then the one next step.
     return ListView(
       key: const ValueKey('historical-saved'),
       padding: AppLayout.scrollPadding(
@@ -651,105 +742,148 @@ class HistoricalSavedView extends StatelessWidget {
         const EdgeInsets.fromLTRB(16, 24, 16, 32),
       ),
       children: [
-        Icon(
-          Icons.inventory_2_outlined,
-          size: 48,
-          color: BrandColors.accentInk(theme.colorScheme),
+        const Center(
+          child: AppAvatar(icon: Icons.inventory_2_outlined, size: 64),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.s16),
         Semantics(
           header: true,
           liveRegion: true,
           child: Text(
             record.isDraft ? historicalSavedTitle : 'Historical record posted',
             textAlign: TextAlign.center,
-            style: theme.textTheme.headlineSmall,
+            style: AppTypography.sectionTitle(theme).copyWith(fontSize: 22),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.s8),
         if (record.isDraft)
-          const Text(historicalNothingIssuedText, textAlign: TextAlign.center),
-        const SizedBox(height: 16),
-        ListTile(
-          title: const Text('Source'),
-          subtitle: Text('Historical import \u00b7 ${record.status}'),
-        ),
-        if (record.evidenceType case final type?)
-          ListTile(title: const Text('Evidence'), subtitle: Text(type.label)),
-        if (record.sourceReference.isNotEmpty)
-          ListTile(
-            title: const Text('Source reference'),
-            subtitle: Text(record.sourceReference),
+          Text(
+            historicalNothingIssuedText,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
-        ListTile(
-          title: const Text('Original invoice number'),
-          subtitle: Text(record.originalInvoiceNo ?? 'Not recorded'),
+        const SizedBox(height: AppSpacing.s24),
+        const AppGroupLabel('What was saved'),
+        GroupedListCard(
+          children: [
+            fact('Source', 'Historical import · ${record.status}'),
+            if (record.evidenceType case final type?)
+              fact('Evidence', type.label),
+            if (record.sourceReference.isNotEmpty)
+              fact('Source reference', record.sourceReference),
+            fact(
+              'Original invoice number',
+              record.originalInvoiceNo ?? 'Not recorded',
+            ),
+            if (record.transactionDate.isNotEmpty)
+              fact('Original invoice date', record.transactionDate),
+            fact(
+              'Historical facts',
+              confirmed(record.factsConfirmed),
+              status: true,
+            ),
+            fact(
+              'Outstanding balance',
+              confirmed(record.receivableConfirmed),
+              status: true,
+            ),
+            if (record.amountPaid.isNotEmpty)
+              fact('Payments recorded', record.amountPaid),
+            if (record.netAmount.isNotEmpty)
+              fact('Recorded net amount', record.netAmount),
+          ],
         ),
-        if (record.transactionDate.isNotEmpty)
-          ListTile(
-            title: const Text('Original invoice date'),
-            subtitle: Text(record.transactionDate),
-          ),
-        ListTile(
-          title: const Text('Historical facts'),
-          subtitle: Text(confirmed(record.factsConfirmed)),
-        ),
-        ListTile(
-          title: const Text('Outstanding balance'),
-          subtitle: Text(confirmed(record.receivableConfirmed)),
-        ),
-        if (record.amountPaid.isNotEmpty)
-          ListTile(
-            title: const Text('Payments recorded'),
-            subtitle: Text(record.amountPaid),
-          ),
-        if (record.netAmount.isNotEmpty)
-          ListTile(
-            title: const Text('Recorded net amount'),
-            subtitle: Text(record.netAmount),
-          ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.s24),
         if (record.isDraft)
           FilledButton(
             key: const ValueKey('historical-post'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(AppSizes.control),
+              shape: const StadiumBorder(),
+            ),
             onPressed: postPhase == HistoricalPostPhase.posting
                 ? null
                 : controller.post,
             child: Text(
               postPhase == HistoricalPostPhase.posting
-                  ? 'Posting\u2026'
+                  ? 'Posting…'
                   : postHistoricalLabel,
             ),
           ),
         if (postPhase == HistoricalPostPhase.refused) ...[
-          const SizedBox(height: 8),
-          Card(
+          const SizedBox(height: AppSpacing.s12),
+          Builder(
             key: const ValueKey('historical-post-refused'),
-            color: theme.colorScheme.errorContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    historicalPostRefusedTitle,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(controller.postReason ?? historicalPostRefusedFallback),
-                ],
-              ),
-            ),
+            builder: (context) {
+              final (wash, ink) = BrandColors.status(
+                theme.colorScheme,
+                StatusHue.danger,
+              );
+              return Container(
+                padding: const EdgeInsets.all(AppSpacing.s16),
+                decoration: BoxDecoration(
+                  color: wash,
+                  borderRadius: AppRadii.cardRadius,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ExcludeSemantics(
+                          child: Icon(
+                            Icons.error_outline,
+                            size: 20,
+                            color: ink,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.s8),
+                        Expanded(
+                          child: Text(
+                            historicalPostRefusedTitle,
+                            style: AppTypography.rowTitle(
+                              theme,
+                            ).copyWith(color: ink),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.s4),
+                    Text(
+                      controller.postReason ?? historicalPostRefusedFallback,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: ink),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ],
         if (postPhase == HistoricalPostPhase.failed) ...[
-          const SizedBox(height: 8),
-          Text(controller.postReason ?? historicalPostFailedText),
+          const SizedBox(height: AppSpacing.s12),
+          ActionNote(
+            controller.postReason ?? historicalPostFailedText,
+            tone: ActionNoteTone.unknown,
+          ),
         ],
-        const SizedBox(height: 8),
-        OutlinedButton(onPressed: onOpen, child: const Text('Open record')),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.s12),
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+            shape: const StadiumBorder(),
+          ),
+          onPressed: onOpen,
+          child: const Text('Open record'),
+        ),
+        const SizedBox(height: AppSpacing.s4),
         TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+            shape: const StadiumBorder(),
+          ),
           onPressed: onNew,
           child: const Text('Record another historical invoice'),
         ),

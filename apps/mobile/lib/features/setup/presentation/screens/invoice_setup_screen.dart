@@ -17,6 +17,8 @@ import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/providers/invoice_template_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
@@ -73,7 +75,7 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
         workspace: workspace,
         numberDigits: data.value?.template.numberDigits,
       ),
-      const SizedBox(height: AppSpacing.s16),
+      const SizedBox(height: AppSpacing.s24),
     ];
     final links = _SetupLinks(access: access);
 
@@ -85,7 +87,7 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
       children: [
         ...header,
         FormSection(title: 'Invoice template', children: [state]),
-        const SizedBox(height: AppSpacing.s16),
+        const SizedBox(height: AppSpacing.s24),
         links,
       ],
     );
@@ -149,54 +151,84 @@ class _Overview extends ConsumerWidget {
         return [const Text('No saved invoice series yet.')];
       }
       return [
-        for (final row in shown)
+        for (final (index, row) in shown.indexed) ...[
+          if (index > 0)
+            Divider(height: 1, color: theme.colorScheme.outlineVariant),
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   workspace.branchId == null
                       ? '${row.documentLabel} · ${row.branchName}'
                       : row.documentLabel,
-                  style: theme.textTheme.titleSmall,
+                  style: AppTypography.rowTitle(theme),
                 ),
-                Text(
-                  'Next unused number: '
-                  '${row.nextNo > row.endNo ? 'Range exhausted' : serial(row.nextNo)}',
+                const SizedBox(height: AppSpacing.s4),
+                // UIUX-P5: label and value rows; each still reads
+                // "label: value". The figure this card is opened for
+                // leads.
+                FactRow(
+                  'Next unused number',
+                  row.nextNo > row.endNo
+                      ? 'Range exhausted'
+                      : serial(row.nextNo),
+                  joined: true,
+                  labelStyle: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                  valueStyle: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-                Text(
-                  'Range ${serial(row.startNo)}–${serial(row.endNo)}'
-                  '${row.prefix.isEmpty ? '' : ' · Prefix ${row.prefix}'}',
+                const SizedBox(height: AppSpacing.s4),
+                FactRow(
+                  'Range',
+                  '${serial(row.startNo)}–${serial(row.endNo)}',
+                  joined: true,
                 ),
-                Text(
-                  'Last issued: '
-                  '${row.lastIssued == null ? 'Not issued' : serial(row.lastIssued!)}',
+                if (row.prefix.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.s4),
+                  FactRow('Prefix', row.prefix, joined: true),
+                ],
+                const SizedBox(height: AppSpacing.s4),
+                FactRow(
+                  'Last issued',
+                  row.lastIssued == null
+                      ? 'Not issued'
+                      : serial(row.lastIssued!),
+                  joined: true,
                 ),
               ],
             ),
           ),
+        ],
         Text(
           'The final invoice number is assigned when the invoice is issued.',
-          style: theme.textTheme.bodySmall,
+          style: AppTypography.helper(theme),
         ),
       ];
     }
 
+    // UIUX-P5: where you are as label and value rows, then each saved
+    // series as a row that opens on its next number.
     return FormSection(
       title: 'Current numbering',
       children: [
+        FactRow('Company', workspace.companyName),
+        FactRow('Branch', workspace.branchBannerLabel),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Company', style: theme.textTheme.labelMedium),
-            Text(workspace.companyName),
-            const SizedBox(height: 8),
-            Text('Branch', style: theme.textTheme.labelMedium),
-            Text(workspace.branchBannerLabel),
-            const SizedBox(height: 8),
-            Text('Invoice numbering', style: theme.textTheme.labelMedium),
-            const SizedBox(height: 4),
+            Semantics(
+              header: true,
+              child: Text(
+                'Invoice numbering',
+                style: AppTypography.groupLabel(theme),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s4),
             ...switch (series) {
               AsyncData(:final value) => rows(value),
               AsyncError(:final error)
@@ -239,7 +271,7 @@ class _SetupLinks extends StatelessWidget {
     if (links.isEmpty) return const SizedBox.shrink();
     return GroupedListCard(
       title: 'Numbering and company setup',
-      dividerIndent: 72,
+      dividerIndent: setupRowIndent(context),
       children: [
         for (final destination in links)
           EntityRowTile(
@@ -644,6 +676,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
           SetupFooter(
             status: status,
             dirty: dirty,
+            neverSaved: _loaded.id == null,
             primaryLabel: _busy ? 'Saving…' : 'Save Template',
             // A template that was never saved can be saved as shown.
             onPrimary: canEdit && !_uploading && (dirty || _loaded.id == null)
@@ -663,14 +696,17 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         children: [
           ...widget.header,
           if (!canChange) ...[
-            SetupStatusLine(status: status, dirty: dirty),
+            SetupStatusLine(
+              status: status,
+              dirty: dirty,
+              neverSaved: _loaded.id == null,
+            ),
             const SizedBox(height: AppSpacing.s8),
           ],
           if (availability != ActionAvailability.enabled || !templateGrant) ...[
-            Text(
+            SetupNote(
               disabledReason(availability) ??
                   'Your account can view this template but not change it.',
-              style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: AppSpacing.s16),
           ],
@@ -737,11 +773,35 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Logo', style: theme.textTheme.labelMedium),
-                  Text(_logoUrl.isEmpty ? 'No logo' : 'A logo is set'),
+                  Semantics(
+                    header: true,
+                    child: Text('Logo', style: AppTypography.groupLabel(theme)),
+                  ),
+                  const SizedBox(height: AppSpacing.s4),
+                  // A check and the words, or the words alone.
+                  Row(
+                    children: [
+                      if (_logoUrl.isNotEmpty) ...[
+                        ExcludeSemantics(
+                          child: Icon(
+                            Icons.check_circle_outline,
+                            size: 18,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.s8),
+                      ],
+                      Expanded(
+                        child: Text(
+                          _logoUrl.isEmpty ? 'No logo' : 'A logo is set',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.s8),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
                     children: [
                       OutlinedButton.icon(
                         onPressed: canEdit && !_uploading ? _pickLogo : null,
@@ -749,7 +809,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
                         label: Text(_uploading ? 'Uploading…' : 'Choose logo'),
                       ),
                       if (_logoUrl.isNotEmpty)
-                        TextButton(
+                        TextButton.icon(
                           style: TextButton.styleFrom(
                             minimumSize: const Size(48, 48),
                           ),
@@ -759,20 +819,23 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
                                   _logoAlt = '';
                                 })
                               : null,
-                          child: const Text('Remove logo'),
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          label: const Text('Remove logo'),
                         ),
                     ],
                   ),
-                  if (_logoError case final error?)
+                  if (_logoError case final error?) ...[
+                    const SizedBox(height: AppSpacing.s4),
                     Text(
                       error,
                       style: TextStyle(color: theme.colorScheme.error),
                     ),
+                  ],
                 ],
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.s16),
+          const SizedBox(height: AppSpacing.s24),
           FormSection(
             title: 'Printed seller details',
             children: [
@@ -791,19 +854,19 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
                     icon: const Icon(Icons.picture_as_pdf_outlined),
                     label: const Text('Preview PDF'),
                   ),
-                  const SizedBox(height: AppSpacing.s4),
+                  const SizedBox(height: AppSpacing.s8),
                   Text(
                     previewBlocked ??
                         'The preview is an example invoice with the saved '
                             'seller details and logo. Save first to see changes '
                             'to them.',
-                    style: theme.textTheme.bodySmall,
+                    style: AppTypography.helper(theme),
                   ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.s16),
+          const SizedBox(height: AppSpacing.s24),
           widget.links,
           ...inline,
         ],

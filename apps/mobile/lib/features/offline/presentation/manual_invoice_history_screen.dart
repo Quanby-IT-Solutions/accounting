@@ -16,7 +16,10 @@ import 'package:mobile/features/invoices/presentation/screens/invoice_detail_scr
 import 'package:mobile/features/offline/data/manual_invoice_history.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/display/summary_header.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -293,6 +296,7 @@ class _ManualInvoiceHistoryScreenState
               'branches.';
     final periodText = '${period.from.label} – ${period.to.label}';
 
+    final report = access.can(Capability.downtimeReportView);
     return RefreshIndicator(
       color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () => ref.refresh(manualInvoiceHistoryProvider.future),
@@ -302,65 +306,62 @@ class _ManualInvoiceHistoryScreenState
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
         children: [
-          Text(
-            'Paper invoices recorded during downtime. Read-only: the paper '
-            'original stays authoritative.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
-          Semantics(
-            button: true,
-            label: 'History period, $periodText. Change',
-            excludeSemantics: true,
-            child: InkWell(
-              onTap: () => _pickPeriod(period),
-              child: InputDecorator(
-                decoration: InputDecoration(
-                  labelText: 'History period (Philippine dates)',
-                  errorText: _periodError,
-                  errorMaxLines: 3,
-                  suffixIcon: const Icon(Icons.date_range),
-                ),
-                child: Text(periodText),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: loaded == null || loaded.isEmpty || _printing
-                    ? null
-                    : () => _print(
-                        loaded,
-                        period,
-                        workspace.companyName,
-                        allBranches ? 'All branches.' : 'One branch.',
+          // One compact block: the period, then what can be done with it.
+          Material(
+            color: AppSurfaces.cardFill(theme.colorScheme),
+            shape: AppSurfaces.cardShape(theme.colorScheme),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OfflinePeriodField(
+                    label: 'History period (Philippine dates)',
+                    semanticsName: 'History period',
+                    value: periodText,
+                    errorText: _periodError,
+                    onTap: () => _pickPeriod(period),
+                  ),
+                  const SizedBox(height: AppSpacing.s12),
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, AppSizes.controlSmall),
+                        ),
+                        onPressed: loaded == null || loaded.isEmpty || _printing
+                            ? null
+                            : () => _print(
+                                loaded,
+                                period,
+                                workspace.companyName,
+                                allBranches ? 'All branches.' : 'One branch.',
+                              ),
+                        icon: const Icon(Icons.print_outlined),
+                        label: const Text('Print'),
                       ),
-                icon: const Icon(Icons.print_outlined),
-                label: const Text('Print'),
-              ),
-              if (access.can(Capability.downtimeReportView))
-                TextButton.icon(
-                  onPressed: () => context.go('/more/downtime-report'),
-                  icon: const Icon(Icons.summarize_outlined),
-                  label: const Text('Open the Downtime Report'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Semantics(
-            container: true,
-            child: Text(
-              scope,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+                      if (report)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, AppSizes.controlSmall),
+                          ),
+                          onPressed: () => context.go('/more/downtime-report'),
+                          icon: const Icon(Icons.summarize_outlined),
+                          label: const Text('Open the Downtime Report'),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s12),
+          OfflineNote(scope, icon: Icons.account_tree_outlined),
+          const SizedBox(height: AppSpacing.s24),
           ...history.when(
             skipLoadingOnRefresh: false,
             loading: () => [const StateView(ViewState.loading)],
@@ -397,7 +398,7 @@ class _ManualInvoiceHistoryScreenState
                     data.paperRegister,
                     'No paper register records in this period.',
                   ),
-                  const SizedBox(height: AppSpacing.s28),
+                  const SizedBox(height: AppSpacing.s24),
                 ],
                 OfflineSectionTitle(
                   'Legacy manual invoices (${data.legacy.length})',
@@ -408,6 +409,20 @@ class _ManualInvoiceHistoryScreenState
                 ),
               ];
             },
+          ),
+          // What the list is, under it (UIUX-P5 rule 1).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s4,
+              AppSpacing.s16,
+              AppSpacing.s4,
+              0,
+            ),
+            child: Text(
+              'Paper invoices recorded during downtime. Read-only: the paper '
+              'original stays authoritative.',
+              style: AppTypography.helper(theme),
+            ),
           ),
         ],
       ),
@@ -427,6 +442,9 @@ class _RecordTile extends StatelessWidget {
         : 'Legacy manual invoice'
               '${record.invoiceNo == null ? '' : ', ${record.invoiceNo}'}';
     return EntityRowTile(
+      icon: record.kind == ManualRecordKind.paperRegister
+          ? Icons.receipt_long_outlined
+          : Icons.history_edu_outlined,
       title: record.serial,
       subtitle: identity,
       thirdLine: '${record.dateLabel} · ${record.status}',
@@ -490,90 +508,114 @@ class _RecordFacts extends StatelessWidget {
     final theme = Theme.of(context);
     final paper = record.kind == ManualRecordKind.paperRegister;
     String? money(String? value) => value == null ? null : formatMoney(value);
-    return ListView(
-      padding: AppLayout.scrollPadding(
-        context,
-        const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      ),
-      children: [
-        Semantics(
-          header: true,
-          child: Text(record.serial, style: theme.textTheme.headlineSmall),
+    return ActionFooterLayout(
+      actions: [
+        // The one thing to do with a paper record: open its copy.
+        if (paper && allBranches)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, AppSizes.control),
+            ),
+            onPressed: () =>
+                context.go('$manualHistoryPath/${record.key}/copy'),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('Open source-record copy'),
+          ),
+      ],
+      builder: (context, inline) => ListView(
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
-        const SizedBox(height: 4),
-        Text(
-          paper ? 'Paper register record #${record.id}' : record.kind.label,
-          style: theme.textTheme.titleSmall,
-        ),
-        const SizedBox(height: 12),
-        Text(_readOnlyNote, style: theme.textTheme.bodyMedium),
-        const SizedBox(height: 12),
-        OfflineFactsCard(
-          paper
-              ? [
-                  ('Booklet serial', record.serial),
-                  (
-                    record.date != null
-                        ? 'Date printed on paper'
-                        : 'Time on paper',
-                    record.dateLabel,
-                  ),
-                  ('Customer', record.customerName),
-                  ('Customer TIN', record.customerTin),
-                  ('VATable', money(record.vatable)),
-                  ('VAT', money(record.vat)),
-                  ('Exempt', money(record.exempt)),
-                  ('Zero-rated', money(record.zeroRated)),
-                  ('Total', money(record.total)),
-                  ('Register status', record.status),
-                  ('Recorded by', record.recordedBy),
-                  (
-                    'Recorded',
-                    record.recordedAt == null
-                        ? null
-                        : '${formatManilaInstant(record.recordedAt!)} (Manila)',
-                  ),
-                ]
-              : [
-                  ('Manual serial', record.serial),
-                  ('Recorded invoice reference', record.invoiceNo),
-                  ('Date', record.dateLabel),
-                  (
-                    'Downtime',
-                    record.downtimeFrom == null && record.downtimeTo == null
-                        ? null
-                        // The server's strings as they are (a test pins
-                        // them), not reformatted.
-                        : '${record.downtimeFrom ?? '?'} to '
-                              '${record.downtimeTo ?? '?'}',
-                  ),
-                  ('Reason', record.downtimeReason),
-                  ('Status', record.status),
-                  ('Gross', money(record.grossAmount)),
-                  ('Net', money(record.total)),
-                ],
-        ),
-        if (paper) ...[
-          const SizedBox(height: 16),
-          if (allBranches)
-            FilledButton.tonalIcon(
-              onPressed: () =>
-                  context.go('$manualHistoryPath/${record.key}/copy'),
-              icon: const Icon(Icons.picture_as_pdf_outlined),
-              label: const Text('Open source-record copy'),
-            )
-          else
-            const Text(
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              record.serial,
+              style: AppTypography.subScreenTitle(
+                theme,
+              ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            paper ? 'Paper register record #${record.id}' : record.kind.label,
+            style: AppTypography.helper(theme),
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          SummaryHeader(
+            label: paper ? 'Total on paper' : 'Net amount',
+            amount: record.total,
+            status: record.status,
+            statusTone: StatusTone.neutral,
+            caption: record.dateLabel,
+          ),
+          const SizedBox(height: AppSpacing.s24),
+          OfflineSectionTitle(paper ? 'Paper facts' : 'Recorded facts'),
+          OfflineFactsCard(
+            paper
+                ? [
+                    ('Booklet serial', record.serial),
+                    (
+                      record.date != null
+                          ? 'Date printed on paper'
+                          : 'Time on paper',
+                      record.dateLabel,
+                    ),
+                    ('Customer', record.customerName),
+                    ('Customer TIN', record.customerTin),
+                    ('VATable', money(record.vatable)),
+                    ('VAT', money(record.vat)),
+                    ('Exempt', money(record.exempt)),
+                    ('Zero-rated', money(record.zeroRated)),
+                    ('Total', money(record.total)),
+                    ('Register status', record.status),
+                    ('Recorded by', record.recordedBy),
+                    (
+                      'Recorded',
+                      record.recordedAt == null
+                          ? null
+                          : '${formatManilaInstant(record.recordedAt!)} '
+                                '(Manila)',
+                    ),
+                  ]
+                : [
+                    ('Manual serial', record.serial),
+                    ('Recorded invoice reference', record.invoiceNo),
+                    ('Date', record.dateLabel),
+                    (
+                      'Downtime',
+                      record.downtimeFrom == null && record.downtimeTo == null
+                          ? null
+                          // The server's strings as they are (a test pins
+                          // them), not reformatted.
+                          : '${record.downtimeFrom ?? '?'} to '
+                                '${record.downtimeTo ?? '?'}',
+                    ),
+                    ('Reason', record.downtimeReason),
+                    ('Status', record.status),
+                    ('Gross', money(record.grossAmount)),
+                    ('Net', money(record.total)),
+                  ],
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          const OfflineNote(_readOnlyNote, icon: Icons.lock_outline),
+          if (paper && !allBranches) ...[
+            const SizedBox(height: AppSpacing.s12),
+            const OfflineNote(
               'Its source-record copy is available only from All branches: '
               'this record has no verified branch.',
             ),
+          ],
+          ...inline,
         ],
-      ],
+      ),
     );
   }
 }
 
-/// "Copy, not an original scan": one banner with the persistent label pill.
+/// "Copy, not an original scan": one banner with the persistent label pill,
+/// on the caution wash so it is the first thing seen above the pages.
 class _CopyBanner extends StatelessWidget {
   const _CopyBanner();
 
@@ -581,40 +623,52 @@ class _CopyBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final (wash, ink) = BrandColors.status(colors, StatusHue.caution);
     return Material(
-      color: colors.tertiaryContainer,
+      color: wash,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: AppSpacing.s12,
+        ),
         child: Column(
           children: [
             DecoratedBox(
               decoration: BoxDecoration(
                 color: colors.surface,
                 borderRadius: BorderRadius.circular(AppRadii.circle),
+                border: Border.all(color: ink),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
+                  horizontal: AppSpacing.s12,
+                  vertical: AppSpacing.s4,
                 ),
-                child: Text(
-                  paperCopyLabel,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: colors.onSurface,
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.content_copy, size: 16, color: colors.onSurface),
+                    const SizedBox(width: AppSpacing.s8),
+                    Flexible(
+                      child: Text(
+                        paperCopyLabel,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: colors.onSurface,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpacing.s8),
             Text(
               'Generated from the saved paper facts. The paper original '
               'stays authoritative.',
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onTertiaryContainer,
-              ),
+              style: theme.textTheme.bodyMedium?.copyWith(color: ink),
             ),
           ],
         ),
@@ -672,24 +726,15 @@ class PaperSourceCopyScreen extends ConsumerWidget {
               child: const _CopyBanner(),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                children: [
-                  TextButton.icon(
-                    onPressed: () =>
-                        ref.read(pdfPlatformProvider).share(bytes, filename),
-                    icon: const Icon(Icons.ios_share),
-                    label: const Text('Share or save'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () =>
-                        ref.read(pdfPlatformProvider).print(bytes, filename),
-                    icon: const Icon(Icons.print_outlined),
-                    label: const Text('Print'),
-                  ),
-                ],
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.s16,
+                vertical: AppSpacing.s12,
+              ),
+              child: OfflinePdfActions(
+                onShare: () =>
+                    ref.read(pdfPlatformProvider).share(bytes, filename),
+                onPrint: () =>
+                    ref.read(pdfPlatformProvider).print(bytes, filename),
               ),
             ),
           ],

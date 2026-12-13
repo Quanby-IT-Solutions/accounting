@@ -13,8 +13,11 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_expor
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile/shared/widgets/cards/composition_bar.dart';
 import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/chunked_list.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
@@ -40,6 +43,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   String? _periodError;
   final _search = TextEditingController();
   final _filterFocus = FocusNode();
+
+  /// Keeps the search field (and its focus) while the report under it
+  /// goes from loaded to loading and back.
+  final _searchKey = GlobalKey();
 
   @override
   void dispose() {
@@ -186,6 +193,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ? workspace.branchName
         : branches.where((b) => b.id == filters.branchId).firstOrNull?.label;
 
+    final colors = theme.colorScheme;
+    // The search narrows the report, so it sits with the invoices it
+    // finds; the figure comes first (UIUX-P5).
+    final search = KeyedSubtree(
+      key: _searchKey,
+      child: Semantics(
+        hint: 'Narrows the totals and the invoices to a number or customer.',
+        child: ListSearchField(
+          controller: _search,
+          labelText: 'Search',
+          hintText: 'Invoice number or customer',
+          maxLength: 100,
+          onSubmitted: _filters.setSearch,
+          onCleared: () => _filters.setSearch(''),
+        ),
+      ),
+    );
+
     return RefreshIndicator(
       color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () => ref.refresh(dashboardReportProvider.future),
@@ -194,17 +219,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           Row(
             children: [
               Expanded(
-                child: Semantics(
-                  hint:
-                      'Totals from the server for the period and filters '
-                      'below.',
-                  child: ListSearchField(
-                    controller: _search,
-                    labelText: 'Search',
-                    hintText: 'Invoice number or customer',
-                    maxLength: 100,
-                    onSubmitted: _filters.setSearch,
-                    onCleared: () => _filters.setSearch(''),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _PeriodChip(
+                    filters: filters,
+                    onTap: () => _pickPeriod(filters),
                   ),
                 ),
               ),
@@ -216,12 +235,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.s8),
+          const SizedBox(height: AppSpacing.s4),
           Wrap(
             spacing: AppSpacing.s8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _PeriodChip(filters: filters, onTap: () => _pickPeriod(filters)),
               if (filters.branchId != null && workspace.branchId == null)
                 ActiveFilterChip(
                   label: 'Branch: ${branchName ?? filters.branchId}',
@@ -237,16 +255,44 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   label: 'Email: ${delivery.label}',
                   onRemove: () => _filters.setDelivery(null),
                 ),
-              Text('Philippine dates', style: AppTypography.helper(theme)),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.s4,
+                  vertical: AppSpacing.s4,
+                ),
+                child: Text(
+                  'Philippine dates',
+                  style: AppTypography.helper(theme),
+                ),
+              ),
             ],
           ),
           if (_periodError case final error?)
             Semantics(
               liveRegion: true,
-              child: Text(
-                error,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
+              container: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.s4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.error_outline,
+                        size: 18,
+                        color: colors.error,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.s8),
+                    Expanded(
+                      child: Text(
+                        error,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.error,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -254,20 +300,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             const SizedBox(height: AppSpacing.s8),
             Semantics(
               container: true,
-              child: Text(
-                'All branches (reporting): totals cover every branch of '
-                '${workspace.companyName}.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+              child: Container(
+                padding: const EdgeInsets.all(AppSpacing.s12),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainer,
+                  borderRadius: AppRadii.tileRadius,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(
+                        LucideIcons.chartBar,
+                        size: 18,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.s8),
+                    Expanded(
+                      child: Text(
+                        'All branches (reporting): totals cover every branch '
+                        'of ${workspace.companyName}.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ],
-          const SizedBox(height: AppSpacing.s12),
+          const SizedBox(height: AppSpacing.s16),
           _ReportView(
             scope: companyWide
                 ? 'All branches (reporting)'
                 : branchName ?? 'One branch',
+            search: search,
             onClearFilters:
                 activeFilterCount(sections) > 0 || filters.search.isNotEmpty
                 ? _clearFilters
@@ -279,17 +348,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 }
 
-/// The scrolling page: its last row clears the floating nav.
+/// The scrolling page: its last row clears the floating nav. Built whole,
+/// not lazily: the search field sits under the figures now, and it must be
+/// there to type into (and to keep its focus) while it is off screen.
 class _Page extends StatelessWidget {
   const _Page({required this.children});
 
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => ListView(
+  Widget build(BuildContext context) => SingleChildScrollView(
+    physics: const AlwaysScrollableScrollPhysics(),
     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
     padding: EdgeInsets.fromLTRB(16, 8, 16, AppLayout.clearance(context)),
-    children: children,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
   );
 }
 
@@ -309,8 +384,8 @@ class _PeriodChip extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: Material(
-        color: colors.surfaceContainer,
-        shape: const StadiumBorder(),
+        color: AppSurfaces.cardFill(colors),
+        shape: StadiumBorder(side: AppSurfaces.hairline(colors)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -321,10 +396,20 @@ class _PeriodChip extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.calendar_today_outlined, size: 18),
+                  const Icon(LucideIcons.calendarDays, size: 18),
                   const SizedBox(width: AppSpacing.s8),
-                  Flexible(child: Text(text)),
-                  const Icon(Icons.expand_more, size: 18),
+                  Flexible(
+                    child: Text(
+                      text,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.s4),
+                  Icon(
+                    LucideIcons.chevronDown,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
                 ],
               ),
             ),
@@ -338,25 +423,47 @@ class _PeriodChip extends StatelessWidget {
 /// The report, or the state that stands in for it. A failed or refused load
 /// shows its state only: never numbers from an earlier answer (AC3).
 class _ReportView extends ConsumerWidget {
-  const _ReportView({required this.scope, required this.onClearFilters});
+  const _ReportView({
+    required this.scope,
+    required this.search,
+    required this.onClearFilters,
+  });
 
   final String scope;
+
+  /// The search field, shown with the invoices it finds in every state,
+  /// so a search can be changed while the report loads or after it failed.
+  final Widget search;
   final VoidCallback? onClearFilters;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final report = ref.watch(dashboardReportProvider);
     if (report.hasError && !report.isLoading) {
-      return AppErrorState(
-        viewStateForError(report.error),
-        onRetry: () => ref.invalidate(dashboardReportProvider),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppErrorState(
+            viewStateForError(report.error),
+            onRetry: () => ref.invalidate(dashboardReportProvider),
+          ),
+          const SizedBox(height: AppSpacing.s24),
+          _SearchSection(search: search),
+        ],
       );
     }
     final value = report.hasError ? null : report.value;
     // New filters or a new workspace: the numbers on hand answer an older
     // question, so none are shown. A refresh of the same one only dims.
     if (value == null || report.isReloading) {
-      return const AppLoadingSkeleton(layout: SkeletonLayout.dashboard);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppLoadingSkeleton(layout: SkeletonLayout.dashboard),
+          const SizedBox(height: AppSpacing.s24),
+          _SearchSection(search: search),
+        ],
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -368,17 +475,65 @@ class _ReportView extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _Hero(report: value, loading: report.isLoading, scope: scope),
-              const SizedBox(height: AppSpacing.s28),
+              const SizedBox(height: AppSpacing.s24),
               _Totals(report: value),
-              const SizedBox(height: AppSpacing.s28),
+              const SizedBox(height: AppSpacing.s24),
               _Preview(
                 report: value,
                 loading: report.isLoading,
+                search: search,
                 onClearFilters: onClearFilters,
               ),
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// The head of the invoices behind the totals: its label, then the search
+/// that narrows them (and the totals above).
+class _SearchSection extends StatelessWidget {
+  const _SearchSection({required this.search, this.summary});
+
+  final Widget search;
+
+  /// How many invoices match, once the server has answered.
+  final String? summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final count = summary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const AppGroupLabel('Matching invoices'),
+        search,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s4,
+            AppSpacing.s8,
+            AppSpacing.s4,
+            0,
+          ),
+          child: Text(
+            'Search narrows the totals above too.',
+            style: AppTypography.helper(theme),
+          ),
+        ),
+        if (count != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s4,
+              AppSpacing.s12,
+              AppSpacing.s4,
+              0,
+            ),
+            child: Text(count, style: theme.textTheme.bodyMedium),
+          ),
       ],
     );
   }
@@ -432,6 +587,15 @@ class _Hero extends ConsumerWidget {
       semanticsLabel: 'Net invoiced, ${formatMoney(report.totals.netInvoiced)}',
       helper: 'Original invoiced less posted credits.',
       pills: [scope, 'Generated ${generated.split(', ').last}'],
+      // Net is the original less posted credits, so the bar is those two
+      // server totals side by side. Skipped when they can't be compared.
+      chart: CompositionBar(
+        total: report.totals.originalInvoiced,
+        part: report.totals.credits,
+        title: 'Share of original invoiced',
+        restLabel: 'Kept as net',
+        partLabel: 'Credited',
+      ),
       actionLabel: !visible
           ? null
           : state.busy
@@ -463,10 +627,12 @@ class _Hero extends ConsumerWidget {
               child: message == null
                   ? const SizedBox.shrink()
                   : Container(
-                      margin: const EdgeInsets.only(top: 8),
-                      padding: const EdgeInsets.all(8),
+                      margin: const EdgeInsets.only(top: AppSpacing.s8),
+                      padding: const EdgeInsets.all(AppSpacing.s12),
                       decoration: BoxDecoration(
-                        color: neutral ? colors.surface : colors.errorContainer,
+                        color: neutral
+                            ? colors.surfaceContainer
+                            : colors.errorContainer,
                         borderRadius: AppRadii.tileRadius,
                       ),
                       child: Text(
@@ -502,11 +668,7 @@ class _Totals extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text('Amounts', style: AppTypography.sectionTitle(theme)),
-        ),
-        const SizedBox(height: AppSpacing.s12),
+        const AppGroupLabel('Amounts'),
         UnifiedKpiCard(
           items: [
             _kpi('Original invoiced', t.originalInvoiced, 'Before credits'),
@@ -519,9 +681,9 @@ class _Totals extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.s28),
+        const SizedBox(height: AppSpacing.s24),
+        const AppGroupLabel('Invoice counts'),
         GroupedListCard(
-          title: 'Invoice counts',
           children: [
             _Count('Matching records', formatCount(t.recordCount)),
             _Count('Issued', formatCount(t.issuedCount)),
@@ -530,17 +692,29 @@ class _Totals extends StatelessWidget {
             _Count('Cancelled', formatCount(t.cancelledCount)),
           ],
         ),
-        const SizedBox(height: AppSpacing.s12),
-        Text(
-          'Drafts, voided and cancelled invoices and historical imports are '
-          'not counted in the amounts.',
-          style: AppTypography.helper(theme),
-        ),
-        const SizedBox(height: AppSpacing.s4),
-        Text(
-          'Generated ${formatManilaInstant(report.generatedAt)} '
-          'Philippine time.',
-          style: AppTypography.helper(theme),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s4,
+            AppSpacing.s8,
+            AppSpacing.s4,
+            0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Drafts, voided and cancelled invoices and historical '
+                'imports are not counted in the amounts.',
+                style: AppTypography.helper(theme),
+              ),
+              const SizedBox(height: AppSpacing.s4),
+              Text(
+                'Generated ${formatManilaInstant(report.generatedAt)} '
+                'Philippine time.',
+                style: AppTypography.helper(theme),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -567,8 +741,10 @@ class _Count extends StatelessWidget {
           child: Row(
             children: [
               Expanded(child: Text(label, style: theme.textTheme.bodyLarge)),
-              const SizedBox(width: 12),
-              Flexible(
+              const SizedBox(width: AppSpacing.s12),
+              // The figure sits at the row's right edge.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
                 child: Text(
                   value,
                   textAlign: TextAlign.end,
@@ -589,11 +765,13 @@ class _Preview extends ConsumerStatefulWidget {
   const _Preview({
     required this.report,
     required this.loading,
+    required this.search,
     required this.onClearFilters,
   });
 
   final DashboardReport report;
   final bool loading;
+  final Widget search;
   final VoidCallback? onClearFilters;
 
   @override
@@ -605,7 +783,6 @@ class _PreviewState extends ConsumerState<_Preview> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final report = widget.report;
     final count = report.totals.recordCount;
     final rows = report.rows;
@@ -626,15 +803,7 @@ class _PreviewState extends ConsumerState<_Preview> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Matching invoices',
-            style: AppTypography.sectionTitle(theme),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s4),
-        Text(summary, style: theme.textTheme.bodyMedium),
+        _SearchSection(search: widget.search, summary: summary),
         const SizedBox(height: AppSpacing.s12),
         if (count == 0)
           AppEmptyState(

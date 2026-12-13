@@ -2,14 +2,17 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
+import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/security/data/security_repository.dart';
 import 'package:mobile/features/security/domain/security_failure.dart';
 import 'package:mobile/features/security/presentation/providers/security_overview_provider.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 /// Email two-factor on or off (AC2, AC3). Both need an emailed code first;
@@ -167,85 +170,90 @@ class _TwoFactorCardState extends ConsumerState<TwoFactorCard> {
     final canSend = widget.enabled && !_busy && _cooldownSeconds <= 0;
     final wait = _cooldownSeconds > 0 ? ' in $_cooldownSeconds s' : '';
 
+    final error = _error;
+
+    // UIUX-P5: the state first, as an icon and words; then the one step
+    // that changes it.
     return FormSection(
       title: 'Email two-factor authentication',
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
+        Row(
           children: [
-            Text(widget.isOn ? 'Status: on' : 'Status: off'),
-            if (step != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _codeAccepted
-                    ? 'Code accepted. Enter your current password to finish.'
-                    : 'We emailed a 6-digit code to $email. It expires in '
-                          '5 minutes.',
+            AppAvatar(
+              icon: widget.isOn
+                  ? Icons.verified_user_outlined
+                  : Icons.shield_outlined,
+            ),
+            const SizedBox(width: AppSpacing.s12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.isOn ? 'Status: on' : 'Status: off',
+                    style: AppTypography.rowTitle(theme),
+                  ),
+                  Text(
+                    widget.isOn
+                        ? 'Signing in asks for a code sent to your email.'
+                        : 'Signing in asks only for your password.',
+                    style: AppTypography.helper(theme),
+                  ),
+                ],
               ),
-              if (!_codeAccepted) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _code,
-                  enabled: !_busy,
-                  keyboardType: TextInputType.number,
-                  autofillHints: const [AutofillHints.oneTimeCode],
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: '6-digit code',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-              if (step == TwoFactorPurpose.disable) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _password,
-                  enabled: !_busy,
-                  obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  autofillHints: const [AutofillHints.password],
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Password to turn it off',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _error!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
+            ),
+          ],
+        ),
+        if (step != null) ...[
+          Text(
+            _codeAccepted
+                ? 'Code accepted. Enter your current password to finish.'
+                : 'We emailed a 6-digit code to $email. It expires in '
+                      '5 minutes.',
+          ),
+          if (!_codeAccepted)
+            CodeField(
+              controller: _code,
+              enabled: !_busy,
+              onChanged: (_) => setState(() {}),
+            ),
+          if (step == TwoFactorPurpose.disable)
+            TextField(
+              controller: _password,
+              enabled: !_busy,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              autofillHints: const [AutofillHints.password],
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Password to turn it off',
               ),
-            ],
-            const SizedBox(height: 16),
-            if (step == null)
-              AppButton(
-                onPressed: canSend
-                    ? () => _send(
-                        widget.isOn
-                            ? TwoFactorPurpose.disable
-                            : TwoFactorPurpose.enable,
-                      )
-                    : null,
-                isLoading: _busy,
-                child: Text(
-                  widget.isOn ? 'Turn off two-factor' : 'Turn on two-factor',
-                ),
-              )
-            else ...[
+            ),
+        ],
+        if (error != null) FormErrorBanner(message: error),
+        if (step == null)
+          // Tonal: the screen's filled action is Change password.
+          AppButton(
+            isSecondary: true,
+            onPressed: canSend
+                ? () => _send(
+                    widget.isOn
+                        ? TwoFactorPurpose.disable
+                        : TwoFactorPurpose.enable,
+                  )
+                : null,
+            isLoading: _busy,
+            child: Text(
+              widget.isOn ? 'Turn off two-factor' : 'Turn on two-factor',
+            ),
+          )
+        else
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
               AppButton(
                 onPressed: _canConfirm ? _confirm : null,
                 isLoading: _busy,
@@ -255,6 +263,7 @@ class _TwoFactorCardState extends ConsumerState<TwoFactorCard> {
                       : 'Confirm and turn off',
                 ),
               ),
+              const SizedBox(height: AppSpacing.s4),
               TextButton(
                 onPressed: canSend ? () => _send(step) : null,
                 child: Text('Resend code$wait'),
@@ -269,8 +278,7 @@ class _TwoFactorCardState extends ConsumerState<TwoFactorCard> {
                 child: const Text('Cancel'),
               ),
             ],
-          ],
-        ),
+          ),
       ],
     );
   }

@@ -7,7 +7,9 @@ import 'package:mobile/features/security/data/security_repository.dart';
 import 'package:mobile/features/security/domain/security_failure.dart';
 import 'package:mobile/features/security/presentation/providers/security_overview_provider.dart';
 import 'package:mobile/features/auth/presentation/widgets/password_checklist.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 /// A voluntary password change (AC1). The server decides; its rejection is
@@ -98,70 +100,58 @@ class _ChangePasswordCardState extends ConsumerState<ChangePasswordCard> {
     String label,
     String hint, {
     String? errorText,
-  }) => Padding(
-    padding: const EdgeInsets.only(top: 12),
-    child: TextField(
-      controller: controller,
-      obscureText: !_show,
-      enableSuggestions: false,
-      autocorrect: false,
-      enabled: !_saving,
-      autofillHints: [hint],
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
-        labelText: label,
-        errorText: errorText,
-        border: const OutlineInputBorder(),
-      ),
+  }) => TextField(
+    controller: controller,
+    obscureText: !_show,
+    enableSuggestions: false,
+    autocorrect: false,
+    enabled: !_saving,
+    autofillHints: [hint],
+    onChanged: (_) => setState(() {}),
+    decoration: InputDecoration(
+      labelText: label,
+      errorText: errorText,
+      errorMaxLines: 3,
     ),
   );
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final mismatch = _confirm.text.isNotEmpty && _next.text != _confirm.text;
+    final error = _error;
+    // UIUX-P5: what it does under the title, the rules under the field
+    // they describe, the error as an icon and words.
     return FormSection(
       title: 'Change password',
+      description: 'Changing it signs out your other sessions.',
       children: [
+        _field(_current, 'Current password', AutofillHints.password),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Changing it signs out your other sessions.'),
-            _field(_current, 'Current password', AutofillHints.password),
             _field(_next, 'New password', AutofillHints.newPassword),
-            _field(
-              _confirm,
-              'Confirm new password',
-              AutofillHints.newPassword,
-              errorText: mismatch ? 'The passwords do not match.' : null,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show passwords'),
-              value: _show,
-              onChanged: (value) => setState(() => _show = value),
-            ),
+            const SizedBox(height: AppSpacing.s8),
             PasswordChecklist(password: _next.text),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _error!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            AppButton(
-              onPressed: _canSubmit ? _submit : null,
-              isLoading: _saving,
-              child: const Text('Change password'),
-            ),
           ],
+        ),
+        _field(
+          _confirm,
+          'Confirm new password',
+          AutofillHints.newPassword,
+          errorText: mismatch ? 'The passwords do not match.' : null,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show passwords'),
+          value: _show,
+          onChanged: (value) => setState(() => _show = value),
+        ),
+        if (error != null) FormErrorBanner(message: error),
+        AppButton(
+          onPressed: _canSubmit ? _submit : null,
+          isLoading: _saving,
+          child: const Text('Change password'),
         ),
       ],
     );

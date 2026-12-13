@@ -1,15 +1,14 @@
 import 'dart:async';
 
-import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
-import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 
 /// The emailed sign-in code for an account with two-factor (ACC-1, M01, G02).
 ///
@@ -141,64 +140,53 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final email = ref.watch(secondFactorChallengeProvider);
     final canResend = !_sending && _cooldownSeconds <= 0;
     final resendLabel = _cooldownSeconds > 0
         ? 'Resend code in $_cooldownSeconds s'
         : 'Resend code';
 
+    final error = _error;
+
+    // UIUX-P5: "check your email" (Wise, Stripe): what was sent and where,
+    // then one real field for the code, so paste and autofill work.
     return AuthShell(
-      appBar: const AppCompactHeader.sub(title: 'Verify it’s you'),
+      appBar: authBar(),
       children: [
-        Icon(
-          Icons.mark_email_read_outlined,
-          size: 56,
-          color: BrandColors.accentInk(theme.colorScheme),
-          semanticLabel: 'Email',
+        const Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: AppAvatar(icon: Icons.mark_email_read_outlined, size: 56),
         ),
-        const SizedBox(height: 16),
-        Text(
-          _sent
+        const SizedBox(height: AppSpacing.s24),
+        AuthHeading(
+          'Verify it’s you',
+          subtitle: _sent
               ? 'We emailed a 6-digit code to ${email ?? 'your address'}. '
                     'It expires in 5 minutes.'
               : 'Sending a 6-digit code to ${email ?? 'your address'}…',
-          style: theme.textTheme.bodyLarge,
-          textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: AppSpacing.s32),
         AuthCard(
           children: [
-            TextField(
+            CodeField(
               controller: _code,
               focusNode: _codeFocus,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.oneTimeCode],
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
-              ],
-              decoration: const InputDecoration(
-                labelText: '6-digit code',
-                border: OutlineInputBorder(),
-              ),
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _verify(),
             ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              AuthError(_error!),
+            if (error != null) ...[
+              const SizedBox(height: AppSpacing.s16),
+              AuthError(error),
             ],
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.s24),
         AppButton(
           onPressed: _code.text.length == 6 && !_verifying ? _verify : null,
           isLoading: _verifying,
           child: const Text('Verify'),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.s8),
         TextButton(
           style: authLinkStyle,
           onPressed: canResend ? _send : null,

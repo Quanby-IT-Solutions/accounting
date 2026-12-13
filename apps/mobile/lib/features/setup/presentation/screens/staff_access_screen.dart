@@ -12,6 +12,8 @@ import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 
 /// Opens [StaffAccessScreen] from User Management; nothing without that page.
 class StaffAccessEntry extends ConsumerWidget {
@@ -27,6 +29,7 @@ class StaffAccessEntry extends ConsumerWidget {
       children: [
         EntityRowTile(
           title: 'Pages and branch access',
+          subtitle: 'What each person can open',
           icon: Icons.rule,
           showChevron: true,
           onTap: () => Navigator.of(context).push<void>(
@@ -65,11 +68,6 @@ class _StaffAccessScreenState extends ConsumerState<StaffAccessScreen> {
     if (done != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
     }
-  }
-
-  static String _initials(String name) {
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    return words.take(2).map((w) => w.characters.first.toUpperCase()).join();
   }
 
   @override
@@ -135,19 +133,17 @@ class _StaffAccessScreenState extends ConsumerState<StaffAccessScreen> {
         )
       else
         GroupedListCard(
-          dividerIndent: 72,
+          dividerIndent: setupRowIndent(context),
           children: [
             for (final user in shown)
               EntityRowTile(
                 onTap: () => _open(user.id),
-                initials: _initials(user.name),
+                initials: AppAvatar.initialsOf(user.name),
                 title: user.name,
                 subtitle: user.email,
                 subtitleLines: 2,
-                thirdLine: [
-                  user.role.label,
-                  if (user.isSuspended) 'Inactive',
-                ].join(' · '),
+                thirdLine: user.role.label,
+                status: user.isSuspended ? 'Inactive' : null,
                 showChevron: true,
               ),
           ],

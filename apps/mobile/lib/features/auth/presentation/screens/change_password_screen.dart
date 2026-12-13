@@ -1,4 +1,4 @@
-import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
@@ -84,38 +84,30 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
     required List<String> autofillHints,
     TextInputAction action = TextInputAction.next,
     String? errorText,
-  }) {
-    return TextField(
-      controller: controller,
-      obscureText: hidden,
-      enabled: !_saving,
-      autofillHints: autofillHints,
-      textInputAction: action,
-      onChanged: (_) => setState(() {}),
-      onSubmitted: action == TextInputAction.done ? (_) => _submit() : null,
-      decoration: InputDecoration(
-        labelText: label,
-        errorText: errorText,
-        border: const OutlineInputBorder(),
-        suffixIcon: IconButton(
-          tooltip: hidden ? 'Show $label' : 'Hide $label',
-          icon: Icon(hidden ? Icons.visibility_off : Icons.visibility),
-          onPressed: onToggle,
-        ),
-      ),
-    );
-  }
+    String? helperText,
+  }) => AuthField(
+    controller: controller,
+    label: label,
+    hidden: hidden,
+    onToggleHidden: onToggle,
+    enabled: !_saving,
+    autofillHints: autofillHints,
+    action: action,
+    onChanged: (_) => setState(() {}),
+    onSubmitted: action == TextInputAction.done ? (_) => _submit() : null,
+    errorText: errorText,
+    helperText: helperText,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final mismatch = _confirm.text.isNotEmpty && !_matches;
+    final error = _error;
 
+    // UIUX-P5: the sign-in template. No way back in the bar: the only exit
+    // is Sign out, under the one action.
     return Scaffold(
-      appBar: const AppCompactHeader.sub(
-        title: 'Set a new password',
-        implyLeading: false,
-      ),
+      appBar: authBar(implyLeading: false),
       body: SafeArea(
         child: ActionFooterLayout(
           actions: [
@@ -124,7 +116,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
               isLoading: _saving,
               child: const Text('Save new password'),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.s4),
             TextButton(
               style: authLinkStyle,
               onPressed: _saving
@@ -134,56 +126,64 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             ),
           ],
           builder: (context, inline) => SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Center(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s24,
+              AppSpacing.s8,
+              AppSpacing.s24,
+              AppSpacing.s24,
+            ),
+            child: Align(
+              alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: authMaxWidth),
                 child: AutofillGroup(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        'Your administrator requires a new password before '
-                        'you continue. Enter the password you signed in with, '
-                        'then choose a new one.',
-                        style: theme.textTheme.bodyLarge,
+                      const AuthHeading(
+                        'Set a new password',
+                        subtitle:
+                            'Your administrator requires a new password '
+                            'before you continue.',
                       ),
-                      const SizedBox(height: 16),
-                      FormSection(
-                        title: 'Password',
-                        children: [
-                          _passwordField(
-                            controller: _current,
-                            label: 'Current password',
-                            hidden: _hideCurrent,
-                            onToggle: () =>
-                                setState(() => _hideCurrent = !_hideCurrent),
-                            autofillHints: const [AutofillHints.password],
-                          ),
-                          _passwordField(
-                            controller: _next,
-                            label: 'New password',
-                            hidden: _hideNext,
-                            onToggle: () =>
-                                setState(() => _hideNext = !_hideNext),
-                            autofillHints: const [AutofillHints.newPassword],
-                          ),
-                          PasswordChecklist(password: _next.text),
-                          _passwordField(
-                            controller: _confirm,
-                            label: 'Confirm new password',
-                            hidden: _hideConfirm,
-                            onToggle: () =>
-                                setState(() => _hideConfirm = !_hideConfirm),
-                            autofillHints: const [AutofillHints.newPassword],
-                            action: TextInputAction.done,
-                            errorText: mismatch
-                                ? 'The passwords do not match.'
-                                : null,
-                          ),
-                          if (_error != null) AuthError(_error!),
-                        ],
+                      const SizedBox(height: AppSpacing.s32),
+                      _passwordField(
+                        controller: _current,
+                        label: 'Current password',
+                        hidden: _hideCurrent,
+                        onToggle: () =>
+                            setState(() => _hideCurrent = !_hideCurrent),
+                        autofillHints: const [AutofillHints.password],
+                        helperText: 'The password you signed in with.',
                       ),
+                      const SizedBox(height: AppSpacing.s16),
+                      _passwordField(
+                        controller: _next,
+                        label: 'New password',
+                        hidden: _hideNext,
+                        onToggle: () => setState(() => _hideNext = !_hideNext),
+                        autofillHints: const [AutofillHints.newPassword],
+                      ),
+                      // The rules sit under the field they describe.
+                      const SizedBox(height: AppSpacing.s8),
+                      PasswordChecklist(password: _next.text),
+                      const SizedBox(height: AppSpacing.s16),
+                      _passwordField(
+                        controller: _confirm,
+                        label: 'Confirm new password',
+                        hidden: _hideConfirm,
+                        onToggle: () =>
+                            setState(() => _hideConfirm = !_hideConfirm),
+                        autofillHints: const [AutofillHints.newPassword],
+                        action: TextInputAction.done,
+                        errorText: mismatch
+                            ? 'The passwords do not match.'
+                            : null,
+                      ),
+                      if (error != null) ...[
+                        const SizedBox(height: AppSpacing.s16),
+                        AuthError(error),
+                      ],
                       ...inline,
                     ],
                   ),

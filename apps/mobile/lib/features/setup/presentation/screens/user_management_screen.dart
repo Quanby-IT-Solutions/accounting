@@ -13,9 +13,11 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
-import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 enum _Status {
   all('All'),
@@ -79,81 +81,57 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
       Capability.setupUserManage,
       revalidation: ref.watch(resumeRevalidationProvider),
     );
+    final offered =
+        availability != ActionAvailability.hidden &&
+        availability != ActionAvailability.readOnly;
+    final enabled = availability == ActionAvailability.enabled;
+    final reason = enabled
+        ? null
+        : disabledReason(availability) ??
+              'Only a company Admin can manage users.';
     final users = ref.watch(staffUsersProvider);
     return switch (users) {
-      AsyncData(:final value) => RefreshIndicator(
-        color: BrandColors.accentInk(Theme.of(context).colorScheme),
-        onRefresh: () => ref.refresh(staffUsersProvider.future),
-        child: ListView(
-          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
-          children: [
-            if (availability != ActionAvailability.hidden &&
-                availability != ActionAvailability.readOnly)
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                ),
-                onPressed: availability == ActionAvailability.enabled
-                    ? () => _open(null)
-                    : null,
-                icon: const Icon(Icons.person_add),
-                label: const Text('Add user'),
+      // UIUX-P5: search first, the role and status chips on one line, the
+      // people as one hairline group, and "Add user" in the bar under it.
+      AsyncData(:final value) => ActionFooterLayout(
+        actions: [
+          if (offered)
+            SetupAddBar(
+              label: 'Add user',
+              icon: Icons.person_add_outlined,
+              onPressed: enabled ? () => _open(null) : null,
+              reason: reason,
+            ),
+        ],
+        builder: (context, inline) => RefreshIndicator(
+          color: BrandColors.accentInk(theme.colorScheme),
+          onRefresh: () => ref.refresh(staffUsersProvider.future),
+          child: ListView(
+            padding: AppLayout.scrollPadding(
+              context,
+              const EdgeInsets.all(AppSpacing.s16),
+            ),
+            children: [
+              // Large text or a short screen: the action leads the list.
+              ...inline.reversed,
+              ListSearchField(
+                controller: _search,
+                labelText: 'Search users',
+                onChanged: (_) => setState(() {}),
               ),
-            if (availability != ActionAvailability.enabled) ...[
-              const SizedBox(height: 8),
-              Text(
-                disabledReason(availability) ??
-                    'Only a company Admin can manage users.',
-                style: AppTypography.helper(theme),
-              ),
+              const SizedBox(height: AppSpacing.s8),
+              _filters(theme, value),
+              if (reason != null && !offered) ...[
+                const SizedBox(height: AppSpacing.s8),
+                SetupNote(reason),
+              ],
+              const SizedBox(height: AppSpacing.s12),
+              // Staff page grants and branch (SET-10).
+              const StaffAccessEntry(),
+              const SizedBox(height: AppSpacing.s16),
+              ..._rows(theme, value, workspace.userId),
             ],
-            const SizedBox(height: 12),
-            // Staff page grants and branch (SET-10).
-            const StaffAccessEntry(),
-            const SizedBox(height: 12),
-            ListSearchField(
-              controller: _search,
-              labelText: 'Search users',
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final role in const [
-                  null,
-                  StaffRole.admin,
-                  StaffRole.accountant,
-                ])
-                  ChoiceChip(
-                    key: ValueKey('role-${role?.name ?? 'all'}'),
-                    label: Text(
-                      '${role?.label ?? 'All roles'} '
-                      '(${value.where((u) => _matches(u, role, _status)).length})',
-                    ),
-                    selected: _role == role,
-                    onSelected: (_) => setState(() => _role = role),
-                  ),
-              ],
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final status in _Status.values)
-                  ChoiceChip(
-                    key: ValueKey('status-${status.name}'),
-                    label: Text(
-                      '${status.label} '
-                      '(${value.where((u) => _matches(u, _role, status)).length})',
-                    ),
-                    selected: _status == status,
-                    onSelected: (_) => setState(() => _status = status),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ..._rows(value, workspace.userId),
-          ],
+          ),
         ),
       ),
       AsyncError(:final error) => StateView(
@@ -163,6 +141,54 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
       _ => const StateView(ViewState.loading),
     };
   }
+
+  /// Role, then status, on one line that scrolls sideways. Each chip
+  /// counts the rows it would show; the chosen one carries a check.
+  Widget _filters(ThemeData theme, List<StaffUser> users) =>
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final role in const [
+              null,
+              StaffRole.admin,
+              StaffRole.accountant,
+            ]) ...[
+              ChoiceChip(
+                key: ValueKey('role-${role?.name ?? 'all'}'),
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                label: Text(
+                  '${role?.label ?? 'All roles'} '
+                  '(${users.where((u) => _matches(u, role, _status)).length})',
+                ),
+                selected: _role == role,
+                onSelected: (_) => setState(() => _role = role),
+              ),
+              const SizedBox(width: AppSpacing.s8),
+            ],
+            SizedBox(
+              height: AppSpacing.s24,
+              child: VerticalDivider(
+                width: AppSpacing.s8,
+                color: theme.colorScheme.outlineVariant,
+              ),
+            ),
+            for (final status in _Status.values) ...[
+              const SizedBox(width: AppSpacing.s8),
+              ChoiceChip(
+                key: ValueKey('status-${status.name}'),
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                label: Text(
+                  '${status.label} '
+                  '(${users.where((u) => _matches(u, _role, status)).length})',
+                ),
+                selected: _status == status,
+                onSelected: (_) => setState(() => _status = status),
+              ),
+            ],
+          ],
+        ),
+      );
 
   /// Whether [user] is listed under [role] and [status] with the current
   /// search, so each chip counts the rows it would show.
@@ -180,7 +206,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
         ].any((v) => v.toLowerCase().contains(query));
   }
 
-  List<Widget> _rows(List<StaffUser> users, String selfId) {
+  List<Widget> _rows(ThemeData theme, List<StaffUser> users, String selfId) {
     final shown = users.where((u) => _matches(u, _role, _status)).toList();
     if (shown.isEmpty) {
       final filtered =
@@ -200,13 +226,27 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
       ];
     }
     return [
+      Padding(
+        padding: const EdgeInsets.only(
+          left: AppSpacing.s4,
+          bottom: AppSpacing.s8,
+        ),
+        child: Semantics(
+          liveRegion: true,
+          container: true,
+          child: Text(
+            'Showing ${shown.length} of ${countNoun(users.length, 'user')}',
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+      ),
       GroupedListCard(
-        dividerIndent: 72,
+        dividerIndent: setupRowIndent(context),
         children: [
           for (final user in shown)
             EntityRowTile(
               onTap: () => _open(user),
-              icon: Icons.person_outline,
+              initials: AppAvatar.initialsOf(user.name),
               title: user.id == selfId ? '${user.name} (you)' : user.name,
               subtitle: user.email,
               subtitleLines: 2,
@@ -215,16 +255,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                 if (user.position.isNotEmpty) user.position,
                 if (user.locked) 'Locked',
               ].join(' · '),
-              footer: [
-                if (user.isSuspended)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: StatusPill('Inactive'),
-                    ),
-                  ),
-              ],
+              // Only what needs noticing: an active account has no pill.
+              status: user.isSuspended ? 'Inactive' : null,
             ),
         ],
       ),

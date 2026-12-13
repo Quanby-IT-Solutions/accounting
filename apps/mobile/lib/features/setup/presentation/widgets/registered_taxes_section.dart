@@ -36,29 +36,41 @@ class RegisteredTaxesSection extends StatelessWidget {
       children: [
         Semantics(
           header: true,
-          child: Text('Registered taxes', style: theme.textTheme.titleMedium),
+          child: Text(
+            'Registered taxes',
+            style: AppTypography.groupLabel(theme),
+          ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpacing.s4),
         Text(
           'As printed on the Certificate of Registration. Up to '
           '$maxRegisteredTaxes entries.',
-          style: theme.textTheme.bodySmall,
+          style: AppTypography.helper(theme),
         ),
         if (errors['registeredTaxTypes'] case final text?)
           Text(text, style: error),
         if (rows.isEmpty) ...[
-          const SizedBox(height: 8),
-          const Text('No registered taxes'),
+          const SizedBox(height: AppSpacing.s8),
+          Text('No registered taxes', style: AppTypography.helper(theme)),
         ],
         for (final (index, row) in rows.indexed)
           Padding(
             key: ValueKey(row.id),
             padding: const EdgeInsets.only(top: 12),
+            // An entry inside the section: a hairline tile, one step in.
             child: Material(
               color: theme.colorScheme.surface,
-              borderRadius: AppRadii.tileRadius,
+              shape: RoundedRectangleBorder(
+                borderRadius: AppRadii.tileRadius,
+                side: AppSurfaces.hairline(theme.colorScheme),
+              ),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s12,
+                  AppSpacing.s4,
+                  AppSpacing.s12,
+                  AppSpacing.s12,
+                ),
                 child: Column(
                   children: [
                     Row(
@@ -66,7 +78,7 @@ class RegisteredTaxesSection extends StatelessWidget {
                         Expanded(
                           child: Text(
                             'Registered tax ${index + 1}',
-                            style: theme.textTheme.titleSmall,
+                            style: AppTypography.rowTitle(theme),
                           ),
                         ),
                         if (canChange)
@@ -88,7 +100,7 @@ class RegisteredTaxesSection extends StatelessWidget {
                       Text(text, style: error),
                     for (final (key, label, maxLength) in registeredTaxColumns)
                       Padding(
-                        padding: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.only(top: AppSpacing.s12),
                         child: key == 'filingStartDate'
                             ? CalendarDateField(
                                 key: ValueKey('${row.id}.$key'),
@@ -133,7 +145,7 @@ class RegisteredTaxesSection extends StatelessWidget {
             ),
           ),
         if (canChange) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s12),
           OutlinedButton.icon(
             onPressed: enabled && rows.length < maxRegisteredTaxes
                 ? onAdd
@@ -144,7 +156,7 @@ class RegisteredTaxesSection extends StatelessWidget {
           if (rows.length >= maxRegisteredTaxes)
             Text(
               'The list is full ($maxRegisteredTaxes entries).',
-              style: theme.textTheme.bodySmall,
+              style: AppTypography.helper(theme),
             ),
         ],
       ],

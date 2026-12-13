@@ -43,8 +43,8 @@ class AppButton extends StatelessWidget {
       child: FilledButton(
         onPressed: isLoading ? null : onPressed,
         style: FilledButton.styleFrom(
-          // At least 52 dp; taller when large text wraps.
-          minimumSize: const Size(48, 52),
+          // At least 56 dp (UIUX-P5); taller when large text wraps.
+          minimumSize: const Size(48, AppSizes.control),
           backgroundColor: color,
           foregroundColor: onColor,
           // While loading the button keeps its colour under the spinner.
@@ -54,7 +54,7 @@ class AppButton extends StatelessWidget {
           disabledForegroundColor: isLoading
               ? onColor
               : theme.colorScheme.onSurfaceVariant,
-          shape: RoundedRectangleBorder(borderRadius: AppRadii.fieldRadius),
+          shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.s24,
             vertical: AppSpacing.s12,
@@ -104,7 +104,7 @@ class AppTextButton extends StatelessWidget {
       style: TextButton.styleFrom(
         foregroundColor: BrandColors.accentInk(theme.colorScheme),
         minimumSize: const Size(48, 48), // Accessibility minimum
-        shape: RoundedRectangleBorder(borderRadius: AppRadii.smallRadius),
+        shape: const StadiumBorder(),
         textStyle: theme.textTheme.bodyLarge?.copyWith(
           fontWeight: FontWeight.w600,
         ),

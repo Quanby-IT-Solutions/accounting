@@ -53,7 +53,7 @@ class SectionedFormLayout extends StatelessWidget {
                 children: [
                   if (top != null) ...[top, const SizedBox(height: 16)],
                   for (var i = 0; i < sections.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 16),
+                    if (i > 0) const SizedBox(height: AppSpacing.s24),
                     sections[i],
                   ],
                   if (!pinned && bottom != null) ...[
@@ -91,8 +91,8 @@ class FormSection extends StatelessWidget {
     final note = description;
     // Material, not a plain box: list tiles inside paint their ink on it.
     return Material(
-      color: theme.colorScheme.surfaceContainer,
-      borderRadius: AppRadii.cardRadius,
+      color: AppSurfaces.cardFill(theme.colorScheme),
+      shape: AppSurfaces.cardShape(theme.colorScheme),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.s16),
         child: Column(
@@ -103,10 +103,7 @@ class FormSection extends StatelessWidget {
               header: true,
               child: Text(
                 title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: AppTypography.sectionTitle(theme).copyWith(fontSize: 17),
               ),
             ),
             if (note != null) ...[
@@ -174,7 +171,7 @@ class StickyFormFooter extends StatelessWidget {
                 Expanded(
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
+                      minimumSize: const Size.fromHeight(AppSizes.control),
                     ),
                     onPressed: busy ? null : onSecondary,
                     child: Text(secondary),
@@ -186,7 +183,7 @@ class StickyFormFooter extends StatelessWidget {
                 flex: secondary == null ? 1 : 2,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
+                    minimumSize: const Size.fromHeight(AppSizes.control),
                   ),
                   onPressed: busy ? null : onPrimary,
                   child: busy

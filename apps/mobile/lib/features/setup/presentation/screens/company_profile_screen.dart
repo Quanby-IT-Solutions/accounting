@@ -18,6 +18,8 @@ import 'package:mobile/features/setup/presentation/providers/setup_readiness_pro
 import 'package:mobile/features/setup/presentation/widgets/company_logo_section.dart';
 import 'package:mobile/features/setup/presentation/widgets/registered_taxes_section.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -201,6 +203,22 @@ const _permitColumns = {
 
 final _allFields = [for (final (_, fields) in companySections) ...fields];
 
+/// The groups in the order the screen shows them (UIUX-P5): tax relief sits
+/// with registration and tax, above the permits.
+const _shownOrder = [
+  'Identity',
+  'Address and contact',
+  'Registration',
+  'Tax status and issuing scope',
+  'Tax relief',
+  'Permits',
+];
+
+final _shownFields = [
+  for (final title in _shownOrder)
+    ...companySections.firstWhere((s) => s.$1 == title).$2,
+];
+
 /// The saved value of a choice field, matched to one of its choices the way
 /// the server reads it (case, `_` and `-` ignored); empty when none matches.
 String choiceValue(CompanyField field, String saved) {
@@ -359,7 +377,8 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
 
   /// Brings the first field in error into view and focuses it (U3).
   Future<void> _showFirstError() async {
-    final first = _allFields
+    // The first on screen: the sections' order, top to bottom.
+    final first = _shownFields
         .map((f) => f.key)
         .where(_errors.containsKey)
         .firstOrNull;
@@ -662,15 +681,15 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   }
 
   /// The fields of one [companySections] group. The TIN and its branch code
-  /// are one number, so they share a row where there is room.
+  /// are one number, so they share a row where both fit: at least
+  /// [_pairWidth] of room and text no larger than 1.3x. Narrower, they
+  /// stack, so neither label nor hint is squeezed.
   List<Widget> _group(
     String title, {
     required bool canEdit,
     required String databaseNotice,
   }) {
     final fields = companySections.firstWhere((s) => s.$1 == title).$2;
-    final media = MediaQuery.of(context);
-    final paired = media.size.width >= 360 && media.textScaler.scale(1) <= 1.3;
     Widget single(CompanyField field) =>
         _field(field, canEdit: canEdit, databaseNotice: databaseNotice);
     Widget part(String key, int flex) => Expanded(
@@ -680,28 +699,54 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         canEdit: canEdit,
         databaseNotice: databaseNotice,
         errorMaxLines: 6,
-        helperMaxLines: 4,
+        helperMaxLines: 6,
       ),
     );
     return [
       for (final field in fields)
-        if (paired && field.key == 'tin')
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              part('tin', 3),
-              const SizedBox(width: AppSpacing.s12),
-              part('branchCode', 2),
-            ],
+        if (field.key == 'tin')
+          LayoutBuilder(
+            builder: (context, box) {
+              final paired =
+                  box.maxWidth >= _pairWidth &&
+                  MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+              if (!paired) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    single(field),
+                    const SizedBox(height: AppSpacing.s16),
+                    single(fields.firstWhere((f) => f.key == 'branchCode')),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  part('tin', 3),
+                  const SizedBox(width: AppSpacing.s12),
+                  part('branchCode', 2),
+                ],
+              );
+            },
           )
-        else if (!(paired && field.key == 'branchCode'))
+        else if (field.key != 'branchCode')
           single(field),
     ];
   }
 
-  Widget _subheading(String title) => Semantics(
-    header: true,
-    child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+  /// The room a section needs to hold the TIN and its branch code side by
+  /// side: a 390 dp phone has it, a 360 dp one stacks them.
+  static const double _pairWidth = 320;
+
+  /// A label inside a section, above the fields it names.
+  Widget _subheading(String title) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.s8),
+    child: Semantics(
+      header: true,
+      child: Text(title, style: AppTypography.groupLabel(Theme.of(context))),
+    ),
   );
 
   @override
@@ -727,6 +772,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         : 'All changes saved';
     List<Widget> group(String title) =>
         _group(title, canEdit: canEdit, databaseNotice: databaseNotice);
+    const gap = SizedBox(height: AppSpacing.s24);
     return UnsavedChangesGuard(
       dirty: canChange && dirty,
       formName: 'company profile',
@@ -749,76 +795,43 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             ShellHeading(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  'Company Profile',
-                  style: theme.textTheme.headlineSmall,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'Company Profile',
+                    style: theme.textTheme.headlineSmall,
+                  ),
                 ),
               ),
             ),
             if (!canChange) ...[
-              const SizedBox(height: AppSpacing.s4),
               SetupStatusLine(status: status, dirty: dirty),
+              const SizedBox(height: AppSpacing.s8),
             ],
             if (availability != ActionAvailability.enabled) ...[
-              const SizedBox(height: AppSpacing.s8),
-              Text(
+              SetupNote(
                 disabledReason(availability) ??
                     'Your account can view this profile but not change it.',
-                style: theme.textTheme.bodySmall,
               ),
+              const SizedBox(height: AppSpacing.s12),
             ],
             if (widget.profile.empty) ...[
-              const SizedBox(height: AppSpacing.s8),
-              const Text(
+              const SetupNote(
                 'No company profile is saved for this workspace yet. Saving '
                 'creates it.',
               ),
+              const SizedBox(height: AppSpacing.s12),
             ],
             if (_banner case final banner?) ...[
-              const SizedBox(height: AppSpacing.s16),
               FormErrorBanner(
                 message: banner,
                 onShow: _errors.isEmpty ? null : _showFirstError,
               ),
+              const SizedBox(height: AppSpacing.s16),
             ],
-            const SizedBox(height: AppSpacing.s16),
-            FormSection(
-              title: 'Company',
-              children: [
-                ...group('Identity'),
-                _subheading('Address and contact'),
-                ...group('Address and contact'),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s16),
-            FormSection(
-              title: 'Registration & permits',
-              children: [
-                ...group('Registration'),
-                _subheading('Tax status and issuing scope'),
-                ...group('Tax status and issuing scope'),
-                _subheading('Permits'),
-                if (databaseNotice.isNotEmpty)
-                  Text(databaseNotice, style: theme.textTheme.bodySmall),
-                ...group('Permits'),
-                _subheading('Tax relief'),
-                ...group('Tax relief'),
-                RegisteredTaxesSection(
-                  rows: _taxes,
-                  errors: _errors,
-                  enabled: canEdit,
-                  canChange: canChange,
-                  onChanged: _setTaxes,
-                  onAdd: () => _setTaxes([
-                    ..._taxes,
-                    RegisteredTax(id: newIdempotencyKey()),
-                  ]),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s16),
+            // UIUX-P5: the header card, then the profile as sections.
             CompanyLogoSection(
               url: _logo,
               picked: _pickedLogo,
@@ -836,32 +849,60 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
                 _changed();
               },
             ),
-            const SizedBox(height: AppSpacing.s16),
+            gap,
+            FormSection(title: 'Company', children: group('Identity')),
+            gap,
+            FormSection(
+              title: 'Address and contact',
+              children: group('Address and contact'),
+            ),
+            gap,
+            FormSection(
+              title: 'Registration and tax',
+              children: [
+                ...group('Registration'),
+                _subheading('Tax status and issuing scope'),
+                ...group('Tax status and issuing scope'),
+                _subheading('Tax relief'),
+                ...group('Tax relief'),
+                RegisteredTaxesSection(
+                  rows: _taxes,
+                  errors: _errors,
+                  enabled: canEdit,
+                  canChange: canChange,
+                  onChanged: _setTaxes,
+                  onAdd: () => _setTaxes([
+                    ..._taxes,
+                    RegisteredTax(id: newIdempotencyKey()),
+                  ]),
+                ),
+              ],
+            ),
+            gap,
+            FormSection(
+              title: 'Permits',
+              children: [
+                if (databaseNotice.isNotEmpty) SetupNote(databaseNotice),
+                ...group('Permits'),
+              ],
+            ),
+            gap,
             FormSection(
               title: 'Software and provider',
               description: 'Managed by the platform. Read-only.',
               children: [
-                Column(
-                  children: [
-                    for (final (key, label) in const [
-                      ('softwareName', 'Software name'),
-                      ('softwareVersion', 'Software version'),
-                      (
-                        'posSupplierAccreditationNo',
-                        'Supplier accreditation number',
-                      ),
-                    ])
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(label),
-                        subtitle: Text(
-                          (managed[key] ?? '').isEmpty
-                              ? 'Not set'
-                              : managed[key]!,
-                        ),
-                      ),
-                  ],
-                ),
+                for (final (key, label) in const [
+                  ('softwareName', 'Software name'),
+                  ('softwareVersion', 'Software version'),
+                  (
+                    'posSupplierAccreditationNo',
+                    'Supplier accreditation number',
+                  ),
+                ])
+                  FactRow(
+                    label,
+                    (managed[key] ?? '').isEmpty ? 'Not set' : managed[key]!,
+                  ),
               ],
             ),
             ...inline,

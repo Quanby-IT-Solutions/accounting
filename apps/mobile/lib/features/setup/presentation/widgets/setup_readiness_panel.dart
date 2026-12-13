@@ -6,6 +6,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -152,6 +153,9 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
   }) {
     final theme = Theme.of(context);
     final names = readiness.missing.map((r) => r.label).toList();
+    final done = OnboardingStep.values
+        .where((s) => readiness.steps[s] == StepStatus.saved)
+        .length;
     return _card(
       theme,
       title: manage ? 'Finish invoice setup' : 'Invoicing is not set up yet',
@@ -169,20 +173,27 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
           const SizedBox(height: 8),
           Text(readOnlyReason, style: theme.textTheme.bodySmall),
         ],
-        const SizedBox(height: 12),
-        // Each step's status is also said in words below.
+        const SizedBox(height: AppSpacing.s12),
+        // UIUX-P5: a checklist. The bar is a picture of the count; the
+        // count and each step's status are also said in words.
         ExcludeSemantics(
-          child: LinearProgressIndicator(
-            value:
-                OnboardingStep.values
-                    .where((s) => readiness.steps[s] == StepStatus.saved)
-                    .length /
-                OnboardingStep.values.length,
-            borderRadius: AppRadii.smallRadius,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadii.circle),
+            child: LinearProgressIndicator(
+              value: done / OnboardingStep.values.length,
+              minHeight: 6,
+            ),
           ),
         ),
-        const SizedBox(height: 8),
-        for (final step in OnboardingStep.values)
+        const SizedBox(height: AppSpacing.s4),
+        Text(
+          '$done of ${OnboardingStep.values.length} steps saved',
+          style: AppTypography.helper(theme),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        for (final (index, step) in OnboardingStep.values.indexed) ...[
+          if (index > 0)
+            Divider(height: 1, color: theme.colorScheme.outlineVariant),
           _StepRow(
             step: step,
             status: readiness.steps[step]!,
@@ -190,36 +201,52 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
             busy: _busy,
             onSkip: () => _skip(step),
           ),
+        ],
         if (manage && readiness.missing.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(
-            'Still required before issuing',
-            style: theme.textTheme.titleSmall,
+          const SizedBox(height: AppSpacing.s12),
+          Semantics(
+            header: true,
+            child: Text(
+              'Still required before issuing',
+              style: AppTypography.groupLabel(theme),
+            ),
           ),
           for (final requirement in readiness.missing)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => context.go(requirement.route),
-                child: Text(requirement.label),
+            _ChecklistRow(
+              icon: Icons.error_outline,
+              hue: StatusHue.caution,
+              centered: true,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => context.go(requirement.route),
+                  child: Text(requirement.label),
+                ),
               ),
             ),
         ],
         if (manage && readiness.canFinishOnboarding) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.s12),
           FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+            ),
             onPressed: _busy ? null : _finish,
             child: const Text('Finish onboarding'),
           ),
         ],
         if (_error case final error?) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s8),
           Semantics(
             liveRegion: true,
-            child: Text(
-              error,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
+            child: _ChecklistRow(
+              icon: Icons.error_outline,
+              hue: StatusHue.danger,
+              child: Text(
+                error,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
               ),
             ),
           ),
@@ -233,9 +260,9 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
     required String title,
     required List<Widget> children,
   }) => Card(
-    margin: const EdgeInsets.only(top: 16),
+    margin: const EdgeInsets.only(top: AppSpacing.s16),
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -243,10 +270,7 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
             header: true,
             child: Text(
               title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-              ),
+              style: AppTypography.sectionTitle(theme).copyWith(fontSize: 17),
             ),
           ),
           const SizedBox(height: 8),
@@ -275,40 +299,87 @@ class _StepRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 4,
+    // An icon and the word for each state, never the colour alone.
+    final (icon, hue) = switch (status) {
+      StepStatus.saved => (Icons.check_circle, StatusHue.positive),
+      StepStatus.skipped => (Icons.remove_circle_outline, StatusHue.neutral),
+      StepStatus.needed => (Icons.error_outline, StatusHue.caution),
+    };
+    return _ChecklistRow(
+      icon: icon,
+      hue: hue,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Semantics(
             container: true,
             label: '${step.label}: ${status.label}',
             excludeSemantics: true,
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: '${step.label}: '),
-                  TextSpan(
-                    text: status.label,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-              style: theme.textTheme.bodyMedium,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(step.label, style: AppTypography.rowTitle(theme)),
+                Text(status.label, style: AppTypography.helper(theme)),
+              ],
             ),
           ),
+          // The fix sits on the row it fixes.
           if (manage && status != StepStatus.saved)
-            TextButton(
-              onPressed: () => context.go(step.route),
-              child: Text('Open ${step.label}'),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.s8,
+              children: [
+                TextButton(
+                  onPressed: () => context.go(step.route),
+                  child: Text('Open ${step.label}'),
+                ),
+                if (status == StepStatus.needed)
+                  OutlinedButton(
+                    onPressed: busy ? null : onSkip,
+                    child: const Text('Skip'),
+                  ),
+              ],
             ),
-          if (manage && status == StepStatus.needed)
-            OutlinedButton(
-              onPressed: busy ? null : onSkip,
-              child: const Text('Skip'),
-            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A checklist line: a state icon in its hue's ink, then the content.
+class _ChecklistRow extends StatelessWidget {
+  const _ChecklistRow({
+    required this.icon,
+    required this.hue,
+    required this.child,
+    this.centered = false,
+  });
+
+  final IconData icon;
+  final StatusHue hue;
+  final Widget child;
+
+  /// The icon sits beside the middle of a one-control row.
+  final bool centered;
+
+  @override
+  Widget build(BuildContext context) {
+    final (_, ink) = BrandColors.status(Theme.of(context).colorScheme, hue);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: centered ? 0 : AppSpacing.s8),
+      child: Row(
+        crossAxisAlignment: centered
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: centered ? 0 : 2),
+            child: ExcludeSemantics(child: Icon(icon, size: 20, color: ink)),
+          ),
+          const SizedBox(width: AppSpacing.s12),
+          Expanded(child: child),
         ],
       ),
     );

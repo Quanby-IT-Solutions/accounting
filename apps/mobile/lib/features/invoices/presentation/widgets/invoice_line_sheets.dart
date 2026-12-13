@@ -5,11 +5,13 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/invoices/data/inline_item.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// INV-11: the two sheets the editor's lines section opens besides the item
@@ -109,27 +111,19 @@ class _FreeTextLineSheetState extends ConsumerState<FreeTextLineSheet> {
         ref.watch(accessProvider).value?.can(Capability.invoiceDraftWrite) ??
         false;
     if (!allowed) return const StateView(ViewState.denied);
-    final theme = Theme.of(context);
-    return _SheetForm(
+    return SheetForm(
+      title: 'Free-text line',
+      subtitle:
+          'For something that isn\u2019t in the catalog. Nothing is added to '
+          'the catalog.',
       actions: [
         FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          style: primaryActionStyle,
           onPressed: _add,
           child: const Text('Add line'),
         ),
       ],
       children: [
-        Semantics(
-          header: true,
-          child: Text('Free-text line', style: theme.textTheme.titleLarge),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'For something that isn\u2019t in the catalog. Nothing is added to '
-          'the catalog.',
-          style: theme.textTheme.bodySmall,
-        ),
-        const SizedBox(height: 12),
         TextField(
           key: const ValueKey('free-text-description'),
           controller: _description,
@@ -137,29 +131,22 @@ class _FreeTextLineSheetState extends ConsumerState<FreeTextLineSheet> {
           maxLength: 500,
           decoration: InputDecoration(
             labelText: 'Description',
-            border: const OutlineInputBorder(),
             errorText: _errors['description'],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.s8),
         TextField(
           key: const ValueKey('free-text-unit'),
           controller: _unit,
           maxLength: 40,
-          decoration: const InputDecoration(
-            labelText: 'Unit (optional)',
-            border: OutlineInputBorder(),
-          ),
+          decoration: const InputDecoration(labelText: 'Unit (optional)'),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.s8),
         TextField(
           key: const ValueKey('free-text-unit-price'),
           controller: _unitPrice,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'Unit price',
-            border: OutlineInputBorder(),
-          ),
+          decoration: const InputDecoration(labelText: 'Unit price'),
         ),
       ],
     );
@@ -245,7 +232,7 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
         final locked = c.busy || c.saved;
         Widget field(String key, String label, {TextInputType? keyboard}) =>
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: AppSpacing.s12),
               child: TextField(
                 key: ValueKey('inline-item-$key'),
                 controller: _text[key],
@@ -253,12 +240,16 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
                 keyboardType: keyboard,
                 decoration: InputDecoration(
                   labelText: label,
-                  border: const OutlineInputBorder(),
                   errorText: c.fieldError(key),
                 ),
               ),
             );
-        return _SheetForm(
+        return SheetForm(
+          title: 'New catalog item',
+          subtitle:
+              'Saved to Products and Services and added to this invoice. '
+              'Discount, food and statutory classifications stay unset; '
+              'review them later in the catalog.',
           actions: [
             if (c.busy)
               const Center(child: CircularProgressIndicator())
@@ -270,17 +261,13 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
                 ),
               const SizedBox(height: 8),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                ),
+                style: primaryActionStyle,
                 onPressed: c.canUse ? _use : null,
                 child: const Text('Add to invoice'),
               ),
             ] else
               FilledButton(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                ),
+                style: primaryActionStyle,
                 // The treatment is part of the item: wait for the list.
                 onPressed: taxes.isLoading && !taxes.hasValue
                     ? null
@@ -291,22 +278,15 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
               ),
           ],
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'New catalog item',
-                style: theme.textTheme.titleLarge,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Saved to Products and Services and added to this invoice. '
-              'Discount, food and statutory classifications stay unset; '
-              'review them later in the catalog.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
             SegmentedButton<String>(
+              expandedInsets: EdgeInsets.zero,
+              showSelectedIcon: false,
+              style: const ButtonStyle(
+                minimumSize: WidgetStatePropertyAll(
+                  Size(AppSizes.controlSmall, AppSizes.controlSmall),
+                ),
+                visualDensity: VisualDensity.standard,
+              ),
               segments: [
                 for (final t in types) ButtonSegment(value: t, label: Text(t)),
               ],
@@ -315,7 +295,7 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
                   ? null
                   : (picked) => setState(() => _type = picked.first),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.s16),
             field('name', 'Item name'),
             field(
               'unitPrice',
@@ -333,7 +313,6 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
                   isExpanded: true,
                   decoration: InputDecoration(
                     labelText: 'Tax treatment',
-                    border: const OutlineInputBorder(),
                     errorText: c.fieldError('taxConfigId'),
                     errorMaxLines: 3,
                   ),
@@ -360,20 +339,27 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
                 child: Text(
                   'The tax treatments could not be loaded. Pick one on the '
                   'invoice line.',
-                  style: theme.textTheme.bodySmall,
+                  style: AppTypography.helper(theme),
                 ),
               ),
             if (c.message != null)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  c.message!,
-                  key: const ValueKey('inline-item-message'),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: c.phase == InlineItemPhase.refreshFailed
-                        ? null
-                        : theme.colorScheme.error,
-                  ),
+                padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+                // A failed refresh is a notice (the item is saved); the
+                // rest are problems. Each is an icon and words.
+                child: EditorCallout(
+                  hue: c.phase == InlineItemPhase.refreshFailed
+                      ? StatusHue.caution
+                      : StatusHue.danger,
+                  icon: c.phase == InlineItemPhase.refreshFailed
+                      ? Icons.info_outline
+                      : Icons.error_outline,
+                  children: [
+                    Text(
+                      c.message!,
+                      key: const ValueKey('inline-item-message'),
+                    ),
+                  ],
                 ),
               ),
           ],
@@ -381,24 +367,4 @@ class _InlineItemSheetState extends ConsumerState<InlineItemSheet> {
       },
     );
   }
-}
-
-/// A sheet's form: [children] scroll, [actions] stay above the keyboard.
-class _SheetForm extends StatelessWidget {
-  const _SheetForm({required this.children, required this.actions});
-
-  final List<Widget> children;
-  final List<Widget> actions;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: ActionFooterLayout(
-      actions: actions,
-      builder: (context, inline) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        children: [...children, ...inline],
-      ),
-    ),
-  );
 }

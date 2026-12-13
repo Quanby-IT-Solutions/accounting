@@ -7,22 +7,22 @@ import 'package:mobile/core/theme/brand_colors.dart';
 /// status tone carries its own icon, so it is never colour only (spec 2.5;
 /// UIUX-P4 P1).
 enum StatusTone {
-  /// Draft, Pending: surfaceContainerHigh / onSurfaceVariant.
+  /// Draft: a grey wash.
   neutral,
 
-  /// Posted, Approved: secondaryContainer.
+  /// Posted, Approved: a blue wash.
   info,
 
-  /// Paid: solid primary.
+  /// Paid: a green wash.
   strong,
 
-  /// Partially paid: accent-ink outline and text (neutral in the brand).
+  /// Partially paid, Pending: an amber wash.
   outlined,
 
-  /// Voided, Cancelled, Rejected: errorContainer.
+  /// Voided, Cancelled, Rejected: a red wash.
   danger,
 
-  /// Refunded: tertiaryContainer.
+  /// Refunded: a violet wash.
   accent,
 
   /// Tags such as "Not in sales totals": neutral outline.
@@ -35,7 +35,12 @@ StatusTone statusToneFor(String status) =>
       // UIUX-P4: a live record reads as done (a check), not as waiting.
       'posted' || 'approved' || 'issued' || 'active' => StatusTone.info,
       'paid' => StatusTone.strong,
-      'partially paid' => StatusTone.outlined,
+      'partially paid' ||
+      'pending' ||
+      'unconfirmed' ||
+      'syncing' => StatusTone.outlined,
+      'synced' => StatusTone.strong,
+      'failed' => StatusTone.danger,
       'voided' || 'cancelled' || 'canceled' || 'rejected' => StatusTone.danger,
       'refunded' => StatusTone.accent,
       _ => StatusTone.neutral,
@@ -67,26 +72,29 @@ class StatusPill extends StatelessWidget {
     final c = theme.colorScheme;
     final tone = this.tone ?? statusToneFor(label);
     final icon = statusIconFor(tone);
+    // UIUX-P5: a soft wash and a dark ink of one hue per meaning (Wave,
+    // Qonto, Shopify). The word and the icon still carry the status.
+    (Color, Color, Color?) tint(StatusHue hue) {
+      final (fill, ink) = BrandColors.status(c, hue);
+      return (fill, ink, null);
+    }
+
     final (Color fill, Color text, Color? border) = switch (tone) {
-      StatusTone.neutral => (c.surfaceContainerHigh, c.onSurfaceVariant, null),
-      StatusTone.info => (c.secondaryContainer, c.onSecondaryContainer, null),
-      StatusTone.strong => (c.primary, c.onPrimary, null),
-      StatusTone.outlined => (
-        Colors.transparent,
-        BrandColors.accentInk(c),
-        BrandColors.accentInk(c),
-      ),
-      StatusTone.danger => (c.errorContainer, c.onErrorContainer, null),
-      StatusTone.accent => (c.tertiaryContainer, c.onTertiaryContainer, null),
+      StatusTone.neutral => tint(StatusHue.neutral),
+      StatusTone.info => tint(StatusHue.info),
+      StatusTone.strong => tint(StatusHue.positive),
+      StatusTone.outlined => tint(StatusHue.caution),
+      StatusTone.danger => tint(StatusHue.danger),
+      StatusTone.accent => tint(StatusHue.accent),
       StatusTone.tag => (Colors.transparent, c.onSurfaceVariant, c.outline),
     };
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 24),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           color: fill,
-          borderRadius: BorderRadius.circular(AppRadii.circle),
+          borderRadius: AppRadii.smallRadius,
           border: border == null ? null : Border.all(color: border),
         ),
         child: Row(

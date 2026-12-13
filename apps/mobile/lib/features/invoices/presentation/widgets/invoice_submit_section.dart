@@ -1,9 +1,16 @@
-import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
-import 'package:mobile/core/theme/brand_colors.dart';
-import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/summary_header.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
 /// INV-6: Create & Post, its outcomes, and the posted invoice.
 
@@ -31,6 +38,8 @@ const tryAgainLabel = 'Try again';
 enum SubmitPart { all, footer, body }
 
 /// The editor's last section: the Create & Post button and what happened.
+/// UIUX-P5: in the footer the server's amount due sits at the left of the
+/// 56 dp button; the reason it is off stays under it, in words.
 class InvoiceSubmitSection extends StatelessWidget {
   const InvoiceSubmitSection({
     super.key,
@@ -38,6 +47,7 @@ class InvoiceSubmitSection extends StatelessWidget {
     required this.canPost,
     this.onOpenRegister,
     this.part = SubmitPart.all,
+    this.amountDue,
   });
 
   final SubmitPart part;
@@ -47,9 +57,12 @@ class InvoiceSubmitSection extends StatelessWidget {
   final bool canPost;
   final VoidCallback? onOpenRegister;
 
+  /// The server's current amount due, shown beside the button; `null`
+  /// while there is no current preview.
+  final String? amountDue;
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final phase = controller.submitPhase;
     final sending = phase == SubmitPhase.sending;
     final enabled = canPost && controller.canCreateAndPost;
@@ -63,6 +76,27 @@ class InvoiceSubmitSection extends StatelessWidget {
         phase != SubmitPhase.denied) {
       return const SizedBox.shrink();
     }
+    final due = amountDue;
+    final button = FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, AppSizes.control),
+      ),
+      key: const ValueKey('invoice-create-post'),
+      onPressed: enabled ? controller.createAndPost : null,
+      child: sending
+          ? const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 8),
+                Text(postingLabel),
+              ],
+            )
+          : const Text(createAndPostLabel),
+    );
     return Semantics(
       container: true,
       liveRegion: true,
@@ -76,52 +110,86 @@ class InvoiceSubmitSection extends StatelessWidget {
                 onOpenRegister: onOpenRegister,
               ),
           ] else if (actions)
-            FilledButton(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
-              key: const ValueKey('invoice-create-post'),
-              onPressed: enabled ? controller.createAndPost : null,
-              child: sending
-                  ? const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        SizedBox(width: 8),
-                        Text(postingLabel),
-                      ],
-                    )
-                  : const Text(createAndPostLabel),
-            ),
+            due == null
+                ? button
+                : TotalBesideAction(amount: due, action: button),
           if (actions && !canPost)
             _FooterReason(postNotGrantedReason)
           else if (actions &&
               phase == SubmitPhase.editing &&
               !controller.canCreateAndPost)
             _FooterReason(postNeedsPreviewText),
-          if (messages && phase == SubmitPhase.refused) ...[
-            Text(
-              controller.submitErrors.contains(recordSaveFailedText)
-                  ? recordSaveFailedText
-                  : createRefusedText,
-            ),
-            for (final reason in controller.submitErrors)
-              if (reason != recordSaveFailedText)
+          if (messages && phase == SubmitPhase.refused)
+            EditorCallout(
+              children: [
                 Text(
-                  reason,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
+                  controller.submitErrors.contains(recordSaveFailedText)
+                      ? recordSaveFailedText
+                      : createRefusedText,
                 ),
-          ],
-          if (messages && phase == SubmitPhase.denied) Text(createDeniedText),
+                for (final reason in controller.submitErrors)
+                  if (reason != recordSaveFailedText)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.s4),
+                      child: Text(
+                        reason,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+              ],
+            ),
+          if (messages && phase == SubmitPhase.denied)
+            const EditorCallout(
+              icon: Icons.lock_outline,
+              children: [Text(createDeniedText)],
+            ),
         ],
       ),
     );
   }
+}
+
+/// The server's amount due at the left of [action]. While the keyboard is
+/// up the figure is put away and the action takes the whole bar (UX-001).
+class TotalBesideAction extends StatelessWidget {
+  const TotalBesideAction({
+    super.key,
+    required this.amount,
+    required this.action,
+  });
+
+  final String amount;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) => ViewHeightBuilder(
+    child: action,
+    builder: (context, _, action) {
+      final keyboard =
+          MediaQueryData.fromView(View.of(context)).viewInsets.bottom > 0;
+      if (keyboard) {
+        // Still read by a screen reader, as before.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              label: 'Amount due ${formatMoney(amount)}',
+              child: const SizedBox.shrink(),
+            ),
+            action,
+          ],
+        );
+      }
+      return Row(
+        children: [
+          Expanded(child: EditorFooterTotal(amount)),
+          const SizedBox(width: AppSpacing.s12),
+          Flexible(child: action),
+        ],
+      );
+    },
+  );
 }
 
 /// Why Create & Post is off; put away while the keyboard is up (UX-001).
@@ -134,12 +202,13 @@ class _FooterReason extends StatelessWidget {
   Widget build(BuildContext context) => HiddenWithKeyboard(
     label: text,
     child: Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+      padding: const EdgeInsets.only(top: AppSpacing.s8),
+      child: Text(text, style: AppTypography.helper(Theme.of(context))),
     ),
   );
 }
 
+/// An answer that was lost (P08): its own neutral state, never red.
 class _UnknownCard extends StatelessWidget {
   const _UnknownCard({required this.controller, this.onOpenRegister});
 
@@ -148,47 +217,75 @@ class _UnknownCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final id = controller.operationId;
-    return Card(
+    return OutcomeUnknownCard(
       key: const ValueKey('invoice-outcome-unknown'),
-      color: theme.colorScheme.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(outcomeUnknownTitle, style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(outcomeUnknownText),
-            if (id != null) ...[
-              const SizedBox(height: 4),
-              Text('Record ID: $id', style: theme.textTheme.bodySmall),
-            ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                FilledButton(
-                  onPressed: controller.retryCreate,
-                  child: const Text(tryAgainLabel),
-                ),
-                if (onOpenRegister != null)
-                  OutlinedButton(
-                    onPressed: onOpenRegister,
-                    child: const Text('Open invoice register'),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
+      title: outcomeUnknownTitle,
+      message: outcomeUnknownText,
+      detail: id == null ? null : 'Record ID: $id',
+      retryLabel: tryAgainLabel,
+      onRetry: controller.retryCreate,
+      onOpenRegister: onOpenRegister,
     );
   }
 }
 
-/// The success screen after Create & Post: the server's official number
-/// and date, with a link to the invoice (INV-2).
+/// The editor's unknown-outcome note: what is known, Try again (the same
+/// request) and the way to the register.
+class OutcomeUnknownCard extends StatelessWidget {
+  const OutcomeUnknownCard({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.retryLabel,
+    required this.onRetry,
+    this.detail,
+    this.onOpenRegister,
+  });
+
+  final String title;
+  final String message;
+  final String? detail;
+  final String retryLabel;
+  final VoidCallback onRetry;
+  final VoidCallback? onOpenRegister;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final note = detail;
+    return EditorCallout(
+      hue: StatusHue.neutral,
+      icon: Icons.help_outline,
+      children: [
+        Text(title, style: AppTypography.rowTitle(theme)),
+        const SizedBox(height: AppSpacing.s4),
+        Text(message),
+        if (note != null) ...[
+          const SizedBox(height: AppSpacing.s4),
+          Text(note, style: theme.textTheme.bodySmall),
+        ],
+        const SizedBox(height: AppSpacing.s8),
+        Wrap(
+          spacing: AppSpacing.s8,
+          runSpacing: AppSpacing.s8,
+          children: [
+            FilledButton(onPressed: onRetry, child: Text(retryLabel)),
+            if (onOpenRegister != null)
+              OutlinedButton(
+                onPressed: onOpenRegister,
+                child: const Text('Open invoice register'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The success screen after Create & Post (UIUX-P5: a result, centred):
+/// the server's official number, the total it posted, then the facts, with
+/// the way to the invoice (INV-2) pinned at the bottom.
 class InvoicePostedView extends StatelessWidget {
   const InvoicePostedView({
     super.key,
@@ -204,72 +301,93 @@ class InvoicePostedView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListView(
-      key: const ValueKey('invoice-posted'),
-      padding: AppLayout.scrollPadding(
-        context,
-        const EdgeInsets.fromLTRB(16, 24, 16, 32),
-      ),
-      children: [
-        Icon(
-          Icons.check_circle,
-          size: 48,
-          color: BrandColors.accentInk(theme.colorScheme),
+    final facts = [
+      if (invoice.transactionDate.isNotEmpty)
+        FactRow('Invoice date', invoice.transactionDate),
+      // INV-7 AC3: a charge invoice is a receivable; nothing is paid.
+      if (invoice.isCharge) ...[
+        const FactRow(
+          'Sale',
+          'Charge sale',
+          key: ValueKey('invoice-posted-charge'),
         ),
-        const SizedBox(height: 12),
-        Semantics(
-          header: true,
-          liveRegion: true,
-          child: Text(
-            'Invoice posted',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.headlineSmall,
-          ),
-        ),
-        const SizedBox(height: 16),
-        ListTile(
-          title: const Text('Official number'),
-          subtitle: Text(invoice.number),
-        ),
-        if (invoice.transactionDate.isNotEmpty)
-          ListTile(
-            title: const Text('Invoice date'),
-            subtitle: Text(invoice.transactionDate),
-          ),
-        if (invoice.totalAmountDue.isNotEmpty)
-          ListTile(
-            title: const Text('Total due'),
-            subtitle: Text(invoice.totalAmountDue),
-          ),
-        // INV-7 AC3: a charge invoice is a receivable; nothing is paid.
-        if (invoice.isCharge) ...[
-          const ListTile(
-            key: ValueKey('invoice-posted-charge'),
-            title: Text('Sale'),
-            subtitle: Text('Charge sale'),
-          ),
-          if (invoice.dueDate.isNotEmpty)
-            ListTile(
-              title: const Text('Due date'),
-              subtitle: Text(invoice.dueDate),
-            ),
-          if (invoice.terms.isNotEmpty)
-            ListTile(title: const Text('Terms'), subtitle: Text(invoice.terms)),
-          if (invoice.balanceDue.isNotEmpty)
-            ListTile(
-              key: const ValueKey('invoice-posted-balance'),
-              title: const Text('Balance due'),
-              subtitle: Text(
-                '${invoice.balanceDue} \u00b7 Paid '
+        if (invoice.dueDate.isNotEmpty) FactRow('Due date', invoice.dueDate),
+        if (invoice.terms.isNotEmpty) FactRow('Terms', invoice.terms),
+        if (invoice.balanceDue.isNotEmpty)
+          FactRow(
+            'Balance due',
+            '${invoice.balanceDue} \u00b7 Paid '
                 '${invoice.amountPaid.isEmpty ? '0.00' : invoice.amountPaid}',
-              ),
-            ),
-        ],
-        const SizedBox(height: 16),
-        FilledButton(onPressed: onOpen, child: const Text('Open invoice')),
-        const SizedBox(height: 8),
+            key: const ValueKey('invoice-posted-balance'),
+          ),
+      ],
+    ];
+    return ActionFooterLayout(
+      actions: [
+        FilledButton(
+          style: primaryActionStyle,
+          onPressed: onOpen,
+          child: const Text('Open invoice'),
+        ),
+        const SizedBox(height: AppSpacing.s8),
         OutlinedButton(onPressed: onNew, child: const Text('New invoice')),
       ],
+      builder: (context, inline) => ListView(
+        key: const ValueKey('invoice-posted'),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 24, 16, 32),
+        ),
+        children: [
+          const Center(child: AppAvatar(icon: Icons.check, size: 56)),
+          const SizedBox(height: AppSpacing.s12),
+          Semantics(
+            header: true,
+            liveRegion: true,
+            child: Text(
+              'Invoice posted',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s4),
+          Semantics(
+            container: true,
+            label: 'Official number',
+            child: Text(
+              invoice.number,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          if (invoice.totalAmountDue.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.s24),
+            SummaryHeader(
+              label: 'Total due',
+              amount: invoice.totalAmountDue,
+              status: 'Posted',
+              statusTone: StatusTone.info,
+              centered: true,
+            ),
+          ],
+          if (facts.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.s16),
+            EditorGroup(
+              title: 'Details',
+              children: [
+                for (final (index, fact) in facts.indexed) ...[
+                  if (index > 0) const SizedBox(height: AppSpacing.s12),
+                  fact,
+                ],
+              ],
+            ),
+          ],
+          ...inline,
+        ],
+      ),
     );
   }
 }

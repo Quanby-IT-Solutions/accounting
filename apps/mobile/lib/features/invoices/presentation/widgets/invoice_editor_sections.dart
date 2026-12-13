@@ -1,121 +1,114 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
+import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// INV-5: the new-invoice editor's sections. Each one reads the
 /// [InvoiceDraftController] and calls it; none of them holds invoice state.
 /// Later tickets add their own section next to these.
+///
+/// UIUX-P5: each section is a muted label over one hairline card
+/// ([EditorGroup]); rows inside are flat, split by hairlines.
 
-/// The title a section starts with.
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Semantics(
-      header: true,
-      child: Text(text, style: Theme.of(context).textTheme.titleMedium),
-    ),
-  );
-}
-
-/// Reasons from the server, in the error colour.
-class _Reasons extends StatelessWidget {
-  const _Reasons(this.reasons);
-
-  final List<String> reasons;
-
-  @override
-  Widget build(BuildContext context) {
-    if (reasons.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Semantics(
-      liveRegion: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final reason in reasons)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                reason,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The header: the seller's template (when loaded) and the branch, which
-/// the workspace sets and the editor never changes (AC1).
+/// The top of the editor (UIUX-P5): the document's name with a quiet
+/// action beside it, then one compact context block: the seller's template
+/// (when loaded) and the branch, which the workspace sets and the editor
+/// never changes (AC1).
 class InvoiceHeaderSection extends StatelessWidget {
   const InvoiceHeaderSection({
     super.key,
     required this.workspace,
     this.template,
+    this.trailing,
   });
 
   final Workspace workspace;
   final InvoiceTemplate? template;
 
+  /// A quiet secondary action beside the heading (Scan document).
+  final Widget? trailing;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = template;
+    final helper = AppTypography.helper(theme);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            t == null || t.documentTitle.isEmpty
-                ? 'New invoice'
-                : 'New ${t.documentTitle.toLowerCase()}',
-            style: theme.textTheme.headlineSmall,
-          ),
+        // The action sits at the heading's right, or under it when the two
+        // don't share a line (a narrow phone, large text).
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.s12,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                t == null || t.documentTitle.isEmpty
+                    ? 'New invoice'
+                    : 'New ${t.documentTitle.toLowerCase()}',
+                style: AppTypography.subScreenTitle(
+                  theme,
+                ).copyWith(fontSize: 22),
+              ),
+            ),
+            ?trailing,
+          ],
         ),
         if (t != null) ...[
-          const SizedBox(height: 4),
-          if (t.brandName.isNotEmpty)
-            Text(t.brandName, style: theme.textTheme.titleSmall),
-          if (t.sellerRegisteredName.isNotEmpty &&
-              t.sellerRegisteredName != t.brandName)
-            Text(t.sellerRegisteredName, style: theme.textTheme.bodySmall),
-          if (t.sellerTin.isNotEmpty)
-            Text('TIN ${t.sellerTin}', style: theme.textTheme.bodySmall),
+          const SizedBox(height: AppSpacing.s4),
+          Wrap(
+            spacing: AppSpacing.s8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (t.brandName.isNotEmpty)
+                Text(t.brandName, style: theme.textTheme.titleSmall),
+              if (t.sellerRegisteredName.isNotEmpty &&
+                  t.sellerRegisteredName != t.brandName)
+                Text(t.sellerRegisteredName, style: helper),
+              if (t.sellerTin.isNotEmpty)
+                Text('TIN ${t.sellerTin}', style: helper),
+            ],
+          ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.s4),
+        // A quiet, locked line rather than a field: the branch is context.
         InputDecorator(
           key: const ValueKey('invoice-branch'),
           decoration: const InputDecoration(
             labelText: 'Branch',
             helperText: 'Set by the workspace. Switch workspace to change it.',
             helperMaxLines: 2,
-            suffixIcon: Icon(Icons.lock_outline),
-            border: OutlineInputBorder(),
+            prefixIcon: Icon(Icons.lock_outline, size: 18),
+            prefixIconConstraints: BoxConstraints(minWidth: 28, minHeight: 24),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(vertical: AppSpacing.s4),
             enabled: false,
           ),
-          child: Text(workspace.branchName),
+          child: Text(workspace.branchName, style: theme.textTheme.bodyMedium),
         ),
       ],
     );
   }
 }
 
-/// The buyer: a typed name or a picked customer, with the customer's TIN and
-/// address when one was picked (INV-4 rules for the name and walk-in).
+/// The buyer (UIUX-P5): a row that says who was picked (avatar, the
+/// record, TIN and address) with Change, or "Pick customer" while nobody
+/// is; under it the typed name (INV-4 rules for the name and walk-in).
 class InvoiceBuyerSection extends StatelessWidget {
   const InvoiceBuyerSection({
     super.key,
@@ -133,74 +126,158 @@ class InvoiceBuyerSection extends StatelessWidget {
     final theme = Theme.of(context);
     final buyer = controller.buyer;
     final customer = buyer.customer;
+    final helper = AppTypography.helper(theme);
     String orNone(String value) =>
         value.trim().isEmpty ? 'None on file' : value;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final selection = Semantics(
+      liveRegion: true,
+      child: Text(
+        buyer.label,
+        key: const ValueKey('buyer-selection'),
+        style: customer == null ? helper : AppTypography.rowTitle(theme),
+      ),
+    );
+    return EditorGroup(
+      title: 'Buyer',
+      flush: true,
       children: [
-        const _SectionTitle('Buyer'),
-        TextField(
-          controller: nameController,
-          readOnly: buyer.locked,
-          onChanged: (text) => controller.setBuyer(buyer.typed(text)),
-          decoration: InputDecoration(
-            labelText: 'Buyer name',
-            border: const OutlineInputBorder(),
-            helperText: buyer.locked
-                ? 'The walk-in customer is protected. Clear it to type '
-                      'another buyer.'
-                : (controller.buyerFromOcr ? fromOcrText : null),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            buyer.label,
-            key: const ValueKey('buyer-selection'),
-            style: theme.textTheme.bodyMedium,
-          ),
-        ),
-        if (customer != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            'TIN: ${orNone(customer.text('tin'))}',
-            key: const ValueKey('buyer-tin'),
-            style: theme.textTheme.bodySmall,
-          ),
-          Text(
-            'Address: ${orNone(customer.text('address'))}',
-            key: const ValueKey('buyer-address'),
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-        _Reasons(controller.buyerErrors),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.tonalIcon(
-              onPressed: onPickCustomer,
-              icon: const Icon(Icons.person_search),
-              label: const Text('Pick customer'),
-            ),
-            if (customer != null || buyer.name.isNotEmpty)
-              OutlinedButton(
-                onPressed: () => controller.setBuyer(BuyerPick.empty),
-                child: const Text('Clear buyer'),
+        if (customer == null)
+          InkWell(
+            onTap: onPickCustomer,
+            // One target; a screen reader hears it as a button.
+            child: Semantics(
+              button: true,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s16,
+                    vertical: AppSpacing.s12,
+                  ),
+                  child: Row(
+                    children: [
+                      const AppAvatar(icon: Icons.person_search),
+                      const SizedBox(width: AppSpacing.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Pick customer',
+                              style: AppTypography.rowTitle(theme),
+                            ),
+                            selection,
+                          ],
+                        ),
+                      ),
+                      ExcludeSemantics(
+                        child: Icon(
+                          Icons.chevron_right,
+                          size: 20,
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-          ],
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              AppSpacing.s16,
+              AppSpacing.s12,
+              AppSpacing.s4,
+              AppSpacing.s12,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                buyer.locked
+                    ? const AppAvatar(icon: Icons.lock_outline)
+                    : AppAvatar(name: customer.name),
+                const SizedBox(width: AppSpacing.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      selection,
+                      Text(
+                        'TIN: ${orNone(customer.text('tin'))}',
+                        key: const ValueKey('buyer-tin'),
+                        style: helper,
+                      ),
+                      Text(
+                        'Address: ${orNone(customer.text('address'))}',
+                        key: const ValueKey('buyer-address'),
+                        style: helper,
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('buyer-change'),
+                  onPressed: onPickCustomer,
+                  child: const Text(
+                    'Change',
+                    semanticsLabel: 'Change customer',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const EditorDivider(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s16,
+            AppSpacing.s16,
+            AppSpacing.s16,
+            AppSpacing.s8,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: nameController,
+                readOnly: buyer.locked,
+                onChanged: (text) => controller.setBuyer(buyer.typed(text)),
+                decoration: InputDecoration(
+                  labelText: 'Buyer name',
+                  helperText: buyer.locked
+                      ? 'The walk-in customer is protected. Clear it to type '
+                            'another buyer.'
+                      : (controller.buyerFromOcr ? fromOcrText : null),
+                ),
+              ),
+              EditorReasons(controller.buyerErrors),
+              if (customer != null || buyer.name.isNotEmpty)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    onPressed: () => controller.setBuyer(BuyerPick.empty),
+                    child: const Text('Clear buyer'),
+                  ),
+                )
+              else
+                const SizedBox(height: AppSpacing.s8),
+            ],
+          ),
         ),
       ],
     );
   }
 }
 
-/// The lines: each picked item with its quantity and unit price. The
-/// description is the item's name, as plain text. INV-11: a free-text line
-/// is marked as such; [onAddFreeText] and [onCreateItem] show their buttons
-/// only when set (the inline item needs `setup.catalog.manage`).
+/// The lines (UIUX-P5): flat rows in one hairline card, each with its
+/// description, the item's price line, the server's figure at the right,
+/// and its quantity and unit price. The description is the item's name, as
+/// plain text. The ways to add a line are the card's last rows. INV-11: a
+/// free-text line is marked as such; [onAddFreeText] and [onCreateItem]
+/// show their rows only when set (the inline item needs
+/// `setup.catalog.manage`).
 class InvoiceLinesSection extends StatelessWidget {
   const InvoiceLinesSection({
     super.key,
@@ -215,47 +292,61 @@ class InvoiceLinesSection extends StatelessWidget {
   final VoidCallback? onAddFreeText;
   final VoidCallback? onCreateItem;
 
+  /// The server's line for the row at [index], only while the preview
+  /// answers the current entries.
+  PreviewLine? _server(int index) {
+    final preview = controller.preview;
+    if (preview == null || controller.previewStale) return null;
+    for (final line in preview.lines) {
+      if (line.lineNo == index + 1) return line;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final lines = controller.lines;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return EditorGroup(
+      title: 'Lines',
+      flush: true,
       children: [
-        const _SectionTitle('Lines'),
         if (lines.isEmpty)
-          Text('No items yet.', style: Theme.of(context).textTheme.bodyMedium)
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.s16),
+            child: Text(
+              'No items yet.',
+              style: AppTypography.helper(Theme.of(context)),
+            ),
+          )
         else
-          for (final (index, line) in lines.indexed)
-            _LineCard(
+          for (final (index, line) in lines.indexed) ...[
+            if (index > 0) const EditorDivider(),
+            _LineRow(
               key: ValueKey('invoice-line-${controller.lineKey(index)}'),
               controller: controller,
               index: index,
               line: line,
+              server: _server(index),
             ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.tonalIcon(
-              onPressed: onAddItem,
-              icon: const Icon(Icons.add),
-              label: const Text('Add item'),
-            ),
-            if (onAddFreeText != null)
-              OutlinedButton.icon(
-                onPressed: onAddFreeText,
-                icon: const Icon(Icons.edit_note),
-                label: const Text('Free-text line'),
-              ),
-            if (onCreateItem != null)
-              OutlinedButton.icon(
-                onPressed: onCreateItem,
-                icon: const Icon(Icons.add_box_outlined),
-                label: const Text('New catalog item'),
-              ),
           ],
-        ),
+        const EditorDivider(indent: 0),
+        EditorActionRow(icon: Icons.add, label: 'Add item', onTap: onAddItem),
+        if (onAddFreeText != null) ...[
+          const EditorDivider(indent: 60),
+          EditorActionRow(
+            icon: Icons.edit_note,
+            label: 'Free-text line',
+            onTap: onAddFreeText,
+          ),
+        ],
+        if (onCreateItem != null) ...[
+          const EditorDivider(indent: 60),
+          EditorActionRow(
+            icon: Icons.add_box_outlined,
+            label: 'New catalog item',
+            onTap: onCreateItem,
+          ),
+        ],
       ],
     );
   }
@@ -265,23 +356,27 @@ class InvoiceLinesSection extends StatelessWidget {
 /// whether the value is valid (AC3); the phone does not round it.
 final _decimalInput = FilteringTextInputFormatter.allow(RegExp(r'[0-9.\-]'));
 
-class _LineCard extends StatefulWidget {
-  const _LineCard({
+class _LineRow extends StatefulWidget {
+  const _LineRow({
     super.key,
     required this.controller,
     required this.index,
     required this.line,
+    required this.server,
   });
 
   final InvoiceDraftController controller;
   final int index;
   final LinePick line;
 
+  /// The server's pricing of this line, when the preview is current.
+  final PreviewLine? server;
+
   @override
-  State<_LineCard> createState() => _LineCardState();
+  State<_LineRow> createState() => _LineRowState();
 }
 
-class _LineCardState extends State<_LineCard> {
+class _LineRowState extends State<_LineRow> {
   late final _quantity = TextEditingController(text: widget.line.quantity);
   late final _unitPrice = TextEditingController(text: widget.line.unitPrice);
 
@@ -299,74 +394,142 @@ class _LineCardState extends State<_LineCard> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final line = widget.line;
     final index = widget.index;
+    final server = widget.server;
+    final helper = AppTypography.helper(theme);
     const keyboard = TextInputType.numberWithOptions(decimal: true);
-    return Card(
-      color: Theme.of(context).colorScheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ListTile(
-              leading: line.isFreeText
-                  ? const Icon(Icons.edit_note, semanticLabel: 'Free text')
-                  : null,
-              title: Text(line.label),
-              subtitle: Text(line.detail),
-              trailing: IconButton(
-                tooltip: 'Remove ${line.label}',
-                icon: const Icon(Icons.close),
-                onPressed: () => widget.controller.removeLine(index),
-              ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              AppSpacing.s16,
+              AppSpacing.s4,
+              AppSpacing.s4,
+              AppSpacing.s4,
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: ValueKey('line-$index-quantity'),
-                      controller: _quantity,
-                      keyboardType: keyboard,
-                      inputFormatters: [_decimalInput],
-                      onChanged: (v) => widget.controller.setQuantity(index, v),
-                      decoration: InputDecoration(
-                        labelText: 'Quantity',
-                        border: const OutlineInputBorder(),
-                        errorText: _error('quantity'),
-                        errorMaxLines: 3,
-                      ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.s8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(line.label, style: AppTypography.rowTitle(theme)),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (line.isFreeText) ...[
+                              Icon(
+                                Icons.edit_note,
+                                size: 18,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                semanticLabel: 'Free text',
+                              ),
+                              const SizedBox(width: AppSpacing.s4),
+                            ],
+                            Expanded(child: Text(line.detail, style: helper)),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: ValueKey('line-$index-unit-price'),
-                      controller: _unitPrice,
-                      keyboardType: keyboard,
-                      inputFormatters: [_decimalInput],
-                      onChanged: (v) =>
-                          widget.controller.setUnitPrice(index, v),
-                      decoration: InputDecoration(
-                        labelText: 'Unit price',
-                        border: const OutlineInputBorder(),
-                        errorText: _error('unitPrice'),
-                        errorMaxLines: 3,
+                ),
+                if (server != null && server.grossAmount.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.s12),
+                  // The server's figure for this line (P05); nothing is
+                  // worked out on the phone.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.s8),
+                      child: Semantics(
+                        container: true,
+                        label: 'Gross amount',
+                        child: Column(
+                          key: ValueKey('line-$index-server-gross'),
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AmountText(
+                              server.grossAmount,
+                              alignment: AlignmentDirectional.centerEnd,
+                            ),
+                            ExcludeSemantics(
+                              child: Text('gross', style: helper),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ],
-              ),
+                IconButton(
+                  tooltip: 'Remove ${line.label}',
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: () => widget.controller.removeLine(index),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _Reasons(widget.controller.lineErrors(index)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s16,
+              AppSpacing.s8,
+              AppSpacing.s16,
+              0,
             ),
-          ],
-        ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: ValueKey('line-$index-quantity'),
+                    controller: _quantity,
+                    keyboardType: keyboard,
+                    inputFormatters: [_decimalInput],
+                    onChanged: (v) => widget.controller.setQuantity(index, v),
+                    decoration: InputDecoration(
+                      labelText: 'Quantity',
+                      errorText: _error('quantity'),
+                      errorMaxLines: 3,
+                    ),
+                  ),
+                ),
+                const SizedBox(
+                  width: AppSpacing.s24,
+                  height: AppSizes.control,
+                  child: ExcludeSemantics(child: Center(child: Text('\u00d7'))),
+                ),
+                Expanded(
+                  child: TextField(
+                    key: ValueKey('line-$index-unit-price'),
+                    controller: _unitPrice,
+                    keyboardType: keyboard,
+                    inputFormatters: [_decimalInput],
+                    onChanged: (v) => widget.controller.setUnitPrice(index, v),
+                    decoration: InputDecoration(
+                      labelText: 'Unit price',
+                      errorText: _error('unitPrice'),
+                      errorMaxLines: 3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s16),
+            child: EditorReasons(widget.controller.lineErrors(index)),
+          ),
+        ],
       ),
     );
   }
@@ -384,10 +547,9 @@ class InvoiceNotesSection extends StatelessWidget {
   final TextEditingController notesController;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => EditorGroup(
+    title: 'Notes',
     children: [
-      const _SectionTitle('Notes'),
       TextField(
         controller: notesController,
         minLines: 1,
@@ -395,7 +557,6 @@ class InvoiceNotesSection extends StatelessWidget {
         onChanged: controller.setNotes,
         decoration: InputDecoration(
           labelText: 'Notes (optional)',
-          border: const OutlineInputBorder(),
           helperText: controller.notesFromOcr ? fromOcrText : null,
         ),
       ),
@@ -418,8 +579,9 @@ const previewStaleText =
     'Estimate: these totals are for your earlier entries. The server is '
     'updating them, and only its figures are posted.';
 
-/// The server's totals, labelled as a preview (AC2). Amounts are shown
-/// exactly as the server sent them.
+/// The server's totals, labelled as a preview (AC2): label and value rows,
+/// the amount due the largest. Amounts are shown exactly as the server sent
+/// them.
 class InvoicePreviewSection extends StatelessWidget {
   const InvoicePreviewSection({super.key, required this.controller});
 
@@ -428,6 +590,7 @@ class InvoicePreviewSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final helper = AppTypography.helper(theme);
     final preview = controller.preview;
     final busy =
         controller.phase == PreviewPhase.waiting ||
@@ -435,23 +598,22 @@ class InvoicePreviewSection extends StatelessWidget {
     return Semantics(
       container: true,
       liveRegion: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: EditorGroup(
+        title: 'Totals',
         children: [
-          const _SectionTitle('Preview'),
-          Text(previewLabel, style: theme.textTheme.bodySmall),
-          const SizedBox(height: 8),
+          Text(previewLabel, style: helper),
+          const SizedBox(height: AppSpacing.s12),
           if (busy) ...[
             const LinearProgressIndicator(semanticsLabel: 'Updating preview'),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.s12),
           ],
           if (controller.previewStale) ...[
             Text(
               previewStaleText,
               key: const ValueKey('invoice-preview-estimate'),
-              style: theme.textTheme.bodySmall,
+              style: helper,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.s12),
           ],
           switch (controller.phase) {
             PreviewPhase.idle => Text(previewIdleText),
@@ -459,7 +621,7 @@ class InvoicePreviewSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(previewRefusedText),
-                _Reasons(controller.invoiceErrors),
+                EditorReasons(controller.invoiceErrors),
               ],
             ),
             PreviewPhase.failed => Column(
@@ -470,7 +632,7 @@ class InvoicePreviewSection extends StatelessWidget {
                     '$previewFailedText You\u2019re offline.',
                   _ => previewFailedText,
                 }),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.s8),
                 OutlinedButton(
                   onPressed: controller.retry,
                   child: const Text('Retry preview'),
@@ -495,46 +657,42 @@ class _Totals extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return Opacity(
       opacity: stale ? 0.5 : 1,
       child: Column(
         key: const ValueKey('invoice-preview-totals'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (preview.transactionDate.isNotEmpty)
+          for (final (label, value) in preview.totals)
+            if (label == 'Amount due') ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
+                child: Divider(
+                  height: 1,
+                  color: theme.colorScheme.outlineVariant,
+                ),
+              ),
+              FactRow(
+                label,
+                value,
+                labelStyle: AppTypography.rowTitle(theme),
+                valueStyle: AppTypography.moneyKpi(theme),
+              ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s4),
+                child: FactRow(label, value, labelStyle: muted),
+              ),
+          if (preview.transactionDate.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.s8),
             Text(
               'Priced for ${preview.transactionDate}',
-              style: theme.textTheme.bodySmall,
+              style: AppTypography.helper(theme),
             ),
-          for (final line in preview.lines)
-            Text(
-              'Line ${line.lineNo}: ${line.quantity} \u00d7 ${line.unitPrice}'
-              ' \u00b7 gross ${line.grossAmount} \u00b7 VAT ${line.vatAmount}',
-              style: theme.textTheme.bodySmall,
-            ),
-          const SizedBox(height: 8),
-          for (final (label, value) in preview.totals)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: label == 'Amount due'
-                          ? theme.textTheme.titleSmall
-                          : theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                  Text(
-                    value,
-                    style: label == 'Amount due'
-                        ? theme.textTheme.titleSmall
-                        : theme.textTheme.bodyMedium,
-                  ),
-                ],
-              ),
-            ),
+          ],
         ],
       ),
     );

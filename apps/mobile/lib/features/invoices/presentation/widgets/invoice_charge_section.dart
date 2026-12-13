@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 
 /// INV-7: shown while the charge choice can't be used.
 const chargeNeedsCustomerText =
@@ -39,28 +41,25 @@ class InvoiceSaleSection extends StatelessWidget {
     final shows = controller.showsChargeFields;
     final customer = controller.buyer.customer;
     final arStatus = customer?.arStatus ?? '';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final helper = AppTypography.helper(theme);
+    return EditorGroup(
+      title: 'Sale',
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Semantics(
-            header: true,
-            child: Text('Sale', style: theme.textTheme.titleMedium),
-          ),
-        ),
+        // UIUX-P5: one full-width control, 48 dp, the words only.
         SegmentedButton<SaleType>(
           key: const ValueKey('invoice-sale-type'),
-          segments: [
-            const ButtonSegment(
-              value: SaleType.cash,
-              label: Text('Cash sale'),
-              icon: Icon(Icons.payments_outlined),
+          expandedInsets: EdgeInsets.zero,
+          style: const ButtonStyle(
+            minimumSize: WidgetStatePropertyAll(
+              Size(AppSizes.controlSmall, AppSizes.controlSmall),
             ),
+            visualDensity: VisualDensity.standard,
+          ),
+          segments: [
+            const ButtonSegment(value: SaleType.cash, label: Text('Cash sale')),
             ButtonSegment(
               value: SaleType.charge,
               label: const Text('Charge sale'),
-              icon: const Icon(Icons.receipt_long_outlined),
               enabled: canCharge || chosen == SaleType.charge,
             ),
           ],
@@ -69,32 +68,38 @@ class InvoiceSaleSection extends StatelessWidget {
           onSelectionChanged: (picked) => controller.setSaleType(picked.single),
         ),
         if (!canCharge) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.s8),
           Text(
             chosen == SaleType.charge
                 ? chargeFallsBackText
                 : chargeNeedsCustomerText,
             key: const ValueKey('invoice-charge-hint'),
-            style: theme.textTheme.bodySmall,
+            style: helper,
           ),
         ],
-        _ChargeReasons(controller.chargeFieldErrors('salesType')),
+        EditorReasons(controller.chargeFieldErrors('salesType')),
         if (shows) ...[
           if (arStatus.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.s12),
             Text(
               'Customer credit status: $arStatus',
               key: const ValueKey('invoice-charge-ar-status'),
-              style: theme.textTheme.bodySmall,
+              style: helper,
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.s16),
           InputDecorator(
             key: const ValueKey('invoice-due-date'),
             decoration: const InputDecoration(
               labelText: 'Due date (optional)',
               helperText: 'When the customer will pay.',
-              border: OutlineInputBorder(),
+              // The two 48 dp buttons set the height; the text sits beside.
+              contentPadding: EdgeInsetsDirectional.fromSTEB(
+                AppSpacing.s16,
+                AppSpacing.s4,
+                AppSpacing.s4,
+                AppSpacing.s4,
+              ),
             ),
             child: Row(
               children: [
@@ -120,8 +125,8 @@ class InvoiceSaleSection extends StatelessWidget {
               ],
             ),
           ),
-          _ChargeReasons(controller.chargeFieldErrors('dueDate')),
-          const SizedBox(height: 12),
+          EditorReasons(controller.chargeFieldErrors('dueDate')),
+          const SizedBox(height: AppSpacing.s16),
           TextField(
             key: const ValueKey('invoice-terms'),
             controller: termsController,
@@ -130,44 +135,13 @@ class InvoiceSaleSection extends StatelessWidget {
             decoration: const InputDecoration(
               labelText: 'Terms (optional)',
               hintText: 'For example, Net 30',
-              border: OutlineInputBorder(),
             ),
           ),
-          _ChargeReasons(controller.chargeFieldErrors('terms')),
-          const SizedBox(height: 4),
-          Text(chargeReceivableText, style: theme.textTheme.bodySmall),
+          EditorReasons(controller.chargeFieldErrors('terms')),
+          const SizedBox(height: AppSpacing.s4),
+          Text(chargeReceivableText, style: helper),
         ],
       ],
-    );
-  }
-}
-
-class _ChargeReasons extends StatelessWidget {
-  const _ChargeReasons(this.reasons);
-
-  final List<String> reasons;
-
-  @override
-  Widget build(BuildContext context) {
-    if (reasons.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Semantics(
-      liveRegion: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final reason in reasons)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                reason,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

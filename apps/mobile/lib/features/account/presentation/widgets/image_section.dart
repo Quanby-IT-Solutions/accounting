@@ -7,7 +7,9 @@ import 'package:mobile/features/account/data/account_image.dart';
 import 'package:mobile/features/account/data/account_profile.dart';
 import 'package:mobile/features/account/presentation/providers/account_provider.dart';
 import 'package:mobile/features/invoices/data/ocr_capture.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 
 /// The two images a user keeps on their own account.
 enum AccountImageSlot {
@@ -206,22 +208,18 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
       children: [
         Semantics(
           header: true,
-          child: Text(_slot.title, style: theme.textTheme.titleMedium),
+          child: Text(
+            _slot.title,
+            style: AppTypography.sectionTitle(theme).copyWith(fontSize: 17),
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.s8),
         _preview(theme),
+        // UIUX-P5: an icon and words on the danger wash, never red text.
         if (_error case final error?)
-          Semantics(
-            liveRegion: true,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                error,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.s12),
+            child: FormErrorBanner(message: error),
           ),
         if (_notice case final notice?)
           Semantics(
@@ -236,10 +234,10 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
           LinearProgressIndicator(semanticsLabel: 'Working on your $noun'),
         ],
         if (widget.canEdit) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s12),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: AppSpacing.s8,
+            runSpacing: AppSpacing.s8,
             children: [
               OutlinedButton.icon(
                 onPressed: enabled
@@ -293,17 +291,23 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
   Widget _preview(ThemeData theme) {
     final picked = _picked;
     final saved = _saved;
-    if (picked == null && saved == null) return Text(_slot.empty);
+    if (picked == null && saved == null) {
+      return Text(_slot.empty, style: AppTypography.helper(theme));
+    }
     const unavailable = Text('The saved image cannot be previewed here.');
     Widget image(Uint8List bytes, String label) => Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        // Signatures are black on transparent: keep them on white.
-        color: _slot != AccountImageSlot.signature
-            ? null
-            : theme.brightness == Brightness.light
-            ? theme.colorScheme.surface
-            : theme.colorScheme.inverseSurface,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          // Signatures are black on transparent: keep them on white.
+          color: _slot != AccountImageSlot.signature
+              ? null
+              : theme.brightness == Brightness.light
+              ? theme.colorScheme.surface
+              : theme.colorScheme.inverseSurface,
+          borderRadius: AppRadii.mediumRadius,
+        ),
         constraints: const BoxConstraints(maxHeight: 120, maxWidth: 320),
         child: Image.memory(
           bytes,

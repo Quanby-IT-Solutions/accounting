@@ -26,7 +26,13 @@ class BuyerLink {
     required this.url,
     required this.expiresAt,
     required this.invoiceNo,
+    this.qrUrl,
   });
+
+  /// The buyer QR's own link (QR-1): the same invoice under its own token,
+  /// so the server can tell a scan from a tap. Null when the server sent
+  /// none. Held and treated exactly like [url].
+  final String? qrUrl;
 
   final String url;
   final DateTime expiresAt;
@@ -36,6 +42,14 @@ class BuyerLink {
   @override
   String toString() => 'BuyerLink(expiresAt: $expiresAt)';
 }
+
+bool _isBuyerUrl(Uri? uri) =>
+    uri != null &&
+    (uri.isScheme('https') || uri.isScheme('http')) &&
+    uri.userInfo.isEmpty &&
+    uri.pathSegments.length >= 2 &&
+    uri.pathSegments[uri.pathSegments.length - 2] == 'buyer-invoice' &&
+    uri.pathSegments.last.isNotEmpty;
 
 BuyerLink parseBuyerLink(Object? body) {
   if (body is! Map) throw const MalformedBuyerLink();
@@ -56,7 +70,13 @@ BuyerLink parseBuyerLink(Object? body) {
       expiresAt == null) {
     throw const MalformedBuyerLink();
   }
-  return BuyerLink(url: url, expiresAt: expiresAt, invoiceNo: invoiceNo);
+  final qr = body['buyerQrUrl'];
+  return BuyerLink(
+    url: url,
+    expiresAt: expiresAt,
+    invoiceNo: invoiceNo,
+    qrUrl: qr is String && _isBuyerUrl(Uri.tryParse(qr)) ? qr : null,
+  );
 }
 
 /// The server's own rule for a shareable invoice (`buyerInvoiceIsShareable`):

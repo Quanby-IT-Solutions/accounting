@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_styles.dart';
 
-/// The one card style (UI/UX spec 1.2, C10): flat `surfaceContainer`,
-/// radius 22, no shadow. A tappable card darkens to
-/// `surfaceContainerHigh` while pressed.
+/// The one card style (UIUX-P5): the page's colour inside a hairline,
+/// radius 16, no shadow. A tappable card takes a soft fill while pressed.
 class AppCard extends StatefulWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -46,12 +45,7 @@ class _AppCardState extends State<AppCard> {
       duration: AppMotion.of(context, AppMotion.durationFast),
       curve: AppMotion.enterCurve,
       margin: widget.margin,
-      decoration: BoxDecoration(
-        color: _isPressed
-            ? theme.colorScheme.surfaceContainerHigh
-            : theme.colorScheme.surfaceContainer,
-        borderRadius: AppRadii.cardRadius,
-      ),
+      decoration: AppSurfaces.card(theme.colorScheme, pressed: _isPressed),
       child: ClipRRect(
         borderRadius: AppRadii.cardRadius,
         child: Padding(padding: widget.padding, child: widget.child),

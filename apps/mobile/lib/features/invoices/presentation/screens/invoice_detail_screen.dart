@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:mobile/features/delivery/presentation/invoice_qr_action.dart';
 import 'package:mobile/core/format/trim_number.dart';
 import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
@@ -25,6 +26,10 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/quick_action.dart';
+import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
@@ -78,20 +83,20 @@ class InvoiceDetailScreen extends ConsumerWidget {
             ),
       data: (invoice) {
         final shareable = canShareWithBuyer(invoice);
-        // The screen's one primary action sits in the footer: a draft's
-        // edit, or an issued invoice's buyer link (DLV-1).
+        final sends =
+            shareable &&
+            actionAvailability(access, Capability.invoiceDeliverySend) !=
+                ActionAvailability.hidden;
+        // UIUX-P5: the screen's one primary action sits in the footer: a
+        // draft's edit, or collecting on an issued charge invoice (COL-1;
+        // the form reads the balance fresh again). Everything else is a
+        // quick action under the header.
         final actions = <Widget>[
           if (canEditDraft(invoice, access)) InvoiceEditEntry(invoice: invoice),
-          // COL-1: an issued charge invoice with a balance takes a
-          // collection; the form reads the balance fresh again.
           if (canCollect(invoice) &&
               actionAvailability(access, Capability.collectionPaymentRecord) !=
                   ActionAvailability.hidden)
             CollectPaymentButton(invoiceId: invoice.id),
-          if (shareable &&
-              actionAvailability(access, Capability.invoiceDeliverySend) !=
-                  ActionAvailability.hidden)
-            BuyerLinkButton(invoiceId: invoice.id),
         ];
         // UX-009: stacked actions never touch.
         final spaced = [
@@ -100,6 +105,12 @@ class InvoiceDetailScreen extends ConsumerWidget {
             action,
           ],
         ];
+        final receipts =
+            invoice.isCharge &&
+            !invoice.isDraft &&
+            actionAvailability(access, Capability.collectionPaymentRecord) !=
+                ActionAvailability.hidden;
+        const gap = SizedBox(height: AppSpacing.s16);
         return ActionFooterLayout(
           actions: spaced,
           builder: (context, inline) => RefreshIndicator(
@@ -114,39 +125,68 @@ class InvoiceDetailScreen extends ConsumerWidget {
                 const EdgeInsets.fromLTRB(16, 12, 16, 24),
               ),
               children: [
-                _Hero(invoice: invoice, buyerHint: buyerHint),
-                // INV-8: why a posted invoice can't be edited.
-                if (!invoice.isDraft) InvoiceEditEntry(invoice: invoice),
-                const SizedBox(height: 16),
-                // The PDFs stay on the first screen, above the facts.
-                if (invoice.isDraft)
-                  _DraftPreview(invoice: invoice)
-                else
-                  _Versions(invoiceId: invoice.id),
-                const SizedBox(height: 16),
-                _Facts(invoice: invoice),
-                // COL-2: an issued charge invoice's payments and receipts.
-                if (invoice.isCharge && !invoice.isDraft) ...[
-                  const SizedBox(height: 8),
-                  PaymentsAndReceiptsButton(invoiceId: invoice.id),
-                ],
-                // DLV-2: email to the buyer, and what happened. After the
-                // saved PDFs, so they stay in reach.
-                if (shareable) ...[
-                  const SizedBox(height: 16),
-                  Material(
-                    color: Theme.of(context).colorScheme.surfaceContainer,
-                    borderRadius: AppRadii.cardRadius,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      child: BuyerEmailSection(invoiceId: invoice.id),
-                    ),
+                _Header(invoice: invoice),
+                gap,
+                // The actions the record offers, each with its own rules.
+                QuickActionStrip(
+                  children: [
+                    // DLV-1, DLV-2: share with the buyer.
+                    if (sends) BuyerLinkButton(invoiceId: invoice.id),
+                    if (sends) BuyerEmailAction(invoiceId: invoice.id),
+                    if (invoice.isDraft)
+                      QuickAction(
+                        icon: Icons.preview_outlined,
+                        label: 'Preview draft PDF',
+                        onPressed: () =>
+                            context.push('/invoices/${invoice.id}/draft-pdf'),
+                      )
+                    else
+                      _ViewPdfAction(invoiceId: invoice.id),
+                    // COL-2: an issued charge invoice's payments and
+                    // receipts.
+                    if (receipts)
+                      PaymentsAndReceiptsButton(invoiceId: invoice.id),
+                  ],
+                ),
+                if (sends) BuyerLinkNotes(invoiceId: invoice.id),
+                if (sends) BuyerEmailNotes(invoiceId: invoice.id),
+                // QR-1: the staff QR, as printed on the invoice.
+                if (!invoice.isDraft)
+                  InvoiceQrRow(
+                    invoiceId: invoice.id,
+                    invoiceNumber: invoice.number,
                   ),
+                // INV-8: why a posted invoice can't be edited; for a draft,
+                // what its preview is.
+                if (invoice.isDraft)
+                  const Padding(
+                    padding: EdgeInsets.only(top: AppSpacing.s12),
+                    child: ActionNote(
+                      'A draft has no saved versions. Its preview is rendered '
+                      'by the server and marked $draftNotIssued.',
+                    ),
+                  )
+                else
+                  InvoiceEditEntry(invoice: invoice),
+                // The PDFs stay on the first screen, above the facts.
+                if (!invoice.isDraft) ...[
+                  gap,
+                  _Versions(invoiceId: invoice.id),
                 ],
-                const SizedBox(height: 24),
-                // Last: a long invoice's lines never push its PDFs out of
-                // reach.
+                gap,
+                _Buyer(name: invoice.buyer ?? buyerHint),
+                gap,
+                _Facts(invoice: invoice),
+                gap,
+                // A long invoice's lines never push its PDFs out of reach.
                 _Lines(invoice: invoice),
+                gap,
+                _Totals(invoice: invoice),
+                // DLV-2: what happened to each email, always fresh.
+                if (shareable) ...[
+                  gap,
+                  BuyerEmailSection(invoiceId: invoice.id),
+                ],
                 ...inline,
               ],
             ),
@@ -157,73 +197,175 @@ class InvoiceDetailScreen extends ConsumerWidget {
   }
 }
 
-/// The soft card at the top: number, status, what is due and to whom.
-class _Hero extends StatelessWidget {
-  const _Hero({required this.invoice, required this.buyerHint});
+/// The top of the record (UIUX-P5): the invoice's status and tags, the
+/// total due as the one figure, the balance under it, and how much of it
+/// is settled when partly paid. Every figure is the server's string; the
+/// bar is drawing only.
+class _Header extends StatelessWidget {
+  const _Header({required this.invoice});
 
   final InvoiceDetail invoice;
-  final String? buyerHint;
+
+  /// How much of the total is settled, for the bar only (never a figure).
+  static double? _settled(InvoiceDetail invoice) {
+    if (invoice.status != 'partially_paid' &&
+        invoice.paymentStatus != 'partially_paid') {
+      return null;
+    }
+    final total = double.tryParse(invoice.totalDue);
+    final balance = double.tryParse(invoice.balance);
+    if (total == null || balance == null || total <= 0) return null;
+    return ((total - balance) / total).clamp(0, 1).toDouble();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final status = ReportStatusLabel.of(invoice.status);
-    return Material(
-      color: theme.colorScheme.surfaceContainer,
-      borderRadius: AppRadii.cardRadius,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ShellHeading(
-              location: '/invoices/${invoice.id}',
-              title: 'Invoice ${invoice.number}',
-              child: Semantics(
-                header: true,
-                child: Text(
-                  'Invoice ${invoice.number}',
-                  style: theme.textTheme.headlineSmall,
-                ),
+    final settled = _settled(invoice);
+    final balance = formatMoney(invoice.balance);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ShellHeading(
+          location: '/invoices/${invoice.id}',
+          title: 'Invoice ${invoice.number}',
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s4,
+              0,
+              AppSpacing.s4,
+              AppSpacing.s12,
+            ),
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Invoice ${invoice.number}',
+                style: AppTypography.subScreenTitle(theme),
               ),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
+          ),
+        ),
+        SummaryHeader(
+          label: 'Total due',
+          amount: invoice.totalDue,
+          // The wash takes the status's hue; the pill itself is first of
+          // the tags, so it keeps its own words for a screen reader.
+          statusTone: statusToneFor(status),
+          tags: [
+            Semantics(
+              label: 'Invoice status, $status',
+              excludeSemantics: true,
+              child: StatusPill(
+                'Invoice: $status',
+                tone: statusToneFor(status),
+              ),
+            ),
+            if (invoice.documentLabel != 'Invoice')
+              StatusPill(invoice.documentLabel, tone: StatusTone.tag),
+            StatusPill(invoice.source.label, tone: StatusTone.tag),
+          ],
+          caption: settled == null
+              ? 'Balance $balance'
+              : 'Balance $balance of ${formatMoney(invoice.totalDue)}',
+          progress: settled,
+        ),
+      ],
+    );
+  }
+}
+
+/// "View PDF": opens the original saved version once its PDF is ready.
+/// The versions and their document statuses are listed right under it.
+class _ViewPdfAction extends ConsumerWidget {
+  const _ViewPdfAction({required this.invoiceId});
+
+  final int invoiceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final versions = ref.watch(invoiceDocumentsProvider(invoiceId)).value;
+    final original = versions == null || versions.isEmpty
+        ? null
+        : versions.first;
+    final ready = original != null && original.status == DocumentStatus.ready;
+    return QuickAction(
+      icon: Icons.picture_as_pdf_outlined,
+      label: 'View PDF',
+      onPressed: ready
+          ? () => context.push('/invoices/$invoiceId/documents/${original.id}')
+          : null,
+    );
+  }
+}
+
+class _Buyer extends StatelessWidget {
+  const _Buyer({required this.name});
+
+  final String? name;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final buyer = name ?? 'Not recorded';
+    final walkIn =
+        name == null || buyer.trim().toLowerCase().startsWith('walk-in');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const AppGroupLabel('Buyer'),
+        Semantics(
+          container: true,
+          label: 'Buyer, $buyer',
+          excludeSemantics: true,
+          child: Container(
+            padding: const EdgeInsets.all(AppSpacing.s16),
+            decoration: AppSurfaces.card(theme.colorScheme),
+            child: Row(
               children: [
-                if (invoice.documentLabel != 'Invoice')
-                  StatusPill(invoice.documentLabel, tone: StatusTone.tag),
-                StatusPill(invoice.source.label, tone: StatusTone.tag),
-                Semantics(
-                  label: 'Invoice status, $status',
-                  excludeSemantics: true,
-                  child: StatusPill(
-                    'Invoice: $status',
-                    tone: statusToneFor(status),
-                  ),
+                walkIn
+                    ? const AppAvatar(icon: Icons.storefront_outlined)
+                    : AppAvatar(name: buyer),
+                const SizedBox(width: AppSpacing.s12),
+                Expanded(
+                  child: Text(buyer, style: AppTypography.rowTitle(theme)),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            // UIUX-P4 (P1): the amount is the biggest figure on the card.
-            _Row(
-              'Total due',
-              formatMoney(invoice.totalDue),
-              valueStyle: AppTypography.moneyKpi(theme),
-            ),
-            _Row(
-              'Balance',
-              formatMoney(invoice.balance),
-              valueStyle: AppTypography.moneyRow(theme),
-            ),
-            _Row('Date', invoice.date?.label ?? 'No date'),
-            _Row('Buyer', invoice.buyer ?? buyerHint ?? 'Not recorded'),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
+}
+
+/// One fact of a hairline group.
+class _Fact extends StatelessWidget {
+  const _Fact(this.label, this.value, {this.strong = false});
+
+  final String label;
+  final String value;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.s16,
+      vertical: AppSpacing.s12,
+    ),
+    child: FactRow(
+      label,
+      value,
+      strong: strong,
+      labelStyle: strong
+          ? null
+          : Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+    ),
+  );
 }
 
 class _Facts extends StatelessWidget {
@@ -232,29 +374,23 @@ class _Facts extends StatelessWidget {
   final InvoiceDetail invoice;
 
   @override
-  Widget build(BuildContext context) => GroupedListCard(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
     children: [
-      for (final (label, value) in [
-        if (invoice.dueDate != null) ('Due date', invoice.dueDate!.label),
-        // INV-7: a charge sale says so, with its terms.
-        if (invoice.isCharge) ('Sale', 'Charge sale'),
-        if (invoice.isCharge && invoice.terms.isNotEmpty)
-          ('Terms', invoice.terms),
-        ('Payment', _paymentLabel(invoice.paymentStatus)),
-        ('Gross', formatMoney(invoice.gross)),
-        ('Discount', formatMoney(invoice.discount)),
-        ('VAT', formatMoney(invoice.vat)),
-        ('Net', formatMoney(invoice.net)),
-        if (invoice.withholding != '0.00')
-          ('Withholding tax', formatMoney(invoice.withholding)),
-        ('Paid', formatMoney(invoice.paidShown)),
-        if (balanceAdjustment(invoice) case final adjustment?)
-          (adjustmentLabel, adjustment),
-      ])
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: _Row(label, value),
-        ),
+      const AppGroupLabel('Details'),
+      GroupedListCard(
+        children: [
+          _Fact('Date', invoice.date?.label ?? 'No date'),
+          if (invoice.dueDate != null)
+            _Fact('Due date', invoice.dueDate!.label),
+          // INV-7: a charge sale says so, with its terms.
+          if (invoice.isCharge) const _Fact('Sale', 'Charge sale'),
+          if (invoice.isCharge && invoice.terms.isNotEmpty)
+            _Fact('Terms', invoice.terms),
+          _Fact('Payment', _paymentLabel(invoice.paymentStatus)),
+        ],
+      ),
     ],
   );
 
@@ -266,32 +402,127 @@ class _Facts extends StatelessWidget {
   };
 }
 
+/// The saved amounts, as the server stored them, ending on the balance.
+class _Totals extends StatelessWidget {
+  const _Totals({required this.invoice});
+
+  final InvoiceDetail invoice;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const AppGroupLabel('Totals'),
+      GroupedListCard(
+        children: [
+          _Fact('Gross', formatMoney(invoice.gross)),
+          _Fact('Discount', formatMoney(invoice.discount)),
+          _Fact('VAT', formatMoney(invoice.vat)),
+          _Fact('Net', formatMoney(invoice.net)),
+          if (invoice.withholding != '0.00')
+            _Fact('Withholding tax', formatMoney(invoice.withholding)),
+          _Fact('Paid', formatMoney(invoice.paidShown)),
+          if (balanceAdjustment(invoice) case final adjustment?)
+            _Fact(adjustmentLabel, adjustment),
+          _Fact('Balance', formatMoney(invoice.balance), strong: true),
+        ],
+      ),
+    ],
+  );
+}
+
 class _Lines extends StatelessWidget {
   const _Lines({required this.invoice});
 
   final InvoiceDetail invoice;
 
   @override
-  Widget build(BuildContext context) => GroupedListCard(
-    title: 'Lines (${invoice.lines.length})',
-    children: [
-      for (final line in invoice.lines)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: _Row(
-            '${line.lineNo}. '
-            '${line.description.isEmpty ? 'Item' : line.description}'
-            ' (${formatTrimmed(line.quantity)} × ${formatMoney(line.unitPrice)})',
-            formatMoney(line.netAmount),
-          ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppGroupLabel('Lines (${invoice.lines.length})'),
+        GroupedListCard(
+          children: [
+            for (final line in invoice.lines) _LineRow(line: line),
+            if (invoice.lines.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.s16),
+                child: Text(
+                  'No lines saved',
+                  style: AppTypography.helper(theme),
+                ),
+              ),
+          ],
         ),
-      if (invoice.lines.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: _Row('No lines saved', ''),
+      ],
+    );
+  }
+}
+
+/// One saved line: its name, "quantity × price" muted under it, and the
+/// amount at the right. Read as one sentence.
+class _LineRow extends StatelessWidget {
+  const _LineRow({required this.line});
+
+  final InvoiceLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final name = line.description.isEmpty ? 'Item' : line.description;
+    final each =
+        '${formatTrimmed(line.quantity)} × ${formatMoney(line.unitPrice)}';
+    final amount = formatMoney(line.netAmount);
+    return Semantics(
+      container: true,
+      label: '${line.lineNo}. $name ($each), $amount',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: AppSpacing.s12,
         ),
-    ],
-  );
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${line.lineNo}. $name',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(each, style: AppTypography.helper(theme)),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.s12),
+            Expanded(
+              flex: 2,
+              child: Text(
+                amount,
+                textAlign: TextAlign.end,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Status labels shared with the register (`ReportStatus`).
@@ -315,17 +546,11 @@ class _Versions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final documents = ref.watch(invoiceDocumentsProvider(invoiceId));
-    final header = Semantics(
-      header: true,
-      child: Text('Saved PDF versions', style: theme.textTheme.titleMedium),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        header,
-        const SizedBox(height: 8),
+        const AppGroupLabel('Saved PDF versions'),
         documents.when(
           loading: () => const StateView(ViewState.loading),
           error: (error, _) => isRefusal(error)
@@ -351,6 +576,8 @@ class _Versions extends ConsumerWidget {
                       const SizedBox(height: 8),
                     ],
                     GroupedListCard(
+                      dividerIndent:
+                          AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
                       children: [
                         for (final (index, version) in versions.indexed)
                           _VersionTile(
@@ -381,6 +608,8 @@ class _VersionTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final retry = ref.watch(documentRetryProvider(invoiceId));
     // The archive keeps a failed version's error code until its PDF is ready,
     // so a retry the server accepted shows as "being prepared" meanwhile.
@@ -417,6 +646,63 @@ class _VersionTile extends ConsumerWidget {
         availability == ActionAvailability.offline;
     final busy = retry.busy.contains(version.id);
     final notice = retry.notices[version.id];
+    final helper = AppTypography.helper(theme);
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    // UIUX-P5: a flat row of the documents group. The document's own
+    // status is a pill here, apart from the invoice's status up top (P13).
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!large) ...[
+            AppAvatar(
+              icon: ready
+                  ? Icons.picture_as_pdf_outlined
+                  : status == DocumentStatus.failed
+                  ? Icons.error_outline
+                  : Icons.hourglass_empty,
+            ),
+            const SizedBox(width: AppSpacing.s12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, style: AppTypography.rowTitle(theme)),
+                const SizedBox(height: 2),
+                Text(saved, style: helper),
+                Text(note, style: helper),
+                const SizedBox(height: AppSpacing.s8),
+                StatusPill(
+                  'Document: ${status.label}',
+                  tone: ready
+                      ? StatusTone.info
+                      : status == DocumentStatus.failed
+                      ? StatusTone.danger
+                      : StatusTone.outlined,
+                ),
+              ],
+            ),
+          ),
+          if (ready)
+            ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.only(left: AppSpacing.s8, top: 10),
+                child: Icon(
+                  Icons.chevron_right,
+                  size: 20,
+                  color: colors.outline,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -426,45 +712,29 @@ class _VersionTile extends ConsumerWidget {
           label: '$title, $saved, document status ${status.label}. $note',
           excludeSemantics: true,
           onTap: ready ? () => _open(context) : null,
-          child: ListTile(
-            enabled: true,
+          child: InkWell(
             onTap: ready ? () => _open(context) : null,
-            leading: Icon(
-              ready
-                  ? Icons.picture_as_pdf_outlined
-                  : status == DocumentStatus.failed
-                  ? Icons.error_outline
-                  : Icons.hourglass_empty,
-            ),
-            title: Text(title),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('$saved\n$note'),
-                const SizedBox(height: 6),
-                StatusPill(
-                  'Document: ${status.label}',
-                  tone: ready
-                      ? StatusTone.info
-                      : status == DocumentStatus.failed
-                      ? StatusTone.danger
-                      : StatusTone.neutral,
-                ),
-              ],
-            ),
-            isThreeLine: true,
+            child: row,
           ),
         ),
         if (canRetry || notice != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: EdgeInsets.fromLTRB(
+              large
+                  ? AppSpacing.s16
+                  : AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
+              0,
+              AppSpacing.s16,
+              AppSpacing.s12,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (canRetry)
                   FilledButton.tonalIcon(
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
+                      minimumSize: const Size(48, AppSizes.controlSmall),
+                      shape: const StadiumBorder(),
                     ),
                     onPressed:
                         busy || availability != ActionAvailability.enabled
@@ -482,15 +752,15 @@ class _VersionTile extends ConsumerWidget {
                   ),
                 if (canRetry && availability != ActionAvailability.enabled)
                   Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(disabledReason(availability) ?? ''),
+                    padding: const EdgeInsets.only(top: AppSpacing.s8),
+                    child: ActionNote(disabledReason(availability) ?? ''),
                   ),
                 if (notice != null)
                   Padding(
-                    padding: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.only(top: AppSpacing.s8),
                     child: Semantics(
                       liveRegion: true,
-                      child: Text(notice.message),
+                      child: Text(notice.message, style: helper),
                     ),
                   ),
               ],
@@ -504,52 +774,6 @@ class _VersionTile extends ConsumerWidget {
       context.push('/invoices/$invoiceId/documents/${version.id}');
 }
 
-class _DraftPreview extends StatelessWidget {
-  const _DraftPreview({required this.invoice});
-
-  final InvoiceDetail invoice;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          header: true,
-          child: Text('Draft PDF', style: theme.textTheme.titleMedium),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'A draft has no saved versions. Its preview is rendered by the '
-          'server and marked $draftNotIssued.',
-          style: theme.textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: () => context.push('/invoices/${invoice.id}/draft-pdf'),
-          icon: const Icon(Icons.preview_outlined),
-          label: const Text('Preview draft PDF'),
-        ),
-      ],
-    );
-  }
-}
-
-class _Row extends StatelessWidget {
-  const _Row(this.label, this.value, {this.valueStyle});
-
-  final String label;
-  final String value;
-  final TextStyle? valueStyle;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: FactRow(label, value, valueStyle: valueStyle),
-  );
-}
-
 /// The one "still being prepared" notice over the versions.
 class _Preparing extends StatelessWidget {
   const _Preparing();
@@ -557,11 +781,16 @@ class _Preparing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // The amber of "pending": a PDF on its way is not a failure (P13).
+    final (wash, ink) = BrandColors.status(
+      theme.colorScheme,
+      StatusHue.caution,
+    );
     return Semantics(
       container: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHigh,
+          color: wash,
           borderRadius: AppRadii.mediumRadius,
         ),
         child: Padding(
@@ -569,16 +798,13 @@ class _Preparing extends StatelessWidget {
           child: Row(
             children: [
               ExcludeSemantics(
-                child: Icon(
-                  Icons.hourglass_empty,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                child: Icon(Icons.hourglass_empty, size: 20, color: ink),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'PDFs are being prepared. Pull down to check again.',
-                  style: theme.textTheme.bodyMedium,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: ink),
                 ),
               ),
             ],
@@ -657,6 +883,7 @@ class PdfViewerScreen extends ConsumerWidget {
               if (bytes.fromCache)
                 const _Banner(
                   'You’re offline. Showing the copy saved on this phone.',
+                  neutral: true,
                 ),
               Expanded(child: PdfPages(bytes: bytes.bytes)),
             ],
@@ -706,28 +933,37 @@ class PdfViewerScreen extends ConsumerWidget {
 }
 
 class _Banner extends StatelessWidget {
-  const _Banner(this.text, {this.semantics});
+  const _Banner(this.text, {this.semantics, this.neutral = false});
 
   final String text;
   final String? semantics;
 
+  /// Information (a saved copy), not a warning: a quiet grey band.
+  final bool neutral;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // UIUX-P5: "not an invoice" keeps the danger wash; a saved copy is
+    // only information.
+    final (fill, ink) = neutral
+        ? (colors.surfaceContainerHigh, colors.onSurface)
+        : BrandColors.status(colors, StatusHue.danger);
     return Semantics(
       container: true,
       liveRegion: true,
       label: semantics ?? text,
       excludeSemantics: true,
       child: Material(
-        color: theme.colorScheme.errorContainer,
+        color: fill,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Text(
             text,
             textAlign: TextAlign.center,
             style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.onErrorContainer,
+              color: ink,
               fontWeight: FontWeight.w700,
             ),
           ),

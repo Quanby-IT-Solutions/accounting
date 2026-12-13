@@ -1,12 +1,15 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/shared/widgets/display/qr_code_view.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/delivery/data/buyer_link.dart';
+import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -92,8 +95,9 @@ class BuyerLinkCreation extends _$BuyerLinkCreation {
 }
 
 /// "Create buyer link" for an issued electronic invoice (DLV-1): shown only
-/// with `invoice.delivery.send` (disabled with the reason when only the
-/// context blocks it); the caller decides eligibility (`canShareWithBuyer`).
+/// with `invoice.delivery.send` (disabled when only the context blocks it;
+/// [BuyerLinkNotes] says why); the caller decides eligibility
+/// (`canShareWithBuyer`). UIUX-P5: one of the record's quick actions.
 class BuyerLinkButton extends ConsumerWidget {
   const BuyerLinkButton({super.key, required this.invoiceId});
 
@@ -112,40 +116,66 @@ class BuyerLinkButton extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final state = ref.watch(buyerLinkCreationProvider(invoiceId));
-    final theme = Theme.of(context);
+    final enabled =
+        availability == ActionAvailability.enabled && !state.creating;
+    return OutlinedButton(
+      style: quickActionButtonStyle(Theme.of(context)),
+      onPressed: enabled
+          ? () => createAndShowBuyerLink(context, ref, invoiceId)
+          : null,
+      child: QuickActionFace(
+        icon: Icons.link,
+        label: state.creating ? 'Creating link…' : 'Create buyer link',
+        enabled: enabled,
+        busy: state.creating,
+      ),
+    );
+  }
+}
+
+/// What [BuyerLinkButton] has to say, under the row of actions: why it is
+/// off, or why the last try made no link. Nothing when there is nothing.
+class BuyerLinkNotes extends ConsumerWidget {
+  const BuyerLinkNotes({super.key, required this.invoiceId});
+
+  final int invoiceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final availability = actionAvailability(
+      access,
+      Capability.invoiceDeliverySend,
+      revalidation: ref.watch(resumeRevalidationProvider),
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final failure = ref.watch(buyerLinkCreationProvider(invoiceId)).failure;
+    final reason = disabledReason(availability);
+    if (reason == null && failure == null) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed:
-              availability != ActionAvailability.enabled || state.creating
-              ? null
-              : () => createAndShowBuyerLink(context, ref, invoiceId),
-          icon: state.creating
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.link),
-          label: Text(state.creating ? 'Creating link…' : 'Create buyer link'),
-        ),
-        if (disabledReason(availability) case final reason?)
+        if (reason != null)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(reason, style: theme.textTheme.bodySmall),
+            padding: const EdgeInsets.only(top: AppSpacing.s8),
+            child: ActionNote(reason),
           ),
-        if (state.failure case final failure?)
+        if (failure != null)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                failure.message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
+            padding: const EdgeInsets.only(top: AppSpacing.s8),
+            child: ActionNote(
+              failure.message,
+              live: true,
+              // No answer is not a refusal: nothing is confirmed either way.
+              tone:
+                  failure == BuyerLinkFailure.unconfirmed ||
+                      failure == BuyerLinkFailure.paused
+                  ? ActionNoteTone.unknown
+                  : ActionNoteTone.danger,
             ),
           ),
       ],
@@ -199,9 +229,15 @@ class BuyerLinkSheet extends ConsumerWidget {
     final theme = Theme.of(context);
     final expires = '${formatManilaInstant(link.expiresAt)}, Philippine time';
     final sharer = ref.read(buyerLinkSharerProvider);
+    final colors = theme.colorScheme;
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s24,
+          0,
+          AppSpacing.s24,
+          AppSpacing.s24,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -210,77 +246,98 @@ class BuyerLinkSheet extends ConsumerWidget {
               header: true,
               child: Text(
                 'Buyer link for invoice ${link.invoiceNo}',
-                style: theme.textTheme.titleLarge,
+                style: AppTypography.sectionTitle(theme),
               ),
             ),
-            const SizedBox(height: 12),
-            Semantics(
-              container: true,
-              label: 'Buyer link',
-              child: SelectableText(
-                link.url,
-                style: theme.textTheme.bodyMedium,
-              ),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.s4),
             Semantics(
               container: true,
               label: 'Expires $expires',
               excludeSemantics: true,
               child: Text(
                 'Expires $expires',
-                style: theme.textTheme.titleSmall,
+                style: AppTypography.helper(theme),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Anyone with this link can view this invoice until it expires. '
-              'It does not give permanent access.',
-              style: theme.textTheme.bodySmall,
+            const SizedBox(height: AppSpacing.s16),
+            // QR-1: the buyer's QR, as on the web's Share invoice dialog.
+            if (link.qrUrl case final qr?) ...[
+              Center(
+                child: QrCodeView(
+                  data: qr,
+                  semanticsLabel: 'Buyer QR code for invoice ${link.invoiceNo}',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              Text(
+                'The buyer scans this to open the invoice. No sign-in.',
+                textAlign: TextAlign.center,
+                style: AppTypography.helper(theme),
+              ),
+              const SizedBox(height: AppSpacing.s16),
+            ],
+            // The link in its own hairline box, so it reads as the thing
+            // to copy.
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              decoration: AppSurfaces.card(colors),
+              child: Semantics(
+                container: true,
+                label: 'Buyer link',
+                child: SelectableText(
+                  link.url,
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
             ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                  ),
-                  onPressed: () async {
-                    await sharer.copy(link.url);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          behavior: SnackBarBehavior.floating,
-                          content: Text('Link copied'),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.copy),
-                  label: const Text('Copy link'),
+            const SizedBox(height: AppSpacing.s12),
+            const ActionNote(
+              'Anyone with this link or QR code can view this invoice until '
+              'it expires. '
+              'It does not give permanent access.',
+            ),
+            const SizedBox(height: AppSpacing.s24),
+            Builder(
+              builder: (button) => FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(AppSizes.control),
+                  shape: const StadiumBorder(),
                 ),
-                Builder(
-                  builder: (button) => FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
+                onPressed: () {
+                  final box = button.findRenderObject() as RenderBox?;
+                  sharer.share(
+                    link.url,
+                    subject: 'Invoice ${link.invoiceNo}',
+                    origin: box == null
+                        ? null
+                        : box.localToGlobal(Offset.zero) & box.size,
+                  );
+                },
+                icon: const Icon(Icons.ios_share),
+                label: const Text('Share link'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+                foregroundColor: colors.onSurface,
+                side: AppSurfaces.hairline(colors),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: () async {
+                await sharer.copy(link.url);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      content: Text('Link copied'),
                     ),
-                    onPressed: () {
-                      final box = button.findRenderObject() as RenderBox?;
-                      sharer.share(
-                        link.url,
-                        subject: 'Invoice ${link.invoiceNo}',
-                        origin: box == null
-                            ? null
-                            : box.localToGlobal(Offset.zero) & box.size,
-                      );
-                    },
-                    icon: const Icon(Icons.ios_share),
-                    label: const Text('Share link'),
-                  ),
-                ),
-              ],
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Copy link'),
             ),
           ],
         ),

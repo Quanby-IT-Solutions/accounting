@@ -10,7 +10,10 @@ import 'package:mobile/features/account_deletion/data/account_deletion_repositor
 import 'package:mobile/features/account_deletion/data/account_deletion_request.dart';
 import 'package:mobile/features/account_deletion/presentation/providers/account_deletion_providers.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/auth/presentation/widgets/password_checklist.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
@@ -126,6 +129,9 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         _email.text.trim() == email &&
         _password.text.isNotEmpty;
     final colors = theme.colorScheme;
+    final error = _error;
+    // UIUX-P5: what happens first, then what must be true, each as a row
+    // that changes icon and words; the destructive action is last.
     return ActionFooterLayout(
       actions: [
         AppButton(
@@ -136,7 +142,10 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         ),
       ],
       builder: (context, inline) => SingleChildScrollView(
-        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.all(AppSpacing.s16),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -145,7 +154,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               color: colors.errorContainer,
               borderRadius: AppRadii.cardRadius,
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpacing.s16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -154,16 +163,16 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                         alignment: AlignmentDirectional.centerStart,
                         child: Icon(
                           Icons.warning_amber_rounded,
-                          size: 32,
+                          size: 28,
                           color: colors.onErrorContainer,
                         ),
                       ),
                     ),
                     for (final paragraph in deleteAccountExplanation) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: AppSpacing.s12),
                       Text(
                         paragraph,
-                        style: theme.textTheme.bodyLarge?.copyWith(
+                        style: theme.textTheme.bodyMedium?.copyWith(
                           color: colors.onErrorContainer,
                         ),
                       ),
@@ -172,63 +181,86 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 24),
-            Text(
-              'To confirm, type your email ($email) and your current password.',
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('delete-account-email'),
-              controller: _email,
-              enabled: !_busy,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              autocorrect: false,
-              enableSuggestions: false,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Your email',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('delete-account-password'),
-              controller: _password,
-              enabled: !_busy,
-              obscureText: _hidePassword,
-              autofillHints: const [AutofillHints.password],
-              textInputAction: TextInputAction.done,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: 'Current password',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                  icon: Icon(
-                    _hidePassword ? Icons.visibility_off : Icons.visibility,
-                  ),
-                  onPressed: () =>
-                      setState(() => _hidePassword = !_hidePassword),
+            const SizedBox(height: AppSpacing.s16),
+            const AppGroupLabel('Confirm it’s you'),
+            FormSection(
+              title: 'Your sign-in details',
+              description:
+                  'To confirm, type your email ($email) and your current '
+                  'password.',
+              children: [
+                TextField(
+                  key: const Key('delete-account-email'),
+                  controller: _email,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(labelText: 'Your email'),
                 ),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _error!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.error,
+                TextField(
+                  key: const Key('delete-account-password'),
+                  controller: _password,
+                  enabled: !_busy,
+                  obscureText: _hidePassword,
+                  autofillHints: const [AutofillHints.password],
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Current password',
+                    suffixIcon: IconButton(
+                      tooltip: _hidePassword
+                          ? 'Show password'
+                          : 'Hide password',
+                      icon: Icon(
+                        _hidePassword ? Icons.visibility_off : Icons.visibility,
+                      ),
+                      onPressed: () =>
+                          setState(() => _hidePassword = !_hidePassword),
+                    ),
                   ),
                 ),
-              ),
+                // What must be true before the button works.
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RequirementRow(
+                      label: 'The email is the one you sign in with',
+                      met: email.isNotEmpty && _email.text.trim() == email,
+                    ),
+                    RequirementRow(
+                      label: 'Your current password is entered',
+                      met: _password.text.isNotEmpty,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (error != null) ...[
+              const SizedBox(height: AppSpacing.s16),
+              FormErrorBanner(message: error),
             ],
             if (disabledReason(availability) case final reason?) ...[
-              const SizedBox(height: 16),
-              Text(reason, style: theme.textTheme.bodySmall),
+              const SizedBox(height: AppSpacing.s16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.lock_outline,
+                      size: 20,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.s8),
+                  Expanded(
+                    child: Text(reason, style: theme.textTheme.bodyMedium),
+                  ),
+                ],
+              ),
             ],
             ...inline,
           ],

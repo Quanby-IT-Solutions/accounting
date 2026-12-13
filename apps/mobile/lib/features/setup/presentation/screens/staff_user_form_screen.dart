@@ -13,6 +13,8 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/domain/password_policy.dart';
 import 'package:mobile/features/setup/data/staff_users.dart';
 import 'package:mobile/features/setup/presentation/providers/staff_users_provider.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_person_header.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -322,7 +324,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
             ],
             FilledButton(
               style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
+                minimumSize: const Size.fromHeight(AppSizes.control),
               ),
               onPressed: canEdit && (user == null || _dirty) ? _save : null,
               child: Text(
@@ -344,6 +346,9 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
         ),
       if (platformOnly)
         _note('Platform administrator accounts are managed elsewhere.'),
+      // UIUX-P5: who it is first, then what they sign in with, then what
+      // they may do.
+      if (user != null) _identity(theme, user, self),
       FormSection(
         title: 'Account',
         children: [
@@ -352,6 +357,11 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
           _field(_name, 'name', 'Display name', canEdit),
           _field(_fullname, 'fullname', 'Full name', canEdit),
           _field(_username, 'username', 'Username', canEdit),
+        ],
+      ),
+      FormSection(
+        title: 'Role and branch',
+        children: [
           _field(_position, 'position', 'Position', canEdit),
           DropdownButtonFormField<String>(
             key: const ValueKey('role'),
@@ -417,7 +427,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (var i = 0; i < sections.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 16),
+                    if (i > 0) const SizedBox(height: AppSpacing.s24),
                     sections[i],
                   ],
                   ...inline,
@@ -519,6 +529,19 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
 
   Widget _note(String text) =>
       Text(text, style: AppTypography.helper(Theme.of(context)));
+
+  /// The saved account at the top of the form: who is being edited, and
+  /// whether they can sign in.
+  Widget _identity(ThemeData theme, StaffUser user, bool self) =>
+      SetupPersonHeader(
+        name: user.name,
+        email: user.email,
+        tags: [
+          if (self) const StatusPill('You', tone: StatusTone.tag),
+          if (user.isSuspended) const StatusPill('Inactive'),
+          if (user.locked) const StatusPill('Locked', tone: StatusTone.tag),
+        ],
+      );
 
   Widget _field(
     TextEditingController controller,

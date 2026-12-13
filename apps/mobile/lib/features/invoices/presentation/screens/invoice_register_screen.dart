@@ -18,7 +18,9 @@ import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/core/theme/app_styles.dart';
-import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
@@ -451,10 +453,13 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
                   index -= 1;
                 }
                 if (index < shown.length) {
+                  // UIUX-P5: the rows are one hairline group, built lazily.
                   return _RowTile(
                     row: shown[index],
                     access: access,
                     stale: !live,
+                    first: index == 0,
+                    last: index == shown.length - 1,
                   );
                 }
                 return footer;
@@ -474,22 +479,58 @@ class _Notice extends StatelessWidget {
   final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    liveRegion: true,
-    child: Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // A neutral callout: saved rows are information, not an error.
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.s12),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s12,
+          AppSpacing.s8,
+          AppSpacing.s8,
+          AppSpacing.s8,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainer,
+          borderRadius: AppRadii.mediumRadius,
+        ),
         child: Row(
           children: [
-            Expanded(child: Text(text)),
+            ExcludeSemantics(
+              child: Icon(
+                onRetry == null
+                    ? Icons.history_outlined
+                    : Icons.cloud_off_outlined,
+                size: 20,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.s12),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
+                child: Text(text, style: theme.textTheme.bodyMedium),
+              ),
+            ),
             if (onRetry != null)
-              TextButton(onPressed: onRetry, child: const Text('Retry')),
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: BrandColors.accentInk(colors),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: onRetry,
+                child: const Text('Retry'),
+              ),
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 EdgeInsets _padding(BuildContext context) =>
@@ -576,11 +617,14 @@ class _FilterRows extends StatelessWidget {
     final period = dated
         ? '${filters.from!.label} – ${filters.to!.label}'
         : 'Any date';
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: AppSpacing.s8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // UIUX-P5: the date and the set filters share one line while
+          // they fit, and wrap (never scroll away) when they don't.
           Wrap(
             spacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -605,7 +649,7 @@ class _FilterRows extends StatelessWidget {
                 ),
               if (!filters.isDefault || search.text.isNotEmpty)
                 TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  style: ListFilterBar.clearFiltersStyle(theme),
                   onPressed: onClear,
                   child: const Text('Clear filters'),
                 ),
@@ -615,9 +659,14 @@ class _FilterRows extends StatelessWidget {
             Semantics(
               liveRegion: true,
               container: true,
-              child: Text(
-                countText!,
-                style: Theme.of(context).textTheme.bodySmall,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s4,
+                  AppSpacing.s4,
+                  AppSpacing.s4,
+                  0,
+                ),
+                child: Text(countText!, style: AppTypography.helper(theme)),
               ),
             ),
         ],
@@ -626,11 +675,18 @@ class _FilterRows extends StatelessWidget {
   }
 }
 
+/// One invoice of the register (UIUX-P5): a flat row of the list's one
+/// hairline group. The buyer leads with the total at the right edge of
+/// the same line; under it the number on a line of its own, then the
+/// date and branch on one muted line, then the status and source pills
+/// with the balance at the right. The menu is centred on the right edge.
 class _RowTile extends ConsumerWidget {
   const _RowTile({
     required this.row,
     required this.access,
     required this.stale,
+    required this.first,
+    required this.last,
   });
 
   final RegisterRow row;
@@ -639,9 +695,20 @@ class _RowTile extends ConsumerWidget {
   /// From the saved first page, not a live answer: no actions.
   final bool stale;
 
+  /// The first and last rows carry the group's rounded ends.
+  final bool first;
+  final bool last;
+
+  /// What the 48 dp menu button takes from the row's last line.
+  static const double _menuSlot = 44;
+
+  static bool _walkIn(String? buyer) =>
+      buyer == null || buyer.trim().toLowerCase().startsWith('walk-in');
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final workspace = ref.watch(currentWorkspaceProvider);
     final branches = workspace?.branchId == null
         ? ref.watch(dashboardBranchesProvider).value
@@ -649,85 +716,264 @@ class _RowTile extends ConsumerWidget {
     final branch = workspace?.branchId != null
         ? workspace!.branchName
         : branches?.where((b) => b.id == row.branchId).firstOrNull?.label;
+    final revalidation = ref.watch(resumeRevalidationProvider);
     final actions = stale
         ? const <(RowAction, ActionAvailability)>[]
-        : registerRowActions(
-            row,
-            access,
-            revalidation: ref.watch(resumeRevalidationProvider),
-          );
+        : registerRowActions(row, access, revalidation: revalidation);
     final date = row.date?.label ?? 'No date';
+    final buyer = row.buyer ?? 'No buyer name';
     final summary = [
       'Invoice ${row.number}',
       date,
-      row.buyer ?? 'No buyer name',
+      buyer,
       ?branch,
       row.source.label,
       row.statusLabel,
       'Total ${formatMoney(row.total)}',
       'Balance ${formatMoney(row.balance)}',
     ].join(', ');
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      margin: const EdgeInsets.only(bottom: AppSpacing.s8),
-      child: EntityRowTile(
-        identifier: true,
-        icon: Icons.receipt_long_outlined,
-        title: row.number,
-        subtitle: row.buyer ?? 'No buyer name',
-        thirdLine: [date, ?branch].join(' · '),
-        amount: row.total,
-        amountPrefix: 'Total ',
-        status: row.statusLabel,
-        semanticsLabel: summary,
-        onTap: () => context.go('/invoices/${row.id}', extra: row.buyer),
-        tags: [StatusPill(row.source.label, tone: StatusTone.tag)],
-        amountNotes: [
-          Text(
-            'Balance ${formatMoney(row.balance)}',
-            style: AppTypography.helper(theme),
-          ),
-        ],
-        trailing: actions.isEmpty
-            ? null
-            : PopupMenuButton<RowAction>(
-                useRootNavigator: true,
-                tooltip: 'Actions for invoice ${row.number}',
-                itemBuilder: (context) => [
-                  for (final (action, availability) in actions)
-                    PopupMenuItem(
-                      enabled: availability == ActionAvailability.enabled,
-                      value: action,
-                      child: ListTile(
-                        leading: Icon(action.icon),
-                        title: Text(action.label),
-                        subtitle: Text(
-                          disabledReason(availability) ??
-                              switch (action.ticket) {
-                                'DLV-1' =>
-                                  'Creates a link that expires in 7 days.',
-                                'CRD-2' => 'For a returned or repriced line.',
-                                _ => 'Opens the invoice to send it by email.',
-                              },
-                        ),
-                      ),
-                    ),
-                ],
-                onSelected: (action) => action.ticket == 'CRD-2'
-                    // CRD-2: the request form for this invoice.
-                    ? context.push('/credit-memos/invoices/${row.id}/request')
-                    : action.ticket == 'DLV-1'
-                    // DLV-1: the same flow as the invoice's button.
-                    ? createAndShowBuyerLink(
-                        context,
-                        ref,
-                        row.id,
-                        messageOnFailure: true,
-                      )
-                    // DLV-2: the invoice screen holds the send and its
-                    // confirmation.
-                    : context.go('/invoices/${row.id}', extra: row.buyer),
+    void open() => context.go('/invoices/${row.id}', extra: row.buyer);
+
+    // Large text: everything stacks and the avatar goes.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final helper = AppTypography.helper(theme);
+    final name = Text(
+      buyer,
+      maxLines: stacked ? 3 : 2,
+      overflow: TextOverflow.ellipsis,
+      style: AppTypography.rowTitle(theme),
+    );
+    final total = AmountText(
+      row.total,
+      prefix: 'Total ',
+      alignment: stacked
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
+    );
+    // The number has a line of its own and is never cut short or broken
+    // in the middle (UX-002): it is scaled down when the row is narrow.
+    final number = IdentifierText(
+      row.number,
+      style: helper.copyWith(
+        color: colors.onSurface,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    // The date and the branch: one muted line.
+    final meta = Text(
+      [date, ?branch].join(' · '),
+      maxLines: stacked ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: helper,
+    );
+    final status = StatusPill(row.statusLabel);
+    final source = StatusPill(row.source.label, tone: StatusTone.tag);
+    final balance = Text(
+      'Balance ${formatMoney(row.balance)}',
+      style: helper.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final hasMenu = actions.isNotEmpty;
+    // The menu sits at the row's right edge, centred: the two middle
+    // lines leave it room, the total and the balance keep the edge.
+    final menuInset = EdgeInsetsDirectional.only(end: hasMenu ? _menuSlot : 0);
+
+    final Widget body = stacked
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(padding: menuInset, child: name),
+              const SizedBox(height: AppSpacing.s4),
+              total,
+              const SizedBox(height: AppSpacing.s4),
+              number,
+              const SizedBox(height: AppSpacing.s4),
+              meta,
+              const SizedBox(height: AppSpacing.s8),
+              Wrap(
+                spacing: AppSpacing.s8,
+                runSpacing: AppSpacing.s8,
+                children: [status, source],
               ),
+              const SizedBox(height: AppSpacing.s4),
+              balance,
+            ],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _walkIn(row.buyer)
+                  ? const AppAvatar(icon: Icons.storefront_outlined)
+                  : AppAvatar(name: buyer),
+              const SizedBox(width: AppSpacing.s12),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // The buyer and the total share the first line,
+                      // on one baseline; the total keeps the right edge
+                      // and is scaled down before it takes more than
+                      // its share from the name.
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Expanded(child: name),
+                          const SizedBox(width: AppSpacing.s12),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth * 0.6,
+                            ),
+                            child: total,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.s4),
+                      Padding(padding: menuInset, child: number),
+                      const SizedBox(height: AppSpacing.s4),
+                      Padding(padding: menuInset, child: meta),
+                      const SizedBox(height: AppSpacing.s8),
+                      // The pills and the balance share a line while
+                      // they fit; the balance drops under the pills
+                      // when not.
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.s12,
+                        runSpacing: AppSpacing.s4,
+                        children: [
+                          Wrap(
+                            spacing: AppSpacing.s8,
+                            runSpacing: AppSpacing.s4,
+                            children: [status, source],
+                          ),
+                          balance,
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+
+    final menu = !hasMenu
+        ? null
+        : PopupMenuButton<RowAction>(
+            useRootNavigator: true,
+            tooltip: 'Actions for invoice ${row.number}',
+            icon: Icon(Icons.more_horiz, color: colors.onSurfaceVariant),
+            // 48 x 48 whatever the theme's icon button size is (REL-2).
+            style: const ButtonStyle(
+              minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            itemBuilder: (context) => [
+              for (final (action, availability) in actions)
+                PopupMenuItem(
+                  enabled: availability == ActionAvailability.enabled,
+                  value: action,
+                  child: ListTile(
+                    leading: Icon(action.icon),
+                    title: Text(action.label),
+                    subtitle: Text(
+                      disabledReason(availability) ??
+                          switch (action.ticket) {
+                            'DLV-1' => 'Creates a link that expires in 7 days.',
+                            'CRD-2' => 'For a returned or repriced line.',
+                            _ => 'Opens the invoice to send it by email.',
+                          },
+                    ),
+                  ),
+                ),
+            ],
+            onSelected: (action) => action.ticket == 'CRD-2'
+                // CRD-2: the request form for this invoice.
+                ? context.push('/credit-memos/invoices/${row.id}/request')
+                : action.ticket == 'DLV-1'
+                // DLV-1: the same flow as the invoice's button.
+                ? createAndShowBuyerLink(
+                    context,
+                    ref,
+                    row.id,
+                    messageOnFailure: true,
+                  )
+                // DLV-2: the invoice screen holds the send and its
+                // confirmation.
+                : open(),
+          );
+
+    final side = AppSurfaces.hairline(colors);
+    final radius = BorderRadius.vertical(
+      top: first ? const Radius.circular(AppRadii.card) : Radius.zero,
+      bottom: last ? const Radius.circular(AppRadii.card) : Radius.zero,
+    );
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border(
+          left: side,
+          right: side,
+          top: first ? side : BorderSide.none,
+          bottom: last ? side : BorderSide.none,
+        ),
+      ),
+      child: Card(
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        color: AppSurfaces.cardFill(colors),
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!first)
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: stacked
+                        ? AppSpacing.s16
+                        : AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
+                    color: colors.outlineVariant,
+                  ),
+                Semantics(
+                  container: true,
+                  button: true,
+                  label: summary,
+                  excludeSemantics: true,
+                  onTap: open,
+                  child: InkWell(
+                    onTap: open,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.s16,
+                        vertical: AppSpacing.s12,
+                      ),
+                      child: body,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (menu != null)
+              // Centred on the row's right edge; at large text it keeps
+              // the corner beside the name.
+              PositionedDirectional(
+                end: AppSpacing.s4,
+                top: stacked ? AppSpacing.s4 : 0,
+                bottom: stacked ? null : 0,
+                child: stacked ? menu : Center(child: menu),
+              ),
+          ],
+        ),
       ),
     );
   }

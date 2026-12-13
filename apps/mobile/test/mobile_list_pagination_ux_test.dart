@@ -20,6 +20,7 @@ import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/shared/widgets/lists/chunked_list.dart';
+import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart'; // UIUX-P5
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 
@@ -178,7 +179,8 @@ Future<void> applyFilter(
   await tester.tap(find.byTooltip('Filters'));
   await tester.pumpAndSettle();
   expect(find.text(section), findsOneWidget);
-  await tester.tap(find.widgetWithText(ChoiceChip, option));
+  // UIUX-P5: the sheet's options are radio rows, not chips.
+  await tester.tap(find.widgetWithText(FilterOptionRow, option));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Apply'));
   await tester.pumpAndSettle();

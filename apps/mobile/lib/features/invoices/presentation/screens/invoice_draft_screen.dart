@@ -1,5 +1,3 @@
-import 'package:mobile/core/format/money.dart';
-import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -31,7 +29,6 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_sectio
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/core/theme/app_styles.dart';
-import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
@@ -351,33 +348,28 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                 controller: _draft,
                 canPost: canPost,
                 onOpenRegister: () => context.go('/invoices'),
+                amountDue: due,
               )
             : InvoiceSubmitSection(
                 part: part,
                 controller: _draft,
                 canPost: canPost,
                 onOpenRegister: () => context.go('/invoices'),
+                amountDue: due,
               );
+        // UIUX-P5: 16 here plus the group label's own 8 puts 24 between
+        // groups.
+        const gap = SizedBox(height: AppSpacing.s16);
         // P7-2: Back and ← ask before entries (typed, picked or applied from
         // a scan) are thrown away. An untouched editor leaves silently, and
         // a saved or posted one is no longer dirty.
         return UnsavedChangesGuard(
           dirty: _draft.dirty,
           formName: 'invoice',
+          // UIUX-P5: one primary action, pinned, with the server's amount
+          // due at its left once there is a current preview.
           child: ActionFooterLayout(
-            actions: [
-              if (!unknown) ...[
-                if (due != null)
-                  HiddenWithKeyboard(
-                    label: 'Amount due ${formatMoney(due)}',
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: AmountText(due, prefix: 'Amount due '),
-                    ),
-                  ),
-                submit(SubmitPart.footer),
-              ],
-            ],
+            actions: [if (!unknown) submit(SubmitPart.footer)],
             builder: (context, inline) => ListView(
               padding: AppLayout.scrollPadding(
                 context,
@@ -393,6 +385,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        // The seller and branch are one compact context
+                        // block; Scan is a quiet action beside the heading,
+                        // so the form opens on the customer.
                         InvoiceHeaderSection(
                           workspace: workspace,
                           template:
@@ -400,79 +395,76 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                                   template.companyId == workspace.companyId
                               ? template
                               : null,
+                          trailing: InvoiceScanButton(onScan: _scan),
                         ),
-                        const SizedBox(height: 12),
                         InvoiceScanSection(
+                          showButton: false,
                           onScan: _scan,
                           lastScan: _lastScan,
                           autoApplied: _autoApplied,
                           appliedFields: _appliedFields,
                           onReview: _review,
                         ),
-                        _SectionCard(
-                          child: InvoiceBuyerSection(
-                            controller: _draft,
-                            nameController: _buyerName,
-                            onPickCustomer: _pickCustomer,
-                          ),
+                        const SizedBox(height: AppSpacing.s8),
+                        InvoiceBuyerSection(
+                          controller: _draft,
+                          nameController: _buyerName,
+                          onPickCustomer: _pickCustomer,
                         ),
-                        _SectionCard(
-                          child: InvoiceSaleSection(
-                            controller: _draft,
-                            termsController: _terms,
-                            onPickDueDate: _pickDueDate,
-                          ),
+                        gap,
+                        InvoiceSaleSection(
+                          controller: _draft,
+                          termsController: _terms,
+                          onPickDueDate: _pickDueDate,
                         ),
-                        _SectionCard(
-                          child: InvoiceLinesSection(
-                            controller: _draft,
-                            onAddItem: _pickItem,
-                            onAddFreeText: _addFreeText,
-                            // AC3: hidden without `setup.catalog.manage`.
-                            onCreateItem: canCreateItemInline(access)
-                                ? _createItem
-                                : null,
-                          ),
+                        gap,
+                        InvoiceLinesSection(
+                          controller: _draft,
+                          onAddItem: _pickItem,
+                          onAddFreeText: _addFreeText,
+                          // AC3: hidden without `setup.catalog.manage`.
+                          onCreateItem: canCreateItemInline(access)
+                              ? _createItem
+                              : null,
                         ),
-                        _SectionCard(
-                          child: InvoiceTaxReviewSection(
-                            controller: _draft,
-                            withholdingController: _withholding,
-                            taxOptions: taxes.value,
-                            sellerVatRegistrationType: _sellerType,
-                            loading: taxes.isLoading && !taxes.hasValue,
-                            failed: taxes.hasError && !taxes.hasValue,
-                            onRetry: () =>
-                                ref.invalidate(invoiceTaxOptionsProvider),
-                          ),
+                        gap,
+                        InvoiceTaxReviewSection(
+                          controller: _draft,
+                          withholdingController: _withholding,
+                          taxOptions: taxes.value,
+                          sellerVatRegistrationType: _sellerType,
+                          loading: taxes.isLoading && !taxes.hasValue,
+                          failed: taxes.hasError && !taxes.hasValue,
+                          onRetry: () =>
+                              ref.invalidate(invoiceTaxOptionsProvider),
                         ),
-                        _SectionCard(
-                          child: InvoiceBenefitSection(controller: _draft),
+                        gap,
+                        InvoiceBenefitSection(controller: _draft),
+                        gap,
+                        InvoiceNotesSection(
+                          controller: _draft,
+                          notesController: _notes,
                         ),
-                        _SectionCard(
-                          child: InvoiceNotesSection(
-                            controller: _draft,
-                            notesController: _notes,
-                          ),
-                        ),
-                        _SectionCard(
-                          child: InvoicePreviewSection(controller: _draft),
-                        ),
+                        gap,
+                        InvoicePreviewSection(controller: _draft),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: AppSpacing.s16),
                 submit(SubmitPart.body),
                 // INV-14: the editor's historical mode, for evidence of a
                 // past sale. Pushed, so this form stays as it is underneath.
                 if (!locked && _draft.recordId == null) ...[
-                  const SizedBox(height: 16),
-                  TextButton.icon(
-                    key: const ValueKey('invoice-record-historical'),
-                    onPressed: () => context.push(historicalRecordRoute),
-                    icon: const Icon(Icons.history),
-                    label: const Text(recordHistoricalLinkLabel),
+                  const SizedBox(height: AppSpacing.s8),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: const ValueKey('invoice-record-historical'),
+                      onPressed: () => context.push(historicalRecordRoute),
+                      icon: const Icon(Icons.history),
+                      label: const Text(recordHistoricalLinkLabel),
+                    ),
                   ),
                 ],
                 ...inline,
@@ -483,21 +475,4 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       },
     );
   }
-}
-
-/// One section of the editor, as a soft card (spec 2.7).
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 16),
-    child: Material(
-      color: Theme.of(context).colorScheme.surfaceContainer,
-      borderRadius: AppRadii.cardRadius,
-      child: Padding(padding: const EdgeInsets.all(16), child: child),
-    ),
-  );
 }

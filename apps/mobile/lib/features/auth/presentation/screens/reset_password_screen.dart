@@ -1,4 +1,4 @@
-import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -88,32 +88,33 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     String label, {
     TextInputAction action = TextInputAction.next,
     String? errorText,
-  }) => TextField(
+  }) => AuthField(
     controller: controller,
-    obscureText: _hidden,
+    label: label,
+    hidden: _hidden,
+    onToggleHidden: () => setState(() => _hidden = !_hidden),
+    toggleNoun: 'passwords',
     enabled: !_saving,
     autofillHints: const [AutofillHints.newPassword],
-    textInputAction: action,
+    action: action,
     onChanged: (_) => setState(() {}),
     onSubmitted: action == TextInputAction.done ? (_) => _submit() : null,
-    decoration: InputDecoration(
-      labelText: label,
-      errorText: errorText,
-      border: const OutlineInputBorder(),
-      suffixIcon: IconButton(
-        tooltip: _hidden ? 'Show passwords' : 'Hide passwords',
-        icon: Icon(_hidden ? Icons.visibility_off : Icons.visibility),
-        onPressed: () => setState(() => _hidden = !_hidden),
-      ),
-    ),
+    errorText: errorText,
   );
 
-  List<Widget> _requestNewLink() => [
+  /// A link that can't be used: say why, then the way to a new one.
+  List<Widget> _unusable(String message) => [
+    AuthStatus(
+      icon: Icons.link_off,
+      title: 'This link can’t be used',
+      message: message,
+    ),
+    const SizedBox(height: AppSpacing.s32),
     AppButton(
       onPressed: () => context.go('/forgot-password', extra: widget.email),
       child: const Text('Request a new link'),
     ),
-    const SizedBox(height: 8),
+    const SizedBox(height: AppSpacing.s8),
     TextButton(
       style: authLinkStyle,
       onPressed: _leave,
@@ -121,21 +122,22 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     ),
   ];
 
-  List<Widget> _form(ThemeData theme) {
+  List<Widget> _form() {
     final failure = _failure;
     final mismatch = _confirm.text.isNotEmpty && !_matches;
     return [
+      AuthHeading(
+        'Reset password',
+        subtitle: 'Set a new password for ${widget.email}.',
+      ),
+      const SizedBox(height: AppSpacing.s32),
       AuthCard(
         children: [
-          Text(
-            'Set a new password for ${widget.email}.',
-            style: theme.textTheme.bodyLarge,
-          ),
-          const SizedBox(height: 16),
           _passwordField(_next, 'New password'),
-          const SizedBox(height: 12),
+          // The rules sit under the field they describe.
+          const SizedBox(height: AppSpacing.s8),
           PasswordChecklist(password: _next.text),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           _passwordField(
             _confirm,
             'Confirm new password',
@@ -143,18 +145,18 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
             errorText: mismatch ? 'The passwords do not match.' : null,
           ),
           if (failure != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.s16),
             AuthError(resetCompletionFailureMessage(failure)),
           ],
         ],
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: AppSpacing.s24),
       AppButton(
         onPressed: _canSubmit ? _submit : null,
         isLoading: _saving,
         child: const Text('Save new password'),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: AppSpacing.s8),
       TextButton(
         style: authLinkStyle,
         onPressed: _saving ? null : _leave,
@@ -165,51 +167,27 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final List<Widget> children;
     if (_done) {
       children = [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            'Your password has been reset. Sign in with the new password.',
-            style: theme.textTheme.titleMedium,
-          ),
+        const AuthStatus(
+          icon: Icons.check_circle_outline,
+          title: 'Password changed',
+          message:
+              'Your password has been reset. Sign in with the new password.',
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: AppSpacing.s32),
         AppButton(onPressed: _leave, child: const Text('Continue')),
       ];
     } else if (widget.email.isEmpty || widget.token.isEmpty) {
-      children = [
-        Text(
-          'This reset link is incomplete. Request a new one.',
-          style: theme.textTheme.bodyLarge,
-        ),
-        const SizedBox(height: 24),
-        ..._requestNewLink(),
-      ];
+      children = _unusable('This reset link is incomplete. Request a new one.');
     } else if (_failure?.reason == PasswordRecoveryFailureReason.linkInvalid) {
-      children = [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            resetCompletionFailureMessage(_failure!),
-            style: theme.textTheme.bodyLarge,
-          ),
-        ),
-        const SizedBox(height: 24),
-        ..._requestNewLink(),
-      ];
+      children = _unusable(resetCompletionFailureMessage(_failure!));
     } else {
-      children = _form(theme);
+      children = _form();
     }
 
-    return AuthShell(
-      appBar: const AppCompactHeader.sub(
-        title: 'Reset password',
-        implyLeading: false,
-      ),
-      children: children,
-    );
+    // UIUX-P5: no title in the bar; the heading names the screen.
+    return AuthShell(appBar: authBar(implyLeading: false), children: children);
   }
 }

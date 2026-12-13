@@ -13,9 +13,16 @@ import 'package:mobile/features/collections/data/collection.dart';
 import 'package:mobile/features/collections/presentation/providers/collection_provider.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
+import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/identifier_text.dart';
+import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 const _deniedMessage =
     'Your account can’t take collections on this invoice in this '
@@ -154,15 +161,24 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
             children: [
               Text('Invoice ${widget.source.invoice.number}'),
               const SizedBox(height: 8),
-              _Fact('Tender', _tender.label),
-              _Fact('Received', formatMoney(unscaled(draft.receivedCents!, 2))),
-              _Fact('Applied', formatMoney(unscaled(draft.appliedCents!, 2))),
+              _DialogFact('Tender', _tender.label),
+              _DialogFact(
+                'Received',
+                formatMoney(unscaled(draft.receivedCents!, 2)),
+              ),
+              _DialogFact(
+                'Applied',
+                formatMoney(unscaled(draft.appliedCents!, 2)),
+              ),
               if (withholding > BigInt.zero)
-                _Fact('Withholding', formatMoney(unscaled(withholding, 2))),
+                _DialogFact(
+                  'Withholding',
+                  formatMoney(unscaled(withholding, 2)),
+                ),
               if (_tender.isCash)
-                _Fact('Change', formatMoney(unscaled(change, 2))),
+                _DialogFact('Change', formatMoney(unscaled(change, 2))),
               if (after != null)
-                _Fact('Balance after', formatMoney(unscaled(after, 2))),
+                _DialogFact('Balance after', formatMoney(unscaled(after, 2))),
               const SizedBox(height: 8),
               const Text(
                 'The server checks the amounts again and issues the receipt.',
@@ -220,200 +236,327 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
 
     final change = draft.changeCents;
     final after = draft.balanceAfterCents;
+    final notice = disabledReason(availability);
+    final waiting = unknown && state.pending != null;
+    // UIUX-P5: the invoice and what is due, then the amount received as the
+    // one large field, the tender, how it is applied, and the single action
+    // in the bottom bar. The server's other figures follow below.
     return ActionFooterLayout(
       actions: [
-        if (collectable && !unknown)
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
+        if (collectable) ...[
+          if (notice != null) ...[
+            ReasonLine(notice),
+            const SizedBox(height: AppSpacing.s8),
+          ],
+          if (unknown)
+            // The same collection again; the server records it once (P09).
+            FilledButton(
+              style: primaryActionStyle(),
+              onPressed: availability == ActionAvailability.enabled
+                  ? () => ref
+                        .read(collectionProvider(_invoiceId).notifier)
+                        .retry()
+                  : null,
+              child: const Text('Try again'),
+            )
+          else
+            FilledButton.icon(
+              style: primaryActionStyle(),
+              onPressed: availability != ActionAvailability.enabled || locked
+                  ? null
+                  : submit,
+              icon: state.sending
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.point_of_sale_outlined),
+              label: Text(state.sending ? 'Sending…' : 'Collect payment'),
             ),
-            onPressed: availability != ActionAvailability.enabled || locked
-                ? null
-                : submit,
-            icon: state.sending
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.point_of_sale_outlined),
-            label: Text(state.sending ? 'Sending…' : 'Collect payment'),
-          ),
+        ],
       ],
       builder: (context, inline) => ListView(
         padding: AppLayout.scrollPadding(
           context,
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           ShellHeading(
-            child: Semantics(
-              header: true,
-              child: Text(
-                'Collect payment',
-                style: theme.textTheme.headlineSmall,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Collect payment',
+                  style: AppTypography.subScreenTitle(theme),
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 4),
+          _InvoiceStrip(invoice: invoice),
+          const SizedBox(height: AppSpacing.s8),
           Text(
-            'Invoice ${invoice.number}. Online only: the balance is read from '
-            'the server and it issues the receipt.',
-            style: theme.textTheme.bodyMedium,
+            'Online only: the balance is read from the server and it issues '
+            'the receipt.',
+            style: AppTypography.helper(theme),
           ),
-          const SizedBox(height: 16),
-          FormSection(
-            title: 'From the server',
-            children: [
-              _Fact('Total due', formatMoney(invoice.totalDue)),
-              _Fact('Paid so far', formatMoney(invoice.paid)),
-              _Fact(
-                'Withholding on the invoice',
-                formatMoney(invoice.withholding),
-              ),
-              if (balanceAdjustment(invoice) case final adjustment?)
-                _Fact(adjustmentLabel, adjustment),
-              _Fact('Balance due', formatMoney(invoice.balance), strong: true),
-              const SizedBox(height: 4),
-              Text('Collections recorded', style: theme.textTheme.labelLarge),
-              if (source.history.isEmpty)
-                const Text('None yet.')
-              else
-                for (final entry in source.history)
-                  _Fact(
-                    [
-                      if (entry.receivedAt != null)
-                        BusinessDate.todayInManila(entry.receivedAt!).label,
-                      entry.method.replaceAll('_', ' '),
-                      if (entry.referenceNo != null) entry.referenceNo!,
-                    ].join(' · '),
-                    formatMoney(entry.amount),
-                  ),
-            ],
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           if (!collectable)
-            const _Message(
-              'Only an issued charge invoice with a balance can take a '
-              'collection. This one has nothing left to collect here.',
+            const AppEmptyState(
+              kind: EmptyKind.noData,
+              icon: Icons.point_of_sale_outlined,
+              message:
+                  'Only an issued charge invoice with a balance can take a '
+                  'collection. This one has nothing left to collect here.',
             )
           else ...[
-            if (unknown && state.pending != null)
-              _PendingSummary(state.pending!)
-            else
-              FormSection(
-                title: 'Collection',
-                children: [
-                  DropdownButtonFormField<CollectionTender>(
-                    initialValue: _tender,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Tender',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final t in CollectionTender.values)
-                        DropdownMenuItem(value: t, child: Text(t.label)),
-                    ],
-                    onChanged: locked
-                        ? null
-                        : (t) => setState(
-                            () => _tender = t ?? CollectionTender.cash,
-                          ),
-                  ),
-                  TextField(
-                    controller: _received,
-                    enabled: !locked,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: _tender.isCash
-                          ? 'Cash received'
-                          : 'Amount received',
-                      border: const OutlineInputBorder(),
-                      errorText: error(CollectionProblem.received),
-                      errorMaxLines: 3,
-                    ),
-                  ),
-                  TextField(
-                    controller: _applied,
-                    enabled: !locked,
-                    onChanged: (_) => _appliedEdited = true,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Amount applied to the invoice',
-                      border: const OutlineInputBorder(),
-                      errorText:
-                          error(CollectionProblem.applied) ??
-                          error(CollectionProblem.exact),
-                      errorMaxLines: 4,
-                    ),
-                  ),
-                  TextField(
-                    controller: _withholding,
-                    enabled: !locked,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Withholding tax (optional)',
-                      helperText: 'Withheld by the buyer; not cash received.',
-                      helperMaxLines: 2,
-                      border: const OutlineInputBorder(),
-                      errorText: error(CollectionProblem.withholding),
-                      errorMaxLines: 3,
-                    ),
-                  ),
-                  TextField(
-                    controller: _reference,
-                    enabled: !locked,
-                    decoration: InputDecoration(
-                      labelText: _tender.isCash
-                          ? 'Reference (optional)'
-                          : 'Reference number',
-                      border: const OutlineInputBorder(),
-                      errorText: error(CollectionProblem.reference),
-                    ),
-                  ),
-                  if (_tender.isCash)
-                    _Fact(
-                      'Change',
-                      change == null ? '—' : formatMoney(unscaled(change, 2)),
-                      strong: true,
-                    ),
-                  _Fact(
-                    'Balance after',
-                    after == null ? '—' : formatMoney(unscaled(after, 2)),
-                  ),
-                  if (_showProblems &&
-                      problems.contains(CollectionProblem.settled))
-                    _Message(CollectionProblem.settled.message, error: true),
-                ],
-              ),
-            const SizedBox(height: 16),
             if (unknown) ...[
-              const _Message(collectionUnknownMessage, error: true),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: availability == ActionAvailability.enabled
-                    ? () => ref
-                          .read(collectionProvider(_invoiceId).notifier)
-                          .retry()
-                    : null,
-                child: const Text('Try again'),
-              ),
+              const UnknownOutcomeCard(collectionUnknownMessage),
+              const SizedBox(height: AppSpacing.s16),
             ],
-            if (disabledReason(availability) case final reason?)
-              _Message(reason),
-            if (state.failure case final failure?)
-              _Message(failure.message, error: true),
+            if (waiting)
+              _PendingSummary(state.pending!)
+            else ...[
+              TextField(
+                controller: _received,
+                enabled: !locked,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                style: AppTypography.moneyHero(theme).copyWith(fontSize: 34),
+                decoration: InputDecoration(
+                  labelText: _tender.isCash
+                      ? 'Cash received'
+                      : 'Amount received',
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                  prefixText: '₱ ',
+                  hintText: '0.00',
+                  errorText: error(CollectionProblem.received),
+                  errorMaxLines: 3,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s12),
+              Semantics(
+                container: true,
+                label: 'Tender',
+                child: Wrap(
+                  spacing: AppSpacing.s8,
+                  children: [
+                    for (final t in CollectionTender.values)
+                      ChoiceChip(
+                        label: Text(t.label),
+                        selected: t == _tender,
+                        onSelected: locked
+                            ? null
+                            : (_) => setState(() => _tender = t),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s16),
+              const AppGroupLabel('How it is applied'),
+              Material(
+                color: AppSurfaces.cardFill(theme.colorScheme),
+                shape: AppSurfaces.cardShape(theme.colorScheme),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.s16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        controller: _applied,
+                        enabled: !locked,
+                        onChanged: (_) => _appliedEdited = true,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Amount applied to the invoice',
+                          errorText:
+                              error(CollectionProblem.applied) ??
+                              error(CollectionProblem.exact),
+                          errorMaxLines: 4,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.s16),
+                      TextField(
+                        controller: _withholding,
+                        enabled: !locked,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Withholding tax (optional)',
+                          helperText:
+                              'Withheld by the buyer; not cash received.',
+                          helperMaxLines: 2,
+                          errorText: error(CollectionProblem.withholding),
+                          errorMaxLines: 3,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.s16),
+                      TextField(
+                        controller: _reference,
+                        enabled: !locked,
+                        decoration: InputDecoration(
+                          labelText: _tender.isCash
+                              ? 'Reference (optional)'
+                              : 'Reference number',
+                          errorText: error(CollectionProblem.reference),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              FactGroup([
+                if (_tender.isCash)
+                  Fact(
+                    'Change',
+                    change == null ? '—' : formatMoney(unscaled(change, 2)),
+                    strong: true,
+                  ),
+                Fact(
+                  'Balance after',
+                  after == null ? '—' : formatMoney(unscaled(after, 2)),
+                ),
+              ], plain: true),
+              if (_showProblems &&
+                  problems.contains(CollectionProblem.settled)) ...[
+                const SizedBox(height: AppSpacing.s12),
+                ErrorLine(CollectionProblem.settled.message),
+              ],
+            ],
+            if (state.failure case final failure?) ...[
+              const SizedBox(height: AppSpacing.s12),
+              ErrorLine(failure.message),
+            ],
+            const SizedBox(height: AppSpacing.s16),
           ],
+          const AppGroupLabel('From the server'),
+          FactGroup([
+            Fact('Total due', formatMoney(invoice.totalDue)),
+            Fact('Paid so far', formatMoney(invoice.paid)),
+            Fact(
+              'Withholding on the invoice',
+              formatMoney(invoice.withholding),
+            ),
+            if (balanceAdjustment(invoice) case final adjustment?)
+              Fact(adjustmentLabel, adjustment),
+          ], plain: true),
+          const SizedBox(height: AppSpacing.s16),
+          const AppGroupLabel('Collections recorded'),
+          if (source.history.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              decoration: AppSurfaces.card(theme.colorScheme),
+              child: Text('None yet.', style: AppTypography.helper(theme)),
+            )
+          else
+            FactGroup([
+              for (final entry in source.history)
+                Fact(
+                  [
+                    if (entry.receivedAt != null)
+                      BusinessDate.todayInManila(entry.receivedAt!).label,
+                    entry.method.replaceAll('_', ' '),
+                    if (entry.referenceNo != null) entry.referenceNo!,
+                  ].join(' · '),
+                  formatMoney(entry.amount),
+                ),
+            ], plain: true),
           ...inline,
+        ],
+      ),
+    );
+  }
+}
+
+/// The invoice being collected on (UIUX-P5): who and which, with the
+/// server's balance due as the figure.
+class _InvoiceStrip extends StatelessWidget {
+  const _InvoiceStrip({required this.invoice});
+
+  final InvoiceDetail invoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final buyer = invoice.buyer;
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final who = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // The number is whole on one line (UIUX-P5): scaled down, never
+        // broken in the middle.
+        IdentifierText(
+          'Invoice ${invoice.number}',
+          style: AppTypography.rowTitle(theme),
+        ),
+        if (buyer != null)
+          Text(
+            buyer,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.helper(theme),
+          ),
+      ],
+    );
+    final label = Text('Balance due', style: AppTypography.helper(theme));
+    final figure = AmountText(
+      invoice.balance,
+      style: AppTypography.moneyKpi(theme),
+      alignment: stacked
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
+    );
+    // The invoice and buyer have the strip's width; the balance due is a
+    // label and figure line under them, so neither squeezes the other.
+    final due = Semantics(
+      container: true,
+      label: 'Balance due ${formatMoney(invoice.balance)}',
+      excludeSemantics: true,
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [label, figure],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                label,
+                const SizedBox(width: AppSpacing.s12),
+                Expanded(child: figure),
+              ],
+            ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      decoration: AppSurfaces.card(theme.colorScheme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (stacked)
+            who
+          else
+            Row(
+              children: [
+                buyer == null
+                    ? const AppAvatar(icon: Icons.receipt_long_outlined)
+                    : AppAvatar(name: buyer),
+                const SizedBox(width: AppSpacing.s12),
+                Expanded(child: who),
+              ],
+            ),
+          SizedBox(height: stacked ? AppSpacing.s8 : AppSpacing.s12),
+          due,
         ],
       ),
     );
@@ -433,20 +576,25 @@ class _PendingSummary extends StatelessWidget {
     final tender = CollectionTender.values
         .where((t) => t.wire == payload['tenderType'])
         .firstOrNull;
-    return FormSection(
-      title: 'Collection waiting for an answer',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        _Fact('Tender', tender?.label ?? '—'),
-        _Fact('Received', money('amountTendered')),
-        _Fact('Applied', money('amountApplied')),
-        if (payload['withholdingApplied'] != null)
-          _Fact('Withholding', money('withholdingApplied')),
+        const AppGroupLabel('Collection waiting for an answer'),
+        FactGroup([
+          Fact('Tender', tender?.label ?? '—'),
+          Fact('Received', money('amountTendered')),
+          Fact('Applied', money('amountApplied')),
+          if (payload['withholdingApplied'] != null)
+            Fact('Withholding', money('withholdingApplied')),
+        ], plain: true),
       ],
     );
   }
 }
 
-/// The server's answer, shown as it says it.
+/// The server's answer, shown as it says it (UIUX-P5): the result centred,
+/// then its figures, with Done in the bottom bar.
 class _Recorded extends StatelessWidget {
   const _Recorded({required this.receipt, required this.invoiceId});
 
@@ -456,56 +604,80 @@ class _Recorded extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListView(
-      padding: AppLayout.scrollPadding(
-        context,
-        const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      ),
-      children: [
-        Semantics(
-          header: true,
-          liveRegion: true,
-          child: Text(
-            'Collection recorded',
-            style: theme.textTheme.headlineSmall,
-          ),
-        ),
-        const SizedBox(height: 16),
-        FormSection(
-          title: 'From the server',
-          children: [
-            if (receipt.receiptNo.isNotEmpty)
-              _Fact('Receipt', receipt.receiptNo),
-            _Fact('Received', formatMoney(receipt.amountTendered)),
-            _Fact('Applied', formatMoney(receipt.amountApplied)),
-            _Fact('Withholding', formatMoney(receipt.withholdingApplied)),
-            _Fact('Change', formatMoney(receipt.changeAmount), strong: true),
-            _Fact(
-              'Balance due now',
-              formatMoney(receipt.balanceDueAfter),
-              strong: true,
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
+    final (wash, ink) = BrandColors.status(
+      theme.colorScheme,
+      StatusHue.positive,
+    );
+    return ActionFooterLayout(
+      actions: [
         FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          style: primaryActionStyle(),
           onPressed: () => context.canPop()
               ? context.pop()
               : context.go('/invoices/$invoiceId'),
           child: const Text('Done'),
         ),
       ],
+      builder: (context, inline) => ListView(
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 24, 16, 32),
+        ),
+        children: [
+          Center(
+            child: Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(color: wash, shape: BoxShape.circle),
+              child: ExcludeSemantics(
+                child: Icon(Icons.check, size: 28, color: ink),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          Semantics(
+            header: true,
+            liveRegion: true,
+            child: Text(
+              'Collection recorded',
+              textAlign: TextAlign.center,
+              style: AppTypography.subScreenTitle(theme),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          SummaryHeader(
+            centered: true,
+            label: 'Applied to the invoice',
+            amount: receipt.amountApplied,
+            semanticsLabel: 'Applied ${formatMoney(receipt.amountApplied)}',
+            caption: 'From the server.',
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          FactGroup([
+            if (receipt.receiptNo.isNotEmpty)
+              Fact('Receipt', receipt.receiptNo),
+            Fact('Received', formatMoney(receipt.amountTendered)),
+            Fact('Withholding', formatMoney(receipt.withholdingApplied)),
+            Fact('Change', formatMoney(receipt.changeAmount), strong: true),
+            Fact(
+              'Balance due now',
+              formatMoney(receipt.balanceDueAfter),
+              strong: true,
+            ),
+          ], plain: true),
+          ...inline,
+        ],
+      ),
     );
   }
 }
 
-class _Fact extends StatelessWidget {
-  const _Fact(this.label, this.value, {this.strong = false});
+/// A line of the confirmation dialog, read as one node.
+class _DialogFact extends StatelessWidget {
+  const _DialogFact(this.label, this.value);
 
   final String label;
   final String value;
-  final bool strong;
 
   @override
   Widget build(BuildContext context) {
@@ -523,37 +695,11 @@ class _Fact extends StatelessWidget {
             Text(label),
             Text(
               value,
-              style: strong
-                  ? theme.textTheme.titleMedium
-                  : theme.textTheme.titleSmall,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Message extends StatelessWidget {
-  const _Message(this.text, {this.error = false});
-
-  final String text;
-  final bool error;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Semantics(
-        liveRegion: true,
-        child: Text(
-          text,
-          style: error
-              ? theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                )
-              : theme.textTheme.bodyMedium,
         ),
       ),
     );

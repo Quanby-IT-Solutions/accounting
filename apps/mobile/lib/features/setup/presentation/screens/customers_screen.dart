@@ -24,6 +24,8 @@ import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 
 /// The web form's rules (Customers page `validateDraft`), checked before
 /// sending. The server checks them again (SET-7 AC1); its answer wins.
@@ -160,158 +162,192 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final listed = all.where((c) => _showArchived || c.active).length;
     _chunks.update(matching, resetKey: (query, _showArchived));
     final shown = _chunks.visible;
-    final canAdd =
+    final offered =
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly;
-    final add = canAdd
-        ? FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-            ),
-            onPressed: availability == ActionAvailability.enabled
-                ? () => _open(null)
-                : null,
-            icon: const Icon(Icons.add),
-            label: const Text('Add customer'),
-          )
-        : null;
+    final enabled = availability == ActionAvailability.enabled;
+    final reason = enabled
+        ? null
+        : disabledReason(availability) ??
+              'Your account can view customers but not change them.';
     // With nothing at all, the empty card carries the one Add button.
     final noData = all.isEmpty;
-    final header = <Widget>[
-      if (add != null && !noData) add,
-      if (availability != ActionAvailability.enabled) ...[
-        const SizedBox(height: 8),
-        Text(
-          disabledReason(availability) ??
-              'Your account can view customers but not change them.',
-          style: theme.textTheme.bodySmall,
-        ),
-      ],
-      const SizedBox(height: 12),
-      if (noData) ...[
-        const AppEmptyState(
-          kind: EmptyKind.noData,
-          message: 'There are no customers in this workspace yet.',
-        ),
-        if (add != null) ...[const SizedBox(height: 12), add],
-      ] else if (shown.isEmpty)
-        AppEmptyState(
-          kind: EmptyKind.noMatch,
-          message: 'No customers match.',
-          onClearFilters: _filtered ? _clearFilters : null,
-        ),
-    ];
     final count = query.isEmpty
         ? 'Showing ${_chunks.visibleCount} of '
               '${countNoun(listed, 'customer')}'
         : 'Showing ${_chunks.visibleCount} of '
               '${countNoun(matching.length, 'matching customer')}';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListFilterBar(
-          search: ListSearchField(
-            controller: _search,
-            labelText: 'Search customers',
-            onChanged: (_) => _onSearchChanged(),
+    // UIUX-P5: the one primary action sits in the bar under the list.
+    return ActionFooterLayout(
+      actions: [
+        if (offered && !(noData && enabled))
+          SetupAddBar(
+            label: 'Add customer',
+            onPressed: enabled ? () => _open(null) : null,
+            reason: reason,
           ),
-          below: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show archived and inactive'),
-              value: _showArchived,
-              onChanged: (value) {
-                setState(() => _showArchived = value);
-                _toTop();
-              },
-            ),
+      ],
+      builder: (context, inline) {
+        final header = <Widget>[
+          // Large text or a short screen: the action leads the list.
+          ...inline.reversed,
+          if (reason != null && !offered) ...[
+            SetupNote(reason),
+            const SizedBox(height: AppSpacing.s12),
           ],
-          onClearFilters: _filtered ? _clearFilters : null,
-          countText: count,
-        ),
-        Expanded(
-          child: ScrollToTopButton.overlay(
-            controller: _scroll,
-            list: NotificationListener<ScrollNotification>(
-              onNotification: _onScroll,
-              child: RefreshIndicator(
-                color: BrandColors.accentInk(Theme.of(context).colorScheme),
-                onRefresh: () {
-                  setState(_chunks.reset);
-                  return ref.refresh(customersProvider.future);
-                },
-                child: ListView.builder(
-                  controller: _scroll,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: AppLayout.scrollPadding(
-                    context,
-                    const EdgeInsets.all(16),
+          if (noData)
+            AppEmptyState(
+              kind: EmptyKind.noData,
+              icon: Icons.people_outline,
+              message: 'There are no customers in this workspace yet.',
+              actionLabel: offered && enabled ? 'Add customer' : null,
+              onAction: offered && enabled ? () => _open(null) : null,
+            )
+          else if (shown.isEmpty)
+            AppEmptyState(
+              kind: EmptyKind.noMatch,
+              message: 'No customers match.',
+              onClearFilters: _filtered ? _clearFilters : null,
+            ),
+        ];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListFilterBar(
+              search: ListSearchField(
+                controller: _search,
+                labelText: 'Search customers',
+                onChanged: (_) => _onSearchChanged(),
+              ),
+              below: [
+                SetupFilterLine(
+                  chips: [
+                    SetupFilterToggle(
+                      label: 'Show archived and inactive',
+                      value: _showArchived,
+                      onChanged: (value) {
+                        setState(() => _showArchived = value);
+                        _toTop();
+                      },
+                    ),
+                  ],
+                  onClear: _filtered ? _clearFilters : null,
+                ),
+              ],
+              countText: count,
+            ),
+            Expanded(
+              child: ScrollToTopButton.overlay(
+                controller: _scroll,
+                list: NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  child: RefreshIndicator(
+                    color: BrandColors.accentInk(Theme.of(context).colorScheme),
+                    onRefresh: () {
+                      setState(_chunks.reset);
+                      return ref.refresh(customersProvider.future);
+                    },
+                    child: ListView.builder(
+                      controller: _scroll,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: AppLayout.scrollPadding(
+                        context,
+                        const EdgeInsets.fromLTRB(
+                          AppSpacing.s16,
+                          AppSpacing.s8,
+                          AppSpacing.s16,
+                          AppSpacing.s16,
+                        ),
+                      ),
+                      itemCount: header.length + shown.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index < header.length) return header[index];
+                        index -= header.length;
+                        if (index < shown.length) {
+                          return SetupGroupRow(
+                            index: index,
+                            count: shown.length,
+                            child: _tile(shown[index]),
+                          );
+                        }
+                        return ListFooter(
+                          state: _chunks.hasMore
+                              ? ListFooterState.hasMore
+                              : shown.isEmpty
+                              ? ListFooterState.none
+                              : ListFooterState.end,
+                          endText: 'All ${shown.length} shown',
+                          onLoadMore: () => setState(_chunks.showMore),
+                        );
+                      },
+                    ),
                   ),
-                  itemCount: header.length + shown.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index < header.length) return header[index];
-                    index -= header.length;
-                    if (index < shown.length) return _tile(shown[index]);
-                    return ListFooter(
-                      state: _chunks.hasMore
-                          ? ListFooterState.hasMore
-                          : shown.isEmpty
-                          ? ListFooterState.none
-                          : ListFooterState.end,
-                      endText: 'All ${shown.length} shown',
-                      onLoadMore: () => setState(_chunks.showMore),
-                    );
-                  },
                 ),
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
+  /// A flat row (UIUX-P5): initials, the name, one muted line of its
+  /// number and TIN, then its type and AR standing with the credit limit
+  /// at the right of the same line. The limit drops to a line of its own
+  /// when both don't fit: it is never cut short (UX-016).
   Widget _tile(Customer customer) {
+    final theme = Theme.of(context);
+    final helper = AppTypography.helper(theme);
     final tin = customer.text('tin');
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
-      child: EntityRowTile(
-        icon: Icons.person_outline,
-        title: customer.name,
-        subtitle: tin.isEmpty
-            ? customer.customerNo
-            : '${customer.customerNo} · $tin',
-        thirdLine: '${customer.type} · AR: ${customer.arStatus}',
-        status: !customer.active
-            ? customer.status
-            : customer.protected
-            ? 'Protected'
-            : null,
-        statusTone: StatusTone.tag,
-        footer: [
-          // On its own line, never cut short (UX-016).
-          Padding(
-            padding: EdgeInsets.only(
-              left: MediaQuery.textScalerOf(context).scale(1) > 1.5 ? 0 : 56,
-              top: 2,
-            ),
-            child: Text(
-              customer.creditLimit.isEmpty
-                  ? 'No credit limit'
-                  : 'Credit limit ${formatMoney(customer.creditLimit)}',
-              style: AppTypography.helper(Theme.of(context)),
-            ),
+    final standing = [
+      if (customer.type.trim().isNotEmpty) customer.type,
+      if (customer.arStatus.trim().isNotEmpty) 'AR: ${customer.arStatus}',
+    ];
+    return EntityRowTile(
+      initials: AppAvatar.initialsOf(customer.name),
+      title: customer.name,
+      subtitle: tin.isEmpty
+          ? customer.customerNo
+          : '${customer.customerNo} · $tin',
+      status: !customer.active
+          ? customer.status
+          : customer.protected
+          ? 'Protected'
+          : null,
+      statusTone: customer.active ? StatusTone.tag : null,
+      footer: [
+        Padding(
+          padding: EdgeInsets.only(
+            left: MediaQuery.textScalerOf(context).scale(1) > 1.5
+                ? 0
+                : AppSizes.avatar + AppSpacing.s12,
+            top: 2,
           ),
-          if (customer.protected && !customer.active)
-            const Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: StatusPill('Protected', tone: StatusTone.tag),
-            ),
-        ],
-        onTap: () => _open(customer),
-      ),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: AppSpacing.s12,
+            children: [
+              if (standing.isNotEmpty)
+                Text(standing.join(' · '), style: helper),
+              Text(
+                customer.creditLimit.isEmpty
+                    ? 'No credit limit'
+                    : 'Credit limit ${formatMoney(customer.creditLimit)}',
+                style: helper.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (customer.protected && !customer.active)
+          const Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: StatusPill('Protected', tone: StatusTone.tag),
+          ),
+      ],
+      onTap: () => _open(customer),
     );
   }
 }
@@ -518,7 +554,6 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     ref.listen(currentWorkspaceProvider, (_, next) {
       if (next != _workspace && mounted) Navigator.of(context).maybePop();
     });
-    final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
@@ -573,15 +608,15 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
               ),
         sections: [
           if (_protected)
-            const Text(
+            const SetupNote(
               'Protected walk-in record: its number, type, name and status '
               "can't be changed, and it can't be archived.",
+              icon: Icons.lock_outline,
             ),
           if (availability != ActionAvailability.enabled)
-            Text(
+            SetupNote(
               disabledReason(availability) ??
                   'Your account can view this customer but not change it.',
-              style: theme.textTheme.bodySmall,
             ),
           FormSection(
             title: 'Identity',
@@ -607,7 +642,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
             ],
           ),
           FormSection(
-            title: 'Status',
+            title: 'Credit and notes',
             children: [
               _field('creditLimit', canEdit, locked),
               _choice(

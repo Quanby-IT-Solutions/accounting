@@ -65,16 +65,15 @@ class ThemeModeSwitch extends ConsumerWidget {
   }
 }
 
-/// An icon button that cycles through theme modes: System -> Light -> Dark -> System.
+/// An icon button that switches between light and dark, nothing else.
 ///
-/// The icon changes to reflect the current mode:
-/// - System: brightness_auto
-/// - Light: light_mode
-/// - Dark: dark_mode
+/// Until it is first tapped the app follows the phone's setting; the icon
+/// and label always say the look on screen now (a sun for light, a moon
+/// for dark), and a tap changes to the other.
 class ThemeModeIconButton extends ConsumerWidget {
   const ThemeModeIconButton({super.key, this.size, this.showTooltip = true});
 
-  /// The size of the icon. Defaults to 24.0.
+  /// The size of the icon. Defaults to 22.
   final double? size;
 
   /// Whether to show a tooltip with the current mode name.
@@ -83,28 +82,30 @@ class ThemeModeIconButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
-    final displayName = ref.watch(themeModeDisplayNameProvider);
-
-    final IconData icon;
-    final ThemeMode nextMode;
-
-    switch (themeMode) {
-      case ThemeMode.system:
-        icon = Icons.brightness_auto;
-        nextMode = ThemeMode.light;
-      case ThemeMode.light:
-        icon = Icons.light_mode;
-        nextMode = ThemeMode.dark;
-      case ThemeMode.dark:
-        icon = Icons.dark_mode;
-        nextMode = ThemeMode.system;
-    }
+    final dark = switch (themeMode) {
+      ThemeMode.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+      ThemeMode.light => false,
+      ThemeMode.dark => true,
+    };
+    final displayName = dark ? 'Dark' : 'Light';
+    final icon = dark ? Icons.dark_mode : Icons.light_mode;
+    final nextMode = dark ? ThemeMode.light : ThemeMode.dark;
 
     // REL-2: the label sits on the button's own semantics node (TalkBack and
     // VoiceOver read it); a wrapping Tooltip widget does not label it.
     final label = 'Theme: $displayName. Tap to change';
+    // UIUX-P5: a round tonal button, 44 dp inside a 48 dp target.
+    final colors = Theme.of(context).colorScheme;
     final button = IconButton(
-      icon: Icon(icon, size: size),
+      icon: Icon(icon, size: size ?? 22),
+      style: ButtonStyle(
+        backgroundColor: WidgetStatePropertyAll(colors.surfaceContainerHigh),
+        foregroundColor: WidgetStatePropertyAll(colors.onSurface),
+        fixedSize: const WidgetStatePropertyAll(Size.square(44)),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        shape: const WidgetStatePropertyAll(CircleBorder()),
+      ),
       tooltip: showTooltip ? label : null,
       onPressed: () {
         ref.read(themeControllerProvider.notifier).setThemeMode(nextMode);

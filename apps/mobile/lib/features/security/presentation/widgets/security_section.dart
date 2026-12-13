@@ -5,6 +5,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/security/presentation/providers/security_overview_provider.dart';
 import 'package:mobile/features/security/presentation/widgets/change_password_card.dart';
@@ -58,16 +59,35 @@ class SecuritySection extends ConsumerWidget {
           ),
         ),
         if (disabledReason(availability) case final reason?) ...[
-          const SizedBox(height: 8),
-          Text(reason, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: AppSpacing.s8),
+          // UIUX-P5: disabled with the reason, as an icon and words.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeSemantics(
+                child: Icon(
+                  Icons.lock_outline,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.s8),
+              Expanded(
+                child: Text(
+                  reason,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.s16),
         const SessionStatusCard(),
         if (overview.value case final value?) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.s16),
           TwoFactorCard(isOn: value.twoFactorEnabled, enabled: enabled),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.s16),
         ChangePasswordCard(enabled: enabled),
       ],
     );

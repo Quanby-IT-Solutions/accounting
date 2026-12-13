@@ -6,7 +6,9 @@ import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/account/data/account_profile.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 
 const saveProfileLabel = 'Save profile';
 
@@ -21,6 +23,14 @@ const _labels = <String, (String, String?, TextInputType)>{
   'birthdate': ('Birth date', '', TextInputType.datetime),
   'gender': ('Gender', null, TextInputType.text),
 };
+
+/// The profile fields in the groups they are shown in (UIUX-P5). A key of
+/// [selfProfileKeys] that no group names lands in "Other".
+const _groups = <(String, List<String>)>[
+  ('Name', ['name', 'firstname', 'lastname', 'fullname']),
+  ('Contact', ['phoneNumber', 'address']),
+  ('Personal', ['nationality', 'birthdate', 'gender']),
+];
 
 /// The user's own details (`users.update`, self fields only).
 class ProfileSection extends ConsumerStatefulWidget {
@@ -146,52 +156,83 @@ class _ProfileSectionState extends ConsumerState<ProfileSection> {
         style: AppTypography.helper(theme),
       ),
     );
+    Widget field(String key) => key == 'birthdate'
+        ? CalendarDateField(
+            label: _labels[key]!.$1,
+            controller: _text[key]!,
+            enabled: enabled,
+            errorText: _errors[key],
+            lastDate: DateTime.now(),
+            onChanged: (_) => _edited(key),
+          )
+        : TextFormField(
+            controller: _text[key],
+            enabled: enabled,
+            keyboardType: _labels[key]!.$3,
+            onChanged: (_) => _edited(key),
+            decoration: InputDecoration(
+              labelText: _labels[key]!.$1,
+              helperText: _labels[key]!.$2,
+              errorText: _errors[key],
+            ),
+          );
+    final grouped = {for (final (_, keys) in _groups) ...keys};
+    final groups = [
+      for (final (title, keys) in _groups)
+        (
+          title,
+          [
+            for (final key in keys)
+              if (_text.containsKey(key)) key,
+          ],
+        ),
+      (
+        'Other',
+        [
+          for (final key in selfProfileKeys)
+            if (!grouped.contains(key)) key,
+        ],
+      ),
+    ];
+    // UIUX-P5: a few short groups instead of one long run of fields.
     final section = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Semantics(
-          header: true,
-          child: Text('Profile', style: theme.textTheme.titleMedium),
-        ),
-        if (!widget.canEdit) status,
-        for (final key in selfProfileKeys) ...[
-          const SizedBox(height: 16),
-          if (key == 'birthdate')
-            CalendarDateField(
-              label: _labels[key]!.$1,
-              controller: _text[key]!,
-              enabled: enabled,
-              errorText: _errors[key],
-              lastDate: DateTime.now(),
-              onChanged: (_) => _edited(key),
-            )
-          else
-            TextFormField(
-              controller: _text[key],
-              enabled: enabled,
-              keyboardType: _labels[key]!.$3,
-              onChanged: (_) => _edited(key),
-              decoration: InputDecoration(
-                labelText: _labels[key]!.$1,
-                helperText: _labels[key]!.$2,
-                errorText: _errors[key],
-                border: const OutlineInputBorder(),
-              ),
+        const AppGroupLabel('Profile'),
+        if (!widget.canEdit)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s4,
+              0,
+              AppSpacing.s4,
+              AppSpacing.s8,
             ),
-        ],
+            child: status,
+          ),
+        for (final (title, keys) in groups)
+          if (keys.isNotEmpty) ...[
+            if (title != groups.first.$1)
+              const SizedBox(height: AppSpacing.s16),
+            FormSection(
+              title: title,
+              children: [for (final key in keys) field(key)],
+            ),
+          ],
       ],
     );
     final footer = <Widget>[
       if (widget.canEdit) ...[
         if (_banner case final banner?) ...[
           FormErrorBanner(message: banner),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s8),
         ],
         status,
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.s8),
         FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(AppSizes.control),
+          ),
           onPressed: enabled && dirty ? _save : null,
           child: Text(_busy ? 'Saving…' : saveProfileLabel),
         ),
