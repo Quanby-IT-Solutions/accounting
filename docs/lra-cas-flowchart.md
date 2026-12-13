@@ -20,6 +20,8 @@ flowchart LR
   CashReport --> Deposit[Record validated bank deposit or cash movement]
   Supplier[Supplier masterfile] --> AP[Purchase invoice, supplier expense and AP aging]
   Setup --> AP
+  AP --> PostedAP[Post supplier invoice to the General Ledger]
+  PostedAP --> APVoucher[Download the Accounts Payable Voucher]
   AP --> DV[Prepare Disbursement Voucher]
   DV --> Approve{Voucher approval}
   Approve -->|Approved| Pay[Post payment with bank and reference]
@@ -119,7 +121,7 @@ flowchart LR
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 5.1.1       | **Chart of Accounts → General Journal → JEV.** Manual entries support accruals, prepayments, corrections and other noncash postings. Posted entries and reversals keep their source references. JEV PDFs are also available from consolidated ledger lines.                                                            |
 | 5.1.2       | **General Ledger**, **General Journal**, **Cash Receipts Journal**, **Cash Disbursements Journal**, and the **Check** instrument view. Download the appropriate book export and print it for review.                                                                                                                   |
-| 5.1.3       | **Purchase Orders**, **Accounts Payable**, and **Payments** hold supplier invoices, booked expenses, aging and the linked disbursement vouchers.                                                                                                                                                                       |
+| 5.1.3       | **Accounts Payable → Purchase Invoices.** Open a posted supplier invoice to download its Accounts Payable Voucher. Use the purchase orders, expense tracking, aging and payment views for related transactions. |
 | 5.1.4       | **Customers → Accounts Receivable → Receipts.** Receivables use posted invoice, collection and adjustment data for balances and aging.                                                                                                                                                                                 |
 | 5.1.5       | **Sales Invoice → Accounts Receivable → Order of Payment.** The downloaded order uses the current outstanding amount, taking posted adjustments and collections into account.                                                                                                                                          |
 | 5.1.6       | **Cash Receipts Journal** supplies dated cash reporting. **Payments** shows approved vouchers, check and ADA records. **Treasury** and **Reconciliation** cover bank accounts, statement CSV import, matching and closing. The current bank workspace requires designated platform access.                             |

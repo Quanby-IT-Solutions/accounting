@@ -245,7 +245,45 @@ export class SupportingScheduleService {
 						null,
 						money(-cents(invoice.totalAmount))
 					)
-				for (const { row } of discounts)
+				const salesById = new Map(sales.map(({ invoice }) => [invoice.id, invoice]))
+				const discountsOnOriginalJournal = new Map<number, number>()
+				for (const { row } of discounts) {
+					const invoice = salesById.get(row.salesInvoiceId)
+					if (
+						row.canonicalJournalEntryId !== null &&
+						row.canonicalJournalEntryId === invoice?.canonicalJournalEntryId
+					) {
+						discountsOnOriginalJournal.set(
+							row.salesInvoiceId,
+							(discountsOnOriginalJournal.get(row.salesInvoiceId) ?? 0) + 1
+						)
+					}
+				}
+				for (const { row } of discounts) {
+					const invoice = salesById.get(row.salesInvoiceId)
+					const entry =
+						row.canonicalJournalEntryId === null
+							? undefined
+							: entries.get(row.canonicalJournalEntryId)
+					// The original invoice contributes its net amount and the reconciliation
+					// independently checks its full control-account posting against that net.
+					if (
+						invoice?.recordOrigin === "system_issued" &&
+						entry?.entryStatus === "Posted" &&
+						entry.entryId === invoice.canonicalJournalEntryId &&
+						entry.sourceModule === "sales-invoice" &&
+						entry.sourceDocumentType === "sales_invoice" &&
+						entry.sourceRecordId === String(invoice.id) &&
+						invoice.postedAt &&
+						row.createdAt <= invoice.postedAt &&
+						row.approvedById &&
+						row.reversalOfId === null &&
+						discountsOnOriginalJournal.get(invoice.id) === 1 &&
+						cents(row.amount) > 0n &&
+						cents(row.amount) === cents(invoice.discountAmount) &&
+						cents(invoice.grossAmount) - cents(invoice.discountAmount) === cents(invoice.netAmount)
+					)
+						continue
 					add(
 						`sales:${row.salesInvoiceId}`,
 						row.canonicalJournalEntryId,
@@ -253,6 +291,7 @@ export class SupportingScheduleService {
 						"0.00",
 						false
 					)
+				}
 				const known = new Set(movements.map(row => row.entryId))
 				for (const adjustment of adjustments) {
 					if (adjustment.canonicalJournalEntryId && !known.has(adjustment.canonicalJournalEntryId))

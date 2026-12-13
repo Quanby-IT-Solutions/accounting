@@ -8,6 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { withholdingForAtc } from "@repo/contracts/withholding-amount"
 
+import { AccountingPdfButton } from "@/core/components/accounting/accounting-pdf-button"
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
@@ -2754,6 +2755,16 @@ export default function PurchaseDocumentsWorkspace({
 											</div>
 										))}
 									</div>
+									{viewInvoice.postingStatus === "posted" && viewInvoice.canonicalJournalEntryId ? (
+										<div className="mt-4 border-t pt-4">
+											<AccountingPdfButton
+												path={`/ap/supplier-invoices/${viewInvoice.id}/payable-voucher.pdf`}
+												filename={`accounts-payable-voucher-${viewInvoice.id}.pdf`}
+											>
+												Download Accounts Payable Voucher
+											</AccountingPdfButton>
+										</div>
+									) : null}
 								</div>
 								<div className="dark:bg-card overflow-hidden rounded-2xl border bg-white shadow-sm">
 									<div className="dark:bg-muted/35 dark:text-foreground border-b bg-slate-50 px-5 py-4 text-sm font-semibold text-slate-900">

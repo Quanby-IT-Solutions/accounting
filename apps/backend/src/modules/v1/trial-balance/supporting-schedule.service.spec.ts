@@ -7,6 +7,7 @@ import {
 	apVouchers,
 	looseleafSourceDocuments,
 	refundTransactions,
+	salesDiscounts,
 	salesInvoices,
 	salesPayments,
 	salesReturns,
@@ -250,4 +251,76 @@ describe("supporting schedule source integration", () => {
 		const result = await service.get({ runId: 4, lineId: 10 }, "actor-a")
 		expect(result.scheduleTotal).toBe("60.00")
 	})
+
+	it.each([
+		["verified original", "5.00", date, 1, false, "reconciled", "0.00"],
+		["amount differs", "4.00", date, 1, false, "unsupported", "0.00"],
+		[
+			"later on original journal",
+			"5.00",
+			new Date("2026-11-12T04:00:00Z"),
+			1,
+			false,
+			"unsupported",
+			"0.00",
+		],
+		["duplicate original records", "5.00", date, 1, true, "unsupported", "0.00"],
+		["separate later journal", "5.00", date, 3, false, "unsupported", "5.00"],
+	] as const)(
+		"checks %s discount provenance without recomputing the recorded amounts",
+		async (_label, amount, createdAt, entryId, duplicate, status, difference) => {
+			const { service, rows, trial } = fixture()
+			const [sale] = rows.get(salesInvoices) as [{ invoice: Record<string, unknown> }]
+			Object.assign(sale.invoice, {
+				recordOrigin: "system_issued",
+				grossAmount: "105.00",
+				discountAmount: "5.00",
+				postedAt: date,
+			})
+			const base = await trial.ledgerRows()
+			const ledger = base.map((record: (typeof base)[number]) =>
+				record.entryId === 1
+					? {
+							...record,
+							entryStatus: "Posted",
+							sourceModule: "sales-invoice",
+							sourceDocumentType: "sales_invoice",
+							sourceRecordId: "5",
+						}
+					: record
+			)
+			if (entryId === 3) {
+				ledger.push({
+					...ledger[0],
+					entryId: 3,
+					lineId: 31,
+					debitAmount: "0.00",
+					creditAmount: "5.00",
+					sourceModule: "discounts",
+					sourceDocumentType: "sales_discount",
+					sourceRecordId: "8",
+				})
+				const run = await trial.get()
+				run.lines[0].endingDebit = "55.00"
+				trial.get.mockResolvedValue(run)
+			}
+			trial.ledgerRows.mockResolvedValue(ledger)
+			const discount = {
+				id: 8,
+				salesInvoiceId: 5,
+				canonicalJournalEntryId: entryId,
+				amount,
+				createdAt,
+				approvedById: "actor-a",
+				reversalOfId: null,
+			}
+			rows.set(
+				salesDiscounts,
+				duplicate ? [{ row: discount }, { row: { ...discount, id: 9 } }] : [{ row: discount }]
+			)
+
+			const result = await service.get({ runId: 4, lineId: 10 }, "actor-a")
+			expect(result).toMatchObject({ status, scheduleTotal: "60.00", difference })
+		}
+	)
 })

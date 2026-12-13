@@ -29,6 +29,8 @@ import {
 } from "@repo/db/schema"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { publicCompanyTin } from "@/common/company/company-identity"
+import { buildAccountingForm } from "@/common/documents/accounting-form"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { S3Service } from "@/modules/s3/s3.service"
@@ -38,7 +40,11 @@ import {
 	validateUpload,
 } from "@/modules/upload/upload-policy"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
-import { businessDateKey, endOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
+import {
+	businessDateKey,
+	businessTimestamp,
+	endOfBusinessDay,
+} from "@/modules/v1/sales-controls/business-day"
 
 import { apPaidAt, apSourceDate } from "./ap-source-date"
 
@@ -386,6 +392,116 @@ export class AccountsPayableService {
 		const [hydrated] = await this.hydrateInvoices([row])
 		if (!hydrated) throw new NotFoundException(`Supplier invoice #${id} not found.`)
 		return hydrated
+	}
+
+	async payableVoucherPdf(id: number, actorId: string) {
+		const { companyId, branchId } = await this.resolveUserWorkspace(actorId)
+		const lines = await this.db
+			.select({
+				organization: companies.legalName,
+				address: companies.businessAddress,
+				tin: companies.tin,
+				invoiceNo: apSupplierInvoices.invoiceNo,
+				invoiceDate: apSupplierInvoices.invoiceDate,
+				dueDate: apSupplierInvoices.dueDate,
+				invoiceTotal: apSupplierInvoices.totalAmount,
+				supplierName: suppliers.name,
+				supplierTin: suppliers.tin,
+				journalReference: glJournalEntries.referenceNo,
+				entryDate: glJournalEntries.entryDate,
+				currency: glJournalEntries.currencyCode,
+				postedAt: glJournalEntries.postedAt,
+				postedBy: users.name,
+				accountCode: financeChartAccounts.accountCode,
+				accountTitle: financeChartAccounts.title,
+				memo: glJournalEntryLines.remarks,
+				debit: glJournalEntryLines.debitAmount,
+				credit: glJournalEntryLines.creditAmount,
+				totalDebit: sql<string>`(sum(${glJournalEntryLines.debitAmount}) over ())::text`,
+				totalCredit: sql<string>`(sum(${glJournalEntryLines.creditAmount}) over ())::text`,
+			})
+			.from(apSupplierInvoices)
+			.innerJoin(companies, eq(companies.id, apSupplierInvoices.companyId))
+			.leftJoin(
+				suppliers,
+				and(
+					eq(suppliers.id, apSupplierInvoices.supplierId),
+					eq(suppliers.companyId, apSupplierInvoices.companyId)
+				)
+			)
+			.innerJoin(
+				glJournalEntries,
+				and(
+					eq(glJournalEntries.id, apSupplierInvoices.journalEntryId),
+					eq(glJournalEntries.companyId, apSupplierInvoices.companyId),
+					sql`${glJournalEntries.branchId} is not distinct from ${apSupplierInvoices.branchId}`,
+					eq(glJournalEntries.sourceModule, "accounts-payable"),
+					eq(glJournalEntries.sourceDocumentType, "ap_supplier_invoice"),
+					eq(glJournalEntries.sourceDocumentId, sql`${apSupplierInvoices.id}::text`),
+					eq(glJournalEntries.status, "Posted")
+				)
+			)
+			.innerJoin(glJournalEntryLines, eq(glJournalEntryLines.entryId, glJournalEntries.id))
+			.leftJoin(financeChartAccounts, eq(financeChartAccounts.id, glJournalEntryLines.accountId))
+			.leftJoin(users, eq(users.id, glJournalEntries.postedById))
+			.where(
+				and(
+					eq(apSupplierInvoices.id, id),
+					eq(apSupplierInvoices.companyId, companyId),
+					branchId === null ? undefined : eq(apSupplierInvoices.branchId, branchId),
+					eq(apSupplierInvoices.postingStatus, "posted")
+				)
+			)
+			.orderBy(asc(glJournalEntryLines.lineNo))
+		const [voucher] = lines
+		if (!voucher)
+			throw new NotFoundException("No posted payable voucher was found for this invoice.")
+		if (
+			lines.length < 2 ||
+			voucher.totalDebit !== voucher.totalCredit ||
+			lines.some(line => !line.accountCode)
+		) {
+			throw new BadRequestException("The posted payable journal is incomplete or out of balance.")
+		}
+		const tin = publicCompanyTin(voucher.tin)
+		return buildAccountingForm({
+			title: "Accounts Payable Voucher",
+			organization: voucher.organization,
+			address: voucher.address,
+			registration: tin ? `TIN ${tin}` : undefined,
+			status: "POSTED PAYABLE RECOGNITION",
+			fields: [
+				["Supplier invoice", voucher.invoiceNo],
+				["Supplier", voucher.supplierName],
+				["Supplier TIN", voucher.supplierTin],
+				["Invoice date", businessDateKey(voucher.invoiceDate)],
+				["Due date", voucher.dueDate && businessDateKey(voucher.dueDate)],
+				["Posting reference", voucher.journalReference],
+				["Posting date", businessDateKey(voucher.entryDate)],
+				["Currency", voucher.currency ?? "PHP"],
+				["Invoice total", voucher.invoiceTotal],
+			],
+			columns: [
+				{ label: "Account code", width: 85 },
+				{ label: "Account and particulars", width: 250 },
+				{ label: "Debit", width: 90, right: true },
+				{ label: "Credit", width: 90, right: true },
+			],
+			rows: [
+				...lines.map(line => [
+					line.accountCode ?? "",
+					[line.accountTitle, line.memo].filter(Boolean).join("\n"),
+					line.debit,
+					line.credit,
+				]),
+				["", "Totals", voucher.totalDebit, voucher.totalCredit],
+			],
+			closingFields: [
+				["Posted by", voucher.postedBy],
+				["Posted on", voucher.postedAt && businessTimestamp(voucher.postedAt)],
+				["Generated at", businessTimestamp(new Date())],
+			],
+		})
 	}
 
 	async listExpenses(

@@ -1,4 +1,12 @@
-import { Controller } from "@nestjs/common"
+import {
+	Controller,
+	Get,
+	Header,
+	Param,
+	ParseIntPipe,
+	StreamableFile,
+	Version,
+} from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -92,6 +100,17 @@ export class AccountsPayableApController {
 		return implement(v1.accountsPayable.getInvoice).handler(async ({ input }) =>
 			withHttpErrors(() => this.service.getInvoice(input.id, session.user.id))
 		)
+	}
+
+	@Get("ap/supplier-invoices/:id/payable-voucher.pdf")
+	@Version("1")
+	@Header("Cache-Control", "private, no-store")
+	@RequireAnyPage("/accounting/accounts-payable")
+	async payableVoucherPdf(@Param("id", ParseIntPipe) id: number, @Session() session: UserSession) {
+		return new StreamableFile(await this.service.payableVoucherPdf(id, session.user.id), {
+			type: "application/pdf",
+			disposition: `attachment; filename="accounts-payable-voucher-${id}.pdf"`,
+		})
 	}
 
 	@Implement(v1.accountsPayable.createInvoice)
