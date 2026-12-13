@@ -28,7 +28,7 @@ export const informationPageCopy = {
 	privacy: {
 		title: "Privacy Policy",
 		description: "invoices.ph, operated by Quanby Solutions, Inc.",
-		updated: "Effective date: December 8, 2026 · Last updated: December 12, 2026",
+		updated: "Effective date: December 8, 2026 · Last updated: December 13, 2026",
 	},
 	terms: {
 		title: "Terms of Use",
@@ -280,6 +280,14 @@ export const privacySections: LegalSection[] = [
 			"Chat and assistant conversations. Messages you send through the chat assistant on invoices.ph, and any details you choose to share in them.",
 			"Support emails and tickets. Emails you send to support@invoices.ph, contact form submissions, and the tickets our support desk creates from them, including attachments and replies.",
 			"Technical data and cookies. Basic technical information such as IP address, browser and device type, and pages visited, plus cookies or similar technologies needed to run the site (for example to keep a chat session or remember that you dismissed a notice).",
+		],
+	},
+	{
+		title: "Google sign-in",
+		paragraphs: [
+			"When you choose Continue with Google, Google shares your name, email address, email verification status, Google account identifier, and profile picture URL if available. We save these details to create your invoices.ph account, recognize you when you sign in again, and display your name and profile picture. Authorized reviewers can see your name and email address when reviewing an onboarding application you submit.",
+			"We record the permissions you grant for your basic Google identity and profile. We use Google's sign-in tokens to complete authentication and discard the tokens afterward. Your account details are stored with our hosting provider and follow the retention rules below.",
+			"You can remove invoices.ph access from your Google Account. To request deletion of Google sign-in data stored by invoices.ph, contact support@invoices.ph.",
 		],
 	},
 	{
